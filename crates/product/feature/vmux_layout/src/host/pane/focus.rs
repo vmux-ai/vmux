@@ -18,9 +18,6 @@ pub(super) struct FocusPlugin;
 
 impl Plugin for FocusPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>() {
-            app.add_plugins(vmux_ecs::PrimitivesPlugin);
-        }
         app.add_message::<FocusRequest>()
             .add_message::<crate::SelectRequest>()
             .configure_sets(

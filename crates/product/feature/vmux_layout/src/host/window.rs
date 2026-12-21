@@ -16,7 +16,6 @@ use shell::WindowShellPlugin;
 #[cfg(test)]
 pub(super) use spawn::TabSpawner;
 pub(crate) use spawn::{LayoutSpawnPlugin, TabLayoutSpawnSet};
-use vmux_command::CommandRuntimePlugin;
 use vmux_ecs::Active;
 use vmux_ecs::store::StoreAppExt;
 #[cfg(test)]
@@ -36,9 +35,6 @@ impl Plugin for WindowLayoutPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        if !app.is_plugin_added::<CommandRuntimePlugin>() {
-            app.add_plugins(CommandRuntimePlugin);
-        }
         app.add_plugins((LayoutSpawnPlugin, WindowShellPlugin))
             .add_message::<MinimizeWindowRequest>()
             .add_message::<NewWindowRequest>()

@@ -10,23 +10,16 @@ pub struct LayoutPlugin;
 
 impl Plugin for LayoutPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>() {
-            app.add_plugins(vmux_ecs::PrimitivesPlugin);
-        }
-        if !app.is_plugin_added::<crate::OverlayPlugin>() {
-            app.add_plugins(crate::OverlayPlugin);
-        }
-        if !app.is_plugin_added::<crate::SidePanelPlugin>() {
-            app.add_plugins(crate::SidePanelPlugin);
-        }
-        if !app.is_plugin_added::<crate::WorkspacePlugin>() {
-            app.add_plugins(crate::WorkspacePlugin);
-        }
-        app.register_types::<Self>()
-            .add_message::<SelectRequest>()
-            .add_message::<SelectionChanged>()
-            .configure_sets(Update, (PaneSet::Select, PaneSet::AfterSelect).chain())
-            .add_systems(Update, select.in_set(PaneSet::Select));
+        app.add_plugins((
+            crate::OverlayPlugin,
+            crate::SidePanelPlugin,
+            crate::WorkspacePlugin,
+        ))
+        .register_types::<Self>()
+        .add_message::<SelectRequest>()
+        .add_message::<SelectionChanged>()
+        .configure_sets(Update, (PaneSet::Select, PaneSet::AfterSelect).chain())
+        .add_systems(Update, select.in_set(PaneSet::Select));
     }
 }
 
@@ -141,7 +134,7 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins(LayoutPlugin);
+            app.add_plugins((vmux_ecs::PrimitivesPlugin, LayoutPlugin));
             let root = app.world_mut().spawn(Name::new("First root")).id();
             let other = app.world_mut().spawn(Name::new("Second root")).id();
             let split = app

@@ -35,10 +35,7 @@ impl Plugin for HostedPagePlugin {
         if !app.is_plugin_added::<PagePlugin>() {
             app.add_plugins(PagePlugin);
         }
-        if !app.is_plugin_added::<PageSlotPlugin>() {
-            app.add_plugins(PageSlotPlugin);
-        }
-        app.add_plugins(HandoffPlugin)
+        app.add_plugins((PageSlotPlugin, HandoffPlugin))
             .add_message::<PageOpenRequest>()
             .add_observer(cancel)
             .add_systems(First, retire_surfaces)

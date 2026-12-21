@@ -22,9 +22,6 @@ impl Plugin for TogglePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        if !app.is_plugin_added::<vmux_command::CommandRuntimePlugin>() {
-            app.add_plugins(vmux_command::CommandRuntimePlugin);
-        }
         app.add_plugins((
             DeadlinePlugin::<LayoutAnimation>::default(),
             crate::zen_peek::ZenPeekPlugin,

@@ -24,12 +24,13 @@ pub struct WorktreePlugin;
 
 impl Plugin for WorktreePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<CheckoutPlugin>() {
-            app.add_plugins(CheckoutPlugin);
-        }
         app.init_resource::<ManagedWorktreeRoot>()
             .init_resource::<vmux_git::GitRuntime>()
-            .add_plugins((reconcile::ReconcilePlugin, observation::ObservationPlugin))
+            .add_plugins((
+                CheckoutPlugin,
+                reconcile::ReconcilePlugin,
+                observation::ObservationPlugin,
+            ))
             .add_systems(Startup, recover_checkouts);
     }
 }

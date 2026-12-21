@@ -28,6 +28,8 @@ impl StackNavigationFixture {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
+            vmux_ecs::PrimitivesPlugin,
+            vmux_command::CommandRuntimePlugin,
             crate::contract::LayoutContractPlugin,
             crate::host::command::LayoutRequestPlugin,
             crate::space::SpaceLayoutPlugin,

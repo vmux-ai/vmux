@@ -51,8 +51,13 @@ struct WorkspaceProbe {
 impl WorkspaceProbe {
     fn new(root: &Path) -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, PageContextPlugin))
-            .insert_resource(ManagedWorktreeRoot(root.to_path_buf()));
+        app.add_plugins((
+            MinimalPlugins,
+            vmux_ecs::OperationPlugin,
+            crate::worktree::CheckoutPlugin,
+            PageContextPlugin,
+        ))
+        .insert_resource(ManagedWorktreeRoot(root.to_path_buf()));
         let tab = app.world_mut().spawn(Tab::default()).id();
         let webview = app.world_mut().spawn(ChildOf(tab)).id();
         Self { app, tab, webview }
@@ -198,8 +203,13 @@ fn project_activation_updates_the_owning_tab_workspace() {
     let project = tempfile::tempdir().unwrap();
     let managed_root = tempfile::tempdir().unwrap();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageContextPlugin))
-        .insert_resource(ManagedWorktreeRoot(managed_root.path().to_path_buf()));
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::OperationPlugin,
+        crate::worktree::CheckoutPlugin,
+        PageContextPlugin,
+    ))
+    .insert_resource(ManagedWorktreeRoot(managed_root.path().to_path_buf()));
     let tab = app.world_mut().spawn(Tab::default()).id();
     let webview = app.world_mut().spawn(ChildOf(tab)).id();
 
@@ -243,8 +253,13 @@ fn branch_activation_switches_the_tab_to_the_selected_checkout() {
     source.add_worktree(&checkout, "feature", "HEAD").unwrap();
     let managed_root = tempfile::tempdir().unwrap();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageContextPlugin))
-        .insert_resource(ManagedWorktreeRoot(managed_root.path().to_path_buf()));
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::OperationPlugin,
+        crate::worktree::CheckoutPlugin,
+        PageContextPlugin,
+    ))
+    .insert_resource(ManagedWorktreeRoot(managed_root.path().to_path_buf()));
     let tab = app.world_mut().spawn(Tab::default()).id();
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
     let webview = app.world_mut().spawn_empty().id();
@@ -288,8 +303,13 @@ fn branch_activation_switches_the_tab_to_the_selected_checkout() {
 fn same_frame_branch_activations_keep_only_the_latest_selection() {
     let managed_root = tempfile::tempdir().unwrap();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageContextPlugin))
-        .insert_resource(ManagedWorktreeRoot(managed_root.path().to_path_buf()));
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::OperationPlugin,
+        crate::worktree::CheckoutPlugin,
+        PageContextPlugin,
+    ))
+    .insert_resource(ManagedWorktreeRoot(managed_root.path().to_path_buf()));
     let tab = app.world_mut().spawn(Tab::default()).id();
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
     let webview = app.world_mut().spawn_empty().id();
@@ -345,8 +365,13 @@ fn pending_selection_matches_equivalent_project_paths() {
 fn failed_branch_activation_rolls_back_the_pending_selection() {
     let managed_root = tempfile::tempdir().unwrap();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageContextPlugin))
-        .insert_resource(ManagedWorktreeRoot(managed_root.path().to_path_buf()));
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::OperationPlugin,
+        crate::worktree::CheckoutPlugin,
+        PageContextPlugin,
+    ))
+    .insert_resource(ManagedWorktreeRoot(managed_root.path().to_path_buf()));
     let tab = app
         .world_mut()
         .spawn(Tab {
@@ -487,10 +512,15 @@ fn project_activation_notifies_only_git_pages_in_the_tab() {
     let project = tempfile::tempdir().unwrap();
     let managed_root = tempfile::tempdir().unwrap();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageContextPlugin))
-        .insert_resource(ManagedWorktreeRoot(managed_root.path().to_path_buf()))
-        .init_resource::<WorkspaceWrites>()
-        .add_observer(capture_workspace);
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::OperationPlugin,
+        crate::worktree::CheckoutPlugin,
+        PageContextPlugin,
+    ))
+    .insert_resource(ManagedWorktreeRoot(managed_root.path().to_path_buf()))
+    .init_resource::<WorkspaceWrites>()
+    .add_observer(capture_workspace);
     let tab = app.world_mut().spawn(Tab::default()).id();
     let requester = app
         .world_mut()
