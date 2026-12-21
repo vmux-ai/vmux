@@ -13,6 +13,8 @@ default = []
 local = ["dep:rusqlite"]
 profile-binding = ["local", "vmux_ecs/headless-host"]
 cloud = ["dep:quinn", "dep:tokio", "dep:vmux_transport", "dep:vmux_feature", "vmux_feature/http", "dep:vmux_api"]
+release-flags = ["dep:vmux_feature", "vmux_feature/http", "dep:vmux_path", "dep:vmux_api", "vmux_api/bevy"]
+feature-flags = ["release-flags", "dep:tracing", "vmux_feature/manifest", "vmux_feature/page"]
 
 profile-sync = ["cloud", "local"]
 
@@ -34,6 +36,8 @@ quinn = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport", optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", optional = true, features = ["product"] }
+vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = true }
+tracing = { version = "0.1", optional = true }
 rusqlite = { workspace = true, optional = true }
 
 [target.'cfg(unix)'.dependencies]

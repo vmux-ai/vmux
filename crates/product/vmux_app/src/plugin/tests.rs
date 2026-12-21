@@ -400,7 +400,7 @@ mod account_tests {
         let mut app = App::new();
         app.add_plugins(VmuxPlugin::builder().jobs(true).account_cloud(true).build());
         #[cfg(feature = "feature-flags")]
-        app.add_plugins(crate::feature_flags::FeatureFlagsPlugin);
+        app.add_plugins(vmux_account::flags::FeatureFlagsPlugin);
         app.finish();
         app.cleanup();
         let deadline = Instant::now() + Duration::from_secs(5);

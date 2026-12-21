@@ -18,7 +18,7 @@ pub enum VmuxPlugin {
     #[plugin(feature = "account-local", desktop, requires(account))]
     AccountLocal(vmux_account::local::LocalPlugin),
     #[plugin(feature = "release-flags", desktop, daemon, requires(ecs))]
-    ReleaseFlags(crate::feature_flags::ReleaseFlagsPlugin),
+    ReleaseFlags(vmux_account::flags::ReleaseFlagsPlugin),
     #[plugin(
         feature = "account-cloud",
         desktop,
@@ -50,7 +50,7 @@ pub enum VmuxPlugin {
         desktop,
         requires(runtime, jobs, release_flags)
     )]
-    FeatureFlags(crate::feature_flags::FeatureFlagsPlugin),
+    FeatureFlags(vmux_account::flags::FeatureFlagsPlugin),
     #[plugin(feature = "command", desktop, requires(runtime))]
     Command(vmux_command::CommandPlugin),
     #[plugin(feature = "setting", desktop, requires(runtime))]

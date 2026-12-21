@@ -10,7 +10,7 @@ use vmux_feature::{InstallationScope, Set};
 use vmux_job::{Job, JobOwner, JobOwnerOps, JobPlugin, JobRequest, JobResult, JobSet};
 use vmux_path::{AtomicFile, BoundedFile, FileLock};
 
-use crate::feature_flags::Configured;
+use super::Configured;
 
 #[derive(Clone, Component)]
 #[component(immutable)]
@@ -71,7 +71,7 @@ impl Job for Create {
     }
 }
 
-pub(crate) struct IdentityPlugin;
+pub(super) struct IdentityPlugin;
 
 impl bevy_app::Plugin for IdentityPlugin {
     fn build(&self, app: &mut App) {
@@ -88,7 +88,7 @@ impl bevy_app::Plugin for IdentityPlugin {
 }
 
 #[derive(Component)]
-pub(crate) struct Location(pub(crate) PathBuf);
+pub(super) struct Location(pub(super) PathBuf);
 
 #[derive(Component)]
 struct Candidate(String);

@@ -53,6 +53,8 @@ mod profile_binding;
 pub mod cloud;
 #[cfg(feature = "cloud")]
 pub mod control;
+#[cfg(feature = "release-flags")]
+pub mod flags;
 #[cfg(feature = "cloud")]
 pub mod relay;
 

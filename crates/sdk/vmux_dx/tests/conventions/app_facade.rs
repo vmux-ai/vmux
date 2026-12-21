@@ -19,24 +19,7 @@ const STANDARD_GROUPS: &[&str] = &[
 
 const CANONICAL_GROUPS_PATH: &str = "crates/sdk/vmux_sdk/src/groups.rs";
 
-const FROZEN_VMUX_APP_DOMAIN_ITEMS: &[&str] = &[
-    "crates/product/vmux_app/src/feature_flag_identity.rs::Component:Candidate",
-    "crates/product/vmux_app/src/feature_flag_identity.rs::Component:Create",
-    "crates/product/vmux_app/src/feature_flag_identity.rs::Component:Location",
-    "crates/product/vmux_app/src/feature_flag_identity.rs::Component:Read",
-    "crates/product/vmux_app/src/feature_flag_identity.rs::Component:Retried",
-    "crates/product/vmux_app/src/feature_flag_identity.rs::system:created",
-    "crates/product/vmux_app/src/feature_flag_identity.rs::system:read",
-    "crates/product/vmux_app/src/feature_flag_identity.rs::system:start",
-    "crates/product/vmux_app/src/feature_flags.rs::Component:FlagCache",
-    "crates/product/vmux_app/src/feature_flags.rs::Resource:WriterRole",
-    "crates/product/vmux_app/src/feature_flags.rs::system:bind_cache",
-    "crates/product/vmux_app/src/feature_flags.rs::system:bind_credentials",
-    "crates/product/vmux_app/src/feature_flags.rs::system:configure_release",
-    "crates/product/vmux_app/src/feature_flags_admin.rs::system:configure_endpoints",
-    "crates/product/vmux_app/src/host_runtime.rs::system:install_daemon_role",
-    "crates/product/vmux_app/src/runtime.rs::system:sync_menu_wake",
-];
+const FROZEN_VMUX_APP_DOMAIN_ITEMS: &[&str] = &[];
 
 #[test]
 fn vmux_app_facade_does_not_grow_domain_declarations() {

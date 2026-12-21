@@ -3757,6 +3757,7 @@ dependencies = [
  "tokio",
  "tracing",
  "vmux_ecs",
+ "vmux_menu",
  "vmux_task",
 ]
 

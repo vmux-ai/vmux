@@ -12,6 +12,7 @@ categories = ["asynchronous", "gui"]
 [features]
 default = []
 host = ["vmux_ecs/headless-host"]
+menu = ["dep:vmux_menu"]
 winit = ["dep:bevy_winit"]
 
 [dependencies]
@@ -21,6 +22,7 @@ bevy_tasks = { workspace = true, features = ["multi_threaded", "async_executor"]
 tokio = { workspace = true }
 tracing = "0.1"
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
+vmux_menu = { version = "=0.0.35", path = "../vmux_menu", optional = true }
 vmux_task = { version = "=0.0.35", path = "../vmux_task", features = ["tokio"] }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]

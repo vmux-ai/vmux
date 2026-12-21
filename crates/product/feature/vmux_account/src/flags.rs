@@ -1,20 +1,23 @@
 #[cfg(feature = "feature-flags")]
-pub(crate) use crate::feature_flags_admin::FeatureFlagsPlugin;
-use bevy_app::{App, Startup};
+pub use admin::FeatureFlagsPlugin;
+use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::*;
 use vmux_feature::http::{Endpoint, HttpPlugin};
 use vmux_feature::{FeaturePlugin, InstallationScope, Provider, ReleaseProvider};
 
-#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct Configured;
+#[cfg(feature = "feature-flags")]
+mod admin;
+mod identity;
 
-pub(crate) struct ReleaseFlagsPlugin;
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct Configured;
+
+pub struct ReleaseFlagsPlugin;
 
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum WriterRole {
+pub enum WriterRole {
     #[default]
     Desktop,
-    #[cfg(any(feature = "daemon", test))]
     Daemon,
 }
 
@@ -28,19 +31,19 @@ impl bevy_app::Plugin for ReleaseFlagsPlugin {
                 FeaturePlugin,
                 HttpPlugin,
                 vmux_feature::cache::CachePlugin,
-                crate::feature_flag_identity::IdentityPlugin,
+                identity::IdentityPlugin,
             ))
             .add_systems(Startup, configure_release.in_set(Configured))
             .add_systems(
-                bevy_app::Update,
+                Update,
                 bind_cache
                     .after(vmux_feature::Set::Clock)
                     .after(vmux_api::control::ControlCredentialSet)
                     .before(vmux_feature::cache::Bind),
             );
-        #[cfg(feature = "account-cloud")]
+        #[cfg(feature = "cloud")]
         app.add_systems(
-            bevy_app::Update,
+            Update,
             bind_credentials
                 .after(vmux_feature::Set::Clock)
                 .before(vmux_feature::Set::Prepare),
@@ -79,7 +82,6 @@ fn configure_release(role: Res<WriterRole>, mut commands: Commands) {
     commands.spawn((Name::new("Installation flags"), InstallationScope));
     let filename = match *role {
         WriterRole::Desktop => "desktop.json",
-        #[cfg(any(feature = "daemon", test))]
         WriterRole::Daemon => "daemon.json",
     };
     let path = vmux_profile::ProfilePaths::current()
@@ -98,15 +100,10 @@ fn configure_release(role: Res<WriterRole>, mut commands: Commands) {
 struct CacheContext<'w, 's> {
     role: Res<'w, WriterRole>,
     credentials: Query<'w, 's, &'static vmux_feature::http::Credential>,
-    #[cfg(feature = "account-cloud")]
-    roots: Query<'w, 's, (Entity, &'static vmux_account::Server), With<vmux_account::Root>>,
-    #[cfg(feature = "account-cloud")]
-    accounts: Query<
-        'w,
-        's,
-        (&'static ChildOf, &'static vmux_account::Binding),
-        With<vmux_account::Account>,
-    >,
+    #[cfg(feature = "cloud")]
+    roots: Query<'w, 's, (Entity, &'static crate::Server), With<crate::Root>>,
+    #[cfg(feature = "cloud")]
+    accounts: Query<'w, 's, (&'static ChildOf, &'static crate::Binding), With<crate::Account>>,
 }
 
 impl CacheContext<'_, '_> {
@@ -117,11 +114,7 @@ impl CacheContext<'_, '_> {
         source: Option<&vmux_feature::http::CredentialSource>,
     ) -> (String, Option<String>, Option<String>) {
         let credential = source.and_then(|source| self.credentials.get(source.0).ok());
-        let is_daemon = match *self.role {
-            WriterRole::Desktop => false,
-            #[cfg(any(feature = "daemon", test))]
-            WriterRole::Daemon => true,
-        };
+        let is_daemon = matches!(*self.role, WriterRole::Daemon);
         if is_daemon {
             let Some(credential) = credential else {
                 return ("anonymous".into(), None, None);
@@ -149,7 +142,7 @@ impl CacheContext<'_, '_> {
                 Some(workspace),
             );
         }
-        #[cfg(feature = "account-cloud")]
+        #[cfg(feature = "cloud")]
         if let Ok((root, server)) = self.roots.single() {
             for (owner, binding) in &self.accounts {
                 if owner.parent() != root || binding.server != server.to_string() {
@@ -249,14 +242,14 @@ fn bind_cache(
     }
 }
 
-#[cfg(feature = "account-cloud")]
+#[cfg(feature = "cloud")]
 fn bind_credentials(
     providers: Query<
         (Entity, &Name, Option<&vmux_feature::http::CredentialSource>),
         With<ReleaseProvider>,
     >,
-    roots: Query<Entity, With<vmux_account::Root>>,
-    brokers: Query<(Entity, &ChildOf, &vmux_account::control::ControlBroker)>,
+    roots: Query<Entity, With<crate::Root>>,
+    brokers: Query<(Entity, &ChildOf, &crate::control::ControlBroker)>,
     mut commands: Commands,
 ) {
     let Ok(root) = roots.single() else {
@@ -274,7 +267,7 @@ fn bind_credentials(
             commands
                 .spawn((
                     Name::new("Feature authorization"),
-                    vmux_account::control::ControlBroker {
+                    crate::control::ControlBroker {
                         environment: name.as_str().into(),
                     },
                     ChildOf(root),
@@ -317,7 +310,7 @@ mod cache_context_tests {
             .single(world)
             .unwrap();
         world.entity_mut(scope).insert((
-            crate::feature_flag_identity::Location(directory.path().join("installation-id")),
+            identity::Location(directory.path().join("installation-id")),
             Context::installation("10000000-0000-0000-0000-000000000001"),
         ));
         world

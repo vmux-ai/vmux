@@ -9,9 +9,9 @@ use vmux_feature::Provider;
 use vmux_feature::http::Endpoint;
 
 #[cfg(target_os = "macos")]
-use crate::feature_flags::Configured;
+use super::Configured;
 
-pub(crate) struct FeatureFlagsPlugin;
+pub struct FeatureFlagsPlugin;
 
 impl Plugin for FeatureFlagsPlugin {
     fn build(&self, app: &mut App) {
