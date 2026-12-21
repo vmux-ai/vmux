@@ -40,24 +40,26 @@ pub(crate) struct AcpRuntimePlugin;
 impl bevy_app::Plugin for AcpRuntimePlugin {
     fn build(&self, app: &mut App) {
         AcpSessions::add_channels(app);
-        app.add_plugins((AcpProjectionPlugin, route::RoutePlugin, query::QueryPlugin))
-            .add_observer(state::project_config)
-            .add_observer(state::project_status)
-            .add_observer(state::project_approval)
-            .configure_sets(
-                Update,
-                (
-                    RuntimePhase::Spawn,
-                    RuntimePhase::ApplySpawn,
-                    RuntimePhase::Route,
-                    RuntimePhase::ApplyRoute,
-                    RuntimePhase::Query,
-                )
-                    .chain(),
+        app.add_plugins((
+            AcpProjectionPlugin,
+            route::RoutePlugin,
+            query::QueryPlugin,
+            state::StatePlugin,
+        ))
+        .configure_sets(
+            Update,
+            (
+                RuntimePhase::Spawn,
+                RuntimePhase::ApplySpawn,
+                RuntimePhase::Route,
+                RuntimePhase::ApplyRoute,
+                RuntimePhase::Query,
             )
-            .add_systems(Update, spawn.in_set(RuntimePhase::Spawn))
-            .add_systems(Update, ApplyDeferred.in_set(RuntimePhase::ApplySpawn))
-            .add_systems(Update, ApplyDeferred.in_set(RuntimePhase::ApplyRoute));
+                .chain(),
+        )
+        .add_systems(Update, spawn.in_set(RuntimePhase::Spawn))
+        .add_systems(Update, ApplyDeferred.in_set(RuntimePhase::ApplySpawn))
+        .add_systems(Update, ApplyDeferred.in_set(RuntimePhase::ApplyRoute));
     }
 }
 
