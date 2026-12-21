@@ -17,9 +17,22 @@ host = [
     "vmux_ecs/host",
     "vmux_ecs/product",
     "dep:bevy_app",
-    "dep:vmux_window",
+    "dep:bevy_ecs",
+    "dep:bevy_tasks",
+    "dep:chrono",
+    "dep:crossbeam-channel",
+    "dep:ring",
+    "dep:ron",
+    "dep:toml",
+    "dep:tracing",
+    "dep:url",
+    "dep:vmux_job",
     "dep:vmux_page",
+    "dep:vmux_path",
+    "dep:vmux_profile",
     "dep:vmux_tool",
+    "dep:vmux_window",
+    "dep:zeroize",
 ]
 
 [lib]
@@ -27,37 +40,33 @@ path = "src/lib.rs"
 
 [dependencies]
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+bevy_app = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
+bevy_tasks = { workspace = true, optional = true }
+chrono = { workspace = true, optional = true }
+crossbeam-channel = { workspace = true, optional = true }
+dioxus = { workspace = true, optional = true }
+ring = { version = "0.17", optional = true }
 rkyv = { workspace = true }
+ron = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+toml = { workspace = true, optional = true }
+tracing = { version = "0.1", optional = true }
+url = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["contracts"] }
+vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job", optional = true }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
-vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
-
-[target.'cfg(not(target_os = "ios"))'.dependencies]
-bevy_app = { workspace = true, optional = true }
-bevy_ecs = { workspace = true }
-bevy_tasks = { workspace = true }
-chrono = { workspace = true }
-crossbeam-channel = { workspace = true }
-vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"], optional = true }
-ring = "0.17"
-ron = { workspace = true }
-toml = { workspace = true }
-tracing = "0.1"
-url = { workspace = true }
-vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
-vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
-vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile" }
+vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = true }
+vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile", optional = true }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
-zeroize = "1"
+vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
+vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"], optional = true }
+zeroize = { version = "1", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
-dioxus = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile = "3"

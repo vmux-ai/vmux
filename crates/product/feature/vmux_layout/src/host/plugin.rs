@@ -32,7 +32,7 @@ pub struct LayoutRuntimePlugin;
 
 impl Plugin for LayoutRuntimePlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(ui)]
+        #[cfg(all(ui, feature = "ui"))]
         {
             app.add_plugins((
                 crate::ui::LayoutPage::plugin(),
@@ -167,7 +167,7 @@ fn sync_header_visibility(
 #[vmux_page::page(page = "error")]
 pub struct ErrorPage;
 
-#[cfg(all(test, ui))]
+#[cfg(all(test, feature = "ui"))]
 mod tests {
     use super::*;
 

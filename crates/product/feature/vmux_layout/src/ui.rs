@@ -6,7 +6,7 @@ use self::side_sheet::SideSheetView;
 use self::state::LayoutUi;
 use self::workflow::{WorkflowModalHandle, WorkflowPopup};
 use dioxus::prelude::*;
-#[cfg(host)]
+#[cfg(feature = "host")]
 pub(crate) use error::ErrorPage;
 use vmux_command::CommandBarPanel;
 use vmux_page::{
@@ -33,6 +33,7 @@ mod update;
 mod window_drag;
 mod workflow;
 
+#[cfg(feature = "host")]
 #[vmux_page::page(
     component = Page,
     states = [vmux_ui::theme::ThemeUiState, crate::state::LayoutUiState, vmux_api::extension::ExtensionsUiState, vmux_api::command_bar::CommandBarUiState, vmux_api::input::KeyClaimsUiState, vmux_api::annotation::AnnotationUiState],

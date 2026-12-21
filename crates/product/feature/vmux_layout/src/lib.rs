@@ -24,7 +24,7 @@ pub use topology::{
     LayoutPlugin, Pane, PaneId, PaneSet, PaneSize, PaneSplit, PaneSplitDirection, SelectRequest,
     SelectionChanged, SpawnSeq,
 };
-#[cfg(all(host, feature = "host"))]
+#[cfg(feature = "host")]
 pub use vmux_ecs::LayoutStartupSet;
 pub use workspace::{
     SelectWorkspaceStack, SelectWorkspaceTab, TogglePaneZoom, WorkspacePlugin, WorkspaceSet,
@@ -32,7 +32,7 @@ pub use workspace::{
     WorkspaceTabSelected, WorkspaceZoomed,
 };
 
-#[cfg(all(host, feature = "host"))]
+#[cfg(feature = "host")]
 pub use host::{
     Browser, BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest,
     CloseRequiresConfirmation, CloseStackReason, CloseStackRequest, ContributedCommandChosen,
@@ -69,13 +69,13 @@ pub mod protocol;
 #[cfg(feature = "contracts")]
 pub mod state;
 
-#[cfg(all(ui, feature = "host"))]
+#[cfg(all(ui, feature = "ui"))]
 pub mod ui;
 
-#[cfg(all(host, feature = "settings"))]
+#[cfg(feature = "settings")]
 pub mod settings;
 
-#[cfg(all(host, feature = "host"))]
-pub mod host;
 #[cfg(feature = "host")]
+pub mod host;
+#[cfg(any(feature = "host", all(ui, feature = "ui")))]
 mod platform;

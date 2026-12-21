@@ -1,14 +1,22 @@
+#[cfg(feature = "host")]
 use std::fs::{File, Metadata, OpenOptions};
+#[cfg(feature = "host")]
 use std::io;
+#[cfg(feature = "host")]
 use std::mem::transmute;
 
+#[cfg(feature = "host")]
 use bevy::prelude::{Color, Entity};
+#[cfg(feature = "host")]
 use bevy::winit::WINIT_WINDOWS;
+#[cfg(feature = "host")]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::LayoutPlatform;
+#[cfg(feature = "host")]
 use super::unix::Host as UnixHost;
 
+#[cfg(feature = "host")]
 unsafe extern "C" {
     fn objc_msgSend(obj: *mut libc::c_void, sel: *const libc::c_void, ...) -> *mut libc::c_void;
     fn sel_registerName(name: *const libc::c_char) -> *const libc::c_void;
@@ -17,30 +25,37 @@ unsafe extern "C" {
 pub(crate) struct Host;
 
 impl LayoutPlatform for Host {
+    #[cfg(feature = "host")]
     fn metadata_identity(metadata: &Metadata) -> Option<(u64, u64)> {
         UnixHost::metadata_identity(metadata)
     }
 
+    #[cfg(feature = "host")]
     fn apply_regular_read_flags(options: &mut OpenOptions) {
         UnixHost::apply_regular_read_flags(options);
     }
 
+    #[cfg(feature = "host")]
     fn try_lock_exclusive(file: &File) -> io::Result<bool> {
         UnixHost::try_lock_exclusive(file)
     }
 
+    #[cfg(feature = "host")]
     fn file_descriptor_id(file: &File) -> Option<String> {
         UnixHost::file_descriptor_id(file)
     }
 
+    #[cfg(feature = "host")]
     fn default_window_background() -> Color {
         Color::NONE
     }
 
+    #[cfg(feature = "host")]
     fn supports_window_buttons() -> bool {
         true
     }
 
+    #[cfg(feature = "host")]
     fn set_window_buttons_visible(window: Entity, visible: bool) -> bool {
         WINIT_WINDOWS.with_borrow(|windows| {
             let Some(window) = windows.get_window(window) else {
@@ -86,6 +101,7 @@ impl LayoutPlatform for Host {
         })
     }
 
+    #[cfg(all(ui, feature = "ui"))]
     fn uses_native_bookmark_context_menu() -> bool {
         true
     }
