@@ -1,4 +1,6 @@
 #[cfg(feature = "runtime")]
+use std::collections::VecDeque;
+#[cfg(feature = "runtime")]
 use std::fs;
 #[cfg(feature = "runtime")]
 use std::io;
@@ -10,7 +12,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[cfg(feature = "runtime")]
+use vmux_acp::{AcpAgentConfig, AgentSettings};
+#[cfg(feature = "runtime")]
+use vmux_feature::settings::SettingsSection;
+
+#[cfg(feature = "runtime")]
 use crate::render::SanitizedTerminalText;
+#[cfg(feature = "runtime")]
+use crate::start_tui::state::ConfiguredAgent;
 
 #[cfg(feature = "runtime")]
 pub(crate) struct TuiFs;
@@ -25,7 +34,6 @@ impl TuiFs {
         let _ = fs::remove_dir_all(path);
     }
 
-    #[cfg(feature = "runtime")]
     pub(crate) fn home_dir() -> PathBuf {
         std::env::var_os("HOME")
             .filter(|value| !value.is_empty())
@@ -33,12 +41,10 @@ impl TuiFs {
             .unwrap_or_else(|| PathBuf::from("/"))
     }
 
-    #[cfg(feature = "runtime")]
     pub(crate) fn is_dir(path: &Path) -> bool {
         fs::metadata(path).is_ok_and(|meta| meta.is_dir())
     }
 
-    #[cfg(feature = "runtime")]
     pub(crate) fn list_dir(path: &Path, show_hidden: bool) -> Vec<(String, PathBuf, bool)> {
         let Ok(read_dir) = fs::read_dir(path) else {
             return Vec::new();
@@ -63,7 +69,6 @@ impl TuiFs {
         entries
     }
 
-    #[cfg(feature = "runtime")]
     pub(crate) fn read_preview(path: &Path, max_lines: usize) -> Vec<String> {
         let mut options = fs::OpenOptions::new();
         options.read(true);
@@ -98,7 +103,6 @@ impl TuiFs {
             .collect()
     }
 
-    #[cfg(feature = "runtime")]
     pub(crate) fn login_shell() -> Option<String> {
         let uid = unsafe { libc::getuid() };
         let mut capacity = 1024usize;
@@ -140,40 +144,6 @@ impl TuiFs {
         None
     }
 
-    #[cfg(feature = "runtime")]
-    pub(crate) fn is_macos_dark_mode() -> bool {
-        #[cfg(target_os = "macos")]
-        {
-            const MAX_PLIST_BYTES: u64 = 1024 * 1024;
-            let plist = Self::home_dir().join("Library/Preferences/.GlobalPreferences.plist");
-            let mut options = fs::OpenOptions::new();
-            options.read(true);
-            options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
-            let Ok(file) = options.open(plist) else {
-                return true;
-            };
-            if !file
-                .metadata()
-                .is_ok_and(|meta| meta.file_type().is_file() && meta.len() <= MAX_PLIST_BYTES)
-            {
-                return true;
-            }
-            let mut bytes = Vec::new();
-            if io::Read::read_to_end(&mut io::Read::take(file, MAX_PLIST_BYTES + 1), &mut bytes)
-                .is_err()
-                || bytes.len() as u64 > MAX_PLIST_BYTES
-            {
-                return true;
-            }
-            Self::plist_has_dark_style(&bytes)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            true
-        }
-    }
-
-    #[cfg(any(test, all(feature = "runtime", target_os = "macos")))]
     pub(crate) fn plist_has_dark_style(bytes: &[u8]) -> bool {
         const KEY: &[u8] = b"AppleInterfaceStyle";
         bytes.windows(KEY.len()).enumerate().any(|(idx, window)| {
@@ -186,6 +156,140 @@ impl TuiFs {
                     .first()
                     .is_none_or(|next| !next.is_ascii_alphanumeric())
         })
+    }
+
+    pub(crate) fn git_branch(workspace: &Path) -> Option<String> {
+        let mut current = Some(workspace);
+        let mut head_path = None;
+        while let Some(dir) = current {
+            let git_entry = dir.join(".git");
+            if let Ok(meta) = fs::symlink_metadata(&git_entry) {
+                if meta.is_dir() {
+                    head_path = Some(git_entry.join("HEAD"));
+                    break;
+                }
+                if meta.file_type().is_file() {
+                    let content =
+                        vmux_path::BoundedFile::read_regular_to_string(&git_entry, 4096).ok()?;
+                    let raw = content.trim().strip_prefix("gitdir:")?.trim();
+                    let git_dir = if Path::new(raw).is_absolute() {
+                        PathBuf::from(raw)
+                    } else {
+                        dir.join(raw)
+                    };
+                    head_path = Some(git_dir.join("HEAD"));
+                    break;
+                }
+                return None;
+            }
+            current = dir.parent();
+        }
+        let head_path = head_path?;
+        let content =
+            vmux_path::BoundedFile::read_following_symlinks_to_string(&head_path, 4096).ok()?;
+        let line = content.trim();
+        if let Some(reference) = line.strip_prefix("ref: refs/heads/") {
+            return Some(reference.to_string());
+        }
+        if let Some(reference) = line.strip_prefix("ref: ") {
+            return Some(reference.to_string());
+        }
+        let short: String = line.chars().take(7).collect();
+        (short.chars().count() == 7).then_some(short)
+    }
+
+    pub(crate) fn load_agents() -> Vec<ConfiguredAgent> {
+        const MAX_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
+        let settings_path = vmux_ecs::profile::ProfilePaths::current().settings();
+        let settings = vmux_path::BoundedFile::read_following_symlinks_to_string(
+            &settings_path,
+            MAX_SETTINGS_BYTES,
+        )
+        .ok()
+        .map(|raw| AgentSettings::from_ron(&raw))
+        .unwrap_or_default();
+        let configs: Vec<AcpAgentConfig> = if settings.acp.is_empty() {
+            AgentSettings::default().acp
+        } else {
+            settings.acp
+        };
+        configs
+            .into_iter()
+            .map(|config| {
+                let trimmed = config.command.trim();
+                let installed =
+                    !trimmed.is_empty() && vmux_path::Executable::find(trimmed).is_some();
+                ConfiguredAgent {
+                    id: config.id,
+                    name: config.name,
+                    command: config.command,
+                    args: config.args,
+                    env: config.env,
+                    installed,
+                }
+            })
+            .collect()
+    }
+
+    pub(crate) fn list_filtered_workspace_files(
+        root: &Path,
+        query: &str,
+        limit: usize,
+    ) -> Vec<String> {
+        if limit == 0 || !root.is_dir() {
+            return Vec::new();
+        }
+        let needle = query.trim().to_ascii_lowercase();
+        let mut results = Vec::new();
+        let mut queue = VecDeque::new();
+        queue.push_back((root.to_path_buf(), 0usize));
+        let mut visited = 0usize;
+        while let Some((dir, depth)) = queue.pop_front() {
+            if visited >= 256 || results.len() >= limit {
+                break;
+            }
+            visited += 1;
+            let Ok(read_dir) = fs::read_dir(&dir) else {
+                continue;
+            };
+            let mut entries: Vec<PathBuf> = read_dir.flatten().map(|entry| entry.path()).collect();
+            entries.sort();
+            for path in entries {
+                let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+                    continue;
+                };
+                if matches!(
+                    name,
+                    ".git" | "target" | "node_modules" | ".vmux" | ".next" | "dist" | "build"
+                ) {
+                    continue;
+                }
+                let Ok(metadata) = fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if metadata.file_type().is_symlink() {
+                    continue;
+                }
+                let relative = path
+                    .strip_prefix(root)
+                    .unwrap_or(&path)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if metadata.is_dir() {
+                    if depth < 4 {
+                        queue.push_back((path, depth + 1));
+                    }
+                    continue;
+                }
+                if needle.is_empty() || relative.to_ascii_lowercase().contains(&needle) {
+                    results.push(relative);
+                    if results.len() >= limit {
+                        break;
+                    }
+                }
+            }
+        }
+        results
     }
 
     pub(crate) fn list_workspace_files(root: &Path, ext_filter: Option<&str>) -> Vec<String> {
@@ -231,31 +335,10 @@ impl TuiFs {
         results
     }
 
-    pub(crate) fn read_text_file(path: &Path) -> Result<String, String> {
-        vmux_path::BoundedFile::read_regular_to_string(path, 2 * 1024 * 1024)
-            .map_err(|error| error.to_string())
-    }
-
-    pub(crate) fn write_text_file(path: &Path, content: &str) -> Result<(), String> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        }
-        vmux_path::AtomicFile::write_with_mode(path, content.as_bytes(), 0o644)
-            .map_err(|error| error.to_string())
-    }
-
-    fn open_regular_append(path: &Path) -> Result<fs::File, String> {
+    pub(crate) fn validate_pipe_target(path: &Path) -> Result<(), String> {
         if let Ok(meta) = fs::symlink_metadata(path)
             && !meta.file_type().is_file()
             && !meta.file_type().is_symlink()
-        {
-            return Err(format!(
-                "pipe-pane destination is not a regular file: {}",
-                path.display()
-            ));
-        }
-        if let Ok(meta) = fs::metadata(path)
-            && !meta.file_type().is_file()
         {
             return Err(format!(
                 "pipe-pane destination is not a regular file: {}",
@@ -281,18 +364,7 @@ impl TuiFs {
                 path.display()
             ));
         }
-        Ok(file)
-    }
-
-    pub(crate) fn validate_pipe_target(path: &Path) -> Result<(), String> {
-        let _ = Self::open_regular_append(path)?;
         Ok(())
-    }
-
-    pub(crate) fn knowledge_root() -> PathBuf {
-        vmux_ecs::profile::ProfilePaths::current()
-            .config()
-            .join("knowledge")
     }
 
     pub(crate) fn list_docker_containers() -> Result<Vec<(String, String, String, String)>, String>
@@ -359,6 +431,8 @@ impl TuiFs {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::TuiFs;
 
     #[test]
@@ -372,5 +446,30 @@ mod tests {
         assert!(TuiFs::plist_has_dark_style(
             b"bplist00\x5f\x10\x13AppleInterfaceStyle\x54Dark"
         ));
+    }
+
+    #[test]
+    fn git_branch_rejects_oversized_head() {
+        let temp = tempfile::tempdir().unwrap();
+        let git_dir = temp.path().join(".git");
+        fs::create_dir_all(&git_dir).unwrap();
+        fs::write(
+            git_dir.join("HEAD"),
+            format!("ref: refs/heads/{}", "a".repeat(5000)),
+        )
+        .unwrap();
+        assert_eq!(TuiFs::git_branch(temp.path()), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_branch_does_not_block_on_fifo_head() {
+        let temp = tempfile::tempdir().unwrap();
+        let git_dir = temp.path().join(".git");
+        fs::create_dir_all(&git_dir).unwrap();
+        let head = git_dir.join("HEAD");
+        let c_head = std::ffi::CString::new(head.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_head.as_ptr(), 0o600) }, 0);
+        assert_eq!(TuiFs::git_branch(temp.path()), None);
     }
 }

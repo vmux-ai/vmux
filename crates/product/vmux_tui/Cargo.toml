@@ -27,13 +27,11 @@ runtime = [
     "dep:uuid",
     "dep:vmux_acp",
     "dep:vmux_api",
-    "dep:vmux_app",
     "dep:vmux_command",
     "dep:vmux_ecs",
     "dep:vmux_feature",
     "dep:vmux_flex",
     "dep:vmux_git",
-    "dep:vmux_input",
     "dep:vmux_job",
     "dep:vmux_layout",
     "dep:vmux_path",
@@ -73,24 +71,11 @@ tokio = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 vmux_acp = { version = "=0.0.35", path = "../feature/vmux_acp", default-features = false, features = ["service"], optional = true }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", optional = true, features = ["product"] }
-vmux_app = { version = "=0.0.35", path = "../vmux_app", features = [
-    "ecs",
-    "jobs",
-    "flex",
-    "runtime",
-    "setting",
-    "command",
-    "layout",
-    "layout-runtime",
-    "space",
-    "shortcut",
-], optional = true }
 vmux_command = { version = "=0.0.35", path = "../feature/vmux_command", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["cli", "host", "product"], optional = true }
 vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"], optional = true }
-vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
+vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", features = ["window"], optional = true }
 vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", default-features = false, features = ["tui"], optional = true }
-vmux_input = { version = "=0.0.35", path = "../feature/vmux_input", optional = true }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job", optional = true }
 vmux_layout = { version = "=0.0.35", path = "../feature/vmux_layout", features = ["host"], optional = true }
 vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path", optional = true }

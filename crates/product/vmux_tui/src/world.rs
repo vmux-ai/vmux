@@ -5,7 +5,6 @@ use bevy::input::InputPlugin as BevyInputPlugin;
 use bevy::prelude::*;
 use bevy::window::{ExitCondition, PrimaryWindow, WindowPlugin, WindowResolution};
 use vmux_api::{BinEvent, UiEventPermissions};
-use vmux_app::VmuxPlugin;
 use vmux_command::{CommandBarOpenRequest, CommandInvocation, ReadCommandRequests};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::event::TerminalUiState;
@@ -93,24 +92,28 @@ impl Plugin for TuiRuntimePlugin {
                     exit_condition: ExitCondition::DontExit,
                     ..default()
                 },
-                VmuxPlugin::builder()
-                    .ecs(true)
-                    .jobs(true)
-                    .flex(true)
-                    .runtime(true)
-                    .setting(true)
-                    .command(true)
-                    .layout(true)
-                    .layout_runtime(true)
-                    .space(true)
-                    .shortcut(true)
-                    .build(),
+                vmux_ecs::ScheduleExecutorPlugin::default(),
+                vmux_ecs::PrimitivesPlugin,
+                vmux_ecs::OperationPlugin,
+                vmux_ecs::ShutdownPlugin,
+                vmux_job::JobsPlugin,
+                vmux_flex::FlexPlugin,
+                vmux_flex::WindowViewportPlugin,
+                vmux_ecs::profile::ProfilePlugin,
+                vmux_ecs::page::PagePlugin,
+            ))
+            .add_plugins((
+                vmux_setting::SettingsPlugin,
+                vmux_command::CommandPlugin,
+                vmux_layout::LayoutPlugin,
+                vmux_layout::LayoutRuntimePlugin,
+                vmux_space::SpacePlugin,
+                vmux_shortcut::ShortcutPlugin,
                 ServiceBridgePlugin {
                     prefer_daemon: self.prefer_daemon,
                 },
                 vmux_project::filesystem::FilesystemPlugin,
                 TerminalPlugin,
-                vmux_input::InputPlugin,
             ))
             .add_message::<PageOpenRequest>()
             .add_message::<TuiQuitRequest>()
@@ -386,10 +389,16 @@ fn apply_config(
         }
     }
     terminal_settings.confirm_close = false;
-    let detected = if TuiFs::is_macos_dark_mode() {
-        ResolvedScheme::Dark
-    } else {
+    let detected = if cfg!(target_os = "macos")
+        && vmux_path::BoundedFile::read_following_symlinks(
+            TuiFs::home_dir().join("Library/Preferences/.GlobalPreferences.plist"),
+            1024 * 1024,
+        )
+        .is_ok_and(|bytes| !TuiFs::plist_has_dark_style(&bytes))
+    {
         ResolvedScheme::Light
+    } else {
+        ResolvedScheme::Dark
     };
     for mut system in &mut appearance {
         system.0 = Some(detected);

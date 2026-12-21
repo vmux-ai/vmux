@@ -6,7 +6,7 @@ use vmux_ecs::service::{ServiceConnected, ServiceRequest};
 use vmux_ecs::{UiEvent, UiStateWriter};
 use vmux_tui_dom::TuiAnimationActive;
 
-use crate::driver::start_fs::WorkspaceProbe;
+use crate::driver::io::TuiFs;
 
 use super::contract::{
     RunStatusKind, StartApproveToolRequest, StartCancelTurnRequest, StartClearTranscriptRequest,
@@ -287,8 +287,11 @@ fn on_file_query(
     let Ok(mut session) = sessions.get_mut(input.page) else {
         return;
     };
-    session.file_suggestions =
-        WorkspaceProbe::list_files(Path::new(&session.workspace), &input.payload.query, 8);
+    session.file_suggestions = TuiFs::list_filtered_workspace_files(
+        Path::new(&session.workspace),
+        &input.payload.query,
+        8,
+    );
     session.dirty = true;
 }
 

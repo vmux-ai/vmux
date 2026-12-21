@@ -2,7 +2,7 @@ use std::path::Path;
 
 use bevy::prelude::*;
 
-use crate::driver::start_fs::WorkspaceProbe;
+use crate::driver::io::TuiFs;
 
 use super::contract::{
     ConfigOption, PendingApproval, RecentSessionEntry, RunStatusKind, StartInitRequest, StartPhase,
@@ -54,7 +54,7 @@ pub(crate) struct StartSession {
 
 impl StartSession {
     pub(crate) fn from_init(request: &StartInitRequest) -> Self {
-        let agents = WorkspaceProbe::load_agents();
+        let agents = TuiFs::load_agents();
         let selected_agent_id = request
             .agent
             .as_deref()
@@ -69,7 +69,7 @@ impl StartSession {
         } else {
             request.workspace.clone()
         };
-        let git_branch = WorkspaceProbe::git_branch(Path::new(&workspace));
+        let git_branch = TuiFs::git_branch(Path::new(&workspace));
         let mut session = Self {
             workspace,
             git_branch,
