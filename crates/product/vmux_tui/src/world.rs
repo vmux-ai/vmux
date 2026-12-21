@@ -112,6 +112,7 @@ impl Plugin for TuiRuntimePlugin {
                 ServiceBridgePlugin {
                     prefer_daemon: self.prefer_daemon,
                 },
+                vmux_project::ProjectPlugin,
                 vmux_project::filesystem::FilesystemPlugin,
                 TerminalPlugin,
             ))
