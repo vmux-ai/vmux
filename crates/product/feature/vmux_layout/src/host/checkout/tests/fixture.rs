@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
-use vmux_ecs::{Operation, OperationState, OperationTarget, OperationTargetRevision};
+use vmux_ecs::{
+    Operation, OperationPlugin, OperationState, OperationTarget, OperationTargetRevision,
+};
 
 use super::super::*;
 use crate::tab::TabWorktree;
@@ -62,7 +64,7 @@ impl CheckoutFixture {
         .unwrap();
         std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, CheckoutPlugin));
+        app.add_plugins((MinimalPlugins, OperationPlugin, CheckoutPlugin));
         let target = app.world_mut().spawn_empty().id();
         let operation = app
             .world_mut()
@@ -323,7 +325,7 @@ impl CheckoutFixture {
 
     pub(super) fn restart_and_recover(&mut self) {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, CheckoutPlugin));
+        app.add_plugins((MinimalPlugins, OperationPlugin, CheckoutPlugin));
         self.app = app;
         let operation = self
             .app

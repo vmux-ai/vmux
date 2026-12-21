@@ -34,18 +34,29 @@ impl ComputedNode {
             ..Self::default()
         }
     }
+}
 
-    pub fn to_logical(self) -> Self {
-        let inverse_scale = self.inverse_scale_factor.max(1.0e-6);
-        Self {
-            size: self.size * inverse_scale,
-            center: self.center * inverse_scale,
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LogicalComputedNode(pub ComputedNode);
+
+impl From<ComputedNode> for LogicalComputedNode {
+    fn from(node: ComputedNode) -> Self {
+        let inverse_scale = node.inverse_scale_factor.max(1.0e-6);
+        Self(ComputedNode {
+            size: node.size * inverse_scale,
+            center: node.center * inverse_scale,
             padding: Insets {
-                min: self.padding.min * inverse_scale,
-                max: self.padding.max * inverse_scale,
+                min: node.padding.min * inverse_scale,
+                max: node.padding.max * inverse_scale,
             },
             inverse_scale_factor: 1.0,
-        }
+        })
+    }
+}
+
+impl From<&ComputedNode> for LogicalComputedNode {
+    fn from(node: &ComputedNode) -> Self {
+        Self::from(*node)
     }
 }
 
@@ -137,7 +148,7 @@ mod tests {
             ..ComputedNode::at(Vec2::new(788.0, 84.0), Vec2::new(1544.0, 168.0))
         };
 
-        let logical = rect.to_logical();
+        let logical = LogicalComputedNode::from(rect).0;
 
         assert_eq!(logical.size, Vec2::new(772.0, 84.0));
         assert_eq!(ComputedNodeOps(&logical).min(), Vec2::new(8.0, 0.0));
@@ -180,7 +191,7 @@ mod tests {
         let rect = ComputedNode::from_origin(Vec2::new(400.0, 300.0));
 
         assert_eq!(ComputedNodeOps(&rect).scale(), 1.0);
-        assert_eq!(rect.to_logical(), rect);
+        assert_eq!(LogicalComputedNode::from(rect).0, rect);
         assert_eq!(ComputedNodeOps(&rect).min(), Vec2::ZERO);
     }
 

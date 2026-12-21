@@ -1,6 +1,5 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use vmux_command::CommandRuntimePlugin;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::store::StoreAppExt;
 use vmux_ecs::terminal::TerminalLaunch;
@@ -41,9 +40,6 @@ impl Plugin for ArchivePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        if !app.is_plugin_added::<CommandRuntimePlugin>() {
-            app.add_plugins(CommandRuntimePlugin);
-        }
         app.register_stored::<ArchivedPage>()
             .register_stored::<ArchivedPagePosition>()
             .register_stored::<ArchivedTabPage>()

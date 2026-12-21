@@ -1,7 +1,7 @@
 use super::dialog::{FolderPicked, InitializeGitRequested, InitializeGitTask, InitializePrompt};
 use super::*;
 use std::path::Path;
-use vmux_ecs::{Operation, OperationTarget, OperationTargetRevision, UiEvent};
+use vmux_ecs::{Operation, OperationPlugin, OperationTarget, OperationTargetRevision, UiEvent};
 use vmux_layout::worktree::{PreparedCheckout, SelectBranchCheckout};
 
 #[derive(Resource, Default)]
@@ -34,6 +34,7 @@ impl Composers {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
+            OperationPlugin,
             CheckoutPlugin,
             WorkspacePlugin,
         ))

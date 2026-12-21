@@ -1,7 +1,7 @@
 use bevy_app::Last;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
-use vmux_app::flex::{FlexDirection, Val};
+use vmux_app::flex::{FlexDirection, LogicalComputedNode, Val};
 use vmux_app::prelude::*;
 use vmux_tui::prelude::*;
 
@@ -297,7 +297,7 @@ fn render_workspace(
         let Ok(node) = computed.get(pane.flex_node) else {
             continue;
         };
-        let logical = node.to_logical();
+        let logical = LogicalComputedNode::from(node).0;
         let x0 = body_rect
             .x
             .saturating_add((logical.center.x - logical.size.x / 2.0).round().max(0.0) as u16);

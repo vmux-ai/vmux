@@ -1,7 +1,5 @@
 crates/product/feature/vmux_acp/src/remote.rs|RemoteRequestPlugin|vmux_ecs::OperationPlugin
 crates/product/feature/vmux_knowledge/src/rename.rs|KnowledgeRenamePlugin|crate::KnowledgeGraphPlugin
-crates/product/feature/vmux_layout/src/host/archive.rs|ArchivePlugin|CommandRuntimePlugin
-crates/product/feature/vmux_layout/src/host/checkout.rs|CheckoutPlugin|OperationPlugin
 crates/product/feature/vmux_layout/src/host/hosted_page/routing.rs|HostedPagePlugin|PagePlugin
 crates/product/feature/vmux_tool/src/runtime.rs|ToolRuntimePlugin|io::ObservationIoPlugin
 crates/sdk/vmux_ecs/src/agent/routing.rs|AgentRequestRoutePlugin<T>|AgentRequestDispatchPlugin
