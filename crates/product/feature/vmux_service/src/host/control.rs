@@ -88,19 +88,6 @@ struct Installed {
     binding: Binding,
 }
 
-struct InstalledOrder<'a>(&'a Installed);
-
-impl InstalledOrder<'_> {
-    fn permits(&self, epoch: u64, generation: u64, revision: u64) -> bool {
-        if epoch > self.0.epoch {
-            return true;
-        }
-        epoch == self.0.epoch
-            && (generation > self.0.generation
-                || generation == self.0.generation && revision > self.0.revision)
-    }
-}
-
 #[derive(Component)]
 struct HelloReply {
     client: Option<Entity>,

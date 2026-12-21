@@ -38,7 +38,7 @@ pub(crate) struct GuestControl;
 
 impl GuestControl {
     pub(crate) fn stop(settings: &Settings) -> io::Result<()> {
-        ControlSocketDriver::send_stop(&SettingsPaths(settings).guest_control())
+        ControlSocketDriver::send_stop(&SettingsPaths::from(settings).guest_control)
     }
 }
 
@@ -57,7 +57,7 @@ fn listen(mut engines: UnboundListeners, mut commands: Commands) {
         ) {
             continue;
         }
-        match Listener::bind(&SettingsPaths(settings).control_socket()) {
+        match Listener::bind(&SettingsPaths::from(settings).control_socket) {
             Ok(listener) => {
                 commands.entity(entity).insert(listener);
             }

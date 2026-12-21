@@ -228,8 +228,13 @@ mod tests {
             Revision(4),
         ));
         let mut save = SaveWorld::<With<Document>>::into_file(path.clone());
-        vmux_ecs::store::SchemaFilter(app.world().resource::<Types<DocumentStore>>())
-            .apply(&mut save);
+        let filter = app
+            .world()
+            .resource::<Types<DocumentStore>>()
+            .filter
+            .clone();
+        save.components = filter.clone();
+        save.resources = filter;
         app.world_mut().trigger_save(save);
         app.update();
         let mut restored = App::new();

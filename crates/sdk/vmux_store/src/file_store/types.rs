@@ -4,6 +4,7 @@ use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 
 pub trait FileStoreCodec: Send + Sync + 'static {
     type Snapshot: Clone + Send + Sync + 'static;
@@ -33,15 +34,22 @@ pub struct StoreScope(pub StoreTicket);
 #[derive(Resource, Default)]
 pub struct StoreTicketClock(pub u64);
 
-pub struct StoreTicketIssuer<'a>(pub &'a mut StoreTicketClock);
+#[derive(SystemParam)]
+pub struct StoreTicketIssuer<'w> {
+    clock: ResMut<'w, StoreTicketClock>,
+}
 
 impl StoreTicketIssuer<'_> {
-    pub fn issue(self, owner: Entity, path: PathBuf) -> StoreTicket {
-        self.0.0 = self.0.0.checked_add(1).expect("store generation exhausted");
+    pub fn issue(&mut self, owner: Entity, path: PathBuf) -> StoreTicket {
+        self.clock.0 = self
+            .clock
+            .0
+            .checked_add(1)
+            .expect("store generation exhausted");
         StoreTicket {
             owner,
             path,
-            generation: self.0.0,
+            generation: self.clock.0,
         }
     }
 }

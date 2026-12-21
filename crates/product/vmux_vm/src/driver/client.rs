@@ -223,7 +223,7 @@ impl EngineClient {
         self.wait_retired()?;
         self.prepare_for(&preparation)?;
         let log = crate::driver::process::ProcessFsDriver::open_regular_append(
-            &SettingsPaths(&settings).log(),
+            &SettingsPaths::from(&settings).log,
         )?;
         let mut command = Command::new(Executable::named(helper, &settings, "")?);
         command
@@ -378,7 +378,7 @@ impl EngineClient {
     }
 
     pub(crate) fn request_stop(&self) -> io::Result<()> {
-        let mut control = UnixStream::connect(SettingsPaths(&self.settings).control_socket())?;
+        let mut control = UnixStream::connect(SettingsPaths::from(&self.settings).control_socket)?;
         control.set_read_timeout(Some(Duration::from_secs(2)))?;
         control.set_write_timeout(Some(Duration::from_secs(2)))?;
         control.write_all(b"STOP\n")?;
@@ -411,13 +411,13 @@ impl EngineClient {
         } else {
             Phase::Stopped
         };
-        let paths = SettingsPaths(&self.settings);
-        let socket = paths.socket();
+        let paths = SettingsPaths::from(&self.settings);
+        let socket = paths.socket;
         Status {
             running,
             docker_ready: running && Self::ping(&socket),
             socket,
-            log: paths.log(),
+            log: paths.log,
             phase,
             failure: state.and_then(|state| state.failure),
         }
@@ -441,7 +441,7 @@ impl EngineClient {
             {
                 return Err(io::Error::other(format!(
                     "container engine stopped during startup; see {}",
-                    SettingsPaths(&self.settings).log().display()
+                    SettingsPaths::from(&self.settings).log.display()
                 )));
             }
             if status.docker_ready {
@@ -457,7 +457,7 @@ impl EngineClient {
             {
                 return Err(io::Error::other(format!(
                     "container engine exited: {status}; see {}",
-                    SettingsPaths(&self.settings).log().display()
+                    SettingsPaths::from(&self.settings).log.display()
                 )));
             }
             if Instant::now() >= deadline {
@@ -465,7 +465,7 @@ impl EngineClient {
                     io::ErrorKind::TimedOut,
                     format!(
                         "Docker did not become ready; see {}",
-                        SettingsPaths(&self.settings).log().display()
+                        SettingsPaths::from(&self.settings).log.display()
                     ),
                 ));
             }

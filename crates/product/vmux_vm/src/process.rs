@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -28,71 +28,62 @@ impl Executable {
 }
 
 #[derive(Component)]
-pub(crate) struct Process(Child, bool);
+pub(crate) struct Process {
+    pub(crate) child: Child,
+    pub(crate) supervised: bool,
+}
 
 impl Process {
     pub(crate) fn spawn(command: &mut Command) -> io::Result<Self> {
         vmux_job::process::Descriptors::isolate(command)?;
-        Ok(Self(command.stdin(Stdio::null()).spawn()?, false))
+        Ok(Self {
+            child: command.stdin(Stdio::null()).spawn()?,
+            supervised: false,
+        })
     }
 
     pub(crate) fn supervised(command: &mut Command) -> io::Result<Self> {
         vmux_job::process::Descriptors::isolate(command)?;
         command.process_group(0);
-        Ok(Self(command.stdin(Stdio::piped()).spawn()?, true))
+        Ok(Self {
+            child: command.stdin(Stdio::piped()).spawn()?,
+            supervised: true,
+        })
     }
 }
 
-pub(crate) struct ProcessControl<'a>(pub(crate) &'a mut Process);
-
-impl ProcessControl<'_> {
-    pub(crate) fn poll(&mut self) -> io::Result<Option<ExitStatus>> {
-        self.0.0.try_wait()
-    }
-
-    pub(crate) fn terminate(&mut self) -> io::Result<()> {
-        if self.poll()?.is_none() {
-            if self.0.1 {
-                self.0.0.stdin.take();
-            } else {
-                self.0.0.kill()?;
-            }
+impl From<Child> for Process {
+    fn from(child: Child) -> Self {
+        Self {
+            child,
+            supervised: false,
         }
-        Ok(())
-    }
-
-    pub(crate) fn kill(&mut self) -> io::Result<()> {
-        if self.0.1 {
-            vmux_job::process::ProcessGroup::of(self.0.0.id())?.kill()?;
-        } else if !matches!(self.poll(), Ok(Some(_))) {
-            self.0.0.kill()?;
-        }
-        self.0.0.wait()?;
-        Ok(())
     }
 }
 
 impl Drop for Process {
     fn drop(&mut self) {
-        let mut control = ProcessControl(self);
-        if matches!(control.poll(), Ok(Some(_))) {
-            if control.0.1 {
-                let _ = control.kill();
-            }
-            return;
-        }
-        if control.0.1 {
-            control.0.0.stdin.take();
+        let mut exited = matches!(self.child.try_wait(), Ok(Some(_)));
+        if !exited && self.supervised {
+            self.child.stdin.take();
             let deadline = Instant::now() + Duration::from_secs(3);
             while Instant::now() < deadline {
-                if matches!(control.poll(), Ok(Some(_))) {
-                    let _ = control.kill();
-                    return;
+                if matches!(self.child.try_wait(), Ok(Some(_))) {
+                    exited = true;
+                    break;
                 }
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
-        let _ = control.kill();
+        if self.supervised {
+            if let Ok(group) = vmux_job::process::ProcessGroup::of(self.child.id()) {
+                let _ = group.kill();
+            }
+            let _ = self.child.wait();
+        } else if !exited {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
     }
 }
 
@@ -116,38 +107,31 @@ impl NetworkProxy {
         let _lease = Lease::named(&settings.directory, "network.lock")?;
         let mut command = Command::new(Executable::find("gvproxy")?);
         vmux_job::process::Descriptors::isolate(&mut command)?;
-        let paths = SettingsPaths(&settings);
-        let sock = format!("unixgram://{}", paths.network_socket().display());
-        let api = format!("unix://{}", paths.network_api().display());
-        let port = ssh_port.to_string();
-        let child = command
-            .args(["-ssh-port", &port])
+        let paths = SettingsPaths::from(&settings);
+        let sock = format!("unixgram://{}", paths.network_socket.display());
+        let api = format!("unix://{}", paths.network_api.display());
+        command
+            .args(["-ssh-port", &ssh_port.to_string()])
             .args(["-listen-vfkit", &sock])
             .args(["-services", &api])
-            .stdin(Stdio::null())
-            .spawn()?;
-        Self::watch(child, io::stdin())
+            .stdin(Stdio::null());
+        Self::watch(command.spawn()?, io::stdin())
     }
 
     fn watch<R: Read + Send + 'static>(child: Child, mut input: R) -> io::Result<()> {
-        let mut process = Process(child, false);
-        let (sender, receiver) = mpsc::channel();
-        std::thread::Builder::new()
-            .name("vmux-network-parent".into())
-            .spawn(move || {
-                let _ = (io::copy(&mut input, &mut io::sink()), sender.send(()));
-            })?;
+        let (mut process, (tx, rx)) = (Process::from(child), mpsc::channel());
+        let builder = std::thread::Builder::new().name("vmux-network-parent".into());
+        builder.spawn(move || _ = (io::copy(&mut input, &mut io::sink()), tx.send(())))?;
         loop {
-            if let Some(status) = ProcessControl(&mut process).poll()? {
+            if let Some(status) = process.child.try_wait()? {
                 return status
                     .success()
                     .then_some(())
                     .ok_or_else(|| io::Error::other(format!("network helper exited: {status}")));
             }
-            if !matches!(receiver.try_recv(), Err(TryRecvError::Empty)) {
-                ProcessControl(&mut process).terminate()?;
-                process.0.wait()?;
-                return Ok(());
+            if !matches!(rx.try_recv(), Err(TryRecvError::Empty)) {
+                let _ = process.child.kill();
+                return process.child.wait().map(|_| ());
             }
             std::thread::sleep(Duration::from_millis(25));
         }
@@ -225,7 +209,7 @@ mod tests {
             .args(["-c", "read line; sleep 0.1; touch \"$1\"", "cleanup"])
             .arg(&marker);
         let mut process = Process::supervised(&mut command).unwrap();
-        ProcessControl(&mut process).terminate().unwrap();
+        process.child.stdin.take();
         drop(process);
         assert!(marker.exists());
     }

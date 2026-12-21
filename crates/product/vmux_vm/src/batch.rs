@@ -194,23 +194,6 @@ impl From<io::Error> for ReadError {
     }
 }
 
-struct ReadErrorCheck<'a>(&'a ReadError);
-
-impl ReadErrorCheck<'_> {
-    fn retryable(&self) -> bool {
-        matches!(
-            self.0.kind,
-            io::ErrorKind::WouldBlock
-                | io::ErrorKind::TimedOut
-                | io::ErrorKind::Interrupted
-                | io::ErrorKind::ConnectionReset
-                | io::ErrorKind::ConnectionAborted
-                | io::ErrorKind::ConnectionRefused
-                | io::ErrorKind::UnexpectedEof
-        )
-    }
-}
-
 #[derive(Component)]
 struct RetryAt(Instant);
 
@@ -222,45 +205,6 @@ struct Poll {
 
 #[derive(Component)]
 struct Observation(RunState);
-
-struct ObservationCheck<'a>(&'a Observation);
-
-impl ObservationCheck<'_> {
-    fn assess(&self, condition: Condition) -> Result<bool, String> {
-        let state = &self.0.0;
-        let ready = match condition {
-            Condition::Started => state.running,
-            Condition::Healthy => {
-                state.running
-                    && state
-                        .health
-                        .as_ref()
-                        .is_some_and(|health| health.status == "healthy")
-            }
-            Condition::Completed => {
-                !state.running && state.status == "exited" && state.exit_code == 0
-            }
-        };
-        if ready {
-            return Ok(true);
-        }
-        if !state.running && matches!(state.status.as_str(), "exited" | "dead") {
-            return Err(format!(
-                "container stopped with exit code {}",
-                state.exit_code
-            ));
-        }
-        if condition == Condition::Healthy
-            && state
-                .health
-                .as_ref()
-                .is_none_or(|health| health.status == "unhealthy")
-        {
-            return Err("container healthcheck is missing or unhealthy".into());
-        }
-        Ok(false)
-    }
-}
 
 type Roots<'w, 's> = Query<
     'w,
@@ -325,6 +269,54 @@ struct Rows<'w, 's> {
 }
 
 impl Rows<'_, '_> {
+    fn is_retryable(error: &ReadError) -> bool {
+        matches!(
+            error.kind,
+            io::ErrorKind::WouldBlock
+                | io::ErrorKind::TimedOut
+                | io::ErrorKind::Interrupted
+                | io::ErrorKind::ConnectionReset
+                | io::ErrorKind::ConnectionAborted
+                | io::ErrorKind::ConnectionRefused
+                | io::ErrorKind::UnexpectedEof
+        )
+    }
+
+    fn assess_observation(observation: &Observation, condition: Condition) -> Result<bool, String> {
+        let state = &observation.0;
+        let ready = match condition {
+            Condition::Started => state.running,
+            Condition::Healthy => {
+                state.running
+                    && state
+                        .health
+                        .as_ref()
+                        .is_some_and(|health| health.status == "healthy")
+            }
+            Condition::Completed => {
+                !state.running && state.status == "exited" && state.exit_code == 0
+            }
+        };
+        if ready {
+            return Ok(true);
+        }
+        if !state.running && matches!(state.status.as_str(), "exited" | "dead") {
+            return Err(format!(
+                "container stopped with exit code {}",
+                state.exit_code
+            ));
+        }
+        if condition == Condition::Healthy
+            && state
+                .health
+                .as_ref()
+                .is_none_or(|health| health.status == "unhealthy")
+        {
+            return Err("container healthcheck is missing or unhealthy".into());
+        }
+        Ok(false)
+    }
+
     fn candidate(&self, root: Entity) -> Option<Entity> {
         let mut selected = None;
         let mut lowest = usize::MAX;

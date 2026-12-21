@@ -675,11 +675,11 @@ fn copy_mode_mouse_wheel_clamps_cursor_and_updates_visual_selection() {
 #[test]
 fn sgr_mouse_wheel_bytes_saturates_max_coordinates() {
     assert_eq!(
-        crate::viewport::ViewportControl::sgr_mouse_wheel_bytes(true, u16::MAX, u16::MAX, 0),
+        crate::viewport::ProcessMode::sgr_mouse_wheel_bytes(true, u16::MAX, u16::MAX, 0),
         b"\x1b[<64;65535;65535M".to_vec()
     );
     assert_eq!(
-        crate::viewport::ViewportControl::sgr_mouse_wheel_bytes(false, u16::MAX, 0, 0),
+        crate::viewport::ProcessMode::sgr_mouse_wheel_bytes(false, u16::MAX, 0, 0),
         b"\x1b[<65;65535;1M".to_vec()
     );
 }

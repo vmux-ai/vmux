@@ -45,7 +45,12 @@ fn spawn_owner(app: &mut App, path: PathBuf) -> (Entity, StoreTicket) {
     let entity = app.world_mut().spawn(StorePath::new(path.clone())).id();
     let ticket = {
         let mut clock = app.world_mut().resource_mut::<StoreTicketClock>();
-        StoreTicketIssuer(&mut clock).issue(entity, path)
+        clock.0 = clock.0.checked_add(1).expect("store generation exhausted");
+        StoreTicket {
+            owner: entity,
+            path,
+            generation: clock.0,
+        }
     };
     app.world_mut()
         .entity_mut(entity)

@@ -181,9 +181,9 @@ fn configured(trigger: On<Finished<Configured>>, mut completion: Completion) {
     };
     *settings = value.0.clone();
     revision.0 += 1;
-    let paths = vmux_vm::SettingsPaths(&settings);
-    observed.0.socket = paths.socket();
-    observed.0.log = paths.log();
+    let paths = vmux_vm::SettingsPaths::from(&*settings);
+    observed.0.socket = paths.socket;
+    observed.0.log = paths.log;
     Completion::clear_error(&mut error);
 }
 

@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
 
 use super::{
-    Accepted, Clock, FoldSet, LoadCompleted, LoadRequest, Loaded, Loading, Phase, Record, Reload,
-    Retry, RetryRequest, Root, Saving, Scope, State,
+    Accepted, FoldSet, LoadCompleted, LoadRequest, Loaded, Loading, Phase, Record, Reload, Retry,
+    RetryRequest, Root, Saving, Scope, State,
 };
 
 pub(super) struct RestorePlugin;
@@ -55,7 +55,7 @@ type ResetRoots<'w, 's> = Query<
 fn reset(
     roots: ResetRoots,
     records: Query<(Entity, &ChildOf), With<Record>>,
-    mut clock: ResMut<Clock>,
+    mut tickets: vmux_ecs::store::StoreTicketIssuer,
     mut loads: MessageWriter<LoadRequest>,
     mut commands: Commands,
 ) {
@@ -68,7 +68,7 @@ fn reset(
                 commands.entity(entity).despawn();
             }
         }
-        let ticket = vmux_ecs::store::StoreTicketIssuer(&mut clock).issue(owner, root.0.clone());
+        let ticket = tickets.issue(owner, root.0.clone());
         let mut state = State::default();
         vmux_ecs::store::StateMut(&mut state).materialize();
         commands

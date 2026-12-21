@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::connection::{ConnectionIssue, ConnectionPlugin};
 use crate::control::ControlPlugin;
 use crate::driver::process::ProcessFsDriver;
-use crate::process::{Executable, Lease, Process, ProcessControl};
+use crate::process::{Executable, Lease, Process};
 use crate::{Settings, SettingsIo, SettingsPaths};
 
 pub struct EnginePlugin;
@@ -148,36 +148,6 @@ impl Runtime {
     }
 }
 
-struct LaunchCommand<'a>(&'a Launch);
-
-impl LaunchCommand<'_> {
-    fn network(&self, settings: &Settings) -> io::Result<Process> {
-        let ssh_port = ProcessFsDriver::reserve_loopback_port()?;
-        Process::supervised(
-            Command::new(Executable::named(&self.0.0, settings, " - Network")?)
-                .arg("network")
-                .arg(settings.directory.join("settings.ron"))
-                .arg(ssh_port.to_string()),
-        )
-    }
-
-    fn machine(&self, settings: &Settings) -> io::Result<Process> {
-        let configuration = settings.directory.join("settings.ron");
-        let helper = Executable::named(&self.0.0, settings, " - Linux")?;
-        #[cfg(target_os = "macos")]
-        let mut command =
-            crate::driver::sandbox::Sandbox::command(&helper, settings, &configuration)?;
-        #[cfg(not(target_os = "macos"))]
-        let mut command = {
-            let mut command = Command::new(helper);
-            command.arg("native").arg(configuration);
-            command
-        };
-        command.env("VMUX_ENGINE_PARENT", std::process::id().to_string());
-        Process::spawn(&mut command)
-    }
-}
-
 type InitializingEngines<'w, 's> = Query<
     'w,
     's,
@@ -244,7 +214,15 @@ fn initialize(mut engines: InitializingEngines, mut commands: Commands) {
             continue;
         }
         commands.entity(entity).insert(published);
-        match LaunchCommand(launcher).network(&settings) {
+        let network = ProcessFsDriver::reserve_loopback_port().and_then(|ssh_port| {
+            Process::supervised(
+                Command::new(Executable::named(&launcher.0, &settings, " - Network")?)
+                    .arg("network")
+                    .arg(settings.directory.join("settings.ron"))
+                    .arg(ssh_port.to_string()),
+            )
+        });
+        match network {
             Ok(process) => {
                 *phase = Phase::NetworkStarting;
                 commands
@@ -268,7 +246,7 @@ fn launch(
         if *phase != Phase::NetworkStarting {
             continue;
         }
-        if !SettingsPaths(settings).network_socket().exists() {
+        if !SettingsPaths::from(settings).network_socket.exists() {
             if Instant::now() >= deadline.0 {
                 *phase = Phase::Stopping;
                 commands
@@ -277,7 +255,21 @@ fn launch(
             }
             continue;
         }
-        match LaunchCommand(launcher).machine(settings) {
+        let configuration = settings.directory.join("settings.ron");
+        let machine = Executable::named(&launcher.0, settings, " - Linux").and_then(|helper| {
+            #[cfg(target_os = "macos")]
+            let mut command =
+                crate::driver::sandbox::Sandbox::command(&helper, settings, &configuration)?;
+            #[cfg(not(target_os = "macos"))]
+            let mut command = {
+                let mut command = Command::new(helper);
+                command.arg("native").arg(configuration);
+                command
+            };
+            command.env("VMUX_ENGINE_PARENT", std::process::id().to_string());
+            Process::spawn(&mut command)
+        });
+        match machine {
             Ok(process) => {
                 *phase = Phase::DockerStarting;
                 commands
@@ -311,7 +303,7 @@ fn observe(
     mut commands: Commands,
 ) {
     for (entity, owner, mut process, machine, network) in &mut processes {
-        let result = match ProcessControl(&mut process).poll() {
+        let result = match process.child.try_wait() {
             Ok(None) => continue,
             Ok(Some(status)) => {
                 if machine.is_some() && status.success() {
@@ -369,12 +361,23 @@ fn retire(
             continue;
         }
         if let Some(terminating) = terminating {
-            if Instant::now() >= terminating.0
-                && let Err(error) = ProcessControl(&mut process).kill()
-            {
-                commands
-                    .entity(owner.parent())
-                    .insert(Failure(error.to_string()));
+            if Instant::now() >= terminating.0 {
+                let result = if process.supervised {
+                    vmux_job::process::ProcessGroup::of(process.child.id())
+                        .and_then(|group| group.kill())
+                        .and_then(|()| process.child.wait().map(|_| ()))
+                } else {
+                    let kill = match process.child.try_wait() {
+                        Ok(Some(_)) => Ok(()),
+                        Ok(None) | Err(_) => process.child.kill(),
+                    };
+                    kill.and_then(|()| process.child.wait().map(|_| ()))
+                };
+                if let Err(error) = result {
+                    commands
+                        .entity(owner.parent())
+                        .insert(Failure(error.to_string()));
+                }
             }
             continue;
         }
@@ -386,7 +389,16 @@ fn retire(
         {
             continue;
         }
-        match ProcessControl(&mut process).terminate() {
+        let result = match process.child.try_wait() {
+            Ok(None) if process.supervised => {
+                process.child.stdin.take();
+                Ok(())
+            }
+            Ok(None) => process.child.kill(),
+            Ok(Some(_)) => Ok(()),
+            Err(error) => Err(error),
+        };
+        match result {
             Ok(()) => {
                 commands
                     .entity(entity)
@@ -690,8 +702,13 @@ mod tests {
             Phase::Stopping
         );
         assert!(
-            ProcessControl(&mut fixture.app.world_mut().get_mut::<Process>(network).unwrap())
-                .poll()
+            fixture
+                .app
+                .world_mut()
+                .get_mut::<Process>(network)
+                .unwrap()
+                .child
+                .try_wait()
                 .unwrap()
                 .is_none()
         );

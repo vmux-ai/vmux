@@ -23,35 +23,36 @@ impl Default for ServiceConnectRetry {
     }
 }
 
-pub(super) struct RetryBackoff<'a>(pub(super) &'a mut ServiceConnectRetry);
+#[derive(bevy_ecs::system::SystemParam)]
+pub(super) struct RetryWake<'w> {
+    job_wake: Option<Res<'w, JobWake>>,
+}
 
-impl RetryBackoff<'_> {
-    pub(super) fn failed(&mut self, job_wake: Option<&JobWake>) -> Option<&'static str> {
-        self.0.remaining_attempts = self.0.remaining_attempts.saturating_sub(1);
-        let message = if self.0.remaining_attempts == 0 && !self.0.reported_unavailable {
-            self.0.reported_unavailable = true;
+impl RetryWake<'_> {
+    pub(super) fn failed(&self, retry: &mut ServiceConnectRetry) -> Option<&'static str> {
+        retry.remaining_attempts = retry.remaining_attempts.saturating_sub(1);
+        let message = if retry.remaining_attempts == 0 && !retry.reported_unavailable {
+            retry.reported_unavailable = true;
             Some("vmux service unavailable — run `vmux service logs` for details.")
         } else {
             None
         };
-        self.0.next_delay_ms = (self.0.next_delay_ms * 2).min(1600);
-        let delay = std::time::Duration::from_millis(self.0.next_delay_ms);
-        self.0.timer = Timer::new(delay, TimerMode::Once);
-        self.0.wake_timer = async_io::Timer::after(delay);
-        self.poll_wake(job_wake);
+        retry.next_delay_ms = (retry.next_delay_ms * 2).min(1600);
+        let delay = std::time::Duration::from_millis(retry.next_delay_ms);
+        retry.timer = Timer::new(delay, TimerMode::Once);
+        retry.wake_timer = async_io::Timer::after(delay);
+        self.poll(retry);
         message
     }
 
-    pub(super) fn poll_wake(&mut self, job_wake: Option<&JobWake>) {
-        if let Some(wake) = job_wake
-            && JobWakeOps(wake)
-                .poll_once(&mut self.0.wake_timer)
-                .is_ready()
+    pub(super) fn poll(&self, retry: &mut ServiceConnectRetry) {
+        if let Some(wake) = self.job_wake.as_deref()
+            && JobWakeOps(wake).poll_once(&mut retry.wake_timer).is_ready()
         {
-            let remaining = self.0.timer.remaining();
+            let remaining = retry.timer.remaining();
             if !remaining.is_zero() {
-                self.0.wake_timer = async_io::Timer::after(remaining);
-                let _ = JobWakeOps(wake).poll_once(&mut self.0.wake_timer);
+                retry.wake_timer = async_io::Timer::after(remaining);
+                let _ = JobWakeOps(wake).poll_once(&mut retry.wake_timer);
             }
         }
     }

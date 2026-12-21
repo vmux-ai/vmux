@@ -91,14 +91,14 @@ impl Ssh {
         remote
             .query_pairs_mut()
             .append_pair("key", &settings.directory.join("ssh-key").to_string_lossy());
-        let paths = SettingsPaths(settings);
+        let paths = SettingsPaths::from(settings);
         let body = serde_json::to_vec(&serde_json::json!({
             "protocol": "unix",
-            "local": paths.socket(),
+            "local": paths.socket,
             "remote": remote.as_str(),
         }))
         .map_err(io::Error::other)?;
-        UnixHttp::new(&paths.network_api())
+        UnixHttp::new(&paths.network_api)
             .post("/services/forwarder/expose", &body)?
             .require_success()?;
         Ok(())
@@ -114,7 +114,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let mut settings = Settings::new(directory.path().join("engine"), directory.path());
         crate::SettingsIo::validate(&mut settings).unwrap();
-        let rootfs = SettingsPaths(&settings).rootfs();
+        let rootfs = SettingsPaths::from(&settings).rootfs;
         std::fs::create_dir(&rootfs).unwrap();
         Ssh::prepare(&settings, &Preparation::new(None)).unwrap();
         let private = std::fs::read(settings.directory.join("ssh-key")).unwrap();
@@ -140,7 +140,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let mut settings = Settings::new(temp.path().join("engine"), temp.path());
         crate::SettingsIo::validate(&mut settings).unwrap();
-        let rootfs = SettingsPaths(&settings).rootfs();
+        let rootfs = SettingsPaths::from(&settings).rootfs;
         std::fs::create_dir(&rootfs).unwrap();
         let key = settings.directory.join("ssh-key");
         std::fs::write(&key, "incomplete private key").unwrap();

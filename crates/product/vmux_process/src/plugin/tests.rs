@@ -1,5 +1,5 @@
 pub use std::io::{self, Write};
-pub use std::path::PathBuf;
+pub use std::path::{Path, PathBuf};
 pub use std::sync::{Arc, Mutex};
 pub use std::time::{Duration, Instant};
 

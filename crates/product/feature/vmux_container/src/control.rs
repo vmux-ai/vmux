@@ -506,7 +506,7 @@ mod tests {
             )
             .unwrap();
             let listener = std::os::unix::net::UnixListener::bind(
-                vmux_vm::SettingsPaths(&settings).control_socket(),
+                vmux_vm::SettingsPaths::from(&settings).control_socket,
             )
             .unwrap();
             listener.set_nonblocking(true).unwrap();

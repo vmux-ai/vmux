@@ -1,7 +1,5 @@
-use std::path::Path;
 use std::time::{Duration, Instant};
 
-use alacritty_terminal::term::TermMode;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_platform::cell::SyncCell;
@@ -16,7 +14,6 @@ use crate::driver::runtime::{self, ProcessCreated, ProcessWake, RuntimeInbox};
 use crate::pty::{NativePty, ProcessPty, PtyInputWriter};
 use crate::run_marker::RunMarker;
 use crate::selection::{ProcessCopyMode, ProcessSelection};
-use crate::shell_integration::ShellDirectory;
 #[cfg(test)]
 use crate::viewport::ProcessCommandLifecycle;
 use crate::viewport::{ProcessTerminalMode, ProcessUpdate, ProcessViewport};
@@ -71,46 +68,6 @@ pub(crate) struct ProcessShell(String);
 
 #[derive(Component, Clone)]
 struct ProcessDirectory(String);
-
-struct ProcessDirectoryControl<'a>(&'a ProcessDirectory);
-
-impl ProcessDirectoryControl<'_> {
-    fn publish(&self, input: &ProcessInput, updates: &ProcessUpdates) {
-        let _ = updates.0.send(ProcessUpdate::Directory {
-            cwd: self.0.0.clone(),
-            ready: input.0.is_prompt_ready(),
-        });
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn apply_change(
-        &self,
-        exited: bool,
-        shell: &str,
-        expected_cwd: &str,
-        target: &Path,
-        copy_mode: &ProcessCopyMode,
-        emulator: &TerminalEmulator,
-        pty: &NativePty,
-        input: &ProcessInput,
-        updates: &ProcessUpdates,
-    ) -> Result<(), String> {
-        if exited || copy_mode.state.is_some() || emulator.mode().contains(TermMode::ALT_SCREEN) {
-            return Err("terminal is not at an empty shell prompt".into());
-        }
-        if self.0.0 != expected_cwd {
-            return Err("terminal directory has changed".into());
-        }
-        if !target.is_absolute() || !target.is_dir() {
-            return Err("terminal directory is unavailable".into());
-        }
-        let command = ShellDirectory(shell).command(target)?;
-        let drained = !pty.has_queued_output() && pty.reader_drained();
-        input.0.write_directory_command(&command, drained)?;
-        self.publish(input, updates);
-        Ok(())
-    }
-}
 
 #[derive(Component, Clone, Copy)]
 struct ProcessSize {
@@ -291,56 +248,21 @@ fn finish_shutdown(mut processes: Query<(Entity, &mut ProcessPty)>, mut commands
     }
 }
 
-#[allow(clippy::type_complexity)]
-fn poll(
-    mut processes: Query<
-        (
-            Entity,
-            (
-                &ProcessSize,
-                &ProcessInput,
-                &ProcessUpdates,
-                &ProcessRawOutput,
-            ),
-            (&mut ProcessPty, &mut ProcessEmulator),
-            (
-                &mut ProcessSelection,
-                &ProcessCopyMode,
-                &mut ProcessViewport,
-                &mut ProcessTerminalMode,
-            ),
-            (
-                &mut ProcessDirectory,
-                &mut ProcessCommandStatus,
-                &mut ProcessRunCompletion,
-                &mut ProcessExit,
-            ),
-            Option<&KeepAfterExit>,
-        ),
-        Without<Exited>,
-    >,
-    wakes: Query<&ProcessWake>,
-    mut commands: Commands,
-) {
+fn poll(mut poll: poll::ProcessPoll, wakes: Query<&ProcessWake>, mut commands: Commands) {
     let wake_tx = wakes.iter().next().map(|wake| &wake.0);
-    for (
-        entity,
-        (size, input, updates, raw_output),
-        (mut pty, mut emulator),
-        (mut selection, copy_mode, mut viewport, mut terminal_mode),
-        (mut directory, mut command_status, mut run_completion, mut exit),
-        keep_after_exit,
-    ) in &mut processes
-    {
-        let pty = pty.0.get();
-        let (exited, next_wake) = poll::ProcessPoller(&mut exit).poll_process(
-            *size,
-            (input, updates, raw_output),
-            pty,
-            emulator.0.get(),
-            (&mut selection, copy_mode, &mut viewport, &mut terminal_mode),
-            (&mut directory, &mut command_status, &mut run_completion),
-        );
+    let active: Vec<Entity> = poll
+        .processes
+        .iter()
+        .filter(|process| process.exited.is_none())
+        .map(|process| process.entity)
+        .collect();
+    for entity in active {
+        let Some((exited, next_wake)) = poll.poll_entity(entity) else {
+            continue;
+        };
+        let Ok(mut process) = poll.processes.get_mut(entity) else {
+            continue;
+        };
         if !exited {
             if let (Some(delay), Some(tx)) = (next_wake, wake_tx) {
                 let now = Instant::now();
@@ -349,14 +271,18 @@ fn poll(
                 } else {
                     let target = now + delay;
                     let needs_schedule =
-                        exit.wake_scheduled.as_ref().is_none_or(|(until, busy)| {
-                            !busy.load(std::sync::atomic::Ordering::Acquire)
-                                || now >= *until
-                                || target < *until
-                        });
+                        process
+                            .exit
+                            .wake_scheduled
+                            .as_ref()
+                            .is_none_or(|(until, busy)| {
+                                !busy.load(std::sync::atomic::Ordering::Acquire)
+                                    || now >= *until
+                                    || target < *until
+                            });
                     if needs_schedule {
                         let busy = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-                        exit.wake_scheduled = Some((target, std::sync::Arc::clone(&busy)));
+                        process.exit.wake_scheduled = Some((target, std::sync::Arc::clone(&busy)));
                         crate::driver::pty_reader::PtyReader::schedule_wake(
                             delay,
                             tx.clone(),
@@ -367,7 +293,8 @@ fn poll(
             }
             continue;
         }
-        if keep_after_exit.is_some() {
+        let pty = process.pty.0.get();
+        if process.keep_after_exit.is_some() {
             pty.drain_reader();
             commands.entity(entity).remove::<Running>().insert(Exited);
             continue;

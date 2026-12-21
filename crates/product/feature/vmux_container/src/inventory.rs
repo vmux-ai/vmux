@@ -235,7 +235,7 @@ fn begin(
         if task.is_some() || now < next.0 {
             continue;
         }
-        let socket = vmux_vm::SettingsPaths(settings).socket();
+        let socket = vmux_vm::SettingsPaths::from(settings).socket;
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         commands.entity(entity).insert(SnapshotTask {
             revision: *revision,

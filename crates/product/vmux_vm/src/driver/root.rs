@@ -148,7 +148,7 @@ mod tests {
     fn guest_leaf_links_are_replaced_without_modifying_host_targets() {
         let directory = tempfile::tempdir().unwrap();
         let settings = Settings::new(directory.path().join("engine"), directory.path());
-        let rootfs = crate::SettingsPaths(&settings).rootfs();
+        let rootfs = crate::SettingsPaths::from(&settings).rootfs;
         std::fs::create_dir_all(rootfs.join("sbin")).unwrap();
         let victim = directory.path().join("victim");
         std::fs::write(&victim, b"host content").unwrap();
@@ -173,7 +173,7 @@ mod tests {
             std::fs::create_dir(&outside).unwrap();
             let victim = outside.join("authorized_keys");
             std::fs::write(&victim, b"host keys").unwrap();
-            let rootfs = crate::SettingsPaths(&settings).rootfs();
+            let rootfs = crate::SettingsPaths::from(&settings).rootfs;
             if redirect_root {
                 symlink(&outside, rootfs).unwrap();
                 assert!(Root::open(&settings).is_err());

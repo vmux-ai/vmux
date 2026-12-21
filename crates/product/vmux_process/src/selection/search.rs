@@ -175,7 +175,7 @@ mod tests {
     use tokio::sync::broadcast;
     use vmux_api::protocol::CopyModeKey;
 
-    use super::super::{CopyModeDispatch, CopyModeLifecycle, ProcessCopyMode, ProcessSelection};
+    use super::super::{CopyModeKeyApply, CopyModeState, ProcessCopyMode, ProcessSelection};
     use crate::driver::emulator::{TerminalEmulator, TerminalEmulatorMut};
     use crate::pty::PtyInputWriter;
     use crate::viewport::ProcessViewport;
@@ -191,62 +191,59 @@ mod tests {
     #[test]
     fn search_forward_backward_next_prev_and_invalid_regex_fallback() {
         let (mut emu, writer) = test_emulator(30, 4, b"alpha [err] one\r\nbeta [err] two\r\ngamma");
-        let mut cm = ProcessCopyMode::default();
+        let mut cm = ProcessCopyMode {
+            state: Some(CopyModeState::enter(&emu, 30, 4)),
+        };
         let mut sel = ProcessSelection::default();
         let mut vp = ProcessViewport::default();
-        CopyModeLifecycle(&mut cm).enter(&emu, 30, 4, &mut sel);
+        let apply = CopyModeKeyApply { cols: 30, rows: 4 };
         cm.state.as_mut().unwrap().cursor = (0, 0);
 
-        CopyModeDispatch(&mut cm).apply_key(
+        apply.apply_key(
+            &mut cm,
             CopyModeKey::SearchForward("[err".into()),
             &mut emu,
             &writer,
-            30,
-            4,
             &mut sel,
             &mut vp,
         );
         assert_eq!(cm.state.as_ref().unwrap().cursor, (6, 0));
 
-        CopyModeDispatch(&mut cm).apply_key(
+        apply.apply_key(
+            &mut cm,
             CopyModeKey::SearchNext,
             &mut emu,
             &writer,
-            30,
-            4,
             &mut sel,
             &mut vp,
         );
         assert_eq!(cm.state.as_ref().unwrap().cursor, (5, 1));
 
-        CopyModeDispatch(&mut cm).apply_key(
+        apply.apply_key(
+            &mut cm,
             CopyModeKey::SearchNext,
             &mut emu,
             &writer,
-            30,
-            4,
             &mut sel,
             &mut vp,
         );
         assert_eq!(cm.state.as_ref().unwrap().cursor, (6, 0));
 
-        CopyModeDispatch(&mut cm).apply_key(
+        apply.apply_key(
+            &mut cm,
             CopyModeKey::SearchPrev,
             &mut emu,
             &writer,
-            30,
-            4,
             &mut sel,
             &mut vp,
         );
         assert_eq!(cm.state.as_ref().unwrap().cursor, (5, 1));
 
-        CopyModeDispatch(&mut cm).apply_key(
+        apply.apply_key(
+            &mut cm,
             CopyModeKey::SearchBackward("alpha|gamma".into()),
             &mut emu,
             &writer,
-            30,
-            4,
             &mut sel,
             &mut vp,
         );
@@ -256,17 +253,18 @@ mod tests {
     #[test]
     fn goto_line_and_block_selection_copy_rectangular_region() {
         let (mut emu, writer) = test_emulator(20, 4, b"0123456789\r\nabcdefghij\r\nABCDEFGHIJ");
-        let mut cm = ProcessCopyMode::default();
+        let mut cm = ProcessCopyMode {
+            state: Some(CopyModeState::enter(&emu, 20, 4)),
+        };
         let mut sel = ProcessSelection::default();
         let mut vp = ProcessViewport::default();
-        CopyModeLifecycle(&mut cm).enter(&emu, 20, 4, &mut sel);
+        let apply = CopyModeKeyApply { cols: 20, rows: 4 };
 
-        CopyModeDispatch(&mut cm).apply_key(
+        apply.apply_key(
+            &mut cm,
             CopyModeKey::GotoLine(1),
             &mut emu,
             &writer,
-            20,
-            4,
             &mut sel,
             &mut vp,
         );
@@ -281,16 +279,15 @@ mod tests {
             CopyModeKey::Right,
             CopyModeKey::Right,
         ] {
-            CopyModeDispatch(&mut cm).apply_key(key, &mut emu, &writer, 20, 4, &mut sel, &mut vp);
+            apply.apply_key(&mut cm, key, &mut emu, &writer, &mut sel, &mut vp);
         }
         assert!(sel.0.unwrap().is_block);
 
-        let (exited, copied) = CopyModeDispatch(&mut cm).apply_key(
+        let (exited, copied) = apply.apply_key(
+            &mut cm,
             CopyModeKey::Copy,
             &mut emu,
             &writer,
-            20,
-            4,
             &mut sel,
             &mut vp,
         );
