@@ -5,13 +5,18 @@ use std::os::unix::fs::OpenOptionsExt;
 #[cfg(feature = "cloud")]
 use std::path::PathBuf;
 
+#[cfg(feature = "feature-flags")]
+use bevy_app::{App, Plugin};
 #[cfg(feature = "cloud")]
 use zeroize::Zeroizing;
 
+#[cfg(any(feature = "local", feature = "cloud"))]
 use super::AccountPlatform;
 
+#[cfg(any(feature = "local", feature = "cloud"))]
 pub(crate) struct Platform;
 
+#[cfg(any(feature = "local", feature = "cloud"))]
 impl AccountPlatform for Platform {
     #[cfg(feature = "local")]
     fn apply_regular_read_flags(options: &mut OpenOptions) {
@@ -39,9 +44,12 @@ impl AccountPlatform for Platform {
     ) -> Result<(Zeroizing<Vec<u8>>, bool), String> {
         Err("secure account credentials are unavailable on this platform".into())
     }
+}
 
-    #[cfg(feature = "feature-flags")]
-    fn supports_feature_flag_admin() -> bool {
-        false
-    }
+#[cfg(feature = "feature-flags")]
+pub(crate) struct FeatureFlagsPlatformPlugin;
+
+#[cfg(feature = "feature-flags")]
+impl Plugin for FeatureFlagsPlatformPlugin {
+    fn build(&self, _app: &mut App) {}
 }

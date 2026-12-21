@@ -6,6 +6,13 @@ use std::path::PathBuf;
 #[cfg(feature = "cloud")]
 use zeroize::Zeroizing;
 
+#[cfg(all(not(unix), feature = "feature-flags"))]
+pub(crate) use fallback::FeatureFlagsPlatformPlugin;
+#[cfg(all(target_os = "macos", feature = "feature-flags"))]
+pub(crate) use macos::FeatureFlagsPlatformPlugin;
+#[cfg(all(unix, not(target_os = "macos"), feature = "feature-flags"))]
+pub(crate) use unix::FeatureFlagsPlatformPlugin;
+
 #[cfg(not(unix))]
 mod fallback;
 #[cfg(target_os = "macos")]
@@ -13,13 +20,18 @@ mod macos;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod unix;
 
-#[cfg(not(unix))]
+#[cfg(all(not(unix), any(feature = "local", feature = "cloud")))]
 pub(crate) type Host = fallback::Platform;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", any(feature = "local", feature = "cloud")))]
 pub(crate) type Host = macos::Platform;
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(
+    unix,
+    not(target_os = "macos"),
+    any(feature = "local", feature = "cloud")
+))]
 pub(crate) type Host = unix::Platform;
 
+#[cfg(any(feature = "local", feature = "cloud"))]
 pub(crate) trait AccountPlatform {
     #[cfg(feature = "local")]
     fn apply_regular_read_flags(options: &mut OpenOptions);
@@ -39,7 +51,4 @@ pub(crate) trait AccountPlatform {
         scope: String,
         proposed: &[u8],
     ) -> Result<(Zeroizing<Vec<u8>>, bool), String>;
-
-    #[cfg(feature = "feature-flags")]
-    fn supports_feature_flag_admin() -> bool;
 }

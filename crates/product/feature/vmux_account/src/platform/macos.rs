@@ -5,13 +5,24 @@ use std::os::unix::fs::OpenOptionsExt;
 #[cfg(feature = "cloud")]
 use std::path::PathBuf;
 
+#[cfg(feature = "feature-flags")]
+use bevy_app::{App, Plugin, Startup};
+#[cfg(feature = "feature-flags")]
+use bevy_ecs::prelude::*;
+#[cfg(feature = "feature-flags")]
+use vmux_feature::Provider;
+#[cfg(feature = "feature-flags")]
+use vmux_feature::http::Endpoint;
 #[cfg(feature = "cloud")]
 use zeroize::Zeroizing;
 
+#[cfg(any(feature = "local", feature = "cloud"))]
 use super::AccountPlatform;
 
+#[cfg(any(feature = "local", feature = "cloud"))]
 pub(crate) struct Platform;
 
+#[cfg(any(feature = "local", feature = "cloud"))]
 impl AccountPlatform for Platform {
     #[cfg(feature = "local")]
     fn apply_regular_read_flags(options: &mut OpenOptions) {
@@ -40,9 +51,82 @@ impl AccountPlatform for Platform {
         vmux_profile::account_credentials::AccountCredentials::at(data, scope)
             .load_or_create(proposed)
     }
+}
 
-    #[cfg(feature = "feature-flags")]
-    fn supports_feature_flag_admin() -> bool {
-        true
+#[cfg(feature = "feature-flags")]
+pub(crate) struct FeatureFlagsPlatformPlugin;
+
+#[cfg(feature = "feature-flags")]
+impl Plugin for FeatureFlagsPlatformPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, configure_endpoints.after(crate::flags::Configured));
     }
+}
+
+#[cfg(feature = "feature-flags")]
+fn configure_endpoints(
+    mut commands: Commands,
+    providers: Query<(Entity, &Name, Option<&Endpoint>), With<Provider>>,
+) {
+    let public =
+        vmux_feature::registration::Endpoint::new("https://api.vmux.ai/", "production", None)
+            .expect("static public endpoint");
+    let snapshot =
+        Endpoint::new("https://api.vmux.ai/v1/flags/snapshot").expect("static snapshot endpoint");
+    let mut production = None;
+    for (entity, name, endpoint) in &providers {
+        if name.as_str() == "production" && endpoint == Some(&snapshot) {
+            production = Some(entity);
+            break;
+        }
+    }
+    match production {
+        Some(entity) => {
+            commands.entity(entity).insert(public);
+        }
+        None => {
+            commands.spawn((Provider::bundle("production"), public, snapshot));
+        }
+    }
+    if !matches!(vmux_profile::BUILD_PROFILE, "dev" | "local") {
+        return;
+    }
+    let Ok(url) = std::env::var("VMUX_FEATURE_ADMIN_ENDPOINT") else {
+        return;
+    };
+    let credential = std::env::var("VMUX_FEATURE_ADMIN_TOKEN").ok();
+    let environment =
+        std::env::var("VMUX_FEATURE_ADMIN_ENVIRONMENT").unwrap_or_else(|_| "development".into());
+    let endpoint = match vmux_feature::registration::Endpoint::new(&url, &environment, credential) {
+        Ok(endpoint)
+            if vmux_feature::registration::EndpointOps(&endpoint).is_loopback()
+                && environment != "production" =>
+        {
+            endpoint
+        }
+        _ => {
+            tracing::warn!("local flag administration endpoint rejected");
+            return;
+        }
+    };
+    let snapshot_url = format!("{}/v1/flags/snapshot", url.trim_end_matches('/'));
+    let snapshot = match Endpoint::new(&snapshot_url) {
+        Ok(endpoint) => endpoint,
+        Err(_) => {
+            tracing::warn!("local flag snapshot endpoint rejected");
+            return;
+        }
+    };
+    for (entity, name, existing) in &providers {
+        if name.as_str() != environment {
+            continue;
+        }
+        if existing != Some(&snapshot) {
+            tracing::warn!("local flag administration differs from the release snapshot endpoint");
+            return;
+        }
+        commands.entity(entity).insert(endpoint);
+        return;
+    }
+    commands.spawn((Provider::bundle(&environment), endpoint, snapshot));
 }
