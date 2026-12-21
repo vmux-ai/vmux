@@ -21,7 +21,7 @@ pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
 #[cfg(feature = "menu")]
 pub use menu_wake::MenuWakePlugin;
 pub use plugin::HeadlessRunnerPlugin;
-#[cfg(all(feature = "winit", not(target_os = "ios")))]
+#[cfg(feature = "winit")]
 pub use winit::{WinitWake, WinitWakePlugin};
 
 #[cfg(feature = "menu")]
@@ -29,7 +29,7 @@ mod menu_wake;
 mod plugin;
 #[cfg(test)]
 mod tests;
-#[cfg(all(feature = "winit", not(target_os = "ios")))]
+#[cfg(feature = "winit")]
 pub mod winit;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
