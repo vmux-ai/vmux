@@ -40,6 +40,41 @@ struct PageValues<'w, 's> {
     history: Query<'w, 's, (&'static ChildOf, &'static History)>,
 }
 
+impl PageValues<'_, '_> {
+    fn history_rows(&self, page: Entity) -> Vec<HistoryRow> {
+        let mut entries: Vec<_> = self
+            .history
+            .iter()
+            .filter(|(owner, _)| owner.parent() == page)
+            .map(|(_, history)| &history.0)
+            .collect();
+        entries.sort_by_key(|entry| entry.revision);
+        let mut prior: BTreeMap<String, Configuration> = BTreeMap::new();
+        let mut rows = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let mut changes = Vec::new();
+            for (key, value) in &entry.flags {
+                let before = prior.get(key);
+                if before != Some(value) {
+                    changes.push(ChangeRow {
+                        key: key.clone(),
+                        before: before.map(ToString::to_string),
+                        after: value.to_string(),
+                    });
+                }
+            }
+            rows.push(HistoryRow {
+                revision: entry.revision,
+                actor: entry.actor.clone(),
+                created_at: entry.created_at,
+                changes,
+            });
+            prior = entry.flags.clone();
+        }
+        rows
+    }
+}
+
 type EmittedContexts<'w, 's> = Query<
     'w,
     's,
@@ -286,34 +321,7 @@ fn emit(
                 && !state.unsaved
                 && context.revision == draft.base;
         }
-        let mut entries: Vec<_> = values
-            .history
-            .iter()
-            .filter(|(owner, _)| owner.parent() == page)
-            .map(|(_, history)| &history.0)
-            .collect();
-        entries.sort_by_key(|entry| entry.revision);
-        let mut prior: BTreeMap<String, Configuration> = BTreeMap::new();
-        for entry in entries {
-            let mut changes = Vec::new();
-            for (key, value) in &entry.flags {
-                let before = prior.get(key);
-                if before != Some(value) {
-                    changes.push(ChangeRow {
-                        key: key.clone(),
-                        before: before.map(ToString::to_string),
-                        after: value.to_string(),
-                    });
-                }
-            }
-            state.history.push(HistoryRow {
-                revision: entry.revision,
-                actor: entry.actor.clone(),
-                created_at: entry.created_at,
-                changes,
-            });
-            prior = entry.flags.clone();
-        }
+        state.history = values.history_rows(page);
         writer.push_if_changed(page, state);
     }
 }
