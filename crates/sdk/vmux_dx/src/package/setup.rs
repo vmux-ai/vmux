@@ -136,35 +136,27 @@ fn configure_desktop(
     mut contexts: Query<(&Checkout, &mut Settings)>,
     mut io: Writer,
 ) {
-    let Receipts {
-        files,
-        outputs,
-        pending,
-        ..
-    } = receipts;
     for (entity, scope, mut phase) in &mut requests {
-        if *phase != Phase::Metadata || pending.iter().any(|owner| owner.0 == entity) {
+        if *phase != Phase::Metadata || receipts.pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let Ok(desktop) = desktops.get(entity) else {
-            continue;
-        };
-        let Ok((checkout, mut settings)) = contexts.get_mut(scope.context) else {
+        let (Ok(desktop), Ok((checkout, mut settings))) =
+            (desktops.get(entity), contexts.get_mut(scope.context))
+        else {
             continue;
         };
         let result = (|| -> crate::Result<()> {
-            let mut revision = None;
-            let mut branch = None;
-            for (receipt, owner, purpose, output) in &outputs {
+            let (mut revision, mut branch) = (None, None);
+            for (receipt, owner, purpose, output) in &receipts.outputs {
                 if owner.0 != entity {
                     continue;
                 };
                 match purpose.kind {
                     PurposeKind::Revision => {
-                        revision = Some(std::str::from_utf8(&output.0.stdout)?.trim().to_owned())
+                        revision = Some(std::str::from_utf8(&output.0.stdout)?.trim().to_owned());
                     }
                     PurposeKind::Branch if output.0.status.success() => {
-                        branch = Some(std::str::from_utf8(&output.0.stdout)?.trim().to_owned())
+                        branch = Some(std::str::from_utf8(&output.0.stdout)?.trim().to_owned());
                     }
                     PurposeKind::Branch => {}
                     _ => continue,
@@ -175,22 +167,18 @@ fn configure_desktop(
             if revision.len() != 7 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 return Err("Invalid Git revision".into());
             };
-            for (receipt, owner, purpose, bytes) in &files {
+            for (receipt, owner, purpose, bytes) in &receipts.files {
                 if owner.0 != entity {
                     continue;
                 };
                 let table: toml::Table = std::str::from_utf8(&bytes.0)?.parse()?;
                 match purpose.kind {
                     PurposeKind::Metadata => {
-                        io.commands.entity(entity).insert(Version(
-                            table
-                                .get("workspace")
-                                .and_then(|value| value.get("package"))
-                                .and_then(|value| value.get("version"))
-                                .and_then(toml::Value::as_str)
-                                .ok_or("Missing workspace version")?
-                                .into(),
-                        ));
+                        let version = table
+                            .get("workspace")
+                            .and_then(|v| v.get("package")?.get("version")?.as_str())
+                            .ok_or("Missing workspace version")?;
+                        io.commands.entity(entity).insert(Version(version.into()));
                     }
                     PurposeKind::AppManifest => {
                         io.commands.entity(entity).insert(Manifest(table));
@@ -199,38 +187,26 @@ fn configure_desktop(
                 }
                 io.commands.entity(receipt).despawn();
             }
-            let product = settings.0.product(&checkout.root)?;
-            for (&key, value) in product.values() {
-                settings.0.set(key, value.as_str());
-            }
-            if (desktop.profile == "local" || fast.get(entity).is_ok_and(|fast| fast.0))
-                && !settings.0.present("SKIP_NOTARIZE")
-            {
-                settings.0.set("SKIP_NOTARIZE", "1");
-            }
-            let labels = ConfiguredDesktopLabels::from((
+            let is_fast = fast.get(entity).is_ok_and(|fast| fast.0);
+            let labels = ConfiguredDesktopLabels::try_from((
                 checkout,
-                &product,
                 desktop,
+                is_fast,
                 revision.as_str(),
                 branch,
                 &*settings,
-            ));
+            ))?;
             for (key, value) in labels.env {
                 settings.0.set(key, value);
             }
-            io.commands
-                .entity(entity)
-                .insert((labels.name, labels.identifier, labels.title));
-            settings
-                .0
-                .set("VMUX_DX_BIN", std::env::current_exe()?.as_os_str());
-            io.commands.entity(entity).insert(CleanupPhase::Start);
-            io.request(
-                entity,
-                Purpose::new(PurposeKind::Staging),
-                CreateDirectory(crate::repository::CheckoutOps(checkout).directory("release")),
-            );
+            io.commands.entity(entity).insert((
+                labels.name,
+                labels.identifier,
+                labels.title,
+                CleanupPhase::Start,
+            ));
+            let staging = Purpose::new(PurposeKind::Staging);
+            io.request(entity, staging, CreateDirectory(labels.release_dir));
             Ok(())
         })();
         if let Err(error) = result {
@@ -245,74 +221,67 @@ struct ConfiguredDesktopLabels {
     name: Name,
     identifier: Identifier,
     title: Title,
+    release_dir: std::path::PathBuf,
     env: Vec<(&'static str, std::ffi::OsString)>,
 }
 
-impl
-    From<(
-        &Checkout,
-        &crate::product::ProductMetadata,
-        &Desktop,
-        &str,
-        Option<String>,
-        &Settings,
-    )> for ConfiguredDesktopLabels
+impl TryFrom<(&Checkout, &Desktop, bool, &str, Option<String>, &Settings)>
+    for ConfiguredDesktopLabels
 {
-    fn from(
-        (checkout, product, desktop, revision, branch, settings): (
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn try_from(
+        (checkout, desktop, is_fast, revision, branch, settings): (
             &Checkout,
-            &crate::product::ProductMetadata,
             &Desktop,
+            bool,
             &str,
             Option<String>,
             &Settings,
         ),
-    ) -> Self {
-        let name = if desktop.profile == "local" {
-            format!("{} ({revision})", product.value("VMUX_HOST_NAME"))
-        } else {
-            product.value("VMUX_HOST_NAME").to_owned()
-        };
-        let identifier = if desktop.profile == "local" {
-            format!("{}.{revision}", product.value("VMUX_HOST_BUNDLE_ID"))
-        } else {
-            product.value("VMUX_HOST_BUNDLE_ID").to_owned()
-        };
-        let title = if desktop.profile == "local" {
-            format!(
-                "{} ({})",
-                product.value("VMUX_HOST_NAME"),
-                branch
-                    .filter(|branch| !branch.is_empty())
-                    .unwrap_or_else(|| revision.to_owned())
+    ) -> crate::Result<Self> {
+        let product = settings.0.product(&checkout.root)?;
+        let host = product.value("VMUX_HOST_NAME");
+        let bundle_id = product.value("VMUX_HOST_BUNDLE_ID");
+        let (name, identifier, title) = if desktop.profile == "local" {
+            let label = branch
+                .filter(|b| !b.is_empty())
+                .unwrap_or_else(|| revision.to_owned());
+            (
+                format!("{host} ({revision})"),
+                format!("{bundle_id}.{revision}"),
+                format!("{host} ({label})"),
             )
         } else {
-            product.value("VMUX_HOST_NAME").to_owned()
+            (host.to_owned(), bundle_id.to_owned(), host.to_owned())
         };
-        let mut env = vec![
+        let release_dir = crate::repository::CheckoutOps(checkout).directory("release");
+        let mut env: Vec<(&'static str, std::ffi::OsString)> = product
+            .values()
+            .iter()
+            .map(|(&key, value)| (key, value.as_str().into()))
+            .collect();
+        if (desktop.profile == "local" || is_fast) && !settings.0.present("SKIP_NOTARIZE") {
+            env.push(("SKIP_NOTARIZE", "1".into()));
+        }
+        let pid = std::process::id().to_string();
+        env.extend([
             ("VMUX_GIT_HASH", revision.into()),
             ("VMUX_BUNDLE_ID", identifier.as_str().into()),
             ("VMUX_BUILD_PROFILE", desktop.profile.as_str().into()),
-            (
-                "VMUX_CARGO_RELEASE_DIR",
-                crate::repository::CheckoutOps(checkout)
-                    .directory("release")
-                    .into_os_string(),
-            ),
+            ("VMUX_CARGO_RELEASE_DIR", release_dir.as_os_str().into()),
             (
                 "VMUX_TARGET_LOCK_TARGET",
                 checkout.target.as_os_str().into(),
             ),
-            (
-                "VMUX_TARGET_LOCK_OWNER_PID",
-                std::process::id().to_string().into(),
-            ),
+            ("VMUX_TARGET_LOCK_OWNER_PID", pid.into()),
             (
                 "VMUX_BUILD_STORAGE_TARGET",
                 checkout.target.as_os_str().into(),
             ),
             ("VMUX_BUILD_STORAGE_ROOT", checkout.root.as_os_str().into()),
-        ];
+            ("VMUX_DX_BIN", std::env::current_exe()?.into_os_string()),
+        ]);
         if let Some(binary) = settings
             .0
             .get("TAILWINDCSS_BIN")
@@ -328,11 +297,12 @@ impl
         {
             env.push(("TAILWINDCSS_BIN", binary));
         }
-        Self {
+        Ok(Self {
             name: Name::new(name),
             identifier: Identifier(Some(identifier)),
             title: Title(title),
+            release_dir,
             env,
-        }
+        })
     }
 }

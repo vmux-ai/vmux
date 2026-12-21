@@ -127,61 +127,48 @@ fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Re
                 crate::ci::ContextOps(context).process(&settings.0, "cargo", &["-V"]),
                 CargoSlot,
             );
-            io.request(
-                entity,
-                &mut sequence,
-                crate::ci::ContextOps(context).process(
-                    &settings.0,
-                    "cargo",
-                    &[
-                        "tree",
-                        "--locked",
-                        "-p",
-                        "vmux_cli",
-                        "--no-default-features",
-                        "--features",
-                        "dx,ci-syntax",
-                        "--target",
-                        host,
-                        "--edges",
-                        "normal,build",
-                        "--prefix",
-                        "none",
-                        "--format",
-                        "{p}",
-                    ],
-                ),
-                GraphSlot,
-            );
+            let args = [
+                "tree",
+                "--locked",
+                "-p",
+                "vmux_cli",
+                "--no-default-features",
+                "--features",
+                "dx,ci-syntax",
+                "--target",
+                host,
+                "--edges",
+                "normal,build",
+                "--prefix",
+                "none",
+                "--format",
+                "{p}",
+            ];
+            let tree = crate::ci::ContextOps(context).process(&settings.0, "cargo", &args);
+            io.request(entity, &mut sequence, tree, GraphSlot);
             *phase = KeyPhase::Probes;
             continue;
         }
         if *phase != KeyPhase::Probes {
             continue;
         }
-        let Some(listed) = results
-            .files_slot_captured
-            .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
-        else {
+        let Some(listed) = results.files_slot_captured.get(entity) else {
             continue;
         };
-        let Some(graph) = results
-            .graph_slot_captured
-            .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
-        else {
+        let Some(graph) = results.graph_slot_captured.get(entity) else {
             continue;
         };
+        let listed = crate::driver::ci::process::CapturedText(listed).text();
+        let graph = crate::driver::ci::process::CapturedText(graph).text();
         let paths = match (listed, graph) {
-            (Ok(listed), Ok(graph)) => {
-                super::KeyPaths::try_from((listed, graph, context)).map(|paths| paths.0)
-            }
-            (Err(error), _) | (_, Err(error)) => Err(error),
-        };
-        let paths = match paths {
-            Ok(value) => value,
-            Err(error) => {
+            (Ok(listed), Ok(graph)) => match super::KeyPaths::try_from((listed, graph, context)) {
+                Ok(super::KeyPaths(paths)) => paths,
+                Err(error) => {
+                    io.fail(entity, error);
+                    continue;
+                }
+            },
+            (Err(error), _) | (_, Err(error)) => {
                 io.fail(entity, error);
                 continue;
             }
