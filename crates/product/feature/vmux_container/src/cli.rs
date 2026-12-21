@@ -17,11 +17,8 @@ pub struct ContainerCliPlugin;
 
 impl Plugin for ContainerCliPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        if !app.is_plugin_added::<ControlPlugin>() {
-            app.add_plugins(ControlPlugin);
-        }
-        app.add_observer(started)
+        app.add_plugins((FeaturePlugin::<crate::Feature>::default(), ControlPlugin))
+            .add_observer(started)
             .add_observer(stopped)
             .add_observer(inspected)
             .add_observer(logged)

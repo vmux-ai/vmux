@@ -7,13 +7,12 @@ use super::project::SpaceProjects;
 use super::{AgentChooseWorkspace, AgentChooseWorkspaceAtPath, AgentCreateWorktreeOnBranch};
 use vmux_api::protocol::{AgentRequest, AgentRequestId};
 use vmux_api::service::ServiceMessageSet;
+#[cfg(test)]
+use vmux_ecs::IdentityIndexPlugin;
 use vmux_ecs::agent::{AgentRequestInput, CommandOrigin};
 use vmux_ecs::event::ProjectRow;
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{
-    Cwd, EntityTarget, IdentityIndex, IdentityIndexPlugin, IdentityIndexSet, KeyboardOwner,
-    ProcessAnchor,
-};
+use vmux_ecs::{Cwd, EntityTarget, IdentityIndex, IdentityIndexSet, KeyboardOwner, ProcessAnchor};
 use vmux_git::worktree::RepoInfo;
 use vmux_git::{GitRuntime, GitTask, RepoInfoCache};
 use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
@@ -29,9 +28,6 @@ pub(super) struct SpaceComposerPlugin;
 
 impl Plugin for SpaceComposerPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<IdentityIndexPlugin<SessionId, Session>>() {
-            app.add_plugins(IdentityIndexPlugin::<SessionId, Session>::default());
-        }
         let index = IdentityIndexSet::of::<SessionId, Session>();
         app.configure_sets(Update, index.after(ServiceMessageSet))
             .add_message::<AgentRequestInput>()
@@ -69,7 +65,7 @@ struct ComposerContextInput {
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct ComposerProjection<'w, 's> {
-    identities: Res<'w, IdentityIndex<SessionId, Session>>,
+    identities: Option<Res<'w, IdentityIndex<SessionId, Session>>>,
     sessions: Query<
         'w,
         's,
@@ -106,8 +102,10 @@ impl ComposerProjection<'_, '_> {
             .and_then(|page| Route::parse(&page.url));
         let session = match route {
             Some(Route::Session(id)) => {
-                let Ok(Some(session)) = vmux_ecs::IdentityIndexOps(&self.identities).entity(&id)
-                else {
+                let Some(identities) = self.identities.as_deref() else {
+                    return None;
+                };
+                let Ok(Some(session)) = vmux_ecs::IdentityIndexOps(identities).entity(&id) else {
                     return None;
                 };
                 session
@@ -481,6 +479,7 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                IdentityIndexPlugin::<SessionId, Session>::default(),
                 SpaceComposerPlugin,
                 vmux_ecs::UiStatePlugin::<vmux_session::state::ChatUiState>::default(),
             ))

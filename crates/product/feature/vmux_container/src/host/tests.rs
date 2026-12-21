@@ -20,7 +20,7 @@ fn unreadable_configuration_is_visible_and_cannot_start_or_overwrite_an_engine()
     let bytes = b"invalid persisted settings";
     std::fs::write(&config, bytes).unwrap();
     let mut app = App::new();
-    app.add_plugins(ContainerPlugin)
+    app.add_plugins((vmux_ecs::OperationPlugin, ContainerPlugin))
         .insert_resource(Source(config.clone()));
     app.world_mut().run_schedule(Startup);
     let page = app
@@ -95,7 +95,7 @@ fn typed_configuration_persists_and_projects_the_accepted_operation() {
     settings.cpus = 1;
     let settings = EngineClient::new(settings).configure().unwrap();
     let mut app = App::new();
-    app.add_plugins(ContainerPlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, ContainerPlugin));
     let engine = app
         .world_mut()
         .spawn((
@@ -153,7 +153,7 @@ fn log_retry_clears_its_failure_and_preserves_other_completion_errors() {
         let directory = tempfile::tempdir().unwrap();
         let settings = Settings::new(directory.path(), directory.path());
         let mut app = App::new();
-        app.add_plugins(ContainerPlugin);
+        app.add_plugins((vmux_ecs::OperationPlugin, ContainerPlugin));
         let engine = app
             .world_mut()
             .spawn((
@@ -239,7 +239,7 @@ fn record_frame(event: On<vmux_ecs::UiEmitEvent>, mut delivery: ResMut<Delivery>
 #[test]
 fn idle_projection_sleeps_but_changes_and_page_ready_deliver_current_state() {
     let mut app = App::new();
-    app.add_plugins(ContainerPlugin)
+    app.add_plugins((vmux_ecs::OperationPlugin, ContainerPlugin))
         .add_message::<AppExit>()
         .init_resource::<Delivery>()
         .add_observer(record_write)

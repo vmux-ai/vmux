@@ -5,7 +5,7 @@ use bevy_app::prelude::{App, Last, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Entity, Has, IntoScheduleConfigs, Name, Query, Res, With};
 use bevy_time::Time;
 use vmux_api::address::{AddressOption, PageAddress};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{UiStateEmitSet, UiStateWrite};
 use vmux_session::{RunState, Session, SessionId};
 
@@ -19,9 +19,6 @@ pub(super) struct SyncPlugin;
 
 impl Plugin for SyncPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(DeadlinePlugin::<TaskStartTimeout>::default())
             .add_systems(Update, sessions)
             .add_systems(Last, publish_state.before(UiStateEmitSet));
@@ -196,7 +193,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
         app.add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            (
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_time::TimePlugin,
+                vmux_ecs::time::TimePlugin,
+            ),
             super::super::board::BoardPlugin,
             SyncPlugin,
         ));

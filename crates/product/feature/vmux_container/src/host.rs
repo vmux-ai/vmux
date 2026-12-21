@@ -51,20 +51,18 @@ impl Plugin for ContainerPlugin {
                 ContainerStopRequest,
                 ContainerLogsRequest,
                 ContainerSettingsRequest,
-            )>::default());
-        if !app.is_plugin_added::<ControlPlugin>() {
-            app.add_plugins(ControlPlugin);
-        }
-        app.add_plugins(InventoryPlugin).configure_sets(
-            Update,
-            (
-                ControlSet::Complete,
-                ContainerSet::Inspect,
-                ContainerSet::Inventory,
-                ContainerSet::Project,
-            )
-                .chain(),
-        );
+            )>::default())
+            .add_plugins((ControlPlugin, InventoryPlugin))
+            .configure_sets(
+                Update,
+                (
+                    ControlSet::Complete,
+                    ContainerSet::Inspect,
+                    ContainerSet::Inventory,
+                    ContainerSet::Project,
+                )
+                    .chain(),
+            );
         #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
         app.add_plugins(crate::ui::VmPage::plugin());
         app.add_plugins((

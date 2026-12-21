@@ -129,13 +129,13 @@ impl WorkspaceSaveFixture {
         app.insert_resource(clock.clone())
             .add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-                (PrimitivesPlugin, SchemaPlugin),
+                (PrimitivesPlugin, vmux_ecs::OperationPlugin),
+                WorkspaceStorePlugin,
             ))
             .register_stored::<Space>()
             .insert_resource(test_settings())
             .init_resource::<SaveCount>()
-            .add_observer(SaveCount::record)
-            .add_plugins(WorkspaceStorePlugin);
+            .add_observer(SaveCount::record);
         app.world_mut().spawn((Save, Space, Name::new("Workspace")));
         app.update();
         let store = app

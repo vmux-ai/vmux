@@ -83,6 +83,7 @@ impl CommitFixture {
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 AssetPlugin::default(),
                 PrimitivesPlugin,
+                vmux_ecs::OperationPlugin,
             ))
             .register_stored::<Space>()
             .register_stored::<CommitValue>()
