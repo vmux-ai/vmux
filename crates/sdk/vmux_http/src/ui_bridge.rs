@@ -16,8 +16,8 @@ use vmux_ecs::{
 
 use crate::web::WebSet;
 use crate::{
-    HeaderName, HeaderValue, HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpServerPlugin,
-    HttpServerSet, Method, StatusCode, TokioRuntimePlugin,
+    HeaderName, HeaderValue, HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpServerSet,
+    Method, StatusCode,
 };
 
 use ops::EventBodyDecoder;
@@ -47,19 +47,8 @@ pub(crate) struct WebSessionPlugin;
 
 impl Plugin for WebSessionPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TokioRuntimePlugin>() {
-            app.add_plugins(TokioRuntimePlugin::default());
-        }
-        if !app.is_plugin_added::<HttpServerPlugin>() {
-            app.add_plugins(HttpServerPlugin);
-        }
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
-        if !app.is_plugin_added::<vmux_ecs::UiIpcPlugin>() {
-            app.add_plugins(vmux_ecs::UiIpcPlugin);
-        }
         app.add_plugins(DeadlinePlugin::<PollTimeout>::default())
+            .add_message::<UiReceiveRaw>()
             .add_observer(capture_emit)
             .add_observer(on_poll_timeout)
             .add_systems(
@@ -75,6 +64,13 @@ impl Plugin for WebSessionPlugin {
                 ),
             )
             .add_systems(Shutdown, drain_pending_polls.in_set(ShutdownSet::Drain));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<TimePlugin>(),
+            "WebSessionPlugin requires TimePlugin"
+        );
     }
 }
 

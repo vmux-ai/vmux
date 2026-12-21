@@ -2,7 +2,11 @@ use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use bevy_ecs::system::RunSystemOnce;
-use vmux_query::{QueryClient, QueryFetch, QueryKey, QueryPhase, QueryPlugin, QuerySnapshot};
+use vmux_job::JobsPlugin;
+use vmux_query::{
+    QueryClient, QueryFetch, QueryKey, QueryPhase, QueryPlugin, QueryRuntimePlugin, QuerySnapshot,
+};
+use vmux_time::TimePlugin;
 
 struct GreetingQuery;
 
@@ -18,7 +22,12 @@ impl QueryFetch for GreetingQuery {
 
 fn main() {
     let mut app = App::new();
-    app.add_plugins(QueryPlugin::<GreetingQuery>::default());
+    app.add_plugins((
+        TimePlugin,
+        JobsPlugin,
+        QueryRuntimePlugin,
+        QueryPlugin::<GreetingQuery>::default(),
+    ));
     app.world_mut()
         .run_system_once(|mut client: QueryClient<GreetingQuery>| {
             client.fetch("vmux".to_string());

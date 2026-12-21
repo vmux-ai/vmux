@@ -6,14 +6,15 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_ecs::Active;
+use vmux_job::JobsPlugin;
 use vmux_query::{
     InfinitePageOutput, InfinitePages, InfiniteQueryClient, InfiniteQueryFetch, InfiniteQueryKey,
     InfiniteQueryPlugin, InfiniteQuerySubscription, MutationClient, MutationCompleted,
     MutationFailed, MutationPhase, MutationPlugin, MutationRecord, MutationRun, QueryClient,
     QueryFetch, QueryInFlight, QueryInvalidateTag, QueryKey, QueryPhase, QueryPlugin, QueryPolicy,
-    QuerySnapshot, QuerySubscription,
+    QueryRuntimePlugin, QuerySnapshot, QuerySubscription,
 };
-use vmux_time::{Clock, ClockOps};
+use vmux_time::{Clock, ClockOps, TimePlugin};
 
 static ITEM_CALLS: AtomicUsize = AtomicUsize::new(0);
 
@@ -213,7 +214,12 @@ fn query_caches_fresh_hits_performs_swr_refreshes_on_tag_invalidation_and_evicts
     SWR_CALLS.store(0, Ordering::Release);
     *SWR_GATE.lock().unwrap() = None;
     let mut app = App::new();
-    app.add_plugins(QueryPlugin::<SwrItemQuery>::default());
+    app.add_plugins((
+        TimePlugin,
+        JobsPlugin,
+        QueryRuntimePlugin,
+        QueryPlugin::<SwrItemQuery>::default(),
+    ));
     app.insert_resource(Clock::fake(10_000));
 
     app.world_mut()
@@ -272,6 +278,9 @@ fn query_retries_with_deterministic_backoff_and_settles_on_permanent_error() {
     FLAKY_CALLS.store(0, Ordering::Release);
     let mut app = App::new();
     app.add_plugins((
+        TimePlugin,
+        JobsPlugin,
+        QueryRuntimePlugin,
         QueryPlugin::<FlakyQuery>::default(),
         QueryPlugin::<FailingQuery>::default(),
     ));
@@ -345,7 +354,12 @@ fn query_cancel_and_explicit_invalidate_work_cleanly() {
     let (tx, rx) = std::sync::mpsc::channel();
     *CANCEL_GATE.lock().unwrap() = Some(rx);
     let mut app = App::new();
-    app.add_plugins(QueryPlugin::<BlockedQuery>::default());
+    app.add_plugins((
+        TimePlugin,
+        JobsPlugin,
+        QueryRuntimePlugin,
+        QueryPlugin::<BlockedQuery>::default(),
+    ));
     app.insert_resource(Clock::fake(30_000));
 
     app.world_mut()
@@ -372,7 +386,12 @@ fn query_cancel_and_explicit_invalidate_work_cleanly() {
 #[test]
 fn infinite_query_appends_next_pages_and_prepends_previous_pages() {
     let mut app = App::new();
-    app.add_plugins(InfiniteQueryPlugin::<FeedQuery>::default());
+    app.add_plugins((
+        TimePlugin,
+        JobsPlugin,
+        QueryRuntimePlugin,
+        InfiniteQueryPlugin::<FeedQuery>::default(),
+    ));
     app.insert_resource(Clock::fake(40_000));
 
     app.world_mut()
@@ -441,6 +460,9 @@ fn infinite_query_appends_next_pages_and_prepends_previous_pages() {
 fn mutation_invalidates_matching_queries_on_success_and_emits_rollback_on_failure() {
     let mut app = App::new();
     app.add_plugins((
+        TimePlugin,
+        JobsPlugin,
+        QueryRuntimePlugin,
         QueryPlugin::<ItemQuery>::default(),
         MutationPlugin::<RenameMutation>::default(),
     ));
@@ -521,6 +543,9 @@ fn mutation_invalidates_matching_queries_on_success_and_emits_rollback_on_failur
 fn query_subscription_component_drives_auto_fetch_key_switch_and_despawn_gc_in_ecs() {
     let mut app = App::new();
     app.add_plugins((
+        TimePlugin,
+        JobsPlugin,
+        QueryRuntimePlugin,
         QueryPlugin::<ItemQuery>::default(),
         InfiniteQueryPlugin::<FeedQuery>::default(),
     ));

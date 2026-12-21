@@ -56,9 +56,6 @@ pub struct MutationPlugin<M: MutationRun>(PhantomData<fn() -> M>);
 
 impl<M: MutationRun> Plugin for MutationPlugin<M> {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<QueryRuntimePlugin>() {
-            app.add_plugins(QueryRuntimePlugin);
-        }
         if app.world().contains_resource::<RegisteredMutation<M>>() {
             return;
         }
@@ -69,6 +66,13 @@ impl<M: MutationRun> Plugin for MutationPlugin<M> {
             .add_message::<MutationFailed<M>>()
             .add_systems(Update, dispatch::<M>.in_set(QuerySet::Dispatch))
             .add_systems(Update, collect::<M>.in_set(QuerySet::Collect));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<QueryRuntimePlugin>(),
+            "MutationPlugin requires QueryRuntimePlugin"
+        );
     }
 
     fn is_unique(&self) -> bool {

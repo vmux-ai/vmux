@@ -22,15 +22,19 @@ pub(super) struct SummaryPlugin;
 
 impl Plugin for SummaryPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.init_resource::<GitRuntime>()
             .add_plugins(DeadlinePlugin::<SummaryRefreshDeadline>::default())
             .add_plugins(vmux_ecs::UiStatePlugin::<RepositorySummaryUiState>::default())
             .add_plugins(UiPlugin::events::<RepositorySummaryRequest>())
             .add_observer(subscribe)
             .add_systems(Update, (start, ApplyDeferred, finish, publish).chain());
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<TimePlugin>(),
+            "SummaryPlugin requires TimePlugin"
+        );
     }
 }
 
@@ -266,7 +270,8 @@ mod tests {
     impl SummaryPages {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins(SummaryPlugin).add_observer(Self::deliver);
+            app.add_plugins((TimePlugin, SummaryPlugin))
+                .add_observer(Self::deliver);
             app.world_mut().spawn(vmux_api::UiEventPermissions {
                 url: "vmux://projects/",
                 owns_subtree: true,

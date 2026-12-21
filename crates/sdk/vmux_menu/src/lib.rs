@@ -398,11 +398,14 @@ mod tests {
     #[test]
     fn declarative_menu_macro_spawns_tree_and_dispatches_typed_actions() {
         let mut app = App::new();
-        app.add_plugins(MenuActionPlugin::<SampleMenu>::default().with_about(About {
-            name: Some("Sample".into()),
-            version: Some("1.0.0".into()),
-            ..Default::default()
-        }))
+        app.add_plugins((
+            MenuPlugin,
+            MenuActionPlugin::<SampleMenu>::default().with_about(About {
+                name: Some("Sample".into()),
+                version: Some("1.0.0".into()),
+                ..Default::default()
+            }),
+        ))
         .init_resource::<RecordedActions>()
         .add_systems(Update, record_actions.in_set(MenuSet::Dispatch));
 
