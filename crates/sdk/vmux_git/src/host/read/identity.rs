@@ -44,47 +44,24 @@ impl SourceIdentity {
 
 #[derive(Component, Clone)]
 pub(in crate::host) struct PageRepositorySource {
-    pub(super) requested: PathBuf,
-    pub(super) request: SourceIdentity,
-    pub(super) root: SourceIdentity,
+    pub(in crate::host) requested: PathBuf,
+    pub(in crate::host) request: SourceIdentity,
+    pub(in crate::host) root: SourceIdentity,
 }
 
-pub(in crate::host) struct PageRepositorySourceOps<'a>(
-    pub(in crate::host) &'a PageRepositorySource,
-);
+pub(in crate::host) struct SourceMatch(pub(in crate::host) bool);
 
-impl PageRepositorySourceOps<'_> {
-    pub(in crate::host) fn matches(&self, path: &str) -> bool {
+impl From<(&PageRepositorySource, &str)> for SourceMatch {
+    fn from((source, path): (&PageRepositorySource, &str)) -> Self {
         let requested = PathIdentity::lexical(path).into_path_buf();
-        if requested != self.0.requested && requested != self.0.root.path.as_path() {
-            return false;
+        if requested != source.requested && requested != source.root.path.as_path() {
+            return Self(false);
         }
-        self.0.root.valid()
-            && (self.0.request.matches(Path::new(path)) || self.0.root.matches(Path::new(path)))
-    }
-
-    pub(in crate::host) fn request_alias(&self) -> (PathBuf, SourceIdentity) {
-        (self.0.requested.clone(), self.0.request.clone())
-    }
-
-    pub(in crate::host) fn source_at(&self, path: &str) -> SourceIdentity {
-        if PathIdentity::lexical(path).into_path_buf() == self.0.requested {
-            return self.0.request.clone();
-        }
-        self.0.root.clone()
-    }
-}
-
-pub(in crate::host) struct PageRepositorySourceMut<'a>(
-    pub(in crate::host) &'a mut PageRepositorySource,
-);
-
-impl PageRepositorySourceMut<'_> {
-    pub(in crate::host) fn preserve_request(&mut self, previous: &PageRepositorySource) {
-        if self.0.root == previous.root {
-            self.0.requested.clone_from(&previous.requested);
-            self.0.request.clone_from(&previous.request);
-        }
+        Self(
+            source.root.valid()
+                && (source.request.matches(Path::new(path))
+                    || source.root.matches(Path::new(path))),
+        )
     }
 }
 

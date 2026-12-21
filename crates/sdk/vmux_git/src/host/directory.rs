@@ -8,7 +8,7 @@ use crate::state::GitDirectoryState;
 
 use super::runtime::GitRuntime;
 use input::DirectoryInputPlugin;
-use tasks::{DirectoryTasksPlugin, PendingDirectoryPreview};
+use tasks::DirectoryTasksPlugin;
 
 mod input;
 mod tasks;
@@ -45,60 +45,22 @@ impl Default for GitDirectoryNavigation {
     }
 }
 
-pub(super) struct GitDirectoryNavigationOps<'a>(pub(super) &'a GitDirectoryNavigation);
-
-impl<'a> GitDirectoryNavigationOps<'a> {
-    pub(super) fn state(self) -> GitDirectoryState {
-        let Some(current) = self.0.current.as_ref() else {
-            return GitDirectoryState::default();
+impl From<&GitDirectoryNavigation> for GitDirectoryState {
+    fn from(navigation: &GitDirectoryNavigation) -> Self {
+        let Some(current) = navigation.current.as_ref() else {
+            return Self::default();
         };
-        GitDirectoryState {
+        Self {
             path: current.path.to_string_lossy().into_owned(),
-            parent_entries: current.visible_parent_entries(self.0.show_hidden),
-            entries: current.visible_entries(self.0.show_hidden),
-            children: self
-                .0
+            parent_entries: current.visible_parent_entries(navigation.show_hidden),
+            entries: current.visible_entries(navigation.show_hidden),
+            children: navigation
                 .preview
                 .as_ref()
-                .map(|preview| preview.visible_entries(self.0.show_hidden)),
-            selected: u32::try_from(self.0.selected).unwrap_or(u32::MAX),
-            show_hidden: self.0.show_hidden,
+                .map(|preview| preview.visible_entries(navigation.show_hidden)),
+            selected: u32::try_from(navigation.selected).unwrap_or(u32::MAX),
+            show_hidden: navigation.show_hidden,
         }
-    }
-
-    fn selected_entry(self) -> Option<&'a FileDirEntry> {
-        self.0
-            .current
-            .as_ref()?
-            .visible_entry(self.0.show_hidden, self.0.selected)
-    }
-}
-
-pub(super) struct GitDirectoryNavigationMut<'a>(pub(super) &'a mut GitDirectoryNavigation);
-
-impl GitDirectoryNavigationMut<'_> {
-    fn select(&mut self, index: usize) -> Option<PendingDirectoryPreview> {
-        let entries = self
-            .0
-            .current
-            .as_ref()
-            .map(|current| current.visible_entries(self.0.show_hidden))
-            .unwrap_or_default();
-        self.0.selected = index.min(entries.len().saturating_sub(1));
-        self.0.preview = None;
-        self.0.preview_revision = self.0.preview_revision.wrapping_add(1).max(1);
-        entries
-            .get(self.0.selected)
-            .filter(|entry| entry.is_dir)
-            .map(|entry| PendingDirectoryPreview {
-                revision: self.0.preview_revision,
-                path: PathBuf::from(&entry.path),
-            })
-    }
-
-    fn next_load_revision(&mut self) -> u64 {
-        self.0.load_revision = self.0.load_revision.wrapping_add(1).max(1);
-        self.0.load_revision
     }
 }
 
@@ -234,7 +196,7 @@ mod tests {
             preview_revision: 0,
         };
 
-        let state = GitDirectoryNavigationOps(&navigation).state();
+        let state = GitDirectoryState::from(&navigation);
 
         assert_eq!(
             state.entries,
@@ -249,7 +211,9 @@ mod tests {
             Some(vec![DirectoryListing::test_entry("file", false)])
         );
         assert_eq!(
-            GitDirectoryNavigationOps(&navigation).selected_entry(),
+            navigation.current.as_ref().and_then(
+                |current| current.visible_entry(navigation.show_hidden, navigation.selected)
+            ),
             Some(&DirectoryListing::test_entry("visible", true))
         );
     }

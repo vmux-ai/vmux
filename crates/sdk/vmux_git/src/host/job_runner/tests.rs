@@ -99,13 +99,14 @@ fn hidden_pages_defer_read_jobs_until_presented() {
         state.snapshot.workspace = "/tmp/repository".to_string();
         state.snapshot.nonce = 1;
     }
-    let revision = super::super::state::LoadRevisionMut(
-        &mut app
+    let revision = {
+        let mut load = app
             .world_mut()
             .get_mut::<super::super::state::GitRepositoryLoadRevision>(webview)
-            .unwrap(),
-    )
-    .advance();
+            .unwrap();
+        load.0 = load.0.wrapping_add(1).max(1);
+        load.0
+    };
     let job = app
         .world_mut()
         .spawn((
@@ -152,13 +153,14 @@ fn opening_page_starts_read_jobs_before_presentation() {
         state.snapshot.workspace = "/tmp/repository".to_string();
         state.snapshot.nonce = 1;
     }
-    let revision = super::super::state::LoadRevisionMut(
-        &mut app
+    let revision = {
+        let mut load = app
             .world_mut()
             .get_mut::<super::super::state::GitRepositoryLoadRevision>(webview)
-            .unwrap(),
-    )
-    .advance();
+            .unwrap();
+        load.0 = load.0.wrapping_add(1).max(1);
+        load.0
+    };
     let job = app
         .world_mut()
         .spawn((
@@ -191,13 +193,14 @@ fn foreground_repository_load_waits_until_the_page_is_transitioning() {
         state.snapshot.workspace = "/tmp/repository".to_string();
         state.snapshot.nonce = 1;
     }
-    let revision = super::super::state::LoadRevisionMut(
-        &mut app
+    let revision = {
+        let mut load = app
             .world_mut()
             .get_mut::<super::super::state::GitRepositoryLoadRevision>(webview)
-            .unwrap(),
-    )
-    .advance();
+            .unwrap();
+        load.0 = load.0.wrapping_add(1).max(1);
+        load.0
+    };
     let job = app
         .world_mut()
         .spawn((
@@ -399,13 +402,14 @@ fn stale_catalog_output_releases_loading_state() {
         state.snapshot.nonce = 2;
         state.snapshot.local_branches.loading = true;
     }
-    let generation = super::super::state::GitCatalogRevisionMut(
-        &mut app
+    let generation = super::super::state::CatalogRevisionStarted::from((
+        &mut *app
             .world_mut()
             .get_mut::<super::super::state::GitCatalogRevision>(webview)
             .unwrap(),
-    )
-    .start(GitCatalog::LocalBranches);
+        GitCatalog::LocalBranches,
+    ))
+    .0;
     let job = app
         .world_mut()
         .spawn((
@@ -459,10 +463,15 @@ fn stale_catalog_output_does_not_release_a_newer_load() {
             .world_mut()
             .get_mut::<super::super::state::GitCatalogRevision>(webview)
             .unwrap();
-        let old = super::super::state::GitCatalogRevisionMut(&mut revision)
-            .start(GitCatalog::LocalBranches);
-        let _ = super::super::state::GitCatalogRevisionMut(&mut revision)
-            .start(GitCatalog::LocalBranches);
+        let old = super::super::state::CatalogRevisionStarted::from((
+            &mut *revision,
+            GitCatalog::LocalBranches,
+        ))
+        .0;
+        let _ = super::super::state::CatalogRevisionStarted::from((
+            &mut *revision,
+            GitCatalog::LocalBranches,
+        ));
         old
     };
     app.world_mut().spawn((
@@ -704,9 +713,15 @@ fn stale_catalog_failure_does_not_release_a_newer_load() {
             .world_mut()
             .get_mut::<super::super::state::GitCatalogRevision>(webview)
             .unwrap();
-        let stale = super::super::state::GitCatalogRevisionMut(&mut revision)
-            .start(GitCatalog::LocalBranches);
-        super::super::state::GitCatalogRevisionMut(&mut revision).start(GitCatalog::LocalBranches);
+        let stale = super::super::state::CatalogRevisionStarted::from((
+            &mut *revision,
+            GitCatalog::LocalBranches,
+        ))
+        .0;
+        let _ = super::super::state::CatalogRevisionStarted::from((
+            &mut *revision,
+            GitCatalog::LocalBranches,
+        ));
         stale
     };
     app.world_mut().spawn((

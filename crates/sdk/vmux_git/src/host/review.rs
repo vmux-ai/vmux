@@ -103,12 +103,13 @@ impl CanonicalRepoRoot<'_> {
     fn resolve(self) -> Option<PathBuf> {
         self.0
             .and_then(|git| {
-                let ops = crate::host::state::GitStateOps(git);
-                ops.repository()
+                git.snapshot
+                    .repository
+                    .as_ref()
                     .map(|repo| repo.repo_root.trim())
                     .filter(|root| !root.is_empty())
                     .or_else(|| {
-                        let ws = ops.workspace().trim();
+                        let ws = git.snapshot.workspace.trim();
                         (!ws.is_empty()).then_some(ws)
                     })
                     .map(PathBuf::from)

@@ -8,8 +8,7 @@ use vmux_path::PathIdentity;
 use crate::event::GitRepositorySnapshot;
 
 use super::super::job_runner::RepositoryOutput;
-use super::RepositoryDiscovery;
-use super::identity::{RepositoryRequestIdentity, SourceIdentity};
+use super::identity::SourceIdentity;
 
 pub(super) const REPOSITORY_READ_CAPACITY: usize = 128;
 
@@ -17,20 +16,6 @@ pub(super) const REPOSITORY_READ_CAPACITY: usize = 128;
 pub(super) struct RepositoryRead {
     pub(super) source: SourceIdentity,
     pub(super) started: Instant,
-}
-
-pub(super) struct RepositoryReadCheck<'a>(pub(super) &'a RepositoryRead);
-
-impl RepositoryReadCheck<'_> {
-    pub(super) fn accepts(
-        &self,
-        identity: &RepositoryRequestIdentity,
-        discovery: &RepositoryDiscovery,
-    ) -> bool {
-        self.0.started >= identity.accepted
-            && self.0.source == discovery.source
-            && self.0.source.valid()
-    }
 }
 
 #[derive(Component)]

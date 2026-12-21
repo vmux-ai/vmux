@@ -385,8 +385,8 @@ fn a_new_target_supersedes_the_previous_diff_generation() {
                 query.generation > previous,
                 "restored={restored} discarded={discarded}"
             );
-            assert!(
-                !super::super::GitDiffQueryOps(query).accepts(previous),
+            assert_ne!(
+                query.generation, previous,
                 "restored={restored} discarded={discarded}"
             );
             assert_eq!(query.target.path, PathBuf::from("/repo/b.rs"));
@@ -434,7 +434,7 @@ fn restored_viewport_generation_is_not_reused_by_a_fresh_query() {
     assert!(
         app.world()
             .get::<GitDiffQuery>(entity)
-            .is_some_and(|query| super::super::GitDiffQueryOps(query).accepts(8))
+            .is_some_and(|query| query.generation == 8)
     );
 }
 
@@ -500,7 +500,8 @@ fn stale_next_request_cannot_prefetch_a_replaced_diff() {
 #[test]
 fn file_diff_query_rejects_previous_document_and_refresh() {
     bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
-    let file = FileGit::new("/repo/a.rs", 7);
+    let mut app = App::new();
+    let entity = app.world_mut().spawn(FileGit::new("/repo/a.rs", 7)).id();
     let mut query = GitDiffQuery {
         target: GitDiffTarget {
             repo_root: "/repo".into(),
@@ -519,11 +520,28 @@ fn file_diff_query_rejects_previous_document_and_refresh() {
         loading: false,
     };
 
-    assert!(super::super::GitDiffQueryOps(&query).accepts_file(3, &file));
+    let mut states =
+        bevy_ecs::system::SystemState::<crate::host::status::FileGitStates>::new(app.world_mut());
+    assert!(
+        states
+            .get_mut(app.world_mut())
+            .unwrap()
+            .accepts_diff(entity, 3, &query)
+    );
 
     query.file.as_mut().unwrap().refresh = 1;
-    assert!(!super::super::GitDiffQueryOps(&query).accepts_file(3, &file));
+    assert!(
+        !states
+            .get_mut(app.world_mut())
+            .unwrap()
+            .accepts_diff(entity, 3, &query)
+    );
 
-    let replacement = FileGit::new("/repo/a.rs", 8);
-    assert!(!super::super::GitDiffQueryOps(&query).accepts_file(3, &replacement));
+    let replacement = app.world_mut().spawn(FileGit::new("/repo/a.rs", 8)).id();
+    assert!(
+        !states
+            .get_mut(app.world_mut())
+            .unwrap()
+            .accepts_diff(replacement, 3, &query)
+    );
 }

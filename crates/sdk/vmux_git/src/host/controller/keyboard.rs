@@ -9,10 +9,10 @@ use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
     GitAmendRequest, GitCheckoutCommitRequest, GitCherryPickRequest, GitCreateBranchRequest,
-    GitFastForwardRequest, GitKeyRequest, GitMergeRequest, GitPanelSelectRequest, GitRebaseRequest,
-    GitRepositorySnapshot, GitRevertRequest, GitShortcutHelpRequest, GitStageAllRequest,
-    GitStageRequest, GitStashDropRequest, GitStashPopRequest, GitStashPushRequest,
-    GitUnstageRequest,
+    GitDiscardRequest, GitFastForwardRequest, GitKeyRequest, GitMergeRequest,
+    GitPanelSelectRequest, GitRebaseRequest, GitRepositorySnapshot, GitRevertRequest,
+    GitShortcutHelpRequest, GitStageAllRequest, GitStageRequest, GitStashDropRequest,
+    GitStashPopRequest, GitStashPushRequest, GitUnstageRequest,
 };
 use crate::state::{
     GitBranchPrompt, GitPageControllerState, GitPanel, GitSelectionReveal, GitUiState,
@@ -76,80 +76,75 @@ impl SelectionDirection {
     }
 }
 
-struct ControllerKeyboard<'a>(&'a mut GitPageControllerState);
+impl
+    TryFrom<(
+        &mut GitPageControllerState,
+        SelectionDirection,
+        &GitState,
+        &mut SelectionRevealRevision,
+    )> for GitSelectionReveal
+{
+    type Error = ();
 
-impl ControllerKeyboard<'_> {
-    fn move_selection(
-        &mut self,
-        direction: SelectionDirection,
-        state: &GitState,
-        revision: &mut SelectionRevealRevision,
-    ) -> Option<GitSelectionReveal> {
-        let repository = crate::host::state::GitStateOps(state).repository()?;
-        let id = match self.0.focused_panel {
-            GitPanel::Files => self.move_file_selection(direction, repository),
+    fn try_from(
+        (controller, direction, state, revision): (
+            &mut GitPageControllerState,
+            SelectionDirection,
+            &GitState,
+            &mut SelectionRevealRevision,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let repository = state.snapshot.repository.as_ref().ok_or(())?;
+        let id = match controller.focused_panel {
+            GitPanel::Files => {
+                let len = repository.files.len();
+                if len == 0 {
+                    return Err(());
+                }
+                let current = repository
+                    .files
+                    .iter()
+                    .position(|entry| entry.path_bytes == controller.selected_path_bytes)
+                    .unwrap_or(direction.fallback(len));
+                let index = direction.index(current, len);
+                let entry = &repository.files[index];
+                controller.selected_path.clone_from(&entry.path);
+                controller.selected_path_bytes.clone_from(&entry.path_bytes);
+                controller.selected_abs_path = Path::new(&repository.repo_root)
+                    .join(&entry.path)
+                    .to_string_lossy()
+                    .into_owned();
+                let section = if entry.staged { "staged" } else { "unstaged" };
+                format!("git-file-{section}-row-{index}")
+            }
             GitPanel::Branches => {
-                self.move_branch_file_selection(direction, &state.snapshot.branch_files)
+                let files = &state.snapshot.branch_files;
+                let len = files.len();
+                if len == 0 {
+                    return Err(());
+                }
+                let current = files
+                    .iter()
+                    .position(|entry| entry.path_bytes == controller.selected_branch_path_bytes)
+                    .unwrap_or(direction.fallback(len));
+                let index = direction.index(current, len);
+                controller
+                    .selected_branch_path
+                    .clone_from(&files[index].path);
+                controller
+                    .selected_branch_path_bytes
+                    .clone_from(&files[index].path_bytes);
+                files[index].row_id()
             }
-            GitPanel::Commits => {
-                super::ControllerHistory(self.0).move_commit_selection(direction, repository)
+            GitPanel::Commits | GitPanel::Stash => {
+                return Self::try_from((controller, direction, repository, revision));
             }
-            GitPanel::Stash => {
-                super::ControllerHistory(self.0).move_stash_selection(direction, repository)
-            }
-        }?;
+        };
         revision.0 = revision.0.wrapping_add(1).max(1);
-        Some(GitSelectionReveal {
+        Ok(Self {
             id,
             revision: revision.0,
         })
-    }
-
-    fn move_file_selection(
-        &mut self,
-        direction: SelectionDirection,
-        repository: &GitRepositorySnapshot,
-    ) -> Option<String> {
-        let len = repository.files.len();
-        if len == 0 {
-            return None;
-        }
-        let current = repository
-            .files
-            .iter()
-            .position(|entry| entry.path_bytes == self.0.selected_path_bytes)
-            .unwrap_or(direction.fallback(len));
-        let index = direction.index(current, len);
-        let entry = &repository.files[index];
-        self.0.selected_path.clone_from(&entry.path);
-        self.0.selected_path_bytes.clone_from(&entry.path_bytes);
-        self.0.selected_abs_path = Path::new(&repository.repo_root)
-            .join(&entry.path)
-            .to_string_lossy()
-            .into_owned();
-        let section = if entry.staged { "staged" } else { "unstaged" };
-        Some(format!("git-file-{section}-row-{index}"))
-    }
-
-    fn move_branch_file_selection(
-        &mut self,
-        direction: SelectionDirection,
-        files: &[crate::event::GitBranchFileEntry],
-    ) -> Option<String> {
-        let len = files.len();
-        if len == 0 {
-            return None;
-        }
-        let current = files
-            .iter()
-            .position(|entry| entry.path_bytes == self.0.selected_branch_path_bytes)
-            .unwrap_or(direction.fallback(len));
-        let index = direction.index(current, len);
-        self.0.selected_branch_path.clone_from(&files[index].path);
-        self.0
-            .selected_branch_path_bytes
-            .clone_from(&files[index].path_bytes);
-        Some(files[index].row_id())
     }
 }
 
@@ -218,14 +213,27 @@ impl FileKeyDispatcher<'_, '_> {
                 }
             }
             "x" if controller.operations.discard => {
-                let selected = controller.selected_path_bytes.clone();
-                if let Some(payload) =
-                    super::ControllerHistory(controller).discard_file(&selected, repository)
-                {
+                let Some(entry) = repository.files.iter().find(|entry| {
+                    entry.path_bytes == controller.selected_path_bytes && entry.can_discard()
+                }) else {
+                    return;
+                };
+                controller.focused_panel = GitPanel::Files;
+                if controller.confirm_discard == entry.path_bytes {
+                    controller.confirm_discard.clear();
                     self.commands.trigger(UiEvent {
                         page: webview,
-                        payload,
+                        payload: GitDiscardRequest {
+                            repo_root: repository.repo_root.clone(),
+                            path: Path::new(&repository.repo_root)
+                                .join(&entry.path)
+                                .to_string_lossy()
+                                .into_owned(),
+                            path_bytes: entry.path_bytes.clone(),
+                        },
                     });
+                } else {
+                    controller.confirm_discard.clone_from(&entry.path_bytes);
                 }
             }
             _ => {}
@@ -295,13 +303,13 @@ impl BranchKeyDispatcher<'_, '_> {
             }),
             "n" if controller.operations.create_branch => {
                 let base = controller.selected_branch.clone();
-                super::ControllerUrl(controller)
-                    .open_branch_prompt(GitBranchPrompt::Create { base });
+                controller.branch_prompt = Some(GitBranchPrompt::Create { base });
+                controller.branch_draft.clear();
             }
             "d" if controller.operations.delete_branch => {
                 let branch = controller.selected_branch.clone();
-                super::ControllerUrl(controller)
-                    .open_branch_prompt(GitBranchPrompt::Delete { branch });
+                controller.branch_prompt = Some(GitBranchPrompt::Delete { branch });
+                controller.branch_draft.clear();
             }
             _ => {}
         }
@@ -391,8 +399,8 @@ fn key_request(
     let previous = controller.clone();
     let current = controller.bypass_change_detection();
     if let Some(direction) = SelectionDirection::from_key(request) {
-        if let Some(effect) =
-            ControllerKeyboard(current).move_selection(direction, state, &mut revision)
+        if let Ok(effect) =
+            GitSelectionReveal::try_from((current, direction, state, &mut *revision))
         {
             file_keys
                 .commands
@@ -417,10 +425,16 @@ fn key_request(
         current.shortcut_help_visible = !current.shortcut_help_visible;
     } else if request.key == "Tab" {
         let next = current.focused_panel.next(request.modifiers.shift);
-        super::ControllerUrl(current).select_panel(next);
+        current.focused_panel = next;
+        if next != GitPanel::Commits {
+            current.selected_commit.clear();
+        }
     } else if let Some(panel) = GitPanel::from_key(&request.key) {
-        super::ControllerUrl(current).select_panel(panel);
-    } else if let Some(repository) = crate::host::state::GitStateOps(state).repository() {
+        current.focused_panel = panel;
+        if panel != GitPanel::Commits {
+            current.selected_commit.clear();
+        }
+    } else if let Some(repository) = state.snapshot.repository.as_ref() {
         match current.focused_panel {
             GitPanel::Files => {
                 file_keys.dispatch(current, webview, &request.key, repository);
@@ -445,7 +459,11 @@ fn panel_select_request(
     let Ok(mut controller) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    super::ControllerUrl(&mut controller).select_panel(trigger.event().payload.panel);
+    let panel = trigger.event().payload.panel;
+    controller.focused_panel = panel;
+    if panel != GitPanel::Commits {
+        controller.selected_commit.clear();
+    }
 }
 
 fn shortcut_help_request(

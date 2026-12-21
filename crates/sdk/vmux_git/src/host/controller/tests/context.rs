@@ -127,10 +127,7 @@ fn context_received_before_page_state_is_replayed_after_initialization() {
     app.update();
 
     let state = app.world().get::<GitState>(webview).unwrap();
-    assert_eq!(
-        crate::host::state::GitStateOps(state).workspace(),
-        "/tmp/repository"
-    );
+    assert_eq!(state.snapshot.workspace, "/tmp/repository");
 }
 
 #[test]
@@ -218,10 +215,7 @@ fn matching_workspace_update_does_not_supersede_an_explicit_repository_load() {
     app.update();
 
     let state = app.world().get::<GitState>(webview).unwrap();
-    assert_eq!(
-        crate::host::state::GitStateOps(state).workspace(),
-        "/tmp/repository/project"
-    );
+    assert_eq!(state.snapshot.workspace, "/tmp/repository/project");
     assert_eq!(state.snapshot.repository_request_id, 7);
     assert!(state.snapshot.loading);
 }
@@ -255,10 +249,7 @@ fn different_workspace_update_supersedes_an_explicit_repository_load() {
     app.update();
 
     let state = app.world().get::<GitState>(webview).unwrap();
-    assert_eq!(
-        crate::host::state::GitStateOps(state).workspace(),
-        "/tmp/other"
-    );
+    assert_eq!(state.snapshot.workspace, "/tmp/other");
     assert_eq!(state.snapshot.repository_request_id, 0);
     assert!(state.snapshot.loading);
 }
@@ -310,10 +301,7 @@ fn cache_restore_does_not_skip_a_workspace_update_in_the_same_patch() {
     app.update();
 
     let state = app.world().get::<GitState>(target).unwrap();
-    assert_eq!(
-        crate::host::state::GitStateOps(state).workspace(),
-        "/tmp/other"
-    );
+    assert_eq!(state.snapshot.workspace, "/tmp/other");
     assert!(state.snapshot.loading);
     assert_eq!(
         app.world()

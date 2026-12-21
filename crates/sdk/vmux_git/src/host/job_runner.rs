@@ -169,12 +169,10 @@ struct DiffOutput {
     branch_page_complete: bool,
 }
 
-struct DiffOutputMut<'a>(&'a mut DiffOutput);
-
-impl DiffOutputMut<'_> {
-    fn take_viewport(&mut self) -> GitDiffViewport {
+impl From<&mut DiffOutput> for GitDiffViewport {
+    fn from(output: &mut DiffOutput) -> Self {
         std::mem::replace(
-            &mut self.0.viewport,
+            &mut output.viewport,
             GitDiffViewport {
                 generation: 0,
                 revision: 0,
@@ -189,98 +187,10 @@ impl DiffOutputMut<'_> {
     }
 }
 
-struct DiffOutputReader<'a>(&'a GitRepository);
+impl TryFrom<(&GitRepository, &DiffJob)> for DiffSource {
+    type Error = GitError;
 
-impl DiffOutputReader<'_> {
-    fn failure(job: &DiffJob, error: GitError) -> DiffOutput {
-        DiffOutput {
-            viewport: GitDiffViewport {
-                generation: job.generation,
-                revision: 0,
-                first_line: job.top_line,
-                total_lines: 0,
-                has_more: false,
-                lines: Vec::new(),
-                markers: Vec::new(),
-                error: error.0,
-            },
-            branch_paths: job.branch_paths.clone(),
-            source: None,
-            branch_top_line: job.branch_top_line,
-            branch_page_complete: false,
-        }
-    }
-
-    fn read(&self, job: DiffJob) -> DiffOutput {
-        let repository = self.0;
-        if !crate::core::repository::GitRepositoryOps::has_repository(
-            crate::core::repository::GitRepositoryOps(repository).path(),
-        ) {
-            return DiffOutput {
-                viewport: GitDiffViewport {
-                    generation: job.generation,
-                    revision: 0,
-                    first_line: job.top_line,
-                    total_lines: 0,
-                    has_more: false,
-                    lines: Vec::new(),
-                    markers: Vec::new(),
-                    error: String::new(),
-                },
-                branch_paths: job.branch_paths,
-                source: None,
-                branch_top_line: job.branch_top_line,
-                branch_page_complete: true,
-            };
-        }
-        let result = match job.cached_source.clone() {
-            Some(source) => Ok(source),
-            None => DiffSourceLoader(repository).load_source(&job),
-        };
-        let source = match result {
-            Ok(source) => source,
-            Err(error) => return Self::failure(&job, error),
-        };
-        let window_top = if job.scope.is_branch() {
-            job.branch_top_line
-        } else {
-            job.top_line
-        };
-        let (source_total, lines) = match source.window(repository, window_top, job.rows) {
-            Ok(window) => window,
-            Err(error) => return Self::failure(&job, error),
-        };
-        let (first_line, total_lines, has_more, branch_page_complete) =
-            DiffSourceLoader::window_bounds(&job, source_total, &lines);
-        let markers = if job.scope.is_file() {
-            DiffLineMarkers(&lines).collect()
-        } else {
-            Vec::new()
-        };
-        DiffOutput {
-            viewport: GitDiffViewport {
-                generation: job.generation,
-                revision: 0,
-                first_line,
-                total_lines,
-                has_more,
-                lines,
-                markers,
-                error: String::new(),
-            },
-            branch_paths: job.branch_paths,
-            source: Some(source),
-            branch_top_line: job.branch_top_line,
-            branch_page_complete,
-        }
-    }
-}
-
-struct DiffSourceLoader<'a>(&'a GitRepository);
-
-impl DiffSourceLoader<'_> {
-    fn load_source(&self, job: &DiffJob) -> Result<DiffSource, GitError> {
-        let repository = self.0;
+    fn try_from((repository, job): (&GitRepository, &DiffJob)) -> Result<Self, Self::Error> {
         match job.scope.kind {
             super::job::DiffScopeKind::File => match job.content.as_deref() {
                 Some(content) => crate::core::repository::GitRepositoryOps(repository)
@@ -314,30 +224,108 @@ impl DiffSourceLoader<'_> {
             }
         }
     }
+}
 
-    fn window_bounds(
-        job: &DiffJob,
-        source_total: u32,
-        lines: &[DiffLine],
-    ) -> (u32, u32, bool, bool) {
+impl From<(&GitRepository, DiffJob)> for DiffOutput {
+    fn from((repository, job): (&GitRepository, DiffJob)) -> Self {
+        if !crate::core::repository::GitRepositoryOps::has_repository(
+            crate::core::repository::GitRepositoryOps(repository).path(),
+        ) {
+            return Self {
+                viewport: GitDiffViewport {
+                    generation: job.generation,
+                    revision: 0,
+                    first_line: job.top_line,
+                    total_lines: 0,
+                    has_more: false,
+                    lines: Vec::new(),
+                    markers: Vec::new(),
+                    error: String::new(),
+                },
+                branch_paths: job.branch_paths,
+                source: None,
+                branch_top_line: job.branch_top_line,
+                branch_page_complete: true,
+            };
+        }
+        let result = match job.cached_source.clone() {
+            Some(source) => Ok(source),
+            None => DiffSource::try_from((repository, &job)),
+        };
+        let source = match result {
+            Ok(source) => source,
+            Err(error) => return Self::from((&job, error)),
+        };
+        let window_top = if job.scope.is_branch() {
+            job.branch_top_line
+        } else {
+            job.top_line
+        };
+        let (source_total, lines) = match source.window(repository, window_top, job.rows) {
+            Ok(window) => window,
+            Err(error) => return Self::from((&job, error)),
+        };
         let count = u32::try_from(lines.len()).unwrap_or(u32::MAX);
-        if job.scope.is_branch() {
+        let (first_line, total_lines, has_more, branch_page_complete) = if job.scope.is_branch() {
             let branch_loaded = job.branch_top_line.saturating_add(count);
             let branch_page_complete = branch_loaded >= source_total;
-            return (
+            (
                 job.top_line,
                 job.top_line.saturating_add(count),
                 !branch_page_complete || job.branch_has_more,
                 branch_page_complete,
-            );
+            )
+        } else {
+            let loaded = job.top_line.saturating_add(count);
+            (
+                job.top_line.min(source_total),
+                source_total,
+                loaded < source_total,
+                true,
+            )
+        };
+        let markers = if job.scope.is_file() {
+            DiffLineMarkers(&lines).collect()
+        } else {
+            Vec::new()
+        };
+        Self {
+            viewport: GitDiffViewport {
+                generation: job.generation,
+                revision: 0,
+                first_line,
+                total_lines,
+                has_more,
+                lines,
+                markers,
+                error: String::new(),
+            },
+            branch_paths: job.branch_paths,
+            source: Some(source),
+            branch_top_line: job.branch_top_line,
+            branch_page_complete,
         }
-        let loaded = job.top_line.saturating_add(count);
-        (
-            job.top_line.min(source_total),
-            source_total,
-            loaded < source_total,
-            true,
-        )
+    }
+}
+
+impl From<(&DiffJob, GitError)> for DiffOutput {
+    fn from((job, error): (&DiffJob, GitError)) -> Self {
+        Self {
+            viewport: GitDiffViewport {
+                generation: job.generation,
+                revision: 0,
+                first_line: job.top_line,
+                total_lines: 0,
+                has_more: false,
+                lines: Vec::new(),
+                markers: Vec::new(),
+                error: error.0,
+            },
+            branch_paths: job.branch_paths.clone(),
+            source: None,
+            branch_top_line: job.branch_top_line,
+            branch_page_complete: false,
+        }
     }
 }
 

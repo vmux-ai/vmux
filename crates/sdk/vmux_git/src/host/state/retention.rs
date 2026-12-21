@@ -13,11 +13,11 @@ use super::super::controller::{
 };
 use super::super::diff::{
     BranchDiffCursor, BranchDiffPriority, BranchDiffs, GitBranchFilesQuery, GitDiffQuery,
-    GitDiffQueryOps, PendingGitDiff, PendingGitDiffSeek, PrefetchBudget,
+    PendingGitDiff, PendingGitDiffSeek, PrefetchBudget,
 };
 use super::super::directory::GitDirectoryNavigation;
 use super::super::job_runner::{GitJob, GitJobRunning};
-use super::super::read::{PageRepositorySource, PageRepositorySourceOps, SourceIdentity};
+use super::super::read::{PageRepositorySource, SourceIdentity, SourceMatch};
 use super::super::watch::{GitWatch, GitWatchSubscription};
 use super::GitState;
 use super::projection::{GitDiffProjectionState, GitDiffRevealRanges};
@@ -59,15 +59,17 @@ impl CachedGitPage {
             &repository.repo_root,
         ] {
             if !path.is_empty() {
+                let lexical = PathIdentity::lexical(path).into_path_buf();
                 let identity = match source {
-                    Some(source) => PageRepositorySourceOps(source).source_at(path),
+                    Some(source) if lexical == source.requested => source.request.clone(),
+                    Some(source) => source.root.clone(),
                     None => SourceIdentity::capture(Path::new(path)),
                 };
-                aliases.push((PathIdentity::lexical(path).into_path_buf(), identity));
+                aliases.push((lexical, identity));
             }
         }
         if let Some(source) = source {
-            aliases.push(PageRepositorySourceOps(source).request_alias());
+            aliases.push((source.requested.clone(), source.request.clone()));
         }
         let mut snapshot = std::mem::take(&mut state.snapshot);
         snapshot.loading = false;
@@ -114,29 +116,6 @@ impl CachedGitPage {
     }
 }
 
-struct CachedGitPageView<'a>(&'a CachedGitPage);
-
-impl CachedGitPageView<'_> {
-    fn matches(self, source: Option<&PageRepositorySource>, path: &str) -> bool {
-        let requested = PathIdentity::lexical(path).into_path_buf();
-        source.is_none_or(|source| PageRepositorySourceOps(source).matches(path))
-            && self
-                .0
-                .aliases
-                .iter()
-                .any(|(alias, source)| *alias == requested && source.matches(Path::new(path)))
-    }
-
-    fn retained(self) -> CachedGitPage {
-        CachedGitPage {
-            aliases: self.0.aliases.clone(),
-            snapshot: self.0.snapshot.clone(),
-            controller: self.0.controller.clone(),
-            watch: None,
-        }
-    }
-}
-
 #[derive(Component)]
 struct RetainedPageTouch(Instant);
 
@@ -170,18 +149,31 @@ impl RetainedPages<'_, '_> {
         Option<GitDiffQuery>,
         Option<GitBranchFilesQuery>,
     )> {
+        let requested = PathIdentity::lexical(path).into_path_buf();
         for (entity, mut cached, mut touched, source, diff, branch_files) in &mut self.entries {
-            if !CachedGitPageView(&cached).matches(source, path) {
+            let matches = source.is_none_or(|source| SourceMatch::from((source, path)).0)
+                && cached
+                    .aliases
+                    .iter()
+                    .any(|(alias, id)| *alias == requested && id.matches(Path::new(path)));
+            if !matches {
                 continue;
             }
-            let mut restored = CachedGitPageView(&cached).retained();
-            restored.watch = cached.watch.take();
+            let restored = CachedGitPage {
+                aliases: cached.aliases.clone(),
+                snapshot: cached.snapshot.clone(),
+                controller: cached.controller.clone(),
+                watch: cached.watch.take(),
+            };
             touched.0 = Instant::now();
             return Some((
                 entity,
                 restored.restoring(),
                 source.cloned(),
-                diff.map(|diff| GitDiffQueryOps(diff).parked()),
+                diff.map(|diff| GitDiffQuery {
+                    loading: false,
+                    ..diff.clone()
+                }),
                 branch_files.cloned(),
             ));
         }
@@ -253,7 +245,10 @@ fn cache_removed_page(
                 retained.insert(source.clone());
             }
             if retain_diff && let Some(diff) = diff {
-                retained.insert(GitDiffQueryOps(diff).parked());
+                retained.insert(GitDiffQuery {
+                    loading: false,
+                    ..diff.clone()
+                });
                 if let Some(budget) = budget {
                     retained.insert(*budget);
                 }

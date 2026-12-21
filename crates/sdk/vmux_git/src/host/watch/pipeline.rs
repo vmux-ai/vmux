@@ -155,7 +155,7 @@ fn sync_page_subscriptions(
         if !presented.is_added() {
             continue;
         }
-        let path = PathBuf::from(crate::host::state::GitStateOps(&state).workspace());
+        let path = PathBuf::from(&state.snapshot.workspace);
         if path.as_os_str().is_empty() || watch_handle.has_page_subscription(entity, &path) {
             continue;
         }
@@ -164,13 +164,14 @@ fn sync_page_subscriptions(
         }
         watch_handle.release_subscription(entity);
         state.snapshot.nonce = state.snapshot.nonce.wrapping_add(1).max(1);
+        revision.0 = revision.0.wrapping_add(1).max(1);
         commands.spawn((
             GitJob::new(entity),
             RepositoryRequestIdentity::capture(&path),
             RepositoryJob {
                 path,
                 refresh_catalogs: true,
-                revision: super::super::state::LoadRevisionMut(&mut revision).advance(),
+                revision: revision.0,
             },
         ));
     }

@@ -111,8 +111,10 @@ fn commit_request(
     let path = if let Ok((state, mut controller)) = pages.get_mut(entity) {
         let root = (!state.snapshot.loading)
             .then(|| {
-                crate::host::state::GitStateOps(state)
-                    .repository()
+                state
+                    .snapshot
+                    .repository
+                    .as_ref()
                     .map(|repository| PathBuf::from(&repository.repo_root))
             })
             .flatten();
@@ -152,7 +154,7 @@ fn fetch_request(
 ) {
     let entity = trigger.event().page;
     let path = if let Ok(mut state) = pages.get_mut(entity) {
-        let Some(repository) = crate::host::state::GitStateOps(&state).repository() else {
+        let Some(repository) = state.snapshot.repository.as_ref() else {
             return;
         };
         let path = PathBuf::from(&repository.repo_root);

@@ -1,11 +1,9 @@
-use std::path::Path;
-
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
-use crate::event::{GitDiscardRequest, GitRepositorySnapshot};
+use crate::event::GitRepositorySnapshot;
 use crate::state::{
-    GitBranchCheckout, GitBranchCollection, GitBranchPrompt, GitPageControllerState, GitPanel,
+    GitBranchCheckout, GitBranchCollection, GitPageControllerState, GitPanel, GitSelectionReveal,
 };
 
 use super::runtime::GitRuntime;
@@ -63,49 +61,58 @@ pub(super) struct LocationCursor {
     applied: bool,
 }
 
-pub(super) struct LocationCursorMut<'a>(pub(super) &'a mut LocationCursor);
+pub(super) struct AppliedLocation;
 
-impl LocationCursorMut<'_> {
-    pub(super) fn apply(
-        &mut self,
-        url: &str,
-        state: &GitState,
-        controller: &mut GitPageControllerState,
-    ) {
+impl
+    From<(
+        &mut LocationCursor,
+        &str,
+        &GitState,
+        &mut GitPageControllerState,
+    )> for AppliedLocation
+{
+    fn from(
+        (cursor, url, state, controller): (
+            &mut LocationCursor,
+            &str,
+            &GitState,
+            &mut GitPageControllerState,
+        ),
+    ) -> Self {
         let fragment = vmux_api::page_location::PageLocationUiState::from_url(url).fragment;
         let document = url.split('#').next().unwrap_or(url);
-        if self.0.fragment != fragment
-            || self.0.document != document
-            || self.0.branch != controller.selected_branch
+        if cursor.fragment != fragment
+            || cursor.document != document
+            || cursor.branch != controller.selected_branch
         {
-            self.0.document = document.to_string();
-            self.0.branch.clone_from(&controller.selected_branch);
-            self.0.fragment = fragment;
-            self.0.applied = false;
+            cursor.document = document.to_string();
+            cursor.branch.clone_from(&controller.selected_branch);
+            cursor.fragment = fragment;
+            cursor.applied = false;
         }
-        if self.0.applied {
-            return;
+        if cursor.applied {
+            return Self;
         }
-        if self.0.fragment.is_empty() || !self.0.fragment.starts_with("diff-") {
-            self.0.applied = true;
-            return;
+        if cursor.fragment.is_empty() || !cursor.fragment.starts_with("diff-") {
+            cursor.applied = true;
+            return Self;
         }
         if controller.focused_panel != GitPanel::Branches
             || state.snapshot.branch_files_reference != controller.selected_branch
             || controller.selected_branch.is_empty()
         {
-            return;
+            return Self;
         }
         let mut path = None;
         for entry in &state.snapshot.branch_files {
-            if crate::GitUrl::file_hash(&entry.path_bytes) == self.0.fragment {
+            if crate::GitUrl::file_hash(&entry.path_bytes) == cursor.fragment {
                 path = Some(entry.path_bytes.clone());
                 break;
             }
         }
         if path.is_none() {
             for candidate in &state.snapshot.branch_diff_paths {
-                if crate::GitUrl::file_hash(candidate.as_bytes()) == self.0.fragment {
+                if crate::GitUrl::file_hash(candidate.as_bytes()) == cursor.fragment {
                     path = Some(candidate.as_bytes().to_vec());
                     break;
                 }
@@ -113,100 +120,91 @@ impl LocationCursorMut<'_> {
         }
         if let Some(path) = path {
             if controller.selected_branch_path_bytes != path {
-                ControllerSelection(controller).select_branch_file(
-                    &path,
-                    &state.snapshot.branch_files,
-                    &state.snapshot.branch_diff_paths,
-                );
+                let _ = SelectedBranchFile::from((
+                    controller,
+                    path.as_slice(),
+                    state.snapshot.branch_files.as_slice(),
+                    state.snapshot.branch_diff_paths.as_slice(),
+                ));
             }
-            self.0.applied = true;
+            cursor.applied = true;
         } else if !state.snapshot.branch_files_loading {
-            self.0.applied = true;
+            cursor.applied = true;
         }
+        Self
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct ControllerView<'a>(pub(super) &'a GitPageControllerState);
+pub(in crate::host) struct CommitObjectId(pub(in crate::host) bool);
 
-impl ControllerView<'_> {
-    pub(super) fn selected_commit_is_object_id(self) -> bool {
-        Self::is_object_id(&self.0.selected_commit)
-    }
-
-    pub(super) fn is_object_id(value: &str) -> bool {
-        matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-    }
-
-    pub(super) fn default_commit(self, repository: &GitRepositorySnapshot) -> Option<&str> {
-        if self.0.focused_panel != GitPanel::Commits || !self.0.selected_commit.is_empty() {
-            return None;
-        }
-        Some(repository.commits.first()?.sha.as_str())
+impl From<&str> for CommitObjectId {
+    fn from(value: &str) -> Self {
+        Self(matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
     }
 }
 
-pub(super) struct ControllerUrl<'a>(pub(super) &'a mut GitPageControllerState);
+pub(in crate::host) struct AppliedUrlCommit;
 
-impl ControllerUrl<'_> {
-    pub(super) fn apply_url(&mut self, value: &str) -> bool {
+impl From<(&mut GitPageControllerState, Option<String>)> for AppliedUrlCommit {
+    fn from((controller, selected_commit): (&mut GitPageControllerState, Option<String>)) -> Self {
+        let Some(selected_commit) =
+            selected_commit.filter(|commit| CommitObjectId::from(commit.as_str()).0)
+        else {
+            controller.selected_commit.clear();
+            return Self;
+        };
+        controller.selected_commit = selected_commit;
+        controller.focused_panel = GitPanel::Commits;
+        Self
+    }
+}
+
+pub(in crate::host) struct AppliedControllerUrl(pub(in crate::host) bool);
+
+impl From<(&mut GitPageControllerState, &str)> for AppliedControllerUrl {
+    fn from((controller, value): (&mut GitPageControllerState, &str)) -> Self {
         let Some(panel) = crate::GitUrl::panel(value) else {
-            return false;
+            return Self(false);
         };
         let previous = (
-            self.0.focused_panel,
-            self.0.selected_branch.clone(),
-            self.0.selected_commit.clone(),
-            self.0.selected_stash.clone(),
-            self.0.selected_abs_path.clone(),
+            controller.focused_panel,
+            controller.selected_branch.clone(),
+            controller.selected_commit.clone(),
+            controller.selected_stash.clone(),
+            controller.selected_abs_path.clone(),
         );
-        self.select_panel(panel);
+        controller.focused_panel = panel;
+        if panel != GitPanel::Commits {
+            controller.selected_commit.clear();
+        }
         let selection = crate::GitUrl::selection(value).unwrap_or_default();
         match panel {
             GitPanel::Branches => {
-                if !selection.is_empty() && self.0.selected_branch != selection {
-                    self.0.selected_branch = selection;
-                    self.0.selected_branch_path.clear();
-                    self.0.selected_branch_path_bytes.clear();
+                if !selection.is_empty() && controller.selected_branch != selection {
+                    controller.selected_branch = selection;
+                    controller.selected_branch_path.clear();
+                    controller.selected_branch_path_bytes.clear();
                 }
             }
             GitPanel::Commits => {
-                self.apply_url_commit((!selection.is_empty()).then_some(selection))
+                let _ = AppliedUrlCommit::from((
+                    &mut *controller,
+                    (!selection.is_empty()).then_some(selection),
+                ));
             }
-            GitPanel::Stash => self.0.selected_stash = selection,
+            GitPanel::Stash => controller.selected_stash = selection,
             GitPanel::Files => {}
         }
-        previous
-            != (
-                self.0.focused_panel,
-                self.0.selected_branch.clone(),
-                self.0.selected_commit.clone(),
-                self.0.selected_stash.clone(),
-                self.0.selected_abs_path.clone(),
-            )
-    }
-
-    pub(super) fn select_panel(&mut self, panel: GitPanel) {
-        self.0.focused_panel = panel;
-        if panel != GitPanel::Commits {
-            self.0.selected_commit.clear();
-        }
-    }
-
-    pub(super) fn apply_url_commit(&mut self, selected_commit: Option<String>) {
-        let Some(selected_commit) =
-            selected_commit.filter(|commit| ControllerView::is_object_id(commit))
-        else {
-            self.0.selected_commit.clear();
-            return;
-        };
-        self.0.selected_commit = selected_commit;
-        self.0.focused_panel = GitPanel::Commits;
-    }
-
-    pub(super) fn open_branch_prompt(&mut self, prompt: GitBranchPrompt) {
-        self.0.branch_prompt = Some(prompt);
-        self.0.branch_draft.clear();
+        Self(
+            previous
+                != (
+                    controller.focused_panel,
+                    controller.selected_branch.clone(),
+                    controller.selected_commit.clone(),
+                    controller.selected_stash.clone(),
+                    controller.selected_abs_path.clone(),
+                ),
+        )
     }
 }
 
@@ -318,51 +316,24 @@ impl ControllerBranchCatalog<'_> {
     }
 }
 
-struct ControllerSelection<'a>(&'a mut GitPageControllerState);
+pub(super) struct SelectedBranchFile;
 
-impl ControllerSelection<'_> {
-    fn select_file(&mut self, path_bytes: &[u8], repository: &GitRepositorySnapshot) -> bool {
-        let Some(entry) = repository
-            .files
-            .iter()
-            .find(|entry| entry.path_bytes == path_bytes)
-        else {
-            return false;
-        };
-        ControllerUrl(self.0).select_panel(GitPanel::Files);
-        self.0.selected_path.clone_from(&entry.path);
-        self.0.selected_path_bytes.clone_from(&entry.path_bytes);
-        self.0.selected_abs_path = Path::new(&repository.repo_root)
-            .join(&entry.path)
-            .to_string_lossy()
-            .into_owned();
-        true
-    }
-
-    fn select_branch_collection(&mut self, collection: GitBranchCollection) {
-        self.0.branch_collection = collection;
-    }
-
-    fn select_branch(&mut self, reference: &str, repository: &GitRepositorySnapshot) -> bool {
-        if !ControllerBranchCatalog(repository)
-            .collection_contains(self.0.branch_collection, reference)
-        {
-            return false;
-        }
-        ControllerUrl(self.0).select_panel(GitPanel::Branches);
-        self.0.selected_branch = reference.to_string();
-        self.0.selected_branch_collection = self.0.branch_collection;
-        self.0.selected_branch_path.clear();
-        self.0.selected_branch_path_bytes.clear();
-        true
-    }
-
-    fn select_branch_file(
-        &mut self,
-        path_bytes: &[u8],
-        files: &[crate::event::GitBranchFileEntry],
-        expected_paths: &[String],
-    ) -> bool {
+impl
+    From<(
+        &mut GitPageControllerState,
+        &[u8],
+        &[crate::event::GitBranchFileEntry],
+        &[String],
+    )> for SelectedBranchFile
+{
+    fn from(
+        (controller, path_bytes, files, expected_paths): (
+            &mut GitPageControllerState,
+            &[u8],
+            &[crate::event::GitBranchFileEntry],
+            &[String],
+        ),
+    ) -> Self {
         let path = match files.iter().find(|entry| entry.path_bytes == path_bytes) {
             Some(entry) => entry.path.clone(),
             None => {
@@ -370,153 +341,63 @@ impl ControllerSelection<'_> {
                     .iter()
                     .find(|path| path.as_bytes() == path_bytes)
                 else {
-                    return false;
+                    return Self;
                 };
                 path.clone()
             }
         };
-        ControllerUrl(self.0).select_panel(GitPanel::Branches);
-        self.0.selected_branch_path = path;
-        self.0.selected_branch_path_bytes = path_bytes.to_vec();
-        true
-    }
-
-    fn select_commit(&mut self, commit: &str, repository: &GitRepositorySnapshot) -> bool {
-        if !repository.commits.iter().any(|entry| entry.sha == commit) {
-            return false;
-        }
-        ControllerUrl(self.0).select_panel(GitPanel::Commits);
-        self.0.selected_commit = commit.to_string();
-        true
-    }
-
-    fn select_branch_diff(&mut self, repository: &GitRepositorySnapshot) {
-        self.0.branch_collection = GitBranchCollection::Local;
-        self.0.selected_branch_collection = GitBranchCollection::Local;
-        self.0.selected_branch.clone_from(&repository.branch);
-        self.0.selected_branch_path.clear();
-        self.0.selected_branch_path_bytes.clear();
-        ControllerUrl(self.0).select_panel(GitPanel::Branches);
-    }
-
-    fn select_stash(&mut self, reference: &str, repository: &GitRepositorySnapshot) -> bool {
-        if !repository
-            .stashes
-            .iter()
-            .any(|entry| entry.reference == reference)
-        {
-            return false;
-        }
-        ControllerUrl(self.0).select_panel(GitPanel::Stash);
-        self.0.selected_stash = reference.to_string();
-        true
+        controller.focused_panel = GitPanel::Branches;
+        controller.selected_commit.clear();
+        controller.selected_branch_path = path;
+        controller.selected_branch_path_bytes = path_bytes.to_vec();
+        Self
     }
 }
 
-struct ControllerHistory<'a>(&'a mut GitPageControllerState);
+pub(super) struct ReconciledBranchSelection;
 
-impl ControllerHistory<'_> {
-    fn move_commit_selection(
-        &mut self,
-        direction: SelectionDirection,
-        repository: &GitRepositorySnapshot,
-    ) -> Option<String> {
-        let len = repository.commits.len();
-        if len == 0 {
-            return None;
-        }
-        let current = repository
-            .commits
-            .iter()
-            .position(|entry| entry.sha == self.0.selected_commit)
-            .unwrap_or(direction.fallback(len));
-        let index = direction.index(current, len);
-        self.0
-            .selected_commit
-            .clone_from(&repository.commits[index].sha);
-        Some(format!("git-commit-row-{index}"))
-    }
-
-    fn move_stash_selection(
-        &mut self,
-        direction: SelectionDirection,
-        repository: &GitRepositorySnapshot,
-    ) -> Option<String> {
-        let len = repository.stashes.len();
-        if len == 0 {
-            return None;
-        }
-        let current = repository
-            .stashes
-            .iter()
-            .position(|entry| entry.reference == self.0.selected_stash)
-            .unwrap_or(direction.fallback(len));
-        let index = direction.index(current, len);
-        self.0
-            .selected_stash
-            .clone_from(&repository.stashes[index].reference);
-        Some(format!("git-stash-row-{index}"))
-    }
-
-    fn discard_file(
-        &mut self,
-        path_bytes: &[u8],
-        repository: &GitRepositorySnapshot,
-    ) -> Option<GitDiscardRequest> {
-        let entry = repository
-            .files
-            .iter()
-            .find(|entry| entry.path_bytes == path_bytes && entry.can_discard())?;
-        self.0.focused_panel = GitPanel::Files;
-        if self.0.confirm_discard == entry.path_bytes {
-            self.0.confirm_discard.clear();
-            Some(GitDiscardRequest {
-                repo_root: repository.repo_root.clone(),
-                path: Path::new(&repository.repo_root)
-                    .join(&entry.path)
-                    .to_string_lossy()
-                    .into_owned(),
-                path_bytes: entry.path_bytes.clone(),
-            })
-        } else {
-            self.0.confirm_discard.clone_from(&entry.path_bytes);
-            None
-        }
-    }
-}
-
-struct ControllerReconcile<'a>(&'a mut GitPageControllerState);
-
-impl ControllerReconcile<'_> {
-    fn reconcile_branch_selection(
-        &mut self,
-        repository: &GitRepositorySnapshot,
-        snapshot: &crate::state::GitPageSnapshot,
-    ) {
+impl
+    From<(
+        &mut GitPageControllerState,
+        &GitRepositorySnapshot,
+        &crate::state::GitPageSnapshot,
+    )> for ReconciledBranchSelection
+{
+    fn from(
+        (controller, repository, snapshot): (
+            &mut GitPageControllerState,
+            &GitRepositorySnapshot,
+            &crate::state::GitPageSnapshot,
+        ),
+    ) -> Self {
         let catalog = ControllerBranchCatalog(repository);
-        if !catalog.collection_contains(self.0.selected_branch_collection, &self.0.selected_branch)
-        {
-            match catalog.containing_collection(&self.0.selected_branch) {
-                Some(collection) => self.0.selected_branch_collection = collection,
-                None if self.0.selected_branch.is_empty() || snapshot.references_complete() => {
-                    self.0.selected_branch = catalog
-                        .selected_reference(GitBranchCollection::Local, &self.0.selected_branch);
-                    self.0.selected_branch_collection = GitBranchCollection::Local;
+        if !catalog.collection_contains(
+            controller.selected_branch_collection,
+            &controller.selected_branch,
+        ) {
+            match catalog.containing_collection(&controller.selected_branch) {
+                Some(collection) => controller.selected_branch_collection = collection,
+                None if controller.selected_branch.is_empty() || snapshot.references_complete() => {
+                    controller.selected_branch = catalog.selected_reference(
+                        GitBranchCollection::Local,
+                        &controller.selected_branch,
+                    );
+                    controller.selected_branch_collection = GitBranchCollection::Local;
                 }
                 None => {}
             }
         }
-        let matching_branch = snapshot.branch_files_reference == self.0.selected_branch;
+        let matching_branch = snapshot.branch_files_reference == controller.selected_branch;
         let retained_branch_path = matching_branch
             && snapshot
                 .branch_diff_paths
                 .iter()
-                .any(|path| path.as_bytes() == self.0.selected_branch_path_bytes);
+                .any(|path| path.as_bytes() == controller.selected_branch_path_bytes);
         let mut next_branch_file = if matching_branch {
             snapshot
                 .branch_files
                 .iter()
-                .find(|entry| entry.path_bytes == self.0.selected_branch_path_bytes)
+                .find(|entry| entry.path_bytes == controller.selected_branch_path_bytes)
         } else {
             None
         };
@@ -524,14 +405,76 @@ impl ControllerReconcile<'_> {
             next_branch_file = snapshot.branch_files.first();
         }
         if let Some(entry) = next_branch_file {
-            self.0.selected_branch_path.clone_from(&entry.path);
-            self.0
+            controller.selected_branch_path.clone_from(&entry.path);
+            controller
                 .selected_branch_path_bytes
                 .clone_from(&entry.path_bytes);
         } else if !retained_branch_path {
-            self.0.selected_branch_path.clear();
-            self.0.selected_branch_path_bytes.clear();
+            controller.selected_branch_path.clear();
+            controller.selected_branch_path_bytes.clear();
         }
+        Self
+    }
+}
+
+impl
+    TryFrom<(
+        &mut GitPageControllerState,
+        SelectionDirection,
+        &GitRepositorySnapshot,
+        &mut SelectionRevealRevision,
+    )> for GitSelectionReveal
+{
+    type Error = ();
+
+    fn try_from(
+        (controller, direction, repository, revision): (
+            &mut GitPageControllerState,
+            SelectionDirection,
+            &GitRepositorySnapshot,
+            &mut SelectionRevealRevision,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let id = match controller.focused_panel {
+            GitPanel::Commits => {
+                let len = repository.commits.len();
+                if len == 0 {
+                    return Err(());
+                }
+                let current = repository
+                    .commits
+                    .iter()
+                    .position(|entry| entry.sha == controller.selected_commit)
+                    .unwrap_or(direction.fallback(len));
+                let index = direction.index(current, len);
+                controller
+                    .selected_commit
+                    .clone_from(&repository.commits[index].sha);
+                format!("git-commit-row-{index}")
+            }
+            GitPanel::Stash => {
+                let len = repository.stashes.len();
+                if len == 0 {
+                    return Err(());
+                }
+                let current = repository
+                    .stashes
+                    .iter()
+                    .position(|entry| entry.reference == controller.selected_stash)
+                    .unwrap_or(direction.fallback(len));
+                let index = direction.index(current, len);
+                controller
+                    .selected_stash
+                    .clone_from(&repository.stashes[index].reference);
+                format!("git-stash-row-{index}")
+            }
+            GitPanel::Files | GitPanel::Branches => return Err(()),
+        };
+        revision.0 = revision.0.wrapping_add(1).max(1);
+        Ok(Self {
+            id,
+            revision: revision.0,
+        })
     }
 }
 

@@ -9,14 +9,16 @@ use crate::event::{
     GitCatalog, GitDiffRevealRequest, GitDiffRow, GitDiffViewport, GitRepositoryRequest,
 };
 use crate::state::{
-    CheckedOutBranch, GitDiffRowsPatch, GitPageControllerState, GitPageSnapshot, GitUiState,
-    RepositoryName, RepositoryPath,
+    CheckedOutBranch, GitDiffRowsPatch, GitDirectoryState, GitPageControllerState, GitPageSnapshot,
+    GitUiState, RepositoryName, RepositoryPath,
 };
 
-use super::super::controller::{ControllerSet, GitCommitResultSequence, PendingBranchCheckout};
+use super::super::controller::{
+    AppliedUrlCommit, ControllerSet, GitCommitResultSequence, PendingBranchCheckout,
+};
 use super::super::diff::{
-    BranchDiffCursor, BranchDiffPriority, GitBranchFilesQuery, GitBranchFilesQueryMut,
-    GitDiffQuery, GitDiffQueryMut, PendingGitDiff, PendingGitDiffSeek, PrefetchBudget,
+    BranchDiffCursor, BranchDiffPriority, GitBranchFilesQuery, GitDiffQuery, PendingGitDiff,
+    PendingGitDiffSeek, PrefetchBudget,
 };
 use super::super::directory::GitDirectoryNavigation;
 use super::super::job::{GitForegroundRead, RepositoryJob};
@@ -24,6 +26,8 @@ use super::super::job_runner::{GitJob, QueuedGitJobs};
 use super::super::read::{PageRepositorySource, Repositories, RepositoryRequestIdentity};
 use super::super::watch::GitWatch;
 use super::{GitState, GitStates};
+
+const MAX_REVEAL_RANGES: usize = 256;
 
 pub(super) struct ProjectionPlugin;
 
@@ -48,68 +52,61 @@ impl Plugin for ProjectionPlugin {
 
 #[derive(Component, Default)]
 pub(in crate::host) struct GitCatalogRevision {
-    sequence: u64,
+    pub(in crate::host) sequence: u64,
     active: [u64; 5],
 }
 
-pub(in crate::host) struct GitCatalogRevisionOps<'a>(pub(in crate::host) &'a GitCatalogRevision);
+struct CatalogSlot(usize);
 
-impl GitCatalogRevisionOps<'_> {
-    pub(in crate::host) fn accepts(&self, catalog: GitCatalog, generation: u64) -> bool {
-        self.0.active[Self::index(catalog)] == generation
-    }
-
-    fn index(catalog: GitCatalog) -> usize {
-        match catalog {
+impl From<GitCatalog> for CatalogSlot {
+    fn from(catalog: GitCatalog) -> Self {
+        Self(match catalog {
             GitCatalog::LocalBranches => 0,
             GitCatalog::RemoteBranches => 1,
             GitCatalog::Tags => 2,
             GitCatalog::Commits => 3,
             GitCatalog::Stashes => 4,
-        }
+        })
     }
 }
 
-pub(in crate::host) struct GitCatalogRevisionMut<'a>(
-    pub(in crate::host) &'a mut GitCatalogRevision,
-);
+pub(in crate::host) struct CatalogRevisionAccepts(pub(in crate::host) bool);
 
-impl GitCatalogRevisionMut<'_> {
-    pub(in crate::host) fn advance(&mut self) {
-        self.0.sequence = self.0.sequence.wrapping_add(1).max(1);
+impl From<(&GitCatalogRevision, GitCatalog, u64)> for CatalogRevisionAccepts {
+    fn from((revision, catalog, generation): (&GitCatalogRevision, GitCatalog, u64)) -> Self {
+        Self(revision.active[CatalogSlot::from(catalog).0] == generation)
     }
+}
 
-    pub(in crate::host) fn start(&mut self, catalog: GitCatalog) -> u64 {
-        self.advance();
-        let generation = self.0.sequence;
-        self.0.active[GitCatalogRevisionOps::index(catalog)] = generation;
-        generation
+#[derive(Clone, Copy)]
+pub(in crate::host) struct CatalogRevisionStarted(pub(in crate::host) u64);
+
+impl From<(&mut GitCatalogRevision, GitCatalog)> for CatalogRevisionStarted {
+    fn from((revision, catalog): (&mut GitCatalogRevision, GitCatalog)) -> Self {
+        revision.sequence = revision.sequence.wrapping_add(1).max(1);
+        let generation = revision.sequence;
+        revision.active[CatalogSlot::from(catalog).0] = generation;
+        Self(generation)
     }
+}
 
-    pub(in crate::host) fn finish(&mut self, catalog: GitCatalog, generation: u64) -> bool {
-        let active = &mut self.0.active[GitCatalogRevisionOps::index(catalog)];
+#[derive(Clone, Copy)]
+pub(in crate::host) struct CatalogRevisionFinished(pub(in crate::host) bool);
+
+impl From<(&mut GitCatalogRevision, GitCatalog, u64)> for CatalogRevisionFinished {
+    fn from((revision, catalog, generation): (&mut GitCatalogRevision, GitCatalog, u64)) -> Self {
+        let active = &mut revision.active[CatalogSlot::from(catalog).0];
         if *active != generation {
-            return false;
+            return Self(false);
         }
         *active = 0;
-        self.advance();
-        true
+        revision.sequence = revision.sequence.wrapping_add(1).max(1);
+        Self(true)
     }
 }
 
 #[derive(Component, Default)]
 pub(in crate::host) struct GitRepositoryLoadRevision(pub(in crate::host) u64);
-
-pub(in crate::host) struct LoadRevisionMut<'a>(
-    pub(in crate::host) &'a mut GitRepositoryLoadRevision,
-);
-
-impl LoadRevisionMut<'_> {
-    pub(in crate::host) fn advance(&mut self) -> u64 {
-        self.0.0 = self.0.0.wrapping_add(1).max(1);
-        self.0.0
-    }
-}
 
 #[derive(Component, Default)]
 pub(in crate::host) struct GitRepositoryRevision(pub(super) u64);
@@ -117,24 +114,27 @@ pub(in crate::host) struct GitRepositoryRevision(pub(super) u64);
 #[derive(Component, Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(in crate::host) struct GitDiffRevealRanges(pub(in crate::host) Vec<(usize, usize)>);
 
-pub(in crate::host) struct GitDiffRevealRangesMut<'a>(
-    pub(in crate::host) &'a mut GitDiffRevealRanges,
-);
+impl
+    TryFrom<(
+        &GitDiffRevealRanges,
+        Option<&GitDiffViewport>,
+        &[GitDiffRow],
+        &GitDiffRevealRequest,
+    )> for GitDiffRevealRanges
+{
+    type Error = ();
 
-impl GitDiffRevealRangesMut<'_> {
-    const MAX_RANGES: usize = 256;
-
-    pub(in crate::host) fn reveal(
-        &mut self,
-        viewport: Option<&GitDiffViewport>,
-        rows: &[GitDiffRow],
-        request: &GitDiffRevealRequest,
-    ) -> bool {
-        let Some(viewport) = viewport else {
-            return false;
-        };
+    fn try_from(
+        (current, viewport, rows, request): (
+            &GitDiffRevealRanges,
+            Option<&GitDiffViewport>,
+            &[GitDiffRow],
+            &GitDiffRevealRequest,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let viewport = viewport.ok_or(())?;
         if request.generation != viewport.generation || request.revision != viewport.revision {
-            return false;
+            return Err(());
         }
         let limit = viewport.lines.len();
         let start = (request.start as usize).min(limit);
@@ -151,9 +151,9 @@ impl GitDiffRevealRangesMut<'_> {
                 )
             })
         {
-            return false;
+            return Err(());
         }
-        let mut ranges = self.0.0.clone();
+        let mut ranges = current.0.clone();
         ranges.push((start, end));
         ranges.sort_unstable();
         let mut merged = Vec::with_capacity(ranges.len());
@@ -166,27 +166,22 @@ impl GitDiffRevealRangesMut<'_> {
             }
             merged.push((start, end));
         }
-        if merged == self.0.0 || merged.len() > Self::MAX_RANGES {
-            return false;
+        if merged == current.0 || merged.len() > MAX_REVEAL_RANGES {
+            return Err(());
         }
-        self.0.0 = merged;
-        true
+        Ok(Self(merged))
     }
 }
 
-#[derive(Component, Default)]
+#[derive(Component, Default, PartialEq, Eq)]
 pub(in crate::host) struct GitDiffProjectionState {
     generation: u64,
     lines: usize,
     revealed: Vec<(usize, usize)>,
 }
 
-pub(in crate::host) struct DiffProjectionMut<'a>(
-    pub(in crate::host) &'a mut GitDiffProjectionState,
-);
-
-impl DiffProjectionMut<'_> {
-    fn current(&self, snapshot: &GitPageSnapshot, revealed: &[(usize, usize)]) -> bool {
+impl From<(&GitPageSnapshot, &[(usize, usize)])> for GitDiffProjectionState {
+    fn from((snapshot, revealed): (&GitPageSnapshot, &[(usize, usize)])) -> Self {
         let generation = snapshot
             .diff_viewport
             .as_ref()
@@ -197,26 +192,11 @@ impl DiffProjectionMut<'_> {
             .as_ref()
             .map(|viewport| viewport.lines.len())
             .unwrap_or_default();
-        self.0.generation == generation && self.0.lines == lines && self.0.revealed == revealed
-    }
-
-    pub(in crate::host) fn capture(
-        &mut self,
-        snapshot: &GitPageSnapshot,
-        revealed: &[(usize, usize)],
-    ) {
-        self.0.generation = snapshot
-            .diff_viewport
-            .as_ref()
-            .map(|viewport| viewport.generation)
-            .unwrap_or_default();
-        self.0.lines = snapshot
-            .diff_viewport
-            .as_ref()
-            .map(|viewport| viewport.lines.len())
-            .unwrap_or_default();
-        self.0.revealed.clear();
-        self.0.revealed.extend_from_slice(revealed);
+        Self {
+            generation,
+            lines,
+            revealed: revealed.to_vec(),
+        }
     }
 }
 
@@ -233,15 +213,15 @@ fn project_diff(
         if !state.is_changed() && !revealed.is_changed() {
             continue;
         }
-        let mut projection = DiffProjectionMut(&mut projection);
-        if projection.current(&state.snapshot, &revealed.0) {
+        let next = GitDiffProjectionState::from((&state.snapshot, revealed.0.as_slice()));
+        if *projection == next {
             continue;
         }
         state
             .bypass_change_detection()
             .snapshot
             .project_diff_rows(&revealed.0, GitPageSnapshot::DIFF_CONTEXT_LINES);
-        projection.capture(&state.snapshot, &revealed.0);
+        *projection = next;
         if let Some(viewport) = state.snapshot.diff_viewport.as_ref() {
             ui_state.push(
                 entity,
@@ -315,7 +295,7 @@ type ChangedGitSelections<'w, 's> = Query<
 
 fn sync_selection(pages: ChangedGitSelections, mut commands: Commands) {
     for (entity, state, _, current_path, current_name, current_branch) in &pages {
-        let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
+        let Some(repository) = state.snapshot.repository.as_ref() else {
             if current_path.is_some() || current_name.is_some() || current_branch.is_some() {
                 commands
                     .entity(entity)
@@ -381,17 +361,22 @@ fn repository_request(
         let previous_panel = controller.focused_panel;
         *controller = GitPageControllerState::for_repository(request.branch.clone());
         controller.focused_panel = previous_panel;
-        super::super::controller::ControllerUrl(&mut controller)
-            .apply_url_commit((!request.commit.is_empty()).then(|| request.commit.clone()));
+        let _ = AppliedUrlCommit::from((
+            &mut *controller,
+            (!request.commit.is_empty()).then(|| request.commit.clone()),
+        ));
         pending.0.clear();
         result.0 = 0;
         revealed.0.clear();
     }
     if let Ok(mut query) = views.diff_queries.get_mut(webview) {
-        GitDiffQueryMut(&mut query).invalidate();
+        query.generation = query.generation.wrapping_add(1).max(1);
+        query.cached_source = None;
+        query.loading = false;
     }
     if let Ok(mut query) = views.branch_queries.get_mut(webview) {
-        GitBranchFilesQueryMut(&mut query).invalidate();
+        query.generation = query.generation.wrapping_add(1).max(1);
+        query.ready = false;
     }
     commands.entity(webview).remove::<(
         PendingGitDiff,
@@ -445,7 +430,7 @@ fn publish(views: GitStateQuery, mut commands: Commands) {
         if directory.is_changed() {
             commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
                 entity,
-                &super::super::directory::GitDirectoryNavigationOps(&directory).state(),
+                &GitDirectoryState::from(&*directory),
             ));
         }
     }

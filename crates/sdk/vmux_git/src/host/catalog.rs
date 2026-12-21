@@ -1,14 +1,20 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{GitCatalog, GitCatalogNextRequest};
 use crate::state::{GitCatalogPatch, GitPageControllerState, GitPanel, GitUiState};
 
 use super::GitUpdateSet;
+use super::controller::CommitObjectId;
 use super::job::{CatalogJob, GitForegroundRead};
 use super::job_runner::GitJob;
 use super::repository::GitRepository;
+use super::state::{CatalogRevisionStarted, GitCatalogRevision, GitState};
+
+const CATALOG_PAGE_SIZE: usize = 40;
+const AUTO_COMMIT_LIMIT: usize = 400;
 
 pub(super) struct CatalogPlugin;
 
@@ -19,20 +25,22 @@ struct CatalogContext {
     selected_commit: String,
 }
 
-struct CatalogPlanner<'a>(#[allow(dead_code)] &'a CatalogContext);
-
-impl CatalogPlanner<'_> {
-    const PAGE_SIZE: usize = 40;
-    const AUTO_COMMIT_LIMIT: usize = 400;
-
-    fn from_controller(controller: &GitPageControllerState) -> CatalogContext {
-        CatalogContext {
+impl From<&GitPageControllerState> for CatalogContext {
+    fn from(controller: &GitPageControllerState) -> Self {
+        Self {
             panel: controller.focused_panel,
             branch_collection: controller.branch_collection,
             selected_commit: controller.selected_commit.clone(),
         }
     }
+}
 
+#[derive(SystemParam)]
+struct CatalogSync<'w, 's> {
+    commands: Commands<'w, 's>,
+}
+
+impl CatalogSync<'_, '_> {
     fn requested_catalogs(
         controller: &GitPageControllerState,
         has_staged: bool,
@@ -53,7 +61,7 @@ impl CatalogPlanner<'_> {
 
     fn retry_failed(
         controller: &GitPageControllerState,
-        state: &mut super::state::GitState,
+        state: &mut GitState,
         patches: &mut Vec<GitCatalogPatch>,
     ) {
         let mut retried = false;
@@ -90,15 +98,16 @@ impl CatalogPlanner<'_> {
 
     #[allow(clippy::too_many_arguments)]
     fn queue_catalog(
+        &mut self,
         entity: Entity,
         catalog: GitCatalog,
         offset: usize,
         repo_root: &str,
         current_branch: &str,
-        state: &mut super::state::GitState,
-        revision: &mut super::state::GitCatalogRevision,
+        state: &mut GitState,
+        revision: &mut GitCatalogRevision,
         patches: &mut Vec<GitCatalogPatch>,
-    ) -> (GitJob, GitForegroundRead, GitRepository, CatalogJob) {
+    ) {
         let progress = crate::state::GitCatalogProgress {
             loading: true,
             ..state.snapshot.catalog(catalog)
@@ -111,7 +120,8 @@ impl CatalogPlanner<'_> {
             progress,
             message: None,
         });
-        (
+        let generation = CatalogRevisionStarted::from((revision, catalog)).0;
+        self.commands.spawn((
             GitJob::new(entity),
             GitForegroundRead,
             GitRepository::at(repo_root.to_string()),
@@ -119,11 +129,11 @@ impl CatalogPlanner<'_> {
                 catalog,
                 current_branch: current_branch.to_string(),
                 offset,
-                limit: Self::PAGE_SIZE,
+                limit: CATALOG_PAGE_SIZE,
                 revision: state.snapshot.nonce,
-                generation: super::state::GitCatalogRevisionMut(revision).start(catalog),
+                generation,
             },
-        )
+        ));
     }
 }
 
@@ -140,19 +150,19 @@ type ChangedCatalogPages<'w, 's> = Query<
     's,
     (
         Entity,
-        &'static mut super::state::GitState,
+        &'static mut GitState,
         Ref<'static, GitPageControllerState>,
-        &'static mut super::state::GitCatalogRevision,
+        &'static mut GitCatalogRevision,
         Option<&'static CatalogContext>,
     ),
     Or<(
-        Changed<super::state::GitState>,
+        Changed<GitState>,
         Changed<GitPageControllerState>,
-        Changed<super::state::GitCatalogRevision>,
+        Changed<GitCatalogRevision>,
     )>,
 >;
 
-fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
+fn sync_catalogs(mut pages: ChangedCatalogPages, mut sync: CatalogSync) {
     for (entity, mut state, controller, mut revision, context) in &mut pages {
         let mut patches = Vec::new();
         let (current_branch, repo_root, commit_offset, selected_commit_missing, has_staged) = {
@@ -171,14 +181,10 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
                 repository.files.iter().any(|entry| entry.staged),
             )
         };
-        let next_context = CatalogPlanner::from_controller(&controller);
+        let next_context = CatalogContext::from(&*controller);
         if context != Some(&next_context) {
-            CatalogPlanner::retry_failed(
-                &controller,
-                state.bypass_change_detection(),
-                &mut patches,
-            );
-            commands.entity(entity).insert(next_context);
+            CatalogSync::retry_failed(&controller, state.bypass_change_detection(), &mut patches);
+            sync.commands.entity(entity).insert(next_context);
         }
         let branch_files_pending = controller.focused_panel == GitPanel::Branches
             && !controller.selected_branch.is_empty()
@@ -186,15 +192,16 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
             && state.snapshot.branch_files_reference != controller.selected_branch;
         if branch_files_pending {
             for patch in patches {
-                commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
-                    entity, &patch,
-                ));
+                sync.commands
+                    .trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+                        entity, &patch,
+                    ));
             }
             continue;
         }
         let local_branches = state.snapshot.local_branches;
         if !local_branches.loaded && !local_branches.loading && !local_branches.failed {
-            commands.spawn(CatalogPlanner::queue_catalog(
+            sync.queue_catalog(
                 entity,
                 GitCatalog::LocalBranches,
                 0,
@@ -203,18 +210,18 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
                 state.bypass_change_detection(),
                 &mut revision,
                 &mut patches,
-            ));
+            );
         }
         let commits = state.snapshot.commits;
         if selected_commit_missing
-            && super::controller::ControllerView(&controller).selected_commit_is_object_id()
-            && commit_offset < CatalogPlanner::AUTO_COMMIT_LIMIT
+            && CommitObjectId::from(controller.selected_commit.as_str()).0
+            && commit_offset < AUTO_COMMIT_LIMIT
             && commits.loaded
             && commits.has_more
             && !commits.loading
             && !commits.failed
         {
-            commands.spawn(CatalogPlanner::queue_catalog(
+            sync.queue_catalog(
                 entity,
                 GitCatalog::Commits,
                 commit_offset,
@@ -223,14 +230,14 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
                 state.bypass_change_detection(),
                 &mut revision,
                 &mut patches,
-            ));
+            );
         }
-        for catalog in CatalogPlanner::requested_catalogs(&controller, has_staged) {
+        for catalog in CatalogSync::requested_catalogs(&controller, has_staged) {
             let progress = state.snapshot.catalog(catalog);
             if progress.loaded || progress.loading || progress.failed {
                 continue;
             }
-            commands.spawn(CatalogPlanner::queue_catalog(
+            sync.queue_catalog(
                 entity,
                 catalog,
                 0,
@@ -239,22 +246,20 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
                 state.bypass_change_detection(),
                 &mut revision,
                 &mut patches,
-            ));
+            );
         }
         for patch in patches {
-            commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
-                entity, &patch,
-            ));
+            sync.commands
+                .trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+                    entity, &patch,
+                ));
         }
     }
 }
 
 fn load_next(
     trigger: On<UiEvent<GitCatalogNextRequest>>,
-    mut pages: Query<(
-        &mut super::state::GitState,
-        &mut super::state::GitCatalogRevision,
-    )>,
+    mut pages: Query<(&mut GitState, &mut GitCatalogRevision)>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
@@ -290,6 +295,7 @@ fn load_next(
     commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
         webview, &patch,
     ));
+    let generation = CatalogRevisionStarted::from((&mut *revision, catalog)).0;
     commands.spawn((
         GitJob::new(webview),
         GitRepository::at(repo_root),
@@ -297,9 +303,9 @@ fn load_next(
             catalog,
             current_branch,
             offset,
-            limit: CatalogPlanner::PAGE_SIZE,
+            limit: CATALOG_PAGE_SIZE,
             revision: state.snapshot.nonce,
-            generation: super::state::GitCatalogRevisionMut(&mut revision).start(catalog),
+            generation,
         },
     ));
 }
@@ -441,7 +447,7 @@ mod tests {
             CatalogPlugin,
         ));
         let mut repository = repository();
-        repository.commits = (0..CatalogPlanner::AUTO_COMMIT_LIMIT).map(commit).collect();
+        repository.commits = (0..AUTO_COMMIT_LIMIT).map(commit).collect();
         let controller = GitPageControllerState {
             selected_commit: "f".repeat(40),
             focused_panel: GitPanel::Commits,
@@ -466,7 +472,7 @@ mod tests {
                     },
                 },
                 controller.clone(),
-                CatalogPlanner::from_controller(&controller),
+                CatalogContext::from(&controller),
             ))
             .id();
 
@@ -515,7 +521,7 @@ mod tests {
                     },
                 },
                 controller.clone(),
-                CatalogPlanner::from_controller(&controller),
+                CatalogContext::from(&controller),
             ))
             .id();
         app.update();
@@ -534,13 +540,8 @@ mod tests {
             .snapshot
             .commits
             .loading = false;
-        super::super::state::GitCatalogRevisionMut(
-            &mut app
-                .world_mut()
-                .get_mut::<super::super::state::GitCatalogRevision>(page)
-                .unwrap(),
-        )
-        .advance();
+        let mut revision = app.world_mut().get_mut::<GitCatalogRevision>(page).unwrap();
+        revision.sequence = revision.sequence.wrapping_add(1).max(1);
         app.update();
 
         let jobs = app
@@ -574,7 +575,7 @@ mod tests {
                     },
                 },
                 controller.clone(),
-                CatalogPlanner::from_controller(&controller),
+                CatalogContext::from(&controller),
             ))
             .id();
 
@@ -598,13 +599,8 @@ mod tests {
             .bypass_change_detection()
             .snapshot
             .apply_branch_files_patch(&patch);
-        super::super::state::GitCatalogRevisionMut(
-            &mut app
-                .world_mut()
-                .get_mut::<super::super::state::GitCatalogRevision>(page)
-                .unwrap(),
-        )
-        .advance();
+        let mut revision = app.world_mut().get_mut::<GitCatalogRevision>(page).unwrap();
+        revision.sequence = revision.sequence.wrapping_add(1).max(1);
         app.update();
 
         let mut query = app
