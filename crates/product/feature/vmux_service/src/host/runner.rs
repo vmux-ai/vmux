@@ -1,4 +1,3 @@
-use bevy_app::prelude::*;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use vmux_runner::{AppRunner, HeadlessTokioRunner};
@@ -33,6 +32,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
+    use bevy_app::prelude::*;
     use vmux_runner::ParkOutcome;
 
     use super::*;
