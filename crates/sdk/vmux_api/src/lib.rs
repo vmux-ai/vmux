@@ -98,6 +98,4 @@ pub mod terminal;
 pub mod terminal_keys;
 mod ui_state;
 #[cfg(feature = "product")]
-pub mod vault;
-#[cfg(feature = "product")]
 pub mod workflow;

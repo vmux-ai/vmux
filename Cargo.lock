@@ -11104,7 +11104,6 @@ dependencies = [
  "sys-locale",
  "tracing",
  "unic-langid",
- "vmux_api",
  "vmux_path",
 ]
 

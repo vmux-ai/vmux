@@ -202,20 +202,28 @@ fn load_overrides_applies_language_then_region_and_preserves_valid_catalogs_on_e
 
 #[cfg(feature = "product")]
 #[test]
-fn slash_commands_localize_descriptions_and_toggle_model() {
+fn slash_command_description_keys_localize_across_catalogs() {
     let english = Locale::from("en-US");
-    let base = english.slash_commands(false);
-    assert_eq!(base.len(), 3);
-    assert_eq!(base[0].description, "Attach files");
-    assert_eq!(base[1].description, "Resume a past session");
     assert_eq!(
-        base[2].description,
+        english.translate("slash-command-upload-description"),
+        "Attach files"
+    );
+    assert_eq!(
+        english.translate("slash-command-resume-description"),
+        "Resume a past session"
+    );
+    assert_eq!(
+        english.translate("connectors-command-description"),
         "Choose connectors for this conversation"
     );
 
     let japanese = Locale::from("ja");
-    let with_model = japanese.slash_commands(true);
-    assert_eq!(with_model.len(), 4);
-    assert_eq!(with_model[0].description, "ファイルを添付");
-    assert_eq!(with_model[3].description, "モデルを選択");
+    assert_eq!(
+        japanese.translate("slash-command-upload-description"),
+        "ファイルを添付"
+    );
+    assert_eq!(
+        japanese.translate("slash-command-model-description"),
+        "モデルを選択"
+    );
 }

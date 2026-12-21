@@ -12,14 +12,13 @@ categories = ["internationalization"]
 
 [features]
 default = []
-product = ["dep:vmux_api", "vmux_api/product"]
+product = []
 
 [dependencies]
 fluent-bundle = { workspace = true }
 sys-locale = { workspace = true }
 tracing = "0.1"
 unic-langid = { workspace = true }
-vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }

@@ -255,7 +255,7 @@ impl Default for VaultRecoveryState {
 }
 
 #[derive(Component)]
-pub(crate) struct VaultStatusProjection(pub(crate) vmux_api::vault::VaultStatusSnapshot);
+pub(crate) struct VaultStatusProjection(pub(crate) crate::state::VaultStatusSnapshot);
 
 pub(crate) struct VaultRegistryState<'a>(pub(crate) &'a mut VaultRegistry);
 

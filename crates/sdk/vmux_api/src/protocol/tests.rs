@@ -245,26 +245,23 @@ fn generic_agent_query_result_round_trips() {
 }
 
 #[test]
-fn agent_vault_status_result_rkyv_round_trip() {
+fn agent_query_json_result_rkyv_round_trip() {
+    #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq)]
+    struct SamplePayload {
+        root: String,
+        connected: bool,
+        ahead: u32,
+    }
+
     let request_id = AgentRequestId::new();
-    let snapshot = crate::vault::VaultStatusSnapshot {
+    let payload = SamplePayload {
         root: "/Users/test/.vmux".into(),
         connected: true,
-        encrypted: true,
-        unlocked: true,
-        recovery_key: true,
-        automatic_backup: true,
-        provider: Some(crate::vault::VaultProvider::Github),
-        remote: Some("https://github.com/vmux-ai/vault.git".into()),
-        branch: "main".into(),
-        local_changes: 2,
         ahead: 1,
-        behind: 0,
-        sync_needed: true,
     };
     let response = ServiceMessage::AgentQueryResult(AgentQueryResult {
         request_id,
-        content: serde_json::to_string_pretty(&snapshot).unwrap(),
+        content: serde_json::to_string_pretty(&payload).unwrap(),
         is_error: false,
         image: None,
     });
@@ -275,9 +272,8 @@ fn agent_vault_status_result_rkyv_round_trip() {
         panic!("unexpected response");
     };
     assert_eq!(result.request_id, request_id);
-    let snapshot =
-        serde_json::from_str::<crate::vault::VaultStatusSnapshot>(&result.content).unwrap();
-    assert_eq!(snapshot.root, "/Users/test/.vmux");
+    let parsed = serde_json::from_str::<SamplePayload>(&result.content).unwrap();
+    assert_eq!(parsed, payload);
 }
 
 #[test]

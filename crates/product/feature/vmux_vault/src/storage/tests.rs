@@ -32,10 +32,7 @@ fn agent_status_reports_provider_and_pending_sync() {
     assert!(status.unlocked);
     assert!(status.recovery_key);
     assert!(status.automatic_backup);
-    assert_eq!(
-        status.provider,
-        Some(vmux_api::vault::VaultProvider::Github)
-    );
+    assert_eq!(status.provider, Some(crate::state::VaultProvider::Github));
     assert_eq!(
         status.remote.as_deref(),
         Some("https://github.com/vmux-ai/vault.git")
@@ -43,6 +40,9 @@ fn agent_status_reports_provider_and_pending_sync() {
     assert_eq!(status.local_changes, 2);
     assert_eq!(status.ahead, 1);
     assert!(status.sync_needed);
+    let encoded = serde_json::to_string(&status).unwrap();
+    let decoded: crate::state::VaultStatusSnapshot = serde_json::from_str(&encoded).unwrap();
+    assert_eq!(decoded, status);
 }
 
 #[test]
@@ -50,15 +50,15 @@ fn agent_status_matches_github_hosts_exactly() {
     for (remote, provider) in [
         (
             "git@github.com:vmux-ai/vault.git",
-            vmux_api::vault::VaultProvider::Github,
+            crate::state::VaultProvider::Github,
         ),
         (
             "https://notgithub.com/vmux-ai/vault.git",
-            vmux_api::vault::VaultProvider::Git,
+            crate::state::VaultProvider::Git,
         ),
         (
             "/Volumes/github.com/vault.git",
-            vmux_api::vault::VaultProvider::CloudFolder,
+            crate::state::VaultProvider::CloudFolder,
         ),
     ] {
         let status = VaultStatus {
@@ -79,10 +79,7 @@ fn agent_status_removes_remote_url_credentials() {
     };
     let status = status.snapshot();
 
-    assert_eq!(
-        status.provider,
-        Some(vmux_api::vault::VaultProvider::Github)
-    );
+    assert_eq!(status.provider, Some(crate::state::VaultProvider::Github));
     assert_eq!(
         status.remote.as_deref(),
         Some("https://github.com/vmux-ai/vault.git")

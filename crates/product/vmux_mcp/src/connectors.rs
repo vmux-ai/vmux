@@ -1,25 +1,25 @@
 use dioxus::prelude::*;
+use link::{ConnectorAuthorization, ConnectorLink};
+use setup::{SetupComposer, SetupConnect, SetupGuide, SetupProgress, SetupTurn};
 use vmux_api::mcp::{
     ConnectorSetupRoute, McpServerCancelRequest, McpServerEntry, McpServerRequest, McpServerStatus,
     McpServersUiState,
 };
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::composer::ComposerFrame;
-use vmux_ui::components::connector_authorization::ConnectorAuthorization;
 use vmux_ui::components::connector_icon::ConnectorIcon;
-use vmux_ui::components::connector_link::ConnectorLink;
 use vmux_ui::components::conversation::{Dock, Page, Transcript};
 use vmux_ui::components::manager::{
     ManagerButton, ManagerButtonVariant, ManagerCollection, ManagerEmpty, ManagerItem,
     ManagerSkeleton, ManagerView,
 };
-use vmux_ui::components::setup::{
-    SetupComposer, SetupConnect, SetupGuide, SetupProgress, SetupTurn,
-};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::LineIcon;
 use vmux_ui::navigation::PageNavigation;
+
+mod link;
+mod setup;
 
 #[component]
 pub(crate) fn Accounts(state: McpServersUiState, query: String, view: ManagerView) -> Element {
