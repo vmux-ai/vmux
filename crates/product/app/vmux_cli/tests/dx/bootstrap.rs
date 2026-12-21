@@ -154,8 +154,9 @@ fn bootstrap_compile_cancellation_drains_before_releasing_the_lock() {
     fixture.script(
         "cargo",
         r#"#!/bin/sh
-printf '%s' "$$" > "$BOOTSTRAP_ROOT/bootstrap-started"
 trap '' INT TERM
+printf '%s' "$$" > "$BOOTSTRAP_ROOT/bootstrap-started.pending"
+mv "$BOOTSTRAP_ROOT/bootstrap-started.pending" "$BOOTSTRAP_ROOT/bootstrap-started"
 sleep 60
 "#,
     );
