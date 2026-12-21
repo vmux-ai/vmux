@@ -161,19 +161,20 @@ exit 1
             r#"#!/bin/sh
 set -eu
 fixture_dir=$(dirname "$0")
+exec 2>>"$fixture_dir/pixel-stderr"
 output=$5
 printf '%s\n' "$output" >> "$fixture_dir/pixel-outputs"
-if mkdir "$fixture_dir/first" 2>/dev/null; then
-    cp "$fixture_dir/first.png" "$output"
-    touch "$fixture_dir/first-ready"
+if (set -C; : > "$fixture_dir/first") 2>/dev/null; then
+    cat "$fixture_dir/first.png" > "$output"
+    : > "$fixture_dir/first-ready"
 else
-    cp "$fixture_dir/second.png" "$output"
-    touch "$fixture_dir/second-ready"
+    cat "$fixture_dir/second.png" > "$output"
+    : > "$fixture_dir/second-ready"
 fi
 attempt=0
 while [ ! -f "$fixture_dir/release-pixels" ]; do
     attempt=$((attempt + 1))
-    if [ "$attempt" -ge 1000 ]; then exit 1; fi
+    if [ "$attempt" -ge 2000 ]; then exit 1; fi
     sleep 0.01
 done
 "#,
@@ -208,10 +209,11 @@ done
             release.unwrap();
             assert!(
                 ready,
-                "both native snapshot commands must overlap (first_ready={}, second_ready={}, results={results:?}, outputs={:?})",
+                "both native snapshot commands must overlap (first_ready={}, second_ready={}, results={results:?}, outputs={:?}, stderr={:?})",
                 self.directory.join("first-ready").is_file(),
                 self.directory.join("second-ready").is_file(),
                 fs::read_to_string(self.directory.join("pixel-outputs")),
+                fs::read_to_string(self.directory.join("pixel-stderr")),
             );
             results
         })

@@ -1,4 +1,3 @@
-use std::fmt::Debug;
 use std::io;
 use std::path::Path;
 
@@ -16,17 +15,10 @@ mod macos;
 #[cfg(unix)]
 mod unix;
 
-pub(crate) type PlatformCodeRequirement = <Host as TransportPlatform>::CodeRequirement;
-
 pub(crate) trait TransportPlatform {
-    type CodeRequirement: Clone + Debug;
+    fn code_requirement(path: &Path) -> io::Result<String>;
 
-    fn code_requirement(path: &Path) -> io::Result<Self::CodeRequirement>;
-
-    fn verify_peer_code(
-        stream: &UnixStream,
-        requirement: &Self::CodeRequirement,
-    ) -> io::Result<bool>;
+    fn verify_peer_code(stream: &UnixStream, requirement: &str) -> io::Result<bool>;
 
     fn current_euid() -> Option<u32>;
 }

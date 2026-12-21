@@ -10,15 +10,13 @@ use super::unix::UnixHost;
 pub(crate) struct Host;
 
 impl TransportPlatform for Host {
-    type CodeRequirement = ();
-
-    fn code_requirement(_path: &Path) -> io::Result<()> {
+    fn code_requirement(_path: &Path) -> io::Result<String> {
         Err(io::Error::other(
             "Desktop signing verification is unavailable",
         ))
     }
 
-    fn verify_peer_code(_stream: &UnixStream, _requirement: &()) -> io::Result<bool> {
+    fn verify_peer_code(_stream: &UnixStream, _requirement: &str) -> io::Result<bool> {
         Ok(false)
     }
 

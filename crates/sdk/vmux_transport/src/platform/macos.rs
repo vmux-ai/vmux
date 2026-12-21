@@ -13,8 +13,6 @@ type NativeRef = *const c_void;
 pub(crate) struct Host;
 
 impl TransportPlatform for Host {
-    type CodeRequirement = String;
-
     fn code_requirement(path: &Path) -> io::Result<String> {
         let path = std::fs::canonicalize(path)?;
         let url = Object::url(&path)?;
@@ -35,7 +33,7 @@ impl TransportPlatform for Host {
         Object::status(status, pointer)?.text()
     }
 
-    fn verify_peer_code(stream: &UnixStream, requirement: &String) -> io::Result<bool> {
+    fn verify_peer_code(stream: &UnixStream, requirement: &str) -> io::Result<bool> {
         let mut token = [0u32; 8];
         let mut length = std::mem::size_of_val(&token) as libc::socklen_t;
         let status = unsafe {

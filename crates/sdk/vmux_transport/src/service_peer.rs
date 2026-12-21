@@ -1,14 +1,14 @@
 use std::path::Path;
 
 use crate::driver::service_socket::ServiceSocketDriver;
-use crate::platform::PlatformCodeRequirement;
+use crate::platform::{Host, TransportPlatform};
 
 #[derive(Clone, Debug)]
-pub struct CodeRequirement(PlatformCodeRequirement);
+pub struct CodeRequirement(String);
 
 impl CodeRequirement {
     pub fn for_binary(path: &Path) -> std::io::Result<Self> {
-        ServiceSocketDriver::code_requirement(path).map(Self)
+        Host::code_requirement(path).map(Self)
     }
 }
 
@@ -26,9 +26,7 @@ impl LocalPeer {
     ) -> std::io::Result<Self> {
         let (uid, pid) = ServiceSocketDriver::peer_cred(stream)?;
         let verified_code = match requirement {
-            Some(requirement) => {
-                ServiceSocketDriver::verify_peer_code(stream, &requirement.0).unwrap_or(false)
-            }
+            Some(requirement) => Host::verify_peer_code(stream, &requirement.0).unwrap_or(false),
             None => false,
         };
         Ok(Self {
