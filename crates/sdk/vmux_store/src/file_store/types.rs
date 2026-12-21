@@ -161,13 +161,3 @@ pub(super) struct InFlightStoreIo;
 
 #[derive(Resource, Default)]
 pub(super) struct ActiveStorePaths(pub(super) HashSet<PathBuf>);
-
-pub(super) fn release_active_path(
-    trigger: On<Remove<InFlightStoreIo>>,
-    paths: Query<&CanonicalStorePath>,
-    mut active: ResMut<ActiveStorePaths>,
-) {
-    if let Ok(path) = paths.get(trigger.event_target()) {
-        active.0.remove(&path.0);
-    }
-}
