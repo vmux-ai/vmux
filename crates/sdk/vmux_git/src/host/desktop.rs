@@ -2,8 +2,7 @@ use bevy_app::{App, Plugin, PreStartup};
 use bevy_ecs::prelude::Commands;
 use vmux_ecs::page::{HostedPage, PrewarmPage};
 
-#[cfg(target_os = "macos")]
-use crate::ui::GitPage;
+use crate::platform::{GitPlatform, Host};
 
 use super::GitHostPlugin;
 use super::repository_picker::RepositoryPickerPlugin;
@@ -14,8 +13,7 @@ pub struct GitPlugin;
 impl Plugin for GitPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((GitHostPlugin, RepositoryPickerPlugin));
-        #[cfg(target_os = "macos")]
-        app.add_plugins(GitPage::plugin());
+        Host::register_desktop_page(app);
         app.add_systems(PreStartup, prewarm).add_plugins(
             vmux_ecs::page::PageManifestOps(&Self::manifest())
                 .plugin()

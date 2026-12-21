@@ -1,17 +1,12 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
-#[cfg(unix)]
-use std::os::fd::AsRawFd;
-#[cfg(unix)]
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-#[cfg(unix)]
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 
 use vmux_api::FileDirEntry;
 
 use crate::core::repository::GitError;
+use crate::platform::{GitPlatform, Host};
 
 pub(crate) struct GitFsIo;
 
@@ -49,22 +44,11 @@ impl GitFsIo {
     }
 
     pub(crate) fn source_metadata(path: &Path) -> Option<(u64, u64)> {
-        let metadata = std::fs::metadata(path).ok()?;
-        Some((metadata.dev(), metadata.ino()))
+        Host::source_metadata(path)
     }
 
     pub(crate) fn source_marker(path: &Path) -> Option<(u64, u64, u64, i64, i64)> {
-        let metadata = std::fs::metadata(path).ok()?;
-        if metadata.is_file() {
-            return Some((
-                metadata.dev(),
-                metadata.ino(),
-                metadata.len(),
-                metadata.mtime(),
-                metadata.mtime_nsec(),
-            ));
-        }
-        Some((metadata.dev(), metadata.ino(), 0, 0, 0))
+        Host::source_marker(path)
     }
 
     pub(crate) fn create_staging_dir(parent: &Path) -> Result<tempfile::TempDir, String> {
@@ -83,15 +67,7 @@ impl GitFsIo {
             .truncate(false)
             .open(path)
             .map_err(|error| GitError(format!("failed to open worktree lock: {error}")))?;
-        #[cfg(unix)]
-        {
-            if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
-                return Err(GitError(format!(
-                    "failed to acquire worktree lock: {}",
-                    std::io::Error::last_os_error()
-                )));
-            }
-        }
+        Host::lock_worktree_file(&file)?;
         Ok(file)
     }
 
@@ -192,8 +168,7 @@ impl GitFsIo {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Host::apply_regular_read_flags(&mut options);
         let mut file = options
             .open(absolute)
             .map_err(|error| GitError(format!("failed to open diff file: {error}")))?;
@@ -230,10 +205,7 @@ impl GitFsIo {
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::from(stdout))
             .stderr(std::process::Stdio::piped());
-        #[cfg(unix)]
-        {
-            command.process_group(0);
-        }
+        Host::configure_process_group(command);
         command
             .spawn()
             .map_err(|error| GitError(format!("failed to run git: {error}")))

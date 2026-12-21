@@ -182,6 +182,7 @@ pub mod page_metadata;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod page_open;
 pub mod pipeline;
+mod platform;
 mod primitives;
 #[cfg(feature = "contracts")]
 pub mod process_id;

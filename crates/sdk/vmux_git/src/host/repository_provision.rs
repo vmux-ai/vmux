@@ -1,15 +1,13 @@
 use std::collections::HashMap;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use std::ffi::CString;
 use std::io;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
+
+use crate::platform::{GitPlatform, Host};
 
 use super::repository::GitCommand;
 use super::runtime::{GitRuntime, GitTask};
@@ -148,50 +146,8 @@ impl RepositoryStaging {
         Ok(())
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn path_argument(path: &Path) -> io::Result<CString> {
-        CString::new(path.as_os_str().as_bytes())
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains a null byte"))
-    }
-
-    #[cfg(target_os = "macos")]
     fn move_into_place(&self) -> io::Result<()> {
-        let source = Self::path_argument(self.directory.path())?;
-        let destination = Self::path_argument(&self.destination)?;
-        let result =
-            unsafe { libc::renamex_np(source.as_ptr(), destination.as_ptr(), libc::RENAME_EXCL) };
-        if result == 0 {
-            return Ok(());
-        }
-        Err(io::Error::last_os_error())
-    }
-
-    #[cfg(target_os = "linux")]
-    fn move_into_place(&self) -> io::Result<()> {
-        let source = Self::path_argument(self.directory.path())?;
-        let destination = Self::path_argument(&self.destination)?;
-        let result = unsafe {
-            libc::syscall(
-                libc::SYS_renameat2,
-                libc::AT_FDCWD,
-                source.as_ptr(),
-                libc::AT_FDCWD,
-                destination.as_ptr(),
-                libc::RENAME_NOREPLACE,
-            )
-        };
-        if result == 0 {
-            return Ok(());
-        }
-        Err(io::Error::last_os_error())
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    fn move_into_place(&self) -> io::Result<()> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "atomic repository provisioning is unsupported on this platform",
-        ))
+        Host::rename_exclusive(self.directory.path(), &self.destination)
     }
 }
 

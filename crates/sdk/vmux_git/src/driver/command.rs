@@ -1,6 +1,4 @@
-use std::ffi::OsString;
 use std::io::{Read, Seek, SeekFrom};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -13,6 +11,7 @@ use vmux_job::process::{
 };
 
 use crate::core::repository::GitError;
+use crate::platform::{GitPlatform, Host};
 
 use super::fs::GitFsIo;
 
@@ -322,23 +321,11 @@ impl GitCommand {
     const IO_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
     const OUTPUT_LIMIT: usize = 32 * 1024 * 1024;
 
-    #[cfg(unix)]
     pub(crate) fn path_bytes(path: &Path) -> Vec<u8> {
-        path.as_os_str().as_bytes().to_vec()
+        Host::path_bytes(path)
     }
 
-    #[cfg(not(unix))]
-    pub(crate) fn path_bytes(path: &Path) -> Vec<u8> {
-        path.to_string_lossy().as_bytes().to_vec()
-    }
-
-    #[cfg(unix)]
     pub(crate) fn path_from_bytes(bytes: &[u8]) -> PathBuf {
-        PathBuf::from(OsString::from_vec(bytes.to_vec()))
-    }
-
-    #[cfg(not(unix))]
-    pub(crate) fn path_from_bytes(bytes: &[u8]) -> PathBuf {
-        PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
+        Host::path_from_bytes(bytes)
     }
 }

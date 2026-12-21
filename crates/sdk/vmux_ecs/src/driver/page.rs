@@ -1,12 +1,11 @@
 use std::fs::OpenOptions;
 use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use bevy_asset::io::embedded::EmbeddedAssetRegistry;
 
 use crate::page::PageManifest;
+use crate::platform::{EcsPlatform, Host};
 
 pub(crate) struct PageAssets;
 
@@ -105,8 +104,7 @@ impl PageAssets {
             let embedded = prefix.map_or(relative.clone(), |prefix| prefix.join(&relative));
             let mut options = OpenOptions::new();
             options.read(true);
-            #[cfg(unix)]
-            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+            Host::apply_nofollow_nonblock_flags(&mut options);
             let Ok(file) = options.open(&path) else {
                 continue;
             };

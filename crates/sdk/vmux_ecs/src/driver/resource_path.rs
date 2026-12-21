@@ -1,10 +1,9 @@
 use std::fmt::Write;
 use std::fs::OpenOptions;
 use std::io::{self, Read};
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
+use crate::platform::{EcsPlatform, Host};
 use crate::resource_path::ContentDigest;
 
 pub(crate) struct ContentDigestIo;
@@ -38,8 +37,7 @@ impl ContentDigestIo {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NONBLOCK);
+        Host::apply_nonblock_read_flags(&mut options);
         let file = options.open(path)?;
         if !file.metadata()?.file_type().is_file() {
             return Err(io::Error::new(
