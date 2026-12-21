@@ -90,13 +90,13 @@ impl ExtensionMethodAppExt for App {
             .any(|entry| *entry == registration);
         if !already_registered {
             self.world_mut().spawn(registration);
-            self.add_systems(Update, decode_method::<T>.in_set(ExtensionApiSet::Decode));
+            self.add_systems(Update, decode::<T>.in_set(ExtensionApiSet::Decode));
         }
         self
     }
 }
 
-fn decode_method<T: ExtensionMethod>(
+fn decode<T: ExtensionMethod>(
     requests: Query<
         (Entity, &ExtensionRequest),
         (Added<ExtensionRequest>, Without<ExtensionResponse>),
