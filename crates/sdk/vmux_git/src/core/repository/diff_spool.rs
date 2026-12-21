@@ -2,9 +2,9 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
 
-use crate::core::parse;
 use crate::driver::GitCommand;
 
+use super::review_diff::DiffFileContent;
 use super::{GitError, GitRepositoryOps};
 
 impl GitRepositoryOps<'_> {
@@ -51,7 +51,7 @@ impl GitRepositoryOps<'_> {
     pub(super) fn staged_lines(&self, target: &Path) -> HashSet<u32> {
         let Ok(ranges) = self
             .diff_spool(target, true, 0)
-            .and_then(parse::HunkRange::read_spool)
+            .and_then(DiffFileContent::read_hunk_ranges)
         else {
             return HashSet::new();
         };

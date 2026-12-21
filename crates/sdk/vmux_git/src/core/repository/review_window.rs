@@ -126,7 +126,7 @@ impl GitRepositoryOps<'_> {
             }
             return DiffSource::staged_only(self.0, file, &target, staged);
         }
-        let ranges = parse::HunkRange::read_spool(self.diff_spool(&target, false, 0)?)?;
+        let ranges = DiffFileContent::read_hunk_ranges(self.diff_spool(&target, false, 0)?)?;
         let highlight = self
             .read_diff_file(&target)
             .ok()

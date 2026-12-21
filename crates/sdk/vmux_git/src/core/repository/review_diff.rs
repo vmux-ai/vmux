@@ -47,6 +47,34 @@ impl DiffFileContent {
             spans: Highlighter::line(&text, file),
         })
     }
+
+    pub(super) fn read_hunk_ranges(
+        file: tempfile::NamedTempFile,
+    ) -> Result<Vec<parse::HunkRange>, GitError> {
+        let opened = file
+            .reopen()
+            .map_err(|error| GitError(format!("failed to read diff spool: {error}")))?;
+        let (mut reader, mut ranges, mut buf, mut index) =
+            (BufReader::new(opened), Vec::new(), Vec::new(), 0usize);
+        loop {
+            if index.is_multiple_of(256) && vmux_job::blocking::BlockingCancellation::canceled() {
+                return Err(GitError("git command canceled".to_string()));
+            }
+            buf.clear();
+            let read = reader
+                .read_until(b'\n', &mut buf)
+                .map_err(|error| GitError(format!("failed to read diff spool: {error}")))?;
+            if read == 0 {
+                break;
+            }
+            let line = String::from_utf8_lossy(&buf);
+            if let Some(range) = parse::HunkRange::parse(line.trim_end_matches(['\r', '\n'])) {
+                ranges.push(range);
+            }
+            index += 1;
+        }
+        Ok(ranges)
+    }
 }
 
 #[derive(Clone)]
