@@ -34,8 +34,8 @@ pub mod model;
 pub mod ui;
 
 #[cfg(all(feature = "host", not(target_os = "ios")))]
-mod driver;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod host;
+#[cfg(all(feature = "host", not(target_os = "ios")))]
+mod platform;
 #[cfg(all(feature = "host", not(target_os = "ios")))]
 pub mod settings;

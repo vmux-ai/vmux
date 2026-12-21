@@ -1,4 +1,5 @@
 use std::convert::Infallible;
+use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -18,26 +19,8 @@ use tokio::net::TcpListener as TokioTcpListener;
 use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, oneshot, watch};
 use vmux_channel::SpawnSender;
-use vmux_task::TokioTask;
 
 use crate::{HttpRequest, HttpResponder, HttpResponse, IncomingRequest};
-
-#[derive(Component)]
-pub(crate) struct ServerRuntime {
-    pub(crate) accept_task: Option<TokioTask>,
-    pub(crate) shutdown: watch::Sender<bool>,
-    pub(crate) active_connections: Arc<AtomicUsize>,
-    pub(crate) drain_waker: Arc<Mutex<Option<Waker>>>,
-}
-
-impl Drop for ServerRuntime {
-    fn drop(&mut self) {
-        let _ = self.shutdown.send(true);
-        if let Some(task) = self.accept_task.take() {
-            task.abort();
-        }
-    }
-}
 
 struct ConnectionGuard {
     active: Arc<AtomicUsize>,
@@ -75,37 +58,35 @@ pub(crate) struct AcceptConfig {
     pub(crate) drain_waker: Arc<Mutex<Option<Waker>>>,
 }
 
-impl AcceptConfig {
-    pub(crate) fn listener_local_addr(listener: &std::net::TcpListener) -> Option<SocketAddr> {
-        listener.local_addr().ok()
-    }
+pub(crate) trait HttpAccept {
+    fn run_accept_loop(
+        self,
+        listener: TokioTcpListener,
+        handle: Handle,
+    ) -> impl Future<Output = ()> + Send;
+}
 
-    pub(crate) fn bind_listener(
-        listener: Option<std::net::TcpListener>,
-        addr: Option<SocketAddr>,
-        handle: &Handle,
-    ) -> Result<(TokioTcpListener, SocketAddr), String> {
-        let std_listener = if let Some(listener) = listener {
-            listener
-        } else if let Some(addr) = addr {
-            std::net::TcpListener::bind(addr)
-                .map_err(|error| format!("failed to bind {addr}: {error}"))?
-        } else {
-            return Err("HTTP server listener already consumed".to_string());
-        };
-        std_listener
-            .set_nonblocking(true)
-            .map_err(|error| format!("failed to set nonblocking listener: {error}"))?;
-        let local_addr = std_listener
-            .local_addr()
-            .map_err(|error| format!("failed to read listener local address: {error}"))?;
-        let _guard = handle.enter();
-        let listener = TokioTcpListener::from_std(std_listener)
-            .map_err(|error| format!("failed to register tokio TCP listener: {error}"))?;
-        Ok((listener, local_addr))
-    }
+trait AcceptConnection {
+    fn serve_connection(
+        self,
+        stream: tokio::net::TcpStream,
+        peer_addr: SocketAddr,
+    ) -> impl Future<Output = ()> + Send;
 
-    pub(crate) async fn run_accept_loop(mut self, listener: TokioTcpListener, handle: Handle) {
+    fn wait_draining(shutdown: &mut watch::Receiver<bool>) -> impl Future<Output = bool> + Send;
+
+    fn dispatch_request(
+        server_entity: Entity,
+        sender: SpawnSender<IncomingRequest>,
+        max_body_bytes: usize,
+        request_timeout: Option<Duration>,
+        peer_addr: SocketAddr,
+        request: hyper::Request<Incoming>,
+    ) -> impl Future<Output = hyper::Response<Full<Bytes>>> + Send;
+}
+
+impl HttpAccept for AcceptConfig {
+    async fn run_accept_loop(mut self, listener: TokioTcpListener, handle: Handle) {
         loop {
             tokio::select! {
                 biased;
@@ -151,7 +132,9 @@ impl AcceptConfig {
             }
         }
     }
+}
 
+impl AcceptConnection for AcceptConfig {
     async fn serve_connection(mut self, stream: tokio::net::TcpStream, peer_addr: SocketAddr) {
         let io = TokioIo::new(stream);
         let server_entity = self.server_entity;
@@ -282,45 +265,68 @@ impl AcceptConfig {
     }
 }
 
-#[cfg(feature = "client")]
-pub(crate) enum ClientStream {
-    Plain(std::net::TcpStream),
-    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, std::net::TcpStream>>),
+pub(crate) struct HttpHost;
+
+pub(crate) trait HttpPlatform {
+    fn listener_local_addr(listener: &std::net::TcpListener) -> Option<SocketAddr>;
+
+    fn bind_listener(
+        listener: Option<std::net::TcpListener>,
+        addr: Option<SocketAddr>,
+        handle: &Handle,
+    ) -> Result<(TokioTcpListener, SocketAddr), String>;
+
+    #[cfg(feature = "client")]
+    fn open_client_stream(
+        scheme: &str,
+        host: &str,
+        port: u16,
+        connect_timeout: Duration,
+        io_timeout: Duration,
+        tls: &Arc<rustls::ClientConfig>,
+    ) -> Result<ClientStream, String>;
+
+    #[cfg(feature = "client-async")]
+    fn get_async(
+        connect_timeout: Duration,
+        tls: &Arc<rustls::ClientConfig>,
+        url: &str,
+        headers: &[(String, String)],
+    ) -> impl Future<Output = Result<(StatusCode, http::HeaderMap, Incoming), String>> + Send;
 }
 
-#[cfg(feature = "client")]
-impl std::io::Read for ClientStream {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        match self {
-            Self::Plain(stream) => stream.read(buf),
-            Self::Tls(stream) => stream.read(buf),
-        }
-    }
-}
-
-#[cfg(feature = "client")]
-impl std::io::Write for ClientStream {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        match self {
-            Self::Plain(stream) => stream.write(buf),
-            Self::Tls(stream) => stream.write(buf),
-        }
+impl HttpPlatform for HttpHost {
+    fn listener_local_addr(listener: &std::net::TcpListener) -> Option<SocketAddr> {
+        listener.local_addr().ok()
     }
 
-    fn flush(&mut self) -> std::io::Result<()> {
-        match self {
-            Self::Plain(stream) => stream.flush(),
-            Self::Tls(stream) => stream.flush(),
-        }
+    fn bind_listener(
+        listener: Option<std::net::TcpListener>,
+        addr: Option<SocketAddr>,
+        handle: &Handle,
+    ) -> Result<(TokioTcpListener, SocketAddr), String> {
+        let std_listener = if let Some(listener) = listener {
+            listener
+        } else if let Some(addr) = addr {
+            std::net::TcpListener::bind(addr)
+                .map_err(|error| format!("failed to bind {addr}: {error}"))?
+        } else {
+            return Err("HTTP server listener already consumed".to_string());
+        };
+        std_listener
+            .set_nonblocking(true)
+            .map_err(|error| format!("failed to set nonblocking listener: {error}"))?;
+        let local_addr = std_listener
+            .local_addr()
+            .map_err(|error| format!("failed to read listener local address: {error}"))?;
+        let _guard = handle.enter();
+        let listener = TokioTcpListener::from_std(std_listener)
+            .map_err(|error| format!("failed to register tokio TCP listener: {error}"))?;
+        Ok((listener, local_addr))
     }
-}
 
-#[cfg(feature = "client")]
-pub(crate) struct ClientSocket;
-
-#[cfg(feature = "client")]
-impl ClientSocket {
-    pub(crate) fn open(
+    #[cfg(feature = "client")]
+    fn open_client_stream(
         scheme: &str,
         host: &str,
         port: u16,
@@ -369,14 +375,9 @@ impl ClientSocket {
             other => Err(format!("unsupported URL scheme '{other}'")),
         }
     }
-}
 
-#[cfg(feature = "client-async")]
-pub(crate) struct AsyncClientSocket;
-
-#[cfg(feature = "client-async")]
-impl AsyncClientSocket {
-    pub(crate) async fn get(
+    #[cfg(feature = "client-async")]
+    async fn get_async(
         connect_timeout: Duration,
         tls: &Arc<rustls::ClientConfig>,
         url: &str,
@@ -451,5 +452,38 @@ impl AsyncClientSocket {
         };
         let (parts, body) = response.into_parts();
         Ok((parts.status, parts.headers, body))
+    }
+}
+
+#[cfg(feature = "client")]
+pub(crate) enum ClientStream {
+    Plain(std::net::TcpStream),
+    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, std::net::TcpStream>>),
+}
+
+#[cfg(feature = "client")]
+impl std::io::Read for ClientStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            Self::Plain(stream) => stream.read(buf),
+            Self::Tls(stream) => stream.read(buf),
+        }
+    }
+}
+
+#[cfg(feature = "client")]
+impl std::io::Write for ClientStream {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match self {
+            Self::Plain(stream) => stream.write(buf),
+            Self::Tls(stream) => stream.write(buf),
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            Self::Plain(stream) => stream.flush(),
+            Self::Tls(stream) => stream.flush(),
+        }
     }
 }

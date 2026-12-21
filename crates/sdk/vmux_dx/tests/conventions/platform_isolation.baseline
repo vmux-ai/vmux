@@ -19,7 +19,6 @@ crates/product/feature/vmux_service/src/lib.rs|1
 crates/product/feature/vmux_setting/src/host.rs|1
 crates/product/feature/vmux_setting/src/lib.rs|1
 crates/product/feature/vmux_simulator/src/lib.rs|1
-crates/product/feature/vmux_space/src/driver.rs|1
 crates/product/feature/vmux_space/src/host/plugin.rs|1
 crates/product/feature/vmux_space/src/lib.rs|1
 crates/product/feature/vmux_start/src/host.rs|1

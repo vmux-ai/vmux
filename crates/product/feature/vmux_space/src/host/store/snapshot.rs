@@ -26,7 +26,7 @@ use super::hydration::StoreFiles;
 use super::persistence::WorkspacePersistencePlugin;
 use super::persistence::{AutoSnapshot, Captured, DirectCompleted, ImmediateSave, Orphaned};
 use super::schema::STORE_SCHEMA_VERSION;
-use crate::driver::SpaceFsIo;
+use crate::platform::{Host, SpacePlatform};
 
 #[derive(SystemParam)]
 pub(super) struct SpaceSaveEntities<'w, 's> {
@@ -181,7 +181,7 @@ impl SnapshotWriter {
     }
 
     fn write_snapshot(path: &Path, data: &str) -> std::io::Result<()> {
-        SpaceFsIo::write_snapshot(path, data)
+        Host::write_snapshot(path, data)
     }
 
     pub(super) fn write_schema_version(path: &Path) -> std::io::Result<()> {

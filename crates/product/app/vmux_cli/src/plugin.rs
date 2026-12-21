@@ -9,6 +9,14 @@ use crate::platform::{CliPlatform, Platform};
 #[vmux_feature::manifest]
 pub(crate) struct Feature;
 
+pub struct CliRuntime;
+
+impl CliRuntime {
+    pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
+        vmux_ecs::TokioRuntime::new().handle.block_on(future)
+    }
+}
+
 pub struct CliPlugin;
 
 impl Plugin for CliPlugin {

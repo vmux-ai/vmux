@@ -16,17 +16,18 @@ use vmux_ecs::{
 };
 use vmux_time::Clock;
 
-pub use driver::{MockHttpRequests, MockHttpServer};
 pub use harness::TestApp;
 #[cfg(feature = "http-bridge")]
 pub use http_bridge::{TestHttpApp, TestHttpBridge};
+pub use mock_http::{MockHttpRequests, MockHttpServer};
 pub use ui_recorder::{RecordedUiState, UiStateRecorderPlugin};
 pub use wake::TestJobWake;
 
-mod driver;
 mod harness;
 #[cfg(feature = "http-bridge")]
 mod http_bridge;
+mod mock_http;
+mod platform;
 mod ui_recorder;
 mod wake;
 

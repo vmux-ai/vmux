@@ -3,13 +3,12 @@ use std::io::{self, BufRead, BufReader, Write};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use url::Url;
 
-use super::HttpClientConfig;
-use crate::driver::ClientStream;
+use crate::platform::ClientStream;
 
 const MAX_HEADER_LINES: usize = 128;
 const MAX_HEADER_LINE_BYTES: usize = 16 * 1024;
 
-pub(super) struct RequestWriter<'a>(pub(super) &'a HttpClientConfig);
+pub(super) struct RequestWriter<'a>(pub(super) Option<&'a str>);
 
 impl RequestWriter<'_> {
     pub(super) fn write(
@@ -36,7 +35,7 @@ impl RequestWriter<'_> {
         )
         .map_err(|error| error.to_string())?;
         if !headers.contains_key(http::header::USER_AGENT)
-            && let Some(ua) = &self.0.user_agent
+            && let Some(ua) = self.0
         {
             write!(raw, "User-Agent: {ua}\r\n").map_err(|error| error.to_string())?;
         }
