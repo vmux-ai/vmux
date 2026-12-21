@@ -15,7 +15,7 @@ pub(crate) struct BrowserLocale(String);
 
 impl BrowserLocale {
     pub(crate) fn requested(locale: &str) -> Self {
-        Self(Locale::requested(Some(locale)).into_string())
+        Self(String::from(Locale::requested(Some(locale))))
     }
 
     pub(crate) fn value(&self) -> &str {

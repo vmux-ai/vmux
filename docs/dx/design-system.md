@@ -58,7 +58,7 @@ Use `vmux_ui` form primitives instead of raw `<input>`, `<select>`, or `<textare
 
 ## 5. Localization & CJK IME Safety
 
-- Localize **every** user-facing string (including default prop labels and placeholders) through `vmux_ui::i18n::translate` across **all 15 bundled locales** (`crates/sdk/vmux_ui/locales/*.ftl`). Zero hardcoded English fallbacks.
+- Localize **every** user-facing string (including default prop labels and placeholders) through `vmux_ui::i18n::translate` across **all 15 bundled locales** (`crates/sdk/vmux_i18n/locales/*.ftl`). Zero hardcoded English fallbacks.
 - Guard every custom `Enter` submission handler on text inputs with `vmux_ui::ime::use_ime_guard()` (`oncompositionstart`, `oncompositionend`, `if ime.swallows(&event) { return; }`) so CJK IME confirmation never submits prematurely.
 - Every function returning `Element` must be a PascalCase `#[component]` with owned props (enforced workspace-wide by `naming_policy`).
 

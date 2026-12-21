@@ -22,7 +22,7 @@ pub(super) fn expand_app_plugin(parsed: AppPlugin) -> syn::Result<TokenStream> {
         quote! {
             #[cfg(feature = #feature)]
             if self.options.#field {
-                app.add_plugins((#(#plugins,)*));
+                #(builder = builder.add(#plugins);)*
             }
         }
     });
@@ -45,10 +45,13 @@ pub(super) fn expand_app_plugin(parsed: AppPlugin) -> syn::Result<TokenStream> {
 
         #graph
 
-        impl ::bevy_app::Plugin for #ident {
-            fn build(&self, app: &mut ::bevy_app::App) {
-                let _ = (&self.options, &app);
+        impl ::bevy_app::PluginGroup for #ident {
+            fn build(self) -> ::bevy_app::PluginGroupBuilder {
+                #[allow(unused_mut)]
+                let mut builder = ::bevy_app::PluginGroupBuilder::start::<Self>();
+                let _ = &self.options;
                 #(#plugin_installs)*
+                builder
             }
         }
     })

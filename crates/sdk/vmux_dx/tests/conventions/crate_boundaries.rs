@@ -6,6 +6,20 @@ use syn::{ExprMacro, ExprStruct, ImplItemFn, ItemFn};
 
 use super::Workspace;
 
+const HOST_ONLY_CRATES_FORBIDDING_VMUX_UI: &[&str] = &[
+    "vmux_account",
+    "vmux_acp",
+    "vmux_bookmark",
+    "vmux_cli",
+    "vmux_desktop",
+    "vmux_extension",
+    "vmux_input",
+    "vmux_knowledge",
+    "vmux_process",
+    "vmux_service",
+    "vmux_vm",
+];
+
 #[test]
 fn workspace_crates_respect_dependency_direction_boundaries() {
     let root = Workspace::current().0;
@@ -99,6 +113,7 @@ name = "vmux_desktop"
 vmux_team = { path = "../../feature/vmux_team" }
 vmux_git = { path = "../../../sdk/vmux_git" }
 vmux_terminal = { path = "../../feature/vmux_terminal" }
+vmux_ui = { path = "../../../sdk/vmux_ui" }
 "#;
     assert_eq!(
         audit_crate_boundaries(
@@ -109,7 +124,40 @@ vmux_terminal = { path = "../../feature/vmux_terminal" }
             "crates/product/app/vmux_desktop/Cargo.toml: `vmux_desktop` must not depend on `vmux_git`".to_string(),
             "crates/product/app/vmux_desktop/Cargo.toml: `vmux_desktop` must not depend on `vmux_team`".to_string(),
             "crates/product/app/vmux_desktop/Cargo.toml: `vmux_desktop` must not depend on `vmux_terminal`".to_string(),
+            "crates/product/app/vmux_desktop/Cargo.toml: host-only crate `vmux_desktop` must not depend on `vmux_ui` (use `vmux_i18n` for localization)".to_string(),
         ]
+    );
+
+    let host_only_with_ui = r#"
+[package]
+name = "vmux_service"
+
+[dependencies]
+vmux_ui = { path = "../../../sdk/vmux_ui" }
+"#;
+    assert_eq!(
+        audit_crate_boundaries(
+            "crates/product/feature/vmux_service/Cargo.toml",
+            host_only_with_ui
+        ),
+        vec![
+            "crates/product/feature/vmux_service/Cargo.toml: host-only crate `vmux_service` must not depend on `vmux_ui` (use `vmux_i18n` for localization)".to_string(),
+        ]
+    );
+
+    let host_only_with_i18n = r#"
+[package]
+name = "vmux_acp"
+
+[dependencies]
+vmux_i18n = { path = "../../../sdk/vmux_i18n" }
+"#;
+    assert!(
+        audit_crate_boundaries(
+            "crates/product/feature/vmux_acp/Cargo.toml",
+            host_only_with_i18n
+        )
+        .is_empty()
     );
 }
 
@@ -193,6 +241,12 @@ fn audit_crate_boundaries(rel: &str, manifest_source: &str) -> Vec<String> {
                 ));
             }
         }
+    }
+
+    if HOST_ONLY_CRATES_FORBIDDING_VMUX_UI.contains(&crate_name) && deps.contains("vmux_ui") {
+        violations.push(format!(
+            "{rel}: host-only crate `{crate_name}` must not depend on `vmux_ui` (use `vmux_i18n` for localization)"
+        ));
     }
 
     violations

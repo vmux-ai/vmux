@@ -16,6 +16,8 @@ pub use profile::{Failure, FailureKind};
 
 #[cfg(feature = "cloud")]
 pub use availability::AccountCloudFlag;
+#[cfg(all(feature = "profile-binding", not(target_os = "ios")))]
+pub use profile_binding::ProfileBindingPlugin;
 #[cfg(feature = "cloud")]
 pub use relay::{RelayAssertion, RelayAssertionUnavailable};
 
@@ -44,6 +46,8 @@ mod wire;
 mod driver;
 #[cfg(feature = "local")]
 pub mod local;
+#[cfg(all(feature = "profile-binding", not(target_os = "ios")))]
+mod profile_binding;
 
 #[cfg(feature = "cloud")]
 pub mod cloud;

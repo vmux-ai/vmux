@@ -31,13 +31,7 @@ impl PluginGroup for DefaultPlugins {
         let builder = PluginGroupBuilder::start::<Self>();
         #[cfg(feature = "window-diagnostics")]
         let builder = builder.add(vmux_window::DiagnosticsPlugin::default());
-        let builder = builder
-            .add(vmux_ecs::ScheduleExecutorPlugin::default())
-            .add(vmux_ecs::time::TimePlugin)
-            .add(vmux_ecs::PrimitivesPlugin)
-            .add(vmux_ecs::OperationPlugin)
-            .add(vmux_ecs::ShutdownPlugin)
-            .add(vmux_flex::FlexPlugin);
+        let builder = builder.add_group(MinimalPlugins).add(vmux_flex::FlexPlugin);
         #[cfg(feature = "menu")]
         let builder = builder.add(vmux_menu::MenuPlugin);
         builder.add(vmux_window::DesktopPlugin::default())
@@ -51,11 +45,7 @@ pub struct MobilePlugins;
 impl PluginGroup for MobilePlugins {
     fn build(self) -> PluginGroupBuilder {
         PluginGroupBuilder::start::<Self>()
-            .add(vmux_ecs::ScheduleExecutorPlugin::default())
-            .add(vmux_ecs::time::TimePlugin)
-            .add(vmux_ecs::PrimitivesPlugin)
-            .add(vmux_ecs::OperationPlugin)
-            .add(vmux_ecs::ShutdownPlugin)
+            .add_group(MinimalPlugins)
             .add(vmux_window::MobilePlugin::default())
     }
 }
@@ -66,12 +56,7 @@ pub struct ServerPlugins;
 #[cfg(any(feature = "http-server", feature = "quic-server"))]
 impl PluginGroup for ServerPlugins {
     fn build(self) -> PluginGroupBuilder {
-        let builder = PluginGroupBuilder::start::<Self>()
-            .add(vmux_ecs::ScheduleExecutorPlugin::default())
-            .add(vmux_ecs::time::TimePlugin)
-            .add(vmux_ecs::PrimitivesPlugin)
-            .add(vmux_ecs::OperationPlugin)
-            .add(vmux_ecs::ShutdownPlugin);
+        let builder = PluginGroupBuilder::start::<Self>().add_group(MinimalPlugins);
         #[cfg(feature = "http-server")]
         let builder = builder
             .add(vmux_http::TokioRuntimePlugin::default())
@@ -144,6 +129,16 @@ mod tests {
         #[cfg(feature = "window-diagnostics")]
         assert!(app.is_plugin_added::<vmux_window::DiagnosticsPlugin>());
         assert_eq!(app.world().resource::<DesktopConfig>().title, "SDK Test");
+
+        let mut trimmed = App::new();
+        trimmed.add_plugins(
+            DefaultPlugins
+                .set(DesktopPlugin::headless("SDK Trimmed"))
+                .disable::<vmux_ecs::OperationPlugin>(),
+        );
+        trimmed.update();
+        assert!(trimmed.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
+        assert!(!trimmed.is_plugin_added::<vmux_ecs::OperationPlugin>());
     }
 
     #[cfg(feature = "window-diagnostics")]

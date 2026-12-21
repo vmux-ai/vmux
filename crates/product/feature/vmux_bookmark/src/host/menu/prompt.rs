@@ -35,7 +35,7 @@ fn begin_input(
             page: request.webview,
             payload: BookmarkFolderEditOpenRequest {
                 parent: request.parent.clone(),
-                draft: vmux_ui::i18n::translate("layout-new-folder"),
+                draft: vmux_i18n::translate("layout-new-folder"),
             },
         });
     }
