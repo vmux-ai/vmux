@@ -13,6 +13,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use vmux_api::address::{AddressIntent, AddressOption};
 
+#[cfg(feature = "ecs")]
+use crate::cli::CliCommandAppExt;
 use crate::cli::CliManifest;
 #[cfg(feature = "ecs")]
 pub use crate::composition::{CompositionPlugin, Profile, ProfileOps};
@@ -277,6 +279,9 @@ pub struct AuthProvider {
 
 pub trait FeatureManifestSource: Send + Sync + 'static {
     const SOURCE: &'static str;
+
+    #[cfg(feature = "ecs")]
+    const CLI_COMMANDS: &'static [crate::cli::CliCommandRegistration] = &[];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -355,6 +360,9 @@ impl<M: FeatureManifestSource> Plugin for FeaturePlugin<M> {
             FeatureManifestOwner::<M>(PhantomData),
             manifest,
         ));
+        for registration in M::CLI_COMMANDS {
+            app.register_cli_command_entry(*registration);
+        }
     }
 
     fn is_unique(&self) -> bool {

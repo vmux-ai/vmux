@@ -3,11 +3,20 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 
+use bevy_app::App;
+use bevy_ecs::prelude::Component;
 use vmux_ecs::cli::CliInvocation;
-use vmux_feature::CliCommandInput;
+use vmux_feature::manifest::{FeatureManifestSource, FeaturePlugin};
+use vmux_feature::{CliCommandAppExt, CliCommandInput, CliCommandRegistration};
 
 #[vmux_feature::manifest("fixtures/codegen.ron")]
 struct CodegenFeature;
+
+#[vmux_feature::cli_command("sample.explicit")]
+#[derive(Component, Debug, PartialEq, Eq)]
+struct ExplicitSampleCommand {
+    label: String,
+}
 
 fn invocation(command: &str, pairs: &[(&str, &[&str])]) -> CliInvocation {
     let mut arguments = BTreeMap::new();
@@ -24,7 +33,7 @@ fn invocation(command: &str, pairs: &[(&str, &[&str])]) -> CliInvocation {
 }
 
 #[test]
-fn generated_cli_components_parse_typed_arguments_and_register_inventory() {
+fn generated_cli_components_parse_typed_arguments_and_register_per_app() {
     let manifest = vmux_feature::manifest::FeatureManifestOps::of::<CodegenFeature>();
     assert!(manifest.cli.is_some());
     assert_eq!(
@@ -83,13 +92,41 @@ fn generated_cli_components_parse_typed_arguments_and_register_inventory() {
             .contains("missing required argument: question")
     );
 
-    let registered: Vec<&'static str> =
-        vmux_feature::__private::inventory::iter::<vmux_feature::CliCommandRegistration>
-            .into_iter()
-            .map(|entry| entry.command)
-            .collect();
-    assert!(registered.contains(&"sample.bookmark.list"));
-    assert!(registered.contains(&"sample.bookmark.pin"));
-    assert!(registered.contains(&"sample.ask"));
-    assert!(!registered.contains(&"sample.bookmark.add"));
+    let declared: Vec<&'static str> = CodegenFeature::CLI_COMMANDS
+        .iter()
+        .map(|entry| entry.command)
+        .collect();
+    assert_eq!(
+        declared,
+        vec!["sample.bookmark.list", "sample.bookmark.pin", "sample.ask"]
+    );
+
+    let mut feature_app = App::new();
+    feature_app
+        .add_plugins(FeaturePlugin::<CodegenFeature>::default())
+        .register_cli_command::<cli_commands::SampleBookmarkList>();
+    let feature_registered: Vec<&'static str> = feature_app
+        .world_mut()
+        .query::<&CliCommandRegistration>()
+        .iter(feature_app.world())
+        .map(|entry| entry.command)
+        .collect();
+    assert_eq!(feature_registered.len(), 3);
+    assert!(feature_registered.contains(&"sample.bookmark.list"));
+    assert!(feature_registered.contains(&"sample.bookmark.pin"));
+    assert!(feature_registered.contains(&"sample.ask"));
+    assert!(!feature_registered.contains(&"sample.bookmark.add"));
+    assert!(!feature_registered.contains(&"sample.explicit"));
+
+    let mut explicit_app = App::new();
+    explicit_app
+        .register_cli_command::<ExplicitSampleCommand>()
+        .register_cli_command::<ExplicitSampleCommand>();
+    let explicit_registered: Vec<&'static str> = explicit_app
+        .world_mut()
+        .query::<&CliCommandRegistration>()
+        .iter(explicit_app.world())
+        .map(|entry| entry.command)
+        .collect();
+    assert_eq!(explicit_registered, vec!["sample.explicit"]);
 }

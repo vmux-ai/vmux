@@ -182,6 +182,12 @@ impl IdentName<'_> {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct GeneratedCli {
+    pub(crate) module: TokenStream,
+    pub(crate) registrations: Vec<TokenStream>,
+}
+
 pub(crate) struct CliCodegen<'a> {
     pub(crate) manifest: &'a ManifestFile,
     pub(crate) vis: &'a Visibility,
@@ -189,39 +195,69 @@ pub(crate) struct CliCodegen<'a> {
 }
 
 impl CliCodegen<'_> {
-    pub(crate) fn generate(&self) -> TokenStream {
+    pub(crate) fn generate(&self) -> GeneratedCli {
         let Some(cli) = &self.manifest.cli else {
-            return TokenStream::new();
+            return GeneratedCli::default();
         };
         let mut items = Vec::new();
-        self.collect(&cli.commands, &mut items);
+        let mut registrations = Vec::new();
+        self.collect(&cli.commands, &mut items, &mut registrations);
         if items.is_empty() {
-            return TokenStream::new();
+            return GeneratedCli::default();
         }
         let vis = self.vis;
-        quote! {
-            #[allow(dead_code)]
-            #vis mod cli_commands {
-                #(#items)*
-            }
+        GeneratedCli {
+            module: quote! {
+                #[allow(dead_code)]
+                #vis mod cli_commands {
+                    #(#items)*
+                }
+            },
+            registrations,
         }
     }
 
-    fn collect(&self, commands: &[CliCommandEntry], out: &mut Vec<TokenStream>) {
+    fn collect(
+        &self,
+        commands: &[CliCommandEntry],
+        out: &mut Vec<TokenStream>,
+        registrations: &mut Vec<TokenStream>,
+    ) {
+        let crate_path = self.crate_path;
         for command in commands {
             if !command.subcommand_required && command.tool.is_none() {
-                out.push(self.expand_command(command));
+                let ident = IdentName(&command.id).type_ident();
+                out.push(
+                    CommandCodegen {
+                        command,
+                        ident: &ident,
+                        crate_path,
+                    }
+                    .expand(),
+                );
+                registrations.push(quote! {
+                    <cli_commands::#ident as #crate_path::cli::CliCommandInput>::REGISTRATION
+                });
             }
-            self.collect(&command.commands, out);
+            self.collect(&command.commands, out, registrations);
         }
     }
+}
 
-    fn expand_command(&self, command: &CliCommandEntry) -> TokenStream {
-        let ident = IdentName(&command.id).type_ident();
-        let command_lit = LitStr::new(&command.id, Span::call_site());
+struct CommandCodegen<'a> {
+    command: &'a CliCommandEntry,
+    ident: &'a Ident,
+    crate_path: &'a SynPath,
+}
+
+impl CommandCodegen<'_> {
+    fn expand(&self) -> TokenStream {
+        let ident = self.ident;
+        let command_lit = LitStr::new(&self.command.id, Span::call_site());
         let crate_path = self.crate_path;
         let private = quote!(#crate_path::__private);
-        let args: Vec<&CliArgumentEntry> = command
+        let args: Vec<&CliArgumentEntry> = self
+            .command
             .arguments
             .iter()
             .filter(|arg| {
@@ -273,14 +309,13 @@ impl CliCodegen<'_> {
             }
             impl #crate_path::cli::CliCommandInput for #ident {
                 const COMMAND: &'static str = #command_lit;
+                const REGISTRATION: #crate_path::cli::CliCommandRegistration =
+                    #crate_path::cli::CliCommandRegistration {
+                        command: #command_lit,
+                        insert: <Self as #crate_path::cli::CliCommandInput>::insert_parsed,
+                    };
                 fn parse_invocation(invocation: &#private::CliInvocation) -> ::core::result::Result<Self, ::std::string::String> {
                     <Self as ::core::convert::TryFrom<&#private::CliInvocation>>::try_from(invocation)
-                }
-            }
-            #private::inventory::submit! {
-                #crate_path::cli::CliCommandRegistration {
-                    command: #command_lit,
-                    insert: <#ident as #crate_path::cli::CliCommandInput>::insert_parsed,
                 }
             }
         }
@@ -419,13 +454,13 @@ mod tests {
         let vis: Visibility = parse_quote!(pub(crate));
         let crate_path: SynPath = parse_quote!(::vmux_feature);
 
-        let output = CliCodegen {
+        let generated = CliCodegen {
             manifest: &manifest,
             vis: &vis,
             crate_path: &crate_path,
         }
-        .generate()
-        .to_string();
+        .generate();
+        let output = generated.module.to_string();
 
         assert!(output.contains("pub (crate) mod cli_commands"));
         assert!(output.contains("pub struct AgentBookmarkList ;"));
@@ -433,6 +468,12 @@ mod tests {
             output.contains("impl :: vmux_feature :: __private :: Component for AgentBookmarkList")
         );
         assert!(output.contains(":: vmux_feature :: __private :: CliInvocation"));
+        assert!(
+            output
+                .contains("const REGISTRATION : :: vmux_feature :: cli :: CliCommandRegistration")
+        );
+        assert!(!output.contains("inventory"));
+        assert_eq!(generated.registrations.len(), 3);
         assert!(output.contains("pub struct AgentBookmarkPin"));
         assert!(!output.contains("pub struct AgentBookmarkAdd"));
         assert!(output.contains("pub r#ref : :: core :: option :: Option < u64 >"));
@@ -463,15 +504,14 @@ mod tests {
                 )"#,
             )
             .unwrap();
-        assert!(
-            CliCodegen {
-                manifest: &declarative_only,
-                vis: &vis,
-                crate_path: &crate_path,
-            }
-            .generate()
-            .is_empty()
-        );
+        let skipped = CliCodegen {
+            manifest: &declarative_only,
+            vis: &vis,
+            crate_path: &crate_path,
+        }
+        .generate();
+        assert!(skipped.module.is_empty());
+        assert!(skipped.registrations.is_empty());
     }
 
     #[test]

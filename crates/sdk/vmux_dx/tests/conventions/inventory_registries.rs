@@ -20,10 +20,6 @@ const FROZEN_INVENTORY_MANIFESTS: &[&str] = &[
 
 const FROZEN_INVENTORY_SITES: &[(&str, InventoryCounts)] = &[
     (
-        "crates/product/app/vmux_cli/src/agent/route.rs",
-        InventoryCounts::new(0, 0, 1),
-    ),
-    (
         "crates/product/feature/vmux_command/src/core/definition.rs",
         InventoryCounts::new(0, 2, 3),
     ),
@@ -36,16 +32,8 @@ const FROZEN_INVENTORY_SITES: &[(&str, InventoryCounts)] = &[
         InventoryCounts::new(0, 2, 0),
     ),
     (
-        "crates/sdk/vmux_feature/src/cli.rs",
-        InventoryCounts::new(0, 1, 0),
-    ),
-    (
         "crates/sdk/vmux_feature/src/registry.rs",
         InventoryCounts::new(0, 0, 2),
-    ),
-    (
-        "crates/sdk/vmux_macro/src/cli_command.rs",
-        InventoryCounts::new(1, 0, 0),
     ),
     (
         "crates/sdk/vmux_macro/src/command.rs",
@@ -54,10 +42,6 @@ const FROZEN_INVENTORY_SITES: &[(&str, InventoryCounts)] = &[
     (
         "crates/sdk/vmux_macro/src/command/expand.rs",
         InventoryCounts::new(3, 0, 0),
-    ),
-    (
-        "crates/sdk/vmux_macro/src/manifest_gen.rs",
-        InventoryCounts::new(1, 0, 0),
     ),
     (
         "crates/sdk/vmux_macro/src/page.rs",

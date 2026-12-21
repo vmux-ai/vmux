@@ -74,6 +74,11 @@ impl Declaration {
 
             impl #crate_path::cli::CliCommandInput for #ident {
                 const COMMAND: &'static str = #command;
+                const REGISTRATION: #crate_path::cli::CliCommandRegistration =
+                    #crate_path::cli::CliCommandRegistration {
+                        command: #command,
+                        insert: <Self as #crate_path::cli::CliCommandInput>::insert_parsed,
+                    };
 
                 fn parse_invocation(
                     invocation: &::vmux_ecs::cli::CliInvocation,
@@ -81,13 +86,6 @@ impl Declaration {
                     <Self as ::core::convert::TryFrom<&::vmux_ecs::cli::CliInvocation>>::try_from(
                         invocation,
                     )
-                }
-            }
-
-            #crate_path::__private::inventory::submit! {
-                #crate_path::cli::CliCommandRegistration {
-                    command: #command,
-                    insert: <#ident as #crate_path::cli::CliCommandInput>::insert_parsed,
                 }
             }
         })
@@ -340,7 +338,11 @@ mod tests {
             .to_string();
         assert!(unit_out.contains("const COMMAND : & 'static str = \"agent.bookmark.list\""));
         assert!(unit_out.contains("TryFrom < & :: vmux_ecs :: cli :: CliInvocation >"));
-        assert!(unit_out.contains("inventory :: submit !"));
+        assert!(
+            unit_out
+                .contains("const REGISTRATION : :: vmux_feature :: cli :: CliCommandRegistration")
+        );
+        assert!(!unit_out.contains("inventory"));
 
         let named: DeriveInput = parse_quote! {
             #[derive(Component)]
