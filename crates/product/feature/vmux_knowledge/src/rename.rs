@@ -1,10 +1,8 @@
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component as PathComponent, Path, PathBuf};
 use std::result::Result;
 
 use bevy_app::prelude::*;
-use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::{JobWake, OperationState, Order, TaskPoll};
@@ -12,7 +10,7 @@ use vmux_markdown::{DocumentLink, LinkSyntax};
 use vmux_path::PathIdentity;
 
 use crate::KnowledgeGraph;
-use crate::driver::rename::RenameIo;
+use crate::platform::{Host, KnowledgePlatform};
 
 #[cfg(test)]
 mod tests;
@@ -76,14 +74,128 @@ impl Replacement {
         source: &str,
         post_paths: &HashSet<PathBuf>,
     ) -> Option<Self> {
-        let (start, end, text, expected) =
-            RenameIo::plan_link_rewrite(link, root, new_source, destination, source, post_paths)?;
-        Some(Self {
-            start,
-            end,
-            text,
-            expected,
-        })
+        match link.syntax {
+            LinkSyntax::Wiki => {
+                let mut relative = destination
+                    .strip_prefix(root)
+                    .unwrap_or(destination)
+                    .to_path_buf();
+                relative.set_extension("");
+                let note = relative.to_string_lossy().replace('\\', "/");
+                let mut text = String::new();
+                if link.embed {
+                    text.push('!');
+                }
+                text.push_str("[[");
+                text.push_str(&note);
+                if let Some(anchor) = &link.anchor {
+                    text.push('#');
+                    text.push_str(anchor);
+                }
+                if let Some(label) = &link.label {
+                    text.push('|');
+                    text.push_str(label);
+                }
+                text.push_str("]]");
+                let expected = source.get(link.start..link.end)?.to_string();
+                (expected != text).then_some(Self {
+                    start: link.start,
+                    end: link.end,
+                    text,
+                    expected,
+                })
+            }
+            LinkSyntax::Markdown => {
+                let expected = source.get(link.destination_start..link.destination_end)?;
+                if link.destination_start >= link.destination_end {
+                    return None;
+                }
+                let link_target = LinkTarget::new(new_source.parent().unwrap_or(root), destination);
+                let mut relative = link_target.relative();
+                if Path::new(&link.note).extension().is_none()
+                    && destination
+                        .file_stem()
+                        .is_some_and(|s| Path::new(s).extension().is_none())
+                    && !link_target.extensionless_collides(post_paths)
+                {
+                    relative.set_extension("");
+                }
+                let mut rendered = relative.to_string_lossy().replace('\\', "/");
+                if link.note.starts_with("./") && !rendered.starts_with("../") {
+                    rendered = format!("./{rendered}");
+                }
+                if !(link.destination_start > 0
+                    && source.as_bytes().get(link.destination_start - 1) == Some(&b'<'))
+                {
+                    rendered = rendered.replace(' ', "%20");
+                }
+                if let Some(anchor) = &link.anchor {
+                    rendered.push('#');
+                    rendered.push_str(anchor);
+                }
+                (expected != rendered).then_some(Self {
+                    start: link.destination_start,
+                    end: link.destination_end,
+                    text: rendered,
+                    expected: expected.to_string(),
+                })
+            }
+        }
+    }
+}
+
+struct LinkTarget {
+    from_dir: PathBuf,
+    destination: PathBuf,
+}
+
+impl LinkTarget {
+    fn new(from_dir: &Path, destination: &Path) -> Self {
+        Self {
+            from_dir: from_dir.to_path_buf(),
+            destination: destination.to_path_buf(),
+        }
+    }
+
+    fn extensionless_collides(&self, post_paths: &HashSet<PathBuf>) -> bool {
+        let Some(ext) = self
+            .destination
+            .extension()
+            .and_then(|value| value.to_str())
+        else {
+            return false;
+        };
+        for candidate in ["md", "markdown", "mdx"] {
+            if candidate.eq_ignore_ascii_case(ext) {
+                break;
+            }
+            let mut shadowed = self.destination.clone();
+            shadowed.set_extension(candidate);
+            if post_paths.contains(&shadowed) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn relative(&self) -> PathBuf {
+        let from_parts: Vec<_> = self.from_dir.components().collect();
+        let to_parts: Vec<_> = self.destination.components().collect();
+        let mut common = 0;
+        while common < from_parts.len()
+            && common < to_parts.len()
+            && from_parts[common] == to_parts[common]
+        {
+            common += 1;
+        }
+        let mut relative = PathBuf::new();
+        for _ in common..from_parts.len() {
+            relative.push(PathComponent::ParentDir);
+        }
+        for part in &to_parts[common..] {
+            relative.push(part);
+        }
+        relative
     }
 }
 
@@ -292,7 +404,8 @@ fn start(
                 .iter()
                 .map(|r| (r.start, r.end, r.expected.as_str(), r.text.as_str()))
                 .collect();
-            let result = RenameIo::apply(&source, &replacements).map_err(|error| error.to_string());
+            let result =
+                Host::apply_note_rewrite(&source, &replacements).map_err(|error| error.to_string());
             if let Some(wake) = wake {
                 wake.wake();
             }

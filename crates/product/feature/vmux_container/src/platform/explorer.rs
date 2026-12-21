@@ -2,7 +2,10 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use rusqlite::types::ValueRef;
+use rusqlite::{Connection, OpenFlags};
 use vmux_job::process::{BoundedProcess, ProcessError};
+
+use crate::explorer::SqlTableSchema;
 
 pub(crate) struct RawHttpOutput {
     pub(crate) raw: String,
@@ -13,12 +16,10 @@ pub(crate) struct SqlExplorerOutput {
     pub(crate) columns: Vec<String>,
     pub(crate) rows: Vec<Vec<String>>,
     pub(crate) elapsed_ms: u64,
-    pub(crate) tables: Vec<crate::explorer::SqlTableSchema>,
+    pub(crate) tables: Vec<SqlTableSchema>,
 }
 
-pub(crate) struct ExplorerDriver;
-
-impl ExplorerDriver {
+pub(crate) trait ExplorerPlatform {
     const MAX_ROWS: usize = 500;
     const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
     const PROCESS_TIMEOUT: Duration = Duration::from_secs(20);
@@ -52,7 +53,7 @@ impl ExplorerDriver {
         ))
     }
 
-    pub(crate) fn send_http(
+    fn send_http(
         method: &str,
         url: &str,
         headers_text: &str,
@@ -128,11 +129,11 @@ impl ExplorerDriver {
         })
     }
 
-    pub(crate) fn run_sql(connection: &str, query: &str) -> Result<SqlExplorerOutput, String> {
+    fn run_sql(connection: &str, query: &str) -> Result<SqlExplorerOutput, String> {
         Self::run_sql_with_mode(connection, query, false)
     }
 
-    pub(crate) fn run_sql_readonly(conn: &str, query: &str) -> Result<SqlExplorerOutput, String> {
+    fn run_sql_readonly(conn: &str, query: &str) -> Result<SqlExplorerOutput, String> {
         Self::run_sql_with_mode(conn, query, true)
     }
 
@@ -148,7 +149,7 @@ impl ExplorerDriver {
             return Err(String::from_utf8_lossy(&stderr).trim().to_string());
         }
         let text = String::from_utf8_lossy(&stdout);
-        let mut parsed = CsvParser(&text).rows(Self::MAX_ROWS + 1);
+        let mut parsed = Self::parse_csv_rows(&text, Self::MAX_ROWS + 1);
         let columns = if parsed.is_empty() {
             Vec::new()
         } else {
@@ -162,7 +163,7 @@ impl ExplorerDriver {
         })
     }
 
-    fn sqlite_tables(conn: &rusqlite::Connection) -> Vec<crate::explorer::SqlTableSchema> {
+    fn sqlite_tables(conn: &Connection) -> Vec<SqlTableSchema> {
         let mut tables = Vec::new();
         if let Ok(mut list) = conn.prepare(Self::SQLITE_TABLES_SQL)
             && let Ok(names) = list.query_map([], |row| row.get::<_, String>(0))
@@ -178,7 +179,7 @@ impl ExplorerDriver {
                             .map(|rows| rows.flatten().collect())
                     })
                     .unwrap_or_default();
-                tables.push(crate::explorer::SqlTableSchema {
+                tables.push(SqlTableSchema {
                     name,
                     columns: cols,
                 });
@@ -200,12 +201,11 @@ impl ExplorerDriver {
             }
             return Self::run_psql(target, query, started);
         }
-        let ro_flags =
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let ro_flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let conn = match (target.is_empty() || target == ":memory:", ro) {
-            (true, _) => rusqlite::Connection::open_in_memory(),
-            (false, true) => rusqlite::Connection::open_with_flags(target, ro_flags),
-            (false, false) => rusqlite::Connection::open(target),
+            (true, _) => Connection::open_in_memory(),
+            (false, true) => Connection::open_with_flags(target, ro_flags),
+            (false, false) => Connection::open(target),
         }
         .map_err(|error| format!("failed to open SQLite database: {error}"))?;
         let (columns, rows) = {
@@ -258,17 +258,13 @@ impl ExplorerDriver {
             tables,
         })
     }
-}
 
-struct CsvParser<'a>(&'a str);
-
-impl CsvParser<'_> {
-    fn rows(&self, limit: usize) -> Vec<Vec<String>> {
+    fn parse_csv_rows(text: &str, limit: usize) -> Vec<Vec<String>> {
         let mut rows = Vec::new();
         let mut row = Vec::new();
         let mut field = String::new();
         let mut in_quotes = false;
-        let mut chars = self.0.chars().peekable();
+        let mut chars = text.chars().peekable();
         while let Some(ch) = chars.next() {
             if in_quotes {
                 if ch == '"' {

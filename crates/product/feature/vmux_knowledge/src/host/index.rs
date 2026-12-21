@@ -48,7 +48,7 @@ fn initialize(mut commands: Commands) {
     if let Err(error) = crate::VaultIo::ensure_repository(&vault.root) {
         tracing::warn!("knowledge Git initialization failed: {error}");
     }
-    if let Err(error) = crate::driver::AgentConfigPaths::sync_vault(&vault) {
+    if let Err(error) = crate::storage::AgentConfigPaths::sync_vault(&vault) {
         tracing::warn!("external agent Knowledge sync failed: {error}");
     }
     commands

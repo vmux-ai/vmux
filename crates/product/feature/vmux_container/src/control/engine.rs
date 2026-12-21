@@ -3,7 +3,7 @@ use bevy_ecs::prelude::On;
 use bevy_tasks::IoTaskPool;
 use vmux_vm::EngineClient;
 
-use crate::driver::logs::EngineLogsIo;
+use crate::platform::{ContainerPlatform, Host};
 
 use super::{
     Admission, Configure, Configured, ControlTask, Inspect, LogText, Mutation, ReadLogs, Start,
@@ -111,7 +111,7 @@ fn logs(trigger: On<ReadLogs>, mut admission: Admission) {
         .commands
         .entity(entity)
         .insert(ControlTask(IoTaskPool::get().spawn(async move {
-            let result = EngineLogsIo::read(&settings).map(LogText);
+            let result = Host::read_engine_logs(&settings).map(LogText);
             if let Some(wake) = wake {
                 wake.wake();
             }

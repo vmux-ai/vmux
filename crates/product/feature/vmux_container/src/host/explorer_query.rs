@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::page::HostsPage;
 use vmux_ecs::{JobWake, PageMetadata};
 
-use crate::driver::explorer::ExplorerDriver;
+use crate::platform::{ExplorerPlatform, Host};
 
 use super::explorer::{HttpExplorerState, HttpExplorerTask, SqlExplorerState, SqlExplorerTask};
 
@@ -95,7 +95,7 @@ fn init_http_from_url(
         if is_safe_auto {
             let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
             let task = bevy_tasks::IoTaskPool::get().spawn(async move {
-                let result = ExplorerDriver::send_http(&method, &url, &headers, "");
+                let result = Host::send_http(&method, &url, &headers, "");
                 if let Some(waker) = waker {
                     waker.wake();
                 }
@@ -158,7 +158,7 @@ fn init_sql_from_url(pages: SqlExplorerPages, wake: Option<Res<JobWake>>, mut co
         if is_safe_auto {
             let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
             let task = bevy_tasks::IoTaskPool::get().spawn(async move {
-                let result = ExplorerDriver::run_sql_readonly(&connection, &query);
+                let result = Host::run_sql_readonly(&connection, &query);
                 if let Some(waker) = waker {
                     waker.wake();
                 }

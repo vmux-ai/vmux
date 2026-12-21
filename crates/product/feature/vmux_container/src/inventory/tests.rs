@@ -11,8 +11,8 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
     let directory = tempfile::tempdir().unwrap();
     let settings = Settings::new(directory.path(), "/fixtures/shared");
-    let cache = Cache::new(&settings);
-    std::fs::write(&cache.0, r#"{"version":1,"containers":[{"id":"aaaaaaaaaaaa","name":"account","image":"account:dev","state":"exited","status":"","project":"vmux-cloud","service":"account","dependencies":[],"ports":[]}]}"#).unwrap();
+    let cache_path = Host::inventory_cache_path(&settings);
+    std::fs::write(&cache_path, r#"{"version":1,"containers":[{"id":"aaaaaaaaaaaa","name":"account","image":"account:dev","state":"exited","status":"","project":"vmux-cloud","service":"account","dependencies":[],"ports":[]}]}"#).unwrap();
     let mut app = App::new();
     app.add_plugins((vmux_ecs::time::TimePlugin, InventoryPlugin));
     let engine = app
@@ -77,7 +77,7 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
         }
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert!(cache.load().unwrap().is_empty());
+    assert!(Host::load_inventory_cache(&settings).unwrap().is_empty());
     assert_eq!(
         app.world().get::<Inventory>(engine).unwrap().revision,
         Revision(1)
@@ -87,7 +87,8 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
 #[test]
 fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
     let directory = tempfile::tempdir().unwrap();
-    let cache = Cache::new(&Settings::new(directory.path(), "/fixtures/shared"));
+    let settings = Settings::new(directory.path(), "/fixtures/shared");
+    let cache_path = Host::inventory_cache_path(&settings);
     let mut container = DockerContainer {
         id: "aaaaaaaaaaaa".into(),
         name: "account".into(),
@@ -99,19 +100,25 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
         dependencies: Vec::new(),
         ports: Vec::new(),
     };
-    cache.save(vec![container.clone()]).unwrap();
-    let before = std::fs::metadata(&cache.0).unwrap().modified().unwrap();
+    Host::save_inventory_cache(&settings, vec![container.clone()]).unwrap();
+    let before = std::fs::metadata(&cache_path).unwrap().modified().unwrap();
     container.status = "Up 2 hours".into();
-    cache.save(vec![container.clone()]).unwrap();
+    Host::save_inventory_cache(&settings, vec![container.clone()]).unwrap();
     assert_eq!(
-        std::fs::metadata(&cache.0).unwrap().modified().unwrap(),
+        std::fs::metadata(&cache_path).unwrap().modified().unwrap(),
         before
     );
     container.image = "account:new".into();
-    cache.save(vec![container]).unwrap();
-    assert_eq!(cache.load().unwrap()[0].image, "account:new");
-    std::fs::write(&cache.0, r#"{"version":99,"containers":[]}"#).unwrap();
-    assert_eq!(cache.load().unwrap_err().kind(), io::ErrorKind::InvalidData);
+    Host::save_inventory_cache(&settings, vec![container]).unwrap();
+    assert_eq!(
+        Host::load_inventory_cache(&settings).unwrap()[0].image,
+        "account:new"
+    );
+    std::fs::write(&cache_path, r#"{"version":99,"containers":[]}"#).unwrap();
+    assert_eq!(
+        Host::load_inventory_cache(&settings).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
 }
 
 #[test]

@@ -1,8 +1,7 @@
 use super::device::{Axe, SimulatorDevice};
-use super::input::{DeviceTouchSession, SimulatorClipboard, SimulatorKeyboard};
+use super::input::{DeviceTouchSession, HidBroker, SimulatorClipboard, SimulatorKeyboard};
 use super::stream::StreamServer;
 use super::{DevicePixels, DevicePoints};
-use crate::driver::hid::HidBroker;
 use crate::event::SimulatorUiState;
 use crate::url::{IosVersion, SimulatorRoute};
 use bevy_app::prelude::*;

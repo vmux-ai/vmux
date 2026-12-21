@@ -1,12 +1,12 @@
 use super::super::device::{Axe, SimulatorDevice};
-use super::super::input::{DeviceTouchSession, SimulatorClipboard, SimulatorKeyboard};
+use super::super::input::{DeviceTouchSession, HidBroker, SimulatorClipboard, SimulatorKeyboard};
 use super::super::stream::StreamServer;
 use super::super::{DevicePixels, DevicePoints};
 use super::{
     AttachedRoute, Attaching, Attempt, AttemptAxe, AttemptDevice, Busy, NativeTask, Phase, Pixels,
     Points, SessionSet,
 };
-use crate::driver::hid::HidBroker;
+use crate::platform::{Host, SimulatorMediaPlatform};
 use crate::url::SimulatorRoute;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -65,11 +65,7 @@ fn read_points(requests: PointRequests, wake: Option<Res<JobWake>>, mut commands
         let device = SimulatorDevice::from(device);
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
-            async move {
-                Ok(Points(
-                    crate::driver::device::SimulatorDeviceDriver::point_size(&device, &axe),
-                ))
-            },
+            async move { Ok(Points(Host::point_size(&device, &axe))) },
             wake,
         );
         commands.entity(entity).insert((Busy, task));
@@ -105,11 +101,7 @@ fn read_pixels(requests: PixelRequests, wake: Option<Res<JobWake>>, mut commands
         let device = SimulatorDevice::from(device);
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
-            async move {
-                Ok(Pixels(
-                    crate::driver::device::SimulatorDeviceDriver::pixel_size(&device, &axe),
-                ))
-            },
+            async move { Ok(Pixels(Host::pixel_size(&device, &axe))) },
             wake,
         );
         commands.entity(entity).insert((Busy, task));

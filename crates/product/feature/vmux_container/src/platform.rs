@@ -1,12 +1,19 @@
 use std::fs::OpenOptions;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 
 use bevy_app::App;
+use vmux_path::{AtomicFile, BoundedFile};
+use vmux_profile::storage::STORAGE_CATALOG;
+use vmux_vm::{Container as DockerContainer, Settings, SettingsPaths};
 
+pub(crate) use explorer::{ExplorerPlatform, RawHttpOutput, SqlExplorerOutput};
 #[cfg(not(target_os = "macos"))]
 pub(crate) use fallback::Host;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::Host;
 
+mod explorer;
 #[cfg(not(target_os = "macos"))]
 mod fallback;
 #[cfg(target_os = "macos")]
@@ -14,7 +21,18 @@ mod macos;
 #[cfg(unix)]
 mod unix;
 
+impl ExplorerPlatform for Host {}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SavedInventory {
+    version: u32,
+    containers: Vec<DockerContainer>,
+}
+
 pub(crate) trait ContainerPlatform {
+    const MAX_LOG_TAIL_BYTES: u64 = 65536;
+    const MAX_CACHE_BYTES: u64 = 8 * 1024 * 1024;
+
     fn supports_container_vm() -> bool;
 
     fn apply_regular_log_open_flags(options: &mut OpenOptions);
@@ -22,4 +40,144 @@ pub(crate) trait ContainerPlatform {
     fn register_vm_ui(app: &mut App);
 
     fn register_explorer_ui(app: &mut App);
+
+    fn read_engine_logs(settings: &Settings) -> io::Result<String> {
+        let mut logs = String::new();
+        for path in [
+            SettingsPaths::from(settings).log,
+            settings.directory.join("guest.log"),
+        ] {
+            let meta = match std::fs::symlink_metadata(&path) {
+                Ok(meta) => meta,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            };
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "VM log path must be a regular file",
+                ));
+            }
+            let mut options = OpenOptions::new();
+            options.read(true);
+            Self::apply_regular_log_open_flags(&mut options);
+            let mut file = match options.open(&path) {
+                Ok(file) => file,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            };
+            let opened = file.metadata()?;
+            if !opened.file_type().is_file() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "VM log path must be a regular file",
+                ));
+            }
+            file.seek(SeekFrom::Start(
+                opened.len().saturating_sub(Self::MAX_LOG_TAIL_BYTES),
+            ))?;
+            let mut bytes = Vec::new();
+            file.take(Self::MAX_LOG_TAIL_BYTES)
+                .read_to_end(&mut bytes)?;
+            logs.push_str(&String::from_utf8_lossy(&bytes));
+        }
+        Ok(logs)
+    }
+
+    fn inventory_cache_path(settings: &Settings) -> PathBuf {
+        let file_name = STORAGE_CATALOG
+            .iter()
+            .find(|entry| entry.id == "container_inventory")
+            .and_then(|entry| Path::new(entry.relative_path).file_name())
+            .expect("container_inventory is registered in vmux_profile::storage");
+        settings.directory.join(file_name)
+    }
+
+    fn load_inventory_cache(settings: &Settings) -> io::Result<Vec<DockerContainer>> {
+        let path = Self::inventory_cache_path(settings);
+        let bytes = BoundedFile::read_regular(&path, Self::MAX_CACHE_BYTES)?;
+        let saved: SavedInventory = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+        if saved.version != 1 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "unsupported inventory cache version",
+            ));
+        }
+        Ok(saved.containers)
+    }
+
+    fn save_inventory_cache(
+        settings: &Settings,
+        mut containers: Vec<DockerContainer>,
+    ) -> io::Result<()> {
+        let path = Self::inventory_cache_path(settings);
+        for container in &mut containers {
+            container.status.clear();
+        }
+        let saved = SavedInventory {
+            version: 1,
+            containers,
+        };
+        let bytes = serde_json::to_vec(&saved).map_err(io::Error::other)?;
+        if BoundedFile::read_regular(&path, Self::MAX_CACHE_BYTES)
+            .is_ok_and(|current| current == bytes)
+        {
+            return Ok(());
+        }
+        if path.parent().is_none() {
+            return Err(io::Error::other("missing inventory cache directory"));
+        }
+        AtomicFile::write(&path, &bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_caps_tail_to_64kib() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = Settings::new(dir.path(), dir.path());
+        let mut payload = vec![b'a'; 128 * 1024];
+        payload.extend_from_slice(b"TAIL");
+        std::fs::write(dir.path().join("guest.log"), payload).unwrap();
+        let logs = Host::read_engine_logs(&settings).unwrap();
+        assert_eq!(logs.len(), 65536);
+        assert!(logs.ends_with("TAIL"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_rejects_symlinks_and_fifos() {
+        let dir = tempfile::tempdir().unwrap();
+        let secret = dir.path().join("secret.txt");
+        std::fs::write(&secret, "top-secret").unwrap();
+        let link = dir.path().join("guest.log");
+        std::os::unix::fs::symlink(&secret, &link).unwrap();
+        let settings = Settings::new(dir.path(), dir.path());
+        assert!(Host::read_engine_logs(&settings).is_err());
+
+        std::fs::remove_file(&link).unwrap();
+        let c_fifo = std::ffi::CString::new(link.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        assert!(Host::read_engine_logs(&settings).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_rejects_symlinks_and_fifos() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("other.json");
+        std::fs::write(&target, "{\"version\":1,\"containers\":[]}").unwrap();
+        let settings = Settings::new(dir.path(), dir.path());
+        let cache_path = Host::inventory_cache_path(&settings);
+        std::os::unix::fs::symlink(&target, &cache_path).unwrap();
+        assert!(Host::load_inventory_cache(&settings).is_err());
+
+        std::fs::remove_file(&cache_path).unwrap();
+        let c_fifo = std::ffi::CString::new(cache_path.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        assert!(Host::load_inventory_cache(&settings).is_err());
+    }
 }

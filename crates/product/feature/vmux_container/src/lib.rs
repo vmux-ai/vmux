@@ -33,8 +33,6 @@ mod cli;
 #[cfg(all(feature = "host", not(target_os = "ios")))]
 mod control;
 #[cfg(all(feature = "host", not(target_os = "ios")))]
-mod driver;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod host;
 #[cfg(all(feature = "host", not(target_os = "ios")))]
 mod inventory;

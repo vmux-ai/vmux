@@ -4,15 +4,85 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::platform::{Host, SimulatorPlatform};
+use crate::host::{AccessibilityTree, Axe, PngHeader, SimulatorDevice};
 
-pub(crate) struct SimulatorMediaDriver;
+use super::SimulatorPlatform;
 
-impl SimulatorMediaDriver {
+pub(crate) trait SimulatorMediaPlatform: SimulatorPlatform {
     const CONSOLE_LOG_TIMEOUT: Duration = Duration::from_secs(20);
     const MAX_LOG_STDOUT_BYTES: u64 = 8 * 1024 * 1024;
     const MAX_LOG_STDERR_BYTES: u64 = 256 * 1024;
-    pub(crate) fn start_recording(udid: &str, output: &Path) -> Result<Child, String> {
+    const UI_CONFIG_TIMEOUT: Duration = Duration::from_secs(15);
+    const MAX_MEDIA_READ_BYTES: u64 = 32 * 1024 * 1024;
+
+    fn point_size(device: &SimulatorDevice, axe: &Axe) -> Option<(f32, f32)> {
+        let output = Command::new(&axe.path)
+            .args(["describe-ui", "--udid", &device.udid])
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        Option::<(f32, f32)>::from(AccessibilityTree(&output.stdout))
+    }
+
+    fn pixel_size(device: &SimulatorDevice, axe: &Axe) -> Option<(u32, u32)> {
+        let path = std::env::temp_dir().join(format!(
+            "vmux-simulator-{}-{}.png",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        let mut status = None;
+        for attempt in 0..5 {
+            match Command::new(&axe.path)
+                .args(["screenshot", "--udid", &device.udid, "--output"])
+                .arg(&path)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+            {
+                Ok(result) => {
+                    status = Some(result);
+                    break;
+                }
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < 4 =>
+                {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(_) => return None,
+            }
+        }
+        let status = status?;
+        if !status.success() {
+            let _ = fs::remove_file(path);
+            return None;
+        }
+        let bytes = Self::read_bytes(&path);
+        let _ = fs::remove_file(path);
+        Option::<(u32, u32)>::from(PngHeader(&bytes.ok()?))
+    }
+
+    fn screenshot(device: &SimulatorDevice, axe: &Axe, path: &Path) -> Result<Vec<u8>, String> {
+        let output = Command::new(&axe.path)
+            .stdin(Stdio::null())
+            .args(["screenshot", "--udid", &device.udid, "--output"])
+            .arg(path)
+            .output()
+            .map_err(|error| format!("could not capture simulator screenshot: {error}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "could not capture simulator screenshot: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        let _ = fs::symlink_metadata(path)
+            .map_err(|error| format!("could not read simulator screenshot: {error}"))?;
+        Self::read_bytes(path)
+            .map_err(|error| format!("could not read simulator screenshot: {error}"))
+    }
+
+    fn start_recording(udid: &str, output: &Path) -> Result<Child, String> {
         let raw = output.to_string_lossy();
         if raw.is_empty() || raw.starts_with('-') {
             return Err("invalid simulator recording output path".to_string());
@@ -39,13 +109,13 @@ impl SimulatorMediaDriver {
             .map_err(|error| format!("could not start simulator video recording: {error}"))
     }
 
-    pub(crate) fn stop_recording(child: &mut Child) -> Result<(), String> {
-        Host::interrupt_child(child);
+    fn stop_recording(child: &mut Child) -> Result<(), String> {
+        Self::interrupt_child(child);
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
             match child.try_wait() {
                 Ok(Some(status)) => {
-                    if status.success() || Host::was_interrupted(status) {
+                    if status.success() || Self::was_interrupted(status) {
                         return Ok(());
                     }
                     return Err(format!("simulator recording exited with {status}"));
@@ -61,7 +131,7 @@ impl SimulatorMediaDriver {
         Err("simulator recording timed out during stop and was force-killed".to_string())
     }
 
-    pub(crate) fn verify_output(path: &Path) -> Result<(), String> {
+    fn verify_output(path: &Path) -> Result<(), String> {
         let metadata = fs::metadata(path).map_err(|error| {
             format!(
                 "simulator recording output missing at {}: {error}",
@@ -77,8 +147,8 @@ impl SimulatorMediaDriver {
         Ok(())
     }
 
-    fn kill_process_group(child: &mut Child) {
-        Host::kill_process_group(child);
+    fn kill_process_group_child(child: &mut Child) {
+        Self::kill_process_group(child);
         let _ = child.kill();
         let _ = child.wait();
     }
@@ -88,7 +158,7 @@ impl SimulatorMediaDriver {
         timeout: Duration,
         max_stdout: u64,
     ) -> Result<(Vec<u8>, Vec<u8>, bool), String> {
-        Host::configure_process_group(&mut command);
+        Self::configure_process_group(&mut command);
         let mut child = command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -121,7 +191,7 @@ impl SimulatorMediaDriver {
                 match child.try_wait() {
                     Ok(Some(status)) => break status,
                     Ok(None) if Instant::now() >= deadline => {
-                        Self::kill_process_group(&mut child);
+                        Self::kill_process_group_child(&mut child);
                         let _ = stdout_reader.join();
                         let _ = stderr_reader.join();
                         return Err(format!(
@@ -131,7 +201,7 @@ impl SimulatorMediaDriver {
                     }
                     Ok(None) => std::thread::sleep(Duration::from_millis(25)),
                     Err(error) => {
-                        Self::kill_process_group(&mut child);
+                        Self::kill_process_group_child(&mut child);
                         let _ = stdout_reader.join();
                         let _ = stderr_reader.join();
                         return Err(format!(
@@ -149,7 +219,7 @@ impl SimulatorMediaDriver {
         })
     }
 
-    pub(crate) fn read_console_logs(
+    fn read_console_logs(
         udid: &str,
         seconds: u32,
         filter: Option<&str>,
@@ -201,9 +271,7 @@ impl SimulatorMediaDriver {
         Ok(lines)
     }
 
-    const UI_CONFIG_TIMEOUT: Duration = Duration::from_secs(15);
-
-    pub(crate) fn set_appearance(udid: &str, appearance: &str) -> Result<(), String> {
+    fn set_appearance(udid: &str, appearance: &str) -> Result<(), String> {
         if !matches!(appearance, "light" | "dark") {
             return Err(format!("invalid simulator appearance: {appearance}"));
         }
@@ -221,7 +289,7 @@ impl SimulatorMediaDriver {
         Ok(())
     }
 
-    pub(crate) fn set_content_size(udid: &str, content_size: &str) -> Result<(), String> {
+    fn set_content_size(udid: &str, content_size: &str) -> Result<(), String> {
         if !matches!(
             content_size,
             "extra-small"
@@ -253,14 +321,12 @@ impl SimulatorMediaDriver {
         Ok(())
     }
 
-    const MAX_MEDIA_READ_BYTES: u64 = 32 * 1024 * 1024;
-
-    pub(crate) fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
         vmux_path::BoundedFile::read_regular(path, Self::MAX_MEDIA_READ_BYTES)
             .map_err(|error| format!("could not read {}: {error}", path.display()))
     }
 
-    pub(crate) fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
         vmux_path::AtomicFile::write(path, bytes)
             .map_err(|error| format!("could not write {}: {error}", path.display()))
     }
@@ -268,6 +334,7 @@ impl SimulatorMediaDriver {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use super::super::Host;
     use super::*;
 
     #[test]
@@ -281,12 +348,12 @@ mod tests {
         fs::write(&target, b"hello").unwrap();
         let link = dir.join("link.bin");
         std::os::unix::fs::symlink(&target, &link).unwrap();
-        assert!(SimulatorMediaDriver::read_bytes(&link).is_err());
+        assert!(Host::read_bytes(&link).is_err());
 
         let fifo = dir.join("pipe.bin");
         let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
-        assert!(SimulatorMediaDriver::read_bytes(&fifo).is_err());
+        assert!(Host::read_bytes(&fifo).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -295,15 +362,13 @@ mod tests {
         let mut slow = Command::new("sh");
         slow.args(["-c", "sleep 30"]);
         let started = Instant::now();
-        let err = SimulatorMediaDriver::run_bounded_output(slow, Duration::from_millis(150), 1024)
-            .unwrap_err();
+        let err = Host::run_bounded_output(slow, Duration::from_millis(150), 1024).unwrap_err();
         assert!(err.contains("timed out"));
         assert!(started.elapsed() < Duration::from_secs(5));
 
         let mut noisy = Command::new("sh");
         noisy.args(["-c", "head -c 4096 /dev/zero | tr '\\0' 'a'"]);
-        let (out, _, ok) =
-            SimulatorMediaDriver::run_bounded_output(noisy, Duration::from_secs(5), 512).unwrap();
+        let (out, _, ok) = Host::run_bounded_output(noisy, Duration::from_secs(5), 512).unwrap();
         assert!(ok);
         assert_eq!(out.len(), 512);
     }
