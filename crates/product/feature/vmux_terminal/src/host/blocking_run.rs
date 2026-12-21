@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use vmux_api::protocol::{
-    AgentCommandResult, AgentProcessRunCompletion, AgentReadProcessTranscript, AgentRequest,
-    AgentRequestId, AgentRunCompletion, ClientMessage, ProcessId, ServiceMessage,
+    AgentCommandResult, AgentPayload, AgentProcessRunCompletion, AgentReadProcessTranscript,
+    AgentRequest, AgentRequestId, AgentRunCompletion, ClientMessage, ProcessId, ServiceMessage,
 };
 use vmux_transport::service::ServiceConnection;
 
@@ -26,9 +26,9 @@ impl BlockingRun {
         let token = Self::done_token(request_id);
         self.run.done_marker = Some(token.clone());
         let request = if self.placement_override {
-            AgentRequest::encode(&AgentRunWithPlacementOverride(self.run))
+            AgentRequest::try_from(AgentPayload(&AgentRunWithPlacementOverride(self.run)))
         } else {
-            AgentRequest::encode(&self.run)
+            AgentRequest::try_from(AgentPayload(&self.run))
         }?;
         connection
             .send(&ClientMessage::AgentRequest {
@@ -193,9 +193,9 @@ impl BlockingRunSession {
     }
 
     async fn completion(&self) -> Result<Result<AgentRunCompletion, String>, String> {
-        let query = AgentRequest::encode(&AgentProcessRunCompletion {
+        let query = AgentRequest::try_from(AgentPayload(&AgentProcessRunCompletion {
             process_id: self.process_id,
-        })?;
+        }))?;
         match self.agent_query(query).await? {
             Ok(content) => serde_json::from_str(&content)
                 .map(Ok)
@@ -205,9 +205,9 @@ impl BlockingRunSession {
     }
 
     async fn read_full_text(&self) -> String {
-        let Ok(query) = AgentRequest::encode(&AgentReadProcessTranscript {
+        let Ok(query) = AgentRequest::try_from(AgentPayload(&AgentReadProcessTranscript {
             process_id: self.process_id,
-        }) else {
+        })) else {
             return String::new();
         };
         self.agent_query(query)

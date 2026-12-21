@@ -3,7 +3,7 @@ use bevy::prelude::{App, Commands, Plugin};
 use serde::Deserialize;
 use std::result::Result;
 use vmux_api::protocol::{
-    AgentImage, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage,
+    AgentImage, AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage,
 };
 use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
@@ -166,7 +166,9 @@ fn screenshot(
         };
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::encode(&AgentScreenshot { pane })));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+                &AgentScreenshot { pane },
+            ))));
     }
 }
 
@@ -188,12 +190,14 @@ fn record_start(
         };
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::encode(&AgentRecordStart {
-                gif: args.gif,
-                max_secs: args.max_secs.unwrap_or(600),
-                pane,
-                show_cursor: args.show_cursor.unwrap_or(true),
-            })));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+                &AgentRecordStart {
+                    gif: args.gif,
+                    max_secs: args.max_secs.unwrap_or(600),
+                    pane,
+                    show_cursor: args.show_cursor.unwrap_or(true),
+                },
+            ))));
     }
 }
 
@@ -226,10 +230,9 @@ fn record_stop(
         };
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::encode(&AgentRecordStop {
-                dir,
-                name,
-            })));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+                &AgentRecordStop { dir, name },
+            ))));
     }
 }
 
@@ -398,14 +401,18 @@ mod tests {
     fn screenshot_dispatches_optional_pane() {
         let request = CaptureFixture::dispatch("screenshot", serde_json::json!({})).unwrap();
         assert_eq!(
-            request.decode::<AgentScreenshot>().unwrap(),
+            AgentPayload::<Option<AgentScreenshot>>::try_from(&request)
+                .unwrap()
+                .0,
             Some(AgentScreenshot { pane: None })
         );
         let request =
             CaptureFixture::dispatch("screenshot", serde_json::json!({"target": "pane:7"}))
                 .unwrap();
         assert_eq!(
-            request.decode::<AgentScreenshot>().unwrap(),
+            AgentPayload::<Option<AgentScreenshot>>::try_from(&request)
+                .unwrap()
+                .0,
             Some(AgentScreenshot {
                 pane: Some("pane:7".to_string()),
             })
@@ -416,7 +423,9 @@ mod tests {
     fn recording_dispatches_defaults_and_output() {
         let request = CaptureFixture::dispatch("record_start", serde_json::json!({})).unwrap();
         assert_eq!(
-            request.decode::<AgentRecordStart>().unwrap(),
+            AgentPayload::<Option<AgentRecordStart>>::try_from(&request)
+                .unwrap()
+                .0,
             Some(AgentRecordStart {
                 gif: false,
                 max_secs: 600,
@@ -430,7 +439,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            request.decode::<AgentRecordStart>().unwrap(),
+            AgentPayload::<Option<AgentRecordStart>>::try_from(&request)
+                .unwrap()
+                .0,
             Some(AgentRecordStart {
                 gif: true,
                 max_secs: 30,
@@ -444,7 +455,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            request.decode::<AgentRecordStop>().unwrap(),
+            AgentPayload::<Option<AgentRecordStop>>::try_from(&request)
+                .unwrap()
+                .0,
             Some(AgentRecordStop {
                 dir: Some("/tmp/out".to_string()),
                 name: Some("feature-x".to_string()),

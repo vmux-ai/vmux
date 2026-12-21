@@ -289,7 +289,7 @@ impl LegacyToolsMigration {
             packages: legacy.packages,
             dotfiles: legacy.dotfiles,
         };
-        let encoded = ToolsManifestOps(&manifest).encode()?;
+        let encoded = String::try_from(&manifest)?;
         vmux_path::AtomicFile::write(tools_ron, encoded.as_bytes())
             .map_err(|error| error.to_string())?;
         let mut backup = legacy_source.as_os_str().to_os_string();

@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{
-    AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, ServiceMessage,
+    AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, ServiceMessage,
 };
 use vmux_api::service::ServiceMessageVariant;
 use vmux_ecs::service::{ServiceMessageAppExt, ServiceMessageSet, ServiceRequest};
@@ -94,15 +94,15 @@ fn route_queries<T>(
     T: vmux_api::AgentRequestContract + serde::de::DeserializeOwned + Send + Sync,
 {
     for request in queries.read() {
-        match request.query.decode::<T>() {
-            Ok(Some(payload)) => {
+        match AgentPayload::<Option<T>>::try_from(&request.query) {
+            Ok(AgentPayload(Some(payload))) => {
                 handled.write(ToolQueryHandled(request.request_id));
                 routed.write(ToolQueryMessage {
                     request_id: request.request_id,
                     payload,
                 });
             }
-            Ok(None) => {}
+            Ok(AgentPayload(None)) => {}
             Err(message) => {
                 handled.write(ToolQueryHandled(request.request_id));
                 service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
@@ -151,10 +151,10 @@ mod tests {
         let anchor = ProcessId([9; 16]);
         app.world_mut().write_message(ToolQueryRequest {
             request_id: known,
-            query: AgentRequest::encode(&AgentWorkingDirectory {
+            query: AgentRequest::try_from(AgentPayload(&AgentWorkingDirectory {
                 anchor: Some(anchor),
                 target: None,
-            })
+            }))
             .unwrap(),
         });
         app.world_mut().write_message(ToolQueryRequest {
@@ -186,10 +186,10 @@ mod tests {
         let anchor = ProcessId([7; 16]);
         app.world_mut().write_message(ToolQueryRequest {
             request_id,
-            query: AgentRequest::encode(&AgentWorkingDirectory {
+            query: AgentRequest::try_from(AgentPayload(&AgentWorkingDirectory {
                 anchor: Some(anchor),
                 target: None,
-            })
+            }))
             .unwrap(),
         });
 
@@ -214,10 +214,10 @@ mod tests {
         app.world_mut()
             .write_message(ServiceInbound(ServiceMessage::AgentQuery {
                 request_id,
-                query: AgentRequest::encode(&AgentWorkingDirectory {
+                query: AgentRequest::try_from(AgentPayload(&AgentWorkingDirectory {
                     anchor: Some(anchor),
                     target: None,
-                })
+                }))
                 .unwrap(),
             }));
 
@@ -231,7 +231,9 @@ mod tests {
         assert_eq!(queries.len(), 1);
         assert_eq!(queries[0].request_id, request_id);
         assert_eq!(
-            queries[0].query.decode::<AgentWorkingDirectory>().unwrap(),
+            AgentPayload::<Option<AgentWorkingDirectory>>::try_from(&queries[0].query)
+                .unwrap()
+                .0,
             Some(AgentWorkingDirectory {
                 anchor: Some(anchor),
                 target: None,

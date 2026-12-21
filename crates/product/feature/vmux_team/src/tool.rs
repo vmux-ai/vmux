@@ -3,7 +3,7 @@ use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
-use vmux_api::protocol::AgentRequest;
+use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{AddedTool, ToolCommand, ToolDispatchSet};
 
@@ -34,9 +34,9 @@ fn rename_profile(
         let command = if name.is_empty() {
             Err("rename_profile.name is empty".to_string())
         } else {
-            AgentRequest::encode(&AgentRenameProfile {
+            AgentRequest::try_from(AgentPayload(&AgentRenameProfile {
                 name: name.to_string(),
-            })
+            }))
         };
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -106,9 +106,9 @@ mod tests {
     fn rename_profile_dispatches_trimmed_name() {
         assert_eq!(
             TeamToolFixture::dispatch(serde_json::json!({"name": "  Junichi  "})),
-            AgentRequest::encode(&AgentRenameProfile {
+            AgentRequest::try_from(AgentPayload(&AgentRenameProfile {
                 name: "Junichi".to_string(),
-            })
+            }))
         );
         assert!(TeamToolFixture::dispatch(serde_json::json!({"name": "  "})).is_err());
     }

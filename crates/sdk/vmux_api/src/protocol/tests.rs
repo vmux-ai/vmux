@@ -172,9 +172,11 @@ fn acp_workspace_changed_roundtrips() {
 
 #[test]
 fn agent_command_catalog_rkyv_round_trip() {
-    let request = AgentRequest::encode(&AgentListCommands).unwrap();
+    let request = AgentRequest::try_from(AgentPayload(&AgentListCommands)).unwrap();
     assert_eq!(
-        request.decode::<AgentListCommands>().unwrap(),
+        AgentPayload::<Option<AgentListCommands>>::try_from(&request)
+            .unwrap()
+            .0,
         Some(AgentListCommands)
     );
 

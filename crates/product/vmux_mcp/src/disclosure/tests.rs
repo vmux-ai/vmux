@@ -8,7 +8,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use vmux_api::protocol::{AgentNotify, AgentRequest, ProcessId};
+use vmux_api::protocol::{AgentNotify, AgentPayload, AgentRequest, ProcessId};
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::cli::CliWake;
 use vmux_feature::manifest::{FeatureManifest, FeatureManifestSource, FeaturePlugin};
@@ -106,10 +106,10 @@ fn dispatch_simulator_tap(
     requests: Query<(Entity, &SimulatorTapTool), AddedTool<SimulatorTapTool>>,
 ) {
     for (entity, args) in &requests {
-        let encoded = AgentRequest::encode(&AgentNotify {
+        let encoded = AgentRequest::try_from(AgentPayload(&AgentNotify {
             title: Some(format!("tap:{},{}", args.x, args.y)),
             body: None,
-        });
+        }));
         commands.entity(entity).insert(ToolCommand(encoded));
     }
 }

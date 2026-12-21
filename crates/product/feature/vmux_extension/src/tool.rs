@@ -1,7 +1,7 @@
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Component, Entity, IntoScheduleConfigs, Query};
 use serde::Deserialize;
-use vmux_api::protocol::AgentRequest;
+use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{AddedTool, ToolCommand, ToolDispatchSet};
 
@@ -34,9 +34,9 @@ fn encode_install(
         let command = if args.source.trim().is_empty() {
             Err("browser_install_extension.source is empty".to_string())
         } else {
-            AgentRequest::encode(&AgentBrowserInstallExtension {
+            AgentRequest::try_from(AgentPayload(&AgentBrowserInstallExtension {
                 source: args.source.clone(),
-            })
+            }))
         };
         commands.entity(entity).insert(ToolCommand(command));
     }

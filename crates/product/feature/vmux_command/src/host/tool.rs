@@ -3,7 +3,8 @@ use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_api::protocol::{
-    AgentListCommands, AgentNotify, AgentQueryResult, AgentRequest, ClientMessage, JsonValue,
+    AgentListCommands, AgentNotify, AgentPayload, AgentQueryResult, AgentRequest, ClientMessage,
+    JsonValue,
 };
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_ecs::service::ServiceRequest;
@@ -44,10 +45,12 @@ fn dispatch(
     for (entity, name, arguments) in &calls {
         commands
             .entity(entity)
-            .insert(ToolCommand(AgentRequest::encode(&AgentInvokeCommand {
-                id: name.as_str().to_string(),
-                args: JsonValue::from(arguments.0.clone()),
-            })));
+            .insert(ToolCommand(AgentRequest::try_from(AgentPayload(
+                &AgentInvokeCommand {
+                    id: name.as_str().to_string(),
+                    args: JsonValue::from(arguments.0.clone()),
+                },
+            ))));
     }
 }
 
@@ -98,10 +101,10 @@ fn open(
             other => Err(format!("unknown command bar mode: {other}")),
         };
         let command = result.and_then(|id| {
-            AgentRequest::encode(&AgentInvokeCommand {
+            AgentRequest::try_from(AgentPayload(&AgentInvokeCommand {
                 id: id.to_string(),
                 args: JsonValue::Object(Vec::new()),
-            })
+            }))
         });
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -111,10 +114,12 @@ fn notify(mut commands: Commands, requests: Query<(Entity, &NotifyTool), AddedTo
     for (entity, args) in &requests {
         commands
             .entity(entity)
-            .insert(ToolCommand(AgentRequest::encode(&AgentNotify {
-                title: args.title.clone(),
-                body: args.body.clone(),
-            })));
+            .insert(ToolCommand(AgentRequest::try_from(AgentPayload(
+                &AgentNotify {
+                    title: args.title.clone(),
+                    body: args.body.clone(),
+                },
+            ))));
     }
 }
 
@@ -134,7 +139,7 @@ fn list_ui(
                 profile,
                 out_path: None,
             },
-            ToolQuery(AgentRequest::encode(&AgentListCommands)),
+            ToolQuery(AgentRequest::try_from(AgentPayload(&AgentListCommands))),
         ));
         if let Some(anchor) = anchor {
             request.insert(ProcessAnchor(anchor));
@@ -296,10 +301,10 @@ mod tests {
         ] {
             assert_eq!(
                 CommandToolFixture::dispatch("open_command_bar", json!({"mode": mode}),),
-                AgentRequest::encode(&AgentInvokeCommand {
+                AgentRequest::try_from(AgentPayload(&AgentInvokeCommand {
                     id: id.to_string(),
                     args: JsonValue::Object(Vec::new()),
-                })
+                }))
             );
         }
         assert!(
@@ -311,17 +316,17 @@ mod tests {
     fn notify_dispatches_optional_content() {
         assert_eq!(
             CommandToolFixture::dispatch("notify", json!({"title": "done", "body": "built X"}),),
-            AgentRequest::encode(&AgentNotify {
+            AgentRequest::try_from(AgentPayload(&AgentNotify {
                 title: Some("done".to_string()),
                 body: Some("built X".to_string()),
-            })
+            }))
         );
         assert_eq!(
             CommandToolFixture::dispatch("notify", json!({})),
-            AgentRequest::encode(&AgentNotify {
+            AgentRequest::try_from(AgentPayload(&AgentNotify {
                 title: None,
                 body: None,
-            })
+            }))
         );
     }
 

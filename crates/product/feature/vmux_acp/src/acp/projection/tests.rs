@@ -9,7 +9,7 @@ use agent_client_protocol::schema::v1::{
 };
 use bevy_ecs::system::RunSystemOnce;
 use tokio::sync::{broadcast, mpsc, oneshot};
-use vmux_api::protocol::{AgentFileTouched, ServiceMessage, SharedEvent};
+use vmux_api::protocol::{AgentFileTouched, AgentPayload, ServiceMessage, SharedEvent};
 use vmux_ecs::ProcessId;
 use vmux_process::ProcessRuntime;
 
@@ -134,7 +134,8 @@ impl ProjectionFixture {
         let mut touches = Vec::new();
         for message in messages {
             if let ServiceMessage::AgentRequest { request, .. } = message
-                && let Ok(Some(touched)) = request.decode::<AgentFileTouched>()
+                && let Ok(AgentPayload(Some(touched))) =
+                    AgentPayload::<Option<AgentFileTouched>>::try_from(request)
             {
                 touches.push(touched);
             }

@@ -1,7 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{
-    AgentCommandResult, AgentNewChat, AgentRequest, AgentRequestId, SharedFailure, SharedResponse,
+    AgentCommandResult, AgentNewChat, AgentPayload, AgentRequest, AgentRequestId, SharedFailure,
+    SharedResponse,
 };
 use vmux_api::session::ClientOpId;
 use vmux_ecs::service::Operations;
@@ -157,7 +158,7 @@ fn submit<T>(
         let Ok(service) = services.get(vmux_ecs::EntityTargetOps(*owner).entity()) else {
             continue;
         };
-        let request = match AgentRequest::encode(&request.0) {
+        let request = match AgentRequest::try_from(AgentPayload(&request.0)) {
             Ok(request) => request,
             Err(_) => {
                 commands

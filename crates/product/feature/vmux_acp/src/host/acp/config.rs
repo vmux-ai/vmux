@@ -14,8 +14,8 @@ use crate::host::runtime::{
 };
 use vmux_api::command_bar::{StartSelectMode, StartSelectModel};
 use vmux_api::protocol::{
-    AcpModeOption, AgentCommandResult, AgentListModels, AgentSelectModel, AgentSetEffort,
-    ClientMessage,
+    AcpModeOption, AgentCommandResult, AgentListModels, AgentPayload, AgentSelectModel,
+    AgentSetEffort, ClientMessage,
 };
 use vmux_api::session::RemoteModelState;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
@@ -153,7 +153,9 @@ fn answer_remote_model_commands(
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for request in reader.read() {
-        let result = if let Ok(Some(payload)) = request.request.decode::<AgentListModels>() {
+        let result = if let Ok(AgentPayload(Some(payload))) =
+            AgentPayload::<Option<AgentListModels>>::try_from(&request.request)
+        {
             match pending.remote_model_state(&payload.sid, &sessions) {
                 Some(state) => match serde_json::to_string(&state) {
                     Ok(json) => AgentCommandResult::Text(json),
@@ -161,20 +163,17 @@ fn answer_remote_model_commands(
                 },
                 None => AgentCommandResult::Error("no such session".to_string()),
             }
-        } else if let Some((sid, category, value)) = request
-            .request
-            .decode::<AgentSelectModel>()
-            .ok()
-            .flatten()
-            .map(|p| (p.sid, "model", p.model_id))
-            .or_else(|| {
-                request
-                    .request
-                    .decode::<AgentSetEffort>()
-                    .ok()
-                    .flatten()
-                    .map(|p| (p.sid, "thought_level", p.level))
-            })
+        } else if let Some((sid, category, value)) =
+            AgentPayload::<Option<AgentSelectModel>>::try_from(&request.request)
+                .ok()
+                .and_then(|payload| payload.0)
+                .map(|p| (p.sid, "model", p.model_id))
+                .or_else(|| {
+                    AgentPayload::<Option<AgentSetEffort>>::try_from(&request.request)
+                        .ok()
+                        .and_then(|payload| payload.0)
+                        .map(|p| (p.sid, "thought_level", p.level))
+                })
         {
             if sessions.iter().any(|(_, id, _)| id.0 == sid) {
                 selects.write(SessionConfigSelectRequest {

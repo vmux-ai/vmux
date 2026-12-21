@@ -5,7 +5,7 @@ use crate::input::RecentBrowserInteraction;
 use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
-use vmux_api::protocol::{AgentRequest, AgentRequestId};
+use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
 use vmux_ecs::agent::{AgentRequestInput, CommandOrigin};
 use vmux_ecs::terminal::Terminal;
 use vmux_ecs::{
@@ -144,10 +144,10 @@ fn browser_navigate_routes_the_url_through_page_open() {
         .write(AgentRequestInput {
             request_id: AgentRequestId::new(),
             origin: CommandOrigin::User,
-            request: AgentRequest::encode(&AgentBrowserNavigate {
+            request: AgentRequest::try_from(AgentPayload(&AgentBrowserNavigate {
                 url: "https://example.com".to_string(),
                 pane: None,
-            })
+            }))
             .unwrap(),
         });
 
@@ -177,10 +177,10 @@ fn browser_navigate_auto_spawns_tab_when_pane_is_empty() {
         .write(AgentRequestInput {
             request_id: AgentRequestId::new(),
             origin: CommandOrigin::User,
-            request: AgentRequest::encode(&AgentBrowserNavigate {
+            request: AgentRequest::try_from(AgentPayload(&AgentBrowserNavigate {
                 url: "https://example.com".to_string(),
                 pane: None,
-            })
+            }))
             .unwrap(),
         });
 
@@ -328,10 +328,10 @@ fn browser_navigate_targets_specific_pane_when_id_provided() {
         .write(AgentRequestInput {
             request_id: AgentRequestId::new(),
             origin: CommandOrigin::User,
-            request: AgentRequest::encode(&AgentBrowserNavigate {
+            request: AgentRequest::try_from(AgentPayload(&AgentBrowserNavigate {
                 url: "https://example.com".to_string(),
                 pane: Some(pane_b.to_bits().to_string()),
-            })
+            }))
             .unwrap(),
         });
 
@@ -367,10 +367,10 @@ fn browser_navigate_with_terminal_url_spawns_terminal_in_focused_pane() {
         .write(AgentRequestInput {
             request_id,
             origin: CommandOrigin::User,
-            request: AgentRequest::encode(&AgentBrowserNavigate {
+            request: AgentRequest::try_from(AgentPayload(&AgentBrowserNavigate {
                 url: "vmux://terminal/".to_string(),
                 pane: None,
-            })
+            }))
             .unwrap(),
         });
 
@@ -567,10 +567,10 @@ fn browser_navigate_with_terminal_url_and_target_pane_uses_target() {
         .write(AgentRequestInput {
             request_id: AgentRequestId::new(),
             origin: CommandOrigin::User,
-            request: AgentRequest::encode(&AgentBrowserNavigate {
+            request: AgentRequest::try_from(AgentPayload(&AgentBrowserNavigate {
                 url: "vmux://terminal/".to_string(),
                 pane: Some(pane_b.to_bits().to_string()),
-            })
+            }))
             .unwrap(),
         });
 
@@ -609,10 +609,10 @@ fn browser_navigate_with_unknown_vmux_url_errors() {
         .write(AgentRequestInput {
             request_id: AgentRequestId::new(),
             origin: CommandOrigin::User,
-            request: AgentRequest::encode(&AgentBrowserNavigate {
+            request: AgentRequest::try_from(AgentPayload(&AgentBrowserNavigate {
                 url: "vmux://nonsense/".to_string(),
                 pane: None,
-            })
+            }))
             .unwrap(),
         });
 
@@ -729,10 +729,10 @@ fn browser_navigate_with_claude_url_does_not_spawn_standalone_browser() {
         .write(AgentRequestInput {
             request_id: AgentRequestId::new(),
             origin: CommandOrigin::User,
-            request: AgentRequest::encode(&AgentBrowserNavigate {
+            request: AgentRequest::try_from(AgentPayload(&AgentBrowserNavigate {
                 url: "vmux://sessions/claude/cli/".into(),
                 pane: None,
-            })
+            }))
             .unwrap(),
         });
 
@@ -764,10 +764,10 @@ fn browser_navigate_with_codex_url_does_not_spawn_standalone_browser() {
         .write(AgentRequestInput {
             request_id: AgentRequestId::new(),
             origin: CommandOrigin::User,
-            request: AgentRequest::encode(&AgentBrowserNavigate {
+            request: AgentRequest::try_from(AgentPayload(&AgentBrowserNavigate {
                 url: "vmux://sessions/codex/cli/".into(),
                 pane: None,
-            })
+            }))
             .unwrap(),
         });
 

@@ -3,7 +3,9 @@ use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use serde_json::json;
 use vmux_api::BinEvent;
-use vmux_api::protocol::{AgentQueryResult, AgentRequest, ApprovalDecision, ClientMessage};
+use vmux_api::protocol::{
+    AgentPayload, AgentQueryResult, AgentRequest, ApprovalDecision, ClientMessage,
+};
 use vmux_api::session::{AssistantBlock, Message};
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
@@ -134,11 +136,11 @@ fn request_user_choice(
             if !(2..=9).contains(&options.len()) {
                 return Err("request_user_choice requires 2 to 9 options".to_string());
             }
-            AgentRequest::encode(&AgentRequestUserChoice {
+            AgentRequest::try_from(AgentPayload(&AgentRequestUserChoice {
                 anchor,
                 question,
                 options,
-            })
+            }))
         });
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -156,7 +158,7 @@ fn set_title(
             let title = vmux_session::AgentConversationTitle::from_prompt(&args.title)
                 .map(|title| title.0)
                 .ok_or("set_session_title.title is empty")?;
-            AgentRequest::encode(&AgentSetSessionTitle { anchor, title })
+            AgentRequest::try_from(AgentPayload(&AgentSetSessionTitle { anchor, title }))
         });
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -180,11 +182,11 @@ fn start(
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
                 .map(str::to_owned);
-            AgentRequest::encode(&AgentStartSession {
+            AgentRequest::try_from(AgentPayload(&AgentStartSession {
                 prompt: prompt.to_string(),
                 agent: agent.to_string(),
                 cwd,
-            })
+            }))
         };
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -197,11 +199,11 @@ fn compare(
     for (entity, args) in &requests {
         let command =
             ComparePlan::build(&args.prompt, &args.agents, args.cwd.as_deref()).and_then(|plan| {
-                AgentRequest::encode(&AgentCompareSessions {
+                AgentRequest::try_from(AgentPayload(&AgentCompareSessions {
                     prompt: plan.prompt,
                     agents: plan.agents,
                     cwd: args.cwd.clone(),
-                })
+                }))
             });
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -216,9 +218,9 @@ fn status(
         let query = if sid.is_empty() {
             Err("session_status.sid is empty".to_string())
         } else {
-            AgentRequest::encode(&AgentSessionStatus {
+            AgentRequest::try_from(AgentPayload(&AgentSessionStatus {
                 sid: sid.to_string(),
-            })
+            }))
         };
         commands.entity(entity).insert(ToolQuery(query));
     }
@@ -240,7 +242,7 @@ fn approve(
                 other => Err(format!("invalid session_approve.decision '{other}'")),
             };
             decision.and_then(|decision| {
-                AgentRequest::encode(&AgentSessionApprove {
+                AgentRequest::try_from(AgentPayload(&AgentSessionApprove {
                     sid: sid.to_string(),
                     call_id: args
                         .call_id
@@ -249,7 +251,7 @@ fn approve(
                         .filter(|value| !value.is_empty())
                         .map(str::to_owned),
                     decision,
-                })
+                }))
             })
         };
         commands.entity(entity).insert(ToolCommand(command));
@@ -328,7 +330,9 @@ fn route_queries(
 
 #[cfg(test)]
 mod tests {
-    use vmux_api::protocol::{AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage};
+    use vmux_api::protocol::{
+        AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage,
+    };
     use vmux_api::session::{AssistantBlock, Message};
     use vmux_ecs::service::ServiceRequest;
     use vmux_session::{
@@ -382,9 +386,9 @@ mod tests {
         let request_id = AgentRequestId([42; 16]);
         app.world_mut().write_message(ToolQueryRequest {
             request_id,
-            query: AgentRequest::encode(&AgentSessionStatus {
+            query: AgentRequest::try_from(AgentPayload(&AgentSessionStatus {
                 sid: "sess-1".into(),
-            })
+            }))
             .unwrap(),
         });
         app.update();
@@ -423,9 +427,9 @@ mod tests {
             .insert((RunState::Errored, RunError("boom".into())));
         app.world_mut().write_message(ToolQueryRequest {
             request_id: AgentRequestId([43; 16]),
-            query: AgentRequest::encode(&AgentSessionStatus {
+            query: AgentRequest::try_from(AgentPayload(&AgentSessionStatus {
                 sid: "sess-1".into(),
-            })
+            }))
             .unwrap(),
         });
         app.update();

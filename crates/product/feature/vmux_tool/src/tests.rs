@@ -102,7 +102,7 @@ impl TaskFixture {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let mut manifest = ToolsManifest::default();
         crate::ToolsManifestMut(&mut manifest).set_package("npm", "first", true);
-        let bytes = crate::ToolsManifestOps(&manifest).encode().unwrap();
+        let bytes = String::try_from(&manifest).unwrap();
         let (started_tx, started_rx) = std::sync::mpsc::sync_channel(1);
         let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
         let task = self.pool.spawn(async move {

@@ -1,7 +1,7 @@
 use crate::host::event::CommandOrigin;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::protocol::{AgentCommandResult, AgentNotify};
+use vmux_api::protocol::{AgentCommandResult, AgentNotify, AgentPayload};
 use vmux_ecs::agent::AgentRequestReady;
 use vmux_ecs::agent::{AgentCommandResponse, AgentReply};
 use vmux_ecs::service::ServiceMessageSet;
@@ -50,7 +50,9 @@ fn notify(
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
-        let Ok(Some(payload)) = request.request.decode::<AgentNotify>() else {
+        let Ok(AgentPayload(Some(payload))) =
+            AgentPayload::<Option<AgentNotify>>::try_from(&request.request)
+        else {
             continue;
         };
         let caller = match &request.origin {

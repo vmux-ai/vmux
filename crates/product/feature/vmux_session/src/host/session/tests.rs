@@ -4,7 +4,7 @@ use crate::event::ChatItem;
 use crate::state::ChatUiState;
 #[cfg(host)]
 use bevy_ecs::system::RunSystemOnce;
-use vmux_api::protocol::{AgentRequest, AgentRequestId};
+use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
 use vmux_ecs::PendingPromptAttachments;
 use vmux_ecs::agent::{AgentRequestInput, CommandOrigin};
 
@@ -776,11 +776,11 @@ fn agent_choice_request_and_selection_emit_a_continuation() {
             sid: None,
             anchor: Some(anchor),
         },
-        request: AgentRequest::encode(&AgentRequestUserChoice {
+        request: AgentRequest::try_from(AgentPayload(&AgentRequestUserChoice {
             anchor,
             question: "Mode?".to_string(),
             options: vec!["Fast".to_string(), "Safe".to_string()],
-        })
+        }))
         .unwrap(),
     });
 
@@ -957,11 +957,11 @@ fn agent_session_approve_resolves_pending_approval_and_resumes_streaming() {
             sid: None,
             anchor: None,
         },
-        request: AgentRequest::encode(&AgentSessionApprove {
+        request: AgentRequest::try_from(AgentPayload(&AgentSessionApprove {
             sid: "approve-1".into(),
             call_id: Some("call-42".into()),
             decision: vmux_api::protocol::ApprovalDecision::Allow,
-        })
+        }))
         .unwrap(),
     });
     app.update();

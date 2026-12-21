@@ -2,7 +2,7 @@ use std::path::Path;
 
 use crate::settings::SpaceConfig;
 use bevy_ecs::message::MessageCursor;
-use vmux_api::protocol::{AgentNotify, AgentRequest, ServiceMessage};
+use vmux_api::protocol::{AgentNotify, AgentPayload, AgentRequest, ServiceMessage};
 use vmux_ecs::agent::{AgentCommandResponse, AgentRequestReady};
 use vmux_ecs::service::ServiceConnected;
 use vmux_ecs::{Cwd, EntityTarget};
@@ -111,11 +111,11 @@ impl WorkspaceFixture {
                 sid: Some("routing-session".into()),
                 anchor: None,
             },
-            request: AgentRequest::encode(&AgentCreateWorktreeOnBranch {
+            request: AgentRequest::try_from(AgentPayload(&AgentCreateWorktreeOnBranch {
                 anchor: self.anchor,
                 branch: branch.into(),
                 project: None,
-            })
+            }))
             .unwrap(),
         });
         request_id
@@ -129,10 +129,10 @@ impl WorkspaceFixture {
                 sid: Some("routing-session".into()),
                 anchor: None,
             },
-            request: AgentRequest::encode(&AgentNotify {
+            request: AgentRequest::try_from(AgentPayload(&AgentNotify {
                 title: Some("following".into()),
                 body: None,
-            })
+            }))
             .unwrap(),
         });
         request_id

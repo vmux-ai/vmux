@@ -2,7 +2,7 @@ use bevy_app::prelude::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs, Name, Query};
 use serde::Deserialize;
 use vmux_api::browser::AgentOpenBrowser;
-use vmux_api::protocol::{AgentRequest, ProcessId};
+use vmux_api::protocol::{AgentPayload, AgentRequest, ProcessId};
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult, CliToolSet};
 use vmux_feature::manifest::FeaturePlugin;
@@ -145,7 +145,7 @@ fn navigate(
         } else if !NavigationUrlPolicy(trimmed).is_allowed() {
             Err("browser_navigate.url scheme is not allowed".to_string())
         } else {
-            AgentRequest::encode(&AgentBrowserNavigate {
+            AgentRequest::try_from(AgentPayload(&AgentBrowserNavigate {
                 url: args.url.clone(),
                 pane: args
                     .target
@@ -153,7 +153,7 @@ fn navigate(
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
                     .map(str::to_string),
-            })
+            }))
         };
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -166,14 +166,16 @@ fn go_back(
     for (entity, args) in &requests {
         commands
             .entity(entity)
-            .insert(ToolCommand(AgentRequest::encode(&AgentBrowserGoBack {
-                pane: args
-                    .target
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_string),
-            })));
+            .insert(ToolCommand(AgentRequest::try_from(AgentPayload(
+                &AgentBrowserGoBack {
+                    pane: args
+                        .target
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_string),
+                },
+            ))));
     }
 }
 
@@ -184,14 +186,16 @@ fn go_forward(
     for (entity, args) in &requests {
         commands
             .entity(entity)
-            .insert(ToolCommand(AgentRequest::encode(&AgentBrowserGoForward {
-                pane: args
-                    .target
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_string),
-            })));
+            .insert(ToolCommand(AgentRequest::try_from(AgentPayload(
+                &AgentBrowserGoForward {
+                    pane: args
+                        .target
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_string),
+                },
+            ))));
     }
 }
 
@@ -203,10 +207,10 @@ fn history_search(
         let command = if args.query.trim().is_empty() {
             Err("browser_history_search.query is empty".to_string())
         } else {
-            AgentRequest::encode(&AgentBrowserHistorySearch {
+            AgentRequest::try_from(AgentPayload(&AgentBrowserHistorySearch {
                 query: args.query.clone(),
                 limit: args.limit.unwrap_or(20).min(100),
-            })
+            }))
         };
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -251,10 +255,10 @@ fn route_open(
                 profile: None,
                 out_path: None,
             },
-            ToolCommand(AgentRequest::encode(&AgentOpenBrowser {
+            ToolCommand(AgentRequest::try_from(AgentPayload(&AgentOpenBrowser {
                 url: url.as_str().to_string(),
                 source: command.source.clone(),
-            })),
+            }))),
         ));
         if let Some(anchor) = anchor {
             request.insert(ProcessAnchor(anchor));
@@ -336,9 +340,9 @@ mod tests {
 
         let command = app.world().get::<ToolCommand>(nav).unwrap();
         let encoded = command.0.as_ref().unwrap();
-        let decoded = encoded
-            .decode::<AgentBrowserNavigate>()
+        let decoded = AgentPayload::<Option<AgentBrowserNavigate>>::try_from(encoded)
             .unwrap()
+            .0
             .expect("decoded navigate");
         assert_eq!(decoded.url, "vmux://projects/");
         assert_eq!(decoded.pane.as_deref(), Some("pane:9"));
@@ -396,13 +400,11 @@ mod tests {
         let (request, command, routed_anchor) = query.single(app.world()).unwrap();
         assert_eq!(request.invocation, inv);
         assert_eq!(routed_anchor.map(|value| value.0), Some(anchor));
-        let decoded = command
-            .0
-            .as_ref()
-            .unwrap()
-            .decode::<AgentOpenBrowser>()
-            .unwrap()
-            .unwrap();
+        let decoded =
+            AgentPayload::<Option<AgentOpenBrowser>>::try_from(command.0.as_ref().unwrap())
+                .unwrap()
+                .0
+                .unwrap();
         assert_eq!(decoded.url, url);
         assert_eq!(decoded.source.as_deref(), Some("setup-session"));
 

@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use vmux_api::protocol::{AgentRequest, AgentRequestId, ProcessId};
+use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId, ProcessId};
 use vmux_ecs::AgentPaneDirection;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::agent::{AgentCommandResponse, AgentRequestInput, CommandOrigin};
@@ -112,7 +112,7 @@ impl PlacementFixture {
         self.app.world_mut().write_message(AgentRequestInput {
             request_id,
             origin: CommandOrigin::User,
-            request: AgentRequest::encode(&AgentRun {
+            request: AgentRequest::try_from(AgentPayload(&AgentRun {
                 anchor: Some(self.process),
                 command: command.into(),
                 direction: AgentPaneDirection::Right,
@@ -122,7 +122,7 @@ impl PlacementFixture {
                 terminal: None,
                 target: None,
                 done_marker: None,
-            })
+            }))
             .unwrap(),
         });
         request_id

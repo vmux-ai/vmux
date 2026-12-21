@@ -7,29 +7,41 @@ pub struct AgentRequest {
     pub body: Vec<u8>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AgentPayload<T>(pub T);
+
 impl AgentRequest {
     pub const REQUEST_TIMEOUT: std::time::Duration = AGENT_REQUEST_TIMEOUT;
     pub const QUERY_TIMEOUT: std::time::Duration = AGENT_QUERY_TIMEOUT;
-    pub fn encode<T>(payload: &T) -> Result<Self, String>
-    where
-        T: crate::AgentRequestContract + serde::Serialize,
-    {
-        let body = serde_json::to_vec(payload).map_err(|error| error.to_string())?;
+}
+
+impl<T> TryFrom<AgentPayload<&T>> for AgentRequest
+where
+    T: crate::AgentRequestContract + serde::Serialize,
+{
+    type Error = String;
+
+    fn try_from(payload: AgentPayload<&T>) -> Result<Self, Self::Error> {
+        let body = serde_json::to_vec(payload.0).map_err(|error| error.to_string())?;
         Ok(Self {
             id: T::AGENT_ID.to_string(),
             body,
         })
     }
+}
 
-    pub fn decode<T>(&self) -> Result<Option<T>, String>
-    where
-        T: crate::AgentRequestContract + serde::de::DeserializeOwned,
-    {
-        if self.id != T::AGENT_ID {
-            return Ok(None);
+impl<T> TryFrom<&AgentRequest> for AgentPayload<Option<T>>
+where
+    T: crate::AgentRequestContract + serde::de::DeserializeOwned,
+{
+    type Error = String;
+
+    fn try_from(request: &AgentRequest) -> Result<Self, Self::Error> {
+        if request.id != T::AGENT_ID {
+            return Ok(Self(None));
         }
-        serde_json::from_slice(&self.body)
-            .map(Some)
+        serde_json::from_slice(&request.body)
+            .map(|payload| Self(Some(payload)))
             .map_err(|error| error.to_string())
     }
 }
@@ -45,24 +57,35 @@ mod request_tests {
             id: "remove@1".into(),
             body: br#"{"uuid":"saved-page"}"#.to_vec(),
         };
-        let request = legacy.decode::<BookmarkRemoveRequest>().unwrap().unwrap();
+        let request = AgentPayload::<Option<BookmarkRemoveRequest>>::try_from(&legacy)
+            .unwrap()
+            .0
+            .unwrap();
         assert_eq!(request.uuid, "saved-page");
-        let encoded = AgentRequest::encode(&request).unwrap();
+        let encoded = AgentRequest::try_from(AgentPayload(&request)).unwrap();
         assert_eq!(encoded, legacy);
-        assert!(legacy.decode::<BookmarkAddRequest>().unwrap().is_none());
+        assert!(
+            AgentPayload::<Option<BookmarkAddRequest>>::try_from(&legacy)
+                .unwrap()
+                .0
+                .is_none()
+        );
         let add_envelope = AgentRequest {
             id: "add@1".into(),
             body: br#"{"metadata":{"title":"Saved","url":"https://saved.test","icon":"None","bg_color":null},"folder":null}"#.to_vec(),
         };
-        let add = add_envelope
-            .decode::<BookmarkAddRequest>()
+        let add = AgentPayload::<Option<BookmarkAddRequest>>::try_from(&add_envelope)
             .unwrap()
+            .0
             .unwrap();
-        assert_eq!(AgentRequest::encode(&add).unwrap(), add_envelope);
-        assert!(
+        assert_eq!(
+            AgentRequest::try_from(AgentPayload(&add)).unwrap(),
             add_envelope
-                .decode::<BookmarkRemoveRequest>()
+        );
+        assert!(
+            AgentPayload::<Option<BookmarkRemoveRequest>>::try_from(&add_envelope)
                 .unwrap()
+                .0
                 .is_none()
         );
     }
@@ -73,14 +96,17 @@ mod request_tests {
             sid: "session".into(),
             model_id: "model".into(),
         };
-        let encoded = AgentRequest::encode(&request).unwrap();
+        let encoded = AgentRequest::try_from(AgentPayload(&request)).unwrap();
         assert_eq!(encoded.id, "agent_select_model@1");
         assert_eq!(
             encoded.body,
             br#"{"sid":"session","model_id":"model"}"#.to_vec()
         );
         assert_eq!(
-            encoded.decode::<AgentSelectModel>().unwrap().unwrap(),
+            AgentPayload::<Option<AgentSelectModel>>::try_from(&encoded)
+                .unwrap()
+                .0
+                .unwrap(),
             request
         );
     }

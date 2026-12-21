@@ -3,7 +3,9 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage, ProcessId};
+use vmux_api::protocol::{
+    AgentCommandResult, AgentPayload, AgentRequestId, ClientMessage, ProcessId,
+};
 use vmux_ecs::agent::{
     AgentRequestAvailable, AgentRequestBlocked, AgentRequestCanceled, AgentRequestDispatchSet,
     AgentRequestGate, AgentRequestGateFailed, AgentRequestInput, AgentRequestPrerequisiteSet,
@@ -253,11 +255,17 @@ fn accept(
         ));
         if let Ok(choice) = WorkspaceChoice::try_from(request) {
             operation.insert(ChoiceInput(choice));
-        } else if let Ok(Some(payload)) = request.request.decode::<AgentPrepareWorktree>() {
+        } else if let Ok(AgentPayload(Some(payload))) =
+            AgentPayload::<Option<AgentPrepareWorktree>>::try_from(&request.request)
+        {
             operation.insert(PrepareInput(payload));
-        } else if let Ok(Some(payload)) = request.request.decode::<AgentCreateWorktree>() {
+        } else if let Ok(AgentPayload(Some(payload))) =
+            AgentPayload::<Option<AgentCreateWorktree>>::try_from(&request.request)
+        {
             operation.insert(CreateInput(payload));
-        } else if let Ok(Some(payload)) = request.request.decode::<AgentCreateWorktreeOnBranch>() {
+        } else if let Ok(AgentPayload(Some(payload))) =
+            AgentPayload::<Option<AgentCreateWorktreeOnBranch>>::try_from(&request.request)
+        {
             operation.insert(NamedInput(payload));
         }
     }
@@ -295,13 +303,19 @@ struct WorkspaceChoice {
 
 impl WorkspaceChoice {
     fn request_anchor(request: &AgentRequestInput) -> Option<ProcessId> {
-        if let Ok(Some(command)) = request.request.decode::<AgentCreateWorktree>() {
+        if let Ok(AgentPayload(Some(command))) =
+            AgentPayload::<Option<AgentCreateWorktree>>::try_from(&request.request)
+        {
             Some(command.anchor)
         } else if let Ok(command) = Self::try_from(request) {
             Some(command.anchor)
-        } else if let Ok(Some(command)) = request.request.decode::<AgentPrepareWorktree>() {
+        } else if let Ok(AgentPayload(Some(command))) =
+            AgentPayload::<Option<AgentPrepareWorktree>>::try_from(&request.request)
+        {
             Some(command.anchor)
-        } else if let Ok(Some(command)) = request.request.decode::<AgentCreateWorktreeOnBranch>() {
+        } else if let Ok(AgentPayload(Some(command))) =
+            AgentPayload::<Option<AgentCreateWorktreeOnBranch>>::try_from(&request.request)
+        {
             Some(command.anchor)
         } else {
             None
@@ -313,18 +327,19 @@ impl TryFrom<&AgentRequestInput> for WorkspaceChoice {
     type Error = ();
 
     fn try_from(request: &AgentRequestInput) -> Result<Self, Self::Error> {
-        if let Ok(Some(command)) = request.request.decode::<AgentChooseWorkspace>() {
+        if let Ok(AgentPayload(Some(command))) =
+            AgentPayload::<Option<AgentChooseWorkspace>>::try_from(&request.request)
+        {
             return Ok(Self {
                 anchor: command.anchor,
                 path: None,
             });
         }
-        let command = request
-            .request
-            .decode::<AgentChooseWorkspaceAtPath>()
-            .ok()
-            .flatten()
-            .ok_or(())?;
+        let command =
+            AgentPayload::<Option<AgentChooseWorkspaceAtPath>>::try_from(&request.request)
+                .ok()
+                .and_then(|payload| payload.0)
+                .ok_or(())?;
         Ok(Self {
             anchor: command.anchor,
             path: Some(command.path),

@@ -210,7 +210,7 @@ impl Job for Inspect {
             self.endpoint.environment
         );
         let bytes = NativeHttpClient(&self.endpoint).request(Method::GET, &path, None)?;
-        crate::snapshot::Document::decode(&bytes)
+        crate::snapshot::Document::try_from(bytes.as_slice())
     }
 }
 

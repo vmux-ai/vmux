@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
-use vmux_api::protocol::AgentRequest;
+use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::ProcessAnchor;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{ToolCommand, ToolDispatchSet};
@@ -82,7 +82,7 @@ fn list(mut commands: Commands, requests: Query<(Entity, &ListKnowledge), Added<
         let command = if !(1..=200).contains(&limit) {
             Err("list_knowledge.limit must be between 1 and 200".to_string())
         } else {
-            AgentRequest::encode(&AgentListKnowledge {
+            AgentRequest::try_from(AgentPayload(&AgentListKnowledge {
                 folder: args
                     .folder
                     .as_deref()
@@ -96,7 +96,7 @@ fn list(mut commands: Commands, requests: Query<(Entity, &ListKnowledge), Added<
                     .filter(|value| !value.is_empty())
                     .map(str::to_owned),
                 limit: limit as u16,
-            })
+            }))
         };
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -111,9 +111,9 @@ fn outline(
         let command = if path.is_empty() {
             Err("outline_knowledge.path is empty".to_string())
         } else {
-            AgentRequest::encode(&AgentOutlineKnowledge {
+            AgentRequest::try_from(AgentPayload(&AgentOutlineKnowledge {
                 path: path.to_owned(),
-            })
+            }))
         };
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -131,11 +131,11 @@ fn search(
         } else if !(1..=100).contains(&limit) {
             Err("search_knowledge.limit must be between 1 and 100".to_string())
         } else {
-            AgentRequest::encode(&AgentSearchKnowledge {
+            AgentRequest::try_from(AgentPayload(&AgentSearchKnowledge {
                 anchor: anchor.map(|anchor| anchor.0),
                 query: query.to_string(),
                 limit: limit as u16,
-            })
+            }))
         };
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -156,7 +156,7 @@ fn read(
         } else if !(1..=2_000).contains(&limit) {
             Err("read_knowledge.limit must be between 1 and 2000".to_string())
         } else {
-            AgentRequest::encode(&AgentReadKnowledge {
+            AgentRequest::try_from(AgentPayload(&AgentReadKnowledge {
                 anchor: anchor.map(|anchor| anchor.0),
                 path: path.to_string(),
                 section: args
@@ -167,7 +167,7 @@ fn read(
                     .map(str::to_owned),
                 line: line as u32,
                 limit: limit as u32,
-            })
+            }))
         };
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -203,12 +203,12 @@ fn write(
                 if content.is_empty() {
                     return Err("write_knowledge.content is empty".to_string());
                 }
-                AgentRequest::encode(&AgentWriteKnowledge {
+                AgentRequest::try_from(AgentPayload(&AgentWriteKnowledge {
                     anchor,
                     path: path.map(str::to_string),
                     title: title.to_string(),
                     content: content.to_string(),
-                })
+                }))
             });
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -235,7 +235,7 @@ fn patch(
             if content.is_empty() {
                 return Err("patch_knowledge.content is empty".to_string());
             }
-            AgentRequest::encode(&AgentPatchKnowledge {
+            AgentRequest::try_from(AgentPayload(&AgentPatchKnowledge {
                 anchor: anchor.map(|anchor| anchor.0),
                 path: path.to_owned(),
                 section: args
@@ -246,7 +246,7 @@ fn patch(
                     .map(str::to_owned),
                 content: content.to_owned(),
                 replace_section,
-            })
+            }))
         });
         commands.entity(entity).insert(ToolCommand(command));
     }

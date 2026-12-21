@@ -4,7 +4,9 @@ use vmux_ecs::agent::AgentRequestReady;
 use crate::AgentSettings;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::protocol::{AgentFileSearch, AgentFileTouched, FileTouchKind, ProcessId};
+use vmux_api::protocol::{
+    AgentFileSearch, AgentFileTouched, AgentPayload, FileTouchKind, ProcessId,
+};
 use vmux_ecs::event::{
     ExplorerSearchFile, ExplorerSearchMatch, FileViewMode, FileViewModeRequest, GlobalSearchRequest,
 };
@@ -135,7 +137,9 @@ fn collect_file_touch(
     mut previews: MessageWriter<PendingFilePreview>,
 ) {
     for request in reader.read() {
-        let Ok(Some(command)) = request.request.decode::<AgentFileTouched>() else {
+        let Ok(AgentPayload(Some(command))) =
+            AgentPayload::<Option<AgentFileTouched>>::try_from(&request.request)
+        else {
             continue;
         };
         let anchor = &command.anchor;
@@ -275,7 +279,9 @@ fn file_search(
     mut writer: MessageWriter<GlobalSearchRequest>,
 ) {
     for request in reader.read() {
-        let Ok(Some(command)) = request.request.decode::<AgentFileSearch>() else {
+        let Ok(AgentPayload(Some(command))) =
+            AgentPayload::<Option<AgentFileSearch>>::try_from(&request.request)
+        else {
             continue;
         };
         let mut files: Vec<ExplorerSearchFile> = Vec::new();

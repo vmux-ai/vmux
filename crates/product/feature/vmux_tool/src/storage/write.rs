@@ -226,7 +226,7 @@ fn manifest(
                 entity.insert(ReadBrewfile);
             }
         } else {
-            let source = match crate::ToolsManifestOps(&request.manifest).encode() {
+            let source = match String::try_from(&request.manifest) {
                 Ok(source) => source,
                 Err(error) => {
                     commands

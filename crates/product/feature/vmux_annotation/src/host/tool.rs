@@ -6,7 +6,7 @@ use bevy_ecs::prelude::{
 };
 use serde::Deserialize;
 use vmux_api::annotation::{AnnotationAnchor, AnnotationItem, AnnotationStatus, VisualRegion};
-use vmux_api::protocol::{AgentQueryResult, AgentRequest, ClientMessage};
+use vmux_api::protocol::{AgentPayload, AgentQueryResult, AgentRequest, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{AddedTool, ToolDispatchSet, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
@@ -81,7 +81,9 @@ fn dispatch_list(mut commands: Commands, calls: Query<Entity, AddedTool<Annotati
     for entity in &calls {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::encode(&AgentAnnotationList)));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+                &AgentAnnotationList,
+            ))));
     }
 }
 
@@ -102,7 +104,7 @@ fn dispatch_add(
         };
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::encode(&payload)));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(&payload))));
     }
 }
 
@@ -116,7 +118,7 @@ fn dispatch_resolve(
         };
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::encode(&payload)));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(&payload))));
     }
 }
 
@@ -270,7 +272,7 @@ mod tests {
         let add_id = AgentRequestId([1; 16]);
         app.world_mut().write_message(ToolQueryRequest {
             request_id: add_id,
-            query: AgentRequest::encode(&AgentAnnotationAdd {
+            query: AgentRequest::try_from(AgentPayload(&AgentAnnotationAdd {
                 url: "https://vmux.ai/".into(),
                 title: "Vmux".into(),
                 page_kind: "browser".into(),
@@ -279,7 +281,7 @@ mod tests {
                 y_bp: 3000,
                 width_bp: 0,
                 height_bp: 0,
-            })
+            }))
             .unwrap(),
         });
         app.update();
@@ -291,9 +293,9 @@ mod tests {
         let resolve_id = AgentRequestId([2; 16]);
         app.world_mut().write_message(ToolQueryRequest {
             request_id: resolve_id,
-            query: AgentRequest::encode(&AgentAnnotationResolve {
+            query: AgentRequest::try_from(AgentPayload(&AgentAnnotationResolve {
                 id: added.id.clone(),
-            })
+            }))
             .unwrap(),
         });
         app.update();
@@ -304,7 +306,7 @@ mod tests {
         let list_id = AgentRequestId([3; 16]);
         app.world_mut().write_message(ToolQueryRequest {
             request_id: list_id,
-            query: AgentRequest::encode(&AgentAnnotationList).unwrap(),
+            query: AgentRequest::try_from(AgentPayload(&AgentAnnotationList)).unwrap(),
         });
         app.update();
         let list_val: serde_json::Value =

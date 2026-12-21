@@ -1,6 +1,6 @@
 use vmux_api::protocol::{
-    AgentAttachment, AgentListModels, AgentNewChat, AgentRequest, AgentSelectModel, AgentSetEffort,
-    ApprovalDecision, ClientMessage, SharedMessage,
+    AgentAttachment, AgentListModels, AgentNewChat, AgentPayload, AgentRequest, AgentSelectModel,
+    AgentSetEffort, ApprovalDecision, ClientMessage, SharedMessage,
 };
 
 const FROZEN_PREFIX: usize = 48;
@@ -197,10 +197,18 @@ fn canonical_payloads_decode_and_reencode_complete_vmux11_frames_from_main_4aead
         };
         for value in [direct_value, wrapped_value] {
             let encoded = match value {
-                SharedMessage::AgentNewChat { request } => AgentRequest::encode(&request),
-                SharedMessage::AgentListModels { request } => AgentRequest::encode(&request),
-                SharedMessage::AgentSelectModel { request } => AgentRequest::encode(&request),
-                SharedMessage::AgentSetEffort { request } => AgentRequest::encode(&request),
+                SharedMessage::AgentNewChat { request } => {
+                    AgentRequest::try_from(AgentPayload(&request))
+                }
+                SharedMessage::AgentListModels { request } => {
+                    AgentRequest::try_from(AgentPayload(&request))
+                }
+                SharedMessage::AgentSelectModel { request } => {
+                    AgentRequest::try_from(AgentPayload(&request))
+                }
+                SharedMessage::AgentSetEffort { request } => {
+                    AgentRequest::try_from(AgentPayload(&request))
+                }
                 _ => panic!("wrong historical request"),
             }
             .unwrap();

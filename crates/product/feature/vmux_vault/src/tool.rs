@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
-use vmux_api::protocol::AgentRequest;
+use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::AgentOpenBeside;
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::service::ServiceRequest;
@@ -49,7 +49,9 @@ fn status(mut commands: Commands, calls: Query<Entity, AddedTool<VaultStatusTool
     for request in &calls {
         commands
             .entity(request)
-            .insert(ToolQuery(AgentRequest::encode(&AgentVaultStatus)));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+                &AgentVaultStatus,
+            ))));
     }
 }
 
@@ -76,13 +78,13 @@ fn open(
                         format!("{}?provider=cloud_folder", crate::VaultPlugin::url())
                     }
                 };
-                AgentRequest::encode(&AgentOpenBeside {
+                AgentRequest::try_from(AgentPayload(&AgentOpenBeside {
                     anchor: Some(anchor),
                     target: None,
                     direction: None,
                     url,
                     focus: true,
-                })
+                }))
             });
         commands.entity(entity).insert(ToolCommand(command));
     }
