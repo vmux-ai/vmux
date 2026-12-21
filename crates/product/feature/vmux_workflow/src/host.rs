@@ -29,7 +29,7 @@ impl Plugin for WorkflowPagePlugin {
             )>::default(),
             session::SessionPlugin,
         ));
-        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+        #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::WorkflowPage::plugin());
     }
 }

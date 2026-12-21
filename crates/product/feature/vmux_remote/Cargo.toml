@@ -69,7 +69,7 @@ vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = t
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile", optional = true }
 vmux_service = { version = "=0.0.35", path = "../vmux_service", optional = true }
 vmux_session = { version = "=0.0.35", path = "../vmux_session", optional = true }
-vmux_start = { version = "=0.0.35", path = "../vmux_start", optional = true }
+vmux_start = { version = "=0.0.35", path = "../vmux_start", default-features = false, optional = true }
 vmux_team = { version = "=0.0.35", path = "../vmux_team", default-features = false, optional = true }
 vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }

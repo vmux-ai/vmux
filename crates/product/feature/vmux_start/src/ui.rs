@@ -12,6 +12,7 @@ use vmux_ui::i18n::translate;
 
 use vmux_command::{CommandBarUi, CommandPalette, CommandPaletteSurface};
 
+#[cfg(feature = "host")]
 #[vmux_page::page(
     component = Page,
     states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, vmux_api::command_bar::CommandBarUiState, vmux_api::input::KeyClaimsUiState, vmux_api::session::SetupReadinessUiState]

@@ -1,7 +1,7 @@
 #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 pub(crate) use catalog::RegisteredStory;
 pub use catalog::Story;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use host::GalleryPlugin;
 #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
@@ -10,7 +10,7 @@ use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 pub(crate) struct Feature;
 
 mod catalog;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 mod host;
 #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 pub mod ui;

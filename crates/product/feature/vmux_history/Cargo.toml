@@ -27,21 +27,17 @@ path = "src/lib.rs"
 [dependencies]
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 bevy_app = { workspace = true }
+bevy_cef = { workspace = true, optional = true }
 bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
+dioxus = { workspace = true, optional = true }
 moonshine-save = { workspace = true }
 rkyv = { workspace = true }
+ron = { workspace = true, optional = true }
 serde = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["bevy", "product"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["contracts", "product"] }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
-
-[target.'cfg(not(target_os = "ios"))'.dependencies]
-bevy_cef = { workspace = true, optional = true }
-ron = { workspace = true, optional = true }
-
-[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
-dioxus = { workspace = true, optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 
 [lints]

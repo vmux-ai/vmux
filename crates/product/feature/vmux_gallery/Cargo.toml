@@ -21,6 +21,9 @@ host = [
 ]
 
 [dependencies]
+bevy_app = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
+dioxus = { workspace = true, optional = true }
 rkyv.workspace = true
 serde.workspace = true
 ron.workspace = true
@@ -29,13 +32,6 @@ vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-featur
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
 vmux_macro = { version = "=0.0.35", path = "../../../sdk/vmux_macro", features = ["product"] }
-
-[target.'cfg(not(target_os = "ios"))'.dependencies]
-bevy_app = { workspace = true, optional = true }
-bevy_ecs = { workspace = true, optional = true }
-
-[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
-dioxus = { workspace = true, optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 
 [lints]

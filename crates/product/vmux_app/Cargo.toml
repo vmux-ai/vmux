@@ -85,7 +85,7 @@ desktop = [
     "vault",
     "workflow",
 ]
-mobile = ["session", "dep:vmux_start", "dep:vmux_team", "vmux_team/host"]
+mobile = ["session", "dep:vmux_start", "dep:vmux_team"]
 service-daemon = ["daemon"]
 daemon = [
     "dep:vmux_remote",
@@ -178,7 +178,7 @@ service-core = ["ecs", "dep:vmux_service"]
 service = ["service-core", "runtime"]
 remote-core = ["ecs", "dep:vmux_remote"]
 remote = ["remote-core", "layout-runtime", "service", "vmux_remote/host"]
-start = ["runtime", "dep:vmux_start"]
+start = ["runtime", "dep:vmux_start", "vmux_start/host"]
 vault-core = ["ecs", "dep:vmux_vault"]
 vault = ["vault-core", "layout-runtime", "vmux_vault/host"]
 workflow-core = ["ecs", "dep:vmux_workflow"]
@@ -229,7 +229,7 @@ vmux_setting = { version = "=0.0.35", path = "../feature/vmux_setting", default-
 vmux_shortcut = { version = "=0.0.35", path = "../feature/vmux_shortcut", optional = true }
 vmux_simulator = { version = "=0.0.35", path = "../feature/vmux_simulator", optional = true }
 vmux_space = { version = "=0.0.35", path = "../feature/vmux_space", optional = true }
-vmux_start = { version = "=0.0.35", path = "../feature/vmux_start", optional = true }
+vmux_start = { version = "=0.0.35", path = "../feature/vmux_start", default-features = false, optional = true }
 vmux_store = { version = "=0.0.35", path = "../../sdk/vmux_store", optional = true }
 vmux_test = { version = "=0.0.35", path = "../../sdk/vmux_test", optional = true }
 vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", optional = true }

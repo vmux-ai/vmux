@@ -36,7 +36,7 @@ impl Plugin for HistoryPlugin {
             .register_stored::<LastVisitedAt>()
             .register_stored::<VisitedUrl>()
             .register_stored::<TransitionType>();
-        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+        #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::HistoryPage::plugin());
         app.add_plugins(
             vmux_ecs::page::PageManifestOps(&Self::manifest())

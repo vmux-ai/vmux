@@ -33,23 +33,19 @@ path = "src/lib.rs"
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
+dioxus = { workspace = true, optional = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
-vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["bevy", "product"] }
-vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
-
-[target.'cfg(not(target_os = "ios"))'.dependencies]
-vmux_account = { version = "=0.0.35", path = "../vmux_account", optional = true }
-uuid = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
+vmux_account = { version = "=0.0.35", path = "../vmux_account", optional = true }
+vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["bevy", "product"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"], optional = true }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }
+vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
 vmux_session = { version = "=0.0.35", path = "../vmux_session", optional = true }
-vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 vmux_space = { version = "=0.0.35", path = "../vmux_space", optional = true }
-
-[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
-dioxus = { workspace = true, optional = true }
+vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 
 [dev-dependencies]

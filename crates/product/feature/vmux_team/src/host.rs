@@ -21,7 +21,7 @@ pub struct TeamPlugin;
 
 impl Plugin for TeamPlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+        #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::TeamPage::plugin());
         app.add_plugins((
             HostedUiPlugin::<Team>::new(Self::manifest()),
