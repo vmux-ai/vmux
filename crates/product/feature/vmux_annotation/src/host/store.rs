@@ -15,10 +15,9 @@ use vmux_api::annotation::{
 use vmux_ecs::{PageMetadata, UiState, UiStateEmitSet, UiStateOps, UiStateWrite};
 
 use super::AnnotationSet;
+pub use vmux_ecs::overlay::ActiveAnnotationSpace;
 
 const MAX_STORE_BYTES: u64 = 4 * 1024 * 1024;
-
-pub use vmux_ecs::overlay::ActiveAnnotationSpace;
 
 pub(super) struct StorePlugin;
 

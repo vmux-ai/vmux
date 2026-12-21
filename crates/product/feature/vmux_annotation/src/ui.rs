@@ -1,4 +1,6 @@
+#[cfg(feature = "host")]
 use dioxus::prelude::*;
+#[cfg(feature = "host")]
 use vmux_page::{LayoutOverlayActivation, LayoutOverlayFrame};
 
 pub use overlay::AnnotationOverlay;
@@ -7,9 +9,10 @@ pub use tray::AnnotationTray;
 mod overlay;
 mod tray;
 
+#[cfg(feature = "host")]
 #[component]
 pub fn AnnotationOverlaySlot() -> Element {
-    let frame = consume_context::<Signal<LayoutOverlayFrame>>()();
+    let frame = consume_context::<LayoutOverlayFrame>();
     let activation = consume_context::<LayoutOverlayActivation>().0;
     rsx! {
         AnnotationOverlay {

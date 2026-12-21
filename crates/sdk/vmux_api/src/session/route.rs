@@ -40,11 +40,11 @@ impl SessionRoute {
             [] | ["inbox"] => Some(Self::Manager),
             ["setup"] if route.query().is_none() && route.fragment().is_none() => Some(Self::Setup),
             [id] if route.query().is_none() && route.fragment().is_none() => {
-                let id = percent_decode_utf8(id)?;
+                let id = Self::percent_decode_utf8(id)?;
                 if let Some(source) = id.strip_prefix("resume/") {
                     let (kind, sid) = source.split_once('/')?;
-                    let kind = percent_decode_utf8(kind)?;
-                    let sid = percent_decode_utf8(sid)?;
+                    let kind = Self::percent_decode_utf8(kind)?;
+                    let sid = Self::percent_decode_utf8(sid)?;
                     if !kind.starts_with("acp:")
                         || kind.len() <= 4
                         || sid.is_empty()
@@ -55,39 +55,45 @@ impl SessionRoute {
                     }
                     return Some(Self::Provider { kind, sid });
                 }
-                (!id.is_empty()).then(|| Self::Session(SessionId(id)))
+                if id.is_empty() {
+                    None
+                } else {
+                    Some(Self::Session(SessionId(id)))
+                }
             }
             _ => None,
         }
     }
-}
 
-fn percent_decode_utf8(input: &str) -> Option<String> {
-    let bytes = input.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%'
-            && index + 2 < bytes.len()
-            && let (Some(hi), Some(lo)) =
-                (hex_nibble(bytes[index + 1]), hex_nibble(bytes[index + 2]))
-        {
-            decoded.push((hi << 4) | lo);
-            index += 3;
-            continue;
+    fn percent_decode_utf8(input: &str) -> Option<String> {
+        let bytes = input.as_bytes();
+        let mut decoded = Vec::with_capacity(bytes.len());
+        let mut index = 0;
+        while index < bytes.len() {
+            if bytes[index] == b'%'
+                && index + 2 < bytes.len()
+                && let (Some(hi), Some(lo)) = (
+                    Self::hex_nibble(bytes[index + 1]),
+                    Self::hex_nibble(bytes[index + 2]),
+                )
+            {
+                decoded.push((hi << 4) | lo);
+                index += 3;
+                continue;
+            }
+            decoded.push(bytes[index]);
+            index += 1;
         }
-        decoded.push(bytes[index]);
-        index += 1;
+        String::from_utf8(decoded).ok()
     }
-    String::from_utf8(decoded).ok()
-}
 
-fn hex_nibble(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
+    fn hex_nibble(byte: u8) -> Option<u8> {
+        match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            b'A'..=b'F' => Some(byte - b'A' + 10),
+            _ => None,
+        }
     }
 }
 

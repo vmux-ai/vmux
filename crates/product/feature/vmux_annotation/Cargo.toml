@@ -11,9 +11,10 @@ categories = ["development-tools", "gui"]
 
 [features]
 default = []
-ui = ["dep:dioxus", "dep:vmux_page", "dep:vmux_ui"]
+ui = ["dep:dioxus", "dep:vmux_ui"]
 host = [
     "ui",
+    "dep:vmux_page",
     "vmux_ecs/host",
     "vmux_ecs/product",
     "vmux_feature/page-binding",

@@ -87,19 +87,6 @@ pub fn Page() -> Element {
         right_px: geometry.window_pad_right,
         bottom_px: geometry.window_pad_bottom,
     };
-    let mut overlay_frame = use_context_provider(|| Signal::new(LayoutOverlayFrame::default()));
-    if *overlay_frame.peek() != next_overlay_frame {
-        overlay_frame.set(next_overlay_frame);
-    }
-    let _overlay_activation = use_context_provider(|| {
-        LayoutOverlayActivation(Callback::new(move |active| {
-            let _ = send(&LayoutOverlayEvent {
-                id: "annotation-overlay".to_string(),
-                active,
-                kind: LayoutOverlayKind::Panel,
-            });
-        }))
-    });
     let overlays = try_consume_context::<LayoutOverlaySlots>()
         .map(|slots| slots.0)
         .unwrap_or_default();
@@ -112,7 +99,18 @@ pub fn Page() -> Element {
             HeaderView {}
             CommandBarPanel {}
             for slot in overlays {
-                LayoutOverlayHost { key: "{slot.id}", slot }
+                LayoutOverlayHost {
+                    key: "{slot.id}",
+                    slot,
+                    frame: next_overlay_frame.clone(),
+                    on_overlay_active: move |active| {
+                        let _ = send(&LayoutOverlayEvent {
+                            id: "annotation-overlay".to_string(),
+                            active,
+                            kind: LayoutOverlayKind::Panel,
+                        });
+                    },
+                }
             }
             ExtensionPopup {}
             AuthenticationPopup {}
@@ -122,7 +120,13 @@ pub fn Page() -> Element {
 }
 
 #[component]
-fn LayoutOverlayHost(slot: RegisteredLayoutOverlay) -> Element {
+fn LayoutOverlayHost(
+    slot: RegisteredLayoutOverlay,
+    frame: LayoutOverlayFrame,
+    on_overlay_active: EventHandler<bool>,
+) -> Element {
+    provide_context(frame);
+    provide_context(LayoutOverlayActivation(on_overlay_active));
     (slot.render)()
 }
 
