@@ -1,4 +1,4 @@
-use super::super::device::{Axe, SimulatorDevice, SimulatorDeviceOps};
+use super::super::device::{Axe, SimulatorDevice};
 use super::super::input::{DeviceTouchSession, SimulatorClipboard, SimulatorKeyboard};
 use super::super::stream::StreamServer;
 use super::super::{DevicePixels, DevicePoints};
@@ -65,7 +65,11 @@ fn read_points(requests: PointRequests, wake: Option<Res<JobWake>>, mut commands
         let device = SimulatorDevice::from(device);
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
-            async move { Ok(Points(SimulatorDeviceOps(&device).point_size(&axe))) },
+            async move {
+                Ok(Points(
+                    crate::driver::device::SimulatorDeviceDriver::point_size(&device, &axe),
+                ))
+            },
             wake,
         );
         commands.entity(entity).insert((Busy, task));
@@ -101,7 +105,11 @@ fn read_pixels(requests: PixelRequests, wake: Option<Res<JobWake>>, mut commands
         let device = SimulatorDevice::from(device);
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
-            async move { Ok(Pixels(SimulatorDeviceOps(&device).pixel_size(&axe))) },
+            async move {
+                Ok(Pixels(
+                    crate::driver::device::SimulatorDeviceDriver::pixel_size(&device, &axe),
+                ))
+            },
             wake,
         );
         commands.entity(entity).insert((Busy, task));

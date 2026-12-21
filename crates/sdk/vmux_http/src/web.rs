@@ -351,10 +351,10 @@ impl WebResponder<'_, '_> {
         let Ok((_, mut responder)) = self.requests.get_mut(entity) else {
             return false;
         };
-        if responder.tx.is_none() {
+        let Some(tx) = responder.tx.take() else {
             return false;
-        }
-        crate::HttpReply(&mut responder).respond(response)
+        };
+        tx.send(response).is_ok()
     }
 
     #[cfg(feature = "web")]
@@ -490,8 +490,10 @@ fn fallback(
     mut requests: Query<(&ChildOf, &mut HttpResponder), With<Dispatched>>,
 ) {
     for (child_of, mut responder) in &mut requests {
-        if servers.contains(child_of.parent()) && responder.tx.is_some() {
-            crate::HttpReply(&mut responder).respond(HttpResponse::not_found());
+        if servers.contains(child_of.parent())
+            && let Some(tx) = responder.tx.take()
+        {
+            let _ = tx.send(HttpResponse::not_found());
         }
     }
 }

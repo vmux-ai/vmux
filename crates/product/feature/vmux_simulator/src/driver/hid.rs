@@ -368,16 +368,22 @@ impl HidBrokerClient {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        crate::host::AxeTool::run_detached(command);
+        bevy_tasks::IoTaskPool::get()
+            .spawn(async move {
+                match command.status() {
+                    Ok(s) if s.success() => {}
+                    other => tracing::error!("simulator command failed ({other:?}): {command:?}"),
+                }
+            })
+            .detach();
     }
 
     fn fallback(&self, arguments: Vec<String>) {
         let mut command = std::process::Command::new(&self.axe);
         command.args(arguments).args(["--udid", &self.udid]);
         match command.status() {
-            Ok(status) if status.success() => {}
-            Ok(status) => tracing::warn!("simulator input fallback failed: {status}"),
-            Err(error) => tracing::warn!("simulator input fallback failed: {error}"),
+            Ok(s) if s.success() => {}
+            other => tracing::warn!("simulator input fallback failed: {other:?}"),
         }
     }
 

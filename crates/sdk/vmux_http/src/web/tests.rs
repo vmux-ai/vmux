@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use crate::web::{WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet};
 use crate::{
-    HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerBound,
-    HttpServerPlugin, HttpServerSet, StatusCode, TokioRuntimePlugin,
+    HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerBound, HttpServerPlugin,
+    HttpServerSet, StatusCode, TokioRuntimePlugin,
 };
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::{Entity, IntoScheduleConfigs, On, Query, ResMut, Resource, With};
@@ -310,8 +310,10 @@ fn multiple_observers_and_route_systems_compose_without_clobbering() {
 
 fn handle_manual_http_server(mut requests: Query<(&HttpRequest, &mut HttpResponder)>) {
     for (request, mut responder) in &mut requests {
-        if !HttpReply(&mut responder).is_responded() && request.uri.path() == "/manual" {
-            HttpReply(&mut responder).respond(HttpResponse::text(StatusCode::OK, "manual-ok"));
+        if request.uri.path() == "/manual"
+            && let Some(tx) = responder.tx.take()
+        {
+            let _ = tx.send(HttpResponse::text(StatusCode::OK, "manual-ok"));
         }
     }
 }

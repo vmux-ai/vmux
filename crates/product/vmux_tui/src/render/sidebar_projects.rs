@@ -3,18 +3,24 @@ use vmux_layout::state::LayoutUiState;
 
 use crate::theme::Theme;
 
-use super::{FrameRenderer, HitMap, SanitizedTerminalText};
+use super::{HitMap, SanitizedTerminalText};
 
-impl FrameRenderer<'_> {
-    pub(super) fn push_sidebar_projects(
-        rows: &mut Vec<String>,
+pub(super) struct SidebarProjectsSection<'a> {
+    pub(super) rows: &'a mut Vec<String>,
+    pub(super) theme: Theme,
+}
+
+impl SidebarProjectsSection<'_> {
+    pub(super) fn push(
+        self,
         base_y: u16,
         content_end_y: u16,
         ui: &LayoutUiState,
         inner: usize,
-        theme: Theme,
         hits: &mut HitMap,
     ) {
+        let rows = self.rows;
+        let theme = self.theme;
         let active_project = ui
             .active_session
             .as_ref()

@@ -1,15 +1,22 @@
 use crate::theme::{Theme, ThemePreset};
 
-use super::{SettingsKeys, SettingsRenderer, SettingsRow};
+use super::activate::SettingsRowActivator;
+use super::format::SettingsFormat;
+use super::{SettingsModal, SettingsRow};
 
-impl SettingsRenderer<'_> {
+pub(super) struct SettingsBadgeCanvas {
+    pub(super) theme: Theme,
+}
+
+impl SettingsBadgeCanvas {
     pub(super) fn row_badge(
-        &self,
+        self,
+        modal: &SettingsModal,
         row: &SettingsRow,
         budget: usize,
         adjusting: bool,
-        theme: Theme,
     ) -> String {
+        let theme = self.theme;
         let p = theme.palette();
         match row {
             SettingsRow::Heading { .. } => String::new(),
@@ -51,10 +58,10 @@ impl SettingsRenderer<'_> {
                 integer,
                 ..
             } => {
-                let text = if self.is_editing(path) {
-                    self.editing_value(path, value)
+                let text = if SettingsFormat::is_editing(modal, path) {
+                    SettingsFormat::editing_value(modal, path, value)
                 } else {
-                    Self::format_number(value, *integer)
+                    SettingsFormat::format_number(value, *integer)
                 };
                 let fitted = Theme::truncate_ellipsis(&text, budget.saturating_sub(6));
                 if adjusting {
@@ -69,12 +76,14 @@ impl SettingsRenderer<'_> {
                 placeholder,
                 ..
             } => {
-                let shown = self.editing_value(path, value);
+                let shown = SettingsFormat::editing_value(modal, path, value);
                 if shown.is_empty() {
                     let ph = placeholder.as_deref().unwrap_or("(empty)");
                     return theme.muted(&Theme::truncate_ellipsis(ph, budget));
                 }
-                if !self.is_editing(path) && SettingsKeys::is_path_field(path, value) {
+                if !SettingsFormat::is_editing(modal, path)
+                    && SettingsRowActivator::is_path_field(path, value)
+                {
                     let fitted = Theme::fit_title(&shown, budget.saturating_sub(2));
                     return format!("{} {}", theme.fg_bold(p.cyan, &fitted), theme.muted("▸"));
                 }

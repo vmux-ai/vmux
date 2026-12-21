@@ -1,12 +1,23 @@
 use std::fs;
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 
-use crate::host::{Axe, AxeTool, SimulatorDevice, SimulatorDeviceOps};
+use crate::host::{AccessibilityTree, Axe, PngHeader, SimulatorDevice};
 
 pub(crate) struct SimulatorDeviceDriver;
 
 impl SimulatorDeviceDriver {
+    pub(crate) fn point_size(device: &SimulatorDevice, axe: &Axe) -> Option<(f32, f32)> {
+        let output = Command::new(&axe.path)
+            .args(["describe-ui", "--udid", &device.udid])
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        Option::<(f32, f32)>::from(AccessibilityTree(&output.stdout))
+    }
+
     pub(crate) fn pixel_size(device: &SimulatorDevice, axe: &Axe) -> Option<(u32, u32)> {
         let path = std::env::temp_dir().join(format!(
             "vmux-simulator-{}-{}.png",
@@ -15,8 +26,7 @@ impl SimulatorDeviceDriver {
         ));
         let mut status = None;
         for attempt in 0..5 {
-            match AxeTool(axe)
-                .command()
+            match Command::new(&axe.path)
                 .args(["screenshot", "--udid", &device.udid, "--output"])
                 .arg(&path)
                 .stdout(Stdio::null())
@@ -42,7 +52,7 @@ impl SimulatorDeviceDriver {
         }
         let bytes = super::media::SimulatorMediaDriver::read_bytes(&path);
         let _ = fs::remove_file(path);
-        SimulatorDeviceOps::png_size(&bytes.ok()?)
+        Option::<(u32, u32)>::from(PngHeader(&bytes.ok()?))
     }
 
     pub(crate) fn screenshot(
@@ -50,8 +60,7 @@ impl SimulatorDeviceDriver {
         axe: &Axe,
         path: &Path,
     ) -> Result<Vec<u8>, String> {
-        let output = AxeTool(axe)
-            .command()
+        let output = Command::new(&axe.path)
             .stdin(Stdio::null())
             .args(["screenshot", "--udid", &device.udid, "--output"])
             .arg(path)

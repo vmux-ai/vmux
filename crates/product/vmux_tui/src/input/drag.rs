@@ -1,6 +1,6 @@
 use bevy::prelude::MessageWriter;
 
-use crate::render::FrameRenderer;
+use crate::render::FrameLayout;
 use crate::session::{
     PaneDragTarget, PaneResizeDrag, PaneWeightResize, SidebarResizeDrag, TuiDisplay, TuiModals,
 };
@@ -29,33 +29,26 @@ impl TuiModals<'_, '_> {
         let released = !mouse.pressed || (is_motion && (mouse.button & 3) == 3);
         if released {
             if let Some(current) = sidebar_drag.active.take() {
-                let width = if !mouse.pressed {
-                    FrameRenderer::clamp_sidebar_width(display.cols, mouse.col)
-                } else {
+                let width = if mouse.pressed {
                     current
+                } else {
+                    FrameLayout::clamp_sidebar_width(display.cols, mouse.col)
                 };
                 display.sidebar_width = Some(width);
                 if !boot.isolated_config {
                     let _ = ThemeStore::save_sidebar_width(width);
                 }
             }
-            if !pane_drag.targets.is_empty() {
-                if !mouse.pressed {
-                    Self::emit_pane_drag_resizes(
-                        mouse,
-                        &pane_drag.targets,
-                        projection,
-                        pane_resizes,
-                    );
-                }
-                pane_drag.targets.clear();
+            if !pane_drag.targets.is_empty() && !mouse.pressed {
+                Self::emit_pane_drag_resizes(mouse, &pane_drag.targets, projection, pane_resizes);
             }
+            pane_drag.targets.clear();
             display.full_clear = true;
             return true;
         }
         if is_motion && (mouse.button & 3) == 0 {
             if sidebar_drag.active.is_some() {
-                let width = FrameRenderer::clamp_sidebar_width(display.cols, mouse.col);
+                let width = FrameLayout::clamp_sidebar_width(display.cols, mouse.col);
                 sidebar_drag.active = Some(width);
                 display.sidebar_width = Some(width);
             }

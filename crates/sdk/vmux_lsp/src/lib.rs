@@ -20,7 +20,7 @@ pub use document::{ChangeDocument, CloseDocument, DocumentApplied, DocumentFailu
 pub use server::{
     LaunchServer, RestartServer, ServerCompleted, ServerFailure, StartServer, StopServer, Stopped,
 };
-pub use transport::{Capabilities, Transport, TransportClient, TransportIo, WireReply};
+pub use transport::{Capabilities, Transport, TransportIo, WireReply};
 
 mod diagnostics;
 mod document;
@@ -306,15 +306,11 @@ impl Lookup<'_, '_> {
     ) -> Option<Request> {
         let stamp = self.document(owner, path)?;
         let transport = self.transport(stamp.server)?.clone();
-        if !TransportClient(&transport).provides(method) {
-            return None;
-        }
-        let wire = TransportClient(&transport).request(method, params);
-        Some(Request {
+        transport.provides(method).then(|| Request {
             owner,
             stamp,
+            wire: transport.request(method, params),
             transport,
-            wire,
             finished: false,
         })
     }
@@ -361,7 +357,7 @@ impl Request {
 impl Drop for Request {
     fn drop(&mut self) {
         if !self.finished {
-            TransportClient(&self.transport).cancel(self.wire.id);
+            self.transport.cancel(self.wire.id);
             self.finished = true;
         }
     }
@@ -416,7 +412,7 @@ fn cancel(
             continue;
         }
         if !request.finished {
-            TransportClient(&request.transport).cancel(request.wire.id);
+            request.transport.cancel(request.wire.id);
             request.finished = true;
         }
         if active {
@@ -447,7 +443,7 @@ fn collect(mut requests: Query<(Entity, &mut Request)>, mut commands: Commands) 
             Err(crossbeam_channel::TryRecvError::Empty) => continue,
             Err(crossbeam_channel::TryRecvError::Disconnected) => {
                 if !request.finished {
-                    TransportClient(&request.transport).cancel(request.wire.id);
+                    request.transport.cancel(request.wire.id);
                     request.finished = true;
                 }
                 commands.trigger(OperationCompleted {

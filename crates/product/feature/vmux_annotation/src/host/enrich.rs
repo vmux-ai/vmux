@@ -12,7 +12,7 @@ use vmux_ecs::browser::{BrowserSnapshotRequest, BrowserSnapshotResponse};
 use super::AnnotationSet;
 use super::store::{AnnotationRecord, AnnotationState, WallTimestamp};
 
-const HOVER_CACHE_TTL_SECS: u64 = 2;
+pub(super) const HOVER_CACHE_TTL_SECS: u64 = 2;
 
 pub(super) struct EnrichPlugin;
 
@@ -94,25 +94,19 @@ struct PendingHoverSnapshot {
 #[derive(Resource, Default)]
 struct EnrichSequence(u64);
 
-pub(super) struct HoverCacheLookup<'a>(pub(super) &'a HoverSnapshotCache);
+pub(super) struct HoverHitQuery<'a> {
+    pub(super) cached_url: &'a str,
+    pub(super) url: &'a str,
+    pub(super) x_bp: u16,
+    pub(super) y_bp: u16,
+}
 
-impl HoverCacheLookup<'_> {
-    pub(super) fn needs_refresh(&self, url: &str, now_secs: u64) -> bool {
-        if self.0.inflight {
-            return false;
-        }
-        !NormalizedUrl(&self.0.url).matches(url)
-            || now_secs.saturating_sub(self.0.fetched_at_secs) >= HOVER_CACHE_TTL_SECS
-    }
-
+impl HoverHitQuery<'_> {
     pub(super) fn pick<'a>(
-        &self,
+        self,
         nodes: impl IntoIterator<Item = &'a CachedDomNode>,
-        url: &str,
-        x_bp: u16,
-        y_bp: u16,
     ) -> Option<AnnotationHoverTarget> {
-        if !NormalizedUrl(&self.0.url).matches(url) {
+        if !NormalizedUrl(self.cached_url).matches(self.url) {
             return None;
         }
         let mut best: Option<(u32, &CachedDomNode)> = None;
@@ -121,10 +115,10 @@ impl HoverCacheLookup<'_> {
             let y1 = node.y_bp.saturating_add(node.height_bp);
             if node.width_bp == 0
                 || node.height_bp == 0
-                || x_bp < node.x_bp
-                || x_bp > x1
-                || y_bp < node.y_bp
-                || y_bp > y1
+                || self.x_bp < node.x_bp
+                || self.x_bp > x1
+                || self.y_bp < node.y_bp
+                || self.y_bp > y1
             {
                 continue;
             }
@@ -136,7 +130,7 @@ impl HoverCacheLookup<'_> {
         }
         let (_, node) = best?;
         Some(AnnotationHoverTarget {
-            url: url.to_string(),
+            url: self.url.to_string(),
             ref_id: node.ref_id,
             css_selector: format!("[data-vmux-ref='{}']", node.ref_id),
             role: node.role.clone(),
@@ -307,7 +301,13 @@ fn apply(
                     && state.drag_origin.is_none()
                     && let Some((ptr_url, px, py)) = cache.last_pointer.as_ref()
                 {
-                    let next_hover = HoverCacheLookup(&cache).pick(&nodes, ptr_url, *px, *py);
+                    let next_hover = HoverHitQuery {
+                        cached_url: &cache.url,
+                        url: ptr_url,
+                        x_bp: *px,
+                        y_bp: *py,
+                    }
+                    .pick(&nodes);
                     if state.hover_target != next_hover {
                         state.hover_target = next_hover;
                         state.dirty_ui = true;
@@ -342,7 +342,13 @@ fn apply(
         }
         cache.url = snapshot_url.clone();
         cache.fetched_at_secs = now;
-        let hit = HoverCacheLookup(&cache).pick(&nodes, &snapshot_url, x_bp, y_bp);
+        let hit = HoverHitQuery {
+            cached_url: &cache.url,
+            url: &snapshot_url,
+            x_bp,
+            y_bp,
+        }
+        .pick(&nodes);
         for node in nodes {
             commands.spawn(node);
         }
@@ -552,9 +558,14 @@ mod tests {
             last_pointer: None,
         };
         assert!(
-            HoverCacheLookup(&cache)
-                .pick(&nodes, &url, 5000, 5000)
-                .is_none()
+            HoverHitQuery {
+                cached_url: &cache.url,
+                url: &url,
+                x_bp: 5000,
+                y_bp: 5000,
+            }
+            .pick(&nodes)
+            .is_none()
         );
     }
 

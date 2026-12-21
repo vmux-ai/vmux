@@ -16,15 +16,21 @@ pub(super) enum CliParseError {
     Canceled(String),
 }
 
-pub(super) struct CliParser<'a> {
-    catalog: &'a CliCatalog,
+pub(super) struct CliParser {
+    default: String,
+    commands: Vec<CliCommandManifest>,
 }
 
-impl<'a> CliParser<'a> {
-    pub(super) fn new(catalog: &'a CliCatalog) -> Self {
-        Self { catalog }
+impl From<&CliCatalog> for CliParser {
+    fn from(catalog: &CliCatalog) -> Self {
+        Self {
+            default: catalog.default.clone(),
+            commands: catalog.commands.clone(),
+        }
     }
+}
 
+impl CliParser {
     pub(super) fn parse_with_prompter<F>(
         &self,
         arguments: Vec<OsString>,
@@ -59,8 +65,8 @@ impl<'a> CliParser<'a> {
         }
     }
 
-    fn try_parse(
-        &self,
+    fn try_parse<'a>(
+        &'a self,
         arguments: &[OsString],
         relaxed: bool,
     ) -> Result<(CliInvocation, Vec<&'a CliArgumentManifest>), clap::Error> {
@@ -76,21 +82,20 @@ impl<'a> CliParser<'a> {
                     .global(true)
                     .hide(true),
             );
-        for child in &self.catalog.commands {
+        for child in &self.commands {
             command = command.subcommand(CommandBuilder::new(child, relaxed).build());
         }
         let matches = command.try_get_matches_from(arguments.iter().cloned())?;
         let Some((name, child_matches)) = matches.subcommand() else {
             return Ok((
                 CliInvocation {
-                    command: self.catalog.default.clone(),
+                    command: self.default.clone(),
                     arguments: BTreeMap::new(),
                 },
                 Vec::new(),
             ));
         };
         let child = self
-            .catalog
             .commands
             .iter()
             .find(|command| command.name == name)

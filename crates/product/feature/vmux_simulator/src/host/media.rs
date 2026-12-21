@@ -12,7 +12,7 @@ pub use super::media_tools::{
     SimulatorConsoleLogsToolRequest, SimulatorRecordVideoRequest, SimulatorUiConfigToolRequest,
     SimulatorVisualDiffToolRequest,
 };
-use super::{Axe, SimulatorDevice, SimulatorDeviceOps};
+use super::{Axe, SimulatorDevice};
 use crate::driver::media::SimulatorMediaDriver;
 use crate::event::{
     SimulatorLogsClearRequest, SimulatorLogsFilterRequest, SimulatorLogsRefreshRequest,
@@ -221,9 +221,9 @@ fn on_save_baseline(
         target: entity,
         udid,
         task: IoTaskPool::get().spawn(async move {
-            let result = SimulatorDeviceOps(&device)
-                .screenshot(&axe, &path)
-                .map(|_| path.to_string_lossy().into_owned());
+            let result =
+                crate::driver::device::SimulatorDeviceDriver::screenshot(&device, &axe, &path)
+                    .map(|_| path.to_string_lossy().into_owned());
             if let Some(wake) = wake {
                 wake.wake();
             }
@@ -260,7 +260,11 @@ fn on_visual_diff_ui(
             let result = (|| {
                 let baseline_bytes = SimulatorMediaDriver::read_bytes(&baseline_path)?;
                 let current_path = MediaPathGenerator::temp_file("current", "png");
-                let current_bytes = SimulatorDeviceOps(&device).screenshot(&axe, &current_path);
+                let current_bytes = crate::driver::device::SimulatorDeviceDriver::screenshot(
+                    &device,
+                    &axe,
+                    &current_path,
+                );
                 let _ = std::fs::remove_file(&current_path);
                 let current_bytes = current_bytes?;
                 let outcome = PngVisualDiff {

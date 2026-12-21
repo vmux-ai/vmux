@@ -48,6 +48,7 @@ fn echo_frames(
     mut frames: MessageReader<QuicFrameReceived>,
     mut disconnected: MessageReader<QuicPeerDisconnected>,
     peers: Query<&QuicPeer>,
+    peer_io: QuicPeerIo,
     mut events: ResMut<PeerEvents>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
@@ -58,16 +59,13 @@ fn echo_frames(
         }
     }
     for frame in frames.read() {
-        let Ok(peer) = peers.get(frame.peer) else {
-            continue;
-        };
         if frame.payload.as_ref() == b"stop" {
-            assert!(QuicPeerIo(peer).send_frame_on(frame.stream_id, Bytes::from_static(b"bye")));
+            assert!(peer_io.send_frame_on(frame.peer, frame.stream_id, Bytes::from_static(b"bye")));
             shutdown.write(ShutdownRequest::success());
         } else {
             let mut reply = b"echo:".to_vec();
             reply.extend_from_slice(&frame.payload);
-            assert!(QuicPeerIo(peer).send_frame_on(frame.stream_id, Bytes::from(reply)));
+            assert!(peer_io.send_frame_on(frame.peer, frame.stream_id, Bytes::from(reply)));
         }
     }
     for event in disconnected.read() {
@@ -494,23 +492,24 @@ struct OversizedSendChecks {
 
 fn check_oversized_send(
     mut frames: MessageReader<QuicFrameReceived>,
-    peers: Query<&QuicPeer>,
+    peer_io: QuicPeerIo,
     mut checks: ResMut<OversizedSendChecks>,
 ) {
     for frame in frames.read() {
-        let Ok(peer) = peers.get(frame.peer) else {
-            continue;
-        };
         if !checks.checked {
             checks.checked = true;
-            checks.oversized_on_stream =
-                Some(QuicPeerIo(peer).send_frame_on(frame.stream_id, Bytes::from(vec![b'x'; 17])));
+            checks.oversized_on_stream = Some(peer_io.send_frame_on(
+                frame.peer,
+                frame.stream_id,
+                Bytes::from(vec![b'x'; 17]),
+            ));
             checks.oversized_any_stream =
-                Some(QuicPeerIo(peer).send_frame(Bytes::from(vec![b'x'; 17])));
-            checks.within_limit = Some(
-                QuicPeerIo(peer)
-                    .send_frame_on(frame.stream_id, Bytes::from_static(b"0123456789abcdef")),
-            );
+                Some(peer_io.send_frame(frame.peer, Bytes::from(vec![b'x'; 17])));
+            checks.within_limit = Some(peer_io.send_frame_on(
+                frame.peer,
+                frame.stream_id,
+                Bytes::from_static(b"0123456789abcdef"),
+            ));
         }
     }
 }

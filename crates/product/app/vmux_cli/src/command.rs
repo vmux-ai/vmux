@@ -212,7 +212,7 @@ fn parse_arguments(
                 .then_some(|arg: &vmux_feature::cli::CliArgumentManifest| {
                     terminal.prompt_argument(arg)
                 });
-        match CliParser::new(catalog).parse_with_prompter(arguments.0.clone(), prompter) {
+        match CliParser::from(catalog).parse_with_prompter(arguments.0.clone(), prompter) {
             Ok(invocation) => {
                 commands
                     .entity(entity)
@@ -440,7 +440,7 @@ mod tests {
             default: "dx.help".into(),
             commands: dx_manifest.cli.unwrap().commands,
         };
-        let parser = CliParser::new(&catalog);
+        let parser = CliParser::from(&catalog);
 
         let non_tty = parser.parse_with_prompter(
             vec!["vmux".into(), "release".into()],
@@ -495,7 +495,7 @@ mod tests {
             default: "dx.help".into(),
             commands: manifest.cli.unwrap().commands,
         };
-        let parser = CliParser::new(&catalog);
+        let parser = CliParser::from(&catalog);
 
         let inv = parser
             .parse_with_prompter(

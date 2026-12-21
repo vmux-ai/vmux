@@ -6,23 +6,32 @@ use vmux_ecs::event::TerminalViewportState;
 use crate::theme::Theme;
 use crate::world::PaneView;
 
-use super::FrameRenderer;
+use super::boxed_pane::BoxedPaneCanvas;
+use super::term_line::TermLinePainter;
 
-impl FrameRenderer<'_> {
+pub(crate) struct PanesCanvas<'a> {
+    pub(crate) out: &'a mut String,
+    pub(crate) theme: Theme,
+}
+
+impl PanesCanvas<'_> {
     pub(super) fn draw_panes(
-        out: &mut String,
+        mut self,
         panes: &[PaneView],
         pane_gap: bool,
-        theme: Theme,
         show_cursor: bool,
     ) -> Option<(u16, u16)> {
         let dim_unfocused = !pane_gap && panes.len() > 1;
         let mut cursor_pos = None;
         for pane in panes {
             if pane_gap {
-                Self::draw_boxed_pane(out, pane, theme);
+                BoxedPaneCanvas {
+                    out: self.out,
+                    theme: self.theme,
+                }
+                .draw_boxed_pane(pane);
             } else {
-                Self::draw_split_pane(out, pane, theme, dim_unfocused && !pane.focused);
+                self.draw_split_pane(pane, dim_unfocused && !pane.focused);
             }
             if pane.focused
                 && show_cursor
@@ -62,7 +71,8 @@ impl FrameRenderer<'_> {
             .map(|(_, line)| line)
     }
 
-    pub(super) fn draw_split_pane(out: &mut String, pane: &PaneView, theme: Theme, dimmed: bool) {
+    pub(super) fn draw_split_pane(&mut self, pane: &PaneView, dimmed: bool) {
+        let theme = self.theme;
         let p = theme.palette();
         let cols = usize::from(pane.rect.w);
         let paint_bg = theme.color;
@@ -75,15 +85,20 @@ impl FrameRenderer<'_> {
                 .as_ref()
                 .and_then(|vp| Self::visible_line(vp, row_idx, pane.rect.h, pane.scroll_top))
             {
-                Some(line) => {
-                    Self::render_term_line(line, cols, p, theme.color, paint_bg, dimmed, sel)
+                Some(line) => TermLinePainter {
+                    palette: p,
+                    color: theme.color,
+                    paint_bg,
+                    dimmed,
+                    selection: sel,
                 }
-                None => Self::blank_term_line(cols, p, paint_bg),
+                .render(line, cols),
+                None => TermLinePainter::blank_line(cols, p, paint_bg),
             };
-            let _ = write!(out, "\x1b[{y};{}H{content}\x1b[0m", pane.rect.x);
+            let _ = write!(self.out, "\x1b[{y};{}H{content}\x1b[0m", pane.rect.x);
         }
         overlay.draw_scroll_badge(
-            out,
+            self.out,
             pane.rect.x,
             pane.rect.y,
             pane.rect.w,

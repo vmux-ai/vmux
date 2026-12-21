@@ -2,7 +2,8 @@ use vmux_setting::state::{
     SettingsRenderFieldId, SettingsRenderItem, SettingsRenderItemId, SettingsUiState,
 };
 
-use super::{SettingsRenderer, SettingsRow};
+use super::SettingsRow;
+use super::fields::SettingsFieldPush;
 
 const TUI_SHORTCUT_ENTRIES: &[(&str, &str)] = &[
     ("Command Prompt (:new, :project, ...)", "Ctrl+b → :"),
@@ -25,16 +26,18 @@ const TUI_SHORTCUT_ENTRIES: &[(&str, &str)] = &[
     ("Close Pane / Detach", "Ctrl+b → x / d"),
 ];
 
-impl SettingsRenderer<'_> {
+pub(super) struct SettingsRowList<'a> {
+    pub(super) state: &'a SettingsUiState,
+    pub(super) section_index: usize,
+}
+
+impl SettingsRowList<'_> {
     pub(super) fn push_field_rows(
         state: &SettingsUiState,
         field_id: SettingsRenderFieldId,
         rows: &mut Vec<SettingsRow>,
     ) {
-        let Some(field) = state.fields.get(field_id.0 as usize) else {
-            return;
-        };
-        Self::push_field(state, field, rows);
+        SettingsFieldPush { state, field_id }.push(rows);
     }
 
     pub(super) fn push_array_items(
@@ -74,5 +77,19 @@ impl SettingsRenderer<'_> {
                 chord: chord.to_owned(),
             });
         }
+    }
+
+    pub(super) fn collect(self) -> Vec<SettingsRow> {
+        let Some(section) = self.state.sections.get(self.section_index) else {
+            return Vec::new();
+        };
+        let mut rows = Vec::new();
+        for &field_id in &section.fields {
+            Self::push_field_rows(self.state, field_id, &mut rows);
+        }
+        if section.id == "shortcuts" {
+            Self::push_tui_shortcuts(&mut rows);
+        }
+        rows
     }
 }

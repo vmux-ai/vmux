@@ -11,9 +11,7 @@ use vmux_feature::manifest::{FeatureManifest, Page as ManifestPage};
 use vmux_git::event::GitRepositoryRequest;
 use vmux_git::state::GitPanel;
 use vmux_git::{GitTuiPlugin, GitUrl};
-use vmux_tui_dom::{
-    TerminalOptions, TuiPage, TuiPageMatcher, TuiPageRegistration, TuiPlugin, TuiRunner,
-};
+use vmux_tui_dom::{TerminalOptions, TuiPage, TuiPageRegistration, TuiPlugin, TuiRunner};
 
 use crate::service::ServiceBridgePlugin;
 use crate::start_tui::{SESSIONS_PAGE_URL, START_PAGE_URL, StartInitRequest, StartTuiPlugin};
@@ -127,7 +125,9 @@ impl TuiPageHostRunner {
         let matched = catalog.iter().find_map(|(registrations, permissions)| {
             registrations
                 .iter()
-                .find(|entry| TuiPageMatcher(entry).answers_for(url))
+                .find(|entry| {
+                    vmux_api::RoutePattern::new(entry.url, entry.owns_subtree).matches(url)
+                })
                 .copied()
                 .map(|registration| {
                     (

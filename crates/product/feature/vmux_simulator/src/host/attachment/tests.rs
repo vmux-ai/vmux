@@ -190,9 +190,9 @@ done
         };
         std::thread::scope(|threads| {
             let first = threads
-                .spawn(|| super::super::device::SimulatorDeviceOps(&device).pixel_size(&axe));
+                .spawn(|| crate::driver::device::SimulatorDeviceDriver::pixel_size(&device, &axe));
             let second = threads
-                .spawn(|| super::super::device::SimulatorDeviceOps(&device).pixel_size(&axe));
+                .spawn(|| crate::driver::device::SimulatorDeviceDriver::pixel_size(&device, &axe));
             let deadline = Instant::now() + Duration::from_secs(15);
             let mut ready = false;
             while Instant::now() < deadline {

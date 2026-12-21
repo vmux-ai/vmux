@@ -56,9 +56,7 @@ fn sync_hit_map(app: &mut App, pane_gap: bool) -> (Option<Rect>, HitMap) {
         let ui = projection.layout_ui().unwrap_or_default();
         let sidebar_open = ui.layout.map(|l| l.side_sheet_open).unwrap_or(true);
         let header_open = ui.layout.map(|l| l.header_open).unwrap_or(true);
-        let (_, _, ws) = crate::render::FrameRenderer::layout_rects(
-            cols,
-            rows,
+        let (_, _, ws) = crate::render::FrameLayout { cols, rows }.rects(
             sidebar_open,
             header_open,
             bar_position,
@@ -69,15 +67,13 @@ fn sync_hit_map(app: &mut App, pane_gap: bool) -> (Option<Rect>, HitMap) {
     };
     let sidebar_open = ui.layout.map(|l| l.side_sheet_open).unwrap_or(true);
     let header_open = ui.layout.map(|l| l.header_open).unwrap_or(true);
-    let (side, _, _) = crate::render::FrameRenderer::layout_rects(
-        cols,
-        rows,
+    let (side, _, _) = crate::render::FrameLayout { cols, rows }.rects(
         sidebar_open,
         header_open,
         bar_position,
         sidebar_width,
     );
-    let (_, hits) = crate::render::FrameRenderer::build(
+    let (_, hits) = crate::render::frame::FrameCanvas { cols, rows }.build(
         &ui,
         &panes,
         &dividers,
@@ -90,8 +86,6 @@ fn sync_hit_map(app: &mut App, pane_gap: bool) -> (Option<Rect>, HitMap) {
         pane_gap,
         false,
         true,
-        cols,
-        rows,
         false,
         crate::render::frame::FrameOverlays::default(),
     );
@@ -470,7 +464,11 @@ fn leader_bracket_enters_copy_mode_selects_and_renders_scroll_badge() {
             h: 20,
         };
         let (panes, dividers, _) = projection.pane_views(ws, false);
-        let (frame, _) = crate::render::FrameRenderer::build(
+        let (frame, _) = crate::render::frame::FrameCanvas {
+            cols: 100,
+            rows: 24,
+        }
+        .build(
             &ui,
             &panes,
             &dividers,
@@ -483,8 +481,6 @@ fn leader_bracket_enters_copy_mode_selects_and_renders_scroll_badge() {
             false,
             false,
             true,
-            100,
-            24,
             false,
             crate::render::frame::FrameOverlays::default(),
         );

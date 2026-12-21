@@ -263,7 +263,7 @@ impl LspManager<'_, '_> {
         let uri = LspManager::uri_for(path)?;
         let key = key.clone();
         let client = self.client(&key)?;
-        if !vmux_lsp::TransportClient(client).provides("textDocument/semanticTokens/full") {
+        if !client.provides("textDocument/semanticTokens/full") {
             return None;
         }
         let params = serde_json::json!({ "textDocument": { "uri": uri } });

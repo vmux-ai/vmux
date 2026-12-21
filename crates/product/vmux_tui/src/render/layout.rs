@@ -1,18 +1,36 @@
-use std::time::Instant;
+use std::fmt::Write as _;
 
-use crate::session::TuiDisplay;
 use crate::theme::{BarPosition, Theme};
 use crate::world::Rect;
-
-use super::FrameRenderer;
 
 pub(super) const MIN_COLS: u16 = 20;
 pub(super) const MIN_ROWS: u16 = 6;
 pub(crate) const SIDEBAR_MIN_WIDTH: u16 = 16;
 
-impl FrameRenderer<'_> {
-    pub(crate) fn is_too_small(cols: u16, rows: u16) -> bool {
-        cols < MIN_COLS || rows < MIN_ROWS
+#[derive(Clone, Copy)]
+pub(crate) struct FrameLayout {
+    pub(crate) cols: u16,
+    pub(crate) rows: u16,
+}
+
+impl FrameLayout {
+    pub(crate) fn is_too_small(self) -> bool {
+        self.cols < MIN_COLS || self.rows < MIN_ROWS
+    }
+
+    pub(super) fn render_too_small(self, theme: Theme) -> String {
+        let mut out = String::from("\x1b[?25l\x1b[0m");
+        let (w, h) = (usize::from(self.cols.max(1)), self.rows.max(1));
+        let msg = format!(
+            "Resize terminal ({}x{}; need {MIN_COLS}x{MIN_ROWS})",
+            self.cols, self.rows
+        );
+        let mid = (h / 2).max(1);
+        for y in 1..=h {
+            let text = if y == mid { msg.as_str() } else { "" };
+            let _ = write!(out, "\x1b[{y};1H{}", theme.panel_row(&theme.muted(text), w));
+        }
+        out
     }
 
     pub(crate) fn clamp_sidebar_width(cols: u16, requested: u16) -> u16 {
@@ -21,16 +39,15 @@ impl FrameRenderer<'_> {
         requested.clamp(min_w, max_w)
     }
 
-    pub(crate) fn layout_rects(
-        cols: u16,
-        rows: u16,
+    pub(crate) fn rects(
+        self,
         sidebar_open: bool,
         header_open: bool,
         bar_position: BarPosition,
         sidebar_width: Option<u16>,
     ) -> (Option<Rect>, Option<Rect>, Rect) {
-        let width = cols.max(1);
-        let height = rows.max(1);
+        let width = self.cols.max(1);
+        let height = self.rows.max(1);
         let (default_side, _) =
             Theme::desktop_split_widths(usize::from(width), sidebar_open, 20, 20, 28);
         let show_sidebar = default_side > 0;
@@ -76,17 +93,5 @@ impl FrameRenderer<'_> {
             h: height.saturating_sub(2).max(1),
         };
         (sidebar, Some(bar), workspace)
-    }
-
-    pub(crate) fn commit(self, display: &mut TuiDisplay, frame: String) {
-        display.last_render = Instant::now();
-        if !display.full_clear && frame == self.0.content {
-            self.0.pending_flush = false;
-            return;
-        }
-        self.0.full_clear = display.full_clear;
-        display.full_clear = false;
-        self.0.content = frame;
-        self.0.pending_flush = true;
     }
 }

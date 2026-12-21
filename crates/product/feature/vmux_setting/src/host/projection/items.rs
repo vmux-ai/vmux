@@ -1,11 +1,10 @@
 use serde_json::Value;
 use vmux_ui::i18n::{Locale, TranslationValue};
 
-use super::SchemaOrder;
 use super::chord::ShortcutChordFormatter;
 use super::status::TitleLabel;
 use crate::host::state::SettingsViewState;
-use crate::schema::{SettingsSchema, SettingsSchemaView, WidgetKind};
+use crate::schema::{SettingsPath, SettingsSchema, WidgetKind};
 use crate::state::{
     SettingsRenderField, SettingsRenderFieldId, SettingsRenderFieldKind, SettingsRenderItem,
     SettingsRenderItemId,
@@ -81,7 +80,7 @@ impl FieldProjector<'_> {
             return Vec::new();
         };
         let mut fields = Vec::new();
-        for key in SchemaOrder(self.schema).ordered_keys(object, parent_path) {
+        for key in SettingsPath::from(parent_path).ordered_keys(&self.schema.fields, object) {
             if let Some(field) = self.project_field(&key, &object[&key], parent_path) {
                 fields.push(field);
             }
@@ -100,8 +99,8 @@ impl FieldProjector<'_> {
         } else {
             format!("{parent_path}.{name}")
         };
-        let spec = SettingsSchemaView(self.schema)
-            .field(&path)
+        let spec = SettingsPath::from(path.as_str())
+            .find_in(&self.schema.fields)
             .cloned()
             .unwrap_or_default();
         if spec.omit {

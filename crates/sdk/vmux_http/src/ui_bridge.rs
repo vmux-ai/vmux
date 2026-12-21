@@ -16,8 +16,8 @@ use vmux_ecs::{
 
 use crate::web::WebSet;
 use crate::{
-    HeaderName, HeaderValue, HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpServerSet,
-    Method, StatusCode,
+    HeaderName, HeaderValue, HttpRequest, HttpResponder, HttpResponse, HttpServerSet, Method,
+    StatusCode,
 };
 
 use ops::EventBodyDecoder;
@@ -109,8 +109,10 @@ impl BridgeResponder<'_, '_> {
                     HeaderValue::from_static("content-type, authorization, x-vmux-token"),
                 );
         }
-        if let Ok(mut responder) = self.responders.get_mut(entity) {
-            HttpReply(&mut responder).respond(response);
+        if let Ok(mut responder) = self.responders.get_mut(entity)
+            && let Some(tx) = responder.tx.take()
+        {
+            let _ = tx.send(response);
         }
     }
 

@@ -129,16 +129,16 @@ struct ListToolsRenderer<'a> {
     definitions: &'a [ToolDefinition],
 }
 
-impl ListToolsRenderer<'_> {
-    fn render(&self) -> Value {
-        let group_filter = self
+impl From<ListToolsRenderer<'_>> for Value {
+    fn from(renderer: ListToolsRenderer<'_>) -> Self {
+        let group_filter = renderer
             .query
             .group
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_ascii_lowercase);
-        let query_filter = self
+        let query_filter = renderer
             .query
             .query
             .as_deref()
@@ -150,7 +150,7 @@ impl ListToolsRenderer<'_> {
         let mut grouped: BTreeMap<String, Vec<(String, Value)>> = BTreeMap::new();
         let mut matched = 0usize;
 
-        for definition in self.definitions {
+        for definition in renderer.definitions {
             available_groups.insert(definition.group.clone());
             if let Some(group) = &group_filter
                 && definition.group.to_ascii_lowercase() != *group
@@ -167,12 +167,36 @@ impl ListToolsRenderer<'_> {
                 }
             }
             matched += 1;
+            let first_line = definition
+                .description
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .unwrap_or("");
+            let summary = if let Some(index) = first_line.find(". ")
+                && let Some(sentence) = first_line.get(..=index)
+                && sentence.chars().count() <= 160
+            {
+                sentence.to_string()
+            } else if first_line.chars().count() <= 160 {
+                first_line.to_string()
+            } else {
+                let mut clipped = String::new();
+                for ch in first_line.chars().take(157) {
+                    clipped.push(ch);
+                }
+                if let Some(space) = clipped.rfind(char::is_whitespace) {
+                    clipped.truncate(space);
+                }
+                clipped.push_str("...");
+                clipped
+            };
             grouped.entry(definition.group.clone()).or_default().push((
                 definition.name.clone(),
                 json!({
                     "name": definition.name,
                     "group": definition.group,
-                    "summary": Self::summary(&definition.description),
+                    "summary": summary,
                 }),
             ));
         }
@@ -185,7 +209,7 @@ impl ListToolsRenderer<'_> {
         }
 
         let payload = json!({
-            "total": self.definitions.len(),
+            "total": renderer.definitions.len(),
             "matched": matched,
             "available_groups": available_groups.into_iter().collect::<Vec<_>>(),
             "groups": groups,
@@ -193,32 +217,6 @@ impl ListToolsRenderer<'_> {
         json!({
             "content": [{"type": "text", "text": payload.to_string()}]
         })
-    }
-
-    fn summary(description: &str) -> String {
-        let first_line = description
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .unwrap_or("");
-        if let Some(index) = first_line.find(". ")
-            && let Some(sentence) = first_line.get(..=index)
-            && sentence.chars().count() <= 160
-        {
-            return sentence.to_string();
-        }
-        if first_line.chars().count() <= 160 {
-            return first_line.to_string();
-        }
-        let mut clipped = String::new();
-        for ch in first_line.chars().take(157) {
-            clipped.push(ch);
-        }
-        if let Some(space) = clipped.rfind(char::is_whitespace) {
-            clipped.truncate(space);
-        }
-        clipped.push_str("...");
-        clipped
     }
 }
 
@@ -428,11 +426,10 @@ fn start_discovery_list(
                 };
                 let catalog = ExternalCatalog(&external);
                 definitions.extend(Vec::<ToolDefinition>::from(catalog));
-                let rendered = ListToolsRenderer {
+                let rendered = Value::from(ListToolsRenderer {
                     query: &query,
                     definitions: &definitions,
-                }
-                .render();
+                });
                 Ok(catalog.merge_list_payload(rendered))
             }));
     }

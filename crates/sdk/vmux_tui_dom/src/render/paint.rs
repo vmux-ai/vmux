@@ -4,101 +4,23 @@ use dioxus_core::ElementId;
 use unicode_segmentation::UnicodeSegmentation;
 use vmux_flex::ComputedNode;
 
-use crate::driver::dom::{TuiDom, TuiDomMut, TuiDomNode, TuiDomTree};
+use crate::driver::dom::{TuiDomNode, TuiDomTree};
 use crate::elements::NodeKind;
-use crate::grid::{
-    CellGrid, CellGridMut, CellGridOps, CellRect, HitRegion, TextCells, TuiHitMap, TuiHitMapMut,
-};
-use crate::style::{BorderStyle, CellModifiers, CellStyle, Color, Overflow, TextWrap};
+use crate::grid::{CellGrid, CellGridOps, CellRect, GridLayout, HitRegion, TextCells, TuiHitMap};
+use crate::style::{BorderStyle, CellStyle, Color, Overflow, TextWrap};
 
 use super::TuiNodeIndex;
 
 #[derive(SystemParam)]
 pub(super) struct TuiPainter<'w, 's> {
     computed: Query<'w, 's, &'static ComputedNode>,
-    index: ResMut<'w, TuiNodeIndex>,
+    pub(super) index: ResMut<'w, TuiNodeIndex>,
 }
 
 impl TuiPainter<'_, '_> {
-    pub(super) fn draw_page(
-        &mut self,
-        page: Entity,
-        dom: &mut TuiDom,
-        grid: &mut CellGrid,
-        hits: &mut TuiHitMap,
-    ) {
-        let has_animation = dom.tree().has_animation();
-        let page_changed = self.index.last_painted_page != Some(page);
-        if !dom.tree().is_dirty() && !has_animation && !page_changed && !grid.full_redraw {
-            return;
-        }
-        self.index.last_painted_page = Some(page);
-        if has_animation {
-            self.index.tick = self.index.tick.wrapping_add(1);
-        }
-        CellGridMut(grid).begin_frame();
-        TuiHitMapMut(hits).clear();
-        let clip = CellGridOps(grid).bounds();
-        let focused = dom.focused();
-        let tick = self.index.tick;
-        SubtreePainter {
-            computed: &self.computed,
-            index: &self.index,
-        }
-        .paint(
-            page,
-            focused,
-            tick,
-            dom.tree(),
-            ElementId(0),
-            (0, 0),
-            clip,
-            CellStyle::default(),
-            0,
-            grid,
-            hits,
-        );
-        TuiDomMut(dom).tree_mut().clear_dirty();
-    }
-
-    fn child_clip(node: &TuiDomNode, bounds: (i32, i32, i32, i32), clip: CellRect) -> CellRect {
-        let inset = i32::from(node.spec.style.border.inset());
-        if matches!(node.spec.style.overflow, Overflow::Clip | Overflow::Scroll) || inset > 0 {
-            CellRect::from_signed_bounds(
-                bounds.0 + inset,
-                bounds.1 + inset,
-                bounds.2 - inset,
-                bounds.3 - inset,
-            )
-            .intersect(clip)
-        } else {
-            clip
-        }
-    }
-
-    fn next_scroll_offset(node: &TuiDomNode, current: (i32, i32)) -> (i32, i32) {
-        match node.spec.kind {
-            NodeKind::ScrollView {
-                scroll_x, scroll_y, ..
-            } => {
-                let (sx, sy) = node.scroll_override.unwrap_or((scroll_x, scroll_y));
-                (current.0 + i32::from(sx), current.1 + i32::from(sy))
-            }
-            _ => current,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct SubtreePainter<'a, 'w, 's> {
-    computed: &'a Query<'w, 's, &'static ComputedNode>,
-    index: &'a TuiNodeIndex,
-}
-
-impl SubtreePainter<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
-    fn paint(
-        self,
+    pub(super) fn paint_subtree(
+        &self,
         page: Entity,
         focused: Option<ElementId>,
         tick: u64,
@@ -124,10 +46,11 @@ impl SubtreePainter<'_, '_, '_> {
             return;
         };
         let raw = CellRect::from_computed(layout);
-        let left = i32::from(raw.x) - scroll_offset.0;
-        let top = i32::from(raw.y) - scroll_offset.1;
-        let right = left + i32::from(raw.width);
-        let bottom = top + i32::from(raw.height);
+        let (left, top) = (
+            i32::from(raw.x) - scroll_offset.0,
+            i32::from(raw.y) - scroll_offset.1,
+        );
+        let (right, bottom) = (left + i32::from(raw.width), top + i32::from(raw.height));
         let bounds = (left, top, right, bottom);
         let rect = CellRect::from_signed_bounds(left, top, right, bottom);
         let z_index = base_z.saturating_add(node.spec.style.z_index);
@@ -149,7 +72,7 @@ impl SubtreePainter<'_, '_, '_> {
                 node.spec.style.border_color,
                 style.bg,
             );
-            TuiHitMapMut(hits).record(HitRegion {
+            hits.regions.push(HitRegion {
                 element,
                 rect: visible,
                 z_index,
@@ -159,16 +82,25 @@ impl SubtreePainter<'_, '_, '_> {
             LeafPainter(node).paint(focused, tick, bounds, clip, style, grid);
         }
 
-        let child_clip = TuiPainter::child_clip(node, bounds, clip);
-        let next_scroll = TuiPainter::next_scroll_offset(node, scroll_offset);
+        let inset = i32::from(node.spec.style.border.inset());
+        let child_clip = ChildClip(clip).resolve(node.spec.style.overflow, inset, bounds);
+        let next_scroll = match node.spec.kind {
+            NodeKind::ScrollView {
+                scroll_x, scroll_y, ..
+            } => {
+                let (sx, sy) = node.scroll_override.unwrap_or((scroll_x, scroll_y));
+                (
+                    scroll_offset.0 + i32::from(sx),
+                    scroll_offset.1 + i32::from(sy),
+                )
+            }
+            _ => scroll_offset,
+        };
 
         let mut children = node.children.clone();
-        children.sort_by_key(|child| {
-            tree.node(*child)
-                .map_or(0, |child_node| child_node.spec.style.z_index)
-        });
+        children.sort_by_key(|child| tree.node(*child).map_or(0, |n| n.spec.style.z_index));
         for child in children {
-            self.paint(
+            self.paint_subtree(
                 page,
                 focused,
                 tick,
@@ -186,20 +118,39 @@ impl SubtreePainter<'_, '_, '_> {
 }
 
 #[derive(Clone, Copy)]
+struct ChildClip(CellRect);
+
+impl ChildClip {
+    fn resolve(self, overflow: Overflow, inset: i32, bounds: (i32, i32, i32, i32)) -> CellRect {
+        if matches!(overflow, Overflow::Clip | Overflow::Scroll) || inset > 0 {
+            CellRect::from_signed_bounds(
+                bounds.0 + inset,
+                bounds.1 + inset,
+                bounds.2 - inset,
+                bounds.3 - inset,
+            )
+            .intersect(self.0)
+        } else {
+            self.0
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 struct BoxPainter(CellRect);
 
 impl BoxPainter {
     fn dim_backdrop(self, grid: &mut CellGrid) {
         let bounds = CellGridOps(grid).bounds();
+        let layout = GridLayout::for_grid(grid);
         for row in 0..bounds.height {
             for col in 0..bounds.width {
-                if let Some(cell) = CellGridOps(grid).cell(col, row).cloned() {
-                    if cell.continuation {
-                        continue;
-                    }
+                if let Some(cell) = CellGridOps(grid).cell(col, row).cloned()
+                    && !cell.continuation
+                {
                     let mut dimmed = cell.style;
                     dimmed.modifiers.dim = true;
-                    CellGridMut(grid).set_cell(col, row, &cell.symbol, cell.width, dimmed);
+                    layout.write_cell(grid, col, row, &cell.symbol, cell.width, dimmed);
                 }
             }
         }
@@ -209,7 +160,7 @@ impl BoxPainter {
         let area = rect.intersect(self.0).intersect(CellGridOps(grid).bounds());
         for row in area.y..area.bottom() {
             for col in area.x..area.right() {
-                CellGridMut(grid).set_cell(col, row, " ", 1, style);
+                GridLayout::for_grid(grid).write_cell(grid, col, row, " ", 1, style);
             }
         }
     }
@@ -249,7 +200,7 @@ impl BoxPainter {
             if let (Ok(c), Ok(r)) = (u16::try_from(col), u16::try_from(row))
                 && clip.contains(c, r)
             {
-                CellGridMut(grid).set_cell(c, r, glyph, 1, style);
+                GridLayout::for_grid(grid).write_cell(grid, c, r, glyph, 1, style);
             }
         }
         let h_start = (left + 1).max(i32::from(clip.x));
@@ -259,12 +210,12 @@ impl BoxPainter {
             if let Ok(r) = u16::try_from(top)
                 && clip.contains(c, r)
             {
-                CellGridMut(grid).set_cell(c, r, h, 1, style);
+                GridLayout::for_grid(grid).write_cell(grid, c, r, h, 1, style);
             }
             if let Ok(r) = u16::try_from(bottom_edge)
                 && clip.contains(c, r)
             {
-                CellGridMut(grid).set_cell(c, r, h, 1, style);
+                GridLayout::for_grid(grid).write_cell(grid, c, r, h, 1, style);
             }
         }
         let v_start = (top + 1).max(i32::from(clip.y));
@@ -274,12 +225,12 @@ impl BoxPainter {
             if let Ok(c) = u16::try_from(left)
                 && clip.contains(c, r)
             {
-                CellGridMut(grid).set_cell(c, r, v, 1, style);
+                GridLayout::for_grid(grid).write_cell(grid, c, r, v, 1, style);
             }
             if let Ok(c) = u16::try_from(right_edge)
                 && clip.contains(c, r)
             {
-                CellGridMut(grid).set_cell(c, r, v, 1, style);
+                GridLayout::for_grid(grid).write_cell(grid, c, r, v, 1, style);
             }
         }
     }
@@ -332,7 +283,7 @@ impl TextPainter {
                                     (u16::try_from(right - 1), u16::try_from(row))
                                 && visible.contains(c, r)
                             {
-                                CellGridMut(grid).set_cell(c, r, "…", 1, style);
+                                GridLayout::for_grid(grid).write_cell(grid, c, r, "…", 1, style);
                             }
                             break;
                         }
@@ -343,7 +294,7 @@ impl TextPainter {
                     && visible.contains(c, r)
                     && c.saturating_add(u16::from(width)) <= visible.right()
                 {
-                    CellGridMut(grid).set_cell(c, r, grapheme, width, style);
+                    GridLayout::for_grid(grid).write_cell(grid, c, r, grapheme, width, style);
                 }
                 col += width_i32;
             }
@@ -360,7 +311,14 @@ impl TextPainter {
                 if phase < 8 {
                     let mut cell_style = style;
                     cell_style.modifiers.dim = phase > 3;
-                    CellGridMut(grid).set_cell(col, row, GLYPHS[phase as usize], 1, cell_style);
+                    GridLayout::for_grid(grid).write_cell(
+                        grid,
+                        col,
+                        row,
+                        GLYPHS[phase as usize],
+                        1,
+                        cell_style,
+                    );
                 }
             }
         }
@@ -436,10 +394,7 @@ impl LeafPainter<'_> {
                 let is_focused = *prop_focused || focused == Some(node.id);
                 let (display, text_style) = if value.is_empty() && !placeholder.is_empty() {
                     let mut muted = style;
-                    muted.modifiers = CellModifiers {
-                        dim: true,
-                        ..muted.modifiers
-                    };
+                    muted.modifiers.dim = true;
                     (placeholder.as_str(), muted)
                 } else {
                     (value.as_str(), style)
@@ -472,7 +427,7 @@ impl LeafPainter<'_> {
                     .intersect(clip);
                 for row in visible.y..visible.bottom() {
                     for col in visible.x..visible.right() {
-                        CellGridMut(grid).set_cell(col, row, glyph, 1, style);
+                        GridLayout::for_grid(grid).write_cell(grid, col, row, glyph, 1, style);
                     }
                 }
             }

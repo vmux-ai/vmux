@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use bytes::Bytes;
 use quinn::{Connection, Incoming};
 use tokio::sync::mpsc;
@@ -46,55 +47,72 @@ pub struct QuicPeer {
     pub(crate) max_frame_bytes: usize,
 }
 
-pub struct QuicPeerIo<'a>(pub &'a QuicPeer);
+#[derive(SystemParam)]
+pub struct QuicPeerIo<'w, 's> {
+    peers: Query<'w, 's, &'static QuicPeer>,
+}
 
-impl QuicPeerIo<'_> {
-    pub fn send_frame(&self, payload: Bytes) -> bool {
-        if self.is_closed()
-            || payload.len() > self.0.max_frame_bytes
+impl QuicPeerIo<'_, '_> {
+    pub fn send_frame(&self, peer: Entity, payload: Bytes) -> bool {
+        let Ok(peer) = self.peers.get(peer) else {
+            return false;
+        };
+        if PeerDriver::is_connection_closed(&peer.connection)
+            || payload.len() > peer.max_frame_bytes
             || u32::try_from(payload.len()).is_err()
         {
             return false;
         }
-        let sent = match self.0.streams.lock() {
+        let sent = match peer.streams.lock() {
             Ok(mut streams) => streams.try_send_latest(&payload),
             Err(_) => return false,
         };
         if sent {
             return true;
         }
-        self.0.open_bi_tx.try_send(payload).is_ok()
+        peer.open_bi_tx.try_send(payload).is_ok()
     }
 
-    pub fn send_frame_on(&self, stream_id: u64, payload: Bytes) -> bool {
-        if self.is_closed()
-            || payload.len() > self.0.max_frame_bytes
+    pub fn send_frame_on(&self, peer: Entity, stream_id: u64, payload: Bytes) -> bool {
+        let Ok(peer) = self.peers.get(peer) else {
+            return false;
+        };
+        if PeerDriver::is_connection_closed(&peer.connection)
+            || payload.len() > peer.max_frame_bytes
             || u32::try_from(payload.len()).is_err()
         {
             return false;
         }
-        match self.0.streams.lock() {
+        match peer.streams.lock() {
             Ok(mut streams) => streams.send_on(stream_id, payload),
             Err(_) => false,
         }
     }
 
-    pub fn finish_stream(&self, stream_id: u64) -> bool {
-        match self.0.streams.lock() {
+    pub fn finish_stream(&self, peer: Entity, stream_id: u64) -> bool {
+        let Ok(peer) = self.peers.get(peer) else {
+            return false;
+        };
+        match peer.streams.lock() {
             Ok(mut streams) => streams.remove(stream_id),
             Err(_) => false,
         }
     }
 
-    pub fn close(&self, code: u32, reason: &[u8]) {
-        if let Ok(mut streams) = self.0.streams.lock() {
+    pub fn close(&self, peer: Entity, code: u32, reason: &[u8]) {
+        let Ok(peer) = self.peers.get(peer) else {
+            return;
+        };
+        if let Ok(mut streams) = peer.streams.lock() {
             streams.clear();
         }
-        PeerDriver::close_connection(&self.0.connection, code, reason);
+        PeerDriver::close_connection(&peer.connection, code, reason);
     }
 
-    pub fn is_closed(&self) -> bool {
-        PeerDriver::is_connection_closed(&self.0.connection)
+    pub fn is_closed(&self, peer: Entity) -> bool {
+        self.peers.get(peer).map_or(true, |peer| {
+            PeerDriver::is_connection_closed(&peer.connection)
+        })
     }
 }
 

@@ -1,6 +1,7 @@
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
-use vmux_ui::i18n::Locale;
+#[cfg(feature = "host")]
+use serde_json::{Map, Value};
 
 use crate::state::SettingsSelectOption;
 
@@ -12,67 +13,6 @@ pub(super) struct SettingsSchema {
     pub sections: Vec<SectionSpec>,
     #[serde(default)]
     pub fields: Vec<FieldSpec>,
-}
-
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
-pub(crate) struct SettingsSchemaView<'a>(pub(crate) &'a SettingsSchema);
-
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
-impl<'a> SettingsSchemaView<'a> {
-    pub fn field(self, path: &str) -> Option<&'a FieldSpec> {
-        if let Some(field) = self.0.fields.iter().find(|field| field.path == path) {
-            return Some(field);
-        }
-        let path = SettingsPath::from(path);
-        self.0
-            .fields
-            .iter()
-            .find(|field| SettingsPath::from(field.path.as_str()).matches(&path))
-    }
-}
-
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
-pub(crate) struct SettingsSchemaMut<'a>(pub(crate) &'a mut SettingsSchema);
-
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
-impl SettingsSchemaMut<'_> {
-    pub(crate) fn localize(&mut self, locale: &Locale) {
-        for section in &mut self.0.sections {
-            section.title = locale.translate(&section.title);
-            if let Some(description) = &mut section.description {
-                *description = locale.translate(description);
-            }
-            if let Some(preview) = &mut section.preview {
-                preview.caption_key = locale.translate(&preview.caption_key);
-            }
-        }
-        for field in &mut self.0.fields {
-            Self::localize_text(&mut field.label, locale);
-            Self::localize_text(&mut field.description, locale);
-            Self::localize_text(&mut field.hint, locale);
-            for option in &mut field.options {
-                option.label = locale.translate(&option.label);
-            }
-            if field.options_source == Some(SettingsOptionsSource::Locale) {
-                field.options = vec![SettingsSelectOption {
-                    value: "system".to_string(),
-                    label: locale.translate("schema-system"),
-                }];
-                for available in Locale::available() {
-                    field.options.push(SettingsSelectOption {
-                        value: available.as_str().to_string(),
-                        label: available.name().to_string(),
-                    });
-                }
-            }
-        }
-    }
-
-    fn localize_text(value: &mut Option<String>, locale: &Locale) {
-        if let Some(value) = value {
-            *value = locale.translate(value);
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -147,10 +87,46 @@ pub(super) enum SettingsOptionsSource {
 }
 
 #[cfg_attr(not(feature = "host"), allow(dead_code))]
-struct SettingsPath(String);
+pub(crate) struct SettingsPath(String);
 
 #[cfg_attr(not(feature = "host"), allow(dead_code))]
 impl SettingsPath {
+    pub(crate) fn find_in<'a>(&self, fields: &'a [FieldSpec]) -> Option<&'a FieldSpec> {
+        if let Some(field) = fields.iter().find(|field| field.path == self.0) {
+            return Some(field);
+        }
+        fields
+            .iter()
+            .find(|field| Self::from(field.path.as_str()).matches(self))
+    }
+
+    #[cfg(feature = "host")]
+    pub(crate) fn ordered_keys(
+        &self,
+        fields: &[FieldSpec],
+        object: &Map<String, Value>,
+    ) -> Vec<String> {
+        let order = self
+            .find_in(fields)
+            .map(|field| field.order.as_slice())
+            .unwrap_or_default();
+        let mut keys = Vec::new();
+        for key in order {
+            if object.contains_key(key) {
+                keys.push(key.clone());
+            }
+        }
+        let mut rest = Vec::new();
+        for key in object.keys() {
+            if !order.iter().any(|ordered| ordered == key) {
+                rest.push(key.clone());
+            }
+        }
+        rest.sort();
+        keys.extend(rest);
+        keys
+    }
+
     fn matches(&self, path: &Self) -> bool {
         let pattern_segments = self.0.split('.').collect::<Vec<_>>();
         let path_segments = path.0.split('.').collect::<Vec<_>>();
@@ -208,16 +184,16 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            SettingsSchemaView(&schema)
-                .field("agent.acp[2].command")
+            SettingsPath::from("agent.acp[2].command")
+                .find_in(&schema.fields)
                 .unwrap()
                 .label
                 .as_deref(),
             Some("Command")
         );
         assert_eq!(
-            SettingsSchemaView(&schema)
-                .field("spaces.personal.startup_url")
+            SettingsPath::from("spaces.personal.startup_url")
+                .find_in(&schema.fields)
                 .unwrap()
                 .label
                 .as_deref(),

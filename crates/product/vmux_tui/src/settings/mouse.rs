@@ -4,7 +4,10 @@ use vmux_setting::state::SettingsUiState;
 
 use crate::render::HitMap;
 
-use super::{FocusColumn, SettingsKeys, SettingsModal, SettingsMutation, SettingsRow};
+use super::activate::SettingsRowActivator;
+use super::navigation::SettingsNavigation;
+use super::steps::SettingsValueStep;
+use super::{FocusColumn, SettingsModal, SettingsMutation, SettingsRow};
 
 #[derive(SystemParam)]
 pub struct SettingsPointerInput<'w, 's> {
@@ -16,14 +19,16 @@ impl SettingsPointerInput<'_, '_> {
         let Ok((_, mut modal)) = self.modals.single_mut() else {
             return false;
         };
-        let mut keys = SettingsKeys(&mut modal);
-        let rows = SettingsKeys::current_rows(keys.0, state);
-        keys.clamp_indices(state.sections.len(), &rows);
-        if keys.0.focus == FocusColumn::Sections {
-            keys.move_vertical(if delta < 0 { -1 } else { 1 }, state, &rows);
+        let rows = SettingsValueStep::current_rows(&modal, state);
+        SettingsValueStep::clamp_indices(&mut modal, state.sections.len(), &rows);
+        if modal.focus == FocusColumn::Sections {
+            SettingsNavigation {
+                delta: if delta < 0 { -1 } else { 1 },
+            }
+            .move_vertical(&mut modal, state, &rows);
         } else {
             let step = if delta < 0 { -3 } else { 3 };
-            keys.move_row(step, state, &rows);
+            SettingsNavigation { delta: step }.move_row(&mut modal, state, &rows);
         }
         true
     }
@@ -51,8 +56,8 @@ impl SettingsPointerInput<'_, '_> {
                 modal.editing = None;
                 modal.adjusting = false;
                 modal.focus = FocusColumn::Sections;
-                let rows = SettingsKeys::current_rows(&modal, state);
-                SettingsKeys(&mut modal).select_first_interactive(&rows);
+                let rows = SettingsValueStep::current_rows(&modal, state);
+                SettingsNavigation::select_first_interactive(&mut modal, &rows);
                 return Some((entity, false, None));
             }
         }
@@ -62,7 +67,7 @@ impl SettingsPointerInput<'_, '_> {
                 modal.focus = FocusColumn::Fields;
                 modal.row_index = row_idx;
                 modal.editing = None;
-                let rows = SettingsKeys::current_rows(&modal, state);
+                let rows = SettingsValueStep::current_rows(&modal, state);
                 return Some((entity, false, Self::click_row(&mut modal, &rows, same_row)));
             }
         }
@@ -88,7 +93,7 @@ impl SettingsPointerInput<'_, '_> {
             }
             _ => {
                 modal.adjusting = false;
-                SettingsKeys(modal).activate_current(rows)
+                SettingsRowActivator(rows).activate_current(modal)
             }
         }
     }

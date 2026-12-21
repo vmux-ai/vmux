@@ -34,14 +34,12 @@ fn replacing_a_transport_clears_only_its_retained_diagnostics() {
             .buffer,
     )
     .text();
-    vmux_lsp::TransportClient(
-        fixture
-            .app
-            .world()
-            .get::<Transport>(document.server)
-            .unwrap(),
-    )
-    .did_open(&LspManager::uri_for(&path).unwrap(), "rust", 1, &text);
+    fixture
+        .app
+        .world()
+        .get::<Transport>(document.server)
+        .unwrap()
+        .did_open(&LspManager::uri_for(&path).unwrap(), "rust", 1, &text);
     let reopened = fixture
         .app
         .world_mut()

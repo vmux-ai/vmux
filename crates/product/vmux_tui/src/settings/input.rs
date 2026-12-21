@@ -2,38 +2,40 @@ use vmux_setting::state::SettingsUiState;
 
 use crate::input::CsiInput;
 
+use super::activate::SettingsRowActivator;
+use super::edit::SettingsEditAction;
+use super::navigation::SettingsNavigation;
+use super::search::SettingsSearchKey;
+use super::steps::SettingsValueStep;
 use super::{FocusColumn, SettingsModal, SettingsMutation};
 
-pub struct SettingsKeys<'a>(pub &'a mut SettingsModal);
+pub struct SettingsKeyPress<'a>(pub &'a [u8]);
 
-impl SettingsKeys<'_> {
-    pub fn close_requested_on_key(
-        mut self,
-        bytes: &[u8],
+impl SettingsKeyPress<'_> {
+    pub fn apply(
+        self,
+        modal: &mut SettingsModal,
         state: &SettingsUiState,
     ) -> (usize, bool, Option<SettingsMutation>) {
-        if self.0.searching {
-            return self.handle_search_key(bytes);
+        let bytes = self.0;
+        if modal.searching {
+            return SettingsSearchKey(bytes).apply(modal);
         }
-        if self.0.editing.is_some() {
-            return self.handle_edit_key(bytes);
+        if modal.editing.is_some() {
+            return SettingsEditAction::handle_edit_key(bytes, modal);
         }
-        let rows = Self::current_rows(self.0, state);
-        self.clamp_indices(state.sections.len(), &rows);
+        let rows = SettingsValueStep::current_rows(modal, state);
+        SettingsValueStep::clamp_indices(modal, state.sections.len(), &rows);
+        let activator = SettingsRowActivator(&rows);
         match bytes {
-            [0x1b, b'[' | b'O', b'A', ..] => {
-                self.move_vertical(-1, state, &rows);
+            [0x1b, b'[' | b'O', dir @ (b'A' | b'B'), ..] => {
+                let delta = if *dir == b'A' { -1 } else { 1 };
+                SettingsNavigation { delta }.move_vertical(modal, state, &rows);
                 return (3, false, None);
             }
-            [0x1b, b'[' | b'O', b'B', ..] => {
-                self.move_vertical(1, state, &rows);
-                return (3, false, None);
-            }
-            [0x1b, b'[' | b'O', b'C', ..] => {
-                return (3, false, self.handle_horizontal(1, &rows));
-            }
-            [0x1b, b'[' | b'O', b'D', ..] => {
-                return (3, false, self.handle_horizontal(-1, &rows));
+            [0x1b, b'[' | b'O', dir @ (b'C' | b'D'), ..] => {
+                let delta = if *dir == b'C' { 1 } else { -1 };
+                return (3, false, activator.handle_horizontal(modal, delta));
             }
             _ => {}
         }
@@ -49,41 +51,45 @@ impl SettingsKeys<'_> {
             return (0, false, None);
         };
         match byte {
-            0x1b if self.0.adjusting => {
-                self.0.adjusting = false;
+            0x1b if modal.adjusting => {
+                modal.adjusting = false;
                 (consumed, false, None)
             }
             0x1b | b'q' => (consumed, true, None),
             b'\t' => {
-                self.0.adjusting = false;
-                self.0.focus = match self.0.focus {
+                modal.adjusting = false;
+                modal.focus = match modal.focus {
                     FocusColumn::Sections => FocusColumn::Fields,
                     FocusColumn::Fields => FocusColumn::Sections,
                 };
-                if self.0.focus == FocusColumn::Fields {
-                    self.select_first_interactive(&rows);
+                if modal.focus == FocusColumn::Fields {
+                    SettingsNavigation::select_first_interactive(modal, &rows);
                 }
                 (consumed, false, None)
             }
-            b'h' => (consumed, false, self.handle_horizontal(-1, &rows)),
-            b'l' => (consumed, false, self.handle_horizontal(1, &rows)),
+            b'h' => (consumed, false, activator.handle_horizontal(modal, -1)),
+            b'l' => (consumed, false, activator.handle_horizontal(modal, 1)),
             b'k' | 0x10 => {
-                self.move_vertical(-1, state, &rows);
+                SettingsNavigation { delta: -1 }.move_vertical(modal, state, &rows);
                 (consumed, false, None)
             }
             b'j' | 0x0e => {
-                self.move_vertical(1, state, &rows);
+                SettingsNavigation { delta: 1 }.move_vertical(modal, state, &rows);
                 (consumed, false, None)
             }
             b'/' => {
-                self.0.adjusting = false;
-                self.0.searching = true;
+                modal.adjusting = false;
+                modal.searching = true;
                 (consumed, false, None)
             }
-            b'e' => (consumed, false, self.start_inline_edit(&rows)),
-            b'\r' | b'\n' | b' ' => (consumed, false, self.activate_current(&rows)),
-            byte if self.0.adjusting && matches!(byte, b'0'..=b'9' | b'.' | b'-' | 0x7f | 0x08) => {
-                self.begin_number_typing(&rows, byte);
+            b'e' => (
+                consumed,
+                false,
+                SettingsEditAction::start_inline_edit(modal, &rows),
+            ),
+            b'\r' | b'\n' | b' ' => (consumed, false, activator.activate_current(modal)),
+            byte if modal.adjusting && matches!(byte, b'0'..=b'9' | b'.' | b'-' | 0x7f | 0x08) => {
+                SettingsEditAction(byte).begin_number_typing(modal, &rows);
                 (consumed, false, None)
             }
             _ => (consumed, false, None),

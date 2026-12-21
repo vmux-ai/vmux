@@ -8,8 +8,7 @@ pub use elements::{NodeKind, NodeSpec, ScrollWheelEvent, TextChangeEvent};
 pub use encoder::FrameDiffEncoder;
 #[cfg(feature = "dom")]
 pub use grid::{
-    Cell, CellGrid, CellGridMut, CellGridOps, CellRect, HitRegion, TextCells, TuiHitMap,
-    TuiHitMapMut, TuiHitMapOps,
+    Cell, CellGrid, CellGridOps, CellRect, GridLayout, HitRegion, HitTest, TextCells, TuiHitMap,
 };
 #[cfg(feature = "dom")]
 pub use input::{
@@ -28,7 +27,7 @@ pub use style::{
     TuiStyle, TuiStyleLayout,
 };
 #[cfg(feature = "dom")]
-pub use surface::{TuiDomStore, TuiPage, TuiPageMatcher, TuiPageRegistration, TuiSurfacePlugin};
+pub use surface::{TuiDomStore, TuiPage, TuiPageRegistration, TuiSurfacePlugin};
 #[cfg(feature = "dom")]
 pub use svg::CellGridSvg;
 #[cfg(feature = "dom")]

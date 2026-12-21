@@ -3,16 +3,27 @@ use std::fmt::Write as _;
 use crate::theme::Theme;
 use crate::world::PaneView;
 
-use super::panes::PaneOverlay;
-use super::{FrameRenderer, SanitizedTerminalText};
+use super::SanitizedTerminalText;
+use super::panes::{PaneOverlay, PanesCanvas};
+use super::term_line::TermLinePainter;
 
-impl FrameRenderer<'_> {
-    pub(super) fn draw_boxed_pane(out: &mut String, pane: &PaneView, theme: Theme) {
+pub(super) struct BoxedPaneCanvas<'a> {
+    pub(super) out: &'a mut String,
+    pub(super) theme: Theme,
+}
+
+impl BoxedPaneCanvas<'_> {
+    pub(super) fn draw_boxed_pane(self, pane: &PaneView) {
+        let theme = self.theme;
         if pane.rect.w == 0 || pane.rect.h == 0 {
             return;
         }
         if pane.rect.w < 3 || pane.rect.h < 2 {
-            Self::draw_split_pane(out, pane, theme, false);
+            PanesCanvas {
+                out: self.out,
+                theme,
+            }
+            .draw_split_pane(pane, false);
             return;
         }
         let p = theme.palette();
@@ -37,7 +48,7 @@ impl FrameRenderer<'_> {
         };
         let fill = inner_w.saturating_sub(1 + Theme::display_width(&title));
         let _ = write!(
-            out,
+            self.out,
             "\x1b[{};{}H{}{title_styled}{}",
             pane.rect.y,
             pane.rect.x,
@@ -51,16 +62,21 @@ impl FrameRenderer<'_> {
             let content = match pane
                 .viewport
                 .as_ref()
-                .and_then(|vp| Self::visible_line(vp, row_idx, inner_h, pane.scroll_top))
+                .and_then(|vp| PanesCanvas::visible_line(vp, row_idx, inner_h, pane.scroll_top))
             {
-                Some(line) => {
-                    Self::render_term_line(line, inner_w, p, theme.color, paint_bg, false, sel)
+                Some(line) => TermLinePainter {
+                    palette: p,
+                    color: theme.color,
+                    paint_bg,
+                    dimmed: false,
+                    selection: sel,
                 }
-                None => Self::blank_term_line(inner_w, p, paint_bg),
+                .render(line, inner_w),
+                None => TermLinePainter::blank_line(inner_w, p, paint_bg),
             };
             let right_x = pane.rect.x + pane.rect.w.saturating_sub(1);
             let _ = write!(
-                out,
+                self.out,
                 "\x1b[{y};{}H{}{content}\x1b[0m\x1b[{y};{right_x}H{}",
                 pane.rect.x,
                 theme.fg_bg(border, p.bg, "│"),
@@ -68,7 +84,7 @@ impl FrameRenderer<'_> {
             );
         }
         overlay.draw_scroll_badge(
-            out,
+            self.out,
             pane.rect.x + 1,
             pane.rect.y + 1,
             inner_w as u16,
@@ -77,28 +93,10 @@ impl FrameRenderer<'_> {
         );
         let bottom_y = pane.rect.y + pane.rect.h.saturating_sub(1);
         let _ = write!(
-            out,
+            self.out,
             "\x1b[{bottom_y};{}H{}",
             pane.rect.x,
             theme.fg_bg(border, p.bg, &format!("╰{}╯", "─".repeat(inner_w)))
         );
-    }
-
-    pub(super) fn render_too_small(cols: u16, rows: u16, theme: Theme) -> String {
-        let mut out = String::from("\x1b[?25l\x1b[0m");
-        let w = usize::from(cols.max(1));
-        let h = rows.max(1);
-        let msg = format!(
-            "Resize terminal ({cols}x{rows}; need {}x{})",
-            super::layout::MIN_COLS,
-            super::layout::MIN_ROWS
-        );
-        let mid = (h / 2).max(1);
-        for y in 1..=h {
-            let text = if y == mid { msg.as_str() } else { "" };
-            let row = theme.panel_row(&theme.muted(text), w);
-            let _ = write!(out, "\x1b[{y};1H{row}");
-        }
-        out
     }
 }

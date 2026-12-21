@@ -129,7 +129,15 @@ fn apply_resize(
         viewport.cols = cols;
         viewport.rows = rows;
         context.physical_size = Vec2::new(f32::from(cols), f32::from(rows));
-        crate::grid::CellGridMut(&mut grid).resize(cols, rows);
+        if grid.cols != cols || grid.rows != rows {
+            let len = usize::from(cols) * usize::from(rows);
+            grid.cols = cols;
+            grid.rows = rows;
+            grid.front = vec![crate::grid::Cell::default(); len];
+            grid.back = vec![crate::grid::Cell::default(); len];
+            grid.committed_cursor = None;
+            grid.full_redraw = true;
+        }
         hits.regions.clear();
     }
 }

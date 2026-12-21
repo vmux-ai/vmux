@@ -50,44 +50,6 @@ impl<S: UiStateContract> Default for RecordedUiState<S> {
     }
 }
 
-pub struct RecordedUiStateView<'a, S: UiStateContract>(pub &'a RecordedUiState<S>);
-
-impl<'a, S: UiStateContract> RecordedUiStateView<'a, S> {
-    pub fn writes(self) -> &'a [(Entity, S::Update)] {
-        &self.0.writes
-    }
-
-    pub fn for_page(self, page: Entity) -> Vec<&'a S::Update> {
-        self.0
-            .writes
-            .iter()
-            .filter(|(target, _)| *target == page)
-            .map(|(_, update)| update)
-            .collect()
-    }
-
-    pub fn last(self) -> Option<&'a S::Update> {
-        self.0.writes.last().map(|(_, update)| update)
-    }
-
-    pub fn last_for_page(self, page: Entity) -> Option<&'a S::Update> {
-        self.0
-            .writes
-            .iter()
-            .rev()
-            .find(|(target, _)| *target == page)
-            .map(|(_, update)| update)
-    }
-
-    pub fn len(self) -> usize {
-        self.0.writes.len()
-    }
-
-    pub fn is_empty(self) -> bool {
-        self.0.writes.is_empty()
-    }
-}
-
 fn record<S: UiStateContract>(
     trigger: On<UiStateWrite<S>>,
     mut recorded: ResMut<RecordedUiState<S>>,
@@ -152,17 +114,28 @@ mod tests {
                 &CounterUiState { count: 3 },
             ));
 
-        let recorded =
-            RecordedUiStateView(app.world().resource::<RecordedUiState<CounterUiState>>());
-        assert_eq!(recorded.0.writes.len(), 3);
+        let recorded = app.world().resource::<RecordedUiState<CounterUiState>>();
+        assert_eq!(recorded.writes.len(), 3);
         assert_eq!(
-            RecordedUiStateView(recorded.0).last(),
+            recorded.writes.last().map(|(_, update)| update),
             Some(&CounterUiState { count: 3 })
         );
         assert_eq!(
-            RecordedUiStateView(recorded.0).last_for_page(second),
+            recorded
+                .writes
+                .iter()
+                .rev()
+                .find(|(target, _)| *target == second)
+                .map(|(_, update)| update),
             Some(&CounterUiState { count: 2 })
         );
-        assert_eq!(RecordedUiStateView(recorded.0).for_page(first).len(), 2);
+        assert_eq!(
+            recorded
+                .writes
+                .iter()
+                .filter(|(target, _)| *target == first)
+                .count(),
+            2
+        );
     }
 }

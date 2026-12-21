@@ -1,8 +1,12 @@
 use crate::theme::Theme;
 
-use super::{SettingsRenderer, SettingsRow};
+use super::{SettingsModal, SettingsRow};
 
-impl SettingsRenderer<'_> {
+pub(super) struct SettingsFormat {
+    pub(super) theme: Theme,
+}
+
+impl SettingsFormat {
     pub(super) fn row_label(row: &SettingsRow) -> &str {
         match row {
             SettingsRow::Heading { label }
@@ -33,15 +37,15 @@ impl SettingsRenderer<'_> {
         }
     }
 
-    pub(super) fn is_editing(&self, path: &str) -> bool {
-        self.0
+    pub(super) fn is_editing(modal: &SettingsModal, path: &str) -> bool {
+        modal
             .editing
             .as_ref()
             .is_some_and(|(edit_path, _)| edit_path == path)
     }
 
-    pub(super) fn editing_value(&self, path: &str, fallback: &str) -> String {
-        if let Some((edit_path, draft)) = &self.0.editing
+    pub(super) fn editing_value(modal: &SettingsModal, path: &str, fallback: &str) -> String {
+        if let Some((edit_path, draft)) = &modal.editing
             && edit_path == path
         {
             return format!("{draft}▎");
@@ -50,11 +54,11 @@ impl SettingsRenderer<'_> {
     }
 
     pub(super) fn split_line(
+        self,
         left: &str,
         right: &str,
         label_budget: usize,
         width: usize,
-        theme: Theme,
         selected: bool,
     ) -> String {
         let left_fit = Theme::truncate_ellipsis(left, label_budget.min(width));
@@ -63,7 +67,7 @@ impl SettingsRenderer<'_> {
         let right_fit = Theme::truncate_ellipsis(right, right_budget);
         let right_w = Theme::display_width(&right_fit);
         let left_styled = if selected {
-            theme.bold(&left_fit)
+            self.theme.bold(&left_fit)
         } else {
             left_fit
         };

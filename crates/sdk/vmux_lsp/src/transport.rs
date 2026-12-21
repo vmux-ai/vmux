@@ -1,3 +1,4 @@
+use std::ops::Deref;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
@@ -21,6 +22,31 @@ pub trait TransportIo: Send + Sync + 'static {
     fn cancel(&self, id: i64);
     fn capabilities(&self) -> &ServerCapabilities;
     fn exited(&self) -> bool;
+
+    fn provides(&self, method: &str) -> bool {
+        Capabilities::new(self.capabilities()).provides(method)
+    }
+
+    fn did_open(&self, uri: &str, language: &str, version: i32, text: &str) {
+        self.notify(
+            "textDocument/didOpen",
+            serde_json::json!({ "textDocument": { "uri": uri, "languageId": language, "version": version, "text": text } }),
+        );
+    }
+
+    fn did_change(&self, uri: &str, version: i32, text: &str) {
+        self.notify(
+            "textDocument/didChange",
+            serde_json::json!({ "textDocument": { "uri": uri, "version": version }, "contentChanges": [{ "text": text }] }),
+        );
+    }
+
+    fn did_close(&self, uri: &str) {
+        self.notify(
+            "textDocument/didClose",
+            serde_json::json!({ "textDocument": { "uri": uri } }),
+        );
+    }
 }
 
 #[derive(Component, Clone)]
@@ -43,52 +69,11 @@ impl Transport {
     }
 }
 
-pub struct TransportClient<'a>(pub &'a Transport);
+impl Deref for Transport {
+    type Target = dyn TransportIo;
 
-impl TransportClient<'_> {
-    pub fn capabilities(&self) -> &ServerCapabilities {
-        self.0.io.capabilities()
-    }
-
-    pub fn request(&self, method: &str, params: Value) -> WireReply {
-        self.0.io.request(method, params)
-    }
-
-    pub(crate) fn cancel(&self, id: i64) {
-        self.0.io.cancel(id);
-    }
-
-    pub fn provides(&self, method: &str) -> bool {
-        Capabilities::new(self.capabilities()).provides(method)
-    }
-
-    pub fn notify(&self, method: &str, params: Value) {
-        self.0.io.notify(method, params);
-    }
-
-    pub fn exited(&self) -> bool {
-        self.0.io.exited()
-    }
-
-    pub fn did_open(&self, uri: &str, language: &str, version: i32, text: &str) {
-        self.notify(
-            "textDocument/didOpen",
-            serde_json::json!({ "textDocument": { "uri": uri, "languageId": language, "version": version, "text": text } }),
-        );
-    }
-
-    pub fn did_change(&self, uri: &str, version: i32, text: &str) {
-        self.notify(
-            "textDocument/didChange",
-            serde_json::json!({ "textDocument": { "uri": uri, "version": version }, "contentChanges": [{ "text": text }] }),
-        );
-    }
-
-    pub fn did_close(&self, uri: &str) {
-        self.notify(
-            "textDocument/didClose",
-            serde_json::json!({ "textDocument": { "uri": uri } }),
-        );
+    fn deref(&self) -> &Self::Target {
+        &*self.io
     }
 }
 

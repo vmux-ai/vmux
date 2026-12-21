@@ -11,8 +11,8 @@ use vmux_ecs::{JobWake, TaskPoll};
 
 use super::media::{MediaPathGenerator, SimulatorRecordingState};
 use super::{
-    ActiveSimulatorView, Axe, SimulatorControlResponse, SimulatorDevice, SimulatorDeviceOps,
-    SimulatorToolHandleSet, ViewSelector,
+    ActiveSimulatorView, Axe, SimulatorControlResponse, SimulatorDevice, SimulatorToolHandleSet,
+    ViewSelector,
 };
 use crate::driver::media::SimulatorMediaDriver;
 
@@ -308,7 +308,9 @@ fn handle_visual_diff_tool(
                         SimulatorMediaDriver::read_bytes(&path)?
                     } else if let Some((device, axe)) = capture {
                         let temp = MediaPathGenerator::temp_file("diff-current", "png");
-                        let captured = SimulatorDeviceOps(&device).screenshot(&axe, &temp);
+                        let captured = crate::driver::device::SimulatorDeviceDriver::screenshot(
+                            &device, &axe, &temp,
+                        );
                         let _ = std::fs::remove_file(&temp);
                         captured?
                     } else {

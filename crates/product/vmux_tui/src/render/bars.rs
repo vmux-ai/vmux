@@ -6,7 +6,7 @@ use vmux_layout::state::LayoutUiState;
 use crate::theme::Theme;
 use crate::world::Rect;
 
-use super::{FrameRenderer, HitMap, SanitizedTerminalText};
+use super::{HitMap, SanitizedTerminalText};
 
 struct TabAlertLabel<'a>(&'a TabStripRow);
 
@@ -36,16 +36,21 @@ impl TabAlertLabel<'_> {
     }
 }
 
-impl FrameRenderer<'_> {
+pub(super) struct TabBarCanvas<'a> {
+    pub(super) out: &'a mut String,
+    pub(super) theme: Theme,
+}
+
+impl TabBarCanvas<'_> {
     pub(super) fn draw_tab_bar(
-        out: &mut String,
+        self,
         rect: Rect,
         ui: &LayoutUiState,
         zoomed: bool,
         synchronized: bool,
-        theme: Theme,
         hits: &mut HitMap,
     ) {
+        let theme = self.theme;
         hits.tab_row = Some(rect.y);
         let p = theme.palette();
         let width = usize::from(rect.w);
@@ -86,16 +91,17 @@ impl FrameRenderer<'_> {
             &format!("{}{}{zoom}", parts.join(""), theme.muted(" + ")),
             width,
         );
-        let _ = write!(out, "\x1b[{};{}H{line}", rect.y, rect.x);
+        let _ = write!(self.out, "\x1b[{};{}H{line}", rect.y, rect.x);
     }
 
-    pub(super) fn draw_leader_overlay(out: &mut String, cols: u16, rows: u16, theme: Theme) {
+    pub(super) fn draw_leader_overlay(self, cols: u16, rows: u16) {
+        let theme = self.theme;
         let text = format!(
             " {}  {}",
             theme.fg_bold(theme.palette().gold, "leader"),
             theme.text(", settings · e files · %/\" split · ! break · Space layout · q panes · w tree · f find · s spaces · z zoom · d detach")
         );
         let line = theme.header_row(&text, usize::from(cols));
-        let _ = write!(out, "\x1b[{rows};1H{line}");
+        let _ = write!(self.out, "\x1b[{rows};1H{line}");
     }
 }

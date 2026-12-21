@@ -300,7 +300,7 @@ fn poll(
     mut commands: Commands,
 ) {
     for (server, transport) in &transports {
-        if !crate::TransportClient(transport).exited() {
+        if !transport.exited() {
             continue;
         }
         for (document, parent) in &documents {

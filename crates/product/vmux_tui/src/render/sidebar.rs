@@ -5,17 +5,18 @@ use vmux_layout::state::LayoutUiState;
 use crate::theme::Theme;
 use crate::world::Rect;
 
-use super::{FrameRenderer, HitMap};
+use super::HitMap;
+use super::sidebar_panes::SidebarPanesSection;
+use super::sidebar_projects::SidebarProjectsSection;
 
-impl FrameRenderer<'_> {
-    pub(super) fn draw_sidebar(
-        out: &mut String,
-        rect: Rect,
-        ui: &LayoutUiState,
-        dragging: bool,
-        theme: Theme,
-        hits: &mut HitMap,
-    ) {
+pub(super) struct SidebarCanvas<'a> {
+    pub(super) out: &'a mut String,
+    pub(super) theme: Theme,
+}
+
+impl SidebarCanvas<'_> {
+    pub(super) fn draw(self, rect: Rect, ui: &LayoutUiState, dragging: bool, hits: &mut HitMap) {
+        let theme = self.theme;
         hits.sidebar_x_end = rect.x + rect.w.saturating_sub(1);
         let inner = usize::from(rect.w.saturating_sub(1));
         let active_space = SanitizedTerminalText(
@@ -34,7 +35,11 @@ impl FrameRenderer<'_> {
         let files_row = rect.h.saturating_sub(2);
         let content_end_y = rect.y + if rect.h >= 4 { files_row } else { settings_row };
         Self::push_active_session(&mut rows, rect.y, content_end_y, ui, inner, theme, hits);
-        Self::push_sidebar_panes(&mut rows, rect.y, content_end_y, ui, inner, theme, hits);
+        SidebarPanesSection {
+            rows: &mut rows,
+            theme,
+        }
+        .push(rect.y, content_end_y, ui, inner, hits);
         hits.sidebar_settings_row = Some(rect.y + settings_row);
         if rect.h >= 4 {
             hits.sidebar_files_row = Some(rect.y + files_row);
@@ -54,8 +59,8 @@ impl FrameRenderer<'_> {
                     .unwrap_or("")
             };
             let line = theme.panel_row(raw, inner);
-            let _ = write!(out, "\x1b[{y};{}H{line}", rect.x);
-            let _ = write!(out, "\x1b[{y};{}H{edge}", hits.sidebar_x_end);
+            let _ = write!(self.out, "\x1b[{y};{}H{line}", rect.x);
+            let _ = write!(self.out, "\x1b[{y};{}H{edge}", hits.sidebar_x_end);
         }
     }
 
@@ -89,7 +94,7 @@ impl FrameRenderer<'_> {
                 rows.push(format!("  {}", theme.muted(&fitted_url)));
             }
         }
-        Self::push_sidebar_projects(rows, base_y, content_end_y, ui, inner, theme, hits);
+        SidebarProjectsSection { rows, theme }.push(base_y, content_end_y, ui, inner, hits);
     }
 }
 
@@ -111,8 +116,10 @@ impl SanitizedTerminalText<'_> {
 
 #[cfg(test)]
 mod sanitize_tests {
-    use super::super::FrameRenderer;
-    use super::SanitizedTerminalText;
+    use super::super::boxed_pane::BoxedPaneCanvas;
+    use super::super::space_switcher::SpaceSwitcherCanvas;
+    use super::super::status_bar::StatusBarCanvas;
+    use super::{SanitizedTerminalText, SidebarCanvas};
     use crate::theme::{Theme, ThemePreset};
     use crate::world::{PaneView, Rect};
     use vmux_api::space::{SpaceRow, SpacesListEvent};
@@ -167,21 +174,25 @@ mod sanitize_tests {
             h: 12,
         };
         let theme = Theme::new(ThemePreset::default(), true);
-        FrameRenderer::draw_status_bar(
-            &mut out,
-            rect,
-            &ui,
-            std::slice::from_ref(&pane),
-            false,
-            false,
+        StatusBarCanvas {
+            out: &mut out,
             theme,
-        );
-        FrameRenderer::draw_boxed_pane(&mut out, &pane, theme);
+        }
+        .draw(rect, &ui, std::slice::from_ref(&pane), false, false);
+        BoxedPaneCanvas {
+            out: &mut out,
+            theme,
+        }
+        .draw_boxed_pane(&pane);
         let picker = crate::session::SpacePickerModal {
             selected: 0,
             mode: crate::session::SpacePickerMode::Browse,
         };
-        FrameRenderer::draw_space_switcher(&mut out, rect, &ui, &picker, theme);
+        SpaceSwitcherCanvas {
+            out: &mut out,
+            theme,
+        }
+        .draw(rect, &ui, &picker);
         assert!(!out.contains("\x1b]52;"));
     }
 
@@ -243,8 +254,11 @@ mod sanitize_tests {
         let mut out = String::new();
         let theme = Theme::new(ThemePreset::GithubLight, true);
         let mut hits = super::super::HitMap::default();
-        FrameRenderer::draw_sidebar(
-            &mut out,
+        SidebarCanvas {
+            out: &mut out,
+            theme,
+        }
+        .draw(
             Rect {
                 x: 1,
                 y: 1,
@@ -253,7 +267,6 @@ mod sanitize_tests {
             },
             &ui,
             false,
-            theme,
             &mut hits,
         );
         assert!(
@@ -262,8 +275,11 @@ mod sanitize_tests {
         );
 
         let mut bar_out = String::new();
-        FrameRenderer::draw_status_bar(
-            &mut bar_out,
+        StatusBarCanvas {
+            out: &mut bar_out,
+            theme,
+        }
+        .draw(
             Rect {
                 x: 1,
                 y: 1,
@@ -274,7 +290,6 @@ mod sanitize_tests {
             std::slice::from_ref(&pane),
             false,
             false,
-            theme,
         );
         assert!(bar_out.contains("Claude Code"), "{bar_out}");
         assert!(
@@ -288,8 +303,11 @@ mod sanitize_tests {
             ..pane
         };
         let mut temp_bar = String::new();
-        FrameRenderer::draw_status_bar(
-            &mut temp_bar,
+        StatusBarCanvas {
+            out: &mut temp_bar,
+            theme,
+        }
+        .draw(
             Rect {
                 x: 1,
                 y: 1,
@@ -300,7 +318,6 @@ mod sanitize_tests {
             std::slice::from_ref(&temp_pane),
             false,
             false,
-            theme,
         );
         assert!(temp_bar.contains("pulse-api"), "{temp_bar}");
         assert!(

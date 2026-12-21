@@ -8,8 +8,8 @@ use vmux_api::BinEvent;
 use vmux_ecs::{UiEvent, UiPageReady, UiPlugin, UiStateWrite, UiSurface};
 use vmux_tui_dom::prelude::*;
 use vmux_tui_dom::{
-    CellGrid, CellGridMut, CellGridOps, FrameDiffEncoder, InputParser, TuiAnimationActive,
-    TuiHitMap, TuiHitMapOps, TuiSession, TuiTerminalInput,
+    Cell, CellGrid, CellGridOps, FrameDiffEncoder, GridLayout, HitTest, InputParser,
+    TuiAnimationActive, TuiHitMap, TuiSession, TuiTerminalInput,
 };
 use vmux_ui::hooks::{send, use_ui_state};
 
@@ -385,13 +385,14 @@ fn terminal_parser_and_ansi_diff_encoder_handle_kitty_csi_mouse_paste_and_increm
     );
 
     let mut grid = CellGrid::new(10, 2);
-    CellGridMut(&mut grid).begin_frame();
+    grid.back.fill(Cell::default());
+    grid.cursor = None;
     let style = CellStyle {
         fg: Color::Rgb(120, 200, 140),
         ..CellStyle::default()
     };
     for (col, ch) in "hello".chars().enumerate() {
-        CellGridMut(&mut grid).set_cell(col as u16, 0, &ch.to_string(), 1, style);
+        GridLayout::for_grid(&grid).write_cell(&mut grid, col as u16, 0, &ch.to_string(), 1, style);
     }
     let first = Vec::<u8>::from(FrameDiffEncoder {
         profile: ColorProfile::TrueColor,
@@ -402,7 +403,9 @@ fn terminal_parser_and_ansi_diff_encoder_handle_kitty_csi_mouse_paste_and_increm
     assert!(first_str.ends_with("\x1b[?2026l"));
     assert!(first_str.contains("hello"));
     assert!(first_str.contains("38;2;120;200;140"));
-    CellGridMut(&mut grid).commit();
+    grid.front.clone_from(&grid.back);
+    grid.committed_cursor = grid.cursor;
+    grid.full_redraw = false;
 
     let unchanged = Vec::<u8>::from(FrameDiffEncoder {
         profile: ColorProfile::TrueColor,
@@ -670,7 +673,15 @@ fn scroll_view_clips_scrolled_off_children_and_offsets_partial_content() {
         .query_filtered::<&TuiHitMap, With<TuiSession>>()
         .single(world)
         .unwrap();
-    assert!(TuiHitMapOps(hits).hit_test(2, 0).is_some());
+    assert!(
+        (HitTest {
+            col: 2,
+            row: 0,
+            scrollable_only: false,
+        })
+        .find(&hits.regions)
+        .is_some()
+    );
 
     app.world_mut()
         .write_message(TuiTerminalInput::Mouse(TuiMouseEvent {
