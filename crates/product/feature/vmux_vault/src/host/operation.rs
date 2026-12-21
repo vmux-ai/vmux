@@ -5,6 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{
     Generation, JobWake, OperationTarget, OperationTargetRevision, TaskPoll, UiIpcEventPlugin,
 };
+use vmux_window::dialog::{NativeDialogPlugin, NativeDialogSet};
 
 use super::process::{ActiveVaultOperation, VaultOperationOutcome};
 use crate::state::{
@@ -35,6 +36,7 @@ enum OperationPhase {
 impl Plugin for OperationPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            NativeDialogPlugin,
             UiIpcEventPlugin::<(
                 VaultCreateRequest,
                 VaultConnectRequest,
@@ -59,6 +61,7 @@ impl Plugin for OperationPlugin {
                 OperationPhase::Complete,
             )
                 .chain()
+                .after(NativeDialogSet::Collect)
                 .after(RuntimeSet)
                 .in_set(OperationSet),
         )

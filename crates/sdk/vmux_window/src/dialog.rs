@@ -3,12 +3,17 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+#[cfg(not(target_os = "ios"))]
+use rfd::{
+    AsyncFileDialog, AsyncMessageDialog, MessageButtons,
+    MessageDialogResult as RfdMessageDialogResult, MessageLevel,
+};
 use vmux_ecs::{
     IoTask, IoTaskPlugin, IoTaskSet, Operation, OperationCompleted, OperationSet, OperationState,
     OperationTarget, TaskError,
 };
 
-pub use crate::driver::dialog::NativeDialog;
+pub use crate::platform::show_blocking_message;
 
 pub struct NativeDialogPlugin;
 
@@ -70,12 +75,34 @@ pub enum DialogLevel {
     Error,
 }
 
+#[cfg(not(target_os = "ios"))]
+impl From<DialogLevel> for MessageLevel {
+    fn from(level: DialogLevel) -> Self {
+        match level {
+            DialogLevel::Info => Self::Info,
+            DialogLevel::Warning => Self::Warning,
+            DialogLevel::Error => Self::Error,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DialogButtons {
     #[default]
     Ok,
     OkCancel,
     YesNo,
+}
+
+#[cfg(not(target_os = "ios"))]
+impl From<DialogButtons> for MessageButtons {
+    fn from(buttons: DialogButtons) -> Self {
+        match buttons {
+            DialogButtons::Ok => Self::Ok,
+            DialogButtons::OkCancel => Self::OkCancel,
+            DialogButtons::YesNo => Self::YesNo,
+        }
+    }
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
@@ -158,6 +185,19 @@ pub struct FilePickResult(pub Vec<PathBuf>);
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct MessageDialogResult(pub bool);
 
+#[cfg(not(target_os = "ios"))]
+impl From<(DialogButtons, RfdMessageDialogResult)> for MessageDialogResult {
+    fn from((buttons, result): (DialogButtons, RfdMessageDialogResult)) -> Self {
+        let accepted = match buttons {
+            DialogButtons::Ok | DialogButtons::OkCancel => {
+                matches!(result, RfdMessageDialogResult::Ok)
+            }
+            DialogButtons::YesNo => matches!(result, RfdMessageDialogResult::Yes),
+        };
+        Self(accepted)
+    }
+}
+
 type PendingDialog<'w, 's, R, T> = Query<
     'w,
     's,
@@ -214,9 +254,31 @@ fn dispatch_folders(
             continue;
         }
         *state = OperationState::Running;
-        commands
-            .entity(entity)
-            .insert(IoTask::spawn(NativeDialog::pick_folder(request.clone())));
+        let request = request.clone();
+        commands.entity(entity).insert(IoTask::spawn(async move {
+            #[cfg(not(target_os = "ios"))]
+            {
+                let mut dialog = AsyncFileDialog::new();
+                if let Some(title) = request.title {
+                    dialog = dialog.set_title(title);
+                }
+                if let Some(directory) = request.directory
+                    && directory.is_dir()
+                {
+                    dialog = dialog.set_directory(directory);
+                }
+                let selected = dialog
+                    .pick_folder()
+                    .await
+                    .map(|folder| folder.path().to_path_buf());
+                Ok::<_, String>(FolderPickResult(selected))
+            }
+            #[cfg(target_os = "ios")]
+            {
+                let _ = request;
+                Ok::<_, String>(FolderPickResult(None))
+            }
+        }));
     }
 }
 
@@ -242,9 +304,42 @@ fn dispatch_files(
             continue;
         }
         *state = OperationState::Running;
-        commands
-            .entity(entity)
-            .insert(IoTask::spawn(NativeDialog::pick_files(request.clone())));
+        let request = request.clone();
+        commands.entity(entity).insert(IoTask::spawn(async move {
+            #[cfg(not(target_os = "ios"))]
+            {
+                let mut dialog = AsyncFileDialog::new();
+                if let Some(title) = request.title {
+                    dialog = dialog.set_title(title);
+                }
+                if let Some(directory) = request.directory
+                    && directory.is_dir()
+                {
+                    dialog = dialog.set_directory(directory);
+                }
+                let paths = if request.multiple {
+                    dialog
+                        .pick_files()
+                        .await
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|file| file.path().to_path_buf())
+                        .collect()
+                } else {
+                    dialog
+                        .pick_file()
+                        .await
+                        .map(|file| vec![file.path().to_path_buf()])
+                        .unwrap_or_default()
+                };
+                Ok::<_, String>(FilePickResult(paths))
+            }
+            #[cfg(target_os = "ios")]
+            {
+                let _ = request;
+                Ok::<_, String>(FilePickResult(Vec::new()))
+            }
+        }));
     }
 }
 
@@ -270,9 +365,25 @@ fn dispatch_messages(
             continue;
         }
         *state = OperationState::Running;
-        commands
-            .entity(entity)
-            .insert(IoTask::spawn(NativeDialog::show_message(request.clone())));
+        let request = request.clone();
+        commands.entity(entity).insert(IoTask::spawn(async move {
+            #[cfg(not(target_os = "ios"))]
+            {
+                let result = AsyncMessageDialog::new()
+                    .set_level(MessageLevel::from(request.level))
+                    .set_title(request.title)
+                    .set_description(request.description)
+                    .set_buttons(MessageButtons::from(request.buttons))
+                    .show()
+                    .await;
+                Ok::<_, String>(MessageDialogResult::from((request.buttons, result)))
+            }
+            #[cfg(target_os = "ios")]
+            {
+                let _ = request;
+                Ok::<_, String>(MessageDialogResult(false))
+            }
+        }));
     }
 }
 

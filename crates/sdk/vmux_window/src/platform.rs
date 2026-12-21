@@ -1,17 +1,37 @@
 #[cfg(feature = "shutdown-signal")]
 use std::future::Future;
+#[cfg(feature = "diagnostics")]
+use std::io;
 #[cfg(feature = "relaunch")]
 use std::path::Path;
+#[cfg(feature = "diagnostics")]
+use std::sync::Once;
 
+#[cfg(feature = "diagnostics")]
+use bevy_app::App;
 #[cfg(all(feature = "native", feature = "menu-native"))]
 use bevy_ecs::entity::Entity;
+#[cfg(feature = "diagnostics")]
+use bevy_log::{BoxedFmtLayer, BoxedLayer};
+#[cfg(all(feature = "dialog", not(target_os = "ios")))]
+use rfd::{
+    MessageButtons, MessageDialog, MessageDialogResult as RfdMessageDialogResult, MessageLevel,
+};
+#[cfg(feature = "diagnostics")]
+use tracing_subscriber::Layer;
 #[cfg(feature = "tray")]
 use tray_icon::{Icon, TrayIcon};
 #[cfg(feature = "shutdown-signal")]
 use vmux_ecs::channel::MessageSender;
 #[cfg(feature = "notify")]
 use vmux_ecs::notify::OsNotify;
+#[cfg(feature = "diagnostics")]
+use vmux_profile::driver::logging::PanicHook as ProfilePanicHook;
 
+#[cfg(feature = "diagnostics")]
+use crate::diagnostics::{DiagnosticsConfig, DiagnosticsSetup};
+#[cfg(feature = "dialog")]
+use crate::dialog::{MessageDialogRequest, MessageDialogResult};
 #[cfg(feature = "shutdown-signal")]
 use crate::shutdown_signal::ShutdownRequested;
 
@@ -20,7 +40,7 @@ mod fallback;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
-mod macos;
+pub(crate) mod macos;
 #[cfg(all(unix, any(feature = "relaunch", feature = "shutdown-signal")))]
 mod unix;
 #[cfg(target_os = "windows")]
@@ -34,6 +54,60 @@ pub(crate) type Host = linux::Platform;
 pub(crate) type Host = macos::Platform;
 #[cfg(target_os = "windows")]
 pub(crate) type Host = windows::Platform;
+
+#[cfg(feature = "diagnostics")]
+#[allow(unknown_lints, vmux_ecs_free_fn)]
+pub fn install_panic_hook() {
+    static INSTALLED: Once = Once::new();
+    INSTALLED.call_once(ProfilePanicHook::install_for_service);
+}
+
+#[cfg(feature = "diagnostics")]
+#[allow(unknown_lints, vmux_ecs_free_fn)]
+pub fn stderr_log_layer(_app: &mut App) -> Option<BoxedFmtLayer> {
+    let (writer, guard) = tracing_appender::non_blocking(io::stderr());
+    Box::leak(Box::new(guard));
+    Some(tracing_subscriber::fmt::layer().with_writer(writer).boxed())
+}
+
+#[cfg(feature = "diagnostics")]
+#[allow(unknown_lints, vmux_ecs_free_fn)]
+pub fn file_log_layer(app: &mut App) -> Option<BoxedLayer> {
+    let config = app
+        .world()
+        .get_resource::<DiagnosticsConfig>()
+        .cloned()
+        .unwrap_or_default();
+    let writer = DiagnosticsSetup(&config)
+        .rolling_log()
+        .non_blocking_writer()?;
+    Some(
+        tracing_subscriber::fmt::layer()
+            .with_writer(writer)
+            .with_ansi(false)
+            .boxed(),
+    )
+}
+
+#[cfg(feature = "dialog")]
+#[allow(unknown_lints, vmux_ecs_free_fn)]
+pub fn show_blocking_message(request: MessageDialogRequest) -> bool {
+    #[cfg(not(target_os = "ios"))]
+    {
+        let result: RfdMessageDialogResult = MessageDialog::new()
+            .set_level(MessageLevel::from(request.level))
+            .set_title(request.title)
+            .set_description(request.description)
+            .set_buttons(MessageButtons::from(request.buttons))
+            .show();
+        MessageDialogResult::from((request.buttons, result)).0
+    }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = request;
+        false
+    }
+}
 
 pub(crate) trait WindowPlatform {
     #[cfg(feature = "notify")]

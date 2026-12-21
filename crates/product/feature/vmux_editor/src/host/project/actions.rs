@@ -7,12 +7,13 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_ecs::page::PrewarmPage;
-use vmux_ecs::{JobWake, Operation, UiEvent};
+use vmux_ecs::{JobWake, Operation, OperationTarget, UiEvent};
 use vmux_git::RepositoryProvisionRequest;
+use vmux_window::dialog::FolderPickRequest;
 
 use super::{
-    GitHubRepository, PendingArchive, ProjectDeleteTask, ProjectDeletion, ProjectImport,
-    ProjectImportTask, ProjectName, ProjectOperationPages, ProjectPageCatalog, ProjectSources,
+    GitHubRepository, ImportDialog, PendingArchive, ProjectDeleteTask, ProjectDeletion,
+    ProjectName, ProjectOperationPages, ProjectPageCatalog, ProjectSources,
 };
 use crate::host::project_store::{ArchiveProjectRequest, Registrations};
 use crate::project::{
@@ -144,7 +145,6 @@ fn import(
     trigger: On<UiEvent<ProjectImportRequest>>,
     projects: vmux_ecs::profile::Projects,
     pages: ProjectOperationPages,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
@@ -158,21 +158,22 @@ fn import(
     commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
         webview, &state,
     ));
-    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
-    let root = root.to_path_buf();
-    let task = IoTaskPool::get().spawn(async move {
-        let result = ProjectImport(&root).select().await;
-        if let Some(wake) = wake {
-            wake.wake();
-        }
-        result
-    });
-    commands.spawn((
-        Operation::bundle("project.import").unwrap().running(),
-        ChildOf(webview),
-        pending,
-        ProjectImportTask(task),
-    ));
+    let operation = commands
+        .spawn((
+            Operation::bundle("project.import").unwrap().running(),
+            ChildOf(webview),
+            pending,
+        ))
+        .id();
+    let dialog = commands
+        .spawn((
+            Operation::bundle("project.import.dialog").unwrap(),
+            ChildOf(operation),
+            OperationTarget::new(webview),
+            FolderPickRequest::default().titled(vmux_ui::i18n::translate("project-import")),
+        ))
+        .id();
+    commands.entity(operation).insert(ImportDialog(dialog));
 }
 
 fn clone(

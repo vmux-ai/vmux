@@ -1,8 +1,8 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_window::macos_glass::{NativeSplashPanel, SplashPanelHandle};
+use vmux_window::macos_glass::{MacosSplashPlugin, MacosSplashSet, SplashPanel, SplashPanelActive};
 
 use crate::boot_status::{
     Closed, Dismissal, PageCounts, PresentedAt, SplashRequestSet, SplashStatus,
@@ -13,103 +13,98 @@ pub(crate) struct SplashPlugin;
 
 struct SplashFade;
 
+#[derive(Component)]
+struct FadeStarted(Instant);
+
 impl Plugin for SplashPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DeadlinePlugin::<SplashFade>::default())
-            .init_non_send::<SplashPanelHandle>()
-            .add_systems(PostStartup, show)
+        app.add_plugins((DeadlinePlugin::<SplashFade>::default(), MacosSplashPlugin))
+            .add_systems(PostStartup, show.before(MacosSplashSet::Sync))
+            .add_systems(PostStartup, record_presented.after(MacosSplashSet::Sync))
             .add_systems(
                 Last,
                 (update_text, dismiss, drain)
                     .chain()
-                    .after(SplashRequestSet),
-            );
+                    .after(SplashRequestSet)
+                    .before(MacosSplashSet::Sync),
+            )
+            .add_systems(Last, record_presented.after(MacosSplashSet::Sync));
     }
 }
 
 fn show(
-    mut state: NonSendMut<SplashPanelHandle>,
-    boot: Single<(Entity, &SplashStatus, &PageCounts)>,
-    clock: Res<Clock>,
+    boot: Single<(Entity, &SplashStatus, &PageCounts), Without<SplashPanel>>,
     mut commands: Commands,
 ) {
-    if state.panel.is_some() {
-        return;
-    }
     let (owner, boot, pages) = *boot;
     if Host::background_enabled() {
         commands.entity(owner).insert(Closed);
         return;
     }
-    let Some(panel) = NativeSplashPanel::show(
-        vmux_profile::Product::name(),
-        &boot.phase.display(pages.ready, pages.total),
-    ) else {
-        return;
-    };
-    state.panel = Some(panel);
-    state.owner = Some(owner);
-    commands.entity(owner).insert(PresentedAt(clock.now()));
+    commands.entity(owner).insert(SplashPanel {
+        title: vmux_profile::Product::name().to_string(),
+        status: boot.phase.display(pages.ready, pages.total),
+        dismissing: false,
+    });
 }
 
-fn dismiss(
-    mut state: NonSendMut<SplashPanelHandle>,
-    requests: Query<Entity, With<Dismissal>>,
+fn record_presented(
+    presented: Query<Entity, (Added<SplashPanelActive>, Without<PresentedAt>)>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    for owner in &requests {
-        if state.owner != Some(owner) || state.fade_started.is_some() {
-            continue;
-        }
-        let Some(panel) = state.panel.as_ref() else {
-            continue;
-        };
-        panel.begin_fade_out();
-        state.fade_started = Some(clock.now());
-        commands.entity(owner).insert(Deadline::<SplashFade>::after(
-            &clock,
-            Duration::from_millis(280),
+    for owner in &presented {
+        commands.entity(owner).insert(PresentedAt(clock.now()));
+    }
+}
+
+fn dismiss(
+    mut requests: Query<(Entity, &mut SplashPanel), (With<Dismissal>, Without<FadeStarted>)>,
+    clock: Res<Clock>,
+    mut commands: Commands,
+) {
+    for (owner, mut panel) in &mut requests {
+        panel.dismissing = true;
+        commands.entity(owner).insert((
+            FadeStarted(clock.now()),
+            Deadline::<SplashFade>::after(&clock, Duration::from_millis(280)),
         ));
     }
 }
 
 fn drain(
-    mut state: NonSendMut<SplashPanelHandle>,
-    owners: Query<(), With<SplashStatus>>,
+    panels: Query<(Entity, Option<&SplashStatus>, Option<&FadeStarted>), With<SplashPanel>>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let Some(owner) = state.owner else {
-        return;
-    };
-    let current = owners.contains(owner);
-    let cancelled = !current;
-    if !cancelled
-        && state
-            .fade_started
-            .is_none_or(|started| clock.elapsed_since(started) < Duration::from_millis(280))
-    {
-        return;
-    }
-    drop(state.panel.take());
-    state.fade_started = None;
-    let owner = state.owner.take();
-    if let Some(owner) = owner
-        && current
-    {
+    for (owner, status, fade_started) in &panels {
+        let current = status.is_some();
+        let ready_to_close = !current
+            || fade_started.is_some_and(|started| {
+                clock.elapsed_since(started.0) >= Duration::from_millis(280)
+            });
+        if !ready_to_close {
+            continue;
+        }
         commands
             .entity(owner)
-            .try_insert(Closed)
-            .try_remove::<Deadline<SplashFade>>();
+            .try_remove::<(SplashPanel, FadeStarted, Deadline<SplashFade>)>();
+        if current {
+            commands.entity(owner).try_insert(Closed);
+        }
     }
 }
 
-fn update_text(state: NonSend<SplashPanelHandle>, owners: Query<(&SplashStatus, &PageCounts)>) {
-    let Some(owner) = state.owner else {
-        return;
-    };
-    if let (Some(panel), Ok((status, pages))) = (&state.panel, owners.get(owner)) {
-        panel.update_status(&status.phase.display(pages.ready, pages.total));
+fn update_text(
+    mut owners: Query<
+        (&SplashStatus, &PageCounts, &mut SplashPanel),
+        Or<(Changed<SplashStatus>, Changed<PageCounts>)>,
+    >,
+) {
+    for (status, pages, mut panel) in &mut owners {
+        let next = status.phase.display(pages.ready, pages.total);
+        if panel.status != next {
+            panel.status = next;
+        }
     }
 }

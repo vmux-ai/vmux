@@ -10,7 +10,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_tasks::Task;
 use vmux_ecs::{JobWake, UiIpcEventPlugin};
 use vmux_session::{CatalogSnapshot, SessionSummaryProjection};
-use vmux_window::dialog::{FolderPickRequest, NativeDialog, NativeDialogPlugin};
+use vmux_window::dialog::{NativeDialogPlugin, NativeDialogSet};
 
 use super::project_form::ProjectFormPlugin;
 use super::project_store::{ProjectSaved, ProjectStorePlugin, Registrations, StoreSet};
@@ -67,6 +67,7 @@ impl Plugin for ProjectPagePlugin {
             Update,
             (ProjectUpdateSet::Catalog, ProjectUpdateSet::Operations)
                 .chain()
+                .after(NativeDialogSet::Collect)
                 .after(StoreSet::Load)
                 .after(StoreSet::Write),
         )
@@ -259,6 +260,9 @@ struct PendingProjectOperation {
 }
 
 #[derive(Component)]
+struct ImportDialog(Entity);
+
+#[derive(Component)]
 struct ProjectImportTask(Task<Result<Option<ProjectSaved>, String>>);
 
 #[derive(Component)]
@@ -276,19 +280,10 @@ struct DeletionResult(Result<(), String>);
 pub(super) struct ProjectImport<'a>(pub(super) &'a Path);
 
 impl ProjectImport<'_> {
-    async fn select(&self) -> Result<Option<ProjectSaved>, String> {
-        let request =
-            FolderPickRequest::default().titled(vmux_ui::i18n::translate("project-import"));
-        let Some(selected) = NativeDialog::pick_folder(request)
-            .await
-            .ok()
-            .and_then(|r| r.0)
-        else {
-            return Ok(None);
-        };
-        self.register(&selected)?;
+    fn save_selected(&self, selected: &Path) -> Result<ProjectSaved, String> {
+        self.register(selected)?;
         let directory = selected.canonicalize().map_err(|error| error.to_string())?;
-        Ok(Some(PendingSource::new(self.0, &directory, None).0))
+        Ok(PendingSource::new(self.0, &directory, None).0)
     }
 
     pub(super) fn register(&self, selected: &Path) -> Result<PathBuf, String> {

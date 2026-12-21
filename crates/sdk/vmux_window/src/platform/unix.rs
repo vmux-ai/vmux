@@ -1,11 +1,13 @@
 #[cfg(feature = "relaunch")]
+use std::ffi::OsString;
+#[cfg(feature = "relaunch")]
 use std::path::Path;
 
 #[cfg(feature = "shutdown-signal")]
 use vmux_ecs::channel::MessageSender;
 
 #[cfg(feature = "relaunch")]
-use crate::driver::relaunch::RelaunchProcess;
+use crate::relaunch::UnixRelaunchSpec;
 #[cfg(feature = "shutdown-signal")]
 use crate::shutdown_signal::ShutdownRequested;
 
@@ -19,13 +21,13 @@ impl UnixPlatform {
         data_dir: Option<&str>,
     ) -> Result<(), String> {
         let dyld = std::env::var("DYLD_LIBRARY_PATH").ok();
-        let args = RelaunchProcess::plan(
+        let args = Vec::<OsString>::from(UnixRelaunchSpec {
             exe,
-            std::process::id(),
-            dyld.as_deref(),
-            Some(profile),
+            pid: std::process::id(),
+            dyld_library_path: dyld.as_deref(),
+            profile: Some(profile),
             data_dir,
-        );
+        });
         std::process::Command::new("sh")
             .args(&args)
             .spawn()

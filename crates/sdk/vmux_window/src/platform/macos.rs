@@ -33,6 +33,22 @@ use super::unix::UnixPlatform;
 #[cfg(feature = "shutdown-signal")]
 use crate::shutdown_signal::ShutdownRequested;
 
+#[cfg(feature = "macos-glass")]
+pub use glass::{
+    MacosGlassPlugin, MacosGlassSet, NativeWindowGlass, ToggleNativeFullscreen, WindowBackdrop,
+    WindowGlassHandles, WindowGlassInstalled, WindowGlassManaged, WindowSurface,
+};
+#[cfg(feature = "macos-glass")]
+pub use splash::{
+    MacosSplashPlugin, MacosSplashSet, NativeSplashPanel, SplashPanel, SplashPanelActive,
+    SplashPanelHandle,
+};
+
+#[cfg(feature = "macos-glass")]
+mod glass;
+#[cfg(feature = "macos-glass")]
+mod splash;
+
 pub(crate) struct Platform;
 
 #[cfg(feature = "notify")]

@@ -2,14 +2,17 @@ use super::{ProjectCatalogTask, ProjectCollectionViews, ProjectPageCatalog, Proj
 use crate::project::{ProjectCatalogView, ProjectUiState, ProjectView};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_tasks::IoTaskPool;
 use vmux_ecs::{
     JobWake, OperationCompleted, OperationState, OperationTarget, OperationTargetRevision, TaskPoll,
 };
 use vmux_git::RepositoryProvisionCompleted;
+use vmux_window::dialog::FolderPickResult;
 
 use super::{
-    Deletion, DeletionResult, PendingArchive, PendingProjectOperation, PendingSource,
-    ProjectDeleteTask, ProjectImportTask, ProjectPostSet, ProjectUpdateSet, Registration,
+    Deletion, DeletionResult, ImportDialog, PendingArchive, PendingProjectOperation, PendingSource,
+    ProjectDeleteTask, ProjectImport, ProjectImportTask, ProjectPostSet, ProjectUpdateSet,
+    Registration,
 };
 use crate::host::project_store::{
     Registrations, RemoveProjectRequest, SaveProjectRequest, WriteCompleted,
@@ -23,6 +26,7 @@ impl Plugin for LifecyclePlugin {
         app.add_systems(
             Update,
             (
+                start_imports,
                 finish_imports,
                 finish_registrations,
                 poll_deletes,
@@ -209,6 +213,75 @@ fn finish_deletes(
             ProjectDeleteTask,
             DeletionResult,
         )>();
+    }
+}
+
+fn start_imports(
+    pending: Query<(
+        Entity,
+        &PendingProjectOperation,
+        &OperationTarget,
+        &OperationTargetRevision,
+        &ImportDialog,
+        &OperationState,
+    )>,
+    dialogs: Query<(&OperationState, Option<&FolderPickResult>)>,
+    pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
+    wake: Option<Res<JobWake>>,
+    registrations: Registrations,
+    mut commands: Commands,
+) {
+    for (entity, operation, target, captured, dialog, state) in &pending {
+        let active = matches!(state, OperationState::Pending | OperationState::Running);
+        let picked = if active {
+            match dialogs.get(dialog.0) {
+                Ok((dialog_state, result))
+                    if matches!(
+                        dialog_state,
+                        OperationState::Pending | OperationState::Running
+                    ) && result.is_none() =>
+                {
+                    continue;
+                }
+                Ok((_, result)) => result.and_then(|picked| picked.0.clone()),
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
+        commands.entity(dialog.0).try_despawn();
+        commands.entity(entity).remove::<ImportDialog>();
+        let Some(selected) = picked else {
+            if active {
+                commands.trigger(OperationCompleted::ok(entity));
+            }
+            if pages.get(target.entity()).is_ok_and(|(page, revision)| {
+                ProjectRoute::is_root(&page.url)
+                    && vmux_ecs::OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
+            }) {
+                let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+                commands
+                    .entity(target.entity())
+                    .insert(ProjectCatalogTask::spawn(
+                        operation.root.clone(),
+                        captured.0,
+                        wake,
+                        registrations.snapshot(&operation.root),
+                    ));
+            }
+            commands.entity(entity).remove::<PendingProjectOperation>();
+            continue;
+        };
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let root = operation.root.clone();
+        let task = IoTaskPool::get().spawn(async move {
+            let result = ProjectImport(&root).save_selected(&selected).map(Some);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        });
+        commands.entity(entity).insert(ProjectImportTask(task));
     }
 }
 
