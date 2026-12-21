@@ -14,7 +14,6 @@ use vmux_api::annotation::{
     AnnotationStatusRequest, AnnotationTool, AnnotationTrayToggleRequest, AnnotationUpdateRequest,
     VisualRegion,
 };
-use vmux_command::CommandRuntimePlugin;
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent};
 
 use super::enrich::{
@@ -29,9 +28,6 @@ pub(super) struct IntakePlugin;
 
 impl Plugin for IntakePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<CommandRuntimePlugin>() {
-            app.add_plugins(CommandRuntimePlugin);
-        }
         app.add_plugins(PipelinePlugin)
             .add_message::<AnnotateToggleRequest>()
             .add_observer(on_mode_toggle)

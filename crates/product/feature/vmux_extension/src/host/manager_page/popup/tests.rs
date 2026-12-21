@@ -44,6 +44,7 @@ impl Fixture {
             .init_resource::<Navigations>()
             .add_observer(navigate)
             .add_plugins((
+                vmux_browser::PopupWebviewsPlugin,
                 crate::host::method::ExtensionMethodPlugin,
                 ExtensionWindowsPlugin,
                 PopupPlugin,

@@ -16,10 +16,8 @@ pub(super) struct AuthenticationPlugin;
 
 impl bevy::prelude::Plugin for AuthenticationPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::PopupWebviewsPlugin>() {
-            app.add_plugins(crate::PopupWebviewsPlugin);
-        }
         app.add_plugins((
+            crate::PopupWebviewsPlugin,
             PipelinePlugin,
             UiIpcEventPlugin::<(BrowserModalBoundsRequest, BrowserModalCloseRequest)>::default(),
             JsEmitEventPlugin::<Dismiss>::default(),

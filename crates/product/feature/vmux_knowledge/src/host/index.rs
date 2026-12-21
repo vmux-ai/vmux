@@ -16,12 +16,16 @@ pub(super) struct KnowledgeIndexPlugin;
 
 impl Plugin for KnowledgeIndexPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<KnowledgeGraphPlugin>() {
-            app.add_plugins(KnowledgeGraphPlugin);
-        }
         app.add_plugins(FileWatchPlugin)
             .add_systems(Startup, initialize)
             .add_systems(Update, (drain_watch, finish, ApplyDeferred, start).chain());
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<KnowledgeGraphPlugin>(),
+            "KnowledgeIndexPlugin requires KnowledgeGraphPlugin"
+        );
     }
 }
 
@@ -196,8 +200,11 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let root = directory.path().canonicalize().unwrap();
             let mut app = App::new();
-            app.add_plugins(bevy_app::TaskPoolPlugin::default())
-                .add_plugins(KnowledgeIndexPlugin);
+            app.add_plugins((
+                bevy_app::TaskPoolPlugin::default(),
+                KnowledgeGraphPlugin,
+                KnowledgeIndexPlugin,
+            ));
             let owner = app
                 .world_mut()
                 .spawn((

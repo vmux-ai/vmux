@@ -16,6 +16,8 @@ impl StartFixture {
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_command::CommandRuntimePlugin,
+            crate::QueuePlugin,
+            vmux_ecs::OperationPlugin,
             ChatHostPlugin,
         ))
         .add_message::<CreateRequest>()
@@ -808,10 +810,15 @@ fn agent_choice_request_and_selection_emit_a_continuation() {
 #[test]
 fn setup_opens_a_session_without_creating_user_content() {
     let mut app = App::new();
-    app.add_plugins((vmux_command::CommandRuntimePlugin, ChatHostPlugin))
-        .add_message::<StartRequest>()
-        .add_message::<CreateRequest>()
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        vmux_command::CommandRuntimePlugin,
+        crate::QueuePlugin,
+        vmux_ecs::OperationPlugin,
+        ChatHostPlugin,
+    ))
+    .add_message::<StartRequest>()
+    .add_message::<CreateRequest>()
+    .add_message::<PageOpenRequest>();
     let stack = app.world_mut().spawn_empty().id();
     app.world_mut().write_message(StartRequest::for_setup(
         std::path::PathBuf::new(),
