@@ -38,7 +38,6 @@ pub(super) fn ConnectorLink(
     let in_app = url.clone();
     let external = url.clone();
     let menu_in_app = url.clone();
-    let value = use_signal(String::new);
     rsx! {
         ContextMenu {
             attributes: vec![Attribute::new("class", "inline-flex", None, false)],
@@ -56,13 +55,11 @@ pub(super) fn ConnectorLink(
             ContextMenuContent { attributes: vec![],
                 ContextMenuItem {
                     attributes: vec![], index: 0usize,
-                    value: Into::<ReadSignal<String>>::into(value),
                     on_select: move |_: String| { let _ = send(&McpLinkOpenRequest { url: menu_in_app.clone(), external: false }); },
                     {translate("connectors-open-in-app")}
                 }
                 ContextMenuItem {
                     attributes: vec![], index: 1usize,
-                    value: Into::<ReadSignal<String>>::into(value),
                     on_select: move |_: String| { let _ = send(&McpLinkOpenRequest { url: external.clone(), external: true }); },
                     {translate("connectors-open-external")}
                 }
