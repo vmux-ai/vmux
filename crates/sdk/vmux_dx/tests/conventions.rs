@@ -40,6 +40,8 @@ mod inventory_registries;
 mod layout_boundaries;
 #[path = "conventions/non_driver_impl.rs"]
 mod non_driver_impl;
+#[path = "conventions/platform_isolation.rs"]
+mod platform_isolation;
 #[path = "conventions/plugin_bootstrap.rs"]
 mod plugin_bootstrap;
 #[path = "conventions/pure_data_debt.rs"]
