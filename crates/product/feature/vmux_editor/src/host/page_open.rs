@@ -210,10 +210,7 @@ impl PageOpenUrl<'_> {
         };
         let knowledge = vmux_knowledge::KnowledgePlugin::url().trim_end_matches('/');
         if CodeLanding::is_root(clean) || restored || clean.trim_end_matches('/') == knowledge {
-            crate::host::editor::FileViewOps(&FileView {
-                path: path.to_path_buf(),
-            })
-            .url()
+            crate::host::editor::FileViewPath(path).url()
         } else if let Some(fragment) = fragment
             && url::Url::parse(clean)
                 .is_ok_and(|url| url.scheme() == "vmux" && url.host_str() == Some("pdf"))
@@ -231,11 +228,11 @@ struct FileViewBundle(vmux_ecs::WorkspaceKind);
 impl FileViewBundle {
     fn build(self, url: &str, path: PathBuf) -> impl Bundle {
         let file = FileView { path };
-        let icon = crate::host::editor::FileViewOps(&file).page_icon();
+        let icon = crate::host::editor::FileViewPath(&file.path).page_icon();
         let title = if url.starts_with("vmux://") {
             url.to_string()
         } else {
-            crate::host::editor::FileViewOps(&file).page_title()
+            crate::host::editor::FileViewPath(&file.path).page_title()
         };
         (
             (
@@ -390,8 +387,7 @@ fn handle_file(
         let (workspace, page_url) = context.presentation(task, restoring, &path, &knowledge_root);
         context.commands.entity(task.stack).insert(workspace);
         if !path.is_dir() {
-            let title =
-                crate::host::editor::FileViewOps(&FileView { path: path.clone() }).page_title();
+            let title = crate::host::editor::FileViewPath(&path).page_title();
             context
                 .record_writer
                 .write(vmux_ecs::event::RecordVisitRequest {

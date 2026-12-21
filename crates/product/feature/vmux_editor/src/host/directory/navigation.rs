@@ -11,8 +11,8 @@ use vmux_ecs::event::{
 };
 
 use super::{
-    DirectorySelectionTarget, FileBackDirectory, FileDirectoryNavigation,
-    FileDirectoryNavigationOps,
+    DirectorySelectionTarget, FileBackDirectory, FileDirectoryNavigation, SelectedDirEntry,
+    VisibleDirEntries,
 };
 use crate::host::editor::{FileNavigateRequest, FileView};
 use crate::host::file_lifecycle::FileDir;
@@ -49,7 +49,7 @@ fn select(
     let Ok(index) = usize::try_from(trigger.event().payload.index) else {
         return;
     };
-    let visible = FileDirectoryNavigationOps::visible(&directory.entries, navigation.show_hidden);
+    let visible = VisibleDirEntries::from((directory.entries.as_slice(), navigation.show_hidden)).0;
     navigation.selected = index.min(visible.len().saturating_sub(1));
 }
 
@@ -65,7 +65,9 @@ fn next(
     let Ok(mut navigation) = navigation.get_mut(entity) else {
         return;
     };
-    let len = FileDirectoryNavigationOps::visible(&directory.entries, navigation.show_hidden).len();
+    let len = VisibleDirEntries::from((directory.entries.as_slice(), navigation.show_hidden))
+        .0
+        .len();
     navigation.selected = (navigation.selected + 1).min(len.saturating_sub(1));
 }
 
@@ -114,8 +116,8 @@ fn descend(
     let Ok(navigation) = navigation.get(entity) else {
         return;
     };
-    let Some(entry) = FileDirectoryNavigationOps(navigation)
-        .selected_entry(directory)
+    let Some(entry) = SelectedDirEntry::from((navigation, directory))
+        .0
         .filter(|entry| entry.is_dir)
     else {
         return;
@@ -144,10 +146,7 @@ fn activate(
     let Ok(navigation) = navigation.get(entity) else {
         return;
     };
-    let Some(entry) = FileDirectoryNavigationOps(navigation)
-        .selected_entry(directory)
-        .cloned()
-    else {
+    let Some(entry) = SelectedDirEntry::from((navigation, directory)).0.cloned() else {
         return;
     };
     let path = PathBuf::from(&entry.path);
@@ -241,6 +240,6 @@ fn toggle_hidden(
         return;
     };
     navigation.show_hidden = !navigation.show_hidden;
-    let visible = FileDirectoryNavigationOps::visible(&directory.entries, navigation.show_hidden);
+    let visible = VisibleDirEntries::from((directory.entries.as_slice(), navigation.show_hidden)).0;
     navigation.selected = navigation.selected.min(visible.len().saturating_sub(1));
 }

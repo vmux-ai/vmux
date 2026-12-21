@@ -1,10 +1,11 @@
 use super::*;
-use crate::edit::register::{RegistersMut, RegistersOps};
-use crate::host::edit::buffer::{BufferOps, TextBufferOps};
+use crate::edit::register::{RegisterDelete, RegisterLookup};
+use crate::host::edit::buffer::{NextGrapheme, TextBufferOps};
 
 impl EditCoreItem<'_, '_> {
     pub(super) fn apply_put(&mut self, before: bool, count: usize, register: Option<char>) -> bool {
-        let Some(value) = RegistersOps(&self.registers).read(register).cloned() else {
+        let lookup = RegisterLookup::from((&*self.registers, register));
+        let Some(value) = lookup.0.cloned() else {
             return false;
         };
         let was_visual = self.mode.value.is_visual();
@@ -18,19 +19,19 @@ impl EditCoreItem<'_, '_> {
             checkpointed = true;
         } else if was_visual {
             let range = self.visual_range();
-            let kind = if was_visual_line {
-                RegisterKind::Linewise
-            } else {
-                RegisterKind::Charwise
+            let kind = match was_visual_line {
+                true => RegisterKind::Linewise,
+                false => RegisterKind::Charwise,
             };
             if range.start < range.end {
                 let text: String = self.buffer.rope.slice(range.clone()).chars().collect();
-                RegistersMut(&mut self.registers).write_delete(None, RegisterValue { text, kind });
+                let deleted = RegisterValue { text, kind };
+                let _ = RegisterDelete::from((&mut *self.registers, None, deleted));
                 self.checkpoint(Group::Other);
                 checkpointed = true;
                 self.buf_remove(range.clone());
             }
-            let pos = range.start.min(TextBufferOps(&self.buffer).len_chars());
+            let pos = range.start.min(self.buffer.rope.len_chars());
             visual_insert_at = Some(pos);
             self.mode.value = EditMode::Normal;
             self.set_caret(pos);
@@ -48,12 +49,11 @@ impl EditCoreItem<'_, '_> {
         match value.kind {
             RegisterKind::Charwise => {
                 let head = visual_insert_at.unwrap_or(self.primary().head);
+                let next = NextGrapheme::from((&*self.buffer, head)).0;
                 let at = if before || was_visual {
                     head
                 } else {
-                    BufferOps(&self.buffer)
-                        .next_grapheme(head)
-                        .min(self.resolve_motion(head, Motion::LineEnd))
+                    next.min(self.resolve_motion(head, Motion::LineEnd))
                 };
                 self.buf_insert(at, &text);
                 self.set_caret((at + text.chars().count()).saturating_sub(1).max(at));
@@ -65,7 +65,7 @@ impl EditCoreItem<'_, '_> {
                 for (offset, row) in value.text.split('\n').enumerate() {
                     let target = line + offset;
                     if target >= TextBufferOps(&self.buffer).len_lines() {
-                        self.buf_insert(TextBufferOps(&self.buffer).len_chars(), "\n");
+                        self.buf_insert(self.buffer.rope.len_chars(), "\n");
                     }
                     let ops = TextBufferOps(&self.buffer);
                     let (base, len) = (ops.line_to_char(target), ops.line_len_chars(target));
@@ -79,18 +79,15 @@ impl EditCoreItem<'_, '_> {
             }
             RegisterKind::Linewise => {
                 let (line, _) = TextBufferOps(&self.buffer).char_to_coords(self.primary().head);
-                let text = if text.ends_with('\n') {
-                    text
-                } else {
-                    format!("{text}\n")
+                let text = match text.ends_with('\n') {
+                    true => text,
+                    false => format!("{text}\n"),
                 };
                 let ops = TextBufferOps(&self.buffer);
-                let mut at = if before || was_visual_line {
-                    ops.line_to_char(line)
-                } else if line + 1 < ops.len_lines() {
-                    ops.line_to_char(line + 1)
-                } else {
-                    ops.len_chars()
+                let mut at = match (before || was_visual_line, line + 1 < ops.len_lines()) {
+                    (true, _) => ops.line_to_char(line),
+                    (false, true) => ops.line_to_char(line + 1),
+                    (false, false) => ops.len_chars(),
                 };
                 if at == ops.len_chars() && at > 0 && self.buffer.rope.char(at - 1) != '\n' {
                     self.buf_insert(at, "\n");

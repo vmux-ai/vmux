@@ -121,27 +121,16 @@ impl TextBufferOps<'_> {
     }
 }
 
-pub struct TextBufferMut<'a>(pub &'a mut TextBuffer);
+#[derive(Debug)]
+pub struct LspEditedText(pub String);
 
-impl TextBufferMut<'_> {
-    pub fn insert(&mut self, char_idx: usize, text: &str) {
-        let len = TextBufferOps(self.0).len_chars();
-        self.0.rope.insert(char_idx.min(len), text);
-    }
+impl TryFrom<(&TextBuffer, &[lsp_types::TextEdit])> for LspEditedText {
+    type Error = LspEditError;
 
-    pub fn remove(&mut self, range: std::ops::Range<usize>) {
-        let end = range.end.min(TextBufferOps(self.0).len_chars());
-        let start = range.start.min(end);
-        self.0.rope.remove(start..end);
-    }
-}
-
-#[derive(Clone, Copy)]
-pub struct BufferOps<'a>(pub &'a TextBuffer);
-
-impl BufferOps<'_> {
-    pub fn with_lsp_edits(self, edits: &[lsp_types::TextEdit]) -> Result<String, LspEditError> {
-        let ops = TextBufferOps(self.0);
+    fn try_from(
+        (buffer, edits): (&TextBuffer, &[lsp_types::TextEdit]),
+    ) -> Result<Self, Self::Error> {
+        let ops = TextBufferOps(buffer);
         let mut ranges = Vec::with_capacity(edits.len());
         for edit in edits {
             let start = ops.lsp_position_to_char(edit.range.start);
@@ -157,65 +146,75 @@ impl BufferOps<'_> {
                 return Err(LspEditError::Overlapping);
             }
         }
-        let mut rope = self.0.rope.clone();
+        let mut rope = buffer.rope.clone();
         for (start, end, text) in ranges.into_iter().rev() {
             rope.remove(start..end);
             rope.insert(start, text);
         }
-        Ok(rope.to_string())
+        Ok(Self(rope.to_string()))
     }
+}
 
-    pub fn next_grapheme(self, char_idx: usize) -> usize {
-        let ops = TextBufferOps(self.0);
+pub struct NextGrapheme(pub usize);
+
+impl From<(&TextBuffer, usize)> for NextGrapheme {
+    fn from((buffer, char_idx): (&TextBuffer, usize)) -> Self {
+        let ops = TextBufferOps(buffer);
         let len = ops.len_chars();
         if char_idx >= len {
-            return len;
+            return Self(len);
         }
         let line = ops.char_to_line(char_idx);
-        let line_start = self.0.rope.line_to_char(line);
-        let line_str: String = self.0.rope.line(line).chars().collect();
+        let line_start = buffer.rope.line_to_char(line);
+        let line_str: String = buffer.rope.line(line).chars().collect();
         let off = char_idx - line_start;
         let mut acc = 0usize;
         for g in line_str.graphemes(true) {
             let glen = g.chars().count();
             if acc <= off && off < acc + glen {
-                return (line_start + acc + glen).min(len);
+                return Self((line_start + acc + glen).min(len));
             }
             acc += glen;
         }
-        (char_idx + 1).min(len)
+        Self((char_idx + 1).min(len))
     }
+}
 
-    pub fn prev_grapheme(self, char_idx: usize) -> usize {
+pub struct PrevGrapheme(pub usize);
+
+impl From<(&TextBuffer, usize)> for PrevGrapheme {
+    fn from((buffer, char_idx): (&TextBuffer, usize)) -> Self {
         if char_idx == 0 {
-            return 0;
+            return Self(0);
         }
-        let ops = TextBufferOps(self.0);
+        let ops = TextBufferOps(buffer);
         let char_idx = char_idx.min(ops.len_chars());
         let line = ops.char_to_line(char_idx);
-        let line_start = self.0.rope.line_to_char(line);
+        let line_start = buffer.rope.line_to_char(line);
         if char_idx == line_start {
-            return if char_idx >= 2
-                && self.0.rope.char(char_idx - 1) == '\n'
-                && self.0.rope.char(char_idx - 2) == '\r'
-            {
-                char_idx - 2
-            } else {
-                char_idx - 1
-            };
+            return Self(
+                if char_idx >= 2
+                    && buffer.rope.char(char_idx - 1) == '\n'
+                    && buffer.rope.char(char_idx - 2) == '\r'
+                {
+                    char_idx - 2
+                } else {
+                    char_idx - 1
+                },
+            );
         }
-        let line_str: String = self.0.rope.line(line).chars().collect();
+        let line_str: String = buffer.rope.line(line).chars().collect();
         let off = char_idx - line_start;
         let (mut acc, mut prev) = (0usize, 0usize);
         for g in line_str.graphemes(true) {
             let glen = g.chars().count();
             if acc + glen >= off {
-                return line_start + prev;
+                return Self(line_start + prev);
             }
             prev = acc + glen;
             acc += glen;
         }
-        line_start + prev
+        Self(line_start + prev)
     }
 }
 
@@ -226,16 +225,19 @@ mod tests {
     #[test]
     fn prev_grapheme_keeps_crlf_together_and_accepts_zero_len_insert_at_replace_start() {
         let crlf = TextBuffer::sample("ab\r\ncd");
-        assert_eq!(BufferOps(&crlf).prev_grapheme(4), 2);
-        assert_eq!(BufferOps(&crlf).next_grapheme(2), 4);
+        assert_eq!(PrevGrapheme::from((&crlf, 4)).0, 2);
+        assert_eq!(NextGrapheme::from((&crlf, 2)).0, 4);
 
         let buf = TextBuffer::sample("hello");
-        let edited = BufferOps(&buf)
-            .with_lsp_edits(&[
+        let edited = LspEditedText::try_from((
+            &buf,
+            &[
                 TextBuffer::edit((0, 1), (0, 4), "NEW"),
                 TextBuffer::edit((0, 1), (0, 1), "pre_"),
-            ])
-            .expect("zero-length insert at replace start must not overlap");
+            ][..],
+        ))
+        .expect("zero-length insert at replace start must not overlap")
+        .0;
         assert_eq!(edited, "hpre_NEWo");
     }
 
@@ -284,30 +286,33 @@ mod tests {
     #[test]
     fn insert_remove() {
         let mut b = TextBuffer::sample("ac");
-        TextBufferMut(&mut b).insert(1, "b");
+        b.rope.insert(1, "b");
         assert_eq!(TextBufferOps(&b).text(), "abc");
-        TextBufferMut(&mut b).remove(1..2);
+        b.rope.remove(1..2);
         assert_eq!(TextBufferOps(&b).text(), "ac");
     }
 
     #[test]
     fn next_grapheme_advances_one() {
         let b = TextBuffer::sample("あb");
-        assert_eq!(BufferOps(&b).next_grapheme(0), 1);
-        assert_eq!(BufferOps(&b).next_grapheme(1), 2);
-        assert_eq!(BufferOps(&b).next_grapheme(2), 2);
+        assert_eq!(NextGrapheme::from((&b, 0)).0, 1);
+        assert_eq!(NextGrapheme::from((&b, 1)).0, 2);
+        assert_eq!(NextGrapheme::from((&b, 2)).0, 2);
     }
 
     #[test]
     fn later_edits_do_not_shift_earlier_ones() {
         let b = TextBuffer::sample("one two three\n");
-        let out = BufferOps(&b)
-            .with_lsp_edits(&[
+        let out = LspEditedText::try_from((
+            &b,
+            &[
                 TextBuffer::edit((0, 0), (0, 3), "1"),
                 TextBuffer::edit((0, 8), (0, 13), "3"),
                 TextBuffer::edit((0, 4), (0, 7), "2"),
-            ])
-            .unwrap();
+            ][..],
+        ))
+        .unwrap()
+        .0;
         assert_eq!(out, "1 2 3\n");
         assert_eq!(
             TextBufferOps(&b).text(),
@@ -319,63 +324,71 @@ mod tests {
     #[test]
     fn columns_are_utf16_not_chars() {
         let b = TextBuffer::sample("let 😀 = old;\n");
-        let out = BufferOps(&b)
-            .with_lsp_edits(&[TextBuffer::edit((0, 9), (0, 12), "new")])
-            .unwrap();
+        let out = LspEditedText::try_from((&b, &[TextBuffer::edit((0, 9), (0, 12), "new")][..]))
+            .unwrap()
+            .0;
         assert_eq!(out, "let 😀 = new;\n");
     }
 
     #[test]
     fn overlapping_edits_are_refused() {
         let b = TextBuffer::sample("abcdef\n");
-        let err = BufferOps(&b)
-            .with_lsp_edits(&[
+        let err = LspEditedText::try_from((
+            &b,
+            &[
                 TextBuffer::edit((0, 0), (0, 4), "x"),
                 TextBuffer::edit((0, 2), (0, 6), "y"),
-            ])
-            .unwrap_err();
+            ][..],
+        ))
+        .unwrap_err();
         assert_eq!(err, LspEditError::Overlapping);
     }
 
     #[test]
     fn touching_edits_are_allowed() {
         let b = TextBuffer::sample("abcdef\n");
-        let out = BufferOps(&b)
-            .with_lsp_edits(&[
+        let out = LspEditedText::try_from((
+            &b,
+            &[
                 TextBuffer::edit((0, 0), (0, 3), "x"),
                 TextBuffer::edit((0, 3), (0, 6), "y"),
-            ])
-            .unwrap();
+            ][..],
+        ))
+        .unwrap()
+        .0;
         assert_eq!(out, "xy\n");
     }
 
     #[test]
     fn insertion_past_the_last_line_appends() {
         let b = TextBuffer::sample("a\n");
-        let out = BufferOps(&b)
-            .with_lsp_edits(&[TextBuffer::edit((9, 0), (9, 0), "b\n")])
-            .unwrap();
+        let out = LspEditedText::try_from((&b, &[TextBuffer::edit((9, 0), (9, 0), "b\n")][..]))
+            .unwrap()
+            .0;
         assert_eq!(out, "a\nb\n");
     }
 
     #[test]
     fn crlf_line_endings_survive_an_edit() {
         let b = TextBuffer::sample("one\r\ntwo\r\n");
-        let out = BufferOps(&b)
-            .with_lsp_edits(&[TextBuffer::edit((1, 0), (1, 3), "2")])
-            .unwrap();
+        let out = LspEditedText::try_from((&b, &[TextBuffer::edit((1, 0), (1, 3), "2")][..]))
+            .unwrap()
+            .0;
         assert_eq!(out, "one\r\n2\r\n");
     }
 
     #[test]
     fn two_insertions_at_one_offset_keep_their_given_order() {
         let b = TextBuffer::sample("ac\n");
-        let out = BufferOps(&b)
-            .with_lsp_edits(&[
+        let out = LspEditedText::try_from((
+            &b,
+            &[
                 TextBuffer::edit((0, 1), (0, 1), "b1"),
                 TextBuffer::edit((0, 1), (0, 1), "b2"),
-            ])
-            .unwrap();
+            ][..],
+        ))
+        .unwrap()
+        .0;
         assert_eq!(out, "ab1b2c\n");
     }
 
@@ -389,9 +402,9 @@ mod tests {
             }),
             TextBufferOps(&b).len_chars()
         );
-        let out = BufferOps(&b)
-            .with_lsp_edits(&[TextBuffer::edit((0, 0), (2, 0), "A\nB\n")])
-            .unwrap();
+        let out = LspEditedText::try_from((&b, &[TextBuffer::edit((0, 0), (2, 0), "A\nB\n")][..]))
+            .unwrap()
+            .0;
         assert_eq!(out, "A\nB\n");
     }
 }

@@ -95,6 +95,22 @@ pub(super) struct Retry {
 #[derive(Component)]
 pub(super) struct Progress(pub LspInstallProgress);
 
+impl Progress {
+    fn for_source(
+        source: &Source,
+        phase: InstallPhase,
+        pct: Option<u8>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self(LspInstallProgress {
+            name: source.name.as_str().into(),
+            phase,
+            pct,
+            message: message.into(),
+        })
+    }
+}
+
 #[derive(Component)]
 struct Source {
     name: PackageName,
@@ -201,32 +217,18 @@ struct CleanupFailed;
 #[derive(Component)]
 struct RetriedCleanup;
 
-struct SourceOps<'a>(&'a Source);
+struct ReleaseUrl(String);
 
-impl SourceOps<'_> {
-    fn progress(
-        &self,
-        phase: InstallPhase,
-        pct: Option<u8>,
-        message: impl Into<String>,
-    ) -> Progress {
-        Progress(LspInstallProgress {
-            name: self.0.name.as_str().into(),
-            phase,
-            pct,
-            message: message.into(),
-        })
-    }
+impl TryFrom<&Source> for ReleaseUrl {
+    type Error = String;
 
-    fn release_url(&self) -> Result<String, String> {
-        let owner = self
-            .0
+    fn try_from(source: &Source) -> Result<Self, Self::Error> {
+        let owner = source
             .purl
             .namespace
             .as_deref()
             .ok_or("github purl missing owner")?;
-        let tag = self
-            .0
+        let tag = source
             .purl
             .version
             .as_deref()
@@ -236,7 +238,7 @@ impl SourceOps<'_> {
         endpoint
             .path_segments_mut()
             .map_err(|_| "invalid GitHub API base URL")?
-            .extend(["repos", owner, &self.0.purl.name, "releases", "tags", tag]);
-        Ok(endpoint.to_string())
+            .extend(["repos", owner, &source.purl.name, "releases", "tags", tag]);
+        Ok(Self(endpoint.to_string()))
     }
 }

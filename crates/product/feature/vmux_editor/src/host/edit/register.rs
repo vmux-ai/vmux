@@ -32,7 +32,7 @@ impl RegisterValue {
 
 #[derive(bevy_ecs::prelude::Component, Default)]
 pub struct Registers {
-    slots: BTreeMap<char, RegisterValue>,
+    pub slots: BTreeMap<char, RegisterValue>,
     pub clipboard_shadow: String,
 }
 
@@ -42,78 +42,30 @@ impl Registers {
     pub const SMALL_DELETE: char = '-';
 }
 
-pub struct RegistersOps<'a>(pub &'a Registers);
+pub struct RegisterLookup<'a>(pub Option<&'a RegisterValue>);
 
-impl<'a> RegistersOps<'a> {
-    fn is_clipboard(name: char) -> bool {
-        name == '+' || name == '*'
-    }
-
-    pub fn read(&self, name: Option<char>) -> Option<&'a RegisterValue> {
+impl<'a> From<(&'a Registers, Option<char>)> for RegisterLookup<'a> {
+    fn from((registers, name): (&'a Registers, Option<char>)) -> Self {
         let name = name.unwrap_or(Registers::UNNAMED);
         if name == Registers::BLACKHOLE {
-            return None;
+            return Self(None);
         }
-        let name = if Self::is_clipboard(name) {
+        let name = if matches!(name, '+' | '*') {
             Registers::UNNAMED
         } else {
             name
         };
-        self.0.slots.get(&name.to_ascii_lowercase())
+        Self(registers.slots.get(&name.to_ascii_lowercase()))
     }
 }
 
-pub struct RegistersMut<'a>(pub &'a mut Registers);
+struct NamedRegisterWrite;
 
-impl RegistersMut<'_> {
-    pub fn set(&mut self, name: char, value: RegisterValue) {
-        self.0.slots.insert(name, value);
-    }
-
-    pub fn set_unnamed(&mut self, value: RegisterValue) {
-        self.0.slots.insert(Registers::UNNAMED, value);
-    }
-
-    pub fn write_yank(&mut self, name: Option<char>, value: RegisterValue) {
-        if name == Some(Registers::BLACKHOLE) {
-            return;
-        }
-        match name {
-            Some(name) if !RegistersOps::is_clipboard(name) => {
-                self.write_named(name, value.clone());
-            }
-            _ => {
-                self.0.slots.insert('0', value.clone());
-            }
-        }
-        self.0.slots.insert(Registers::UNNAMED, value);
-    }
-
-    pub fn write_delete(&mut self, name: Option<char>, value: RegisterValue) {
-        if name == Some(Registers::BLACKHOLE) {
-            return;
-        }
-        match name {
-            Some(name) if !RegistersOps::is_clipboard(name) => {
-                self.write_named(name, value.clone());
-            }
-            _ => {
-                let ring = value.kind == RegisterKind::Linewise || value.text.contains('\n');
-                if ring {
-                    self.shift_numbered();
-                    self.0.slots.insert('1', value.clone());
-                } else {
-                    self.0.slots.insert(Registers::SMALL_DELETE, value.clone());
-                }
-            }
-        }
-        self.0.slots.insert(Registers::UNNAMED, value);
-    }
-
-    fn write_named(&mut self, name: char, value: RegisterValue) {
+impl From<(&mut Registers, char, RegisterValue)> for NamedRegisterWrite {
+    fn from((registers, name, value): (&mut Registers, char, RegisterValue)) -> Self {
         let lower = name.to_ascii_lowercase();
         if name.is_ascii_uppercase()
-            && let Some(existing) = self.0.slots.get(&lower)
+            && let Some(existing) = registers.slots.get(&lower)
         {
             let mut merged = existing.clone();
             if merged.kind == RegisterKind::Linewise && !merged.text.ends_with('\n') {
@@ -123,19 +75,64 @@ impl RegistersMut<'_> {
             if value.kind == RegisterKind::Linewise {
                 merged.kind = RegisterKind::Linewise;
             }
-            self.0.slots.insert(lower, merged);
-            return;
+            registers.slots.insert(lower, merged);
+            return Self;
         }
-        self.0.slots.insert(lower, value);
+        registers.slots.insert(lower, value);
+        Self
     }
+}
 
-    fn shift_numbered(&mut self) {
-        for slot in ('1'..='8').rev() {
-            let next = char::from(slot as u8 + 1);
-            if let Some(value) = self.0.slots.get(&slot).cloned() {
-                self.0.slots.insert(next, value);
+pub struct RegisterYank;
+
+impl From<(&mut Registers, Option<char>, RegisterValue)> for RegisterYank {
+    fn from((registers, name, value): (&mut Registers, Option<char>, RegisterValue)) -> Self {
+        if name == Some(Registers::BLACKHOLE) {
+            return Self;
+        }
+        match name {
+            Some(name) if !matches!(name, '+' | '*') => {
+                let _ = NamedRegisterWrite::from((&mut *registers, name, value.clone()));
+            }
+            _ => {
+                registers.slots.insert('0', value.clone());
             }
         }
+        registers.slots.insert(Registers::UNNAMED, value);
+        Self
+    }
+}
+
+pub struct RegisterDelete;
+
+impl From<(&mut Registers, Option<char>, RegisterValue)> for RegisterDelete {
+    fn from((registers, name, value): (&mut Registers, Option<char>, RegisterValue)) -> Self {
+        if name == Some(Registers::BLACKHOLE) {
+            return Self;
+        }
+        match name {
+            Some(name) if !matches!(name, '+' | '*') => {
+                let _ = NamedRegisterWrite::from((&mut *registers, name, value.clone()));
+            }
+            _ => {
+                let ring = value.kind == RegisterKind::Linewise || value.text.contains('\n');
+                if ring {
+                    for slot in ('1'..='8').rev() {
+                        let next = char::from(slot as u8 + 1);
+                        if let Some(existing) = registers.slots.get(&slot).cloned() {
+                            registers.slots.insert(next, existing);
+                        }
+                    }
+                    registers.slots.insert('1', value.clone());
+                } else {
+                    registers
+                        .slots
+                        .insert(Registers::SMALL_DELETE, value.clone());
+                }
+            }
+        }
+        registers.slots.insert(Registers::UNNAMED, value);
+        Self
     }
 }
 
@@ -146,59 +143,77 @@ mod tests {
     #[test]
     fn yank_populates_unnamed_and_zero() {
         let mut r = Registers::default();
-        RegistersMut(&mut r).write_yank(None, RegisterValue::charwise("hi"));
-        assert_eq!(RegistersOps(&r).read(None).unwrap().text, "hi");
-        assert_eq!(RegistersOps(&r).read(Some('0')).unwrap().text, "hi");
+        let _ = RegisterYank::from((&mut r, None, RegisterValue::charwise("hi")));
+        assert_eq!(RegisterLookup::from((&r, None)).0.unwrap().text, "hi");
+        assert_eq!(RegisterLookup::from((&r, Some('0'))).0.unwrap().text, "hi");
     }
 
     #[test]
     fn linewise_delete_shifts_the_numbered_ring() {
         let mut r = Registers::default();
-        RegistersMut(&mut r).write_delete(None, RegisterValue::linewise("first\n"));
-        RegistersMut(&mut r).write_delete(None, RegisterValue::linewise("second\n"));
-        assert_eq!(RegistersOps(&r).read(Some('1')).unwrap().text, "second\n");
-        assert_eq!(RegistersOps(&r).read(Some('2')).unwrap().text, "first\n");
-        assert_eq!(RegistersOps(&r).read(None).unwrap().text, "second\n");
+        let _ = RegisterDelete::from((&mut r, None, RegisterValue::linewise("first\n")));
+        let _ = RegisterDelete::from((&mut r, None, RegisterValue::linewise("second\n")));
+        assert_eq!(
+            RegisterLookup::from((&r, Some('1'))).0.unwrap().text,
+            "second\n"
+        );
+        assert_eq!(
+            RegisterLookup::from((&r, Some('2'))).0.unwrap().text,
+            "first\n"
+        );
+        assert_eq!(RegisterLookup::from((&r, None)).0.unwrap().text, "second\n");
     }
 
     #[test]
     fn small_delete_avoids_the_numbered_ring() {
         let mut r = Registers::default();
-        RegistersMut(&mut r).write_delete(None, RegisterValue::charwise("ab"));
+        let _ = RegisterDelete::from((&mut r, None, RegisterValue::charwise("ab")));
         assert_eq!(
-            RegistersOps(&r)
-                .read(Some(Registers::SMALL_DELETE))
+            RegisterLookup::from((&r, Some(Registers::SMALL_DELETE)))
+                .0
                 .unwrap()
                 .text,
             "ab"
         );
-        assert!(RegistersOps(&r).read(Some('1')).is_none());
+        assert!(RegisterLookup::from((&r, Some('1'))).0.is_none());
     }
 
     #[test]
     fn blackhole_discards_without_touching_unnamed() {
         let mut r = Registers::default();
-        RegistersMut(&mut r).write_yank(None, RegisterValue::charwise("keep"));
-        RegistersMut(&mut r)
-            .write_delete(Some(Registers::BLACKHOLE), RegisterValue::charwise("gone"));
-        assert_eq!(RegistersOps(&r).read(None).unwrap().text, "keep");
+        let _ = RegisterYank::from((&mut r, None, RegisterValue::charwise("keep")));
+        let _ = RegisterDelete::from((
+            &mut r,
+            Some(Registers::BLACKHOLE),
+            RegisterValue::charwise("gone"),
+        ));
+        assert_eq!(RegisterLookup::from((&r, None)).0.unwrap().text, "keep");
     }
 
     #[test]
     fn uppercase_register_appends() {
         let mut r = Registers::default();
-        RegistersMut(&mut r).write_yank(Some('a'), RegisterValue::charwise("one"));
-        RegistersMut(&mut r).write_yank(Some('A'), RegisterValue::charwise("two"));
-        assert_eq!(RegistersOps(&r).read(Some('a')).unwrap().text, "onetwo");
+        let _ = RegisterYank::from((&mut r, Some('a'), RegisterValue::charwise("one")));
+        let _ = RegisterYank::from((&mut r, Some('A'), RegisterValue::charwise("two")));
+        assert_eq!(
+            RegisterLookup::from((&r, Some('a'))).0.unwrap().text,
+            "onetwo"
+        );
     }
 
     #[test]
     fn yank_to_a_named_register_keeps_zero_untouched() {
         let mut r = Registers::default();
-        RegistersMut(&mut r).write_yank(None, RegisterValue::charwise("zero"));
-        RegistersMut(&mut r).write_yank(Some('b'), RegisterValue::charwise("named"));
-        assert_eq!(RegistersOps(&r).read(Some('0')).unwrap().text, "zero");
-        assert_eq!(RegistersOps(&r).read(Some('b')).unwrap().text, "named");
-        assert_eq!(RegistersOps(&r).read(None).unwrap().text, "named");
+        let _ = RegisterYank::from((&mut r, None, RegisterValue::charwise("zero")));
+        let _ = RegisterYank::from((&mut r, Some('b'), RegisterValue::charwise("named")));
+        assert_eq!(
+            RegisterLookup::from((&r, Some('0'))).0.unwrap().text,
+            "zero"
+        );
+        assert_eq!(
+            RegisterLookup::from((&r, Some('b'))).0.unwrap().text,
+            "named"
+        );
+        assert_eq!(RegisterLookup::from((&r, None)).0.unwrap().text, "named");
     }
 }

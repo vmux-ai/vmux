@@ -393,7 +393,7 @@ mod input_lifecycle_tests {
         fixture.flush();
         assert_eq!(fixture.buffer(), "original\n");
         assert_eq!(
-            crate::host::editor::EditorOps::read(fixture.app.world(), fixture.entity)
+            crate::host::editor::Edit::read(fixture.app.world(), fixture.entity)
                 .unwrap()
                 .core
                 .primary()

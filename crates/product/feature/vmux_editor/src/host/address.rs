@@ -64,12 +64,59 @@ fn capture(
         return;
     }
     let entity = vmux_ecs::UiStateWriteOps(&event).webview();
-    if let Ok(mut source) = sources.get_mut(entity) {
-        AddressSourceMut(&mut source).apply(patch);
-    } else {
-        let mut source = AddressSource::default();
-        AddressSourceMut(&mut source).apply(patch);
-        commands.entity(entity).insert(source);
+    let mut owned = None;
+    let mut existing = sources.get_mut(entity).ok();
+    let target = match existing.as_deref_mut() {
+        Some(source) => source,
+        None => owned.insert(AddressSource::default()),
+    };
+    if let Some(meta) = &patch.meta {
+        target.document_kind = Some(meta.kind);
+        target.directory_abs_path = None;
+    }
+    if let Some(view_mode) = &patch.view_mode {
+        target.view_mode = Some(view_mode.mode);
+    }
+    if let Some(directory) = &patch.directory {
+        target.directory_abs_path = Some(directory.abs_path.clone());
+    }
+    if let Some(breadcrumb) = &patch.breadcrumb {
+        target.breadcrumb_path.clone_from(&breadcrumb.path);
+        target.breadcrumb_pending = breadcrumb.pending;
+        target.breadcrumb_entries = breadcrumb
+            .entries
+            .iter()
+            .map(|entry| (entry.name.clone(), entry.path.clone(), entry.is_dir))
+            .collect();
+    }
+    if let Some(git) = &patch.git_state {
+        target.repo_root.clone_from(&git.repo_root);
+        target.branch.clone_from(&git.branch);
+    }
+    if let Some(checkout) = &patch.checkout {
+        target.checkout = Some((
+            checkout.path.clone(),
+            checkout.repository.clone(),
+            checkout.checkout.clone(),
+            checkout.read_only,
+        ));
+    }
+    if let Some(outline) = &patch.outline {
+        target.outline.clone_from(&outline.items);
+    }
+    if let Some(panel) = &patch.explorer_panel {
+        target.search_active = panel.search;
+    }
+    if let Some(viewport) = &patch.viewport
+        && let Some(line) = viewport.lines.first()
+    {
+        target.line = line.line_no;
+    }
+    if let Some(cursor) = &patch.cursor {
+        target.line = cursor.source_primary.line;
+    }
+    if let Some(owned) = owned {
+        commands.entity(entity).insert(owned);
     }
 }
 
@@ -96,84 +143,29 @@ fn capture_projects(
     }
 }
 
-struct AddressSourceMut<'a>(&'a mut AddressSource);
+type Documents<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static AddressSource,
+        &'static FileView,
+        &'static FileDocumentRevision,
+        &'static PageMetadata,
+        Option<&'static AddressContribution>,
+        Option<&'static vmux_ecs::WorkspaceKind>,
+    ),
+>;
 
-impl AddressSourceMut<'_> {
-    fn apply(&mut self, patch: &FileUiStatePatch) {
-        if let Some(meta) = &patch.meta {
-            self.0.document_kind = Some(meta.kind);
-            self.0.directory_abs_path = None;
-        }
-        if let Some(view_mode) = &patch.view_mode {
-            self.0.view_mode = Some(view_mode.mode);
-        }
-        if let Some(directory) = &patch.directory {
-            self.0.directory_abs_path = Some(directory.abs_path.clone());
-        }
-        if let Some(breadcrumb) = &patch.breadcrumb {
-            self.0.breadcrumb_path.clone_from(&breadcrumb.path);
-            self.0.breadcrumb_pending = breadcrumb.pending;
-            self.0.breadcrumb_entries = breadcrumb
-                .entries
-                .iter()
-                .map(|entry| (entry.name.clone(), entry.path.clone(), entry.is_dir))
-                .collect();
-        }
-        if let Some(git) = &patch.git_state {
-            self.0.repo_root.clone_from(&git.repo_root);
-            self.0.branch.clone_from(&git.branch);
-        }
-        if let Some(checkout) = &patch.checkout {
-            self.0.checkout = Some((
-                checkout.path.clone(),
-                checkout.repository.clone(),
-                checkout.checkout.clone(),
-                checkout.read_only,
-            ));
-        }
-        if let Some(outline) = &patch.outline {
-            self.0.outline.clone_from(&outline.items);
-        }
-        if let Some(panel) = &patch.explorer_panel {
-            self.0.search_active = panel.search;
-        }
-        if let Some(viewport) = &patch.viewport
-            && let Some(line) = viewport.lines.first()
-        {
-            self.0.line = line.line_no;
-        }
-        if let Some(cursor) = &patch.cursor {
-            self.0.line = cursor.source_primary.line;
-        }
-    }
+#[derive(bevy_ecs::system::SystemParam)]
+struct AddressHeader<'w, 's> {
+    sources: Documents<'w, 's>,
 }
 
-struct AddressBaseBuilder<'a>(&'a AddressSource);
-
-impl AddressBaseBuilder<'_> {
-    fn address(
-        &self,
-        owner: Entity,
-        view: &FileView,
-        revision: &FileDocumentRevision,
-        metadata: &PageMetadata,
-        workspace: Option<&vmux_ecs::WorkspaceKind>,
-    ) -> PageAddress {
-        let absolute = view.path.to_string_lossy().into_owned();
-        let crumbs = AddressCrumbsBuilder(self.0);
-        let root = crumbs.project_root(view);
-        let is_dir = self.0.directory_abs_path.as_deref() == Some(absolute.as_str());
-        let mut result = self.base_address(owner, view, revision, metadata, workspace, &absolute);
-        crumbs.append_path_crumbs(&mut result, view, &root, is_dir);
-        AddressSymbolCrumbs(self.0).append_symbol_crumbs(&mut result, is_dir);
-        result.search_active = self.0.search_active;
-        result.search_available = true;
-        result
-    }
-
+impl AddressHeader<'_, '_> {
     fn base_address(
-        &self,
         owner: Entity,
+        source: &AddressSource,
         view: &FileView,
         revision: &FileDocumentRevision,
         metadata: &PageMetadata,
@@ -214,7 +206,7 @@ impl AddressBaseBuilder<'_> {
             intent: Some(AddressIntent::Navigate { url: file_url }),
             ..Default::default()
         });
-        if let Some(url) = vmux_git::GitUrl::from_path(Path::new(&self.0.repo_root)) {
+        if let Some(url) = vmux_git::GitUrl::from_path(Path::new(&source.repo_root)) {
             result.contextual.push(AddressOption {
                 label_key: "git-title".to_string(),
                 icon: Some(vmux_api::BuiltinIcon::GitBranch),
@@ -222,7 +214,7 @@ impl AddressBaseBuilder<'_> {
                 ..Default::default()
             });
         }
-        if let Some((path, repository, checkout, read_only)) = &self.0.checkout
+        if let Some((path, repository, checkout, read_only)) = &source.checkout
             && *read_only
             && path == absolute
         {
@@ -231,7 +223,7 @@ impl AddressBaseBuilder<'_> {
                 icon: Some(vmux_api::BuiltinIcon::GitBranch),
                 intent: Some(AddressIntent::Checkout {
                     repository: repository.clone(),
-                    branch: self.0.branch.clone(),
+                    branch: source.branch.clone(),
                     checkout: checkout.clone(),
                 }),
                 ..Default::default()
@@ -241,79 +233,25 @@ impl AddressBaseBuilder<'_> {
     }
 }
 
-struct AddressCrumbsBuilder<'a>(&'a AddressSource);
-
-impl AddressCrumbsBuilder<'_> {
-    fn project_root(&self, view: &FileView) -> String {
-        self.0
-            .project_roots
-            .iter()
-            .filter(|path| view.path.starts_with(path))
-            .max_by_key(|path| Path::new(path).components().count())
-            .cloned()
-            .unwrap_or_else(|| self.0.repo_root.clone())
-    }
-    fn append_path_crumbs(
-        &self,
-        result: &mut PageAddress,
-        view: &FileView,
-        root: &str,
-        is_dir: bool,
-    ) {
-        let (relative, mut path) = match view.path.strip_prefix(root) {
-            Ok(relative) if !root.is_empty() => (relative, std::path::PathBuf::from(root)),
-            _ => (view.path.as_path(), std::path::PathBuf::from("/")),
-        };
-        let components = relative
-            .components()
-            .filter(|part| matches!(part, std::path::Component::Normal(_)))
-            .collect::<Vec<_>>();
-        for (index, component) in components.iter().enumerate() {
-            let parent = path.to_string_lossy().into_owned();
-            path.push(component.as_os_str());
-            let target = path.to_string_lossy().into_owned();
-            let mut options = Vec::new();
-            let pending = self.0.breadcrumb_path != parent || self.0.breadcrumb_pending;
-            if self.0.breadcrumb_path == parent {
-                for (name, entry_path, entry_is_dir) in &self.0.breadcrumb_entries {
-                    options.push(AddressOption::file(
-                        name.clone(),
-                        entry_path.clone(),
-                        *entry_is_dir,
-                    ));
-                }
-            }
-            result.paths.push(AddressCrumb {
-                entry: AddressOption::file(
-                    component.as_os_str().to_string_lossy().into_owned(),
-                    target,
-                    is_dir || index + 1 < components.len(),
-                ),
-                options,
-                on_open: Some(AddressIntent::Siblings { path: parent }),
-                pending,
-                active: index + 1 == components.len(),
-                ..Default::default()
-            });
-        }
-    }
+#[derive(bevy_ecs::system::SystemParam)]
+struct AddressSymbols<'w, 's> {
+    commands: Commands<'w, 's>,
 }
 
-struct AddressSymbolCrumbs<'a>(&'a AddressSource);
-
-impl AddressSymbolCrumbs<'_> {
-    fn append_symbol_crumbs(&self, result: &mut PageAddress, is_dir: bool) {
-        let s = self.0;
-        let reading_note = s.document_kind == Some(FileDocumentKind::Markdown)
-            && s.view_mode.is_none_or(|mode| mode == FileViewMode::Note);
+impl AddressSymbols<'_, '_> {
+    fn append(&self, source: &AddressSource, is_dir: bool, result: &mut PageAddress) {
+        let reading_note = source.document_kind == Some(FileDocumentKind::Markdown)
+            && source
+                .view_mode
+                .is_none_or(|mode| mode == FileViewMode::Note);
         let rows = if reading_note || is_dir {
             &[][..]
         } else {
-            s.outline.as_slice()
+            source.outline.as_slice()
         };
         let mut chain: Vec<usize> = Vec::new();
         for (index, row) in rows.iter().enumerate() {
-            if !row.contains(self.0.line) {
+            if !row.contains(source.line) {
                 continue;
             }
             while let Some(&open) = chain.last() {
@@ -333,11 +271,21 @@ impl AddressSymbolCrumbs<'_> {
                     break;
                 }
                 if sibling.depth == row.depth {
-                    options.push(Self::symbol_option(sibling));
+                    options.push(AddressOption {
+                        label: sibling.name.clone(),
+                        icon: Some(vmux_api::BuiltinIcon::Code),
+                        intent: Some(AddressIntent::Goto { line: sibling.line }),
+                        ..Default::default()
+                    });
                 }
             }
             result.symbols.push(AddressCrumb {
-                entry: Self::symbol_option(row),
+                entry: AddressOption {
+                    label: row.name.clone(),
+                    icon: Some(vmux_api::BuiltinIcon::Code),
+                    intent: Some(AddressIntent::Goto { line: row.line }),
+                    ..Default::default()
+                },
                 options,
                 active: level + 1 == chain.len(),
                 ..Default::default()
@@ -345,46 +293,84 @@ impl AddressSymbolCrumbs<'_> {
         }
     }
 
-    fn symbol_option(row: &OutlineRow) -> AddressOption {
-        AddressOption {
-            label: row.name.clone(),
-            icon: Some(vmux_api::BuiltinIcon::Code),
-            intent: Some(AddressIntent::Goto { line: row.line }),
-            ..Default::default()
-        }
+    fn commit(&mut self, entity: Entity, next: PageAddress) {
+        self.commands
+            .entity(entity)
+            .insert(AddressContribution(next.clone()));
+        self.commands
+            .trigger(UiStateWrite::<PageAddressUiState>::from_event(
+                entity,
+                &PageAddressUiStatePatch {
+                    address: Some(next),
+                    ..Default::default()
+                },
+            ));
     }
 }
 
-type Documents<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static AddressSource,
-        &'static FileView,
-        &'static FileDocumentRevision,
-        &'static PageMetadata,
-        Option<&'static AddressContribution>,
-        Option<&'static vmux_ecs::WorkspaceKind>,
-    ),
->;
-
-fn publish(sources: Documents, mut commands: Commands) {
-    for (entity, source, view, revision, metadata, current, workspace) in &sources {
-        let next = AddressBaseBuilder(source).address(entity, view, revision, metadata, workspace);
+fn publish(header: AddressHeader, mut symbols: AddressSymbols) {
+    for (entity, source, view, revision, metadata, current, workspace) in &header.sources {
+        let absolute = view.path.to_string_lossy().into_owned();
+        let is_dir = source.directory_abs_path.as_deref() == Some(absolute.as_str());
+        let mut next = AddressHeader::base_address(
+            entity,
+            source,
+            view,
+            revision,
+            metadata,
+            workspace,
+            absolute.as_str(),
+        );
+        let root = source
+            .project_roots
+            .iter()
+            .filter(|path| view.path.starts_with(path))
+            .max_by_key(|path| Path::new(path).components().count())
+            .cloned()
+            .unwrap_or_else(|| source.repo_root.clone());
+        let (relative, mut path) = match view.path.strip_prefix(&root) {
+            Ok(relative) if !root.is_empty() => (relative, std::path::PathBuf::from(&root)),
+            _ => (view.path.as_path(), std::path::PathBuf::from("/")),
+        };
+        let components = relative
+            .components()
+            .filter(|part| matches!(part, std::path::Component::Normal(_)))
+            .collect::<Vec<_>>();
+        for (index, component) in components.iter().enumerate() {
+            let parent = path.to_string_lossy().into_owned();
+            path.push(component.as_os_str());
+            let target = path.to_string_lossy().into_owned();
+            let mut options = Vec::new();
+            let pending = source.breadcrumb_path != parent || source.breadcrumb_pending;
+            if source.breadcrumb_path == parent {
+                for (name, entry_path, entry_is_dir) in &source.breadcrumb_entries {
+                    options.push(AddressOption::file(
+                        name.clone(),
+                        entry_path.clone(),
+                        *entry_is_dir,
+                    ));
+                }
+            }
+            next.paths.push(AddressCrumb {
+                entry: AddressOption::file(
+                    component.as_os_str().to_string_lossy().into_owned(),
+                    target,
+                    is_dir || index + 1 < components.len(),
+                ),
+                options,
+                on_open: Some(AddressIntent::Siblings { path: parent }),
+                pending,
+                active: index + 1 == components.len(),
+                ..Default::default()
+            });
+        }
+        symbols.append(source, is_dir, &mut next);
+        next.search_active = source.search_active;
+        next.search_available = true;
         if current.is_some_and(|current| current.0 == next) {
             continue;
         }
-        commands
-            .entity(entity)
-            .insert(AddressContribution(next.clone()));
-        commands.trigger(UiStateWrite::<PageAddressUiState>::from_event(
-            entity,
-            &PageAddressUiStatePatch {
-                address: Some(next),
-                ..Default::default()
-            },
-        ));
+        symbols.commit(entity, next);
     }
 }
 

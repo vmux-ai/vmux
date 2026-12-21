@@ -43,7 +43,7 @@ impl DocumentFixture {
                 version: protocol_version,
             },
         ));
-        let version = crate::host::editor::EditorOps::read(world, owner)
+        let version = crate::host::editor::Edit::read(world, owner)
             .unwrap()
             .core
             .content_version();
@@ -482,7 +482,7 @@ impl RequestFixture {
     }
 
     fn pending(&mut self) -> (Entity, crossbeam_channel::Sender<serde_json::Value>) {
-        let buffer = crate::host::editor::EditorOps::read(self.app.world(), self.view)
+        let buffer = crate::host::editor::Edit::read(self.app.world(), self.view)
             .unwrap()
             .core
             .content_version();

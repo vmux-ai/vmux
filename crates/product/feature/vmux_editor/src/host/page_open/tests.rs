@@ -117,11 +117,12 @@ impl EditorStack {
     }
 
     fn open_editors(&self, page: Entity) -> Vec<PathBuf> {
-        crate::host::explorer::ExplorerStateOps(
-            self.app.world().get::<ExplorerState>(page).unwrap(),
-        )
-        .open_editors()
-        .to_vec()
+        self.app
+            .world()
+            .get::<ExplorerState>(page)
+            .unwrap()
+            .open_editors
+            .clone()
     }
 
     fn url(&self, page: Entity) -> String {
@@ -258,7 +259,7 @@ fn code_page_opens_the_readme_in_the_owning_spaces_working_directory() {
     assert_eq!(stack.path(page), readme);
     assert_eq!(
         stack.url(page),
-        crate::host::editor::FileViewOps(&FileView { path: readme }).url()
+        crate::host::editor::FileViewPath(&readme).url()
     );
     stack.open("vmux://files/");
     let page = stack.page();

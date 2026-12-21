@@ -115,7 +115,7 @@ impl EditCoreItem<'_, '_> {
         {
             self.set_active(Selection {
                 anchor: r.start,
-                head: crate::host::edit::buffer::BufferOps(&self.buffer).prev_grapheme(r.end),
+                head: crate::host::edit::buffer::PrevGrapheme::from((&*self.buffer, r.end)).0,
             });
         }
         (false, None)

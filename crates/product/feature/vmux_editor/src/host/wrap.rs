@@ -169,8 +169,10 @@ mod tests {
     #[test]
     fn wrapped_rows_drive_cursor_and_selection_geometry() {
         let rope = Rope::from_str("abcdefghijkl\nshort\n");
-        let folds = crate::host::fold::FoldStateOps(&crate::fold::FoldState::default())
-            .view(rope.len_lines() as u32);
+        let folds = crate::host::fold::FoldView::from((
+            &crate::fold::FoldState::default(),
+            rope.len_lines() as u32,
+        ));
         let view = WrapView::new(&rope, &folds, WordWrap::On, 5, 80);
 
         assert_eq!(view.total_rows(), 5);

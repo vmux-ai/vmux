@@ -35,8 +35,10 @@ fn project(
         let line = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
             .char_to_coords(edit.core.primary().head)
             .0;
-        crate::host::edit::highlight_cache::HighlightCacheMut(&mut edit.hl)
-            .invalidate_from(line.saturating_sub(1));
+        let _ = crate::host::edit::highlight_cache::HighlightInvalidated::from((
+            &mut *edit.hl,
+            line.saturating_sub(1),
+        ));
     }
     if let Some(value) = event.outcome.yank.as_ref()
         && clipboard.write(entity, value.text.clone())
@@ -45,34 +47,34 @@ fn project(
     }
     if text_changed {
         let regions = crate::host::fold::FoldIndent(&edit.core.buffer.rope).regions();
-        crate::host::fold::FoldStateMut(&mut edit.folds).set_regions(regions);
+        let _ = crate::host::fold::FoldRegionsUpdated::from((&mut *edit.folds, regions));
         edit.sync_fold_view();
     }
     {
         let total = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer).len_lines() as u32;
         let caret_line = edit.core.cursor_pos().line;
-        if crate::host::fold::FoldStateOps(&edit.folds)
-            .view(total)
-            .is_hidden(caret_line)
-        {
-            crate::host::fold::FoldStateMut(&mut edit.folds).reveal(caret_line);
+        if crate::host::fold::FoldView::from((&*edit.folds, total)).is_hidden(caret_line) {
+            let _ = crate::host::fold::FoldRevealed::from((&mut *edit.folds, caret_line));
             edit.sync_fold_view();
             fold_changed = true;
         }
     }
-    if let Some(top) = crate::host::viewport::FileViewportScroll(&vp).autoscroll(&mut edit) {
-        if let Some(scroll) = crate::host::viewport::FileViewportMut(&mut vp).set_top(top)
+    if let Some(top) = crate::host::viewport::AutoscrollTarget::from((&*vp, &mut edit)).0 {
+        if let Some(scroll) = crate::host::viewport::ViewportScrollDelta::from((&mut *vp, top)).0
             && browsers.can_emit_to(&entity)
         {
             commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &scroll));
         }
         edit.core.viewport.top_row = vp.top_row;
     }
-    let vpc = *vp;
-    if text_changed
-        || fold_changed
-        || crate::host::viewport::FileViewportScroll(&vpc).left_render_band(top_before)
-    {
+    let overscan = vmux_ecs::scroll::Overscan::new(
+        vp.rows,
+        vmux_ecs::scroll::EDITOR_OVERSCAN_K,
+        vmux_ecs::scroll::OVERSCAN_FLOOR,
+        vmux_ecs::scroll::OVERSCAN_CAP,
+    )
+    .rows();
+    if text_changed || fold_changed || vp.top_row.abs_diff(top_before) > overscan / 2 {
         commands.trigger(ViewportRenderRequest::new(entity));
     }
     if text_changed || cursor_stale || fold_changed {

@@ -2,7 +2,7 @@ use super::document::{Carets, Mode, Navigation, Revision, SearchState, Transacti
 use super::undo::History;
 use std::ops::Range;
 
-use crate::host::edit::buffer::{BufferOps, TextBufferMut, TextBufferOps};
+use crate::host::edit::buffer::{NextGrapheme, TextBufferOps};
 use bevy_ecs::query::QueryData;
 
 use crate::edit::buffer::TextBuffer;
@@ -159,10 +159,8 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         let r = sel.range();
         match self.mode.value {
             EditMode::Visual => {
-                r.start
-                    ..BufferOps(self.buffer)
-                        .next_grapheme(r.end)
-                        .min(TextBufferOps(self.buffer).len_chars())
+                let end = NextGrapheme::from((self.buffer, r.end)).0;
+                r.start..end.min(self.buffer.rope.len_chars())
             }
             EditMode::VisualLine => self.expand_linewise(r),
             _ => r,
@@ -370,7 +368,8 @@ impl EditCoreItem<'_, '_> {
     }
 
     fn buf_insert(&mut self, at: usize, text: &str) {
-        TextBufferMut(&mut self.buffer).insert(at, text);
+        let pos = at.min(self.buffer.rope.len_chars());
+        self.buffer.rope.insert(pos, text);
         let n = text.chars().count();
         for mark in self.navigation.marks.values_mut() {
             if *mark > at {
@@ -381,7 +380,8 @@ impl EditCoreItem<'_, '_> {
     }
 
     fn buf_remove(&mut self, range: Range<usize>) {
-        TextBufferMut(&mut self.buffer).remove(range.clone());
+        let end = range.end.min(self.buffer.rope.len_chars());
+        self.buffer.rope.remove(range.start.min(end)..end);
         let n = range.end - range.start;
         for mark in self.navigation.marks.values_mut() {
             if *mark >= range.end {
@@ -390,14 +390,10 @@ impl EditCoreItem<'_, '_> {
                 *mark = range.start;
             }
         }
-        self.slide_inactive(|pos| {
-            if pos >= range.end {
-                pos - n
-            } else if pos > range.start {
-                range.start
-            } else {
-                pos
-            }
+        self.slide_inactive(|pos| match pos {
+            p if p >= range.end => p - n,
+            p if p > range.start => range.start,
+            p => p,
         });
     }
 

@@ -6,8 +6,8 @@ use vmux_ecs::UiEvent;
 use vmux_ecs::event::{ExplorerGoto, ExplorerSearchEvent};
 
 use super::{
-    ExplorerSearchCompleted, ExplorerSearchQuery, ExplorerSearchQueryOps, ExplorerSearchResults,
-    GlobalSearchDirty, GlobalSearchRequest, PendingGlobalSearch, PendingGlobalSearchMut,
+    ExplorerSearchCompleted, ExplorerSearchQuery, ExplorerSearchResults, GlobalSearchDirty,
+    GlobalSearchRequest, PendingGlobalSearch,
 };
 use crate::host::editor::FileView;
 use crate::host::explorer::panel::StackExplorerVisibility;
@@ -67,7 +67,8 @@ fn apply(
             .iter()
             .find(|(_, view, _)| view.path == request.target_path)
         else {
-            if !PendingGlobalSearchMut(&mut pending_request).retry() {
+            pending_request.retries_left = pending_request.retries_left.saturating_sub(1);
+            if pending_request.retries_left == 0 {
                 commands.entity(pending_entity).despawn();
             }
             continue;
@@ -134,12 +135,10 @@ fn adopt_completed(
         return;
     };
     if query.generation != trigger.generation
-        || !ExplorerSearchQueryOps(query).matches_form(
-            &trigger.query,
-            trigger.regex,
-            trigger.case_sensitive,
-            trigger.whole_word,
-        )
+        || query.query != trigger.query
+        || query.regex != trigger.regex
+        || query.case_sensitive != trigger.case_sensitive
+        || query.whole_word != trigger.whole_word
     {
         return;
     }

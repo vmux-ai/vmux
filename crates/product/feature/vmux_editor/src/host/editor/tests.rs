@@ -19,12 +19,18 @@ fn document_revision_changes_only_when_the_path_changes() {
     };
     let mut revision = FileDocumentRevision::default();
 
-    crate::host::editor::FileViewMut(&mut view)
-        .replace_path(PathBuf::from("/w/src/main.rs"), &mut revision);
+    let _ = crate::host::editor::FilePathReplaced::from((
+        &mut view,
+        &mut revision,
+        PathBuf::from("/w/src/main.rs"),
+    ));
     assert_eq!(revision.0, 1);
 
-    crate::host::editor::FileViewMut(&mut view)
-        .replace_path(PathBuf::from("/w/src/lib.rs"), &mut revision);
+    let _ = crate::host::editor::FilePathReplaced::from((
+        &mut view,
+        &mut revision,
+        PathBuf::from("/w/src/lib.rs"),
+    ));
     assert_eq!(revision.0, 2);
 }
 
@@ -38,11 +44,11 @@ fn document_kind_is_owned_by_the_file_view() {
     };
 
     assert_eq!(
-        crate::host::editor::FileViewOps(&markdown).document_kind(),
+        crate::host::editor::FileViewPath(&markdown.path).document_kind(),
         vmux_ecs::event::FileDocumentKind::Markdown
     );
     assert_eq!(
-        crate::host::editor::FileViewOps(&source).document_kind(),
+        crate::host::editor::FileViewPath(&source.path).document_kind(),
         vmux_ecs::event::FileDocumentKind::Text
     );
 }
@@ -103,7 +109,7 @@ impl Session {
     }
 
     fn encoding(&self) -> FileEncoding {
-        crate::host::editor::EditorOps::read(self.app.world(), self.entity)
+        crate::host::editor::Edit::read(self.app.world(), self.entity)
             .expect("a loaded buffer")
             .core
             .buffer
@@ -190,7 +196,7 @@ impl Session {
 
     fn text(&self) -> String {
         crate::host::edit::buffer::TextBufferOps(
-            crate::host::editor::EditorOps::read(self.app.world(), self.entity)
+            crate::host::editor::Edit::read(self.app.world(), self.entity)
                 .unwrap()
                 .core
                 .buffer,
@@ -325,7 +331,7 @@ fn a_file_that_would_not_decode_can_be_reopened_from_the_failure_itself() {
 
     assert_eq!(session.failure(), Some(LoadFailure::Undecodable));
     assert!(
-        crate::host::editor::EditorOps::read(session.app.world(), session.entity).is_none(),
+        crate::host::editor::Edit::read(session.app.world(), session.entity).is_none(),
         "no buffer is loaded, so the footer chooser has nothing to hang off"
     );
 
@@ -457,10 +463,7 @@ fn archiving_the_editor_moves_unsaved_buffers_and_undo_without_saving() {
         .world_mut()
         .get_mut::<PageMetadata>(session.entity)
         .unwrap()
-        .url = crate::host::editor::FileViewOps(&FileView {
-        path: session.dir.path().join("main.rs"),
-    })
-    .url();
+        .url = crate::host::editor::FileViewPath(&session.dir.path().join("main.rs")).url();
     session.write("main.rs", "original\n");
     session.write("lib.rs", "other\n");
     session.settle();
@@ -699,14 +702,14 @@ fn least_recent_clean_buffer_reloads_after_capacity_eviction() {
     )
     .emit_world(session.app.world_mut());
     session.app.world_mut().flush();
-    let line = crate::host::editor::EditorOps::read(session.app.world(), session.entity)
+    let line = crate::host::editor::Edit::read(session.app.world(), session.entity)
         .unwrap()
         .cursor_line();
     assert_eq!(line, 1);
     session.navigate_to("1.rs");
     session.navigate_to("0.rs");
     assert_eq!(
-        crate::host::editor::EditorOps::read(session.app.world(), session.entity)
+        crate::host::editor::Edit::read(session.app.world(), session.entity)
             .unwrap()
             .cursor_line(),
         line
@@ -716,7 +719,7 @@ fn least_recent_clean_buffer_reloads_after_capacity_eviction() {
     }
     session.navigate_to("0.rs");
     assert_eq!(
-        crate::host::editor::EditorOps::read(session.app.world(), session.entity)
+        crate::host::editor::Edit::read(session.app.world(), session.entity)
             .unwrap()
             .cursor_line(),
         0

@@ -87,7 +87,7 @@ pub(super) struct ExplorerTreeLookup<'w, 's> {
 impl ExplorerTreeLookup<'_, '_> {
     pub(super) fn create_parent(&self, tree: Entity, selected: &Path) -> Option<PathBuf> {
         let tree_state = self.trees.get(tree).ok()?;
-        let root = super::ExplorerTreeOps(tree_state).root();
+        let root = tree_state.root.as_path();
         if selected.as_os_str().is_empty() {
             return Some(root.to_path_buf());
         }
@@ -124,21 +124,18 @@ struct ExplorerTreeActions<'w, 's> {
     trees: Query<'w, 's, (Entity, &'static mut ExplorerTree)>,
     directories: DirectoryQuery<'w, 's>,
     browsers: crate::host::delivery::Surface<'w, 's>,
+    clock: Option<Res<'w, vmux_ecs::time::Clock>>,
     commands: Commands<'w, 's>,
 }
 
 impl ExplorerTreeActions<'_, '_> {
-    fn find_directory(
-        &self,
-        tree_entity: Entity,
-        path: &Path,
-    ) -> Option<(Entity, bool, bool, bool)> {
-        for (entity, parent, dir, expanded, entries, loading) in &self.directories {
-            if parent.parent() == tree_entity && dir.path == path {
-                return Some((entity, expanded, entries.is_some(), loading.is_some()));
-            }
-        }
-        None
+    fn find_directory(&self, tree: Entity, path: &Path) -> Option<(Entity, bool, bool, bool)> {
+        self.directories
+            .iter()
+            .find(|(_, p, d, ..)| p.parent() == tree && d.path == path)
+            .map(|(e, _, _, expanded, entries, loading)| {
+                (e, expanded, entries.is_some(), loading.is_some())
+            })
     }
 
     fn ensure_and_load(
@@ -152,7 +149,7 @@ impl ExplorerTreeActions<'_, '_> {
         let Ok((_, mut tree)) = self.trees.get_mut(tree_entity) else {
             return false;
         };
-        super::ExplorerTreeMut(&mut tree).use_now();
+        let _ = super::ExplorerTreeTouched::from((&mut *tree, self.clock.as_deref()));
         let mut changed = false;
         match existing {
             Some((dir_entity, expanded, has_entries, is_loading)) => {
@@ -163,7 +160,8 @@ impl ExplorerTreeActions<'_, '_> {
                     changed = true;
                 }
                 if force || (!is_loading && !has_entries) {
-                    let generation = super::ExplorerTreeMut(&mut tree).next_generation();
+                    tree.generation = tree.generation.wrapping_add(1).max(1);
+                    let generation = tree.generation;
                     self.commands
                         .entity(dir_entity)
                         .insert(ExplorerDirectoryLoading { generation });
@@ -177,7 +175,8 @@ impl ExplorerTreeActions<'_, '_> {
                 }
             }
             None => {
-                let generation = super::ExplorerTreeMut(&mut tree).next_generation();
+                tree.generation = tree.generation.wrapping_add(1).max(1);
+                let generation = tree.generation;
                 let mut spawned = self.commands.spawn((
                     ChildOf(tree_entity),
                     ExplorerDirectory {
@@ -202,20 +201,17 @@ impl ExplorerTreeActions<'_, '_> {
     }
 
     fn rows(&self, tree_entity: Entity, root: &Path) -> Vec<TreeRow> {
-        let mut index: HashMap<&Path, (bool, bool, Option<&[FileDirEntry]>)> = HashMap::new();
-        for (_, parent, dir, expanded, entries, loading) in &self.directories {
-            if parent.parent() != tree_entity {
-                continue;
-            }
-            index.insert(
-                dir.path.as_path(),
+        let index: HashMap<&Path, (bool, bool, Option<&[FileDirEntry]>)> = self
+            .directories
+            .iter()
+            .filter(|(_, parent, ..)| parent.parent() == tree_entity)
+            .map(|(_, _, dir, expanded, entries, loading)| {
                 (
-                    expanded,
-                    loading.is_some(),
-                    entries.map(|entries| entries.0.as_slice()),
-                ),
-            );
-        }
+                    dir.path.as_path(),
+                    (expanded, loading.is_some(), entries.map(|e| e.0.as_slice())),
+                )
+            })
+            .collect();
         let mut rows = Vec::new();
         Self::append_rows(&index, root, 0, &mut rows);
         rows
@@ -232,10 +228,9 @@ impl ExplorerTreeActions<'_, '_> {
         };
         for entry in *entries {
             let path = Path::new(&entry.path);
-            let (expanded, loading) = match index.get(path) {
-                Some((expanded, loading, _)) => (entry.is_dir && *expanded, *loading),
-                None => (false, false),
-            };
+            let (expanded, loading) = index
+                .get(path)
+                .map_or((false, false), |(e, l, _)| (entry.is_dir && *e, *l));
             rows.push(TreeRow {
                 name: entry.name.clone(),
                 path: entry.path.clone(),
@@ -257,14 +252,13 @@ impl ExplorerTreeActions<'_, '_> {
         state: &mut ExplorerState,
         tree_entity: Entity,
     ) {
-        let root = match self.trees.get(tree_entity) {
-            Ok((_, tree)) => super::ExplorerTreeOps(tree).root().to_path_buf(),
-            Err(_) => return,
+        let Ok((_, tree)) = self.trees.get(tree_entity) else {
+            return;
         };
-        let current_dir = if current.is_dir() {
-            current
-        } else {
-            current.parent().unwrap_or(current)
+        let root = tree.root.clone();
+        let current_dir = match current.is_dir() {
+            true => current,
+            false => current.parent().unwrap_or(current),
         };
         let Ok(relative) = current_dir.strip_prefix(&root) else {
             return;
@@ -275,11 +269,12 @@ impl ExplorerTreeActions<'_, '_> {
             dir.push(component);
             tree_changed |= self.ensure_and_load(tree_entity, &dir, true, false);
         }
-        if tree_changed {
-            self.commands.trigger(ExplorerTreeChanged(tree_entity));
-            state.focus_path = Some(current.to_path_buf());
-            self.commands.entity(entity).insert(ExplorerTreeDirty);
+        if !tree_changed {
+            return;
         }
+        self.commands.trigger(ExplorerTreeChanged(tree_entity));
+        state.focus_path = Some(current.to_path_buf());
+        self.commands.entity(entity).insert(ExplorerTreeDirty);
     }
 
     fn focus(
@@ -292,7 +287,12 @@ impl ExplorerTreeActions<'_, '_> {
         if !self.browsers.can_emit_to(&entity) {
             return;
         }
-        let effect = super::ExplorerStateMut(state).focus_effect(current, reveal);
+        state.focus_revision = state.focus_revision.wrapping_add(1).max(1);
+        let effect = vmux_ecs::event::ExplorerFocusEvent {
+            revision: state.focus_revision,
+            path: current.to_string_lossy().into_owned(),
+            reveal,
+        };
         self.commands
             .trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &effect));
     }

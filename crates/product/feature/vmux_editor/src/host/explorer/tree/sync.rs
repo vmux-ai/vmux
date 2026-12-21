@@ -48,14 +48,14 @@ fn init_state(
         let root = crate::host::directory::DirectoryPath(&view.path).project_root();
         if let Some(tree_of) = tree_of
             && let Ok((_, tree)) = actions.trees.get(tree_of.0)
-            && super::super::ExplorerTreeOps(tree).answers_for(&root)
+            && tree.root == root
         {
             continue;
         }
         state.focus_path = None;
         let mut selected = None;
         for (tree_entity, tree) in &actions.trees {
-            if super::super::ExplorerTreeOps(tree).answers_for(&root) {
+            if tree.root == root {
                 selected = Some(tree_entity);
                 break;
             }
@@ -67,7 +67,8 @@ fn init_state(
             }
             None => {
                 let mut tree = ExplorerTree::new(root.clone());
-                let generation = super::super::ExplorerTreeMut(&mut tree).next_generation();
+                tree.generation = tree.generation.wrapping_add(1).max(1);
+                let generation = tree.generation;
                 let tree_entity = actions.commands.spawn(tree).id();
                 let dir_entity = actions
                     .commands
@@ -178,7 +179,7 @@ fn drain_dir_loads(
         let Ok((_, mut tree)) = actions.trees.get_mut(pending.tree) else {
             continue;
         };
-        super::super::ExplorerTreeMut(&mut tree).use_now();
+        let _ = super::super::ExplorerTreeTouched::from((&mut *tree, actions.clock.as_deref()));
         let mut ahead = Vec::new();
         if expanded {
             for entry in &entries {
@@ -263,8 +264,12 @@ fn emit(
         let Ok((_, tree)) = actions.trees.get(tree_of.0) else {
             continue;
         };
-        let root = super::super::ExplorerTreeOps(tree).root().to_path_buf();
-        let root_name = super::super::ExplorerTreeOps(tree).root_name();
+        let root = tree.root.clone();
+        let root_name = tree
+            .root
+            .file_name()
+            .map(|name| name.to_string_lossy().to_uppercase())
+            .unwrap_or_else(|| tree.root.to_string_lossy().to_uppercase());
         let rows = actions.rows(tree_of.0, &root);
         let root_loading = actions
             .find_directory(tree_of.0, &root)

@@ -1,4 +1,6 @@
 use super::*;
+use crate::edit::register::{RegisterDelete, RegisterYank};
+use crate::host::edit::buffer::{NextGrapheme, TextBufferOps};
 
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub(super) fn operator_span(
@@ -59,20 +61,16 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
                         return Some((self.expand_linewise(start..end), RegisterKind::Linewise));
                     }
                     MotionKind::Inclusive => {
-                        end = crate::host::edit::buffer::BufferOps(self.buffer)
-                            .next_grapheme(end)
-                            .min(crate::host::edit::buffer::TextBufferOps(self.buffer).len_chars());
+                        end = NextGrapheme::from((self.buffer, end))
+                            .0
+                            .min(TextBufferOps(self.buffer).len_chars());
                     }
                     MotionKind::Exclusive => {
-                        let (end_line, end_col) =
-                            crate::host::edit::buffer::TextBufferOps(self.buffer)
-                                .char_to_coords(end);
+                        let ops = TextBufferOps(self.buffer);
+                        let (end_line, end_col) = ops.char_to_coords(end);
                         if end_col == 0 && end > start && end_line > 0 {
                             let prev = end_line - 1;
-                            let prev_end = crate::host::edit::buffer::TextBufferOps(self.buffer)
-                                .line_to_char(prev)
-                                + crate::host::edit::buffer::TextBufferOps(self.buffer)
-                                    .line_len_chars(prev);
+                            let prev_end = ops.line_to_char(prev) + ops.line_len_chars(prev);
                             if prev_end >= start {
                                 end = prev_end;
                                 if start <= self.first_non_blank(start) {
@@ -137,8 +135,7 @@ impl EditCoreItem<'_, '_> {
             Operator::Yank => {
                 let text: String = self.buffer.rope.slice(range.clone()).chars().collect();
                 let value = RegisterValue { text, kind };
-                crate::edit::register::RegistersMut(&mut self.registers)
-                    .write_yank(register, value.clone());
+                let _ = RegisterYank::from((&mut *self.registers, register, value.clone()));
                 if was_visual {
                     self.mode.value = EditMode::Normal;
                 }
@@ -149,12 +146,10 @@ impl EditCoreItem<'_, '_> {
                 let text: String = self.buffer.rope.slice(range.clone()).chars().collect();
                 let had_newline = text.ends_with('\n');
                 let value = RegisterValue { text, kind };
-                crate::edit::register::RegistersMut(&mut self.registers)
-                    .write_delete(register, value.clone());
+                let _ = RegisterDelete::from((&mut *self.registers, register, value.clone()));
                 self.checkpoint(Group::Other);
                 if operator == Operator::Change && kind == RegisterKind::Linewise {
-                    let (line, _) = crate::host::edit::buffer::TextBufferOps(&self.buffer)
-                        .char_to_coords(range.start);
+                    let (line, _) = TextBufferOps(&self.buffer).char_to_coords(range.start);
                     let indent = self.line_indent(line);
                     self.buf_remove(range.clone());
                     self.mode.value = EditMode::Insert;
@@ -168,9 +163,7 @@ impl EditCoreItem<'_, '_> {
                     } else if was_visual {
                         self.mode.value = EditMode::Normal;
                     }
-                    let at = range
-                        .start
-                        .min(crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars());
+                    let at = range.start.min(TextBufferOps(&self.buffer).len_chars());
                     let caret = if kind == RegisterKind::Linewise {
                         self.first_non_blank(at)
                     } else {

@@ -43,82 +43,95 @@ impl History {
     }
 }
 
-pub struct HistoryOps<'a>(pub &'a History);
+pub struct HistoryPush;
 
-impl HistoryOps<'_> {
-    pub fn len(&self) -> usize {
-        self.0.nodes.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.nodes.len() <= 1
-    }
-}
-
-pub struct HistoryMut<'a>(pub &'a mut History);
-
-impl HistoryMut<'_> {
-    fn sync(&mut self, rope: &Rope, selections: &[Selection], rev: u64) {
-        let node = &mut self.0.nodes[self.0.current];
+impl From<(&mut History, &Rope, &[Selection], u64)> for HistoryPush {
+    fn from((history, rope, selections, rev): (&mut History, &Rope, &[Selection], u64)) -> Self {
+        let node = &mut history.nodes[history.current];
         node.rope = rope.clone();
         node.selections = selections.to_vec();
         node.rev = rev;
-    }
-
-    pub fn push(&mut self, rope: &Rope, selections: &[Selection], rev: u64) {
-        self.sync(rope, selections, rev);
-        let seq = self.0.next_seq;
-        self.0.next_seq += 1;
-        let node = Node {
+        let seq = history.next_seq;
+        history.next_seq += 1;
+        let next = Node {
             rope: rope.clone(),
             selections: selections.to_vec(),
             rev,
             seq,
-            parent: Some(self.0.current),
+            parent: Some(history.current),
             children: Vec::new(),
         };
-        self.0.nodes.push(node);
-        let index = self.0.nodes.len() - 1;
-        self.0.nodes[self.0.current].children.push(index);
-        self.0.current = index;
+        history.nodes.push(next);
+        let index = history.nodes.len() - 1;
+        history.nodes[history.current].children.push(index);
+        history.current = index;
+        Self
     }
+}
 
-    fn restore(&mut self, index: usize) -> Restored {
-        self.0.current = index;
-        let node = &self.0.nodes[index];
-        Restored {
-            rope: node.rope.clone(),
-            selections: node.selections.clone(),
-            rev: node.rev,
-        }
+pub struct HistoryUndo(pub Option<Restored>);
+
+impl From<(&mut History, &Rope, &[Selection], u64)> for HistoryUndo {
+    fn from((history, rope, selections, rev): (&mut History, &Rope, &[Selection], u64)) -> Self {
+        let node = &mut history.nodes[history.current];
+        node.rope = rope.clone();
+        node.selections = selections.to_vec();
+        node.rev = rev;
+        let Some(parent) = history.nodes[history.current].parent else {
+            return Self(None);
+        };
+        history.current = parent;
+        let restored = &history.nodes[parent];
+        Self(Some(Restored {
+            rope: restored.rope.clone(),
+            selections: restored.selections.clone(),
+            rev: restored.rev,
+        }))
     }
+}
 
-    pub fn undo(&mut self, rope: &Rope, selections: &[Selection], rev: u64) -> Option<Restored> {
-        self.sync(rope, selections, rev);
-        let parent = self.0.nodes[self.0.current].parent?;
-        Some(self.restore(parent))
+pub struct HistoryRedo(pub Option<Restored>);
+
+impl From<(&mut History, &Rope, &[Selection], u64)> for HistoryRedo {
+    fn from((history, rope, selections, rev): (&mut History, &Rope, &[Selection], u64)) -> Self {
+        let node = &mut history.nodes[history.current];
+        node.rope = rope.clone();
+        node.selections = selections.to_vec();
+        node.rev = rev;
+        let Some(&child) = history.nodes[history.current].children.last() else {
+            return Self(None);
+        };
+        history.current = child;
+        let restored = &history.nodes[child];
+        Self(Some(Restored {
+            rope: restored.rope.clone(),
+            selections: restored.selections.clone(),
+            rev: restored.rev,
+        }))
     }
+}
 
-    pub fn redo(&mut self, rope: &Rope, selections: &[Selection], rev: u64) -> Option<Restored> {
-        self.sync(rope, selections, rev);
-        let child = *self.0.nodes[self.0.current].children.last()?;
-        Some(self.restore(child))
-    }
+pub struct HistoryTimeStep(pub Option<Restored>);
 
-    pub fn step_time(
-        &mut self,
-        rope: &Rope,
-        selections: &[Selection],
-        rev: u64,
-        forward: bool,
-        count: usize,
-    ) -> Option<Restored> {
-        self.sync(rope, selections, rev);
-        let mut index = self.0.current;
+impl From<(&mut History, &Rope, &[Selection], u64, bool, usize)> for HistoryTimeStep {
+    fn from(
+        (history, rope, selections, rev, forward, count): (
+            &mut History,
+            &Rope,
+            &[Selection],
+            u64,
+            bool,
+            usize,
+        ),
+    ) -> Self {
+        let node = &mut history.nodes[history.current];
+        node.rope = rope.clone();
+        node.selections = selections.to_vec();
+        node.rev = rev;
+        let mut index = history.current;
         for _ in 0..count.max(1) {
-            let seq = self.0.nodes[index].seq;
-            let next = self
-                .0
+            let seq = history.nodes[index].seq;
+            let next = history
                 .nodes
                 .iter()
                 .enumerate()
@@ -130,7 +143,16 @@ impl HistoryMut<'_> {
                 None => break,
             }
         }
-        (index != self.0.current).then(|| self.restore(index))
+        if index == history.current {
+            return Self(None);
+        }
+        history.current = index;
+        let restored = &history.nodes[index];
+        Self(Some(Restored {
+            rope: restored.rope.clone(),
+            selections: restored.selections.clone(),
+            rev: restored.rev,
+        }))
     }
 }
 

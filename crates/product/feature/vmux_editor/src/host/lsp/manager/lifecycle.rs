@@ -25,7 +25,7 @@ use super::{
 use crate::host::editor::{EditReadOnly, FileView};
 use crate::host::language::LspEditDirty;
 use crate::lsp::ServerKey;
-use crate::lsp::registry::LspRegistry;
+use crate::lsp::registry::{LspRegistry, ResolvedServer};
 use crate::lsp::store;
 
 pub(super) struct ServersPlugin;
@@ -287,9 +287,7 @@ fn prepare_servers(
             commands.entity(entity).insert(LspOpened);
             continue;
         };
-        let Some(mut spec) =
-            crate::lsp::registry::LspRegistryOps(&registry).server(extension, &overrides)
-        else {
+        let Some(mut spec) = ResolvedServer::from((*registry, extension, &overrides)).0 else {
             commands.entity(entity).insert(LspOpened);
             continue;
         };

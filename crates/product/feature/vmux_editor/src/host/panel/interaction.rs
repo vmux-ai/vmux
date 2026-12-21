@@ -3,11 +3,11 @@ use vmux_ecs::UiEvent;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::event::FilePanelPick;
+use vmux_ecs::event::{FilePanelContent, FilePanelFocusTarget, FilePanelPick};
 
 use super::{
-    FilePanel, FilePanelChooseRequest, FilePanelDismissRequest, FilePanelMut, FilePanelNextRequest,
-    FilePanelPicker, FilePanelPreviousRequest,
+    FilePanel, FilePanelChooseRequest, FilePanelDismissRequest, FilePanelNextRequest,
+    FilePanelPreviousRequest, FilePanelSource, PanelWriter,
 };
 use crate::host::editor::Edit;
 use crate::lsp::manager::LspLine;
@@ -40,9 +40,19 @@ fn select_next_item(
     let Ok(mut panel) = panels.get_mut(entity) else {
         return;
     };
-    if !FilePanelPicker(&mut panel).select_next() {
+    let len = match panel.state.content.as_ref() {
+        Some(FilePanelContent::References { items }) => items.len(),
+        Some(FilePanelContent::Completion { items, .. }) => items.len(),
+        None => 0,
+    };
+    if len == 0 {
         return;
     }
+    let selected = ((panel.state.selected as usize + 1) % len) as u32;
+    if selected == panel.state.selected {
+        return;
+    }
+    panel.state.selected = selected;
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
 }
 
@@ -55,9 +65,19 @@ fn select_previous_item(
     let Ok(mut panel) = panels.get_mut(entity) else {
         return;
     };
-    if !FilePanelPicker(&mut panel).select_previous() {
+    let len = match panel.state.content.as_ref() {
+        Some(FilePanelContent::References { items }) => items.len(),
+        Some(FilePanelContent::Completion { items, .. }) => items.len(),
+        None => 0,
+    };
+    if len == 0 {
         return;
     }
+    let selected = ((panel.state.selected as usize + len - 1) % len) as u32;
+    if selected == panel.state.selected {
+        return;
+    }
+    panel.state.selected = selected;
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
 }
 
@@ -78,7 +98,7 @@ fn choose_item(
         };
         (
             panel.origin,
-            matches!(panel.source, super::FilePanelSource::Completion),
+            matches!(panel.source, FilePanelSource::Completion),
         )
     };
     let stale = origin.is_some_and(|origin| {
@@ -93,39 +113,62 @@ fn choose_item(
         return;
     };
     if stale {
-        FilePanelMut(&mut panel).reset();
+        panel.origin = None;
+        panel.source = FilePanelSource::None;
+        panel.completion = None;
+        panel.state.content = None;
+        panel.state.selected = 0;
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
         return;
     }
-    let mut chosen = false;
-    if let Some(item) = FilePanelPicker(&mut panel).choose_reference(trigger.event().index) {
-        chosen = true;
-        let path = PathBuf::from(item.path);
-        let line_text = LspLine::read(&path, item.line);
-        let utf16_col = line_text.utf16_col(item.col);
-        goto.write(crate::lsp::manager::LspGoto {
-            entity,
-            path,
-            line: item.line,
-            utf16_col,
-            origin,
-        });
-    } else if let Some((item, replace_from_col, line)) =
-        FilePanelPicker(&mut panel).choose_completion(trigger.event().index)
-    {
-        chosen = true;
-        let request = crate::host::editing::document::CompletionInsertRequest {
-            entity,
-            document: Some(edit.core.revision.identity),
-            text: item.insert_text,
-            line,
+    let selected = trigger.event().index.unwrap_or(panel.state.selected) as usize;
+    let choice = match panel.state.content.as_ref() {
+        Some(FilePanelContent::References { items }) => items.get(selected).cloned().map(Ok),
+        Some(FilePanelContent::Completion {
+            items,
             replace_from_col,
-        };
-        commands.trigger(request);
+            line,
+        }) => items
+            .get(selected)
+            .cloned()
+            .map(|item| Err((item, *replace_from_col, *line))),
+        None => None,
+    };
+    let Some(choice) = choice else {
+        return;
+    };
+    let focused_references = matches!(panel.source, FilePanelSource::References);
+    panel.origin = None;
+    panel.source = FilePanelSource::None;
+    panel.completion = None;
+    panel.state.content = None;
+    panel.state.selected = 0;
+    if focused_references {
+        PanelWriter::focus(&mut panel, FilePanelFocusTarget::Editor);
     }
-    if chosen {
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
+    match choice {
+        Ok(item) => {
+            let path = PathBuf::from(item.path);
+            let utf16_col = LspLine::read(&path, item.line).utf16_col(item.col);
+            goto.write(crate::lsp::manager::LspGoto {
+                entity,
+                path,
+                line: item.line,
+                utf16_col,
+                origin,
+            });
+        }
+        Err((item, replace_from_col, line)) => {
+            commands.trigger(crate::host::editing::document::CompletionInsertRequest {
+                entity,
+                document: Some(edit.core.revision.identity),
+                text: item.insert_text,
+                line,
+                replace_from_col,
+            });
+        }
     }
+    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
 }
 
 fn dismiss(
@@ -137,8 +180,17 @@ fn dismiss(
     let Ok(mut panel) = panels.get_mut(entity) else {
         return;
     };
-    if !FilePanelMut(&mut panel).dismiss() {
+    panel.origin = None;
+    if panel.state.content.is_none() && matches!(&panel.source, FilePanelSource::None) {
         return;
+    }
+    let focused_references = matches!(panel.source, FilePanelSource::References);
+    panel.source = FilePanelSource::None;
+    panel.completion = None;
+    panel.state.content = None;
+    panel.state.selected = 0;
+    if focused_references {
+        PanelWriter::focus(&mut panel, FilePanelFocusTarget::Editor);
     }
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
 }

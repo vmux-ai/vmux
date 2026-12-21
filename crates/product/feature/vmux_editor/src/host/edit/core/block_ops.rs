@@ -1,4 +1,5 @@
 use super::*;
+use crate::edit::register::{RegisterDelete, RegisterYank};
 
 impl EditCoreItem<'_, '_> {
     pub(super) fn apply_block_operator(
@@ -25,15 +26,13 @@ impl EditCoreItem<'_, '_> {
         let caret = rows.first().map(|r| r.start).unwrap_or_default();
         match operator {
             Operator::Yank => {
-                crate::edit::register::RegistersMut(&mut self.registers)
-                    .write_yank(register, value.clone());
+                let _ = RegisterYank::from((&mut *self.registers, register, value.clone()));
                 self.mode.value = EditMode::Normal;
                 self.set_caret(caret);
                 (false, Some(value))
             }
             Operator::Delete | Operator::Change => {
-                crate::edit::register::RegistersMut(&mut self.registers)
-                    .write_delete(register, value.clone());
+                let _ = RegisterDelete::from((&mut *self.registers, register, value.clone()));
                 self.checkpoint(Group::Other);
                 for row in rows.iter().rev() {
                     if !row.is_empty() {

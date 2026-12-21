@@ -94,8 +94,10 @@ fn restore_buffers(
         .remove::<(ArchivedEditorState, ClosedEditors)>();
     buffers.transfer(stack, view);
     if let Some(mut explorer) = explorer {
-        super::ExplorerStateMut(&mut explorer)
-            .restore_editors(state.paths.iter().map(PathBuf::from).collect(), &path);
+        explorer.open_editors = state.paths.iter().map(PathBuf::from).collect();
+        let _ = super::OpenEditorNoted::from((&mut *explorer, path.as_path()));
+        explorer.active_editor = Some(path.clone());
+        explorer.active_editor_is_dir = path.is_dir();
     }
     if let Some((_, closed_at)) = closed.0.last() {
         commands
@@ -343,7 +345,7 @@ fn sync_open_editors(
         {
             state.open_editors.retain(|open| open != &previous);
         }
-        super::ExplorerStateMut(&mut state).note_open(&file_view.path);
+        let _ = super::OpenEditorNoted::from((&mut *state, file_view.path.as_path()));
         state.active_editor = Some(file_view.path.clone());
         state.active_editor_is_dir = file_view.path.is_dir();
         commands.entity(entity).insert(OpenEditorsDirty);
@@ -388,7 +390,10 @@ fn emit_open_editors(
         let active_dirty = edit.map(|edit| edit.core.revision.dirty).unwrap_or(false);
         let mut name_counts = HashMap::new();
         for path in &state.open_editors {
-            let name = super::ExplorerStateOps::editor_name(path);
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_else(|| path.to_string_lossy().to_string());
             *name_counts.entry(name).or_insert(0usize) += 1;
         }
         let mut items = Vec::with_capacity(state.open_editors.len());
@@ -404,9 +409,19 @@ fn emit_open_editors(
                     })
                 }),
             };
-            let name = super::ExplorerStateOps::editor_name(path);
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_else(|| path.to_string_lossy().to_string());
             let context = match name_counts.get(&name).copied().unwrap_or_default() > 1 {
-                true => super::ExplorerStateOps::editor_parent(path),
+                true => match path.parent() {
+                    Some(parent) => match parent.file_name() {
+                        Some(name) => name.to_string_lossy().into_owned(),
+                        None if parent.has_root() => "/".to_string(),
+                        None => String::new(),
+                    },
+                    None => String::new(),
+                },
                 false => String::new(),
             };
             items.push(OpenEditorItem {
@@ -459,7 +474,15 @@ fn close(
             .entity(entity)
             .insert(vmux_ecs::page::PageItemHistory { closed_at });
     }
-    let next = super::ExplorerStateMut(&mut state).close_editor(&path);
+    let next = state
+        .open_editors
+        .iter()
+        .position(|open| open == &path)
+        .and_then(|at| {
+            state.open_editors.remove(at);
+            let neighbour = at.min(state.open_editors.len().saturating_sub(1));
+            state.open_editors.get(neighbour).cloned()
+        });
     commands.entity(entity).insert(OpenEditorsDirty);
     let Some(next) = next else {
         let mut current = entity;

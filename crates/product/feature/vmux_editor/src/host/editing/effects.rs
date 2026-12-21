@@ -224,16 +224,16 @@ fn scroll(
     {
         return;
     }
-    let visible = crate::host::viewport::FileViewportScroll(&vp).visible_rows(&mut edit);
+    let visible = edit.wrapped_view(&vp).total_rows();
     let target = (vp.top_row as i64 + event.lines as i64).clamp(0, u32::MAX as i64) as u32;
     let target = ScrollWindow::new(visible, target, vp.rows).top();
-    if let Some(scroll) = crate::host::viewport::FileViewportMut(&mut vp).set_top(target)
+    if let Some(scroll) = crate::host::viewport::ViewportScrollDelta::from((&mut *vp, target)).0
         && browsers.can_emit_to(&entity)
     {
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &scroll));
     }
     edit.core.viewport.top_row = vp.top_row;
-    if crate::host::viewport::FileViewportScroll(&vp).follow_scrolled_cursor(&mut edit) {
+    if crate::host::viewport::ScrolledCursorMoved::from((&*vp, &mut edit)).0 {
         commands.trigger(CursorRenderRequest::new(entity));
     }
     commands.trigger(ViewportRenderRequest::new(entity));
@@ -264,7 +264,7 @@ fn scroll_cursor(
         crate::edit::command::ScrollPlacement::Center => row.saturating_sub(rows / 2),
         crate::edit::command::ScrollPlacement::Bottom => row.saturating_sub(rows - 1),
     };
-    if let Some(scroll) = crate::host::viewport::FileViewportMut(&mut vp).set_top(target)
+    if let Some(scroll) = crate::host::viewport::ViewportScrollDelta::from((&mut *vp, target)).0
         && browsers.can_emit_to(&entity)
     {
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &scroll));
@@ -286,9 +286,9 @@ fn toggle(trigger: On<FoldToggleRequest>, mut views: Query<Edit>, mut commands: 
         return;
     }
     let line = edit.core.cursor_pos().line;
-    crate::host::fold::FoldStateMut(&mut edit.folds).toggle(line);
+    let _ = crate::host::fold::FoldToggled::from((&mut *edit.folds, line));
     edit.sync_fold_view();
-    if let Some(header) = crate::host::fold::FoldStateOps(&edit.folds).hiding_header(line) {
+    if let Some(header) = crate::host::fold::HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
             .line_to_char(header as usize);
         edit.core.set_caret(at);
@@ -311,9 +311,9 @@ fn open(trigger: On<FoldOpenRequest>, mut views: Query<Edit>, mut commands: Comm
         return;
     }
     let line = edit.core.cursor_pos().line;
-    crate::host::fold::FoldStateMut(&mut edit.folds).open(line);
+    let _ = crate::host::fold::FoldOpened::from((&mut *edit.folds, line));
     edit.sync_fold_view();
-    if let Some(header) = crate::host::fold::FoldStateOps(&edit.folds).hiding_header(line) {
+    if let Some(header) = crate::host::fold::HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
             .line_to_char(header as usize);
         edit.core.set_caret(at);
@@ -336,9 +336,9 @@ fn close(trigger: On<FoldCloseRequest>, mut views: Query<Edit>, mut commands: Co
         return;
     }
     let line = edit.core.cursor_pos().line;
-    crate::host::fold::FoldStateMut(&mut edit.folds).close(line);
+    let _ = crate::host::fold::FoldClosed::from((&mut *edit.folds, line));
     edit.sync_fold_view();
-    if let Some(header) = crate::host::fold::FoldStateOps(&edit.folds).hiding_header(line) {
+    if let Some(header) = crate::host::fold::HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
             .line_to_char(header as usize);
         edit.core.set_caret(at);
@@ -365,9 +365,9 @@ fn toggle_recursive(
         return;
     }
     let line = edit.core.cursor_pos().line;
-    crate::host::fold::FoldStateMut(&mut edit.folds).toggle_recursive(line);
+    let _ = crate::host::fold::FoldRecursiveToggled::from((&mut *edit.folds, line));
     edit.sync_fold_view();
-    if let Some(header) = crate::host::fold::FoldStateOps(&edit.folds).hiding_header(line) {
+    if let Some(header) = crate::host::fold::HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
             .line_to_char(header as usize);
         edit.core.set_caret(at);
@@ -390,9 +390,9 @@ fn fold_all(trigger: On<FoldAllRequest>, mut views: Query<Edit>, mut commands: C
         return;
     }
     let line = edit.core.cursor_pos().line;
-    crate::host::fold::FoldStateMut(&mut edit.folds).fold_all();
+    edit.folds.collapsed = edit.folds.regions.iter().map(|r| r.start).collect();
     edit.sync_fold_view();
-    if let Some(header) = crate::host::fold::FoldStateOps(&edit.folds).hiding_header(line) {
+    if let Some(header) = crate::host::fold::HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
             .line_to_char(header as usize);
         edit.core.set_caret(at);
@@ -415,9 +415,9 @@ fn unfold_all(trigger: On<UnfoldAllRequest>, mut views: Query<Edit>, mut command
         return;
     }
     let line = edit.core.cursor_pos().line;
-    crate::host::fold::FoldStateMut(&mut edit.folds).unfold_all();
+    edit.folds.collapsed.clear();
     edit.sync_fold_view();
-    if let Some(header) = crate::host::fold::FoldStateOps(&edit.folds).hiding_header(line) {
+    if let Some(header) = crate::host::fold::HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
             .line_to_char(header as usize);
         edit.core.set_caret(at);

@@ -7,7 +7,7 @@ use vmux_ecs::event::{
 };
 
 use crate::lsp::catalog::{CatalogReady, Package};
-use crate::lsp::registry::LspRegistry;
+use crate::lsp::registry::{LspRegistry, ResolvedPackage};
 use crate::lsp::{install_runtime, store};
 use vmux_ecs::profile::CurrentProfile;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
@@ -104,9 +104,7 @@ impl PackageTargets<'_, '_> {
         view.path
             .extension()
             .and_then(|extension| extension.to_str())
-            .and_then(|extension| {
-                crate::lsp::registry::LspRegistryOps(&self.registry).package(extension)
-            })
+            .and_then(|extension| ResolvedPackage::from((*self.registry, extension)).0)
             == Some(package)
     }
 }

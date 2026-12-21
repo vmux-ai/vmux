@@ -124,7 +124,7 @@ fn send_initial(
             &FileMediaEvent {
                 kind: media.kind,
                 mime: media.mime.clone(),
-                url: crate::host::editor::FileViewOps(file).raw_media_url(),
+                url: crate::host::editor::FileViewPath(&file.path).raw_media_url(),
                 abs_path: file.path.to_string_lossy().into_owned(),
             },
         ));
@@ -212,8 +212,9 @@ fn load_file_preview(
         let Ok((directory, navigation)) = directories.get(entity) else {
             return;
         };
-        if !super::directory::FileDirectoryNavigationOps(navigation)
-            .selects(directory, &request.path)
+        if !super::directory::SelectedDirEntry::from((navigation, directory))
+            .0
+            .is_some_and(|entry| entry.path == request.path)
         {
             return;
         }
@@ -267,7 +268,8 @@ fn load_file_preview(
         && let Some(navigation) = selected_navigation
     {
         *entries =
-            super::directory::FileDirectoryNavigationOps::visible(entries, navigation.show_hidden);
+            super::directory::VisibleDirEntries::from((entries.as_slice(), navigation.show_hidden))
+                .0;
     }
     commands.trigger(FilePreviewReady {
         webview: entity,
