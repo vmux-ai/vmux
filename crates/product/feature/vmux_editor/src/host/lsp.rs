@@ -43,7 +43,6 @@ impl Plugin for LspPlugin {
         app.add_plugins((
             FeaturePlugin::<crate::Feature>::default(),
             vmux_artifact::http::ArtifactHttpPlugin,
-            vmux_tool::io::ObservationIoPlugin,
         ));
         app.add_plugins((
             registry::RegistryPlugin,
@@ -56,6 +55,13 @@ impl Plugin for LspPlugin {
         ))
         .add_systems(Startup, spawn_tool_provider);
         app.add_plugins(manager_page::ManagerPlugin);
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<vmux_tool::io::ObservationIoPlugin>(),
+            "LspPlugin requires vmux_tool::io::ObservationIoPlugin"
+        );
     }
 }
 

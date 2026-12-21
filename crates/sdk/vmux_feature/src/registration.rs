@@ -7,9 +7,6 @@ pub struct FeaturePagePlugin;
 
 impl Plugin for FeaturePagePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::FeaturePlugin>() {
-            app.add_plugins(crate::FeaturePlugin);
-        }
         app.add_plugins(crate::manifest::FeaturePlugin::<Feature>::default());
         #[cfg(any(target_os = "ios", target_os = "macos"))]
         app.add_plugins(crate::ui::FeaturesPage::plugin());
@@ -23,6 +20,13 @@ impl Plugin for FeaturePagePlugin {
                 )),
         )
         .add_plugins(crate::host::FeatureHostPlugin);
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<crate::FeaturePlugin>(),
+            "FeaturePagePlugin requires FeaturePlugin"
+        );
     }
 }
 

@@ -85,6 +85,7 @@ impl Fixture {
     fn new(path: &std::path::Path, identity: &str) -> Self {
         let mut app = App::new();
         app.add_plugins((
+            crate::FeaturePlugin,
             CachePlugin,
             crate::manifest::FeaturePlugin::<FixtureFeature>::default(),
         ));
@@ -256,7 +257,8 @@ impl Fixture {
                 .unwrap(),
             ))
             .id();
-        self.app.add_plugins(HttpPlugin);
+        self.app
+            .add_plugins((crate::clock::ClockPlugin, HttpPlugin));
         self.app.world_mut().entity_mut(self.provider).insert((
             Endpoint::new(&server.url).unwrap(),
             CredentialSource(credential),

@@ -10750,6 +10750,7 @@ dependencies = [
  "vmux_service",
  "vmux_setting",
  "vmux_simulator",
+ "vmux_tool",
  "vmux_tui_app",
  "vmux_window",
 ]

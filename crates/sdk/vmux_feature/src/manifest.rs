@@ -349,9 +349,6 @@ impl<M: FeatureManifestSource> Plugin for FeaturePlugin<M> {
             None => FeatureManifestOps::of::<M>().clone(),
         };
         ValidFeatureManifest::try_from(&manifest).expect("valid feature manifest");
-        if manifest.metadata.is_some() && !app.is_plugin_added::<CompositionPlugin>() {
-            app.add_plugins(CompositionPlugin::default());
-        }
         app.world_mut().spawn((
             Name::new(std::any::type_name::<M>()),
             FeatureId::of::<M>(),
@@ -360,6 +357,21 @@ impl<M: FeatureManifestSource> Plugin for FeaturePlugin<M> {
         ));
         for registration in M::CLI_COMMANDS {
             app.register_cli_command_entry(*registration);
+        }
+    }
+
+    fn finish(&self, app: &mut App) {
+        let mut manifests = app
+            .world_mut()
+            .query_filtered::<&FeatureManifest, With<FeatureManifestOwner<M>>>();
+        if manifests
+            .iter(app.world())
+            .any(|manifest| manifest.metadata.is_some())
+        {
+            assert!(
+                app.is_plugin_added::<CompositionPlugin>(),
+                "FeaturePlugin requires CompositionPlugin when manifest declares metadata"
+            );
         }
     }
 

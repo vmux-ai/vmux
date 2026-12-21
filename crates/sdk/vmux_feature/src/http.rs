@@ -22,17 +22,22 @@ pub struct HttpPlugin;
 
 impl bevy_app::Plugin for HttpPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::FeaturePlugin>() {
-            app.add_plugins(crate::FeaturePlugin);
-        }
-        if !app.is_plugin_added::<crate::clock::ClockPlugin>() {
-            app.add_plugins(crate::clock::ClockPlugin);
-        }
         app.add_plugins((
             JobPlugin::<Fetch>::default(),
             polling::PollingPlugin,
             receipt::ReceiptPlugin,
         ));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<crate::FeaturePlugin>(),
+            "HttpPlugin requires FeaturePlugin"
+        );
+        assert!(
+            app.is_plugin_added::<crate::clock::ClockPlugin>(),
+            "HttpPlugin requires ClockPlugin"
+        );
     }
 }
 

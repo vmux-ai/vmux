@@ -23,13 +23,10 @@ impl Plugin for ToolRuntimePlugin {
         app.add_plugins((storage::StoragePlugin, ToolRegistryPlugin));
         #[cfg(not(target_os = "ios"))]
         app.add_plugins((
+            io::ObservationIoPlugin,
             tool_inventory::InventoryPlugin,
             package::PackageChangePlugin,
         ));
-        #[cfg(not(target_os = "ios"))]
-        if !app.is_plugin_added::<io::ObservationIoPlugin>() {
-            app.add_plugins(io::ObservationIoPlugin);
-        }
         app.add_plugins((
             TaskPlugin::<Result<homebrew::ImportedBrewfile, String>>::default(),
             TaskPlugin::<Result<npm::ImportedNpmManifest, String>>::default(),

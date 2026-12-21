@@ -23,9 +23,6 @@ pub(crate) struct FeatureHostPlugin;
 
 impl Plugin for FeatureHostPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::FeaturePlugin>() {
-            app.add_plugins(crate::FeaturePlugin);
-        }
         app.add_plugins((
             crate::inspection::InspectionPlugin,
             crate::access::AdministrationAccessPlugin,
@@ -70,6 +67,13 @@ impl Plugin for FeatureHostPlugin {
             receipts::ReceiptsPlugin,
             projection::ProjectionPlugin,
         ));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<crate::FeaturePlugin>(),
+            "FeatureHostPlugin requires FeaturePlugin"
+        );
     }
 }
 

@@ -29,6 +29,7 @@ impl bevy_app::Plugin for ReleaseFlagsPlugin {
         app.init_resource::<WriterRole>()
             .add_plugins((
                 FeaturePlugin,
+                vmux_feature::clock::ClockPlugin,
                 HttpPlugin,
                 vmux_feature::cache::CachePlugin,
                 identity::IdentityPlugin,

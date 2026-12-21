@@ -58,9 +58,6 @@ enum ApplyPhase {
 
 impl bevy_app::Plugin for CachePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::FeaturePlugin>() {
-            app.add_plugins(crate::FeaturePlugin);
-        }
         app.add_plugins((
             crate::experiment::ExperimentPlugin,
             JobPlugin::<Open>::default(),
@@ -115,6 +112,13 @@ impl bevy_app::Plugin for CachePlugin {
         ));
         #[cfg(feature = "http")]
         app.add_plugins((reclaim::ReclaimPlugin, reclaim_commit::ReclaimCommitPlugin));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<crate::FeaturePlugin>(),
+            "CachePlugin requires FeaturePlugin"
+        );
     }
 }
 

@@ -52,6 +52,8 @@ impl ArchiveEditorFixture {
             .add_plugins(vmux_app::lsp::LspPlugin)
             .add_plugins((
                 vmux_command::CommandRuntimePlugin,
+                vmux_app::knowledge::KnowledgeGraphPlugin,
+                vmux_tool::io::ObservationIoPlugin,
                 vmux_layout::archive::ArchivePlugin,
                 vmux_layout::stack::StackPlugin,
                 vmux_layout::presentation::PresentationPlugin,

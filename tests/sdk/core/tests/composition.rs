@@ -275,7 +275,10 @@ fn external_manifest_decoding_refuses_malformed_contracts_and_keeps_legacy_sourc
         assert!(FeatureManifest::try_parse(source).is_err(), "{source}");
     }
     let mut app = App::new();
-    app.add_plugins(FeaturePlugin::<Storage>::default());
+    app.add_plugins((
+        CompositionPlugin::default(),
+        FeaturePlugin::<Storage>::default(),
+    ));
     app.finish();
     let world = app.world_mut();
     assert_eq!(
@@ -288,7 +291,10 @@ fn external_manifest_decoding_refuses_malformed_contracts_and_keeps_legacy_sourc
 #[test]
 fn external_manifest_registration_cannot_replace_an_existing_feature() {
     let mut app = App::new();
-    app.add_plugins(FeaturePlugin::<Storage>::default());
+    app.add_plugins((
+        CompositionPlugin::default(),
+        FeaturePlugin::<Storage>::default(),
+    ));
     let existing = app
         .world_mut()
         .query::<&FeatureManifest>()
