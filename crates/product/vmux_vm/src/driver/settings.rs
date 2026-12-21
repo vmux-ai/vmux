@@ -36,7 +36,12 @@ impl SettingsIo {
                 ));
             }
         }
-        if SettingsPaths(settings).guest_control().as_os_str().len() >= 104 {
+        if SettingsPaths::from(&*settings)
+            .guest_control
+            .as_os_str()
+            .len()
+            >= 104
+        {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "VM directory is too long for a Unix socket",
@@ -85,14 +90,14 @@ impl SettingsIo {
     }
 
     pub fn clean_sockets(settings: &Settings) -> io::Result<()> {
-        let paths = SettingsPaths(settings);
+        let paths = SettingsPaths::from(settings);
         for path in [
-            paths.socket(),
-            paths.transport_socket(),
-            paths.control_socket(),
-            paths.guest_control(),
-            paths.network_socket(),
-            paths.network_api(),
+            paths.socket,
+            paths.transport_socket,
+            paths.control_socket,
+            paths.guest_control,
+            paths.network_socket,
+            paths.network_api,
         ] {
             match std::fs::remove_file(path) {
                 Ok(()) => {}

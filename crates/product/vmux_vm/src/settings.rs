@@ -31,42 +31,31 @@ impl Settings {
     }
 }
 
-pub struct SettingsPaths<'a>(pub &'a Settings);
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettingsPaths {
+    pub rootfs: PathBuf,
+    pub socket: PathBuf,
+    pub transport_socket: PathBuf,
+    pub control_socket: PathBuf,
+    pub guest_control: PathBuf,
+    pub network_socket: PathBuf,
+    pub network_api: PathBuf,
+    pub disk: PathBuf,
+    pub log: PathBuf,
+}
 
-impl SettingsPaths<'_> {
-    pub fn rootfs(&self) -> PathBuf {
-        self.0.directory.join("rootfs")
-    }
-
-    pub fn socket(&self) -> PathBuf {
-        self.0.directory.join("docker.sock")
-    }
-
-    pub fn transport_socket(&self) -> PathBuf {
-        self.0.directory.join("docker-vsock.sock")
-    }
-
-    pub fn control_socket(&self) -> PathBuf {
-        self.0.directory.join("control.sock")
-    }
-
-    pub fn guest_control(&self) -> PathBuf {
-        self.0.directory.join("guest-control.sock")
-    }
-
-    pub fn network_socket(&self) -> PathBuf {
-        self.0.directory.join("network.sock")
-    }
-
-    pub fn network_api(&self) -> PathBuf {
-        self.0.directory.join("network-api.sock")
-    }
-
-    pub fn disk(&self) -> PathBuf {
-        self.0.directory.join("data.raw")
-    }
-
-    pub fn log(&self) -> PathBuf {
-        self.0.directory.join("engine.log")
+impl From<&Settings> for SettingsPaths {
+    fn from(settings: &Settings) -> Self {
+        Self {
+            rootfs: settings.directory.join("rootfs"),
+            socket: settings.directory.join("docker.sock"),
+            transport_socket: settings.directory.join("docker-vsock.sock"),
+            control_socket: settings.directory.join("control.sock"),
+            guest_control: settings.directory.join("guest-control.sock"),
+            network_socket: settings.directory.join("network.sock"),
+            network_api: settings.directory.join("network-api.sock"),
+            disk: settings.directory.join("data.raw"),
+            log: settings.directory.join("engine.log"),
+        }
     }
 }

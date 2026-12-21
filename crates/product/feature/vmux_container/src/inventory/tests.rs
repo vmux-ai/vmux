@@ -24,8 +24,8 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
             Observed(Status {
                 running: false,
                 docker_ready: false,
-                socket: vmux_vm::SettingsPaths(&settings).socket(),
-                log: vmux_vm::SettingsPaths(&settings).log(),
+                socket: vmux_vm::SettingsPaths::from(&settings).socket,
+                log: vmux_vm::SettingsPaths::from(&settings).log,
                 phase: Phase::Stopped,
                 failure: None,
             }),
@@ -54,8 +54,8 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
         Observed(Status {
             running: true,
             docker_ready: false,
-            socket: vmux_vm::SettingsPaths(&settings).socket(),
-            log: vmux_vm::SettingsPaths(&settings).log(),
+            socket: vmux_vm::SettingsPaths::from(&settings).socket,
+            log: vmux_vm::SettingsPaths::from(&settings).log,
             phase: Phase::Ready,
             failure: None,
         }),
@@ -128,8 +128,8 @@ fn stopping_an_engine_retains_known_container_configuration() {
             Observed(Status {
                 running: false,
                 docker_ready: false,
-                socket: vmux_vm::SettingsPaths(&settings).socket(),
-                log: vmux_vm::SettingsPaths(&settings).log(),
+                socket: vmux_vm::SettingsPaths::from(&settings).socket,
+                log: vmux_vm::SettingsPaths::from(&settings).log,
                 phase: Phase::Stopped,
                 failure: None,
             }),
@@ -186,8 +186,8 @@ fn a_snapshot_started_before_completion_cannot_replace_current_entries() {
             Observed(Status {
                 running: true,
                 docker_ready: false,
-                socket: vmux_vm::SettingsPaths(&settings).socket(),
-                log: vmux_vm::SettingsPaths(&settings).log(),
+                socket: vmux_vm::SettingsPaths::from(&settings).socket,
+                log: vmux_vm::SettingsPaths::from(&settings).log,
                 phase: Phase::Ready,
                 failure: None,
             }),

@@ -59,19 +59,24 @@ impl From<FrameError> for Rejection {
     }
 }
 
-struct RemoteAdmission<'a>(&'a RemoteState);
+struct ActiveAuthorization {
+    client_id: DeviceId,
+    device_token: String,
+}
 
-impl RemoteAdmission<'_> {
+impl ActiveAuthorization {
     async fn admit(
-        &self,
-        setup: ClientSetup,
+        state: &RemoteState,
+        stream: &mut quinn::RecvStream,
         remote_enabled: bool,
-    ) -> Result<(SessionAccepted, ActiveAuthorization), Rejection> {
+    ) -> Result<(SessionAccepted, Self), Rejection> {
+        let frame = FrameStream::SETUP.accept(stream).await?;
+        let setup = frame.read_json::<ClientSetup>(MessageType::CLIENT_SETUP)?;
         if !remote_enabled {
             return Err(Rejection::RemoteDisabled);
         }
         let credential = setup.credential.clone();
-        let outcome = RemoteAuthorizationClient(&self.0.authorizations)
+        let outcome = RemoteAuthorizationClient(&state.authorizations)
             .authenticate(setup.client_id.clone(), credential.clone())
             .await
             .map_err(|error| {
@@ -86,7 +91,7 @@ impl RemoteAdmission<'_> {
                 };
                 Ok((
                     SessionAccepted::default(),
-                    ActiveAuthorization {
+                    Self {
                         client_id: setup.client_id,
                         device_token,
                     },
@@ -96,7 +101,7 @@ impl RemoteAdmission<'_> {
                 SessionAccepted {
                     device_token: Some(device_token.clone()),
                 },
-                ActiveAuthorization {
+                Self {
                     client_id: setup.client_id,
                     device_token,
                 },
@@ -104,18 +109,6 @@ impl RemoteAdmission<'_> {
         }
     }
 
-    async fn read_setup(stream: &mut quinn::RecvStream) -> Result<ClientSetup, Rejection> {
-        let frame = FrameStream::SETUP.accept(stream).await?;
-        Ok(frame.read_json::<ClientSetup>(MessageType::CLIENT_SETUP)?)
-    }
-}
-
-struct ActiveAuthorization {
-    client_id: DeviceId,
-    device_token: String,
-}
-
-impl ActiveAuthorization {
     async fn is_current(&self, state: &RemoteState) -> bool {
         match RemoteAuthorizationClient(&state.authorizations)
             .authorizes(self.client_id.clone(), self.device_token.clone())
@@ -159,9 +152,8 @@ impl RemoteConnection {
                 .accept_bi()
                 .await
                 .map_err(|_| Rejection::Malformed)?;
-            let setup = RemoteAdmission::read_setup(&mut recv).await?;
             let enabled = *self.liveness.borrow();
-            let admitted = RemoteAdmission(&self.state).admit(setup, enabled).await?;
+            let admitted = ActiveAuthorization::admit(&self.state, &mut recv, enabled).await?;
             Ok::<_, Rejection>((send, admitted))
         });
         let admitted = tokio::select! {

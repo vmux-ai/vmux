@@ -13,7 +13,7 @@ impl EngineLogsIo {
     pub(crate) fn read(settings: &Settings) -> io::Result<String> {
         let mut logs = String::new();
         for path in [
-            SettingsPaths(settings).log(),
+            SettingsPaths::from(settings).log,
             settings.directory.join("guest.log"),
         ] {
             let meta = match std::fs::symlink_metadata(&path) {

@@ -92,7 +92,8 @@ impl Context {
             unsafe { configure(self.id, settings.cpus, settings.memory_mib) },
             "configure VM",
         )?;
-        self.path(b"krun_set_root\0", &SettingsPaths(settings).rootfs())?;
+        let paths = SettingsPaths::from(settings);
+        self.path(b"krun_set_root\0", &paths.rootfs)?;
         self.path(
             b"krun_set_console_output\0",
             &settings.directory.join("guest.log"),
@@ -107,7 +108,7 @@ impl Context {
             bool,
             u32,
         ) -> i32>(b"krun_add_disk3\0")?;
-        let disk_path = Self::string(SettingsPaths(settings).disk())?;
+        let disk_path = Self::string(paths.disk)?;
         Self::check(
             unsafe {
                 disk(
@@ -175,11 +176,12 @@ impl Context {
     }
 
     fn network(&self, settings: &Settings) -> io::Result<()> {
+        let paths = SettingsPaths::from(settings);
         let network = self
             .function::<unsafe extern "C" fn(u32, *const i8, i32, *mut u8, u32, u32) -> i32>(
                 b"krun_add_net_unixgram\0",
             )?;
-        let network_path = Self::string(SettingsPaths(settings).network_socket())?;
+        let network_path = Self::string(paths.network_socket)?;
         let mut mac = [0x5a, 0x94, 0xef, 0xe4, 0x0c, 0xee];
         Self::check(
             unsafe { network(self.id, network_path.as_ptr(), -1, mac.as_mut_ptr(), 0, 1) },
@@ -189,16 +191,13 @@ impl Context {
         let vsock = self.function::<unsafe extern "C" fn(u32, u32, *const i8, bool) -> i32>(
             b"krun_add_vsock_port2\0",
         )?;
-        let socket_path = Self::string(SettingsPaths(settings).transport_socket())?;
-        Self::check(
-            unsafe { vsock(self.id, 2375, socket_path.as_ptr(), true) },
-            "attach Docker socket",
-        )?;
-        let control_path = Self::string(SettingsPaths(settings).guest_control())?;
-        Self::check(
-            unsafe { vsock(self.id, 2376, control_path.as_ptr(), true) },
-            "attach guest control socket",
-        )?;
+        for (port, path, label) in [
+            (2375, paths.transport_socket, "attach Docker socket"),
+            (2376, paths.guest_control, "attach guest control socket"),
+        ] {
+            let path = Self::string(path)?;
+            Self::check(unsafe { vsock(self.id, port, path.as_ptr(), true) }, label)?;
+        }
 
         Ok(())
     }

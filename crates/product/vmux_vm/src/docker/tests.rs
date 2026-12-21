@@ -29,7 +29,7 @@ impl Daemon {
     fn new(replies: Vec<Reply>) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let settings = crate::Settings::new(directory.path(), directory.path());
-        let socket = crate::SettingsPaths(&settings).socket();
+        let socket = crate::SettingsPaths::from(&settings).socket;
         let listener = UnixListener::bind(&socket).unwrap();
         listener.set_nonblocking(true).unwrap();
         let response = thread::spawn(move || {
@@ -93,7 +93,7 @@ impl Daemon {
 fn inventory_requests_stopped_containers_from_the_daemon() {
     let daemon = Daemon::new(vec![Daemon::reply(200, "[]")]);
     assert!(
-        Client::new(&crate::SettingsPaths(&daemon.settings).socket())
+        Client::new(&crate::SettingsPaths::from(&daemon.settings).socket)
             .list()
             .unwrap()
             .is_empty()
@@ -121,7 +121,7 @@ fn all_dependency_replicas_must_start_and_become_ready_before_the_service() {
             replies.push(Daemon::reply(204, ""));
         }
         let daemon = Daemon::new(replies);
-        let result = Client::new(&crate::SettingsPaths(&daemon.settings).socket())
+        let result = Client::new(&crate::SettingsPaths::from(&daemon.settings).socket)
             .start_many(&["aaaaaaaaaaaa".into()]);
         assert_eq!(result.is_ok(), ready);
         if let Err(error) = result {
@@ -167,7 +167,7 @@ fn start_retry_waits_for_current_dependency_readiness_after_a_lost_reply() {
         Daemon::reply(200, healthy),
         Daemon::reply(304, ""),
     ]);
-    Client::new(&crate::SettingsPaths(&daemon.settings).socket())
+    Client::new(&crate::SettingsPaths::from(&daemon.settings).socket)
         .start_many(&["aaaaaaaaaaaa".into()])
         .unwrap();
     let requests = daemon.response.join().unwrap();
@@ -206,11 +206,12 @@ fn group_start_orders_dependencies_and_waits_for_their_health() {
         }
         replies.push(Daemon::reply(204, ""));
         let daemon = Daemon::new(replies);
-        let result = Client::new(&crate::SettingsPaths(&daemon.settings).socket()).start_many(&[
-            "aaaaaaaaaaaa".into(),
-            "bbbbbbbbbbbb".into(),
-            "cccccccccccc".into(),
-        ]);
+        let result =
+            Client::new(&crate::SettingsPaths::from(&daemon.settings).socket).start_many(&[
+                "aaaaaaaaaaaa".into(),
+                "bbbbbbbbbbbb".into(),
+                "cccccccccccc".into(),
+            ]);
         assert_eq!(result.is_ok(), healthy);
         if !healthy {
             assert!(
@@ -252,7 +253,7 @@ fn start_retries_a_lost_reply_and_accepts_already_running() {
         Reply::Stalled,
         Daemon::reply(304, ""),
     ]);
-    Client::new(&crate::SettingsPaths(&daemon.settings).socket())
+    Client::new(&crate::SettingsPaths::from(&daemon.settings).socket)
         .start_many(&["aaaaaaaaaaaa".into()])
         .unwrap();
     let requests = daemon.response.join().unwrap();
@@ -288,7 +289,7 @@ fn single_start_includes_only_its_compose_dependencies_and_waits_for_health() {
             replies.push(Daemon::reply(204, ""));
         }
         let daemon = Daemon::new(replies);
-        let result = Client::new(&crate::SettingsPaths(&daemon.settings).socket())
+        let result = Client::new(&crate::SettingsPaths::from(&daemon.settings).socket)
             .start_many(&["aaaaaaaaaaaa".into()]);
         assert_eq!(result.is_ok(), healthy);
         let requests = daemon.response.join().unwrap();
@@ -312,7 +313,7 @@ fn single_start_includes_only_its_compose_dependencies_and_waits_for_health() {
 fn inventory_retries_interrupted_reads_with_a_bounded_budget() {
     let daemon = Daemon::new(vec![Reply::Stalled, Daemon::reply(200, "[]")]);
     assert!(
-        Client::new(&crate::SettingsPaths(&daemon.settings).socket())
+        Client::new(&crate::SettingsPaths::from(&daemon.settings).socket)
             .list()
             .unwrap()
             .is_empty()
@@ -329,7 +330,7 @@ fn inventory_retries_interrupted_reads_with_a_bounded_budget() {
             replies.push(Daemon::reply(200, "[]"));
         }
         let daemon = Daemon::new(replies);
-        let result = Client::new(&crate::SettingsPaths(&daemon.settings).socket()).list();
+        let result = Client::new(&crate::SettingsPaths::from(&daemon.settings).socket).list();
         if failures == 1 {
             assert!(result.unwrap().is_empty());
         } else {
@@ -372,7 +373,7 @@ fn container_commands_are_idempotent_and_delete_without_removing_volumes() {
     ] {
         let daemon = Daemon::new(vec![Daemon::reply(status, "")]);
         operation(
-            &Client::new(&crate::SettingsPaths(&daemon.settings).socket()),
+            &Client::new(&crate::SettingsPaths::from(&daemon.settings).socket),
             "eeeeeeeeeeee",
         )
         .unwrap();

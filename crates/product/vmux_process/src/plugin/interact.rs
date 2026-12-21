@@ -6,21 +6,17 @@ use bevy_ecs::prelude::*;
 use vmux_api::ProcessId;
 use vmux_api::protocol::ProcessInfo;
 
-use super::poll::ProcessPoller;
+use super::poll::ProcessPoll;
 use super::{
-    Exited, ProcessCommandStatus, ProcessDirectory, ProcessDirectoryControl, ProcessExit,
-    ProcessInput, ProcessPid, ProcessRawOutput, ProcessRunCompletion, ProcessShell, ProcessSize,
+    ProcessDirectory, ProcessExit, ProcessInput, ProcessPid, ProcessShell, ProcessSize,
     ProcessStartedAt, ProcessStepSet, ProcessUpdates,
 };
 use crate::driver::emulator::{ProcessEmulator, TerminalEmulatorMut};
 use crate::driver::runtime::{self, RuntimeInbox};
 use crate::pty::ProcessPty;
-use crate::selection::{
-    CopyModeLifecycle, CopyModeScroll, ProcessCopyMode, ProcessSelection, SelectionControl,
-};
-use crate::viewport::{
-    ProcessMode, ProcessTerminalMode, ProcessUpdate, ProcessViewport, ViewportControl,
-};
+use crate::selection::{CopyModeScrollOp, ProcessCopyMode, ProcessSelection, SelectionBounds};
+use crate::shell_integration::ShellDirectory;
+use crate::viewport::{ProcessMode, ProcessTerminalMode, ProcessUpdate, ViewportSync};
 
 pub(super) struct InteractPlugin;
 
@@ -69,7 +65,10 @@ fn subscribe(
         {
             Some((_, directory, input, updates, mut emulator, copy_mode, mut terminal_mode)) => {
                 let receiver = updates.0.subscribe();
-                ProcessDirectoryControl(directory).publish(input, updates);
+                let _ = updates.0.send(ProcessUpdate::Directory {
+                    cwd: directory.0.clone(),
+                    ready: input.0.is_prompt_ready(),
+                });
                 let current =
                     ProcessMode::from((emulator.0.get().mode(), copy_mode.state.is_some()));
                 terminal_mode.0 = Some(current);
@@ -97,7 +96,10 @@ fn input(
             Some((_, copy_mode, input, directory, updates)) => {
                 if copy_mode.state.is_none() {
                     input.0.write_bytes(&request.data);
-                    ProcessDirectoryControl(directory).publish(input, updates);
+                    let _ = updates.0.send(ProcessUpdate::Directory {
+                        cwd: directory.0.clone(),
+                        ready: input.0.is_prompt_ready(),
+                    });
                 }
                 Ok(())
             }
@@ -107,73 +109,54 @@ fn input(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn change_directory(
     mut requests: Single<&mut RuntimeInbox<runtime::DirectoryRequest>>,
-    mut processes: Query<(
-        (
-            &ProcessId,
-            &ProcessShell,
-            &ProcessSize,
-            &ProcessInput,
-            &ProcessUpdates,
-            &ProcessRawOutput,
-            Option<&Exited>,
-        ),
-        (&mut ProcessPty, &mut ProcessEmulator),
-        (
-            &mut ProcessSelection,
-            &ProcessCopyMode,
-            &mut ProcessViewport,
-            &mut ProcessTerminalMode,
-        ),
-        (
-            &mut ProcessDirectory,
-            &mut ProcessCommandStatus,
-            &mut ProcessRunCompletion,
-            &mut ProcessExit,
-        ),
-    )>,
+    mut poll: ProcessPoll,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let result = match processes
-            .iter_mut()
-            .find(|((id, ..), ..)| **id == request.process_id)
-        {
+        let found = poll
+            .processes
+            .iter()
+            .find(|process| *process.id == request.process_id)
+            .map(|process| (process.entity, process.exited.is_some()));
+        let result = match found {
             None => Err(format!("process not found: {}", request.process_id)),
-            Some((
-                (_, shell, size, input, updates, raw_output, exited),
-                (mut pty, mut emulator),
-                (mut selection, copy_mode, mut viewport, mut terminal_mode),
-                (mut directory, mut command_status, mut run_completion, mut exit),
-            )) => {
-                let pty = pty.0.get();
-                let emulator = emulator.0.get();
-                let became_exited = if exited.is_none() {
-                    ProcessPoller(&mut exit)
-                        .poll_process(
-                            *size,
-                            (input, updates, raw_output),
-                            pty,
-                            emulator,
-                            (&mut selection, copy_mode, &mut viewport, &mut terminal_mode),
-                            (&mut directory, &mut command_status, &mut run_completion),
-                        )
-                        .0
-                } else {
-                    true
-                };
-                ProcessDirectoryControl(&directory).apply_change(
-                    exited.is_some() || became_exited,
-                    &shell.0,
-                    &request.cwd,
-                    Path::new(&request.path),
-                    copy_mode,
-                    emulator,
-                    pty,
-                    input,
-                    updates,
-                )
+            Some((entity, already_exited)) => {
+                let became_exited =
+                    already_exited || poll.poll_entity(entity).is_none_or(|(exited, _)| exited);
+                match (
+                    poll.processes.get_mut(entity),
+                    poll.pty_drain.meta.get(entity),
+                ) {
+                    (Ok(mut process), Ok((_, directory, _, _))) => {
+                        let (pty, emulator) = (process.pty.0.get(), process.emulator.0.get());
+                        let target = Path::new(&request.path);
+                        if became_exited
+                            || process.copy_mode.state.is_some()
+                            || emulator.mode().contains(TermMode::ALT_SCREEN)
+                        {
+                            Err("terminal is not at an empty shell prompt".into())
+                        } else if directory.0 != request.cwd {
+                            Err("terminal directory has changed".into())
+                        } else if !target.is_absolute() || !target.is_dir() {
+                            Err("terminal directory is unavailable".into())
+                        } else {
+                            let drained = !pty.has_queued_output() && pty.reader_drained();
+                            ShellDirectory(&process.shell.0)
+                                .command(target)
+                                .and_then(|cmd| {
+                                    process.input.0.write_directory_command(&cmd, drained)
+                                })
+                                .map(|()| {
+                                    let _ = process.updates.0.send(ProcessUpdate::Directory {
+                                        cwd: directory.0.clone(),
+                                        ready: process.input.0.is_prompt_ready(),
+                                    });
+                                })
+                        }
+                    }
+                    _ => Err(format!("process not found: {}", request.process_id)),
+                }
             }
         };
         let _ = request.reply.send(result);
@@ -184,6 +167,7 @@ fn change_directory(
 fn mouse_wheel(
     mut requests: Single<&mut RuntimeInbox<runtime::MouseWheelRequest>>,
     mut processes: Query<(
+        Entity,
         &ProcessId,
         &ProcessSize,
         &ProcessInput,
@@ -191,39 +175,29 @@ fn mouse_wheel(
         &mut ProcessEmulator,
         &mut ProcessSelection,
         &mut ProcessCopyMode,
-        &mut ProcessViewport,
     )>,
+    mut viewport_sync: ViewportSync,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
             .iter_mut()
-            .find(|(id, ..)| **id == request.process_id)
+            .find(|(_, id, ..)| **id == request.process_id)
         {
             None => Err(format!("process not found: {}", request.process_id)),
-            Some((
-                _,
-                size,
-                input,
-                updates,
-                mut emulator,
-                mut selection,
-                mut copy_mode,
-                mut viewport,
-            )) => {
+            Some((entity, _, size, input, updates, mut emulator, mut selection, mut copy_mode)) => {
                 let emulator = emulator.0.get();
                 let delta = if request.up { 1 } else { -1 };
-                if copy_mode.state.is_some() {
-                    if CopyModeScroll(&mut copy_mode).scroll_viewport(
-                        delta,
-                        emulator,
-                        &input.0,
-                        size.cols,
-                        size.rows,
-                        &mut viewport,
-                    ) != 0
+                if let Some(state) = copy_mode.state.as_mut() {
+                    let op = CopyModeScrollOp {
+                        cols: size.cols,
+                        rows: size.rows,
+                    };
+                    if let Ok(mut vp) = viewport_sync.viewports.get_mut(entity)
+                        && op.scroll_viewport(state, delta, emulator, &input.0, &mut vp) != 0
                     {
-                        CopyModeLifecycle(&mut copy_mode).sync_selection(size.cols, &mut selection);
-                        ViewportControl(&mut viewport).sync(
+                        selection.0 = state.selection_range(size.cols);
+                        viewport_sync.sync(
+                            entity,
                             emulator,
                             &mut selection,
                             &copy_mode,
@@ -233,7 +207,7 @@ fn mouse_wheel(
                 } else {
                     let mode = emulator.mode();
                     if mode.intersects(TermMode::MOUSE_MODE) {
-                        let bytes = ViewportControl::sgr_mouse_wheel_bytes(
+                        let bytes = ProcessMode::sgr_mouse_wheel_bytes(
                             request.up,
                             request.col,
                             request.row,
@@ -243,7 +217,7 @@ fn mouse_wheel(
                     } else if mode.contains(TermMode::ALT_SCREEN)
                         && mode.contains(TermMode::ALTERNATE_SCROLL)
                     {
-                        let bytes = ViewportControl::alternate_scroll_bytes(
+                        let bytes = ProcessMode::alternate_scroll_bytes(
                             request.up,
                             mode.contains(TermMode::APP_CURSOR),
                         );
@@ -260,17 +234,28 @@ fn mouse_wheel(
 fn scroll_window(
     mut requests: Single<&mut RuntimeInbox<runtime::ScrollWindowRequest>>,
     mut processes: SelectionProcesses,
+    mut viewport_sync: ViewportSync,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
             .iter_mut()
-            .find(|(id, ..)| **id == request.process_id)
+            .find(|(_, id, ..)| **id == request.process_id)
         {
             None => Err(format!("process not found: {}", request.process_id)),
-            Some((_, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
-                let mut viewport = ViewportControl(&mut viewport);
-                viewport.scroll_window(request.top_row, request.follow);
-                viewport.sync(emulator.0.get(), &mut selection, copy_mode, &updates.0);
+            Some((entity, _, updates, mut emulator, mut selection, copy_mode)) => {
+                if let Ok(mut viewport) = viewport_sync.viewports.get_mut(entity) {
+                    viewport.following = request.follow;
+                    viewport.view_top = request.top_row;
+                    viewport.win_hashes.clear();
+                    viewport.last_win = None;
+                }
+                viewport_sync.sync(
+                    entity,
+                    emulator.0.get(),
+                    &mut selection,
+                    copy_mode,
+                    &updates.0,
+                );
                 Ok(())
             }
         };
@@ -282,30 +267,31 @@ fn scroll_window(
 fn resize(
     mut requests: Single<&mut RuntimeInbox<runtime::ResizeRequest>>,
     mut processes: Query<(
+        Entity,
         &ProcessId,
         &mut ProcessSize,
         &mut ProcessPty,
         &mut ProcessEmulator,
         &mut ProcessSelection,
         &mut ProcessCopyMode,
-        &mut ProcessViewport,
         &ProcessUpdates,
     )>,
+    mut viewport_sync: ViewportSync,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
             .iter_mut()
-            .find(|(id, ..)| **id == request.process_id)
+            .find(|(_, id, ..)| **id == request.process_id)
         {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((
+                entity,
                 _,
                 mut size,
                 mut pty,
                 mut emulator,
                 mut selection,
                 mut copy_mode,
-                mut viewport,
                 updates,
             )) => {
                 let (cols, rows) = (request.cols.clamp(1, 1000), request.rows.clamp(1, 500));
@@ -313,10 +299,17 @@ fn resize(
                 size.rows = rows;
                 pty.0.get().resize(cols, rows);
                 TerminalEmulatorMut(emulator.0.get()).resize(cols, rows);
-                ViewportControl(&mut viewport).invalidate_on_resize();
-                CopyModeLifecycle(&mut copy_mode).clamp_on_resize(cols, rows);
-                SelectionControl(&mut selection).clamp_on_resize(cols, rows);
-                ViewportControl(&mut viewport).sync(
+                if let Ok(mut viewport) = viewport_sync.viewports.get_mut(entity) {
+                    viewport.line_hashes.clear();
+                    viewport.win_hashes.clear();
+                    viewport.last_win = None;
+                }
+                if let Some(state) = copy_mode.state.as_mut() {
+                    state.clamp(cols, rows);
+                }
+                SelectionBounds { cols, rows }.clamp_selection(&mut selection);
+                viewport_sync.sync(
+                    entity,
                     emulator.0.get(),
                     &mut selection,
                     &copy_mode,
@@ -396,13 +389,13 @@ type SizedSelectionProcesses<'w, 's> = Query<
     'w,
     's,
     (
+        Entity,
         &'static ProcessId,
         &'static ProcessSize,
         &'static ProcessUpdates,
         &'static mut ProcessEmulator,
         &'static mut ProcessSelection,
         &'static ProcessCopyMode,
-        &'static mut ProcessViewport,
     ),
 >;
 
@@ -411,29 +404,34 @@ type SelectionProcesses<'w, 's> = Query<
     'w,
     's,
     (
+        Entity,
         &'static ProcessId,
         &'static ProcessUpdates,
         &'static mut ProcessEmulator,
         &'static mut ProcessSelection,
         &'static ProcessCopyMode,
-        &'static mut ProcessViewport,
     ),
 >;
 
 fn set_selection(
     mut requests: Single<&mut RuntimeInbox<runtime::SetSelectionRequest>>,
     mut processes: SizedSelectionProcesses,
+    mut viewport_sync: ViewportSync,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
             .iter_mut()
-            .find(|(id, ..)| **id == request.process_id)
+            .find(|(_, id, ..)| **id == request.process_id)
         {
             None => Err(format!("process not found: {}", request.process_id)),
-            Some((_, size, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
-                SelectionControl(&mut selection).set(request.range, size.cols, size.rows);
+            Some((entity, _, size, updates, mut emulator, mut selection, copy_mode)) => {
+                let bounds = SelectionBounds {
+                    cols: size.cols,
+                    rows: size.rows,
+                };
+                bounds.set(&mut selection, request.range);
                 let emu = emulator.0.get();
-                ViewportControl(&mut viewport).sync(emu, &mut selection, copy_mode, &updates.0);
+                viewport_sync.sync(entity, emu, &mut selection, copy_mode, &updates.0);
                 Ok(())
             }
         };
@@ -444,18 +442,22 @@ fn set_selection(
 fn extend_selection(
     mut requests: Single<&mut RuntimeInbox<runtime::ExtendSelectionRequest>>,
     mut processes: SizedSelectionProcesses,
+    mut viewport_sync: ViewportSync,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
             .iter_mut()
-            .find(|(id, ..)| **id == request.process_id)
+            .find(|(_, id, ..)| **id == request.process_id)
         {
             None => Err(format!("process not found: {}", request.process_id)),
-            Some((_, size, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
-                let (c, r) = (request.col, request.row);
-                SelectionControl(&mut selection).extend_to(c, r, size.cols, size.rows);
+            Some((entity, _, size, updates, mut emulator, mut selection, copy_mode)) => {
+                let bounds = SelectionBounds {
+                    cols: size.cols,
+                    rows: size.rows,
+                };
+                bounds.extend_to(&mut selection, request.col, request.row);
                 let emu = emulator.0.get();
-                ViewportControl(&mut viewport).sync(emu, &mut selection, copy_mode, &updates.0);
+                viewport_sync.sync(entity, emu, &mut selection, copy_mode, &updates.0);
                 Ok(())
             }
         };
@@ -466,17 +468,18 @@ fn extend_selection(
 fn select_word(
     mut requests: Single<&mut RuntimeInbox<runtime::SelectWordRequest>>,
     mut processes: SelectionProcesses,
+    mut viewport_sync: ViewportSync,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
             .iter_mut()
-            .find(|(id, ..)| **id == request.process_id)
+            .find(|(_, id, ..)| **id == request.process_id)
         {
             None => Err(format!("process not found: {}", request.process_id)),
-            Some((_, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
+            Some((entity, _, updates, mut emulator, mut selection, copy_mode)) => {
                 let emu = emulator.0.get();
-                if SelectionControl(&mut selection).select_word_at(emu, request.col, request.row) {
-                    ViewportControl(&mut viewport).sync(emu, &mut selection, copy_mode, &updates.0);
+                if SelectionBounds::select_word_at(&mut selection, emu, request.col, request.row) {
+                    viewport_sync.sync(entity, emu, &mut selection, copy_mode, &updates.0);
                 }
                 Ok(())
             }
@@ -488,17 +491,18 @@ fn select_word(
 fn select_line(
     mut requests: Single<&mut RuntimeInbox<runtime::SelectLineRequest>>,
     mut processes: SelectionProcesses,
+    mut viewport_sync: ViewportSync,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
             .iter_mut()
-            .find(|(id, ..)| **id == request.process_id)
+            .find(|(_, id, ..)| **id == request.process_id)
         {
             None => Err(format!("process not found: {}", request.process_id)),
-            Some((_, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
+            Some((entity, _, updates, mut emulator, mut selection, copy_mode)) => {
                 let emu = emulator.0.get();
-                if SelectionControl(&mut selection).select_line_at(emu, request.row) {
-                    ViewportControl(&mut viewport).sync(emu, &mut selection, copy_mode, &updates.0);
+                if SelectionBounds::select_line_at(&mut selection, emu, request.row) {
+                    viewport_sync.sync(entity, emu, &mut selection, copy_mode, &updates.0);
                 }
                 Ok(())
             }

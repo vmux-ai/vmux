@@ -155,7 +155,7 @@ fn transport(mut engines: TransportConnections, mut commands: Commands) {
         commands
             .entity(entity)
             .insert(TransportTask(IoTaskPool::get().spawn(async move {
-                EngineClient::ping(&SettingsPaths(&settings).transport_socket())
+                EngineClient::ping(&SettingsPaths::from(&settings).transport_socket)
             })));
     }
 }
@@ -237,8 +237,8 @@ fn docker(mut engines: DockerConnections, mut commands: Commands) {
             if ready {
                 *phase = Phase::Ready;
                 connection.stage = Stage::Ports;
-                let paths = SettingsPaths(settings);
-                connection.ports = Some(PortForwarder::new(&paths.socket(), &paths.network_api()));
+                let paths = SettingsPaths::from(settings);
+                connection.ports = Some(PortForwarder::new(&paths.socket, &paths.network_api));
                 commands.entity(entity).remove::<ConnectionIssue>();
             }
             continue;
@@ -250,7 +250,7 @@ fn docker(mut engines: DockerConnections, mut commands: Commands) {
         commands
             .entity(entity)
             .insert(DockerTask(IoTaskPool::get().spawn(async move {
-                EngineClient::ping(&SettingsPaths(&settings).socket())
+                EngineClient::ping(&SettingsPaths::from(&settings).socket)
             })));
     }
 }
@@ -310,10 +310,10 @@ fn ports(mut engines: PortConnections, mut commands: Commands) {
         if Instant::now() < connection.next {
             continue;
         }
-        let paths = SettingsPaths(settings);
+        let paths = SettingsPaths::from(settings);
         let mut ports = match connection.ports.take() {
             Some(ports) => ports,
-            None => PortForwarder::new(&paths.socket(), &paths.network_api()),
+            None => PortForwarder::new(&paths.socket, &paths.network_api),
         };
         commands
             .entity(entity)
@@ -468,8 +468,8 @@ mod tests {
         ] {
             let directory = tempfile::tempdir().unwrap();
             let settings = Settings::new(directory.path(), directory.path());
-            let paths = SettingsPaths(&settings);
-            let ports = PortForwarder::new(&paths.socket(), &paths.network_api());
+            let paths = SettingsPaths::from(&settings);
+            let ports = PortForwarder::new(&paths.socket, &paths.network_api);
             let mut app = App::new();
             app.add_plugins(EnginePlugin);
             let entity =

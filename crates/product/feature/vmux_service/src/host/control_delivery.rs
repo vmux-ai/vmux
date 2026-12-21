@@ -142,18 +142,6 @@ struct Captured {
     revision: u64,
 }
 
-struct CapturedReply<'a>(&'a Captured);
-
-impl CapturedReply<'_> {
-    fn accepts(&self, reply: &CredentialReply) -> bool {
-        reply.operation_id == self.0.operation
-            && reply.nonce == self.0.nonce
-            && reply.source_generation == self.0.generation
-            && reply.source_revision == self.0.revision
-            && reply.outcome == CredentialOutcome::Applied
-    }
-}
-
 #[derive(bevy_ecs::system::SystemParam)]
 struct Current<'w, 's> {
     providers: Query<
@@ -182,6 +170,14 @@ impl Current<'_, '_> {
             && *endpoint == binding.endpoint
             && vmux_feature::flag::ContextOps(context).validate().is_ok()
             && Uuid::parse_str(&context.subject.key).ok() == Some(binding.installation)
+    }
+
+    fn accepts_reply(&self, captured: &Captured, reply: &CredentialReply) -> bool {
+        reply.operation_id == captured.operation
+            && reply.nonce == captured.nonce
+            && reply.source_generation == captured.generation
+            && reply.source_revision == captured.revision
+            && reply.outcome == CredentialOutcome::Applied
     }
 
     fn source(&self, binding: &Binding) -> Option<(Entity, &Credential, u64)> {

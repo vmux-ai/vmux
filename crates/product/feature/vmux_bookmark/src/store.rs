@@ -11,8 +11,8 @@ use vmux_api::bookmark::{BookmarkFolderSettings, SmartBookmarkFolder};
 use vmux_ecs::LayoutStartupSet;
 use vmux_ecs::profile::SessionEnvironment;
 use vmux_ecs::store::{
-    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath,
-    StoreWriteRequest, StoreWriteResult, Types,
+    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, SchemaFilter, SchemaPlugin, State,
+    StorePath, StoreWriteRequest, StoreWriteResult,
 };
 use vmux_ecs::time::BackoffPolicy;
 use vmux_ecs::{
@@ -143,8 +143,6 @@ impl BookmarkFile<'_> {
     }
 }
 
-type BookmarkStoreTypes = Types<BookmarkStore>;
-
 fn spawn(profile: vmux_ecs::profile::CurrentProfile, mut commands: Commands) {
     let Some(paths) = profile.paths() else {
         return;
@@ -260,7 +258,7 @@ pub(super) struct OfferedBookmarkDefaults {
 
 fn write_snapshot(
     request: On<StoreWriteRequest<BookmarkStore>>,
-    types: Res<BookmarkStoreTypes>,
+    filter: SchemaFilter<BookmarkStore>,
     mut commands: Commands,
 ) {
     if SessionEnvironment::is_test() {
@@ -283,7 +281,7 @@ fn write_snapshot(
         }
     };
     let mut save = SaveWorld::<BookmarkFilter>::into_file(temp.clone());
-    vmux_ecs::store::SchemaFilter(&*types).apply(&mut save);
+    filter.apply(&mut save);
     commands.queue(WriteSnapshot {
         store: request.entity,
         revision: request.revision,

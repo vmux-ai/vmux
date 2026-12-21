@@ -56,7 +56,7 @@ impl GuestImage {
 
     pub(crate) fn prepare(settings: &Settings, preparation: &Preparation<'_>) -> io::Result<()> {
         preparation.check()?;
-        let rootfs = SettingsPaths(settings).rootfs();
+        let rootfs = SettingsPaths::from(settings).rootfs;
         let marker_matches =
             Self::open_regular(&rootfs.join(".vmux-image"), Self::MAX_MARKER_BYTES)
                 .ok()
@@ -144,7 +144,7 @@ impl GuestImage {
     fn prepare_disk(settings: &Settings, preparation: &Preparation<'_>) -> io::Result<()> {
         preparation.check()?;
         let marker = settings.directory.join("data.new");
-        match std::fs::metadata(SettingsPaths(settings).disk()) {
+        match std::fs::metadata(SettingsPaths::from(settings).disk) {
             Ok(metadata) if metadata.len() > 0 => {
                 if metadata.blocks() == 0 && !marker.exists() {
                     let mut pending = tempfile::NamedTempFile::new_in(&settings.directory)?;
@@ -168,7 +168,7 @@ impl GuestImage {
         preparation.check()?;
         pending.persist(marker).map_err(io::Error::other)?;
         preparation.check()?;
-        disk.persist(SettingsPaths(settings).disk())
+        disk.persist(SettingsPaths::from(settings).disk)
             .map_err(io::Error::other)?;
         Ok(())
     }
@@ -210,11 +210,11 @@ mod tests {
         let marker = settings.directory.join("data.new");
         std::fs::create_dir(&marker).unwrap();
         assert!(GuestImage::prepare_disk(&settings, &Preparation::new(None)).is_err());
-        assert!(!SettingsPaths(&settings).disk().exists());
+        assert!(!SettingsPaths::from(&settings).disk.exists());
         std::fs::remove_dir(&marker).unwrap();
         GuestImage::prepare_disk(&settings, &Preparation::new(None)).unwrap();
         assert_eq!(
-            std::fs::metadata(SettingsPaths(&settings).disk())
+            std::fs::metadata(SettingsPaths::from(&settings).disk)
                 .unwrap()
                 .len(),
             1024 * 1024 * 1024
@@ -228,19 +228,23 @@ mod tests {
         let mut settings = Settings::new(directory.path().join("engine"), directory.path());
         settings.disk_gib = 1;
         crate::SettingsIo::validate(&mut settings).unwrap();
-        std::fs::write(SettingsPaths(&settings).disk(), b"").unwrap();
+        std::fs::write(SettingsPaths::from(&settings).disk, b"").unwrap();
         GuestImage::prepare_disk(&settings, &Preparation::new(None)).unwrap();
         assert_eq!(
-            std::fs::metadata(SettingsPaths(&settings).disk())
+            std::fs::metadata(SettingsPaths::from(&settings).disk)
                 .unwrap()
                 .len(),
             1024 * 1024 * 1024
         );
-        std::fs::write(SettingsPaths(&settings).disk(), b"existing disk contents").unwrap();
+        std::fs::write(
+            SettingsPaths::from(&settings).disk,
+            b"existing disk contents",
+        )
+        .unwrap();
         std::fs::remove_file(settings.directory.join("data.new")).unwrap();
         GuestImage::prepare_disk(&settings, &Preparation::new(None)).unwrap();
         assert_eq!(
-            std::fs::read(SettingsPaths(&settings).disk()).unwrap(),
+            std::fs::read(SettingsPaths::from(&settings).disk).unwrap(),
             b"existing disk contents"
         );
         assert!(!settings.directory.join("data.new").exists());

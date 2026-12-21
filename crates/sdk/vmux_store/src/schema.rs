@@ -4,6 +4,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
 use bevy_ecs::reflect::AppTypeRegistry;
+use bevy_ecs::system::SystemParam;
 use bevy_reflect::{CreateTypeData, TypeRegistry};
 use bevy_world_serialization::WorldFilter;
 use moonshine_save::prelude::SaveWorld;
@@ -52,12 +53,15 @@ impl<S: Schema> Clone for Types<S> {
     }
 }
 
-pub struct SchemaFilter<'a, S: Schema>(pub &'a Types<S>);
+#[derive(SystemParam)]
+pub struct SchemaFilter<'w, S: Schema> {
+    types: Res<'w, Types<S>>,
+}
 
 impl<S: Schema> SchemaFilter<'_, S> {
-    pub fn apply<F: QueryFilter>(self, save: &mut SaveWorld<F>) {
-        save.components = self.0.filter.clone();
-        save.resources = self.0.filter.clone();
+    pub fn apply<F: QueryFilter>(&self, save: &mut SaveWorld<F>) {
+        save.components = self.types.filter.clone();
+        save.resources = self.types.filter.clone();
     }
 }
 

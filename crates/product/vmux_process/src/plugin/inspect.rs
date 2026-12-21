@@ -10,13 +10,8 @@ use super::{
 use crate::driver::emulator::{ProcessEmulator, TerminalEmulatorMut};
 use crate::driver::runtime::{self, RuntimeInbox};
 use crate::pty::ProcessPty;
-use crate::selection::{
-    CopyModeDispatch, CopyModeLifecycle, CopyModeRead, ProcessCopyMode, ProcessSelection,
-    SelectionControl, SelectionRead,
-};
-use crate::viewport::{
-    ProcessTerminalMode, ProcessViewport, TerminalModeBroadcaster, ViewportControl,
-};
+use crate::selection::{CopyModeKeyApply, CopyModeState, ProcessCopyMode, ProcessSelection};
+use crate::viewport::{ProcessMode, ProcessTerminalMode, ViewportSync};
 
 pub(super) struct InspectPlugin;
 
@@ -52,50 +47,39 @@ impl Plugin for InspectPlugin {
 fn enter_copy_mode(
     mut requests: Single<&mut RuntimeInbox<runtime::EnterCopyModeRequest>>,
     mut processes: Query<(
+        Entity,
         &ProcessId,
         &ProcessSize,
         &ProcessUpdates,
         &mut ProcessEmulator,
         &mut ProcessSelection,
         &mut ProcessCopyMode,
-        &mut ProcessViewport,
         &mut ProcessTerminalMode,
     )>,
+    mut viewport_sync: ViewportSync,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let found = processes
             .iter_mut()
-            .find(|(id, _, _, _, _, _, _, _)| **id == request.process_id);
+            .find(|(_, id, ..)| **id == request.process_id);
         let result = match found {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((
+                entity,
                 _,
                 size,
                 updates,
                 mut emulator,
                 mut selection,
                 mut copy_mode,
-                mut viewport,
                 mut terminal_mode,
             )) => {
                 let emulator = emulator.0.get();
-                CopyModeLifecycle(&mut copy_mode).enter(
-                    emulator,
-                    size.cols,
-                    size.rows,
-                    &mut selection,
-                );
-                TerminalModeBroadcaster(&mut terminal_mode).maybe_broadcast(
-                    emulator.mode(),
-                    copy_mode.state.is_some(),
-                    &updates.0,
-                );
-                ViewportControl(&mut viewport).sync(
-                    emulator,
-                    &mut selection,
-                    &copy_mode,
-                    &updates.0,
-                );
+                copy_mode.state = Some(CopyModeState::enter(emulator, size.cols, size.rows));
+                selection.0 = None;
+                ProcessMode::from((emulator.mode(), copy_mode.state.is_some()))
+                    .broadcast(&mut terminal_mode, &updates.0);
+                viewport_sync.sync(entity, emulator, &mut selection, &copy_mode, &updates.0);
                 Ok(())
             }
         };
@@ -107,43 +91,36 @@ fn enter_copy_mode(
 fn exit_copy_mode(
     mut requests: Single<&mut RuntimeInbox<runtime::ExitCopyModeRequest>>,
     mut processes: Query<(
+        Entity,
         &ProcessId,
         &ProcessUpdates,
         &mut ProcessEmulator,
         &mut ProcessSelection,
         &mut ProcessCopyMode,
-        &mut ProcessViewport,
         &mut ProcessTerminalMode,
     )>,
+    mut viewport_sync: ViewportSync,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let found = processes
             .iter_mut()
-            .find(|(id, _, _, _, _, _, _)| **id == request.process_id);
+            .find(|(_, id, ..)| **id == request.process_id);
         let result = match found {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((
+                entity,
                 _,
                 updates,
                 mut emulator,
                 mut selection,
                 mut copy_mode,
-                mut viewport,
                 mut terminal_mode,
             )) => {
                 let emulator = emulator.0.get();
-                CopyModeLifecycle(&mut copy_mode).exit();
-                TerminalModeBroadcaster(&mut terminal_mode).maybe_broadcast(
-                    emulator.mode(),
-                    copy_mode.state.is_some(),
-                    &updates.0,
-                );
-                ViewportControl(&mut viewport).sync(
-                    emulator,
-                    &mut selection,
-                    &copy_mode,
-                    &updates.0,
-                );
+                copy_mode.state = None;
+                ProcessMode::from((emulator.mode(), copy_mode.state.is_some()))
+                    .broadcast(&mut terminal_mode, &updates.0);
+                viewport_sync.sync(entity, emulator, &mut selection, &copy_mode, &updates.0);
                 Ok(())
             }
         };
@@ -155,53 +132,56 @@ fn exit_copy_mode(
 fn copy_mode_key(
     mut requests: Single<&mut RuntimeInbox<runtime::CopyModeRequest>>,
     mut processes: Query<(
-        (&ProcessId, &ProcessSize, &ProcessInput, &ProcessUpdates),
+        (
+            Entity,
+            &ProcessId,
+            &ProcessSize,
+            &ProcessInput,
+            &ProcessUpdates,
+        ),
         &mut ProcessEmulator,
         &mut ProcessSelection,
         &mut ProcessCopyMode,
-        &mut ProcessViewport,
         &mut ProcessTerminalMode,
     )>,
+    mut viewport_sync: ViewportSync,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let found = processes
             .iter_mut()
-            .find(|((id, _, _, _), _, _, _, _, _)| **id == request.process_id);
+            .find(|((_, id, ..), ..)| **id == request.process_id);
         let result = match found {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((
-                (_, size, input, updates),
+                (entity, _, size, input, updates),
                 mut emulator,
                 mut selection,
                 mut copy_mode,
-                mut viewport,
                 mut terminal_mode,
             )) => {
                 let emulator = emulator.0.get();
                 let was_active = copy_mode.state.is_some();
-                let (mode_changed, copied) = CopyModeDispatch(&mut copy_mode).apply_key(
-                    request.key,
-                    emulator,
-                    &input.0,
-                    size.cols,
-                    size.rows,
-                    &mut selection,
-                    &mut viewport,
-                );
+                let (mode_changed, copied) = match viewport_sync.viewports.get_mut(entity) {
+                    Ok(mut viewport) => CopyModeKeyApply {
+                        cols: size.cols,
+                        rows: size.rows,
+                    }
+                    .apply_key(
+                        &mut copy_mode,
+                        request.key,
+                        emulator,
+                        &input.0,
+                        &mut selection,
+                        &mut viewport,
+                    ),
+                    Err(_) => (false, None),
+                };
                 if was_active {
                     if mode_changed {
-                        TerminalModeBroadcaster(&mut terminal_mode).maybe_broadcast(
-                            emulator.mode(),
-                            copy_mode.state.is_some(),
-                            &updates.0,
-                        );
+                        ProcessMode::from((emulator.mode(), copy_mode.state.is_some()))
+                            .broadcast(&mut terminal_mode, &updates.0);
                     }
-                    ViewportControl(&mut viewport).sync(
-                        emulator,
-                        &mut selection,
-                        &copy_mode,
-                        &updates.0,
-                    );
+                    viewport_sync.sync(entity, emulator, &mut selection, &copy_mode, &updates.0);
                 }
                 Ok(copied)
             }
@@ -320,45 +300,40 @@ fn exit_code(
 fn feed_output(
     mut requests: Single<&mut RuntimeInbox<runtime::FeedOutputRequest>>,
     mut processes: Query<(
+        Entity,
         &ProcessId,
         &ProcessUpdates,
         &mut ProcessEmulator,
         &mut ProcessSelection,
         &ProcessCopyMode,
-        &mut ProcessViewport,
         &mut ProcessTerminalMode,
     )>,
+    mut viewport_sync: ViewportSync,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let found = processes
             .iter_mut()
-            .find(|(id, _, _, _, _, _, _)| **id == request.process_id);
+            .find(|(_, id, ..)| **id == request.process_id);
         let result = match found {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((
+                entity,
                 _,
                 updates,
                 mut emulator,
                 mut selection,
                 copy_mode,
-                mut viewport,
                 mut terminal_mode,
             )) => {
                 let emulator = emulator.0.get();
                 let in_copy_mode = copy_mode.state.is_some();
                 TerminalEmulatorMut(emulator).advance_term_only(&request.data);
-                SelectionControl(&mut selection).clear_on_output(in_copy_mode);
-                ViewportControl(&mut viewport).sync(
-                    emulator,
-                    &mut selection,
-                    copy_mode,
-                    &updates.0,
-                );
-                TerminalModeBroadcaster(&mut terminal_mode).maybe_broadcast(
-                    emulator.mode(),
-                    in_copy_mode,
-                    &updates.0,
-                );
+                if !in_copy_mode {
+                    selection.0 = None;
+                }
+                viewport_sync.sync(entity, emulator, &mut selection, copy_mode, &updates.0);
+                ProcessMode::from((emulator.mode(), in_copy_mode))
+                    .broadcast(&mut terminal_mode, &updates.0);
                 Ok(())
             }
         };
@@ -403,9 +378,15 @@ fn selection_text(
             .find(|(id, _, _, _, _)| **id == request.process_id)
             .map(|(_, size, selection, copy_mode, mut emulator)| {
                 let emu = emulator.0.get();
-                CopyModeRead(copy_mode)
-                    .selection_text(emu, size.cols)
-                    .or_else(|| SelectionRead(selection).text(emu))
+                copy_mode
+                    .state
+                    .as_ref()
+                    .and_then(|state| state.selection_text(emu, size.cols))
+                    .or_else(|| {
+                        selection
+                            .0
+                            .and_then(|range| emu.extract_selection_text(range))
+                    })
                     .unwrap_or_default()
             })
             .ok_or_else(|| format!("process not found: {}", request.process_id));

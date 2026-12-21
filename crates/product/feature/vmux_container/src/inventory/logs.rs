@@ -105,7 +105,7 @@ fn begin(
         if !selection.logs || selection.id.is_empty() || task.is_some() || now < selection.next {
             continue;
         }
-        let socket = vmux_vm::SettingsPaths(settings).socket();
+        let socket = vmux_vm::SettingsPaths::from(settings).socket;
         let id = selection.id.clone();
         let request_id = id.clone();
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());

@@ -6,8 +6,8 @@ use vmux_ecs::Revision;
 use vmux_feature::http::Credential;
 
 use super::{
-    ControlSource, ControlTime, Current, Epoch, HelloReply, Installed, InstalledOrder, LeaseReply,
-    OperationSet, Session,
+    ControlSource, ControlTime, Current, Epoch, HelloReply, Installed, LeaseReply, OperationSet,
+    Session,
 };
 use crate::driver::control::{HelloInput, OfferInput, WithdrawInput};
 
@@ -151,11 +151,11 @@ fn offer(
             continue;
         }
         if effective.is_some_and(|installed| {
-            !InstalledOrder(installed).permits(
+            (
                 session.epoch,
                 request.source_generation,
                 request.source_revision,
-            )
+            ) <= (installed.epoch, installed.generation, installed.revision)
         }) {
             value.outcome = CredentialOutcome::Stale;
             commands.entity(entity).insert(LeaseReply(value));
@@ -243,11 +243,11 @@ fn withdraw(
             continue;
         }
         if effective.is_some_and(|installed| {
-            !InstalledOrder(installed).permits(
+            (
                 session.epoch,
                 request.source_generation,
                 request.source_revision,
-            )
+            ) <= (installed.epoch, installed.generation, installed.revision)
         }) {
             value.outcome = CredentialOutcome::Stale;
             commands.entity(entity).insert(LeaseReply(value));

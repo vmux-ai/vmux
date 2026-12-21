@@ -80,7 +80,9 @@ fn opt_in_pane_store_restores_the_historical_components_and_topology() {
     app.world_mut()
         .spawn((Pane, PaneId("leaf".into()), ChildOf(root)));
     let mut save = SaveWorld::<With<Pane>>::into_file(path.clone());
-    vmux_ecs::store::SchemaFilter(app.world().resource::<Types<PaneStore>>()).apply(&mut save);
+    let filter = app.world().resource::<Types<PaneStore>>().filter.clone();
+    save.components = filter.clone();
+    save.resources = filter;
     app.world_mut().trigger_save(save);
     app.update();
     let mut restored = App::new();

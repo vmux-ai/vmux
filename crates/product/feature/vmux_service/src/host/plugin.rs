@@ -16,7 +16,7 @@ use vmux_ecs::service::{
 use vmux_feature::manifest::FeaturePlugin;
 
 use super::client::{ServiceClient, ServiceHandle, ServiceWake};
-use super::retry::{RetryBackoff, ServiceConnectRetry};
+use super::retry::{RetryWake, ServiceConnectRetry};
 
 #[derive(Component)]
 #[allow(unknown_lints, vmux_ecs_ownership)]
@@ -61,72 +61,6 @@ impl Default for Lifetime {
             launched: false,
             managed: Host::default_managed_agent(),
         }
-    }
-}
-
-struct LifetimeShutdown<'a>(&'a mut Lifetime);
-
-impl LifetimeShutdown<'_> {
-    fn stop(&mut self) -> std::io::Result<()> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while self.0.launched && (!self.0.socket.exists() || !self.0.lock.exists()) {
-            if let Some(child) = &mut self.0.child
-                && matches!(child.try_wait(), Ok(Some(_)))
-            {
-                self.0.child = None;
-                return Ok(());
-            }
-            if std::time::Instant::now() >= deadline {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
-        let ready = self.0.socket.exists() && self.0.lock.exists();
-        let result = if self.0.launched && !ready {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
-                "Vmux service did not finish startup before shutdown",
-            ))
-        } else {
-            crate::RuntimeHandoff::shutdown_runtime(
-                &self.0.socket,
-                &self.0.lock,
-                deadline.saturating_duration_since(std::time::Instant::now()),
-            )
-        };
-        let result = if self.0.child.is_none()
-            && let Err(error) = &result
-            && matches!(
-                error.kind(),
-                std::io::ErrorKind::TimedOut
-                    | std::io::ErrorKind::WouldBlock
-                    | std::io::ErrorKind::ConnectionReset
-                    | std::io::ErrorKind::BrokenPipe
-            )
-            && Host::bootout_managed_agent(&self.0.managed)?
-        {
-            crate::RuntimeHandoff::shutdown_runtime(
-                &self.0.socket,
-                &self.0.lock,
-                std::time::Duration::from_secs(3),
-            )
-        } else {
-            result
-        };
-        if let Some(mut child) = self.0.child.take() {
-            while matches!(child.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {
-                std::thread::sleep(std::time::Duration::from_millis(25));
-            }
-            if !matches!(child.try_wait(), Ok(Some(_))) {
-                let _ = child.kill();
-            }
-            if let Err(error) = child.wait()
-                && result.is_ok()
-            {
-                return Err(error);
-            }
-        }
-        result
     }
 }
 
@@ -184,7 +118,67 @@ fn shutdown(
     if exits.read().count() == 0 || restarting.is_some() {
         return;
     }
-    if let Err(error) = LifetimeShutdown(&mut lifetime).stop() {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while lifetime.launched && (!lifetime.socket.exists() || !lifetime.lock.exists()) {
+        if let Some(child) = &mut lifetime.child
+            && matches!(child.try_wait(), Ok(Some(_)))
+        {
+            lifetime.child = None;
+            return;
+        }
+        if std::time::Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    let ready = lifetime.socket.exists() && lifetime.lock.exists();
+    let result = if lifetime.launched && !ready {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "Vmux service did not finish startup before shutdown",
+        ))
+    } else {
+        crate::RuntimeHandoff::shutdown_runtime(
+            &lifetime.socket,
+            &lifetime.lock,
+            deadline.saturating_duration_since(std::time::Instant::now()),
+        )
+    };
+    let mut result = if lifetime.child.is_none()
+        && let Err(error) = &result
+        && matches!(
+            error.kind(),
+            std::io::ErrorKind::TimedOut
+                | std::io::ErrorKind::WouldBlock
+                | std::io::ErrorKind::ConnectionReset
+                | std::io::ErrorKind::BrokenPipe
+        ) {
+        match Host::bootout_managed_agent(&lifetime.managed) {
+            Ok(true) => crate::RuntimeHandoff::shutdown_runtime(
+                &lifetime.socket,
+                &lifetime.lock,
+                std::time::Duration::from_secs(3),
+            ),
+            Ok(false) => result,
+            Err(error) => Err(error),
+        }
+    } else {
+        result
+    };
+    if let Some(mut child) = lifetime.child.take() {
+        while matches!(child.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        if !matches!(child.try_wait(), Ok(Some(_))) {
+            let _ = child.kill();
+        }
+        if let Err(error) = child.wait()
+            && result.is_ok()
+        {
+            result = Err(error);
+        }
+    }
+    if let Err(error) = result {
         tracing::error!(%error, "application service shutdown failed");
     }
 }
@@ -292,7 +286,7 @@ fn start_connection(
     mut runtimes: Query<ConnectRuntime, DisconnectedService>,
     real_time: Option<Res<Time<Real>>>,
     virtual_time: Option<Res<Time>>,
-    job_wake: Option<Res<JobWake>>,
+    retry_wake: RetryWake,
     mut lifetime: Option<ResMut<Lifetime>>,
     mut commands: Commands,
 ) {
@@ -303,7 +297,7 @@ fn start_connection(
     for (entity, mut retry, wake, binary) in &mut runtimes {
         retry.timer.tick(delta);
         if !retry.timer.just_finished() {
-            RetryBackoff(&mut retry).poll_wake(job_wake.as_deref());
+            retry_wake.poll(&mut retry);
             continue;
         }
         if let Some(lt) = lifetime.as_deref_mut()
@@ -345,7 +339,7 @@ fn start_connection(
                 }
             }
         }
-        if let Some(message) = RetryBackoff(&mut retry).failed(job_wake.as_deref()) {
+        if let Some(message) = retry_wake.failed(&mut retry) {
             tracing::error!(message);
             commands
                 .entity(entity)
@@ -356,7 +350,7 @@ fn start_connection(
 
 fn finish_connection(
     mut tasks: Query<(Entity, &mut ServiceConnectRetry, &ServiceConnectTask)>,
-    job_wake: Option<Res<JobWake>>,
+    retry_wake: RetryWake,
     mut commands: Commands,
 ) {
     for (entity, mut retry, task) in &mut tasks {
@@ -371,7 +365,7 @@ fn finish_connection(
             Ok(None) | Err(crossbeam_channel::TryRecvError::Disconnected) => {
                 let mut service = commands.entity(entity);
                 service.remove::<ServiceConnectTask>();
-                if let Some(message) = RetryBackoff(&mut retry).failed(job_wake.as_deref()) {
+                if let Some(message) = retry_wake.failed(&mut retry) {
                     tracing::error!(message);
                     service.insert(ServiceUnavailable(message.to_string()));
                 }

@@ -1,38 +1,18 @@
 use alacritty_terminal::term::TermMode;
 
-use super::{CopyModeState, ProcessCopyMode};
+use super::CopyModeState;
 use crate::driver::emulator::TerminalEmulator;
 use crate::pty::PtyInputWriter;
-use crate::viewport::{ProcessViewport, ViewportControl};
-
-pub(crate) struct CopyModeScroll<'a>(pub(crate) &'a mut ProcessCopyMode);
-
-impl CopyModeScroll<'_> {
-    pub(crate) fn scroll_viewport(
-        &mut self,
-        delta: i32,
-        emulator: &mut TerminalEmulator,
-        pty_writer: &PtyInputWriter,
-        cols: u16,
-        rows: u16,
-        viewport: &mut ProcessViewport,
-    ) -> i32 {
-        match self.0.state.as_mut() {
-            Some(state) => CopyModeScrollOp { cols, rows }
-                .scroll_viewport(state, delta, emulator, pty_writer, viewport),
-            None => 0,
-        }
-    }
-}
+use crate::viewport::ProcessViewport;
 
 #[derive(Clone, Copy)]
-pub(super) struct CopyModeScrollOp {
-    pub(super) cols: u16,
-    pub(super) rows: u16,
+pub(crate) struct CopyModeScrollOp {
+    pub(crate) cols: u16,
+    pub(crate) rows: u16,
 }
 
 impl CopyModeScrollOp {
-    pub(super) fn scroll_viewport(
+    pub(crate) fn scroll_viewport(
         self,
         state: &mut CopyModeState,
         delta: i32,
@@ -50,7 +30,7 @@ impl CopyModeScrollOp {
             actual = scroll_rows;
         }
         if actual != 0 {
-            ViewportControl(viewport).invalidate_screen_hashes();
+            viewport.line_hashes.clear();
             state.cursor.1 =
                 Self::offset_row(state.cursor.1, actual).min(self.rows.saturating_sub(1));
             state.anchor.1 = state.anchor.1.saturating_add(actual);
@@ -157,6 +137,33 @@ impl CopyModeJumpOp {
         .scroll_viewport(state, delta, emulator, pty_writer, viewport);
         let row = if top { 0 } else { self.rows.saturating_sub(1) };
         (emulator.first_non_blank_col(row), row)
+    }
+
+    pub(super) fn swap_ends(
+        self,
+        state: &mut CopyModeState,
+        emulator: &mut TerminalEmulator,
+        pty_writer: &PtyInputWriter,
+        viewport: &mut ProcessViewport,
+    ) {
+        if state.visual.is_none() {
+            return;
+        }
+        let (old_cursor, old_anchor) = ((state.cursor.0, i32::from(state.cursor.1)), state.anchor);
+        let max_row = i32::from(self.rows.saturating_sub(1));
+        let delta = (-old_anchor.1).max(0) + (max_row - old_anchor.1).min(0);
+        let actual = if delta != 0 {
+            CopyModeScrollOp {
+                cols: self.cols,
+                rows: self.rows,
+            }
+            .scroll_viewport(state, delta, emulator, pty_writer, viewport)
+        } else {
+            0
+        };
+        let row = old_anchor.1.saturating_add(actual).clamp(0, max_row) as u16;
+        state.cursor = (old_anchor.0, row);
+        state.anchor = (old_cursor.0, old_cursor.1.saturating_add(actual));
     }
 }
 
