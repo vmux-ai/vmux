@@ -8,7 +8,9 @@ use serde_json::Value;
 use crate::protocol::{ApiRequest, ExtensionApiError};
 
 use super::super::bridge::BridgeAuthorization;
-use super::super::method::{ExtensionApiSet, ExtensionRequest, ExtensionResponse};
+use super::super::method::{
+    ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
+};
 use super::super::model::{ExtensionModel, ExtensionWindowId};
 use super::resolve::WindowLookup;
 use super::{
@@ -20,7 +22,9 @@ pub(super) struct ReadPlugin;
 
 impl Plugin for ReadPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (get, get_current).in_set(ExtensionApiSet::Handle));
+        app.register_extension_method::<GetMethod>()
+            .register_extension_method::<GetCurrentMethod>()
+            .add_systems(Update, (get, get_current).in_set(ExtensionApiSet::Handle));
     }
 }
 

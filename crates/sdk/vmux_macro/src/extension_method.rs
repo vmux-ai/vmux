@@ -95,10 +95,11 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
             const METHOD: &'static str = #method;
             const POSITIONAL_FIELDS: &'static [&'static str] = &[#(#positional_fields),*];
             const INVALID_ARGUMENT_CODE: &'static str = #error_code;
-        }
-
-        ::vmux_extension::__private::inventory::submit! {
-            ::vmux_extension::ExtensionMethodRegistration::of::<#ident #type_generics>()
+            const REGISTRATION: ::vmux_extension::ExtensionMethodRegistration =
+                ::vmux_extension::ExtensionMethodRegistration {
+                    namespace: #namespace,
+                    method: #method,
+                };
         }
     })
 }
@@ -109,7 +110,7 @@ mod tests {
     use quote::quote;
 
     #[test]
-    fn expands_object_method_with_inventory_submission() {
+    fn expands_object_method_with_registration_constant() {
         let input: DeriveInput = syn::parse2(quote! {
             #[derive(Component, Deserialize)]
             struct TabsQueryMethod {
@@ -122,7 +123,11 @@ mod tests {
         assert!(output.contains("METHOD : & 'static str = \"query\""));
         assert!(output.contains("POSITIONAL_FIELDS : & 'static [& 'static str] = & []"));
         assert!(output.contains("INVALID_ARGUMENT_CODE : & 'static str = \"invalid_arguments\""));
-        assert!(output.contains("ExtensionMethodRegistration :: of :: < TabsQueryMethod >"));
+        assert!(
+            output
+                .contains("const REGISTRATION : :: vmux_extension :: ExtensionMethodRegistration")
+        );
+        assert!(!output.contains("inventory"));
     }
 
     #[test]

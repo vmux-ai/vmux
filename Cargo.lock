@@ -10903,7 +10903,6 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "crossbeam-channel",
- "inventory",
  "libc",
  "polling",
  "ring",
