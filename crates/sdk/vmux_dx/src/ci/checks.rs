@@ -331,28 +331,27 @@ impl ProfilePaths<'_> {
         } else {
             key
         };
-        let mut paths = Vec::new();
-        for path in [
-            ".github/**",
-            ".cargo/**",
-            ".gitattributes",
-            ".env",
-            ".env.*",
-            "**/ecs-policy.ron",
-            "architecture.ron",
-            "cef/**",
-            "packaging/**",
-            "scripts/**",
-            "Cargo.*",
-            "rust-toolchain.toml",
-            "tool-versions.env",
-        ] {
-            paths.push(path.into());
-        }
+        let mut paths = Vec::from(
+            [
+                ".github/**",
+                ".cargo/**",
+                ".gitattributes",
+                ".env",
+                ".env.*",
+                "**/ecs-policy.ron",
+                "architecture.ron",
+                "cef/**",
+                "packaging/**",
+                "scripts/**",
+                "Cargo.*",
+                "rust-toolchain.toml",
+                "tool-versions.env",
+            ]
+            .map(String::from),
+        );
         if matches!(key, "lint" | "test-ecs") {
-            for path in ["crates/**", "patches/**", "examples/**", "website/**"] {
-                paths.push(path.into());
-            }
+            paths
+                .extend(["crates/**", "patches/**", "examples/**", "website/**"].map(String::from));
             if key == "test-ecs" {
                 paths.extend([
                     "docs/architecture.md".into(),
