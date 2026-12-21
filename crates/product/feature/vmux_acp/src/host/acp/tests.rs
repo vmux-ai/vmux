@@ -23,9 +23,13 @@ struct InstallFixture {
 impl InstallFixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins(install::InstallPlugin)
-            .add_message::<ServiceRequest>()
-            .add_message::<vmux_ecs::agent::SwapStackSession>();
+        app.add_plugins((
+            vmux_tool::io::ObservationIoPlugin,
+            vmux_artifact::activation::PackageActivationPlugin,
+            install::InstallPlugin,
+        ))
+        .add_message::<ServiceRequest>()
+        .add_message::<vmux_ecs::agent::SwapStackSession>();
         app.world_mut().spawn((
             Name::new("Test"),
             ActiveProfile(Profile::named("test")),
@@ -267,7 +271,12 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
 
     let mut app = App::new();
     app.init_resource::<vmux_tool::McpRegistryInstalled>()
-        .add_plugins((bevy_app::TaskPoolPlugin::default(), install::InstallPlugin))
+        .add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            vmux_tool::io::ObservationIoPlugin,
+            vmux_artifact::activation::PackageActivationPlugin,
+            install::InstallPlugin,
+        ))
         .add_systems(Update, resolve_fixture_mcp)
         .add_message::<ServiceRequest>()
         .add_message::<vmux_ecs::agent::SwapStackSession>();

@@ -18,9 +18,6 @@ pub(in crate::host) struct RegistryPlugin;
 
 impl Plugin for RegistryPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_tool::io::ObservationIoPlugin>() {
-            app.add_plugins(vmux_tool::io::ObservationIoPlugin);
-        }
         app.add_plugins(PipelinePlugin)
             .add_message::<RefreshRequest>()
             .add_systems(PostUpdate, wake)

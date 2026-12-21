@@ -13,20 +13,20 @@ pub(super) struct ApprovalPlugin;
 
 impl bevy_app::prelude::Plugin for ApprovalPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::approval::ApprovalPlugin>() {
-            app.add_plugins(crate::approval::ApprovalPlugin);
-        }
-        app.add_plugins(crate::approval::sync::ApprovalSyncPlugin)
-            .add_message::<ServiceRequest>()
-            .add_systems(Startup, spawn)
-            .add_observer(receive)
-            .add_observer(reply)
-            .add_systems(
-                Update,
-                auto_allow
-                    .after(crate::approval::Resolve)
-                    .before(vmux_session::TranscriptReadySet),
-            );
+        app.add_plugins((
+            crate::approval::ApprovalPlugin,
+            crate::approval::sync::ApprovalSyncPlugin,
+        ))
+        .add_message::<ServiceRequest>()
+        .add_systems(Startup, spawn)
+        .add_observer(receive)
+        .add_observer(reply)
+        .add_systems(
+            Update,
+            auto_allow
+                .after(crate::approval::Resolve)
+                .before(vmux_session::TranscriptReadySet),
+        );
     }
 }
 

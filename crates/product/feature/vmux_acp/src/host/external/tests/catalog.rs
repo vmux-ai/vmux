@@ -109,7 +109,12 @@ fn configured_catalog_failure_blocks_fallback_until_the_source_is_removed() {
     };
     let mut app = App::new();
     app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        (
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            vmux_ecs::time::TimePlugin,
+        ),
+        vmux_session::provider::ProviderPlugin,
         CatalogPlugin,
     ))
     .insert_resource(settings);
@@ -175,7 +180,12 @@ fn configured_catalog_failure_blocks_fallback_until_the_source_is_removed() {
 fn catalog_results_preserve_mismatched_requests_and_materialize_source_entries() {
     let mut app = App::new();
     app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        (
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            vmux_ecs::time::TimePlugin,
+        ),
+        vmux_session::provider::ProviderPlugin,
         CatalogPlugin,
     ));
     app.world_mut().spawn((SessionManagerView, PageReady));
@@ -695,7 +705,12 @@ fn a_waiting_provider_page_resumes_when_its_catalog_result_arrives() {
 fn provider_waiting_page_retains_catalog_work_without_a_manager() {
     let mut app = App::new();
     app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        (
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            vmux_ecs::time::TimePlugin,
+        ),
+        vmux_session::provider::ProviderPlugin,
         CatalogPlugin,
     ));
     app.world_mut().spawn(ServiceConnected);

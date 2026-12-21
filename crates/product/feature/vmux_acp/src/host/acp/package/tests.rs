@@ -133,7 +133,11 @@ impl Fixture {
     fn binary(url: String) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins(PackagePreparationPlugin);
+        app.add_plugins((
+            vmux_tool::io::ObservationIoPlugin,
+            vmux_artifact::activation::PackageActivationPlugin,
+            PackagePreparationPlugin,
+        ));
         let agent = RegistryAgent {
             id: "agent".into(), name: "Agent".into(), version: Some("1".into()), description: None, icon: None,
             distribution: Distribution {

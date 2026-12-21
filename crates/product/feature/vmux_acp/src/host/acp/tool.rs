@@ -14,7 +14,6 @@ use vmux_tool::{
     ToolStoreTarget,
 };
 
-use super::package;
 use super::registry::{Catalog, CatalogSource, RegistryAgent};
 
 mod completion;
@@ -24,9 +23,6 @@ pub(super) struct AcpToolPlugin;
 
 impl Plugin for AcpToolPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<package::PackagePreparationPlugin>() {
-            app.add_plugins(package::PackagePreparationPlugin);
-        }
         app.add_plugins((route::RoutePlugin, completion::CompletionPlugin))
             .configure_sets(
                 Update,

@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use vmux_ecs::ProcessId;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::service::ServiceMessageSet;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 
 use crate::event::TermLoadingEvent;
 use crate::{ProcessExited, Terminal};
@@ -17,9 +17,6 @@ pub(crate) struct LoadingPlugin;
 
 impl Plugin for LoadingPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(DeadlinePlugin::<ShellLoadingDeadline>::default())
             .add_systems(
                 Update,
@@ -242,7 +239,7 @@ mod tests {
     #[test]
     fn arm_shell_schedules_and_clears_loading_deadline() {
         let mut app = App::new();
-        app.add_plugins(LoadingPlugin);
+        app.add_plugins((vmux_ecs::time::TimePlugin, LoadingPlugin));
         let clock = Clock::fake(1_000);
         app.insert_resource(clock);
 
@@ -268,7 +265,7 @@ mod tests {
     #[test]
     fn clear_shell_runs_before_announce_on_timeout_jump_and_clears_on_process_exit() {
         let mut app = App::new();
-        app.add_plugins(LoadingPlugin);
+        app.add_plugins((vmux_ecs::time::TimePlugin, LoadingPlugin));
         let clock = Clock::fake(1_000);
         app.insert_resource(clock.clone());
         let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::<bool>::new()));

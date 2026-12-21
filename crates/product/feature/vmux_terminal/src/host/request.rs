@@ -13,11 +13,8 @@ pub struct TerminalRequestPlugin;
 
 impl Plugin for TerminalRequestPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(crate::contract::TerminalContractPlugin);
-        if !app.is_plugin_added::<InputQueuePlugin>() {
-            app.add_plugins(InputQueuePlugin);
-        }
-        app.add_systems(Update, (send, shell).after(ServiceMessageSet));
+        app.add_plugins((crate::contract::TerminalContractPlugin, InputQueuePlugin))
+            .add_systems(Update, (send, shell).after(ServiceMessageSet));
     }
 }
 

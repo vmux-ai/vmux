@@ -39,9 +39,6 @@ pub(super) struct ExternalPlugin;
 
 impl bevy_app::prelude::Plugin for ExternalPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_session::provider::ProviderPlugin>() {
-            app.add_plugins(vmux_session::provider::ProviderPlugin);
-        }
         app.add_plugins((
             FileWatchPlugin,
             catalog::CatalogPlugin,

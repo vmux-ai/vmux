@@ -26,9 +26,6 @@ pub(super) struct AttentionPlugin;
 
 impl Plugin for AttentionPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_ecs::agent::AgentRequestDispatchPlugin>() {
-            app.add_plugins(vmux_ecs::agent::AgentRequestDispatchPlugin);
-        }
         app.add_message::<BellReceived>()
             .add_message::<AgentAttention>()
             .add_message::<OsNotify>()
@@ -218,6 +215,7 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                vmux_ecs::agent::AgentRequestDispatchPlugin,
                 vmux_layout::LayoutContractPlugin,
                 AttentionPlugin,
             ))

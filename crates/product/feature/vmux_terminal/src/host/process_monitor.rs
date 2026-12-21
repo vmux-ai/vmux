@@ -45,9 +45,6 @@ impl Plugin for ProcessMonitorPlugin {
         app.add_plugins(crate::ui::monitor::ProcessMonitorPage::plugin());
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        if !app.is_plugin_added::<vmux_command::CommandRuntimePlugin>() {
-            app.add_plugins(vmux_command::CommandRuntimePlugin);
-        }
         app.add_message::<ServiceProcessSnapshot>()
             .add_message::<OpenServicesRequest>()
             .add_systems(Startup, spawn)

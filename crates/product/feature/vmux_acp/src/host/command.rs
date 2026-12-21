@@ -20,9 +20,6 @@ pub(super) struct CommandPlugin;
 
 impl bevy_app::prelude::Plugin for CommandPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_ecs::agent::AgentRequestDispatchPlugin>() {
-            app.add_plugins(vmux_ecs::agent::AgentRequestDispatchPlugin);
-        }
         app.add_plugins((
             PipelinePlugin,
             operation::OperationPlugin,

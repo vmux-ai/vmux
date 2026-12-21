@@ -28,9 +28,6 @@ pub(super) struct FollowPlugin;
 
 impl Plugin for FollowPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_ecs::agent::AgentRequestDispatchPlugin>() {
-            app.add_plugins(vmux_ecs::agent::AgentRequestDispatchPlugin);
-        }
         app.add_plugins(PipelinePlugin)
             .add_message::<ActivatePane>()
             .add_message::<PageOpenRequest>()

@@ -72,7 +72,7 @@ exit 1
             xcrun,
             axe: Some(axe),
         })
-        .add_plugins(AttachmentPlugin);
+        .add_plugins((vmux_ecs::OperationPlugin, AttachmentPlugin));
         Self { app, directory }
     }
 

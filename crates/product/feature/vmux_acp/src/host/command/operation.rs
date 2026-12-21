@@ -18,9 +18,6 @@ pub(super) struct OperationPlugin;
 
 impl bevy_app::prelude::Plugin for OperationPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_ecs::OperationPlugin>() {
-            app.add_plugins(vmux_ecs::OperationPlugin);
-        }
         app.add_message::<vmux_session::mutation::Rejected>()
             .add_observer(open_created_session)
             .add_systems(

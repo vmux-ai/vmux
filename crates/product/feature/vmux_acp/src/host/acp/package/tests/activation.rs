@@ -471,12 +471,16 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("staging");
     let mut app = App::new();
-    app.add_plugins(PackagePreparationPlugin)
-        .insert_resource(vmux_job::BlockingRuntime::new(
-            vmux_job::blocking::BlockingPool::new("creation-short", 1, 8),
-            vmux_job::blocking::BlockingPool::new("creation-long", 1, 8),
-            vmux_job::blocking::BlockingPool::new("creation-process", 1, 8),
-        ));
+    app.add_plugins((
+        vmux_tool::io::ObservationIoPlugin,
+        vmux_artifact::activation::PackageActivationPlugin,
+        PackagePreparationPlugin,
+    ))
+    .insert_resource(vmux_job::BlockingRuntime::new(
+        vmux_job::blocking::BlockingPool::new("creation-short", 1, 8),
+        vmux_job::blocking::BlockingPool::new("creation-long", 1, 8),
+        vmux_job::blocking::BlockingPool::new("creation-process", 1, 8),
+    ));
     let (short_release, short_wait) = std::sync::mpsc::channel();
     let (short_started, short_entered) = std::sync::mpsc::channel();
     let short = vmux_job::BlockingRuntimeOps(app.world().resource::<vmux_job::BlockingRuntime>())

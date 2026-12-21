@@ -32,9 +32,6 @@ pub(in crate::host) struct ConfigPlugin;
 
 impl bevy_app::prelude::Plugin for ConfigPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_ecs::agent::AgentRequestDispatchPlugin>() {
-            app.add_plugins(vmux_ecs::agent::AgentRequestDispatchPlugin);
-        }
         app.add_plugins((
             crate::host::model_selection::ModelSelectionPlugin,
             catalog::CatalogPlugin,

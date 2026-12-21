@@ -140,7 +140,11 @@ fn agent_run_is_handled_by_the_terminal_feature() {
         .add_message::<TerminalStackSpawnRequest>()
         .add_message::<TerminalReinputRequest>()
         .insert_resource(test_settings())
-        .add_plugins(AgentRunPlugin);
+        .add_plugins((
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_layout::placement::PlacementPlugin,
+            AgentRunPlugin,
+        ));
     let process_id = ProcessId::new();
     app.world_mut().spawn(SpawnCounter::default());
     app.world_mut().spawn((
@@ -204,7 +208,11 @@ fn agent_run_resolves_layout_target_without_anchor() {
         .add_message::<TerminalStackSpawnRequest>()
         .add_message::<TerminalReinputRequest>()
         .insert_resource(test_settings())
-        .add_plugins(AgentRunPlugin);
+        .add_plugins((
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_layout::placement::PlacementPlugin,
+            AgentRunPlugin,
+        ));
     app.world_mut().spawn(SpawnCounter::default());
     let space = app
         .world_mut()

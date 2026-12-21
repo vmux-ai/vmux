@@ -25,9 +25,6 @@ pub(super) struct ImportPlugin;
 
 impl bevy_app::prelude::Plugin for ImportPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_session::provider::ProviderPlugin>() {
-            app.add_plugins(vmux_session::provider::ProviderPlugin);
-        }
         app.add_plugins(PipelinePlugin)
             .init_resource::<AgentSettings>()
             .add_message::<PageOpenRequest>()

@@ -17,9 +17,6 @@ pub(super) struct HandoffPlugin;
 
 impl Plugin for HandoffPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_ecs::OperationPlugin>() {
-            app.add_plugins(vmux_ecs::OperationPlugin);
-        }
         app.add_plugins((
             JobPlugin::<LoadHandoffJob>::default(),
             JobPlugin::<SaveHandoffJob>::default(),
@@ -331,7 +328,11 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let mut app = App::new();
             app.add_plugins((
-                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                (
+                    bevy_app::TaskPoolPlugin::default(),
+                    bevy_time::TimePlugin,
+                    vmux_ecs::OperationPlugin,
+                ),
                 HandoffPlugin,
             ))
             .add_message::<crate::host::event::AcpSessionCreated>();

@@ -1,12 +1,10 @@
 use bevy::input::keyboard::Key;
 use bevy::prelude::*;
 use vmux_api::protocol::CopyModeKey;
-use vmux_command::CommandRuntimePlugin;
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::store::StoreAppExt;
 use vmux_ecs::terminal::TerminalSpawnRequest;
-use vmux_layout::placement::PlacementPlugin;
 
 pub(crate) use bundles::ShellOutputSeen;
 pub(super) use bundles::SpawnPlacedTerminal;
@@ -50,12 +48,6 @@ impl Plugin for TerminalPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(ui)]
         app.add_plugins(crate::ui::TerminalPage::plugin());
-        if !app.is_plugin_added::<CommandRuntimePlugin>() {
-            app.add_plugins(CommandRuntimePlugin);
-        }
-        if !app.is_plugin_added::<PlacementPlugin>() {
-            app.add_plugins(PlacementPlugin);
-        }
         app.add_plugins(
             vmux_ecs::page::PageManifestOps(&Self::manifest())
                 .plugin()

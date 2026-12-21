@@ -129,7 +129,12 @@ impl Fixture {
             .add_message::<vmux_ecs::service::ServiceRequest>();
         let (sender, wakes) = std::sync::mpsc::channel();
         app.insert_resource(JobWake(Waker::from(Arc::new(WakeChannel(sender)))))
-            .add_plugins((super::super::install::InstallPlugin, InstalledPlugin));
+            .add_plugins((
+                vmux_tool::io::ObservationIoPlugin,
+                vmux_artifact::activation::PackageActivationPlugin,
+                super::super::install::InstallPlugin,
+                InstalledPlugin,
+            ));
         let profile = app
             .world_mut()
             .spawn((
