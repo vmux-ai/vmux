@@ -53,7 +53,7 @@ impl ProfilePaths {
         if self.test || self.build == "release" {
             return Ok(());
         }
-        crate::driver::fs::ProfileFsDriver::prepare_browser_profile(&destination)
+        crate::storage::fs::ProfileFs::prepare_browser_profile(&destination)
     }
 
     fn validate_browser_directory(&self, directory: &Path) -> std::io::Result<()> {

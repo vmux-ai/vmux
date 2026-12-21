@@ -5,12 +5,13 @@ use std::time::Duration;
 
 use crate::platform::{Platform, ProfilePlatform};
 
-pub(crate) struct LeaseFsDriver;
+pub(crate) struct LeaseStorage;
 
-impl LeaseFsDriver {
+impl LeaseStorage {
     const MAX_OWNER_BYTES: u64 = 4096;
     const SHARED_LOCK_ATTEMPTS: usize = 50;
     const SHARED_LOCK_RETRY_DELAY: Duration = Duration::from_millis(5);
+
     pub(crate) fn open(path: &Path) -> std::io::Result<File> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -185,21 +186,21 @@ mod tests {
         let lock_path = dir.path().join("runtime.lock");
         std::fs::write(&lock_path, vec![b'x'; 4097]).unwrap();
         assert_eq!(
-            LeaseFsDriver::read_shared(&lock_path).unwrap_err().kind(),
+            LeaseStorage::read_shared(&lock_path).unwrap_err().kind(),
             std::io::ErrorKind::InvalidData
         );
 
-        let shared = LeaseFsDriver::open(&lock_path).unwrap();
-        LeaseFsDriver::lock_shared_with_retry(&shared).unwrap();
+        let shared = LeaseStorage::open(&lock_path).unwrap();
+        LeaseStorage::lock_shared_with_retry(&shared).unwrap();
         assert_eq!(
-            LeaseFsDriver::join(dir.path(), "owner").unwrap_err().kind(),
+            LeaseStorage::join(dir.path(), "owner").unwrap_err().kind(),
             std::io::ErrorKind::InvalidData
         );
         drop(shared);
 
         std::fs::write(&lock_path, [0xff, 0xfe, 0xfd]).unwrap();
         assert_eq!(
-            LeaseFsDriver::read_shared(&lock_path).unwrap_err().kind(),
+            LeaseStorage::read_shared(&lock_path).unwrap_err().kind(),
             std::io::ErrorKind::InvalidData
         );
     }

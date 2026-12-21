@@ -8,11 +8,11 @@ use zeroize::Zeroizing;
 use super::unix::{DirectoryAnchor, UnixPlatform};
 use super::{McpCredentialPlatform, ProfilePlatform};
 use crate::ProfilePaths;
-use crate::driver::fs::ProfileFsDriver;
 use crate::mcp_credentials::McpOauthCredentials;
 use crate::safe_storage::SafeStorageName;
 #[cfg(test)]
 use crate::safe_storage::{SafeStorageContext, SafeStorageError};
+use crate::storage::fs::ProfileFs;
 
 pub(crate) struct Platform;
 
@@ -101,7 +101,7 @@ impl McpCredentialPlatform for Platform {
         paths: &ProfilePaths,
         account: &str,
     ) -> Result<Option<McpOauthCredentials>, String> {
-        let Some(bytes) = ProfileFsDriver::read_optional(&Self::mcp_path(paths, account))
+        let Some(bytes) = ProfileFs::read_optional(&Self::mcp_path(paths, account))
             .map_err(|error| error.to_string())?
         else {
             return Ok(None);
@@ -115,7 +115,7 @@ impl McpCredentialPlatform for Platform {
         account: &str,
         bytes: &[u8],
     ) -> Result<(), String> {
-        ProfileFsDriver::write_restricted(&Self::mcp_path(paths, account), bytes)
+        Self::write_restricted(&Self::mcp_path(paths, account), bytes)
     }
 
     fn remove_account(
@@ -123,7 +123,7 @@ impl McpCredentialPlatform for Platform {
         paths: &ProfilePaths,
         account: &str,
     ) -> Result<(), String> {
-        ProfileFsDriver::remove_optional(&Self::mcp_path(paths, account))
+        ProfileFs::remove_optional(&Self::mcp_path(paths, account))
             .map_err(|error| error.to_string())
     }
 }

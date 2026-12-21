@@ -1,9 +1,9 @@
 use std::path::Path;
 
 use base64::Engine;
-use vmux_ecs::event::{FileLine, PreviewKind};
+use vmux_ecs::event::PreviewKind;
 
-use crate::host::highlight::{Highlighter, LoadError};
+use crate::host::highlight::{HighlightedFile, LoadError};
 use crate::platform::{EditorPlatform, Host};
 
 pub(crate) struct PreviewBuilder;
@@ -35,7 +35,7 @@ impl PreviewBuilder {
         if path.is_dir() {
             return PreviewKind::Dir(crate::host::directory::DirectoryPath(path).read());
         }
-        let metadata = match crate::driver::fs::EditorFsIo::metadata(path) {
+        let metadata = match Host::metadata(path) {
             Ok(metadata) => metadata,
             Err(error) => return PreviewKind::Error(error.to_string()),
         };
@@ -43,7 +43,7 @@ impl PreviewBuilder {
             return Self::info(&metadata, "file");
         }
         if let Some(mime) = vmux_api::media::MediaKind::image_mime(&path.to_string_lossy()) {
-            return match crate::driver::fs::EditorFsIo::read_bounded_regular(path, cap) {
+            return match Host::read_bounded_regular(path, cap) {
                 Ok(Some(bytes)) => PreviewKind::Image {
                     url: Self::image_url(mime, &bytes),
                 },
@@ -64,25 +64,22 @@ impl PreviewBuilder {
                 native: Host::supports_native_video(&path_string),
             };
         }
-        match Highlighter::load_file(path, dark) {
-            Ok(output) => {
-                let lines: Vec<FileLine> = output
+        match HighlightedFile::load(path, dark) {
+            Ok(output) => PreviewKind::Text(
+                output
                     .lines
                     .into_iter()
                     .take(Self::TEXT_PREVIEW_LINES)
-                    .collect();
-                PreviewKind::Text(lines)
-            }
+                    .collect(),
+            ),
             Err(LoadError::Binary) => Self::info(&metadata, "binary"),
             Err(LoadError::Unreadable(_)) => Self::info(&metadata, "file"),
         }
     }
 
     pub(crate) fn image_url(mime: &str, bytes: &[u8]) -> String {
-        format!(
-            "data:{mime};base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(bytes)
-        )
+        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+        format!("data:{mime};base64,{encoded}")
     }
 
     fn info(metadata: &std::fs::Metadata, kind: &str) -> PreviewKind {

@@ -2,6 +2,13 @@ use std::path::PathBuf;
 
 use crate::ProfilePaths;
 
+pub(crate) mod fs;
+pub(crate) mod lease;
+#[cfg(feature = "logging")]
+pub mod logging;
+pub(crate) mod relocation;
+pub mod service;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StorageScope {
     Config,

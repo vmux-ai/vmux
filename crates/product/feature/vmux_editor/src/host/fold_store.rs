@@ -2,7 +2,7 @@ use crate::host::editor::{Edit, EditReadOnly};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use crate::driver::fold::{FileWake, FilesystemPlugin};
+use crate::host::fold_filesystem::{FileWake, FilesystemPlugin};
 use crate::host::fold_preferences::{
     FileId, FoldPlugin, FoldSet, Mutation, Preferences, RetryRequest, Root, State, Ticket,
     UpdateRequest,

@@ -13,9 +13,9 @@ use vmux_ecs::event::{FileDirEntry, FilePropertyEdit};
 use vmux_ecs::page::PageReady;
 use vmux_knowledge::{Frontmatter, MarkdownMetadata};
 
-use crate::driver::fs::EditorFsIo;
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::{EditorFileLoadedSet, FileDir};
+use crate::platform::{EditorPlatform, Host};
 
 const KNOWN_STAGES: [&str; 12] = [
     "backlog",
@@ -78,7 +78,7 @@ impl KanbanProjector<'_, '_> {
             if !(lower.ends_with(".md") || lower.ends_with(".markdown")) {
                 continue;
             }
-            let Some(text) = EditorFsIo::read_bounded_regular(&entry.path, 2 * 1024 * 1024)
+            let Some(text) = Host::read_bounded_regular(&entry.path, 2 * 1024 * 1024)
                 .ok()
                 .flatten()
                 .and_then(|bytes| String::from_utf8(bytes).ok())
@@ -219,7 +219,7 @@ fn move_card(
     if !is_markdown {
         return;
     }
-    let Some(source) = EditorFsIo::read_bounded_regular(&canonical_target, 2 * 1024 * 1024)
+    let Some(source) = Host::read_bounded_regular(&canonical_target, 2 * 1024 * 1024)
         .ok()
         .flatten()
         .and_then(|bytes| String::from_utf8(bytes).ok())
@@ -244,7 +244,7 @@ fn move_card(
     let Ok(updated) = Frontmatter::from(source.as_str()).apply(&edit) else {
         return;
     };
-    if EditorFsIo::write(&canonical_target, updated).is_err() {
+    if Host::write_file(&canonical_target, updated).is_err() {
         return;
     }
     if let Ok(mut mode) = modes.get_mut(entity) {

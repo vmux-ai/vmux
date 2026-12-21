@@ -34,8 +34,6 @@ mod text;
 pub mod ui;
 
 #[cfg(feature = "host")]
-pub(crate) mod driver;
-#[cfg(feature = "host")]
 pub mod host;
 #[cfg(feature = "host")]
 pub(crate) mod platform;

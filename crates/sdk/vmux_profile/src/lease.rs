@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::path::Path;
 
-use crate::driver::lease::LeaseFsDriver;
+use crate::storage::lease::LeaseStorage;
 
 pub struct DataLease {
     locks: Vec<File>,
@@ -26,7 +26,7 @@ impl DataLease {
     }
 
     fn active_build_in(data: &Path) -> std::io::Result<String> {
-        let owner = LeaseFsDriver::read_shared(&data.join("runtime.lock"))?;
+        let owner = LeaseStorage::read_shared(&data.join("runtime.lock"))?;
         let (build, _) = owner.split_once(':').ok_or_else(|| {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
@@ -59,12 +59,12 @@ impl DataLease {
     }
 
     fn exclusive(&mut self, path: &Path) -> std::io::Result<()> {
-        self.locks.push(LeaseFsDriver::exclusive(path)?);
+        self.locks.push(LeaseStorage::exclusive(path)?);
         Ok(())
     }
 
     fn join(&mut self, data: &Path, owner: &str) -> std::io::Result<()> {
-        self.locks.push(LeaseFsDriver::join(data, owner)?);
+        self.locks.push(LeaseStorage::join(data, owner)?);
         Ok(())
     }
 }
@@ -155,7 +155,7 @@ mod tests {
     fn active_build_waits_for_shared_lock_while_runtime_lock_is_being_written() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("runtime.lock");
-        let mut writer = LeaseFsDriver::exclusive(&path).unwrap();
+        let mut writer = LeaseStorage::exclusive(&path).unwrap();
         writer.set_len(0).unwrap();
 
         let root = directory.path().to_path_buf();

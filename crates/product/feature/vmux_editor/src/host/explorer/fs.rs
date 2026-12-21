@@ -73,9 +73,9 @@ impl ExplorerFs {
             return Err(format!("{} already exists", target.display()));
         }
         if is_dir {
-            crate::driver::fs::EditorFsIo::create_dir(&target)
+            Host::create_dir(&target)
         } else {
-            crate::driver::fs::EditorFsIo::create_new(&target)
+            Host::create_new(&target)
         }
         .map_err(|error| format!("Cannot create {}: {error}", target.display()))?;
         Ok(self.root.rebase(target))
@@ -84,7 +84,7 @@ impl ExplorerFs {
     pub(super) fn rename(&self, path: &Path, name: &str) -> Result<(PathBuf, bool), String> {
         let name = Self::name(name)?;
         let source = self.source(path)?;
-        let metadata = crate::driver::fs::EditorFsIo::symlink_metadata(&source)
+        let metadata = Host::symlink_metadata(&source)
             .map_err(|error| format!("Cannot access {}: {error}", source.display()))?;
         let target = source
             .parent()
@@ -93,7 +93,7 @@ impl ExplorerFs {
         if target == source {
             return Ok((self.root.rebase(target), metadata.is_dir()));
         }
-        if let Ok(target_meta) = crate::driver::fs::EditorFsIo::symlink_metadata(&target)
+        if let Ok(target_meta) = Host::symlink_metadata(&target)
             && !(RenameTarget {
                 source: &source,
                 target: &target,
@@ -102,20 +102,20 @@ impl ExplorerFs {
         {
             return Err(format!("{} already exists", target.display()));
         }
-        crate::driver::fs::EditorFsIo::rename(&source, &target)
+        Host::rename(&source, &target)
             .map_err(|error| format!("Cannot rename {}: {error}", source.display()))?;
         Ok((self.root.rebase(target), metadata.is_dir()))
     }
 
     pub(super) fn delete(&self, path: &Path) -> Result<(PathBuf, bool), String> {
         let source = self.source(path)?;
-        let metadata = crate::driver::fs::EditorFsIo::symlink_metadata(&source)
+        let metadata = Host::symlink_metadata(&source)
             .map_err(|error| format!("Cannot access {}: {error}", source.display()))?;
         let is_dir = metadata.is_dir() && !metadata.file_type().is_symlink();
         if is_dir {
-            crate::driver::fs::EditorFsIo::remove_dir_all(&source)
+            Host::remove_dir_all(&source)
         } else {
-            crate::driver::fs::EditorFsIo::remove_file(&source)
+            Host::remove_file(&source)
         }
         .map_err(|error| format!("Cannot delete {}: {error}", source.display()))?;
         let parent = source
@@ -153,7 +153,7 @@ impl ExplorerFs {
             .file_name()
             .ok_or_else(|| "Explorer root cannot be changed".to_string())?;
         let source = parent.join(name);
-        crate::driver::fs::EditorFsIo::symlink_metadata(&source)
+        Host::symlink_metadata(&source)
             .map_err(|error| format!("Cannot access {}: {error}", source.display()))?;
         Ok(source)
     }

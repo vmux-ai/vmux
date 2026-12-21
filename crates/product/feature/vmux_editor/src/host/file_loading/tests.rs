@@ -5,8 +5,8 @@ use std::time::Duration;
 use vmux_ecs::profile::ActiveProfile;
 use vmux_job::blocking::{BlockingPool, BlockingRuntime, BlockingRuntimeOps, BlockingTask, Lane};
 
+use super::super::fold_filesystem::{FileStore, FileWake};
 use super::super::fold_preferences::{Root, Snapshot};
-use crate::driver::fold::{FileStore, FileWake};
 
 use super::*;
 

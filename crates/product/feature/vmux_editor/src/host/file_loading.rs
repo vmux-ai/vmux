@@ -11,6 +11,7 @@ use vmux_job::{JobPlugin, JobRequest, JobResult, JobSet};
 use super::edit::highlight_cache::HighlightCache;
 use super::editor::{Editor, FileView};
 use super::explorer::OutlineDirty;
+use super::file_jobs::{Bytes, Directory, Inspect};
 use super::file_lifecycle::{
     EditorFileLoadedSet, FileBuffer, FileChangesSet, FileDir, ForcedEncoding, LoadFailure,
     MissingFileView,
@@ -21,7 +22,6 @@ use super::markdown::ParsedNote;
 use super::media::FileMedia;
 use super::note::NoteSent;
 use super::parked_edits::Buffers;
-use crate::driver::file_loading::{Bytes, Directory, Inspect};
 
 pub(super) struct FileLoadingPlugin;
 
