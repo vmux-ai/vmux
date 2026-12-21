@@ -1,9 +1,9 @@
 use std::ffi::OsStr;
 use std::fs::OpenOptions;
 use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+
+use crate::platform::{Host, PathPlatform};
 
 pub struct GitCheckoutRoot;
 
@@ -57,8 +57,7 @@ impl GitCheckoutRoot {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+        Host::apply_regular_open_flags(&mut options, false);
         let file = options.open(path).ok()?;
         let opened = file.metadata().ok()?;
         if !opened.file_type().is_file() || opened.len() > max_bytes {

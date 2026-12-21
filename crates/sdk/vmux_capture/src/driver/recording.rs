@@ -21,13 +21,13 @@ use objc2_screen_capture_kit::{
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::driver::recording_encode::{EncodeState, GifEncoder, GifMsg, SendCell};
-use crate::recording::PERMISSION_MSG;
 use crate::recording::lifecycle::Source;
 use crate::recording::ports::{
     CaptureControl, CaptureHandle, Completion, Encoded, OpenCapture, OpenRequest, Opened,
 };
 
 const PIXEL_FORMAT_BGRA: u32 = 0x4247_5241;
+const PERMISSION_MSG: &str = "Screen Recording permission required - grant it in System Settings > Privacy & Security > Screen Recording, then call record_start again.";
 
 unsafe extern "C" {
     fn CGPreflightScreenCaptureAccess() -> bool;

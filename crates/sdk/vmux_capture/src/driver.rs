@@ -1,4 +1,3 @@
-#[cfg(any(target_os = "macos", feature = "recording"))]
 pub(crate) mod fs;
 #[cfg(all(target_os = "macos", feature = "recording"))]
 pub(crate) mod recording;

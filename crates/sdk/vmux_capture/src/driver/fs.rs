@@ -6,9 +6,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(feature = "recording")]
 static RENAME_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
+#[allow(dead_code)]
 pub(crate) struct CaptureFsIo;
 
 impl CaptureFsIo {
+    #[allow(dead_code)]
     pub(crate) fn create_dir_all(path: &Path) -> io::Result<()> {
         std::fs::create_dir_all(path)
     }

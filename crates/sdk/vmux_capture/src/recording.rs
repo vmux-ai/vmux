@@ -7,16 +7,10 @@ pub use lifecycle::{RecordingPlugin, RecordingSet};
 pub(crate) mod lifecycle;
 pub(crate) mod ports;
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) const GIF_FPS: u32 = 12;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) const GIF_MAX_EDGE: u32 = 800;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) const RECORDING_MAX_EDGE: u32 = 1920;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) const RECORDING_BITRATE_BPS: i32 = 12_000_000;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) const PERMISSION_MSG: &str = "Screen Recording permission required - grant it in System Settings > Privacy & Security > Screen Recording, then call record_start again.";
 
 #[derive(Component, Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RecordingStatus {
@@ -79,7 +73,7 @@ pub struct CaptureRecordingStopResponse {
     pub result: Result<CapturedRecording, String>,
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[allow(dead_code)]
 #[derive(Clone, Copy)]
 pub(crate) struct GifSampling {
     elapsed_ms: u64,
@@ -87,7 +81,7 @@ pub(crate) struct GifSampling {
     fps: u32,
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[allow(dead_code)]
 impl GifSampling {
     pub(crate) fn new(elapsed_ms: u64, last_sampled_ms: Option<u64>, fps: u32) -> Self {
         Self {
@@ -106,11 +100,11 @@ impl GifSampling {
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[allow(dead_code)]
 #[allow(unknown_lints, vmux_ecs_ownership)]
 pub(crate) struct BgraFrame(Vec<u8>);
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[allow(dead_code)]
 impl BgraFrame {
     pub(crate) fn new(bytes: Vec<u8>) -> Self {
         Self(bytes)
