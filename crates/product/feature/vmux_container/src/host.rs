@@ -16,6 +16,7 @@ use crate::event::{
     ContainerUiState,
 };
 use crate::inventory::{Catalog, Inventory, InventoryPlugin, Output};
+use crate::platform::{ContainerPlatform, Host};
 
 use self::completion::HostCompletionPlugin;
 use self::explorer::ExplorerPlugin;
@@ -63,8 +64,7 @@ impl Plugin for ContainerPlugin {
                 )
                     .chain(),
             );
-        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
-        app.add_plugins(crate::ui::VmPage::plugin());
+        Host::register_vm_ui(app);
         app.add_plugins((
             HostInputPlugin,
             HostCompletionPlugin,
@@ -245,7 +245,7 @@ fn project(
         }
     }
     let snapshot = ContainerUiState {
-        supported: cfg!(all(target_os = "macos", target_arch = "aarch64")),
+        supported: Host::supports_container_vm(),
         running: observed.0.running,
         ready: observed.0.docker_ready,
         busy: busy.is_some(),

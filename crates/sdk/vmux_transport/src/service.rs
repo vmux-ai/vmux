@@ -12,6 +12,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::driver::service_socket::ServiceSocketDriver;
 use crate::framing::LengthPrefixed;
+use crate::platform::{Host, TransportPlatform};
 use crate::service_peer::LocalPeer;
 pub use crate::service_rpc::ServiceRpc;
 
@@ -131,8 +132,7 @@ impl ServiceConnection {
         };
         let stream = ServiceSocketDriver::connect(&paths.socket()).await?;
         let peer = LocalPeer::inspect(&stream, None)?;
-        #[cfg(unix)]
-        if peer.uid() != unsafe { libc::geteuid() } {
+        if Host::current_euid().is_some_and(|euid| peer.uid() != euid) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
                 "local service peer UID mismatch",

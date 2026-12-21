@@ -1,10 +1,10 @@
 use std::fs;
 use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
+
+use crate::platform::{Host, SimulatorPlatform};
 
 pub(crate) struct SimulatorMediaDriver;
 
@@ -40,20 +40,12 @@ impl SimulatorMediaDriver {
     }
 
     pub(crate) fn stop_recording(child: &mut Child) -> Result<(), String> {
-        #[cfg(unix)]
-        {
-            let pid = child.id() as libc::pid_t;
-            let _ = unsafe { libc::kill(pid, libc::SIGINT) };
-        }
+        Host::interrupt_child(child);
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
             match child.try_wait() {
                 Ok(Some(status)) => {
-                    #[cfg(unix)]
-                    let interrupted = status.signal() == Some(libc::SIGINT);
-                    #[cfg(not(unix))]
-                    let interrupted = false;
-                    if status.success() || interrupted {
+                    if status.success() || Host::was_interrupted(status) {
                         return Ok(());
                     }
                     return Err(format!("simulator recording exited with {status}"));
@@ -86,13 +78,7 @@ impl SimulatorMediaDriver {
     }
 
     fn kill_process_group(child: &mut Child) {
-        #[cfg(unix)]
-        {
-            let pid = child.id() as libc::pid_t;
-            if pid > 0 {
-                let _ = unsafe { libc::killpg(pid, libc::SIGKILL) };
-            }
-        }
+        Host::kill_process_group(child);
         let _ = child.kill();
         let _ = child.wait();
     }
@@ -102,8 +88,7 @@ impl SimulatorMediaDriver {
         timeout: Duration,
         max_stdout: u64,
     ) -> Result<(Vec<u8>, Vec<u8>, bool), String> {
-        #[cfg(unix)]
-        command.process_group(0);
+        Host::configure_process_group(&mut command);
         let mut child = command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

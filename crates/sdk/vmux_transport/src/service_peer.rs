@@ -1,21 +1,14 @@
 use std::path::Path;
 
 use crate::driver::service_socket::ServiceSocketDriver;
+use crate::platform::{Host, TransportPlatform};
 
 #[derive(Clone, Debug)]
-pub struct CodeRequirement(#[cfg(target_os = "macos")] String);
+pub struct CodeRequirement(String);
 
 impl CodeRequirement {
     pub fn for_binary(path: &Path) -> std::io::Result<Self> {
-        #[cfg(target_os = "macos")]
-        return ServiceSocketDriver::code_requirement(path).map(Self);
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = path;
-            Err(std::io::Error::other(
-                "Desktop signing verification is unavailable",
-            ))
-        }
+        Host::code_requirement(path).map(Self)
     }
 }
 
@@ -32,17 +25,9 @@ impl LocalPeer {
         requirement: Option<&CodeRequirement>,
     ) -> std::io::Result<Self> {
         let (uid, pid) = ServiceSocketDriver::peer_cred(stream)?;
-        #[cfg(target_os = "macos")]
         let verified_code = match requirement {
-            Some(requirement) => {
-                ServiceSocketDriver::verify_peer_code(stream, &requirement.0).unwrap_or(false)
-            }
+            Some(requirement) => Host::verify_peer_code(stream, &requirement.0).unwrap_or(false),
             None => false,
-        };
-        #[cfg(not(target_os = "macos"))]
-        let verified_code = {
-            let _ = requirement;
-            false
         };
         Ok(Self {
             uid,
