@@ -1,7 +1,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use crate::driver::GitCommand;
+use crate::core::command::GitCommand;
 
 use super::{GitError, GitRepositoryCmd, GitRepositoryOps};
 

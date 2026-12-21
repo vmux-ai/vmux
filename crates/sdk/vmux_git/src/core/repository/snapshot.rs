@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
+use crate::core::command::GitCommand;
 use crate::core::parse;
 use crate::core::worktree::{BaseRef, RepoInfo};
-use crate::driver::GitCommand;
 use crate::event::{
     GitBranchEntry, GitCommitEntry, GitRepositorySnapshot, GitStashEntry, GitTagEntry,
 };

@@ -1,3 +1,4 @@
+use crate::core::command::GitCommand;
 pub(crate) use crate::core::{repository, worktree};
 use crate::event::{
     GitBranchDraftRequest, GitBranchPromptCloseRequest, GitBranchPromptOpenRequest,
@@ -145,7 +146,7 @@ fn config_edit_request(
     let repo_root = std::path::PathBuf::from(trigger.event().payload.repo_root.clone());
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     let Some(task) = GitRuntimeOps(&runtime).spawn(wake, move || {
-        let (stdout, stderr, ok) = crate::driver::GitCommand::read(
+        let (stdout, stderr, ok) = GitCommand::read(
             &repo_root,
             &[
                 "rev-parse",
@@ -155,7 +156,7 @@ fn config_edit_request(
             ],
         )?;
         if !ok {
-            return Err(crate::driver::GitCommand::error(&stdout, &stderr));
+            return Err(GitCommand::error(&stdout, &stderr));
         }
         let path = stdout.trim();
         if path.is_empty() {

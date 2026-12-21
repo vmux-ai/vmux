@@ -216,8 +216,6 @@ pub mod ui;
 
 #[cfg(not(target_os = "ios"))]
 mod core;
-#[cfg(not(target_os = "ios"))]
-mod driver;
 #[cfg(all(not(target_os = "ios"), feature = "host"))]
 mod host;
 #[cfg(not(target_os = "ios"))]

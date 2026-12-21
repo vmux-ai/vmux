@@ -5,8 +5,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use vmux_command::ResolvedLocale;
 use vmux_i18n::{Locale, TranslationValue};
+use vmux_path::{AtomicFile, BoundedFile};
 
 use crate::platform::{DesktopPlatform, Host};
+
+const MAX_MEDIA_PERMISSION_BYTES: u64 = 1024 * 1024;
 
 pub struct PermissionsPlugin;
 
@@ -48,10 +51,11 @@ fn spawn_media_store(mut commands: Commands) {
     let path = vmux_ecs::profile::ProfilePaths::current()
         .profile()
         .join("media_permissions.ron");
-    let store: MediaPermissionStore = crate::driver::MediaPermissionIo::read(&path)
-        .ok()
-        .and_then(|text| ron::from_str(&text).ok())
-        .unwrap_or_default();
+    let store: MediaPermissionStore =
+        BoundedFile::read_regular_to_string(&path, MAX_MEDIA_PERMISSION_BYTES)
+            .ok()
+            .and_then(|text| ron::from_str(&text).ok())
+            .unwrap_or_default();
     commands.spawn((Name::new("Media permissions"), store));
 }
 
@@ -233,7 +237,7 @@ fn persist_media_permissions(
         let Ok(text) = ron::ser::to_string_pretty(store, ron::ser::PrettyConfig::default()) else {
             continue;
         };
-        if let Err(error) = crate::driver::MediaPermissionIo::write(&path, text.as_bytes()) {
+        if let Err(error) = AtomicFile::write(&path, text.as_bytes()) {
             warn!(
                 "failed to persist media permissions to {}: {error}",
                 path.display()

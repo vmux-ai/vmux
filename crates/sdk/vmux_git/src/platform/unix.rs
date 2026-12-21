@@ -6,9 +6,7 @@ use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
 
 use crate::core::repository::GitError;
 
@@ -24,10 +22,6 @@ pub(super) trait UnixGitPlatform {
     fn unlock_worktree_file(file: &File);
 
     fn apply_regular_read_flags(options: &mut OpenOptions);
-
-    fn configure_process_group(command: &mut Command);
-
-    fn kill_process_group(child: &mut Child);
 
     fn path_bytes(path: &Path) -> Vec<u8>;
 
@@ -73,17 +67,6 @@ impl UnixGitPlatform for UnixHost {
 
     fn apply_regular_read_flags(options: &mut OpenOptions) {
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-
-    fn configure_process_group(command: &mut Command) {
-        command.process_group(0);
-    }
-
-    fn kill_process_group(child: &mut Child) {
-        let pid = child.id() as libc::pid_t;
-        if pid > 0 {
-            let _ = unsafe { libc::killpg(pid, libc::SIGKILL) };
-        }
     }
 
     fn path_bytes(path: &Path) -> Vec<u8> {

@@ -32,7 +32,6 @@ mod deep_link;
     not(feature = "updater")
 ))]
 mod disabled_features;
-mod driver;
 #[cfg(all(target_os = "macos", feature = "native-glass"))]
 mod glass;
 mod os_menu;

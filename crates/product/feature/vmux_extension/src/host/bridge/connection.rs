@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use polling::{Event, Events, Poller};
 
-use crate::driver::bridge::BridgeSocketDriver;
+use crate::platform::{ExtensionSocketPlatform, Host};
 use crate::protocol::{BRIDGE_PROTOCOL_VERSION, BridgeServerMessage};
 
 use super::auth::BridgeAuth;
@@ -40,7 +40,7 @@ impl BridgeConnection<'_> {
     ) -> Result<(), String> {
         let authentication_deadline =
             Instant::now() + ExtensionBridgeServer::AUTHENTICATION_TIMEOUT;
-        BridgeSocketDriver::configure_blocking(
+        Host::configure_blocking(
             &stream,
             ExtensionBridgeServer::AUTHENTICATION_TIMEOUT,
             ExtensionBridgeServer::IO_TIMEOUT,
@@ -57,10 +57,7 @@ impl BridgeConnection<'_> {
             return Ok(());
         };
         drop(unauthenticated_permit);
-        BridgeSocketDriver::set_read_timeout(
-            socket.get_ref(),
-            Some(ExtensionBridgeServer::IO_TIMEOUT),
-        )?;
+        Host::set_read_timeout(socket.get_ref(), Some(ExtensionBridgeServer::IO_TIMEOUT))?;
         bevy::log::info!("extension bridge authenticated");
         let poller = Arc::new(Poller::new().map_err(|error| error.to_string())?);
         unsafe {
@@ -147,7 +144,7 @@ impl BridgeAcceptLoop {
                 break;
             }
             loop {
-                match BridgeSocketDriver::accept(&listener) {
+                match Host::accept(&listener) {
                     Ok((stream, _)) => {
                         let Some(active_permit) = CounterGuard::try_acquire(
                             &active_connections,

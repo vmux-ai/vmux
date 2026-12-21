@@ -1,6 +1,10 @@
-use crate::protocol::{BRIDGE_CHANNEL, KEEPALIVE_CHANNEL};
-use serde_json::Value;
 use std::path::{Component, Path};
+
+use serde_json::Value;
+use vmux_path::{BoundedFile, ScopedPath};
+
+use crate::platform::{ExtensionFsPlatform, FsHost};
+use crate::protocol::{BRIDGE_CHANNEL, KEEPALIVE_CHANNEL};
 
 use super::template::Template;
 
@@ -31,9 +35,8 @@ impl ExtensionShim {
         runtime_file: &str,
     ) -> Result<String, String> {
         let manifest_path = directory.join("manifest.json");
-        let raw =
-            crate::driver::fs::ExtensionFsIo::read_regular_utf8(&manifest_path, 4 * 1024 * 1024)
-                .map_err(|e| e.to_string())?;
+        let raw = BoundedFile::read_regular_to_string(&manifest_path, 4 * 1024 * 1024)
+            .map_err(|e| e.to_string())?;
         let mut manifest: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
         let background = manifest
             .get_mut("background")
@@ -52,20 +55,13 @@ impl ExtensionShim {
             is_module,
         )?;
         let loader_file = Self::WORKER_LOADER_FILE.to_string();
-        crate::driver::fs::ExtensionFsIo::write_regular_atomic(
-            directory.join(Self::PATCH_FILE),
-            Self::patch_source()?,
-        )
-        .map_err(|e| e.to_string())?;
-        crate::driver::fs::ExtensionFsIo::write_regular_atomic(
-            directory.join(&loader_file),
-            loader,
-        )
-        .map_err(|e| e.to_string())?;
+        FsHost::write_regular_atomic(directory.join(Self::PATCH_FILE), Self::patch_source()?)
+            .map_err(|e| e.to_string())?;
+        FsHost::write_regular_atomic(directory.join(&loader_file), loader)
+            .map_err(|e| e.to_string())?;
         background.insert("service_worker".into(), Value::String(loader_file.clone()));
         let body = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
-        crate::driver::fs::ExtensionFsIo::write_regular_atomic(manifest_path, body)
-            .map_err(|e| e.to_string())?;
+        FsHost::write_regular_atomic(manifest_path, body).map_err(|e| e.to_string())?;
         Ok(loader_file)
     }
 
@@ -85,11 +81,9 @@ impl PageLoader<'_> {
         {
             return Err("manifest popup path is invalid".into());
         }
-        let scoped =
-            vmux_path::ScopedPath::resolve(self.0, Path::new(popup)).map_err(|e| e.to_string())?;
-        let html =
-            crate::driver::fs::ExtensionFsIo::read_regular_utf8(scoped.as_path(), 4 * 1024 * 1024)
-                .map_err(|e| e.to_string())?;
+        let scoped = ScopedPath::resolve(self.0, Path::new(popup)).map_err(|e| e.to_string())?;
+        let html = BoundedFile::read_regular_to_string(scoped.as_path(), 4 * 1024 * 1024)
+            .map_err(|e| e.to_string())?;
         if html.contains(ExtensionShim::PAGE_LOADER) {
             return Ok(());
         }
@@ -97,8 +91,7 @@ impl PageLoader<'_> {
             || format!("{}{html}", ExtensionShim::PAGE_LOADER),
             |(before, after)| format!("{before}<head>{}{after}", ExtensionShim::PAGE_LOADER),
         );
-        crate::driver::fs::ExtensionFsIo::write_regular_atomic(scoped.as_path(), patched)
-            .map_err(|e| e.to_string())
+        FsHost::write_regular_atomic(scoped.as_path(), patched).map_err(|e| e.to_string())
     }
 }
 

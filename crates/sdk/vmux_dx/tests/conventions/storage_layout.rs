@@ -100,6 +100,7 @@ const ALLOWED_EXTERNAL_JSON_NAMES: &[&str] = &[
     "tsconfig.json",
     "jsconfig.json",
     "manifest.json",
+    "messages.json",
     "composer.json",
     "deno.json",
     "biome.json",

@@ -7,7 +7,7 @@ use tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tungstenite::http::StatusCode;
 use tungstenite::{WebSocket, protocol::WebSocketConfig};
 
-use crate::driver::bridge::BridgeSocketDriver;
+use crate::platform::{ExtensionSocketPlatform, Host};
 use crate::protocol::{BRIDGE_MAX_FRAME_SIZE, BRIDGE_MAX_MESSAGE_SIZE};
 
 use super::{BridgeIdentity, ExtensionBridgeServer};
@@ -47,7 +47,7 @@ impl BridgeHandshake<'_> {
             .max_message_size(Some(BRIDGE_MAX_MESSAGE_SIZE));
         let state = Arc::new((Mutex::new(false), Condvar::new()));
         let watchdog_state = Arc::clone(&state);
-        let watchdog_stream = BridgeSocketDriver::try_clone(&stream)?;
+        let watchdog_stream = Host::try_clone(&stream)?;
         let handle = std::thread::Builder::new()
             .name("extension-bridge-handshake-timeout".into())
             .spawn(move || {
@@ -56,7 +56,7 @@ impl BridgeHandshake<'_> {
                 while !*completed {
                     let remaining = deadline.saturating_duration_since(Instant::now());
                     if remaining.is_zero() {
-                        BridgeSocketDriver::shutdown(&watchdog_stream);
+                        Host::shutdown(&watchdog_stream);
                         return;
                     }
                     let (guard, result) = cvar
@@ -64,7 +64,7 @@ impl BridgeHandshake<'_> {
                         .unwrap_or_else(|poison| poison.into_inner());
                     completed = guard;
                     if result.timed_out() && !*completed {
-                        BridgeSocketDriver::shutdown(&watchdog_stream);
+                        Host::shutdown(&watchdog_stream);
                         return;
                     }
                 }

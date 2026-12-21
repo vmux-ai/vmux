@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
-use vmux_extension::{driver, store};
+use vmux_extension::{ExtensionManifest, store};
 
 pub(super) const CONFORMANCE_PROFILE: &str = "extension-conformance";
 pub(super) const FIXTURE_PUBLIC_KEY: &[u8] =
@@ -63,7 +63,7 @@ pub(super) fn install_vmux_fixture(
     let store = store::ExtensionStore::at(&root);
     let manifest_text = std::fs::read_to_string(extension.join("manifest.json"))
         .map_err(|error| error.to_string())?;
-    let parsed = driver::ExtensionManifest::parse(&manifest_text)?;
+    let parsed = ExtensionManifest::parse(&manifest_text)?;
     let source = store.source_dir(extension_id, &parsed.version);
     copy_tree(extension, &source)?;
     let source_hash = store.source_hash(&source)?;

@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use similar::{ChangeTag, TextDiff};
 
+use crate::core::command::GitCommand;
 use crate::core::highlight::FileHighlight;
 use crate::core::parse;
-use crate::driver::GitCommand;
 use crate::event::{DiffKind, DiffLine};
 
 use super::review_diff::{DiffSource, ReviewDiffDocument, ReviewDiffEntry};

@@ -4,6 +4,8 @@ use std::time::Instant;
 use bevy_ecs::prelude::*;
 use vmux_path::PathIdentity;
 
+use crate::platform::{GitPlatform, Host};
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct SourceIdentity {
     pub(super) path: PathIdentity,
@@ -22,11 +24,11 @@ impl SourceIdentity {
     }
 
     fn metadata(path: &Path) -> Option<(u64, u64)> {
-        crate::driver::GitFsIo::source_metadata(path)
+        Host::source_metadata(path)
     }
 
     fn marker(path: &Path) -> Option<(u64, u64, u64, i64, i64)> {
-        crate::driver::GitFsIo::source_marker(path)
+        Host::source_marker(path)
     }
 
     pub fn matches(&self, path: &Path) -> bool {

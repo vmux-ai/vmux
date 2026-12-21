@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::core::command::GitCommand;
 use crate::core::parse;
 use crate::core::worktree::{BranchChange, CheckoutInfo};
-use crate::driver::GitCommand;
 #[cfg(test)]
 use crate::event::GitPathChange;
 use crate::event::{

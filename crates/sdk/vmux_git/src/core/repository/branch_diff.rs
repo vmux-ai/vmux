@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use crate::core::command::GitCommand;
 use crate::core::worktree::BaseRef;
-use crate::driver::GitCommand;
 use crate::event::{DiffLine, GitBranchFileEntry};
 
 use super::{GitError, GitRepository, GitRepositoryCmd, GitRepositoryOps};

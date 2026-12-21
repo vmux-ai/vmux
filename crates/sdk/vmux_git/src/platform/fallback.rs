@@ -3,7 +3,6 @@ use std::fs::{File, Metadata, OpenOptions};
 #[cfg(feature = "host")]
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
 use std::time::UNIX_EPOCH;
 
 #[cfg(feature = "desktop")]
@@ -43,10 +42,6 @@ impl GitPlatform for Host {
     fn unlock_worktree_file(_file: &File) {}
 
     fn apply_regular_read_flags(_options: &mut OpenOptions) {}
-
-    fn configure_process_group(_command: &mut Command) {}
-
-    fn kill_process_group(_child: &mut Child) {}
 
     fn path_bytes(path: &Path) -> Vec<u8> {
         path.to_string_lossy().as_bytes().to_vec()

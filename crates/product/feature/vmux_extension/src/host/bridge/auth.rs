@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use tungstenite::{Message, WebSocket};
 
-use crate::driver::bridge::BridgeSocketDriver;
+use crate::platform::{ExtensionSocketPlatform, Host};
 use crate::protocol::{
     BRIDGE_CONTEXT_ID, BRIDGE_MAX_FRAME_SIZE, BRIDGE_PROTOCOL_VERSION, BridgeClientMessage,
     BridgeServerMessage, ExtensionApiError, ExtensionContextKind,
@@ -29,7 +29,7 @@ impl BridgeAuth<'_> {
             if shutdown.load(Ordering::Acquire) || now >= deadline {
                 return Ok(None);
             }
-            BridgeSocketDriver::set_read_timeout(self.0.get_ref(), Some(deadline - now))?;
+            Host::set_read_timeout(self.0.get_ref(), Some(deadline - now))?;
             match self.0.read() {
                 Ok(Message::Text(text)) => {
                     let Ok(BridgeClientMessage::Hello(hello)) = serde_json::from_str(&text) else {
