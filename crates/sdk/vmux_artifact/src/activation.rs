@@ -5,8 +5,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
 use vmux_job::{JobPlugin, JobRequest, JobResult};
 
-use crate::activation_io::{Activate, Backup, EnsurePackages, Restore};
 use crate::package_path::PackageName;
+use crate::storage::activation::{Activate, Backup, EnsurePackages, Restore};
 use crate::storage::store::PackageStore;
 use crate::storage::temporary::TemporaryDirectory as Staging;
 

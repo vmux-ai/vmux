@@ -1,3 +1,5 @@
+#[cfg(feature = "jobs")]
+pub mod activation;
 pub mod archive;
 pub mod download;
 #[cfg(feature = "jobs")]

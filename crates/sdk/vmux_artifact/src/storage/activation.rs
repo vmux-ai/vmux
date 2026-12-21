@@ -4,8 +4,9 @@ use bevy_ecs::prelude::Component;
 use vmux_job::{BlockingCancellation, Job};
 
 use crate::package_path::PackageName;
-use crate::storage::store::PackageStore;
-use crate::storage::temporary::TemporaryDirectory as Staging;
+
+use super::store::PackageStore;
+use super::temporary::TemporaryDirectory as Staging;
 
 #[derive(Clone)]
 pub struct EnsurePackages {

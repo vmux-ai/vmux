@@ -1,3 +1,5 @@
+#[cfg(feature = "jobs")]
+pub use storage::activation as activation_io;
 pub use storage::archive;
 pub use storage::download;
 #[cfg(feature = "jobs")]
@@ -8,8 +10,6 @@ pub use storage::temporary;
 
 #[cfg(feature = "jobs")]
 pub mod activation;
-#[cfg(feature = "jobs")]
-pub mod activation_io;
 #[cfg(feature = "jobs")]
 pub mod http;
 pub mod package_path;
