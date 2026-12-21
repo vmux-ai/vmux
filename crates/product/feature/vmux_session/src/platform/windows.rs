@@ -1,5 +1,7 @@
+#[cfg(all(host, feature = "app"))]
+use std::fs::File;
 #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
-use std::fs::{File, OpenOptions};
+use std::fs::OpenOptions;
 #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
 use std::io;
 #[cfg(all(host, feature = "app"))]
@@ -13,16 +15,12 @@ pub(crate) struct Host;
 
 impl SessionPlatform for Host {
     #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
-    fn open_regular_file(path: &Path) -> io::Result<File> {
+    fn prepare_regular_read(path: &Path, _options: &mut OpenOptions) -> io::Result<()> {
         let pre_meta = std::fs::symlink_metadata(path)?;
         if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
             return Err(io::Error::other("source is not a regular file"));
         }
-        let file = OpenOptions::new().read(true).open(path)?;
-        if !file.metadata()?.file_type().is_file() {
-            return Err(io::Error::other("source is not a regular file"));
-        }
-        Ok(file)
+        Ok(())
     }
 
     #[cfg(all(host, feature = "app"))]

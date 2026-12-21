@@ -1,5 +1,7 @@
-#[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
+#[cfg(all(host, feature = "app"))]
 use std::fs::File;
+#[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
+use std::fs::OpenOptions;
 #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
 use std::io;
 #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
@@ -27,7 +29,7 @@ mod windows;
 
 pub(crate) trait SessionPlatform {
     #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
-    fn open_regular_file(path: &Path) -> io::Result<File>;
+    fn prepare_regular_read(path: &Path, options: &mut OpenOptions) -> io::Result<()>;
 
     #[cfg(all(host, feature = "app"))]
     fn restrict_directory(path: &Path) -> io::Result<()>;

@@ -28,8 +28,14 @@ static SERVER: OnceLock<Result<Server, String>> = OnceLock::new();
 impl Source {
     pub(crate) fn open(path: &Path) -> std::io::Result<Self> {
         let server = Server::shared()?;
-        let file = Host::open_regular_file(path)?;
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        Host::prepare_regular_read(path, &mut options)?;
+        let file = options.open(path)?;
         let metadata = file.metadata()?;
+        if !metadata.file_type().is_file() {
+            return Err(std::io::Error::other("video source is not a file"));
+        }
         let mime = vmux_api::media::MediaKind::mime(&path.to_string_lossy())
             .filter(|mime| mime.starts_with("video/"))
             .ok_or_else(|| std::io::Error::other("unsupported video source"))?;

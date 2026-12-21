@@ -1,5 +1,7 @@
-#[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
+#[cfg(all(host, feature = "app"))]
 use std::fs::File;
+#[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
+use std::fs::OpenOptions;
 #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
 use std::io;
 #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
@@ -7,24 +9,24 @@ use std::path::Path;
 
 use super::SessionPlatform;
 #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
-use super::unix;
+use super::unix::UnixHost;
 
 pub(crate) struct Host;
 
 impl SessionPlatform for Host {
     #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
-    fn open_regular_file(path: &Path) -> io::Result<File> {
-        unix::open_regular_file(path)
+    fn prepare_regular_read(path: &Path, options: &mut OpenOptions) -> io::Result<()> {
+        UnixHost::prepare_regular_read(path, options)
     }
 
     #[cfg(all(host, feature = "app"))]
     fn restrict_directory(path: &Path) -> io::Result<()> {
-        unix::restrict_directory(path)
+        UnixHost::restrict_directory(path)
     }
 
     #[cfg(all(host, feature = "app"))]
     fn read_file_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
-        unix::read_file_at(file, buf, offset)
+        UnixHost::read_file_at(file, buf, offset)
     }
 
     #[cfg(all(host, feature = "app"))]

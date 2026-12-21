@@ -1,9 +1,11 @@
 #[cfg(feature = "conformance")]
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "conformance")]
+use super::ConformancePlatform;
 use super::ExtensionPlatform;
 #[cfg(feature = "conformance")]
-use super::{ConformancePlatform, unix};
+use super::unix::UnixHost;
 
 pub struct Host;
 
@@ -30,11 +32,11 @@ impl ConformancePlatform for Host {
     }
 
     fn secure_directory(path: &Path) -> Result<(), String> {
-        unix::secure_directory(path)
+        UnixHost::secure_directory(path)
     }
 
     fn secure_file(path: &Path) -> Result<(), String> {
-        unix::secure_file(path)
+        UnixHost::secure_file(path)
     }
 
     fn supports_process_signals() -> bool {
@@ -42,14 +44,14 @@ impl ConformancePlatform for Host {
     }
 
     fn terminate_process(pid: i32) -> Result<(), String> {
-        unix::signal_process(pid, libc::SIGTERM)
+        UnixHost::signal_process(pid, libc::SIGTERM)
     }
 
     fn kill_process(pid: i32) -> Result<(), String> {
-        unix::signal_process(pid, libc::SIGKILL)
+        UnixHost::signal_process(pid, libc::SIGKILL)
     }
 
     fn process_exists(pid: i32) -> bool {
-        unix::process_exists(pid)
+        UnixHost::process_exists(pid)
     }
 }

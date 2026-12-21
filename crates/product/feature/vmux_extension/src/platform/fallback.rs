@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use super::ConformancePlatform;
 use super::ExtensionPlatform;
 #[cfg(all(unix, feature = "conformance"))]
-use super::unix;
+use super::unix::UnixHost;
 
 pub struct Host;
 
@@ -34,7 +34,7 @@ impl ConformancePlatform for Host {
     fn secure_directory(path: &Path) -> Result<(), String> {
         #[cfg(unix)]
         {
-            unix::secure_directory(path)
+            UnixHost::secure_directory(path)
         }
         #[cfg(not(unix))]
         {
@@ -46,7 +46,7 @@ impl ConformancePlatform for Host {
     fn secure_file(path: &Path) -> Result<(), String> {
         #[cfg(unix)]
         {
-            unix::secure_file(path)
+            UnixHost::secure_file(path)
         }
         #[cfg(not(unix))]
         {
@@ -62,7 +62,7 @@ impl ConformancePlatform for Host {
     fn terminate_process(pid: i32) -> Result<(), String> {
         #[cfg(unix)]
         {
-            unix::signal_process(pid, libc::SIGTERM)
+            UnixHost::signal_process(pid, libc::SIGTERM)
         }
         #[cfg(not(unix))]
         {
@@ -74,7 +74,7 @@ impl ConformancePlatform for Host {
     fn kill_process(pid: i32) -> Result<(), String> {
         #[cfg(unix)]
         {
-            unix::signal_process(pid, libc::SIGKILL)
+            UnixHost::signal_process(pid, libc::SIGKILL)
         }
         #[cfg(not(unix))]
         {
@@ -86,7 +86,7 @@ impl ConformancePlatform for Host {
     fn process_exists(pid: i32) -> bool {
         #[cfg(unix)]
         {
-            unix::process_exists(pid)
+            UnixHost::process_exists(pid)
         }
         #[cfg(not(unix))]
         {
