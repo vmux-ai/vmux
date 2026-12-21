@@ -379,13 +379,13 @@ impl PublishSources<'_, '_> {
                 let mut snapshot = match self.prepared.single() {
                     Ok(prepared) => crate::host::PreparedRuntimeView(prepared)
                         .snapshot(&index, profile, &runtime.0),
-                    Err(_) => Catalog::project_ui_state(&index, &profile, &runtime.0),
+                    Err(_) => Catalog::project_ui_state(&index, profile, &runtime.0),
                 };
                 for entry in &index.entries {
-                    if !entry.enabled_for(&profile) {
+                    if !entry.enabled_for(profile) {
                         continue;
                     }
-                    let association = self.source.association(root, &entry.id, &profile);
+                    let association = self.source.association(root, &entry.id, profile);
                     if generation != Some(runtime_generation.0)
                         || !self.bindings.iter().any(|(id, parent)| {
                             id.0 == entry.id && Some(parent.parent()) == association
