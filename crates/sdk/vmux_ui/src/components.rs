@@ -41,7 +41,6 @@ pub mod live_view_menu;
 pub mod log_viewer;
 pub mod manager;
 pub mod markdown_view;
-#[cfg(feature = "product")]
 pub mod mcp_menu;
 pub mod menu_items;
 pub mod message;

@@ -1,3 +1,3 @@
 mod ipc;
-#[cfg(all(host, feature = "host", feature = "product"))]
+#[cfg(all(host, feature = "host"))]
 mod state;

@@ -1,29 +1,10 @@
-#[cfg(feature = "product")]
 use std::collections::BTreeSet;
 use unic_langid::CharacterDirection;
 
-#[cfg(feature = "product")]
 use crate::candidates::{FluentCatalog, LocaleCandidates};
-#[cfg(feature = "product")]
 use crate::catalog::{CatalogState, EMBEDDED_CATALOGS};
 use crate::{DEFAULT_LOCALE, Locale, TranslationValue, translate};
 
-fn seed_defaults() {
-    if cfg!(not(feature = "product")) {
-        Locale::from(DEFAULT_LOCALE)
-            .register_catalog(
-                "locale-name = English (US)\ncommon-open = Open\ncommon-close = Close\ncommon-items = { $count } items\nsession-stage-in-progress = In progress\n",
-            )
-            .unwrap();
-        Locale::from("ja")
-            .register_catalog(
-                "locale-name = 日本語\ncommon-open = 開く\ncommon-items = { $count } 件\n",
-            )
-            .unwrap();
-    }
-}
-
-#[cfg(feature = "product")]
 #[test]
 fn bundled_catalogs_parse_and_have_identical_message_ids() {
     let message_ids = |source: &'static str| -> BTreeSet<&'static str> {
@@ -61,7 +42,6 @@ fn bundled_catalogs_parse_and_have_identical_message_ids() {
     }
 }
 
-#[cfg(feature = "product")]
 #[test]
 fn bundled_locales_expose_native_names() {
     for locale in Locale::available() {
@@ -77,7 +57,6 @@ fn bundled_locales_expose_native_names() {
     assert_eq!(Locale::from("ar").name(), "العربية");
 }
 
-#[cfg(feature = "product")]
 #[test]
 fn resolves_chinese_and_portuguese_regional_tags_to_bundled_catalogs() {
     let state = CatalogState::global();
@@ -95,14 +74,12 @@ fn resolves_chinese_and_portuguese_regional_tags_to_bundled_catalogs() {
 
 #[test]
 fn resolves_region_variants_to_language_catalog() {
-    seed_defaults();
     assert_eq!(Locale::from("ja-JP").translate("common-open"), "開く");
     assert_eq!(Locale::from("en-GB").translate("common-open"), "Open");
 }
 
 #[test]
 fn missing_dynamic_labels_are_humanized() {
-    seed_defaults();
     let english = Locale::from("en-US");
 
     assert_eq!(
@@ -115,7 +92,6 @@ fn missing_dynamic_labels_are_humanized() {
 
 #[test]
 fn falls_back_to_english_for_unknown_locale_and_missing_message() {
-    seed_defaults();
     assert_eq!(Locale::from("zz-ZZ").translate("common-open"), "Open");
     Locale::from("da")
         .register_catalog("common-open = Åbn")
@@ -125,7 +101,6 @@ fn falls_back_to_english_for_unknown_locale_and_missing_message() {
 
 #[test]
 fn formats_variables_and_plurals() {
-    seed_defaults();
     let visible = |value: String| value.replace(['\u{2068}', '\u{2069}'], "");
     assert_eq!(
         visible(
@@ -156,7 +131,6 @@ fn converts_locale_into_string() {
 
 #[test]
 fn registered_catalog_overrides_english_and_keeps_fallback() {
-    seed_defaults();
     Locale::from("nb")
         .register_catalog("common-open = Åpne")
         .unwrap();
@@ -166,7 +140,6 @@ fn registered_catalog_overrides_english_and_keeps_fallback() {
 
 #[test]
 fn current_locale_translation_invalidates_cache_on_switch_and_registration() {
-    seed_defaults();
     let previous = Locale::current();
     Locale::from("sv-SE").make_current();
     assert_eq!(translate("common-open"), "Open");
@@ -200,7 +173,6 @@ fn load_overrides_applies_language_then_region_and_preserves_valid_catalogs_on_e
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg(feature = "product")]
 #[test]
 fn slash_command_description_keys_localize_across_catalogs() {
     let english = Locale::from("en-US");

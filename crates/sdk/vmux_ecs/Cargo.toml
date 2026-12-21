@@ -29,6 +29,7 @@ headless-host = [
     "dep:vmux_path",
     "dep:vmux_profile",
     "dep:vmux_transport",
+    "vmux_transport?/service",
     "dep:tracing",
 ]
 host = [

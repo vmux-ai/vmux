@@ -5,7 +5,7 @@ use std::path::PathBuf;
 #[derive(Component, Clone, Debug)]
 pub struct PendingPrompt(pub String);
 
-#[cfg(feature = "product")]
+#[cfg(feature = "contracts")]
 #[derive(Component, Clone, Debug, Default)]
 pub struct PendingPromptAttachments(pub Vec<vmux_api::protocol::AgentAttachment>);
 
