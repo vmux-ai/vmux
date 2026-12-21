@@ -1,9 +1,9 @@
 pub(crate) use storage::*;
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub(crate) mod files;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub(crate) mod fs;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub(crate) mod links;
 pub(crate) mod storage;

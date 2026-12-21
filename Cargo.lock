@@ -10653,6 +10653,7 @@ dependencies = [
  "vmux_ecs",
  "vmux_feature",
  "vmux_flex",
+ "vmux_i18n",
  "vmux_macro",
  "vmux_path",
  "vmux_runner",

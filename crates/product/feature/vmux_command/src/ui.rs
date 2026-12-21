@@ -549,8 +549,7 @@ mod tests {
             self.dom.render_immediate_to_vec();
         }
 
-        #[cfg(host)]
-        #[cfg(all(host, feature = "host"))]
+        #[cfg(all(feature = "host", not(target_os = "ios")))]
         fn receive(&mut self, bytes: &[u8]) {
             let _scope = HostScope::enter(self.host.clone());
             self.host.receive(bytes);
@@ -579,7 +578,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(host, feature = "host"))]
+    #[cfg(all(feature = "host", not(target_os = "ios")))]
     mod replay {
         use super::*;
         use bevy_app::prelude::*;

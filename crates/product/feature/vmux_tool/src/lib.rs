@@ -13,10 +13,10 @@ pub use execution::{
 pub use homebrew::*;
 pub use manifest::*;
 pub use npm::*;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub use package::{Published as ToolPackagePublished, ToolPackageDrain};
 pub use provider::*;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub use query::*;
 pub use registry::*;
 pub use runtime::{
@@ -68,27 +68,27 @@ pub struct McpResolveResult {
 #[vmux_feature::manifest("feature.ron")]
 pub struct Feature;
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub mod catalog;
 mod cli_bridge;
 mod driver;
 mod execution;
 mod homebrew;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 mod homebrew_inventory;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub mod io;
 mod manifest;
 mod npm;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 mod npm_inventory;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub mod observation;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 mod package;
 mod process;
 mod provider;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 mod query;
 mod registry;
 mod runtime;
@@ -96,5 +96,5 @@ pub mod state;
 pub mod storage;
 #[cfg(test)]
 mod tests;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub mod tool_inventory;

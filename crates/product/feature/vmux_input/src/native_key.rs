@@ -1,21 +1,21 @@
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 use vmux_api::input::KeyModifiers;
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 #[derive(bevy::prelude::Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NativeKey {
     pub key: bevy::input::keyboard::KeyCode,
     pub modifiers: KeyModifiers,
 }
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 impl From<NativeKey> for vmux_command::KeyCombo {
     fn from(value: NativeKey) -> Self {
         Self::from(&value)
     }
 }
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 impl From<&NativeKey> for vmux_command::KeyCombo {
     fn from(value: &NativeKey) -> Self {
         Self {
@@ -30,19 +30,19 @@ impl From<&NativeKey> for vmux_command::KeyCombo {
     }
 }
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 #[derive(bevy::prelude::Component)]
 pub struct ConsumesNativeKey;
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 #[derive(bevy::prelude::Component)]
 pub struct PassesNativeKey;
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 #[derive(bevy::prelude::Component)]
 pub struct NativeKeyCapture;
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 #[derive(bevy::prelude::Message, Clone, Debug)]
 pub struct NativeKeyInput {
     pub key: Option<bevy::input::keyboard::KeyCode>,
@@ -55,10 +55,10 @@ pub struct NativeKeyInput {
     pub pressed_at_ms: i64,
 }
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub struct NativeKeyRelease<'a>(pub &'a NativeKeyInput);
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 impl NativeKeyRelease<'_> {
     pub fn releases_capture(&self) -> bool {
         self.0.key == Some(bevy::input::keyboard::KeyCode::Tab)
@@ -68,10 +68,10 @@ impl NativeKeyRelease<'_> {
     }
 }
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 #[derive(bevy::prelude::SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NativeKeyClaimSet;
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 #[derive(bevy::prelude::SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NativeKeyInputSet;

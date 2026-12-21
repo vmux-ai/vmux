@@ -300,7 +300,7 @@ impl ToolStore {
 pub struct ToolStoreOps<'a>(pub &'a ToolStore);
 
 impl<'a> ToolStoreOps<'a> {
-    #[cfg(any(host, test))]
+    #[cfg(any(not(target_os = "ios"), test))]
     pub fn is_busy(self) -> bool {
         self.0.execution.permit.try_acquire().is_none()
     }
@@ -320,7 +320,7 @@ impl<'a> ToolStoreOps<'a> {
         }
     }
 
-    #[cfg(any(host, test))]
+    #[cfg(any(not(target_os = "ios"), test))]
     pub fn bind_waker(self, waker: Waker) {
         let mut current = self.0.execution.waker.lock().unwrap();
         if current
