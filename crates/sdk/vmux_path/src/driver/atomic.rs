@@ -1,10 +1,10 @@
 use std::fs::OpenOptions;
 use std::io::{self, Write};
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::platform::{Host, PathPlatform};
 
 static STAGE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -79,7 +79,7 @@ impl AtomicFile {
             let _ = std::fs::remove_file(temp);
             return Err(error);
         }
-        Self::sync_parent(parent)
+        Host::sync_parent_dir(parent)
     }
 
     pub fn remove_temp(temp: impl AsRef<Path>) {
@@ -113,7 +113,7 @@ impl AtomicFile {
             .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         let permissions = match mode {
-            Some(mode) => Self::mode_permissions(mode),
+            Some(mode) => Host::mode_permissions(mode),
             None => std::fs::metadata(path)
                 .ok()
                 .map(|metadata| metadata.permissions()),
@@ -128,33 +128,15 @@ impl AtomicFile {
         temporary.as_file().sync_all()?;
         temporary.persist(path).map_err(|error| error.error)?;
         *published = true;
-        Self::sync_parent(parent)
-    }
-
-    #[cfg(unix)]
-    fn mode_permissions(mode: u32) -> Option<std::fs::Permissions> {
-        Some(std::fs::Permissions::from_mode(mode))
-    }
-
-    #[cfg(not(unix))]
-    fn mode_permissions(_mode: u32) -> Option<std::fs::Permissions> {
-        None
-    }
-
-    #[cfg(unix)]
-    fn sync_parent(parent: &Path) -> io::Result<()> {
-        std::fs::File::open(parent)?.sync_all()
-    }
-
-    #[cfg(not(unix))]
-    fn sync_parent(_parent: &Path) -> io::Result<()> {
-        Ok(())
+        Host::sync_parent_dir(parent)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn atomic_file_creates_parent_and_replaces_existing_contents() {

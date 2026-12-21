@@ -4,11 +4,10 @@ use std::task::Waker;
 use std::time::Instant;
 
 use bevy_ecs::prelude::*;
-use crossbeam_channel::Receiver;
-#[cfg(any(target_os = "macos", test))]
-use crossbeam_channel::Sender;
+use crossbeam_channel::{Receiver, Sender};
 
 use crate::CropRect;
+use crate::platform::{CapturePlatform, Host};
 
 #[derive(Component)]
 pub(crate) struct CapturePorts {
@@ -23,23 +22,12 @@ impl CapturePorts {
     pub(crate) fn new(wake: Option<Waker>) -> Self {
         let (opened_tx, opened) = crossbeam_channel::unbounded();
         let (encoded_tx, encoded) = crossbeam_channel::unbounded();
-        #[cfg(target_os = "macos")]
-        let backend: Arc<dyn OpenCapture> = Arc::new(crate::driver::recording::Backend);
-        #[cfg(not(target_os = "macos"))]
-        let backend: Arc<dyn OpenCapture> = Arc::new(Backend);
-        #[cfg(not(any(target_os = "macos", test)))]
-        {
-            drop(opened_tx);
-            drop(encoded_tx);
-        }
         Self {
-            backend,
+            backend: Host::recording_backend(),
             opened,
             encoded,
             completion: Completion {
-                #[cfg(any(target_os = "macos", test))]
                 opened: opened_tx,
-                #[cfg(any(target_os = "macos", test))]
                 encoded: encoded_tx,
                 wake: Arc::new(Mutex::new(wake)),
             },
@@ -47,7 +35,7 @@ impl CapturePorts {
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[allow(dead_code)]
 pub(crate) struct OpenRequest {
     pub attempt: Entity,
     pub window: Entity,
@@ -77,16 +65,16 @@ pub(crate) struct Encoded {
 
 #[derive(Clone)]
 pub(crate) struct Completion {
-    #[cfg(any(target_os = "macos", test))]
+    #[allow(dead_code)]
     opened: Sender<Opened>,
-    #[cfg(any(target_os = "macos", test))]
+    #[allow(dead_code)]
     encoded: Sender<Encoded>,
     #[allow(unknown_lints, vmux_ecs_ownership)]
     wake: Arc<Mutex<Option<Waker>>>,
 }
 
 impl Completion {
-    #[cfg(any(target_os = "macos", test))]
+    #[allow(dead_code)]
     pub(crate) fn opened(&self, receipt: Opened) {
         if let Err(error) = self.opened.send(receipt)
             && let Some(handle) = error.0.handle
@@ -96,7 +84,7 @@ impl Completion {
         self.wake();
     }
 
-    #[cfg(any(target_os = "macos", test))]
+    #[allow(dead_code)]
     pub(crate) fn encoded(&self, receipt: Encoded) {
         let _ = self.encoded.send(receipt);
         self.wake();
@@ -142,18 +130,8 @@ pub(crate) trait CaptureControl: Send + Sync {
 pub(crate) struct CaptureHandle(pub(crate) Arc<dyn CaptureControl>);
 
 impl CaptureHandle {
-    #[cfg(any(target_os = "macos", test))]
+    #[allow(dead_code)]
     pub(crate) fn new(handle: Arc<dyn CaptureControl>) -> Self {
         Self(handle)
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-struct Backend;
-
-#[cfg(not(target_os = "macos"))]
-impl OpenCapture for Backend {
-    fn open(&self, _request: OpenRequest, _completion: Completion) -> Result<(), String> {
-        Err("recording is only supported on macOS".into())
     }
 }

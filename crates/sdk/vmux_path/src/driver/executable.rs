@@ -1,7 +1,7 @@
 use std::ffi::OsString;
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+
+use crate::platform::{Host, PathPlatform};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Executable(PathBuf);
@@ -9,7 +9,7 @@ pub struct Executable(PathBuf);
 impl Executable {
     pub fn at(path: impl Into<PathBuf>) -> Option<Self> {
         let path = path.into();
-        Self::is_executable(&path).then_some(Self(path))
+        Host::is_executable(&path).then_some(Self(path))
     }
 
     pub fn search_paths() -> Vec<PathBuf> {
@@ -21,15 +21,14 @@ impl Executable {
                 }
             }
         }
-        if let Some(home) = std::env::var_os("HOME") {
-            let home = PathBuf::from(home);
+        if let Some(home) = Host::home_dir() {
             for directory in [home.join(".local/bin"), home.join(".cargo/bin")] {
                 if !paths.contains(&directory) {
                     paths.push(directory);
                 }
             }
         }
-        for directory in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
+        for directory in Host::fallback_executable_dirs() {
             let directory = PathBuf::from(directory);
             if !paths.contains(&directory) {
                 paths.push(directory);
@@ -50,7 +49,7 @@ impl Executable {
         Self::search_paths()
             .into_iter()
             .map(|directory| directory.join(command))
-            .find(|path| Self::is_executable(path))
+            .find(|path| Host::is_executable(path))
             .map(Self)
     }
 
@@ -61,33 +60,25 @@ impl Executable {
     pub fn into_path(self) -> PathBuf {
         self.0
     }
-
-    #[cfg(unix)]
-    fn is_executable(path: &Path) -> bool {
-        path.is_file()
-            && path
-                .metadata()
-                .map(|metadata| metadata.permissions().mode() & 0o111 != 0)
-                .unwrap_or(false)
-    }
-
-    #[cfg(not(unix))]
-    fn is_executable(path: &Path) -> bool {
-        path.is_file()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn search_paths_include_standard_fallbacks() {
         let paths = Executable::search_paths();
-        assert!(paths.contains(&PathBuf::from("/opt/homebrew/bin")));
-        assert!(paths.contains(&PathBuf::from("/usr/local/bin")));
-        assert!(paths.contains(&PathBuf::from("/usr/bin")));
-        assert!(paths.contains(&PathBuf::from("/bin")));
+        #[cfg(unix)]
+        {
+            assert!(paths.contains(&PathBuf::from("/opt/homebrew/bin")));
+            assert!(paths.contains(&PathBuf::from("/usr/local/bin")));
+            assert!(paths.contains(&PathBuf::from("/usr/bin")));
+            assert!(paths.contains(&PathBuf::from("/bin")));
+        }
+        assert!(!paths.is_empty());
         assert!(!Executable::path_env().is_empty());
     }
 

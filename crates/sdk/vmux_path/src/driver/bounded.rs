@@ -1,8 +1,8 @@
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read};
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
+
+use crate::platform::{Host, PathPlatform};
 
 pub struct BoundedFile;
 
@@ -68,8 +68,7 @@ impl BoundedFile {
         let path = path.as_ref();
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Host::apply_regular_open_flags(&mut options, false);
         let file = options.open(path)?;
         if !file.metadata()?.file_type().is_file() {
             return Err(io::Error::new(
@@ -78,12 +77,11 @@ impl BoundedFile {
             ));
         }
         file.sync_all()?;
-        #[cfg(unix)]
         if let Some(parent) = path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
         {
-            File::open(parent)?.sync_all()?;
+            Host::sync_parent_dir(parent)?;
         }
         Ok(())
     }
@@ -106,15 +104,7 @@ impl BoundedFile {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        {
-            let flags = if follow_symlinks {
-                libc::O_NONBLOCK
-            } else {
-                libc::O_NOFOLLOW | libc::O_NONBLOCK
-            };
-            options.custom_flags(flags);
-        }
+        Host::apply_regular_open_flags(&mut options, follow_symlinks);
         let file = options.open(path)?;
         let metadata = file.metadata()?;
         if !metadata.file_type().is_file() {
@@ -154,8 +144,7 @@ impl FileLock {
         }
         let mut options = OpenOptions::new();
         options.create(true).truncate(false).read(true).write(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Host::apply_regular_open_flags(&mut options, false);
         let file = options.open(path)?;
         if !file.metadata()?.file_type().is_file() {
             return Err(io::Error::new(
