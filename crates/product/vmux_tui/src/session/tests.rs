@@ -93,11 +93,7 @@ fn sync_hit_map(app: &mut App, pane_gap: bool) -> (Option<Rect>, HitMap) {
         cols,
         rows,
         false,
-        None,
-        None,
-        None,
-        None,
-        &crate::render::frame::FramePowerOverlays::default(),
+        crate::render::frame::FrameOverlays::default(),
     );
     let window = app
         .world_mut()
@@ -490,11 +486,7 @@ fn leader_bracket_enters_copy_mode_selects_and_renders_scroll_badge() {
             100,
             24,
             false,
-            None,
-            None,
-            None,
-            None,
-            &crate::render::frame::FramePowerOverlays::default(),
+            crate::render::frame::FrameOverlays::default(),
         );
         frame.contains('[') && frame.contains('/') && frame.contains(']')
     };

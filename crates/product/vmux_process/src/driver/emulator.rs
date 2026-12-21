@@ -12,6 +12,7 @@ use vmux_ecs::event::{CursorShape, TermCursor, TermLine, TermSelectionRange};
 
 use super::render::TermRow;
 use crate::capture::{CaptureFormatter, CaptureOptions};
+use crate::cell_format::Osc52Payload;
 use crate::pty::PtyInputWriter;
 use crate::run_marker::{RunMarker, RunMarkerScanner};
 use crate::shell_events::{ShellEvent, ShellEvents};
@@ -35,6 +36,14 @@ impl TermEventListener for ServiceEventProxy {
             }
             TermEvent::Bell => {
                 let _ = self.update_tx.send(ProcessUpdate::Bell);
+            }
+            TermEvent::ClipboardStore(_, text) => {
+                let sanitized = Osc52Payload(&text).sanitize(TerminalEmulator::MAX_OSC52_BYTES);
+                if !sanitized.is_empty() {
+                    let _ = self
+                        .update_tx
+                        .send(ProcessUpdate::ClipboardWrite(sanitized));
+                }
             }
             _ => {}
         }
@@ -100,10 +109,30 @@ impl TerminalEmulatorMut<'_> {
 impl TerminalEmulator {
     pub(crate) const MAX_COLS: u16 = 1000;
     pub(crate) const MAX_ROWS: u16 = 500;
+    pub(crate) const DEFAULT_HISTORY_LIMIT: usize = 10_000;
+    pub(crate) const MAX_HISTORY_LIMIT: usize = 100_000;
+    pub(crate) const MAX_OSC52_BYTES: usize = 1024 * 1024;
 
+    #[cfg(test)]
     pub(crate) fn new(
         cols: u16,
         rows: u16,
+        pty_writer: PtyInputWriter,
+        update_tx: broadcast::Sender<ProcessUpdate>,
+    ) -> Self {
+        Self::with_history_limit(
+            cols,
+            rows,
+            Self::DEFAULT_HISTORY_LIMIT,
+            pty_writer,
+            update_tx,
+        )
+    }
+
+    pub(crate) fn with_history_limit(
+        cols: u16,
+        rows: u16,
+        history_limit: usize,
         pty_writer: PtyInputWriter,
         update_tx: broadcast::Sender<ProcessUpdate>,
     ) -> Self {
@@ -115,13 +144,61 @@ impl TerminalEmulator {
             cols: cols.clamp(1, Self::MAX_COLS),
             rows: rows.clamp(1, Self::MAX_ROWS),
         };
-        let term = Term::new(TermConfig::default(), &dims, proxy);
+        let config = TermConfig {
+            scrolling_history: history_limit.min(Self::MAX_HISTORY_LIMIT),
+            ..TermConfig::default()
+        };
+        let term = Term::new(config, &dims, proxy);
         Self {
             term,
             processor: Processor::new(),
             shell_events: ShellEvents::new(),
             run_marker: RunMarkerScanner::new(),
         }
+    }
+
+    pub(crate) fn grid_bounds(&self) -> (i32, i32) {
+        let grid = self.term.grid();
+        (grid.topmost_line().0, grid.bottommost_line().0)
+    }
+
+    pub(crate) fn line_text_with_cols(&self, line_idx: i32) -> (String, Vec<u16>) {
+        let grid = self.term.grid();
+        let num_cols = grid.columns();
+        let top = grid.topmost_line().0;
+        let bottom = grid.bottommost_line().0;
+        if line_idx < top || line_idx > bottom {
+            return (String::new(), Vec::new());
+        }
+        let row = &grid[Line(line_idx)];
+        let mut text = String::with_capacity(num_cols);
+        let mut cols = Vec::with_capacity(num_cols);
+        for col in 0..num_cols {
+            let cell = &row[Column(col)];
+            if cell.flags.contains(CellFlags::WIDE_CHAR_SPACER) {
+                continue;
+            }
+            text.push(cell.c);
+            cols.push(col as u16);
+        }
+        (text, cols)
+    }
+
+    pub(crate) fn first_non_blank_col_at_line(&self, line_idx: i32) -> u16 {
+        let grid = self.term.grid();
+        let num_cols = grid.columns();
+        let top = grid.topmost_line().0;
+        let bottom = grid.bottommost_line().0;
+        if line_idx < top || line_idx > bottom {
+            return 0;
+        }
+        let line = &grid[Line(line_idx)];
+        for col in 0..num_cols {
+            if !line[Column(col)].c.is_whitespace() {
+                return col as u16;
+            }
+        }
+        0
     }
 
     pub(crate) fn mode(&self) -> TermMode {
@@ -454,5 +531,38 @@ impl TerminalEmulator {
             lines.push(TermRow::line(&self.term, row_idx, offset, false));
         }
         lines
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use super::*;
+
+    #[test]
+    fn osc52_emits_clipboard_write_and_never_reads_clipboard() {
+        let (tx, mut rx) = broadcast::channel(16);
+        let writer = PtyInputWriter::new(Box::new(io::sink()));
+        let mut emu = TerminalEmulator::new(40, 4, writer, tx);
+        TerminalEmulatorMut(&mut emu).advance_term_only(b"\x1b]52;c;aGVsbG8=\x07");
+        let update = rx.try_recv().expect("expected ClipboardWrite");
+        assert!(matches!(update, ProcessUpdate::ClipboardWrite(text) if text == "hello"));
+
+        TerminalEmulatorMut(&mut emu).advance_term_only(b"\x1b]52;c;?\x07");
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn history_limit_controls_scrollback_capacity() {
+        let (tx, _) = broadcast::channel(8);
+        let writer = PtyInputWriter::new(Box::new(io::sink()));
+        let mut emu = TerminalEmulator::with_history_limit(20, 4, 5, writer, tx);
+        for i in 0..30 {
+            TerminalEmulatorMut(&mut emu).advance_term_only(format!("line-{i}\r\n").as_bytes());
+        }
+        let (_, screen, total) = emu.dimensions();
+        assert_eq!(screen, 4);
+        assert_eq!(total, 9);
     }
 }

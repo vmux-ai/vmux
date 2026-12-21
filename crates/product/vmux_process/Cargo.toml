@@ -17,6 +17,7 @@ bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_platform = "0.20.1"
 portable-pty = { workspace = true }
+regex = { workspace = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true, features = ["fs"] }

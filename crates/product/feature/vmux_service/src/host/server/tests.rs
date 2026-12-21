@@ -307,6 +307,7 @@ async fn client_disconnect_reaps_created_processes() {
         cols: 80,
         rows: 24,
         persistent: false,
+        history_limit: None,
     };
     let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&create).expect("serialize");
     ServiceCodec::write_raw(&mut w, &bytes)
@@ -374,6 +375,7 @@ async fn a_client_that_dies_mid_frame_still_has_its_processes_reaped() {
         cols: 80,
         rows: 24,
         persistent: false,
+        history_limit: None,
     };
     let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&create).expect("serialize");
     ServiceCodec::write_raw(&mut w, &bytes)
@@ -454,6 +456,7 @@ async fn persistent_process_survives_client_disconnect_and_dies_on_explicit_kill
             cols: 80,
             rows: 24,
             persistent: true,
+            history_limit: None,
         };
         ServiceCodec::write_client(&mut w, &create)
             .await

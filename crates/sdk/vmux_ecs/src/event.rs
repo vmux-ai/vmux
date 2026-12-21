@@ -1,9 +1,10 @@
 pub use vmux_api::space;
 pub use vmux_api::team;
 pub use vmux_api::{
-    AnsiPalette, CursorShape, CursorStyle, FLAG_BOLD, FLAG_DIM, FLAG_INVERSE, FLAG_ITALIC,
-    FLAG_STRIKETHROUGH, FLAG_UNDERLINE, LinkRange, RgbColor, TermColor, TermCursor, TermLine,
-    TermSelectionRange, TermSpan, command_bar::CommandBarPicker,
+    AnsiPalette, CursorShape, CursorStyle, FLAG_BLINK, FLAG_BOLD, FLAG_DASHED_UNDERLINE, FLAG_DIM,
+    FLAG_DOTTED_UNDERLINE, FLAG_DOUBLE_UNDERLINE, FLAG_HIDDEN, FLAG_INVERSE, FLAG_ITALIC,
+    FLAG_STRIKETHROUGH, FLAG_UNDERCURL, FLAG_UNDERLINE, LinkRange, RgbColor, TermColor, TermCursor,
+    TermLine, TermSelectionRange, TermSpan, command_bar::CommandBarPicker,
 };
 
 pub use config::*;

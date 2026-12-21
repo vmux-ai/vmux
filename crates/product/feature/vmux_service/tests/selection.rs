@@ -58,6 +58,7 @@ impl ProcessHarness {
                 cols,
                 rows,
                 keep_after_exit: false,
+                history_limit: None,
             }))
             .expect("spawn process");
         (

@@ -366,6 +366,11 @@ fn restart_pty(
     if is_connected {
         let mut process_env = env.clone();
         process_env.push(("VMUX_PROCESS_ID".into(), new_id.to_string()));
+        let history_limit = Some(
+            settings
+                .history_limit
+                .min(crate::settings::MAX_HISTORY_LIMIT) as u32,
+        );
         service_requests.write(ServiceRequest(ClientMessage::CreateProcess {
             process_id: new_id,
             command: command.clone(),
@@ -375,6 +380,7 @@ fn restart_pty(
             cols,
             rows,
             persistent: !persistent_service.is_empty(),
+            history_limit,
         }));
     }
 

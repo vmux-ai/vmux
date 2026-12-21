@@ -11428,6 +11428,7 @@ dependencies = [
  "bevy_time",
  "libc",
  "portable-pty",
+ "regex",
  "rkyv",
  "serde",
  "tempfile",

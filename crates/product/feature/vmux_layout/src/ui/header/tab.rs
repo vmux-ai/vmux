@@ -152,6 +152,12 @@ pub(super) fn Tab(
                 }
                 if tab.is_done_unseen {
                     span { class: "size-2 shrink-0 rounded-full bg-warning ring-2 ring-background" }
+                } else if !is_active && tab.has_bell_unseen {
+                    span { class: "size-2 shrink-0 rounded-full bg-destructive ring-2 ring-background" }
+                } else if !is_active && tab.has_silence_unseen {
+                    span { class: "size-2 shrink-0 rounded-full bg-primary ring-2 ring-background" }
+                } else if !is_active && tab.has_activity_unseen {
+                    span { class: "size-2 shrink-0 rounded-full bg-warning/80 ring-2 ring-background" }
                 }
                 button {
                     r#type: "button",

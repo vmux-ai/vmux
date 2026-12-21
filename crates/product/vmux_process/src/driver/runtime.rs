@@ -23,6 +23,7 @@ pub struct ProcessLaunch {
     pub cols: u16,
     pub rows: u16,
     pub keep_after_exit: bool,
+    pub history_limit: Option<usize>,
 }
 
 pub struct ProcessCreated {

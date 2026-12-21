@@ -167,6 +167,12 @@ pub struct TabRow {
     pub icon: PageIcon,
     #[serde(default)]
     pub is_done_unseen: bool,
+    #[serde(default)]
+    pub has_activity_unseen: bool,
+    #[serde(default)]
+    pub has_silence_unseen: bool,
+    #[serde(default)]
+    pub has_bell_unseen: bool,
 }
 
 #[vmux_api::ui_event]

@@ -13,9 +13,10 @@ pub use route::{InvalidVmuxRoute, RoutePattern, VmuxRoute};
 #[cfg(feature = "product")]
 pub use secret::Secret;
 pub use terminal::{
-    AnsiPalette, CursorShape, CursorStyle, FLAG_BOLD, FLAG_DIM, FLAG_INVERSE, FLAG_ITALIC,
-    FLAG_STRIKETHROUGH, FLAG_UNDERLINE, LinkRange, RgbColor, TermColor, TermCursor, TermLine,
-    TermSelectionRange, TermSpan,
+    AnsiPalette, CursorShape, CursorStyle, FLAG_BLINK, FLAG_BOLD, FLAG_DASHED_UNDERLINE, FLAG_DIM,
+    FLAG_DOTTED_UNDERLINE, FLAG_DOUBLE_UNDERLINE, FLAG_HIDDEN, FLAG_INVERSE, FLAG_ITALIC,
+    FLAG_STRIKETHROUGH, FLAG_UNDERCURL, FLAG_UNDERLINE, LinkRange, RgbColor, TermColor, TermCursor,
+    TermLine, TermSelectionRange, TermSpan,
 };
 pub use ui_state::{
     UiState, UiStateFrame, UiStatePatch, UiStateProjection, UiStateRegistrar, UiStateSet,

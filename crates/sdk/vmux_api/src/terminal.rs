@@ -101,6 +101,8 @@ pub struct TermSpan {
     pub col: u16,
     #[serde(default)]
     pub grid_cols: u16,
+    #[serde(default)]
+    pub underline_color: Option<TermColor>,
 }
 
 pub const FLAG_BOLD: u16 = 1;
@@ -109,6 +111,12 @@ pub const FLAG_UNDERLINE: u16 = 4;
 pub const FLAG_STRIKETHROUGH: u16 = 8;
 pub const FLAG_DIM: u16 = 16;
 pub const FLAG_INVERSE: u16 = 32;
+pub const FLAG_BLINK: u16 = 64;
+pub const FLAG_HIDDEN: u16 = 128;
+pub const FLAG_UNDERCURL: u16 = 256;
+pub const FLAG_DOUBLE_UNDERLINE: u16 = 512;
+pub const FLAG_DOTTED_UNDERLINE: u16 = 1024;
+pub const FLAG_DASHED_UNDERLINE: u16 = 2048;
 
 #[vmux_api::contract]
 pub struct TermCursor {

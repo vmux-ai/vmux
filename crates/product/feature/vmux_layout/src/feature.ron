@@ -543,7 +543,6 @@
                 group: "Layout > Pane",
                 shortcuts: [
                     (shortcut: Chord("Ctrl+b, Shift+e"), when: None),
-                    (shortcut: Chord("Ctrl+b, ="), when: None),
                 ],
             ),
             (

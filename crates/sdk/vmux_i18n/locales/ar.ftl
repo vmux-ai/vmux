@@ -499,6 +499,13 @@ schema-confirm-close = تأكيد الإغلاق
 schema-confirm-close-detail = طلب التأكيد قبل إغلاق طرفية تتضمن عملية قيد التشغيل.
 schema-remain-on-exit = الإبقاء مفتوحًا عند الخروج
 schema-remain-on-exit-detail = إبقاء لوحات الطرفية مفتوحة بعد انتهاء العملية.
+schema-history-limit = حد سجل التمرير
+schema-osc52-clipboard = السماح بالكتابة إلى الحافظة عبر OSC 52
+schema-osc52-clipboard-detail = السماح لتطبيقات الطرفية بالكتابة إلى الحافظة عبر OSC 52 (القراءة معطلة دائمًا).
+schema-monitor-activity = مراقبة نشاط علامات التبويب
+schema-monitor-activity-detail = إظهار شارة على علامات التبويب في الخلفية عند وصول مخرجات الطرفية.
+schema-monitor-silence-secs = مهلة مراقبة الصمت
+schema-monitor-silence-secs-detail = ثوانٍ من عدم النشاط قبل تمييز علامة تبويب في الخلفية (0 للتعطيل).
 schema-default-theme = السمة الافتراضية
 schema-default-theme-detail = اسم السمة النشطة من قائمة السمات.
 

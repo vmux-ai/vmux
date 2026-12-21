@@ -45,6 +45,12 @@ pub(crate) struct TerminalSelectionText {
     pub text: String,
 }
 
+#[vmux_api::service_message(ClipboardWrite)]
+pub(crate) struct TerminalClipboardWrite {
+    pub process_id: ProcessId,
+    pub text: String,
+}
+
 #[vmux_api::service_message(ViewportPatch)]
 struct ProcessViewportPatch {
     process_id: ProcessId,
@@ -103,6 +109,7 @@ struct ProcessTerminalMode {
     process_id: ProcessId,
     mouse_capture: bool,
     copy_mode: bool,
+    focus_reporting: bool,
 }
 
 pub(crate) struct ServiceIngressPlugin;
@@ -120,6 +127,7 @@ impl Plugin for ServiceIngressPlugin {
             .add_service_message::<ProcessListInput>()
             .add_service_message::<TerminalServiceError>()
             .add_service_message::<TerminalSelectionText>()
+            .add_service_message::<TerminalClipboardWrite>()
             .add_service_message::<ProcessBell>()
             .add_service_message::<ProcessTerminalMode>()
             .add_message::<TerminalViewportUpdate>()
@@ -271,6 +279,7 @@ fn project_modes(
         *mode = TerminalMode {
             mouse_capture: inbound.mouse_capture,
             copy_mode: inbound.copy_mode,
+            focus_reporting: inbound.focus_reporting,
         };
         CopyModeState(&mut copy_mode_state).set(inbound.copy_mode);
     }
@@ -335,6 +344,7 @@ mod tests {
         assert_eq!(created[0].pid, 4242);
         assert!(mode.mouse_capture);
         assert!(mode.copy_mode);
+        assert!(mode.focus_reporting);
         assert!(copy_mode.active);
     }
 }

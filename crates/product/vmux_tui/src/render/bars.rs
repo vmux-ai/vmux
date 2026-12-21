@@ -1,11 +1,40 @@
 use std::fmt::Write as _;
 
+use vmux_layout::event::TabStripRow;
 use vmux_layout::state::LayoutUiState;
 
 use crate::theme::Theme;
 use crate::world::Rect;
 
 use super::{FrameRenderer, HitMap, SanitizedTerminalText};
+
+struct TabAlertLabel<'a>(&'a TabStripRow);
+
+impl TabAlertLabel<'_> {
+    fn format(self, index: usize) -> (String, bool) {
+        let clean = SanitizedTerminalText(&self.0.display_title).clean();
+        let short = Theme::short_title(&clean, 22);
+        let mut flags = String::new();
+        if !self.0.tab.is_active {
+            if self.0.tab.has_bell_unseen {
+                flags.push('!');
+            }
+            if self.0.tab.has_activity_unseen {
+                flags.push('#');
+            }
+            if self.0.tab.has_silence_unseen {
+                flags.push('~');
+            }
+        }
+        let has_alert = !flags.is_empty();
+        let label = if has_alert {
+            format!(" {} {short} {flags} ", index + 1)
+        } else {
+            format!(" {} {short} ", index + 1)
+        };
+        (label, has_alert)
+    }
+}
 
 impl FrameRenderer<'_> {
     pub(super) fn draw_tab_bar(
@@ -24,9 +53,7 @@ impl FrameRenderer<'_> {
         let mut parts = Vec::new();
         if let Some(strip) = &ui.tab_strip {
             for (index, row) in strip.tabs.iter().enumerate() {
-                let clean_title = SanitizedTerminalText(&row.display_title).clean();
-                let short = Theme::short_title(&clean_title, 22);
-                let label = format!(" {} {short} ", index + 1);
+                let (label, has_alert) = TabAlertLabel(row).format(index);
                 let w = Theme::display_width(&label) as u16;
                 hits.tab_ranges
                     .push((cursor_x, cursor_x + w, row.tab.id.clone()));
@@ -38,7 +65,12 @@ impl FrameRenderer<'_> {
                     ));
                     cursor_x = cursor_x.saturating_add(w + 1);
                 } else {
-                    parts.push(theme.fg_bg(p.muted, p.header, &label));
+                    let styled = if has_alert {
+                        theme.fg_bg_bold(p.gold, p.header, &label)
+                    } else {
+                        theme.fg_bg(p.muted, p.header, &label)
+                    };
+                    parts.push(styled);
                     cursor_x = cursor_x.saturating_add(w);
                 }
             }

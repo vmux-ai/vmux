@@ -309,6 +309,47 @@ fn bell_service_message_rkyv_roundtrip() {
 }
 
 #[test]
+fn clipboard_write_and_copy_mode_search_roundtrip() {
+    let pid = ProcessId::new();
+    let msg = ServiceMessage::ClipboardWrite {
+        process_id: pid,
+        text: "copied text".into(),
+    };
+    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&msg).unwrap();
+    let back = rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes).unwrap();
+    assert!(matches!(
+        back,
+        ServiceMessage::ClipboardWrite {
+            process_id,
+            text
+        } if process_id == pid && text == "copied text"
+    ));
+
+    for key in [
+        CopyModeKey::SearchForward("err.*".into()),
+        CopyModeKey::SearchBackward("warn".into()),
+        CopyModeKey::SearchNext,
+        CopyModeKey::SearchPrev,
+        CopyModeKey::ToggleBlockSelection,
+        CopyModeKey::GotoLine(42),
+    ] {
+        let client = ClientMessage::CopyModeKey {
+            process_id: pid,
+            key: key.clone(),
+        };
+        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&client).unwrap();
+        let back = rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&bytes).unwrap();
+        assert!(matches!(
+            back,
+            ClientMessage::CopyModeKey {
+                process_id,
+                key: decoded
+            } if process_id == pid && decoded == key
+        ));
+    }
+}
+
+#[test]
 fn agent_command_result_roundtrips() {
     for variant in [
         AgentCommandResult::Ok,
@@ -704,6 +745,7 @@ fn create_process_persistent_flag_roundtrips() {
             cols: 80,
             rows: 24,
             persistent,
+            history_limit: None,
         };
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&message).unwrap();
         let decoded = rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&bytes).unwrap();

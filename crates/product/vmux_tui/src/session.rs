@@ -10,6 +10,7 @@ use vmux_setting::{ResolvedColorScheme, ResolvedScheme};
 use vmux_terminal::{TerminalSettings, TerminalTheme};
 
 use crate::driver::terminal::{TerminalDriver, TerminalDriverMut, TerminalIo};
+use crate::input::TuiCopyModeState;
 use crate::render::{HitMap, RenderedFrame, TuiRenderPlugin};
 use crate::theme::{BarPosition, ThemePreset};
 #[cfg(test)]
@@ -19,8 +20,9 @@ use input::TuiSessionInputPlugin;
 use types::TuiPendingKey;
 pub(crate) use types::{
     CommandPromptHistory, CommandPromptModal, FindWindowModal, PaneDragTarget, PaneResizeDrag,
-    PaneWeightResize, RenameTabModal, SidebarResizeDrag, SpacePickerModal, SpacePickerMode,
-    TreePickerModal, TuiDisplay, TuiDisplayLayout, TuiInputQueue, TuiModals, TuiPasteBuffers,
+    PaneWeightResize, PasteBufferPickerModal, RenameTabModal, SidebarResizeDrag, SpacePickerModal,
+    SpacePickerMode, TreePickerModal, TuiDisplay, TuiDisplayLayout, TuiInputQueue, TuiModals,
+    TuiPasteBuffers, TuiTextSelectAnchor, TuiTextSelectDrag,
 };
 
 mod input;
@@ -62,7 +64,9 @@ impl Plugin for TuiSessionPlugin {
             .add_message::<PaneWeightResize>()
             .configure_sets(
                 PreUpdate,
-                (SessionSet::Poll, SessionSet::Input, SessionSet::Resize).chain(),
+                (SessionSet::Poll, SessionSet::Input, SessionSet::Resize)
+                    .chain()
+                    .before(bevy::input::InputSystems),
             )
             .add_systems(
                 Startup,
@@ -89,6 +93,8 @@ impl Plugin for TuiSessionPlugin {
                                 RenderedFrame::default(),
                                 SidebarResizeDrag::default(),
                                 PaneResizeDrag::default(),
+                                TuiTextSelectDrag::default(),
+                                TuiCopyModeState::default(),
                                 TuiInputQueue::default(),
                                 TuiPendingKey::default(),
                             ));

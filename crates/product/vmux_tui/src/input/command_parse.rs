@@ -318,6 +318,7 @@ impl TuiPromptParser<'_> {
             }
             "new-window" | "neww" => TuiPromptCommand::InvokeCommand("open_in_new_tab"),
             "kill-pane" | "killp" => TuiPromptCommand::InvokeCommand("close_pane"),
+            "choose-buffer" => TuiPromptCommand::InvokeCommand("choose_buffer"),
             "theme" => {
                 let preset = args
                     .first()

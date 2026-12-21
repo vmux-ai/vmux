@@ -408,6 +408,10 @@
                     "cursor_style",
                     "cursor_blink",
                     "startup_dir",
+                    "history_limit",
+                    "osc52_clipboard",
+                    "monitor_activity",
+                    "monitor_silence_secs",
                     "confirm_close",
                     "remain_on_exit",
                 ],
@@ -440,6 +444,32 @@
             (path: "terminal.cursor_style", label: Some("schema-cursor-style")),
             (path: "terminal.cursor_blink", label: Some("schema-cursor-blink")),
             (path: "terminal.startup_dir", label: Some("schema-startup-directory")),
+            (
+                path: "terminal.history_limit",
+                label: Some("schema-history-limit"),
+                step: Some(500.0),
+                min: Some(0.0),
+                max: Some(100000.0),
+            ),
+            (
+                path: "terminal.osc52_clipboard",
+                label: Some("schema-osc52-clipboard"),
+                hint: Some("schema-osc52-clipboard-detail"),
+            ),
+            (
+                path: "terminal.monitor_activity",
+                label: Some("schema-monitor-activity"),
+                hint: Some("schema-monitor-activity-detail"),
+            ),
+            (
+                path: "terminal.monitor_silence_secs",
+                label: Some("schema-monitor-silence-secs"),
+                hint: Some("schema-monitor-silence-secs-detail"),
+                step: Some(5.0),
+                min: Some(0.0),
+                max: Some(3600.0),
+                unit: Some("s"),
+            ),
             (
                 path: "terminal.confirm_close",
                 label: Some("schema-confirm-close"),
@@ -646,6 +676,29 @@
             (
                 id: "pipe_pane",
                 label: "Pipe Pane Output",
+                group: "Terminal",
+            ),
+            (
+                id: "paste_buffer",
+                label: "Paste Buffer",
+                group: "Terminal",
+                shortcuts: [(shortcut: Chord("Ctrl+b, ]"), when: None)],
+            ),
+            (
+                id: "choose_buffer",
+                label: "Choose Buffer",
+                group: "Terminal",
+                shortcuts: [(shortcut: Chord("Ctrl+b, ="), when: None)],
+            ),
+            (
+                id: "list_buffers",
+                label: "List Buffers",
+                group: "Terminal",
+                shortcuts: [(shortcut: Chord("Ctrl+b, #"), when: None)],
+            ),
+            (
+                id: "delete_buffer",
+                label: "Delete Buffer",
                 group: "Terminal",
             ),
             (

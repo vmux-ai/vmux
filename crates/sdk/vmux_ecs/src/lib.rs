@@ -66,7 +66,7 @@ pub use launcher::{
 };
 pub use lease::{LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest, LeaseSet};
 #[cfg(feature = "contracts")]
-pub use notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify};
+pub use notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify, TerminalAlertUnseen};
 pub use operation::{
     Operation, OperationAdmitted, OperationBundle, OperationCompleted, OperationError,
     OperationErrorOps, OperationKind, OperationKindOps, OperationPlugin, OperationPolicy,

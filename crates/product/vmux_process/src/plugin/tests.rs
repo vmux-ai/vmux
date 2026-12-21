@@ -107,6 +107,7 @@ impl ProcessFixture {
                 cols,
                 rows,
                 keep_after_exit: false,
+                history_limit: None,
             })
             .expect("process should spawn");
         let captured = Arc::new(Mutex::new(Vec::new()));
@@ -206,6 +207,7 @@ impl DirectoryFixture {
                 cols: 160,
                 rows: 24,
                 keep_after_exit: false,
+                history_limit: None,
             })
             .unwrap();
         Self {

@@ -59,6 +59,7 @@ pub enum ClientMessage {
         cols: u16,
         rows: u16,
         persistent: bool,
+        history_limit: Option<u32>,
     },
     AttachProcess {
         process_id: ProcessId,
@@ -303,6 +304,10 @@ pub enum ServiceMessage {
     },
     Bell {
         process_id: ProcessId,
+    },
+    ClipboardWrite {
+        process_id: ProcessId,
+        text: String,
     },
     AgentToolCall {
         request_id: AgentRequestId,

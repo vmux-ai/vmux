@@ -1,0 +1,289 @@
+use std::collections::HashMap;
+
+use crate::settings::TerminalSettings;
+use bevy::prelude::*;
+use bevy::time::Real;
+use vmux_ecs::notify::{BellReceived, TerminalAlertUnseen};
+use vmux_ecs::service::ServiceMessageSet;
+use vmux_layout::stack::{ActiveTabParam, ComputeFocusSet};
+use vmux_layout::tab::TabHierarchy;
+
+use super::input_queue::{ProcessIndexLookup, TerminalProcessIndex};
+use super::service::TerminalViewportUpdate;
+use crate::{ProcessExited, Terminal};
+
+pub(crate) struct TerminalMonitorPlugin;
+
+impl Plugin for TerminalMonitorPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                track_activity_and_bell,
+                check_silence,
+                clear_alerts_on_focus,
+            )
+                .chain()
+                .after(ServiceMessageSet)
+                .after(ComputeFocusSet),
+        );
+    }
+}
+
+#[derive(Component, Clone, Copy, Debug)]
+struct TerminalActivityState {
+    last_output_secs: f64,
+    silence_triggered: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn track_activity_and_bell(
+    mut viewport_updates: MessageReader<TerminalViewportUpdate>,
+    mut bells: MessageReader<BellReceived>,
+    process_index: Single<&TerminalProcessIndex>,
+    settings: Option<Res<TerminalSettings>>,
+    active_tab: ActiveTabParam,
+    tabs: TabHierarchy,
+    real_time: Option<Res<Time<Real>>>,
+    virtual_time: Option<Res<Time>>,
+    mut states: Query<
+        (
+            Option<&mut TerminalActivityState>,
+            Option<&TerminalAlertUnseen>,
+        ),
+        (With<Terminal>, Without<ProcessExited>),
+    >,
+    mut commands: Commands,
+) {
+    let now = real_time
+        .as_deref()
+        .map(Time::elapsed_secs_f64)
+        .or_else(|| virtual_time.as_deref().map(Time::elapsed_secs_f64))
+        .unwrap_or(0.0);
+    let monitor_activity = settings.as_deref().is_some_and(|t| t.monitor_activity);
+    let current_tab = active_tab.get();
+    let mut pending_alerts: HashMap<Entity, TerminalAlertUnseen> = HashMap::new();
+
+    for update in viewport_updates.read() {
+        if update.patch.changed_lines.is_empty() {
+            continue;
+        }
+        let Some(entity) = ProcessIndexLookup(&process_index).get(&update.process_id) else {
+            continue;
+        };
+        let Ok((activity_state, existing_alert)) = states.get_mut(entity) else {
+            continue;
+        };
+        match activity_state {
+            Some(mut state) => {
+                state.last_output_secs = now;
+                state.silence_triggered = false;
+            }
+            None => {
+                commands.entity(entity).insert(TerminalActivityState {
+                    last_output_secs: now,
+                    silence_triggered: false,
+                });
+            }
+        }
+        let is_background = tabs
+            .entity(entity)
+            .is_some_and(|tab| Some(tab) != current_tab);
+        if monitor_activity && is_background {
+            let entry = pending_alerts
+                .entry(entity)
+                .or_insert_with(|| existing_alert.copied().unwrap_or_default());
+            entry.activity = true;
+        }
+    }
+
+    for bell in bells.read() {
+        let Some(entity) = ProcessIndexLookup(&process_index).get(&bell.process_id) else {
+            continue;
+        };
+        let Ok((_, existing_alert)) = states.get(entity) else {
+            continue;
+        };
+        let is_background = tabs
+            .entity(entity)
+            .is_some_and(|tab| Some(tab) != current_tab);
+        if is_background {
+            let entry = pending_alerts
+                .entry(entity)
+                .or_insert_with(|| existing_alert.copied().unwrap_or_default());
+            entry.bell = true;
+        }
+    }
+
+    for (entity, alert) in pending_alerts {
+        commands.entity(entity).insert(alert);
+    }
+}
+
+fn check_silence(
+    settings: Option<Res<TerminalSettings>>,
+    active_tab: ActiveTabParam,
+    tabs: TabHierarchy,
+    real_time: Option<Res<Time<Real>>>,
+    virtual_time: Option<Res<Time>>,
+    mut terminals: Query<
+        (
+            Entity,
+            &mut TerminalActivityState,
+            Option<&mut TerminalAlertUnseen>,
+        ),
+        (With<Terminal>, Without<ProcessExited>),
+    >,
+    mut commands: Commands,
+) {
+    let silence_secs = settings.as_deref().map_or(0, |t| t.monitor_silence_secs);
+    if silence_secs == 0 {
+        return;
+    }
+    let now = real_time
+        .as_deref()
+        .map(Time::elapsed_secs_f64)
+        .or_else(|| virtual_time.as_deref().map(Time::elapsed_secs_f64))
+        .unwrap_or(0.0);
+    let current_tab = active_tab.get();
+    for (entity, mut state, alert) in &mut terminals {
+        if state.silence_triggered || now - state.last_output_secs < silence_secs as f64 {
+            continue;
+        }
+        state.silence_triggered = true;
+        let is_background = tabs
+            .entity(entity)
+            .is_some_and(|tab| Some(tab) != current_tab);
+        if is_background {
+            match alert {
+                Some(mut alert) => alert.silence = true,
+                None => {
+                    commands.entity(entity).insert(TerminalAlertUnseen {
+                        activity: false,
+                        silence: true,
+                        bell: false,
+                    });
+                }
+            }
+        }
+    }
+}
+
+fn clear_alerts_on_focus(
+    active_tab: ActiveTabParam,
+    tabs: TabHierarchy,
+    alerted: Query<Entity, With<TerminalAlertUnseen>>,
+    mut commands: Commands,
+) {
+    let Some(current_tab) = active_tab.get() else {
+        return;
+    };
+    for entity in &alerted {
+        if tabs.entity(entity) == Some(current_tab) {
+            commands.entity(entity).remove::<TerminalAlertUnseen>();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use vmux_api::protocol::ProcessId;
+    use vmux_api::terminal::{TermLine, TermSpan};
+    use vmux_ecs::LastActivatedAt;
+    use vmux_ecs::event::TermViewportPatch;
+    use vmux_layout::pane::Pane;
+    use vmux_layout::stack::Stack;
+    use vmux_layout::tab::Tab;
+
+    use super::*;
+    use crate::host::input_queue::InputQueuePlugin;
+
+    #[test]
+    fn activity_bell_and_silence_mark_background_tab_and_clear_on_focus() {
+        let mut app = App::new();
+        let settings = TerminalSettings {
+            monitor_activity: true,
+            monitor_silence_secs: 5,
+            ..Default::default()
+        };
+        app.add_plugins((MinimalPlugins, InputQueuePlugin, TerminalMonitorPlugin))
+            .insert_resource(settings)
+            .add_message::<TerminalViewportUpdate>()
+            .add_message::<BellReceived>();
+
+        let space = app.world_mut().spawn_empty().id();
+        let tab_active = app
+            .world_mut()
+            .spawn((Tab::default(), LastActivatedAt(10), ChildOf(space)))
+            .id();
+        let tab_bg = app
+            .world_mut()
+            .spawn((Tab::default(), LastActivatedAt(1), ChildOf(space)))
+            .id();
+        let pane_bg = app.world_mut().spawn((Pane, ChildOf(tab_bg))).id();
+        let stack_bg = app
+            .world_mut()
+            .spawn((Stack::default(), ChildOf(pane_bg)))
+            .id();
+        let pid = ProcessId::new();
+        let term = app
+            .world_mut()
+            .spawn((Terminal, pid, ChildOf(stack_bg)))
+            .id();
+        app.update();
+
+        app.world_mut().write_message(TerminalViewportUpdate {
+            process_id: pid,
+            patch: TermViewportPatch {
+                changed_lines: vec![(
+                    0,
+                    TermLine {
+                        spans: vec![TermSpan {
+                            text: "output".into(),
+                            ..Default::default()
+                        }],
+                        links: Vec::new(),
+                    },
+                )],
+                cursor: vmux_api::terminal::TermCursor::default(),
+                cols: 80,
+                rows: 24,
+                selection: None,
+                copy_mode: false,
+                full: false,
+                first_row: 0,
+                total_rows: 24,
+                alt: false,
+                mouse: false,
+                evicted_total: 0,
+            },
+            request_snapshot_if_hidden: false,
+        });
+        app.world_mut()
+            .write_message(BellReceived { process_id: pid });
+        app.update();
+
+        let alert = app.world().get::<TerminalAlertUnseen>(term).unwrap();
+        assert!(alert.activity);
+        assert!(alert.bell);
+        assert!(!alert.silence);
+
+        app.world_mut()
+            .resource_mut::<Time<Real>>()
+            .advance_by(Duration::from_secs(6));
+        app.update();
+        let alert = app.world().get::<TerminalAlertUnseen>(term).unwrap();
+        assert!(alert.silence);
+
+        app.world_mut()
+            .entity_mut(tab_bg)
+            .insert(LastActivatedAt(20));
+        app.world_mut()
+            .entity_mut(tab_active)
+            .insert(LastActivatedAt(1));
+        app.update();
+        assert!(app.world().get::<TerminalAlertUnseen>(term).is_none());
+    }
+}

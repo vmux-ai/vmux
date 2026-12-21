@@ -499,6 +499,13 @@ schema-confirm-close = 关闭前确认
 schema-confirm-close-detail = 关闭含有运行中进程的终端前进行提示。
 schema-remain-on-exit = 退出后保留窗格
 schema-remain-on-exit-detail = 进程退出后保持终端窗格打开。
+schema-history-limit = 回滚历史行数上限
+schema-osc52-clipboard = 允许 OSC 52 剪贴板写入
+schema-osc52-clipboard-detail = 允许终端应用通过 OSC 52 写入剪贴板（始终禁止静默读取）。
+schema-monitor-activity = 监控标签页活动
+schema-monitor-activity-detail = 后台标签页收到终端输出时显示提示标记。
+schema-monitor-silence-secs = 静默监控超时
+schema-monitor-silence-secs-detail = 后台标签页无输出多少秒后标记提醒（0 为禁用）。
 schema-default-theme = 默认主题
 schema-default-theme-detail = 主题列表中当前主题的名称。
 
