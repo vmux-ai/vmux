@@ -16,6 +16,8 @@ use vmux_feature::manifest::FeatureManifest;
 mod app_facade;
 #[path = "conventions/browser_boundaries.rs"]
 mod browser_boundaries;
+#[path = "conventions/cargo_capability_gates.rs"]
+mod cargo_capability_gates;
 #[path = "conventions/cli_isolation.rs"]
 mod cli_isolation;
 #[path = "../src/compiler_inputs.rs"]
