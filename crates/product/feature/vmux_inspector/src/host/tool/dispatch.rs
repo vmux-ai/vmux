@@ -16,7 +16,7 @@ use vmux_tool::{
 };
 
 use super::super::InspectCorrelationSeq;
-use super::PendingToolReply;
+use super::{InspectToolRouteSet, PendingToolReply};
 
 pub(super) struct ToolDispatchPlugin;
 
@@ -33,6 +33,7 @@ impl Plugin for ToolDispatchPlugin {
                 route_snapshot_queries,
                 route_trace_queries,
             )
+                .in_set(InspectToolRouteSet)
                 .in_set(ToolQueryRouteSet),
         );
     }

@@ -1,7 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_command::ReadCommandRequests;
-use vmux_ecs::{Active, Order, UiEvent};
+use vmux_ecs::{Active, DomainSet, Order, PipelinePlugin, UiEvent};
 use vmux_layout::space::{Space, SpaceId};
 use vmux_layout::window::Main;
 
@@ -12,10 +11,11 @@ pub(super) struct SpaceNavigationPlugin;
 
 impl Plugin for SpaceNavigationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<SpaceLastRequest>()
+        app.add_plugins(PipelinePlugin)
+            .add_message::<SpaceLastRequest>()
             .add_message::<SpaceCyclePrevRequest>()
             .add_message::<SpaceCycleNextRequest>()
-            .add_systems(Update, (select_last, cycle).in_set(ReadCommandRequests))
+            .add_systems(Update, (select_last, cycle).in_set(DomainSet::Domain))
             .add_systems(PostUpdate, track_last_active);
     }
 }

@@ -13,9 +13,9 @@ use vmux_api::command_bar::{
     DeactivateRequest, DismissRequest, OpenId,
 };
 use vmux_api::open_target::OpenTarget;
-use vmux_ecs::KeyboardOwner;
 use vmux_ecs::launcher::{LauncherDismissRequest, RendersLauncherPanel, RestoreKeyboardToStack};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::{DomainSet, KeyboardOwner, PipelinePlugin};
 use vmux_flex::prelude::*;
 
 pub use requests::CommandBarOpenRequest;
@@ -41,6 +41,7 @@ impl bevy_app::Plugin for ControllerPlugin {
         }
         app.add_message::<CommandBarToggleRequest>()
             .add_plugins((
+                PipelinePlugin,
                 super::work_snapshot::WorkSnapshotPlugin,
                 DeadlinePlugin::<CommandBarRevealTick>::default(),
             ))
@@ -52,7 +53,10 @@ impl bevy_app::Plugin for ControllerPlugin {
             .add_message::<CommandBarOpenRequest>()
             .configure_sets(
                 Update,
-                (WriteCommandBarRequests, ApplyCommandBarRequests)
+                (
+                    WriteCommandBarRequests.in_set(DomainSet::Domain),
+                    ApplyCommandBarRequests.in_set(DomainSet::Reconcile),
+                )
                     .chain()
                     .in_set(ReadCommandRequests),
             )

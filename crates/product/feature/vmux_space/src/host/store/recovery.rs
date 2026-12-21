@@ -13,8 +13,8 @@ use vmux_ecs::store::{
     AutoSave, State, StoreDirty, StorePath, WorkspaceRestore, WorkspaceStore,
     WorkspaceStoreValidators,
 };
-use vmux_ecs::{CreatedAt, EntityTarget};
-use vmux_layout::{LayoutRestoreCommitted, LayoutRestoreRequest, LayoutStoreSet};
+use vmux_ecs::{CreatedAt, EntityTarget, PipelinePlugin, PresentSet};
+use vmux_layout::{LayoutRestoreCommitted, LayoutRestoreRequest};
 use vmux_session::Session;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_window::dialog::{DialogLevel, MessageDialogRequest};
@@ -27,16 +27,17 @@ pub(super) struct WorkspaceRecoveryPlugin;
 
 impl Plugin for WorkspaceRecoveryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, load_on_startup.in_set(LoadStoreSet))
+        app.add_plugins(PipelinePlugin)
+            .add_systems(Startup, load_on_startup.in_set(LoadStoreSet))
             .add_observer(mark_restore_pending)
             .add_observer(prune_restored)
             .add_observer(restore_children)
             .add_observer(resolve_ready)
             .add_observer(begin_load)
             .add_systems(
-                Update,
+                PostUpdate,
                 complete_restore
-                    .after(LayoutStoreSet::Restore)
+                    .in_set(PresentSet::Layout)
                     .run_if(any_with_component::<RestorePending>),
             );
     }

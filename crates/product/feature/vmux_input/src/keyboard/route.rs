@@ -11,27 +11,26 @@ use bevy::prelude::*;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 use vmux_api::input::KeyModifiers;
-use vmux_command::{
-    ChordLookup, CommandInvocation, KeyCombo, Keymap, KeymapOps, Shortcut, WriteCommandRequests,
-};
-use vmux_ecs::Active;
+use vmux_command::{ChordLookup, CommandInvocation, KeyCombo, Keymap, KeymapOps, Shortcut};
 use vmux_ecs::team::User;
+use vmux_ecs::{Active, DomainSet, PipelinePlugin};
 
 pub(super) struct KeyboardRoutePlugin;
 
 impl Plugin for KeyboardRoutePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            route
-                .in_set(KeyboardRouteSet)
-                .in_set(WriteCommandRequests)
-                .after(KeyboardContextSet)
-                .after(NativeKeyClaimSet)
-                .before(NativeKeyInputSet),
-        )
-        .add_systems(PostUpdate, release_capture)
-        .add_systems(Last, publish_suppression.in_set(KeyboardPublishSet));
+        app.add_plugins(PipelinePlugin)
+            .add_systems(
+                Update,
+                route
+                    .in_set(KeyboardRouteSet)
+                    .in_set(DomainSet::Command)
+                    .after(KeyboardContextSet)
+                    .after(NativeKeyClaimSet)
+                    .before(NativeKeyInputSet),
+            )
+            .add_systems(PostUpdate, release_capture)
+            .add_systems(Last, publish_suppression.in_set(KeyboardPublishSet));
     }
 }
 
