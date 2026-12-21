@@ -9,6 +9,7 @@ use bevy_tasks::{IoTaskPool, Task, TaskPool};
 use serde::{Deserialize, Serialize};
 use vmux_ecs::{Cwd, OperationState};
 
+use crate::platform::{Host, ProjectPlatform};
 use crate::registration::Writing;
 
 use crate::{
@@ -82,16 +83,13 @@ pub struct FileStore;
 
 impl FileStore {
     pub fn read(root: &Path) -> Result<Snapshot, Error> {
-        let stored: StoredSnapshot =
-            match crate::driver::FilesystemIo::read_to_string(&root.join(".projects.ron")) {
-                Ok(source) => {
-                    ron::from_str(&source).map_err(|error| Error::Unavailable(error.to_string()))?
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    StoredSnapshot::default()
-                }
-                Err(error) => return Err(Error::Unavailable(error.to_string())),
-            };
+        let stored: StoredSnapshot = match Host::read_to_string(&root.join(".projects.ron")) {
+            Ok(source) => {
+                ron::from_str(&source).map_err(|error| Error::Unavailable(error.to_string()))?
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => StoredSnapshot::default(),
+            Err(error) => return Err(Error::Unavailable(error.to_string())),
+        };
         if stored.version > 1 {
             return Err(Error::Unavailable(
                 "unsupported project store version".to_string(),
@@ -103,15 +101,15 @@ impl FileStore {
             archived: stored.archived,
         };
         if stored.version == 0 {
-            let archive: LegacyArchive =
-                match crate::driver::FilesystemIo::read_to_string(&root.join(".archive.ron")) {
-                    Ok(source) => ron::from_str(&source)
-                        .map_err(|error| Error::Unavailable(error.to_string()))?,
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                        LegacyArchive::default()
-                    }
-                    Err(error) => return Err(Error::Unavailable(error.to_string())),
-                };
+            let archive: LegacyArchive = match Host::read_to_string(&root.join(".archive.ron")) {
+                Ok(source) => {
+                    ron::from_str(&source).map_err(|error| Error::Unavailable(error.to_string()))?
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    LegacyArchive::default()
+                }
+                Err(error) => return Err(Error::Unavailable(error.to_string())),
+            };
             snapshot.archived.extend(archive.projects);
         }
         Ok(snapshot)
@@ -140,9 +138,7 @@ impl FileStore {
             paths.push(relative.to_path_buf());
         }
         let imports = root.join("imported");
-        paths.extend(crate::driver::FilesystemIo::imported_aliases(
-            root, &imports, &directory,
-        )?);
+        paths.extend(Host::imported_aliases(root, &imports, &directory)?);
         Ok(paths)
     }
 }

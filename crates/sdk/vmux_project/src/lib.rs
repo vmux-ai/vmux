@@ -13,9 +13,9 @@ pub use vmux_ecs::Revision;
 #[cfg(feature = "contracts")]
 pub mod contract;
 #[cfg(feature = "filesystem")]
-mod driver;
-#[cfg(feature = "filesystem")]
 pub mod filesystem;
+#[cfg(feature = "filesystem")]
+mod platform;
 mod registration;
 mod route;
 mod snapshot;

@@ -9,10 +9,10 @@ use vmux_tool::{
     AddedTool, AsyncToolExecution, ToolCommand, ToolDispatchSet, ToolExecutionContext, ToolQuery,
 };
 
+use super::blocking_run::BlockingRun;
 use super::cli::TerminalCliPlugin;
 use super::host_quote::HostQuote;
 use super::{AgentRun, AgentRunWithPlacementOverride, AgentTerminalSend, PlacementMode};
-use crate::driver::BlockingRun;
 use vmux_ecs::AgentPaneDirection;
 
 pub struct TerminalToolPlugin;
@@ -209,14 +209,15 @@ fn run(
         match command {
             Ok((run, placement_override)) => {
                 if let Ok(request) = protocol_requests.get(entity) {
-                    commands
-                        .entity(entity)
-                        .insert(AsyncToolExecution::new(BlockingRun::execute(
+                    commands.entity(entity).insert(AsyncToolExecution::new(
+                        BlockingRun {
                             run,
                             placement_override,
-                            request.run_block_timeout,
-                            request.profile.clone(),
-                        )));
+                            run_block_timeout: request.run_block_timeout,
+                            profile: request.profile.clone(),
+                        }
+                        .execute(),
+                    ));
                 } else {
                     let request = if placement_override {
                         AgentRequest::encode(&AgentRunWithPlacementOverride(run))

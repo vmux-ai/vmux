@@ -10,7 +10,7 @@ use crossbeam_channel::{Receiver, Sender};
 
 pub use action::{MenuAction, MenuActionPlugin, Selected};
 #[cfg(feature = "native")]
-pub use driver::NativeMenuPlugin;
+pub use native::NativeMenuPlugin;
 pub use vmux_macro::menu;
 
 #[doc(hidden)]
@@ -20,7 +20,9 @@ pub mod macro_support {
 
 mod action;
 #[cfg(feature = "native")]
-mod driver;
+mod native;
+#[cfg(feature = "native")]
+mod platform;
 
 pub struct MenuPlugin;
 
