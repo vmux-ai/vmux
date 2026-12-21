@@ -173,18 +173,15 @@ pub struct PagePlugin;
 
 impl Plugin for PagePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::address::AddressPlugin>() {
-            app.add_plugins(crate::address::AddressPlugin);
-        }
-        app.add_plugins(UiIpcEventPlugin::<(
-            PageReady,
-            vmux_api::address::PageAddressRequest,
-        )>::default())
-            .add_plugins(crate::page_location::PageLocationPlugin)
-            .add_plugins(HostHistoryPlugin)
-            .add_observer(mark_webview_ready)
-            .configure_sets(Startup, PageEmbedSet)
-            .add_systems(Startup, embed_static_assets.in_set(PageEmbedSet));
+        app.add_plugins((
+            crate::address::AddressPlugin,
+            UiIpcEventPlugin::<(PageReady, vmux_api::address::PageAddressRequest)>::default(),
+            crate::page_location::PageLocationPlugin,
+            HostHistoryPlugin,
+        ))
+        .add_observer(mark_webview_ready)
+        .configure_sets(Startup, PageEmbedSet)
+        .add_systems(Startup, embed_static_assets.in_set(PageEmbedSet));
     }
 }
 
