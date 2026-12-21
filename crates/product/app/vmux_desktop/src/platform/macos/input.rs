@@ -16,7 +16,7 @@ use vmux_input::{
 };
 
 use super::window_input::{WindowInputInbox, WindowInputInboxOps};
-use crate::window_interaction::WindowResizeDragControl;
+use crate::window_interaction::WindowTitlebarGesture;
 
 pub(super) struct InputMonitor {
     pub(super) pointer: PointerInbox,
@@ -234,7 +234,7 @@ impl InputMonitorDetail for InputMonitor {
             } else {
                 Self::MOUSE_DRAG_WAKE_INTERVAL
             };
-            if WindowResizeDragControl::motion_should_wake(
+            if WindowTitlebarGesture::motion_should_wake(
                 event_type != NSEventType::MouseMoved,
                 sampled,
                 self.windows.was_windowed(source),
@@ -246,7 +246,7 @@ impl InputMonitorDetail for InputMonitor {
                 (self.wake)(interval);
             }
         } else if event_type == NSEventType::ScrollWheel {
-            if WindowResizeDragControl::scroll_should_wake(
+            if WindowTitlebarGesture::scroll_should_wake(
                 self.windows.layout_inside(source),
                 sampled,
                 native_webview,

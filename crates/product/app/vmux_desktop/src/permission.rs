@@ -1,9 +1,8 @@
-use bevy::ecs::system::NonSendMarker;
+use bevy::ecs::system::{NonSendMarker, SystemParam};
 use bevy::prelude::*;
 use bevy_cef::prelude::{MediaPermissionReceiver, resolve_media_permission};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
 use vmux_command::ResolvedLocale;
 use vmux_i18n::{Locale, TranslationValue};
 
@@ -46,25 +45,28 @@ pub struct MediaPermissionStore {
 struct MediaPermissionDirty;
 
 fn spawn_media_store(mut commands: Commands) {
-    let store: MediaPermissionStore =
-        crate::driver::MediaPermissionIo::read(&MediaPermissionPolicy::path())
-            .ok()
-            .and_then(|text| ron::from_str(&text).ok())
-            .unwrap_or_default();
+    let path = vmux_ecs::profile::ProfilePaths::current()
+        .profile()
+        .join("media_permissions.ron");
+    let store: MediaPermissionStore = crate::driver::MediaPermissionIo::read(&path)
+        .ok()
+        .and_then(|text| ron::from_str(&text).ok())
+        .unwrap_or_default();
     commands.spawn((Name::new("Media permissions"), store));
 }
 
-struct MediaPermissionPolicy<'a>(&'a mut MediaPermissionStore);
+#[derive(SystemParam)]
+struct MediaPermissions<'w, 's> {
+    store: Single<'w, 's, (Entity, &'static mut MediaPermissionStore)>,
+}
 
-impl MediaPermissionPolicy<'_> {
-    fn path() -> PathBuf {
-        vmux_ecs::profile::ProfilePaths::current()
-            .profile()
-            .join("media_permissions.ron")
+impl MediaPermissions<'_, '_> {
+    fn entity(&self) -> Entity {
+        self.store.0
     }
 
     fn decision_for(&self, origin: &str, categories: RequestCategories) -> Resolution {
-        let entry = self.0.origins.get(origin);
+        let entry = self.store.1.origins.get(origin);
         let checks = [
             (categories.camera, entry.and_then(|e| e.camera)),
             (categories.microphone, entry.and_then(|e| e.microphone)),
@@ -91,7 +93,7 @@ impl MediaPermissionPolicy<'_> {
         } else {
             PermissionDecision::Block
         };
-        let entry = self.0.origins.entry(origin.to_string()).or_default();
+        let entry = self.store.1.origins.entry(origin.to_string()).or_default();
         if categories.camera {
             entry.camera = Some(decision);
         }
@@ -186,13 +188,12 @@ enum Resolution {
 
 fn drain_media_requests(
     receiver: Res<MediaPermissionReceiver>,
-    mut store: Single<(Entity, &mut MediaPermissionStore)>,
+    mut permissions: MediaPermissions,
     mut commands: Commands,
     _main_thread: NonSendMarker,
     locale: Res<ResolvedLocale>,
 ) {
-    let (entity, store) = &mut *store;
-    let mut policy = MediaPermissionPolicy(store);
+    let entity = permissions.entity();
     while let Ok(request) = receiver.0.try_recv() {
         let categories = RequestCategories {
             camera: request.wants_camera,
@@ -200,7 +201,7 @@ fn drain_media_requests(
             screen: request.wants_screen,
         };
         let resolution = if categories.host_allowed() {
-            policy.decision_for(&request.origin, categories)
+            permissions.decision_for(&request.origin, categories)
         } else {
             Resolution::Deny
         };
@@ -209,8 +210,8 @@ fn drain_media_requests(
             Resolution::Deny => false,
             Resolution::Prompt => match categories.prompt_native(&request.origin, &locale.0) {
                 Some(decision) => {
-                    policy.record(&request.origin, categories, decision);
-                    commands.entity(*entity).insert(MediaPermissionDirty);
+                    permissions.record(&request.origin, categories, decision);
+                    commands.entity(entity).insert(MediaPermissionDirty);
                     decision
                 }
                 None => false,
@@ -224,9 +225,11 @@ fn persist_media_permissions(
     stores: Query<(Entity, &MediaPermissionStore), With<MediaPermissionDirty>>,
     mut commands: Commands,
 ) {
+    let path = vmux_ecs::profile::ProfilePaths::current()
+        .profile()
+        .join("media_permissions.ron");
     for (entity, store) in &stores {
         commands.entity(entity).remove::<MediaPermissionDirty>();
-        let path = MediaPermissionPolicy::path();
         let Ok(text) = ron::ser::to_string_pretty(store, ron::ser::PrettyConfig::default()) else {
             continue;
         };
@@ -242,6 +245,7 @@ fn persist_media_permissions(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::SystemState;
 
     impl RequestCategories {
         fn new(camera: bool, microphone: bool, screen: bool) -> Self {
@@ -256,18 +260,33 @@ mod tests {
     struct PermissionFixture;
 
     impl PermissionFixture {
-        fn with_origin(origin: &str, perms: OriginPermissions) -> MediaPermissionStore {
+        fn world(store: MediaPermissionStore) -> World {
+            let mut world = World::new();
+            world.spawn(store);
+            world
+        }
+
+        fn with_origin(origin: &str, perms: OriginPermissions) -> World {
             let mut store = MediaPermissionStore::default();
             store.origins.insert(origin.to_string(), perms);
-            store
+            Self::world(store)
+        }
+
+        fn decision(world: &mut World, origin: &str, categories: RequestCategories) -> Resolution {
+            let mut state = SystemState::<MediaPermissions>::new(world);
+            state
+                .get_mut(world)
+                .unwrap()
+                .decision_for(origin, categories)
         }
     }
 
     #[test]
     fn unknown_origin_prompts() {
-        let mut store = MediaPermissionStore::default();
+        let mut world = PermissionFixture::world(MediaPermissionStore::default());
         assert!(matches!(
-            MediaPermissionPolicy(&mut store).decision_for(
+            PermissionFixture::decision(
+                &mut world,
                 "https://meet.google.com",
                 RequestCategories::new(false, true, false)
             ),
@@ -277,7 +296,7 @@ mod tests {
 
     #[test]
     fn all_requested_categories_allowed_grants() {
-        let mut store = PermissionFixture::with_origin(
+        let mut world = PermissionFixture::with_origin(
             "https://meet.google.com",
             OriginPermissions {
                 camera: Some(PermissionDecision::Allow),
@@ -286,7 +305,8 @@ mod tests {
             },
         );
         assert!(matches!(
-            MediaPermissionPolicy(&mut store).decision_for(
+            PermissionFixture::decision(
+                &mut world,
                 "https://meet.google.com",
                 RequestCategories::new(true, true, false)
             ),
@@ -296,7 +316,7 @@ mod tests {
 
     #[test]
     fn any_blocked_requested_category_denies() {
-        let mut store = PermissionFixture::with_origin(
+        let mut world = PermissionFixture::with_origin(
             "https://meet.google.com",
             OriginPermissions {
                 camera: Some(PermissionDecision::Allow),
@@ -305,7 +325,8 @@ mod tests {
             },
         );
         assert!(matches!(
-            MediaPermissionPolicy(&mut store).decision_for(
+            PermissionFixture::decision(
+                &mut world,
                 "https://meet.google.com",
                 RequestCategories::new(true, true, false)
             ),
@@ -315,7 +336,7 @@ mod tests {
 
     #[test]
     fn blocked_category_denies_even_when_paired_with_unset_category() {
-        let mut store = PermissionFixture::with_origin(
+        let mut world = PermissionFixture::with_origin(
             "https://meet.google.com",
             OriginPermissions {
                 camera: None,
@@ -324,7 +345,8 @@ mod tests {
             },
         );
         assert!(matches!(
-            MediaPermissionPolicy(&mut store).decision_for(
+            PermissionFixture::decision(
+                &mut world,
                 "https://meet.google.com",
                 RequestCategories::new(true, true, false)
             ),
@@ -334,7 +356,7 @@ mod tests {
 
     #[test]
     fn stored_decision_for_other_category_still_prompts() {
-        let mut store = PermissionFixture::with_origin(
+        let mut world = PermissionFixture::with_origin(
             "https://meet.google.com",
             OriginPermissions {
                 camera: Some(PermissionDecision::Allow),
@@ -343,7 +365,8 @@ mod tests {
             },
         );
         assert!(matches!(
-            MediaPermissionPolicy(&mut store).decision_for(
+            PermissionFixture::decision(
+                &mut world,
                 "https://meet.google.com",
                 RequestCategories::new(true, true, false)
             ),
@@ -353,12 +376,20 @@ mod tests {
 
     #[test]
     fn record_sets_only_requested_categories() {
-        let mut store = MediaPermissionStore::default();
-        MediaPermissionPolicy(&mut store).record(
-            "https://meet.google.com",
-            RequestCategories::new(true, true, false),
-            true,
-        );
+        let mut world = PermissionFixture::world(MediaPermissionStore::default());
+        {
+            let mut state = SystemState::<MediaPermissions>::new(&mut world);
+            let mut permissions = state.get_mut(&mut world).unwrap();
+            permissions.record(
+                "https://meet.google.com",
+                RequestCategories::new(true, true, false),
+                true,
+            );
+        }
+        let store = world
+            .query::<&MediaPermissionStore>()
+            .single(&world)
+            .unwrap();
         let entry = store.origins.get("https://meet.google.com").unwrap();
         assert_eq!(entry.camera, Some(PermissionDecision::Allow));
         assert_eq!(entry.microphone, Some(PermissionDecision::Allow));

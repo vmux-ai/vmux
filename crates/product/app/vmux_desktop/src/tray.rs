@@ -62,35 +62,6 @@ struct DesktopTrayState {
     last_locale: Locale,
 }
 
-pub(crate) struct DesktopTrayAssets<'a>(#[allow(dead_code)] &'a DesktopTrayState);
-
-impl DesktopTrayAssets<'_> {
-    pub(crate) fn command<T>(
-        id: &str,
-        label: &str,
-    ) -> (CommandDefinition, vmux_command::CommandMessage)
-    where
-        T: Message + for<'a> TryFrom<&'a CommandInvocation>,
-    {
-        CommandDefinition::new(id, label, "Tray")
-            .hidden()
-            .native_menu(false)
-            .message::<T>()
-    }
-
-    fn toggle_label(any_visible: bool, locale: &Locale) -> String {
-        if any_visible {
-            locale.translate("tray-close-window")
-        } else {
-            locale.translate("tray-open-window")
-        }
-    }
-
-    fn product_icon() -> TrayIconData {
-        TrayIconData::from_png(vmux_profile::Product::tray_icon())
-    }
-}
-
 fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
     let locale = locale.0.clone();
     let non_release = env!("VMUX_BUILD_PROFILE") != "release";
@@ -105,7 +76,7 @@ fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
     } else {
         vmux_profile::Product::name().to_string()
     };
-    let icon = DesktopTrayAssets::product_icon();
+    let icon = TrayIconData::from_png(vmux_profile::Product::tray_icon());
     let config = TrayConfig::new(tooltip).with_icon(icon.clone(), true);
     commands.insert_resource(DefaultTrayIcon {
         data: icon,
@@ -118,25 +89,26 @@ fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
             TrayItem::new(ITEM_BUILD_INFO, build_label, false, 0),
         ));
     }
-    let mut toggle = TrayItem::new(
-        ITEM_TOGGLE,
-        DesktopTrayAssets::toggle_label(true, &locale),
-        true,
-        1,
-    );
+    let mut toggle = TrayItem::new(ITEM_TOGGLE, locale.translate("tray-close-window"), true, 1);
     if non_release {
         toggle = toggle.with_separator_before();
     }
     commands.spawn((
         Name::new("Tray item toggle"),
         toggle,
-        DesktopTrayAssets::command::<ToggleWindowsRequest>(ITEM_TOGGLE, "Toggle Window"),
+        CommandDefinition::new(ITEM_TOGGLE, "Toggle Window", "Tray")
+            .hidden()
+            .native_menu(false)
+            .message::<ToggleWindowsRequest>(),
     ));
     commands.spawn((
         Name::new("Tray item quit"),
         TrayItem::new(ITEM_QUIT, locale.translate("tray-quit"), true, 5).with_separator_before(),
         LocalizedTrayItem("tray-quit"),
-        DesktopTrayAssets::command::<QuitRequest>(ITEM_QUIT, "Quit"),
+        CommandDefinition::new(ITEM_QUIT, "Quit", "Tray")
+            .hidden()
+            .native_menu(false)
+            .message::<QuitRequest>(),
     ));
     commands.spawn((
         Name::new("Desktop tray state"),
@@ -186,9 +158,14 @@ fn sync_menu_state(
     }
     state.last_any_visible = Some(any_visible);
     state.last_locale.clone_from(&locale.0);
+    let toggle_key = if any_visible {
+        "tray-close-window"
+    } else {
+        "tray-open-window"
+    };
     updates.write(TrayItemUpdate::label(
         ITEM_TOGGLE,
-        DesktopTrayAssets::toggle_label(any_visible, &locale.0),
+        locale.0.translate(toggle_key),
     ));
     for (item, message_id) in &localized_items {
         updates.write(TrayItemUpdate::label(
@@ -205,18 +182,34 @@ mod tests {
 
     #[test]
     fn toggle_label_reflects_visibility() {
-        assert_eq!(
-            DesktopTrayAssets::toggle_label(true, &Locale::from("en-US")),
-            "Close Window"
-        );
-        assert_eq!(
-            DesktopTrayAssets::toggle_label(false, &Locale::from("en-US")),
-            "Open Window"
-        );
-        assert_eq!(
-            DesktopTrayAssets::toggle_label(false, &Locale::from("ja")),
-            "ウインドウを開く"
-        );
+        for (visible, locale_tag, expected) in [
+            (true, "en-US", "Close Window"),
+            (false, "en-US", "Open Window"),
+            (false, "ja", "ウインドウを開く"),
+        ] {
+            let locale = Locale::from(locale_tag);
+            let mut app = App::new();
+            app.add_message::<TrayItemUpdate>()
+                .insert_resource(ResolvedLocale(locale.clone()))
+                .add_systems(Update, sync_menu_state);
+            app.world_mut().spawn(Window {
+                visible,
+                ..default()
+            });
+            app.world_mut().spawn(DesktopTrayState {
+                last_any_visible: None,
+                last_locale: locale,
+            });
+            app.world_mut().run_schedule(Update);
+            let updates: Vec<_> = app
+                .world_mut()
+                .resource_mut::<Messages<TrayItemUpdate>>()
+                .drain()
+                .collect();
+            assert!(updates.iter().any(|update| {
+                update.id == ITEM_TOGGLE && update.label.as_deref() == Some(expected)
+            }));
+        }
     }
 
     #[test]

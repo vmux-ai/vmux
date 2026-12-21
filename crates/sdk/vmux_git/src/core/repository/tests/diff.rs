@@ -122,14 +122,12 @@ fn ignored_watch_paths_do_not_refresh_the_repository() {
     std::fs::create_dir_all(repo.path().join("src")).unwrap();
     let ignored = test_repo::write(repo.path(), "target/out.bin", "generated");
     let source = test_repo::write(repo.path(), "src/lib.rs", "fn main() {}\n");
-    let repository = GitRepository::at(repo.path());
-
     assert!(
-        !crate::core::repository::GitRepositoryIgnore(&repository)
+        !crate::core::repository::RepoRelativePath(repo.path())
             .has_unignored_changes([ignored.as_path()])
     );
     assert!(
-        crate::core::repository::GitRepositoryIgnore(&repository)
+        crate::core::repository::RepoRelativePath(repo.path())
             .has_unignored_changes([source.as_path()])
     );
 }
@@ -141,10 +139,8 @@ fn ignored_watch_path_batches_larger_than_pipe_capacity_complete() {
     let paths = (0..20_000)
         .map(|index| repo.path().join(format!("target/generated-{index:05}.bin")))
         .collect::<Vec<_>>();
-    let repository = GitRepository::at(repo.path());
-
     assert!(
-        !crate::core::repository::GitRepositoryIgnore(&repository)
+        !crate::core::repository::RepoRelativePath(repo.path())
             .has_unignored_changes(paths.iter().map(PathBuf::as_path))
     );
 }
@@ -158,10 +154,8 @@ fn tracked_paths_remain_relevant_when_an_ignore_pattern_matches() {
     test_repo::run(repo.path(), &["add", "-f", "target/tracked.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "tracked"]);
     test_repo::write(repo.path(), "target/tracked.txt", "two\n");
-    let repository = GitRepository::at(repo.path());
-
     assert!(
-        crate::core::repository::GitRepositoryIgnore(&repository)
+        crate::core::repository::RepoRelativePath(repo.path())
             .has_unignored_changes([tracked.as_path()])
     );
 }

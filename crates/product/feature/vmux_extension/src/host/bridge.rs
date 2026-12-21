@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use bevy::prelude::Component;
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::{App, Commands, Component, Entity, Name, Plugin, Query, Single, Startup};
 use polling::{Event, Poller};
 use vmux_ecs::JobWake;
 
@@ -61,7 +62,7 @@ impl BridgeWake {
 }
 
 #[derive(Clone)]
-struct BridgeInboundQueue {
+pub(super) struct BridgeInboundQueue {
     sender: crossbeam_channel::Sender<BridgeInbound>,
     wake: Arc<Mutex<Option<BridgeWake>>>,
 }
@@ -78,6 +79,10 @@ impl From<crossbeam_channel::Sender<BridgeInbound>> for BridgeInboundQueue {
 impl BridgeInboundQueue {
     fn arm(&self, wake: BridgeWake) {
         *self.wake.lock().unwrap_or_else(|error| error.into_inner()) = Some(wake);
+    }
+
+    pub(super) fn arm_job_wake(&self, wake: &JobWake) {
+        self.arm(BridgeWake::job_wake(wake));
     }
 
     fn push(&self, inbound: BridgeInbound) -> Result<(), String> {
@@ -146,12 +151,12 @@ struct QueuedServerMessage {
 
 #[derive(Component)]
 pub struct ExtensionBridgeServer {
-    endpoint: String,
-    identities: HashMap<String, BridgeIdentity>,
-    authorizations: HashMap<String, BridgeAuthorization>,
+    pub(super) endpoint: String,
+    pub(super) identities: HashMap<String, BridgeIdentity>,
+    pub(super) authorizations: HashMap<String, BridgeAuthorization>,
     conformance: HashSet<String>,
-    inbound_queue: BridgeInboundQueue,
-    inbound_rx: crossbeam_channel::Receiver<BridgeInbound>,
+    pub(super) inbound_queue: BridgeInboundQueue,
+    pub(super) inbound_rx: crossbeam_channel::Receiver<BridgeInbound>,
     #[allow(unknown_lints, vmux_ecs_ownership)]
     sessions: Arc<Mutex<HashMap<String, BridgeSession>>>,
     shutdown: Arc<AtomicBool>,
@@ -173,16 +178,16 @@ impl ExtensionBridgePlugin {
     }
 }
 
-impl bevy::prelude::Plugin for ExtensionBridgePlugin {
-    fn build(&self, app: &mut bevy::prelude::App) {
+impl Plugin for ExtensionBridgePlugin {
+    fn build(&self, app: &mut App) {
         app.world_mut().spawn((
-            bevy::prelude::Name::new("Extension bridge"),
+            Name::new("Extension bridge"),
             ExtensionBridgeStartup {
                 profile: self.profile.clone(),
                 registrations: self.registrations.clone(),
             },
         ));
-        app.add_systems(bevy::prelude::Startup, start);
+        app.add_systems(Startup, start);
     }
 }
 
@@ -192,10 +197,7 @@ struct ExtensionBridgeStartup {
     registrations: Vec<BridgeRegistration>,
 }
 
-fn start(
-    mut commands: bevy::prelude::Commands,
-    startup: bevy::prelude::Single<(bevy::prelude::Entity, &ExtensionBridgeStartup)>,
-) {
+fn start(mut commands: Commands, startup: Single<(Entity, &ExtensionBridgeStartup)>) {
     let (entity, startup) = startup.into_inner();
     commands.entity(entity).remove::<ExtensionBridgeStartup>();
     match ExtensionBridgeServer::new(&startup.profile, startup.registrations.clone()) {
@@ -328,32 +330,50 @@ impl ExtensionBridgeServer {
     }
 }
 
-pub struct ExtensionBridge<'a>(pub &'a ExtensionBridgeServer);
+#[derive(SystemParam)]
+pub(super) struct Bridge<'w, 's> {
+    server: Option<Single<'w, 's, &'static ExtensionBridgeServer>>,
+}
 
-impl<'a> ExtensionBridge<'a> {
-    pub fn endpoint(&self) -> &'a str {
-        &self.0.endpoint
+impl Bridge<'_, '_> {
+    pub(super) fn is_available(&self) -> bool {
+        self.server.is_some()
     }
 
-    pub fn identity(&self, extension_id: &str) -> Option<&'a BridgeIdentity> {
-        self.0.identities.get(extension_id)
+    pub(super) fn endpoint(&self) -> Option<&str> {
+        self.server
+            .as_deref()
+            .map(|server| server.endpoint.as_str())
     }
 
-    pub fn authorization(&self, extension_id: &str) -> Option<&'a BridgeAuthorization> {
-        self.0.authorizations.get(extension_id)
+    pub(super) fn identity(&self, extension_id: &str) -> Option<&BridgeIdentity> {
+        self.server
+            .as_deref()
+            .and_then(|server| server.identities.get(extension_id))
     }
 
-    pub(crate) fn arm_wake(&self, wake: &JobWake) {
-        self.0.inbound_queue.arm(BridgeWake::job_wake(wake));
+    pub(super) fn authorization(&self, extension_id: &str) -> Option<&BridgeAuthorization> {
+        self.server
+            .as_deref()
+            .and_then(|server| server.authorizations.get(extension_id))
     }
 
-    pub fn try_recv(&self) -> Result<BridgeInbound, crossbeam_channel::TryRecvError> {
-        self.0.inbound_rx.try_recv()
+    pub(super) fn try_recv(&self) -> Result<BridgeInbound, crossbeam_channel::TryRecvError> {
+        match self.server.as_deref() {
+            Some(server) => server.inbound_rx.try_recv(),
+            None => Err(crossbeam_channel::TryRecvError::Empty),
+        }
     }
 
-    pub fn send(&self, extension_id: &str, message: BridgeServerMessage) -> Result<(), String> {
-        let sessions = self
-            .0
+    pub(super) fn send(
+        &self,
+        extension_id: &str,
+        message: BridgeServerMessage,
+    ) -> Result<(), String> {
+        let Some(server) = self.server.as_deref() else {
+            return Err(format!("extension {extension_id} is not connected"));
+        };
+        let sessions = server
             .sessions
             .lock()
             .unwrap_or_else(|error| error.into_inner());
@@ -363,14 +383,18 @@ impl<'a> ExtensionBridge<'a> {
         sender.queue_message(message)
     }
 
-    pub fn send_to_session(
+    pub(super) fn send_to_session(
         &self,
         extension_id: &str,
         session_id: u64,
         message: BridgeServerMessage,
     ) -> Result<(), String> {
-        let sessions = self
-            .0
+        let Some(server) = self.server.as_deref() else {
+            return Err(format!(
+                "extension {extension_id} session is no longer active"
+            ));
+        };
+        let sessions = server
             .sessions
             .lock()
             .unwrap_or_else(|error| error.into_inner());
@@ -381,33 +405,57 @@ impl<'a> ExtensionBridge<'a> {
         session.queue_message(message)
     }
 
-    pub fn is_current_session(&self, extension_id: &str, session_id: u64) -> bool {
-        self.0
+    pub(super) fn is_current_session(&self, extension_id: &str, session_id: u64) -> bool {
+        self.server.as_deref().is_some_and(|server| {
+            server
+                .sessions
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .get(extension_id)
+                .is_some_and(|session| session.session_id == session_id)
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) fn send_on(
+        server: &ExtensionBridgeServer,
+        extension_id: &str,
+        message: BridgeServerMessage,
+    ) -> Result<(), String> {
+        let sessions = server
             .sessions
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(|error| error.into_inner());
+        let sender = sessions
             .get(extension_id)
-            .is_some_and(|session| session.session_id == session_id)
+            .ok_or_else(|| format!("extension {extension_id} is not connected"))?;
+        sender.queue_message(message)
     }
 }
 
-pub(super) struct ExtensionBridgeMut<'a>(pub(super) &'a mut ExtensionBridgeServer);
+#[derive(SystemParam)]
+pub(super) struct BridgeMut<'w, 's> {
+    servers: Query<'w, 's, &'static mut ExtensionBridgeServer>,
+}
 
-impl ExtensionBridgeMut<'_> {
+impl BridgeMut<'_, '_> {
     pub(super) fn project_authorizations(
         &mut self,
-        mut authorizations: HashMap<String, BridgeAuthorization>,
+        authorizations: &HashMap<String, BridgeAuthorization>,
     ) -> Vec<String> {
-        for (id, authorization) in &mut authorizations {
-            authorization.conformance = self.0.conformance.contains(id);
-        }
         let mut changed = Vec::new();
-        for (id, before) in &self.0.authorizations {
-            if authorizations.get(id) != Some(before) {
-                changed.push(id.clone());
+        for mut server in &mut self.servers {
+            let mut next = authorizations.clone();
+            for (id, authorization) in &mut next {
+                authorization.conformance = server.conformance.contains(id);
             }
+            for (id, before) in &server.authorizations {
+                if next.get(id) != Some(before) {
+                    changed.push(id.clone());
+                }
+            }
+            server.authorizations = next;
         }
-        self.0.authorizations = authorizations;
         changed
     }
 }

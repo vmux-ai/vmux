@@ -11,7 +11,7 @@ use bevy_cef::prelude::{
 use std::collections::HashSet;
 use vmux_flex::prelude::*;
 
-use super::bridge::ExtensionBridgeServer;
+use super::bridge::Bridge;
 use super::load::PreparedExtensions;
 
 pub(crate) struct ExtensionBridgePagePlugin;
@@ -76,11 +76,11 @@ fn stop_bridge_pages(
 fn spawn_bridge_pages(
     mut commands: Commands,
     prepared: Single<Ref<PreparedExtensions>>,
-    server: Option<Single<&ExtensionBridgeServer>>,
+    bridge: Bridge,
     mut world: BridgePages,
     shutdown: Option<Res<CefShutdownState>>,
 ) {
-    let Some(server) = server else {
+    let Some(endpoint) = bridge.endpoint() else {
         return;
     };
     let page_removed = world.removed_pages.read().count() > 0;
@@ -126,7 +126,6 @@ fn spawn_bridge_pages(
             commands.entity(entity).despawn();
         }
     }
-    let bridge = super::bridge::ExtensionBridge(&server);
     for runtime in &prepared.0 {
         let Some(identity) = bridge.identity(&runtime.extension_id) else {
             bevy::log::warn!(
@@ -157,7 +156,7 @@ fn spawn_bridge_pages(
                             runtime.extension_id
                         )),
                         PrivatePreloadScripts::from([super::runtime::BridgeConfig {
-                            endpoint: bridge.endpoint().to_string(),
+                            endpoint: endpoint.to_string(),
                             extension: identity.extension_id.clone(),
                             profile: identity.profile_id.clone(),
                             token: identity.token.clone(),
@@ -226,13 +225,8 @@ mod tests {
             .query::<&ExtensionBridgeServer>()
             .single(app.world())
             .unwrap();
-        let identity = crate::host::bridge::ExtensionBridge(bridge)
-            .identity(extension_id)
-            .unwrap()
-            .clone();
-        let endpoint = crate::host::bridge::ExtensionBridge(bridge)
-            .endpoint()
-            .to_string();
+        let identity = bridge.identities.get(extension_id).unwrap().clone();
+        let endpoint = bridge.endpoint.clone();
         assert!(
             app.world_mut()
                 .query::<&ExtensionBridgeWebview>()

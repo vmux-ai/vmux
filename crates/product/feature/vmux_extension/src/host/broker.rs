@@ -8,9 +8,8 @@ use vmux_feature::manifest::FeaturePlugin;
 use crate::platform::{ExtensionPlatform, Host};
 use crate::protocol::ApiEvent;
 
-use super::bridge::{ExtensionBridge, ExtensionBridgeServer};
+use super::bridge::ExtensionBridgeServer;
 use super::capability::CapabilityMatrix;
-use super::model::ExtensionModelEvent;
 use subscribe::ConformanceWakeScheduler;
 
 mod caller;
@@ -87,30 +86,6 @@ impl From<&PendingBridgeEvent> for ApiEvent {
     }
 }
 
-struct WindowEventPayload<'a>(&'a ExtensionModelEvent);
-
-impl From<WindowEventPayload<'_>> for Option<(&'static str, serde_json::Value)> {
-    fn from(payload: WindowEventPayload<'_>) -> Self {
-        match payload.0 {
-            ExtensionModelEvent::WindowCreated(window) => Some((
-                "onCreated",
-                serde_json::json!([serde_json::to_value(window).expect("window serializes")]),
-            )),
-            ExtensionModelEvent::WindowRemoved { window_id } => {
-                Some(("onRemoved", serde_json::json!([window_id])))
-            }
-            ExtensionModelEvent::WindowFocusChanged { window_id } => {
-                Some(("onFocusChanged", serde_json::json!([window_id])))
-            }
-            ExtensionModelEvent::WindowBoundsChanged(window) => Some((
-                "onBoundsChanged",
-                serde_json::json!([serde_json::to_value(window).expect("window serializes")]),
-            )),
-            _ => None,
-        }
-    }
-}
-
 #[derive(Component, Clone, Debug)]
 struct CachedBridgeResponse {
     request_id: String,
@@ -173,7 +148,7 @@ fn arm_bridge_wake(
         return;
     };
     for (entity, server) in &servers {
-        ExtensionBridge(server).arm_wake(&wake);
+        server.inbound_queue.arm_job_wake(&wake);
         commands.entity(entity).insert(BridgeWakeArmed);
     }
 }

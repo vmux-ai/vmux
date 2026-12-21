@@ -94,7 +94,7 @@ impl GitRepositoryOps<'_> {
     }
 
     pub(crate) fn diff_source(&self, file: &Path) -> Result<DiffSource, GitError> {
-        let target = GitRepositoryCmd(self.0).relative_path(file);
+        let target = GitRepositoryCmd(&self.0.0).relative_path(file);
         if let Some((_, repository, branch)) = self
             .branch_submodules()
             .into_iter()
@@ -124,10 +124,9 @@ impl GitRepositoryOps<'_> {
                 }
                 return self.diff_source_with_content(file, &content.text().unwrap_or_default());
             }
-            return super::diff_spool::GitRepositoryRanges(self.0)
-                .staged_only_source(file, &target, staged);
+            return DiffSource::staged_only(self.0, file, &target, staged);
         }
-        let ranges = super::diff_spool::GitRepositoryRanges(self.0).diff_ranges(&target, false)?;
+        let ranges = DiffFileContent::read_hunk_ranges(self.diff_spool(&target, false, 0)?)?;
         let highlight = self
             .read_diff_file(&target)
             .ok()
@@ -144,7 +143,7 @@ impl GitRepositoryOps<'_> {
     }
 
     pub(crate) fn commit_diff_source(&self, reference: &str) -> Result<DiffSource, GitError> {
-        let reference = GitRepositoryCmd(self.0).revision(reference)?;
+        let reference = GitRepositoryCmd(&self.0.0).revision(reference)?;
         let mut command = GitCommand::command(&self.0.0);
         command.args([
             "show",
@@ -170,7 +169,7 @@ impl GitRepositoryOps<'_> {
     }
 
     pub(crate) fn stash_diff_source(&self, reference: &str) -> Result<DiffSource, GitError> {
-        let reference = GitRepositoryCmd(self.0).revision(reference)?;
+        let reference = GitRepositoryCmd(&self.0.0).revision(reference)?;
         let mut command = GitCommand::command(&self.0.0);
         command.args([
             "stash",

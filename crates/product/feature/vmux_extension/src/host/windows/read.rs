@@ -11,12 +11,9 @@ use super::super::bridge::BridgeAuthorization;
 use super::super::method::{
     ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
 };
-use super::super::model::{ExtensionModel, ExtensionWindowId, ExtensionWindowSnapshot};
+use super::super::model::{ExtensionModel, ExtensionWindowSnapshot};
 use super::resolve::WindowLookup;
-use super::{
-    VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowTabSync, VirtualWindowTabView,
-    VirtualWindowTabs, VirtualWindowView, WindowQueryOptions,
-};
+use super::{VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowTabsAccess, WindowQueryOptions};
 
 pub(super) struct ReadPlugin;
 
@@ -41,62 +38,11 @@ struct GetMethod {
 #[serde(transparent)]
 struct GetCurrentMethod(WindowQueryOptions);
 
-struct HostWindowRead<'a>(&'a ExtensionModel);
-
-impl HostWindowRead<'_> {
-    fn value(
-        self,
-        id: i32,
-        options: Option<&WindowQueryOptions>,
-        populate: bool,
-        request: &ApiRequest,
-        authorization: &BridgeAuthorization,
-    ) -> Result<Value, ExtensionApiError> {
-        let fallback;
-        let window = match self.0.windows.iter().find(|window| window.id == id) {
-            Some(window) => window,
-            None => {
-                fallback = VirtualWindowView::fallback(id);
-                &fallback
-            }
-        };
-        if !VirtualWindowView::matches_type(window, options) {
-            return Err(ExtensionApiError::new(
-                "window_not_found",
-                "window type is filtered out",
-            ));
-        }
-        let tabs = self
-            .0
-            .tabs
-            .iter()
-            .filter(|tab| tab.window_id == id)
-            .cloned()
-            .collect();
-        Ok(VirtualWindowView::disclosed_value(
-            window,
-            tabs,
-            populate,
-            request,
-            authorization,
-        ))
-    }
-}
-
 #[derive(SystemParam)]
 pub(super) struct WindowRead<'w, 's> {
     pub(super) lookup: WindowLookup<'w, 's>,
-    tabs: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ExtensionWindowId,
-            Option<&'static VirtualPopupUrl>,
-            &'static mut VirtualWindowTabs,
-        ),
-        With<VirtualExtensionWindow>,
-    >,
+    popups: Query<'w, 's, Option<&'static VirtualPopupUrl>, With<VirtualExtensionWindow>>,
+    tabs: VirtualWindowTabsAccess<'w, 's>,
 }
 
 impl WindowRead<'_, '_> {
@@ -109,12 +55,7 @@ impl WindowRead<'_, '_> {
         authorization: &BridgeAuthorization,
     ) -> Result<Value, ExtensionApiError> {
         let populate = options.is_some_and(|options| options.populate);
-        let mut claimed: HashSet<i32> = self
-            .tabs
-            .iter()
-            .filter(|(_, wid, ..)| wid.0 != id)
-            .flat_map(|(_, _, _, tabs)| tabs.0.iter().copied())
-            .collect();
+        let mut claimed = self.tabs.claimed_except(id, &HashSet::new());
         if let Some((entity, _, snapshot, urls, owner)) =
             self.lookup.windows.iter().find(|(_, wid, ..)| wid.0 == id)
         {
@@ -124,35 +65,51 @@ impl WindowRead<'_, '_> {
                     "extension window is unavailable",
                 ));
             }
-            let Ok((_, _, popup_url, mut tabs)) = self.tabs.get_mut(entity) else {
+            let has_popup = self.popups.get(entity).is_ok_and(|popup| popup.is_some());
+            if !self
+                .tabs
+                .refresh(entity, id, &urls.0, has_popup, model, &mut claimed)
+            {
                 return Err(ExtensionApiError::new(
                     "window_not_found",
                     "extension window is unavailable",
                 ));
-            };
-            VirtualWindowTabSync(&mut tabs).refresh(
-                id,
-                &urls.0,
-                popup_url.is_some(),
-                model,
-                &mut claimed,
-            );
-            let materialized = ExtensionWindowSnapshot::from((VirtualWindowView(snapshot), id));
-            if !VirtualWindowView::matches_type(&materialized, options) {
+            }
+            let materialized = ExtensionWindowSnapshot::from((snapshot, id));
+            if options.is_some_and(|options| !options.matches_window(&materialized)) {
                 return Err(ExtensionApiError::new(
                     "window_not_found",
                     "window type is filtered out",
                 ));
             }
-            return Ok(VirtualWindowView::disclosed_value(
-                &materialized,
-                VirtualWindowTabView(&tabs).snapshots(model),
+            return Ok(materialized.disclosed_value(
+                self.tabs.snapshots(entity, model),
                 populate,
                 request,
                 authorization,
             ));
         }
-        HostWindowRead(model).value(id, options, populate, request, authorization)
+        let fallback;
+        let window = match model.windows.iter().find(|window| window.id == id) {
+            Some(window) => window,
+            None => {
+                fallback = ExtensionWindowSnapshot::fallback(id);
+                &fallback
+            }
+        };
+        if options.is_some_and(|options| !options.matches_window(window)) {
+            return Err(ExtensionApiError::new(
+                "window_not_found",
+                "window type is filtered out",
+            ));
+        }
+        let tabs = model
+            .tabs
+            .iter()
+            .filter(|tab| tab.window_id == id)
+            .cloned()
+            .collect();
+        Ok(window.disclosed_value(tabs, populate, request, authorization))
     }
 }
 

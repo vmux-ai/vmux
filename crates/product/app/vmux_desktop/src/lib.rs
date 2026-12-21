@@ -15,9 +15,7 @@ pub use plugin::DesktopPluginGroup;
 pub use relaunch::RelaunchPlugin;
 #[cfg(feature = "tray")]
 pub use runtime::QuitRequest;
-pub use runtime::{
-    HideAllWindowsRequest, RuntimePlugin, ShowAllWindowsRequest, WakePolicy, WakePolicyControl,
-};
+pub use runtime::{HideAllWindowsRequest, RuntimePlugin, ShowAllWindowsRequest, WakePolicy};
 pub use window::WindowPlugin;
 
 #[cfg(test)]
@@ -60,7 +58,8 @@ pub struct VmuxPlugin;
 impl Plugin for VmuxPlugin {
     fn build(&self, app: &mut App) {
         let diagnostics = vmux_window::DiagnosticsConfig::default();
-        let winit_settings = WakePolicyControl::foreground(false, false);
+        let winit_settings = vmux_window::WakeSettings(&vmux_window::ReactiveWakePolicy::DEFAULT)
+            .foreground(false, false);
         app.insert_resource(winit_settings)
             .insert_resource(diagnostics.clone())
             .add_plugins((

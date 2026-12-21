@@ -14,8 +14,8 @@ impl GitRepositoryOps<'_> {
         paths: &[PathBuf],
         output: &mut std::fs::File,
     ) -> Result<(), GitError> {
-        let reference = GitRepositoryCmd(self.0).revision(reference)?;
-        let merge_base = GitRepositoryCmd(self.0).revision(merge_base)?;
+        let reference = GitRepositoryCmd(&self.0.0).revision(reference)?;
+        let merge_base = GitRepositoryCmd(&self.0.0).revision(merge_base)?;
         let branch = self.branch_diff_context_against(reference, merge_base.to_string());
         let mut root_paths = Vec::new();
         let mut nested_paths = vec![Vec::new(); branch.submodules.len()];

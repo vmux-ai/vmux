@@ -18,7 +18,6 @@ use super::{
     ExtensionWindowSequence, FIRST_VIRTUAL_WINDOW_ID, LastFocusedExtensionWindow,
     OpenExtensionWindowRequest, VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowHost,
     VirtualWindowOwner, VirtualWindowSnapshot, VirtualWindowTabs, VirtualWindowUrls,
-    VirtualWindowView,
 };
 
 pub(super) struct CreatePlugin;
@@ -117,13 +116,9 @@ fn create(
             }
             last_focused.0 = Some(id);
         }
-        let result = VirtualWindowView::disclosed_value(
-            &plan.window,
-            Vec::new(),
-            true,
-            &pending.request,
-            &pending.authorization,
-        );
+        let result =
+            plan.window
+                .disclosed_value(Vec::new(), true, &pending.request, &pending.authorization);
         let snapshot = VirtualWindowSnapshot::from(&plan.window);
         let preexisting = model.tabs.iter().map(|tab| tab.id).collect();
         let mut window_entity = commands.spawn((

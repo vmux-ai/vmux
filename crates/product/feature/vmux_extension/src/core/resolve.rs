@@ -10,7 +10,7 @@ use super::model::{
     Association, CatalogStore, Changed, CleanupRequest, Enabled, ExtensionSchedule, ExtensionSet,
     Grants, HostPermissions, Id, InstallOwner, InstallRequest, Installing, LoadCompleted,
     LoadRequest, Loaded, OptionalHostPermissions, OptionalPermissions, Package, Permissions,
-    PreparedEvidence, ProfileId, Root, Scope, Seed, SourceHash, WriteCompleted, WriteError,
+    PreparedEvidence, ProfileId, Root, Scope, Seed, SourceHash, Ticket, WriteCompleted, WriteError,
 };
 use super::pipeline::ReleasedInstall;
 use super::reconcile::Reconciler;
@@ -58,7 +58,15 @@ fn reset(
                 commands.entity(entity).despawn();
             }
         }
-        let ticket = super::ClockTick(&mut clock).ticket(owner, &root.0);
+        clock.generation = clock
+            .generation
+            .checked_add(1)
+            .expect("extension generation exhausted");
+        let ticket = Ticket {
+            owner,
+            directory: root.0.clone(),
+            generation: clock.generation,
+        };
         let mut state = State::default();
         vmux_ecs::store::StateMut(&mut state).materialize();
         let repair = writing.is_some() || repair_required || repair_suspended;

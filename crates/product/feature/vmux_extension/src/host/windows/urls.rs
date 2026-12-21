@@ -1,11 +1,13 @@
 use std::collections::HashSet;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use serde_json::Value;
 
 use crate::protocol::ExtensionApiError;
 
-use super::super::model::{ExtensionModel, ExtensionTabSnapshot};
+use super::super::model::{ExtensionModel, ExtensionTabSnapshot, ExtensionWindowId};
+use super::VirtualExtensionWindow;
 
 #[derive(Component, Clone, Debug)]
 pub(super) struct VirtualWindowUrls(pub(super) Vec<String>);
@@ -40,53 +42,92 @@ impl WindowUrlMatch<'_> {
 #[derive(Component, Clone, Debug, Default)]
 pub(super) struct VirtualWindowTabs(pub(super) Vec<i32>, pub(super) HashSet<i32>);
 
-pub(super) struct VirtualWindowTabView<'a>(pub(super) &'a VirtualWindowTabs);
-
-impl VirtualWindowTabView<'_> {
-    pub(super) fn snapshots(&self, model: &ExtensionModel) -> Vec<ExtensionTabSnapshot> {
-        let mut tabs = Vec::new();
-        for id in &self.0.0 {
-            if let Some(tab) = model.tabs.iter().find(|tab| tab.id == *id) {
-                tabs.push(tab.clone());
-            }
-        }
-        tabs
-    }
+#[derive(SystemParam)]
+pub(super) struct VirtualWindowTabsAccess<'w, 's> {
+    tabs: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static ExtensionWindowId,
+            &'static mut VirtualWindowTabs,
+        ),
+        With<VirtualExtensionWindow>,
+    >,
 }
 
-pub(super) struct VirtualWindowTabSync<'a>(pub(super) &'a mut VirtualWindowTabs);
+impl VirtualWindowTabsAccess<'_, '_> {
+    pub(super) fn claimed_except(
+        &self,
+        exclude_window_id: i32,
+        exclude_entities: &HashSet<Entity>,
+    ) -> HashSet<i32> {
+        self.tabs
+            .iter()
+            .filter(|(entity, wid, _)| {
+                wid.0 != exclude_window_id && !exclude_entities.contains(entity)
+            })
+            .flat_map(|(_, _, tabs)| tabs.0.iter().copied())
+            .collect()
+    }
 
-impl VirtualWindowTabSync<'_> {
     pub(super) fn refresh(
         &mut self,
+        entity: Entity,
         window_id: i32,
         urls: &[String],
         has_popup: bool,
         model: &ExtensionModel,
         claimed: &mut HashSet<i32>,
-    ) {
-        self.0
-            .0
+    ) -> bool {
+        let Ok((_, _, mut tabs)) = self.tabs.get_mut(entity) else {
+            return false;
+        };
+        tabs.0
             .retain(|id| model.tabs.iter().any(|tab| tab.id == *id));
-        claimed.extend(self.0.0.iter().copied());
+        claimed.extend(tabs.0.iter().copied());
         for tab in &model.tabs {
             if tab.window_id == window_id && !claimed.contains(&tab.id) {
-                self.0.0.push(tab.id);
+                tabs.0.push(tab.id);
                 claimed.insert(tab.id);
             }
         }
         for url in urls.iter().skip(usize::from(has_popup)) {
             if let Some(tab) = model.tabs.iter().find(|tab| {
                 !claimed.contains(&tab.id)
-                    && !self.0.1.contains(&tab.id)
+                    && !tabs.1.contains(&tab.id)
                     && WindowUrlMatch(url).same_document(&tab.url)
             }) {
-                self.0.0.push(tab.id);
+                tabs.0.push(tab.id);
                 claimed.insert(tab.id);
             }
         }
-        self.0.0.sort_unstable();
-        self.0.0.dedup();
+        tabs.0.sort_unstable();
+        tabs.0.dedup();
+        true
+    }
+
+    pub(super) fn snapshots(
+        &self,
+        entity: Entity,
+        model: &ExtensionModel,
+    ) -> Vec<ExtensionTabSnapshot> {
+        let Ok((_, _, tabs)) = self.tabs.get(entity) else {
+            return Vec::new();
+        };
+        let mut snapshots = Vec::new();
+        for id in &tabs.0 {
+            if let Some(tab) = model.tabs.iter().find(|tab| tab.id == *id) {
+                snapshots.push(tab.clone());
+            }
+        }
+        snapshots
+    }
+
+    pub(super) fn tab_ids(&self, entity: Entity) -> Vec<i32> {
+        self.tabs
+            .get(entity)
+            .map_or_else(|_| Vec::new(), |(_, _, tabs)| tabs.0.clone())
     }
 }
 
@@ -95,24 +136,6 @@ pub struct CloseExtensionWindowRequest {
     pub window_id: Option<i32>,
     pub tab_ids: Vec<i32>,
     pub urls: Vec<String>,
-}
-
-pub(super) struct CloseWindowMatch<'a>(pub(super) &'a CloseExtensionWindowRequest);
-
-impl CloseWindowMatch<'_> {
-    pub(super) fn matches_document(&self, actual: &str) -> bool {
-        self.0
-            .urls
-            .iter()
-            .any(|expected| WindowUrlMatch(expected).same_document(actual))
-    }
-
-    pub(super) fn matches_page(&self, actual: &str) -> bool {
-        self.0
-            .urls
-            .iter()
-            .any(|expected| WindowUrlMatch(expected).page_matches(actual))
-    }
 }
 
 const MAX_CREATE_URLS: usize = 16;

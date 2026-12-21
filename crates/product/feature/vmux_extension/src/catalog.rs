@@ -1,3 +1,4 @@
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_api::extension::{
     ExtFilterRequest, ExtInstallPhase, ExtInstallProgress, ExtOpenManagerRequest, ExtPinRequest,
@@ -60,16 +61,19 @@ pub(crate) struct ExtensionCatalog {
     profile: String,
 }
 
-pub(crate) struct ExtensionCatalogMut<'a>(pub(crate) &'a mut ExtensionCatalog);
+#[derive(SystemParam)]
+pub(crate) struct CatalogProgress<'w, 's> {
+    catalog: Single<'w, 's, &'static mut ExtensionCatalog>,
+}
 
-impl ExtensionCatalogMut<'_> {
+impl CatalogProgress<'_, '_> {
     fn mark_changed(&mut self) {
-        self.0.revision = self.0.revision.wrapping_add(1).max(1);
+        self.catalog.revision = self.catalog.revision.wrapping_add(1).max(1);
     }
 
-    pub(crate) fn update_progress(&mut self, progress: ExtInstallProgress) {
+    pub(crate) fn update(&mut self, progress: ExtInstallProgress) {
         let current = self
-            .0
+            .catalog
             .installing
             .iter()
             .position(|item| item.key == progress.key);
@@ -78,12 +82,12 @@ impl ExtensionCatalogMut<'_> {
             ExtInstallPhase::Done | ExtInstallPhase::Failed
         ) {
             if let Some(index) = current {
-                self.0.installing.remove(index);
+                self.catalog.installing.remove(index);
             }
         } else if let Some(index) = current {
-            self.0.installing[index] = progress;
+            self.catalog.installing[index] = progress;
         } else {
-            self.0.installing.push(progress);
+            self.catalog.installing.push(progress);
         }
         self.mark_changed();
     }
@@ -95,48 +99,6 @@ struct ExtensionSubscriber {
     revision: u64,
     emitted_revision: u64,
     query: String,
-}
-
-struct SubscriberOps<'a>(&'a mut ExtensionSubscriber);
-
-impl SubscriberOps<'_> {
-    fn filter(&mut self, query: &str) {
-        if self.0.query == query {
-            return;
-        }
-        self.0.query = query.to_string();
-        self.touch();
-    }
-
-    fn synchronize(&mut self, catalog: &ExtensionCatalog) {
-        if self.0.catalog_revision == catalog.revision {
-            return;
-        }
-        self.0.catalog_revision = catalog.revision;
-        self.touch();
-    }
-
-    fn project(&self, base: &ExtensionsUiState) -> ExtensionsUiState {
-        let mut state = base.clone();
-        state.query = self.0.query.clone();
-        let query = self.0.query.trim().to_ascii_lowercase();
-        state.visible = state
-            .extensions
-            .iter()
-            .filter(|extension| {
-                query.is_empty()
-                    || extension.name.to_ascii_lowercase().contains(&query)
-                    || extension.id.to_ascii_lowercase().contains(&query)
-                    || extension.version.to_ascii_lowercase().contains(&query)
-            })
-            .cloned()
-            .collect();
-        state
-    }
-
-    fn touch(&mut self) {
-        self.0.revision = self.0.revision.wrapping_add(1).max(1);
-    }
 }
 
 #[derive(Component)]
@@ -253,7 +215,7 @@ fn finish(
         ),
         With<PendingCatalogOperation>,
     >,
-    mut catalog: Single<&mut ExtensionCatalog>,
+    mut catalog: CatalogProgress,
     mut commands: Commands,
 ) {
     for (entity, state, error, key) in &operations {
@@ -268,7 +230,7 @@ fn finish(
                 vmux_ecs::OperationErrorOps(error).message()
             );
             if let Some(key) = key {
-                ExtensionCatalogMut(&mut catalog).update_progress(ExtInstallProgress {
+                catalog.update(ExtInstallProgress {
                     key: key.0.clone(),
                     phase: ExtInstallPhase::Failed,
                     pct: None,
@@ -286,7 +248,7 @@ fn project(
     roots: Query<(Entity, &Revision, Has<crate::Loaded>), With<Binding>>,
     source: Catalog,
     profile: vmux_ecs::profile::CurrentProfile,
-    mut catalog: Single<&mut ExtensionCatalog>,
+    mut progress: CatalogProgress,
 ) {
     let Some(profile) = profile.profile() else {
         return;
@@ -296,18 +258,18 @@ fn project(
         return;
     };
     let generation = source.ticket(root).map(|ticket| ticket.generation);
-    if catalog.root_revision == Some(*revision)
-        && catalog.root_generation == generation
-        && catalog.root_loaded == loaded
-        && catalog.profile == profile
+    if progress.catalog.root_revision == Some(*revision)
+        && progress.catalog.root_generation == generation
+        && progress.catalog.root_loaded == loaded
+        && progress.catalog.profile == profile
     {
         return;
     }
-    catalog.root_revision = Some(*revision);
-    catalog.root_generation = generation;
-    catalog.root_loaded = loaded;
-    catalog.profile = profile;
-    ExtensionCatalogMut(&mut catalog).mark_changed();
+    progress.catalog.root_revision = Some(*revision);
+    progress.catalog.root_generation = generation;
+    progress.catalog.root_loaded = loaded;
+    progress.catalog.profile = profile;
+    progress.mark_changed();
 }
 
 fn open_manager(
@@ -324,7 +286,12 @@ fn filter(
     let Ok(mut subscriber) = subscribers.get_mut(trigger.event_target()) else {
         return;
     };
-    SubscriberOps(&mut subscriber).filter(&trigger.event().payload.query);
+    let query = &trigger.event().payload.query;
+    if subscriber.query == *query {
+        return;
+    }
+    subscriber.query.clone_from(query);
+    subscriber.revision = subscriber.revision.wrapping_add(1).max(1);
 }
 
 fn open_page(
@@ -339,7 +306,7 @@ fn open_page(
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(SystemParam)]
 struct PublishSources<'w, 's> {
     roots: Query<
         'w,
@@ -351,7 +318,7 @@ struct PublishSources<'w, 's> {
         ),
         With<Binding>,
     >,
-    prepared: Query<'w, 's, &'static crate::host::PreparedExtensions>,
+    prepared: crate::host::PreparedRuntimeState<'w, 's>,
     bindings:
         Query<'w, 's, (&'static crate::Id, &'static ChildOf), With<crate::host::RuntimeBinding>>,
     source: Catalog<'w, 's>,
@@ -376,11 +343,7 @@ impl PublishSources<'_, '_> {
         let generation = self.source.ticket(root).map(|ticket| ticket.generation);
         let mut snapshot = match self.source.snapshot(root) {
             Ok(index) => {
-                let mut snapshot = match self.prepared.single() {
-                    Ok(prepared) => crate::host::PreparedRuntimeView(prepared)
-                        .snapshot(&index, profile, &runtime.0),
-                    Err(_) => Catalog::project_ui_state(&index, profile, &runtime.0),
-                };
+                let mut snapshot = self.prepared.snapshot(&index, profile, &runtime.0);
                 for entry in &index.entries {
                     if !entry.enabled_for(profile) {
                         continue;
@@ -422,13 +385,28 @@ fn publish(
     };
     let mut base = None;
     for (entity, mut subscriber) in &mut subscribers {
-        let mut ops = SubscriberOps(&mut subscriber);
-        ops.synchronize(catalog);
-        if ops.0.emitted_revision == ops.0.revision {
+        if subscriber.catalog_revision != catalog.revision {
+            subscriber.catalog_revision = catalog.revision;
+            subscriber.revision = subscriber.revision.wrapping_add(1).max(1);
+        }
+        if subscriber.emitted_revision == subscriber.revision {
             continue;
         }
         let base = base.get_or_insert_with(|| sources.snapshot(catalog));
-        let state = ops.project(base);
+        let mut state = base.clone();
+        state.query.clone_from(&subscriber.query);
+        let query = subscriber.query.trim().to_ascii_lowercase();
+        state.visible = state
+            .extensions
+            .iter()
+            .filter(|extension| {
+                query.is_empty()
+                    || extension.name.to_ascii_lowercase().contains(&query)
+                    || extension.id.to_ascii_lowercase().contains(&query)
+                    || extension.version.to_ascii_lowercase().contains(&query)
+            })
+            .cloned()
+            .collect();
         commands.trigger(UiStateWrite::<ExtensionsUiState>::from_event(
             entity, &state,
         ));
@@ -437,7 +415,7 @@ fn publish(
                 UiStateWrite::<vmux_layout::state::LayoutUiState>::from_event(entity, base),
             );
         }
-        ops.0.emitted_revision = ops.0.revision;
+        subscriber.emitted_revision = subscriber.revision;
     }
 }
 

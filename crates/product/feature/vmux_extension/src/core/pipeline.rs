@@ -231,9 +231,11 @@ fn queue(
     mut commands: Commands,
 ) {
     for entity in &requests {
-        commands
-            .entity(entity)
-            .insert(Queued(super::ClockTick(&mut clock).order()));
+        clock.order = clock
+            .order
+            .checked_add(1)
+            .expect("extension order exhausted");
+        commands.entity(entity).insert(Queued(clock.order));
     }
 }
 

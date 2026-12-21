@@ -8,7 +8,7 @@ use crate::protocol::{
 };
 
 use super::super::access::BridgeAuthorizationRevoked;
-use super::super::bridge::{BridgeInbound, ExtensionBridge, ExtensionBridgeServer};
+use super::super::bridge::{Bridge, BridgeInbound};
 use super::super::method::{ExtensionApiSet, ExtensionRequest};
 use super::super::model::ExtensionModel;
 use super::policy::AuthorizedRequest;
@@ -83,16 +83,15 @@ fn revoke(
 }
 
 fn drain(
-    server: Option<Single<&ExtensionBridgeServer>>,
+    bridge: Bridge,
     seen: Query<(Entity, &crate::Id, &SeenBridgeRequest)>,
     wake: Option<Res<JobWake>>,
     mut fatals: MessageWriter<BridgeFatalReply>,
     mut commands: Commands,
 ) {
-    let Some(server) = server else {
+    if !bridge.is_available() {
         return;
-    };
-    let bridge = ExtensionBridge(&server);
+    }
     for _ in 0..MAX_MESSAGES_PER_UPDATE {
         let Ok(inbound) = bridge.try_recv() else {
             break;
@@ -183,7 +182,7 @@ fn drain(
 #[allow(clippy::too_many_arguments)]
 fn accept(
     inbound: Query<(Entity, &InboundApiRequest), Added<InboundApiRequest>>,
-    server: Option<Single<&ExtensionBridgeServer>>,
+    bridge: Bridge,
     mut order_sequence: Single<&mut SequenceCounter<BridgeOrder>>,
     model: Single<&ExtensionModel>,
     cached: Query<(&crate::Id, &CachedBridgeResponse)>,
@@ -191,31 +190,34 @@ fn accept(
     mut fatals: MessageWriter<BridgeFatalReply>,
     mut commands: Commands,
 ) {
-    let Some(server) = server else {
+    if !bridge.is_available() {
         return;
-    };
-    let bridge = ExtensionBridge(&server);
+    }
     for (entity, item) in &inbound {
         commands.entity(entity).despawn();
         let extension_id = item.extension_id.as_str();
         let session_id = item.session_id;
         let request = &item.request;
         let request_id = request.request_id.clone();
-        if let Err(error) = AuthorizedRequest::try_from((*model, *server, extension_id, request)) {
+        let authorization = bridge.authorization(extension_id);
+        if let Err(error) =
+            AuthorizedRequest::try_from((*model, authorization, extension_id, request))
+        {
             let response = BridgeServerMessage::Response(ApiResponse::failure(request_id, error));
             if let Err(error) = bridge.send_to_session(extension_id, session_id, response) {
                 bevy::log::warn!("failed to send extension bridge response: {error}");
             }
             continue;
         }
-        let Some(authorization) = bridge.authorization(extension_id) else {
+        let Some(authorization) = authorization else {
+            let error = ExtensionApiError::new(
+                "unauthorized_extension",
+                "extension authorization is unavailable",
+            );
             fatals.write(BridgeFatalReply {
                 extension_id: extension_id.to_string(),
                 session_id,
-                error: ExtensionApiError::new(
-                    "unauthorized_extension",
-                    "extension authorization is unavailable",
-                ),
+                error,
             });
             continue;
         };

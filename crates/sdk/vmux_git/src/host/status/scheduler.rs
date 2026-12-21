@@ -179,7 +179,10 @@ impl GitStatusResults {
             .iter()
             .map(|request| request.path.clone())
             .collect::<Vec<_>>();
-        match crate::core::repository::GitRepositoryCatalog(&repository).statuses(&paths) {
+        match crate::core::repository::GitCatalogPage::statuses(
+            crate::core::repository::GitRepositoryOps(&repository).path(),
+            &paths,
+        ) {
             Ok(events) => requests
                 .into_iter()
                 .zip(events)

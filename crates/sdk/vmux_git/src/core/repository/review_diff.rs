@@ -47,6 +47,34 @@ impl DiffFileContent {
             spans: Highlighter::line(&text, file),
         })
     }
+
+    pub(super) fn read_hunk_ranges(
+        file: tempfile::NamedTempFile,
+    ) -> Result<Vec<parse::HunkRange>, GitError> {
+        let opened = file
+            .reopen()
+            .map_err(|error| GitError(format!("failed to read diff spool: {error}")))?;
+        let (mut reader, mut ranges, mut buf, mut index) =
+            (BufReader::new(opened), Vec::new(), Vec::new(), 0usize);
+        loop {
+            if index.is_multiple_of(256) && vmux_job::blocking::BlockingCancellation::canceled() {
+                return Err(GitError("git command canceled".to_string()));
+            }
+            buf.clear();
+            let read = reader
+                .read_until(b'\n', &mut buf)
+                .map_err(|error| GitError(format!("failed to read diff spool: {error}")))?;
+            if read == 0 {
+                break;
+            }
+            let line = String::from_utf8_lossy(&buf);
+            if let Some(range) = parse::HunkRange::parse(line.trim_end_matches(['\r', '\n'])) {
+                ranges.push(range);
+            }
+            index += 1;
+        }
+        Ok(ranges)
+    }
 }
 
 #[derive(Clone)]
@@ -76,17 +104,98 @@ impl DiffSource {
         match self {
             Self::ReadyLines(lines) => Ok(parse::DiffParser::window(lines, top_line, rows)),
             #[cfg(test)]
-            Self::SourceLines(lines) => {
-                Ok(super::branch_highlight::GitRepositoryHighlight(repository)
-                    .highlight_diff_window(lines, top_line, rows))
-            }
+            Self::SourceLines(lines) => Ok(Self::highlight_diff_window(
+                super::GitRepositoryOps(repository).path(),
+                lines,
+                top_line,
+                rows,
+            )),
             Self::Review(document) => {
                 document.window(super::GitRepositoryOps(repository).path(), top_line, rows)
             }
         }
     }
 
-    #[cfg(test)]
+    pub(super) fn highlight_diff(root: &Path, stdout: &str) -> Vec<DiffLine> {
+        let mut lines = parse::DiffParser::parse_review(stdout);
+        let mut path = PathBuf::new();
+        Self::highlight_diff_slice(root, &mut lines, &mut path);
+        lines
+    }
+
+    fn highlight_diff_slice(root: &Path, lines: &mut [DiffLine], path: &mut PathBuf) {
+        for (index, line) in lines.iter_mut().enumerate() {
+            if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
+                break;
+            }
+            let text = line
+                .spans
+                .first()
+                .map(|span| span.text.clone())
+                .unwrap_or_default();
+            if matches!(line.kind, DiffKind::Hunk) {
+                if !text.starts_with("@@") && !text.is_empty() {
+                    *path = root.join(&text);
+                }
+                continue;
+            }
+            line.spans = Highlighter::line(&text, path);
+        }
+    }
+
+    pub(super) fn staged_only(
+        repository: &GitRepository,
+        file: &Path,
+        target: &Path,
+        staged: HashSet<u32>,
+    ) -> Result<Self, GitError> {
+        let ops = super::GitRepositoryOps(repository);
+        let staged_diff = ops.diff_spool(target, true, 100_000)?;
+        let document = ReviewDiffDocument::read(staged_diff, true)?;
+        if document.is_empty() {
+            return Ok(Self::Review(Arc::new(document)));
+        }
+        let Some(content) = ops
+            .read_diff_file(target)
+            .ok()
+            .and_then(DiffFileContent::text)
+        else {
+            return Ok(Self::Review(Arc::new(document)));
+        };
+        ops.content_diff_source(file, &content, &content, staged)
+    }
+}
+
+#[cfg(test)]
+impl DiffSource {
+    fn highlight_diff_window(
+        root: &Path,
+        source: &[DiffLine],
+        top_line: u32,
+        rows: u32,
+    ) -> (u32, Vec<DiffLine>) {
+        let total = u32::try_from(source.len()).unwrap_or(u32::MAX);
+        let start = top_line.min(total) as usize;
+        let end = top_line.saturating_add(rows).min(total) as usize;
+        let mut path = source[..start]
+            .iter()
+            .rev()
+            .find_map(Self::diff_line_path)
+            .map(|path| root.join(path))
+            .unwrap_or_default();
+        let mut lines = source[start..end].to_vec();
+        Self::highlight_diff_slice(root, &mut lines, &mut path);
+        (total, lines)
+    }
+
+    fn diff_line_path(line: &DiffLine) -> Option<&str> {
+        if !matches!(line.kind, DiffKind::Hunk) {
+            return None;
+        }
+        let text = line.spans.first()?.text.as_str();
+        (!text.starts_with("@@") && !text.is_empty()).then_some(text)
+    }
+
     pub(super) fn take_highlighted_lines(&self) -> usize {
         match self {
             Self::Review(document) => document

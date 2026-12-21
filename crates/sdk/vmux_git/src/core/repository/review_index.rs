@@ -110,8 +110,8 @@ impl GitRepositoryOps<'_> {
         file: &Path,
         content: &str,
     ) -> Result<DiffSource, GitError> {
-        let target = GitRepositoryCmd(self.0).relative_path(file);
-        let baseline = GitRepositoryCmd(self.0).index_text(&target)?;
+        let target = GitRepositoryCmd(&self.0.0).relative_path(file);
+        let baseline = GitRepositoryCmd(&self.0.0).index_text(&target)?;
         let staged = self.staged_lines(&target);
         self.content_diff_source(file, content, &baseline, staged)
     }
@@ -123,7 +123,7 @@ impl GitRepositoryOps<'_> {
         baseline: &str,
         staged: HashSet<u32>,
     ) -> Result<DiffSource, GitError> {
-        let target = GitRepositoryCmd(self.0).relative_path(file);
+        let target = GitRepositoryCmd(&self.0.0).relative_path(file);
         let mut spool = tempfile::NamedTempFile::new()
             .map_err(|error| GitError(format!("failed to create diff spool: {error}")))?;
         let display = target.to_string_lossy();

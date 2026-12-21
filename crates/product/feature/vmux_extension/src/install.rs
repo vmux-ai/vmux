@@ -9,7 +9,7 @@ use crate::filesystem::{MaterializeCompleted, MaterializeRequest};
 use crate::host::Binding;
 use crate::webstore::ChromeWebStore;
 use crate::{
-    Catalog, ExtensionSet, Install, InstallOwner, InstallRequest, catalog::ExtensionCatalog, store,
+    Catalog, ExtensionSet, Install, InstallOwner, InstallRequest, catalog::CatalogProgress, store,
 };
 
 use jobs::{DownloadJob, DownloadProgressChannel, UnpackJob};
@@ -67,7 +67,7 @@ fn start(
     root: Single<Entity, With<Binding>>,
     source: Catalog,
     profile: vmux_ecs::profile::CurrentProfile,
-    mut catalog: Single<&mut ExtensionCatalog>,
+    mut catalog: CatalogProgress,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -102,14 +102,12 @@ fn start(
                     },
                     Resolved(resolved),
                 ));
-                crate::catalog::ExtensionCatalogMut(&mut catalog).update_progress(
-                    ExtInstallProgress {
-                        key: request.source.clone(),
-                        phase: ExtInstallPhase::Resolving,
-                        pct: None,
-                        message: "resolving".into(),
-                    },
-                );
+                catalog.update(ExtInstallProgress {
+                    key: request.source.clone(),
+                    phase: ExtInstallPhase::Resolving,
+                    pct: None,
+                    message: "resolving".into(),
+                });
             }
             Err(error) => {
                 commands.trigger(OperationCompleted {
@@ -129,7 +127,7 @@ fn download(
         (Entity, &Resolved, &ExtensionInstallRequest, &OperationState),
         With<InstallOwner>,
     >,
-    mut catalog: Single<&mut ExtensionCatalog>,
+    mut catalog: CatalogProgress,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -145,7 +143,7 @@ fn download(
             .entity(entity)
             .remove::<Resolved>()
             .insert((channel, JobRequest(job)));
-        crate::catalog::ExtensionCatalogMut(&mut catalog).update_progress(ExtInstallProgress {
+        catalog.update(ExtInstallProgress {
             key: request.source.clone(),
             phase: ExtInstallPhase::Downloading,
             pct: None,
@@ -166,7 +164,7 @@ fn unpack(
         Option<&JobResult<DownloadJob>>,
         &OperationState,
     )>,
-    mut catalog: Single<&mut ExtensionCatalog>,
+    mut catalog: CatalogProgress,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -185,7 +183,7 @@ fn unpack(
                 }
                 Some(((progress.received.saturating_mul(100) / total).min(99)) as u8)
             });
-            crate::catalog::ExtensionCatalogMut(&mut catalog).update_progress(ExtInstallProgress {
+            catalog.update(ExtInstallProgress {
                 key: request.source.clone(),
                 phase: ExtInstallPhase::Downloading,
                 pct,
@@ -204,14 +202,12 @@ fn unpack(
                     downloaded: downloaded.clone(),
                     request: install.clone(),
                 }));
-                crate::catalog::ExtensionCatalogMut(&mut catalog).update_progress(
-                    ExtInstallProgress {
-                        key: request.source.clone(),
-                        phase: ExtInstallPhase::Unpacking,
-                        pct: None,
-                        message: "unpacking".into(),
-                    },
-                );
+                catalog.update(ExtInstallProgress {
+                    key: request.source.clone(),
+                    phase: ExtInstallPhase::Unpacking,
+                    pct: None,
+                    message: "unpacking".into(),
+                });
                 if let Some(wake) = &wake {
                     wake.0.wake_by_ref()
                 }
@@ -247,7 +243,7 @@ fn materialize(
                         Box::new(output.entry.clone()),
                         output.source.clone(),
                     )
-                    .with_lifetime(package::StagingHandle(&output.staging).lifetime()),
+                    .with_lifetime(output.staging.0.clone()),
                 );
                 commands
                     .entity(entity)
@@ -307,7 +303,7 @@ fn finish(
         ),
         With<ExtensionInstallOperation>,
     >,
-    mut catalog: Single<&mut ExtensionCatalog>,
+    mut catalog: CatalogProgress,
     mut completed: MessageWriter<ExtensionInstallCompleted>,
     mut commands: Commands,
 ) {
@@ -316,7 +312,7 @@ fn finish(
             continue;
         }
         let success = *state == OperationState::Succeeded;
-        crate::catalog::ExtensionCatalogMut(&mut catalog).update_progress(ExtInstallProgress {
+        catalog.update(ExtInstallProgress {
             key: request.source.clone(),
             phase: if success {
                 ExtInstallPhase::Done

@@ -1,3 +1,4 @@
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::{
     CompositeAlphaMode, ExitCondition, Monitor, MonitorSelection, PrimaryMonitor, PrimaryWindow,
@@ -126,72 +127,77 @@ pub(crate) struct PendingFullscreenRestore(pub bool);
 #[derive(Component, Default, Debug)]
 pub(crate) struct WindowRestoreComplete;
 
-struct MonitorBounds<'a>(&'a Monitor);
+#[derive(SystemParam)]
+struct LiveMonitors<'w, 's> {
+    monitors: Query<'w, 's, (&'static Monitor, Has<PrimaryMonitor>)>,
+}
 
-impl MonitorBounds<'_> {
-    fn rect(&self) -> IRect {
-        let min = self.0.physical_position;
-        let size = IVec2::new(self.0.physical_width as i32, self.0.physical_height as i32);
+impl LiveMonitors<'_, '_> {
+    fn is_empty(&self) -> bool {
+        self.monitors.is_empty()
+    }
+
+    fn rect(monitor: &Monitor) -> IRect {
+        let min = monitor.physical_position;
+        let size = IVec2::new(
+            monitor.physical_width as i32,
+            monitor.physical_height as i32,
+        );
         IRect::from_corners(min, min + size)
     }
 
-    fn off_all_monitors(window: IRect, monitors: &[IRect]) -> bool {
-        monitors
+    fn off_all(&self, window: IRect) -> bool {
+        self.monitors
             .iter()
-            .all(|monitor| monitor.intersect(window).is_empty())
+            .all(|(monitor, _)| Self::rect(monitor).intersect(window).is_empty())
     }
 
-    fn logical(&self) -> (Vec2, Vec2) {
-        let scale = if self.0.scale_factor.is_finite() && self.0.scale_factor > 0.0 {
-            self.0.scale_factor as f32
+    fn fit_for_rect(
+        &self,
+        window_rect: Option<IRect>,
+        size: Vec2,
+        clamp_default_usable: bool,
+    ) -> Option<Vec2> {
+        let mut selected = None;
+        let mut fallback = None;
+        for (monitor, primary) in &self.monitors {
+            if let Some(rect) = window_rect
+                && !Self::rect(monitor).intersect(rect).is_empty()
+            {
+                selected = Some(monitor);
+                break;
+            }
+            if primary || fallback.is_none() {
+                fallback = Some(monitor);
+            }
+        }
+        let monitor = selected.or(fallback)?;
+        let scale = if monitor.scale_factor.is_finite() && monitor.scale_factor > 0.0 {
+            monitor.scale_factor as f32
         } else {
             1.0
         };
         let full = Vec2::new(
-            (self.0.physical_width as f32 / scale).max(1.0),
-            (self.0.physical_height as f32 / scale).max(1.0),
+            (monitor.physical_width as f32 / scale).max(1.0),
+            (monitor.physical_height as f32 / scale).max(1.0),
         );
         let usable_height =
             (full.y - MONITOR_INSET_HEIGHT_PX).max(full.y.min(MIN_FITTED_HEIGHT_PX));
-        (full, Vec2::new(full.x, usable_height))
-    }
-
-    fn fit_size(&self, size: Vec2, clamp_default_usable: bool) -> Option<Vec2> {
-        let (full, usable) = self.logical();
+        let usable = Vec2::new(full.x, usable_height);
         let is_default = (size.x - DEFAULT_WINDOW_WIDTH as f32).abs() < 1.0
             && (size.y - DEFAULT_WINDOW_HEIGHT as f32).abs() < 1.0;
         let overflows_full = size.x > full.x || size.y > full.y;
         let overflows_default =
             clamp_default_usable && is_default && (size.x > usable.x || size.y > usable.y);
-        if overflows_full || overflows_default {
-            return Some(Vec2::new(size.x.min(usable.x), size.y.min(usable.y)));
-        }
-        None
-    }
-
-    fn select<'a>(
-        monitors: &'a [(&'a Monitor, IRect, bool)],
-        window_rect: Option<IRect>,
-    ) -> Option<&'a Monitor> {
-        if let Some(rect) = window_rect
-            && let Some((monitor, _, _)) = monitors
-                .iter()
-                .find(|(_, bounds, _)| !bounds.intersect(rect).is_empty())
-        {
-            return Some(*monitor);
-        }
-        monitors
-            .iter()
-            .find(|(_, _, primary)| *primary)
-            .or_else(|| monitors.first())
-            .map(|(monitor, _, _)| *monitor)
+        (overflows_full || overflows_default)
+            .then(|| Vec2::new(size.x.min(usable.x), size.y.min(usable.y)))
     }
 }
 
 fn relocate_to_live_display(
     monitors_added: Query<(), Added<Monitor>>,
     monitors_removed: RemovedComponents<Monitor>,
-    monitors: Query<(&Monitor, Has<PrimaryMonitor>)>,
+    monitors: LiveMonitors,
     mut windows: Query<(&mut Window, Option<&WindowFullscreen>)>,
 ) {
     if monitors_added.is_empty() && monitors_removed.is_empty() {
@@ -200,17 +206,12 @@ fn relocate_to_live_display(
     if monitors.is_empty() {
         return;
     }
-    let live: Vec<(&Monitor, IRect, bool)> = monitors
-        .iter()
-        .map(|(monitor, primary)| (monitor, MonitorBounds(monitor).rect(), primary))
-        .collect();
-    let monitor_rects: Vec<IRect> = live.iter().map(|(_, rect, _)| *rect).collect();
     for (mut window, fullscreen) in &mut windows {
         let mut active_rect = None;
         if let WindowPosition::At(position) = window.position {
             let size = window.resolution.physical_size().as_ivec2();
             let window_rect = IRect::from_corners(position, position + size);
-            if MonitorBounds::off_all_monitors(window_rect, &monitor_rects) {
+            if monitors.off_all(window_rect) {
                 window.position = WindowPosition::Centered(MonitorSelection::Primary);
             } else {
                 active_rect = Some(window_rect);
@@ -219,9 +220,7 @@ fn relocate_to_live_display(
         if fullscreen.is_some_and(|state| state.0) {
             continue;
         }
-        if let Some(monitor) = MonitorBounds::select(&live, active_rect)
-            && let Some(fitted) = MonitorBounds(monitor).fit_size(window.resolution.size(), true)
-        {
+        if let Some(fitted) = monitors.fit_for_rect(active_rect, window.resolution.size(), true) {
             window.resolution.set(fitted.x, fitted.y);
         }
     }
@@ -318,7 +317,7 @@ fn ensure_geometry_singleton(
 
 fn restore_geometry(
     geometry: Query<&WindowGeometry, Added<WindowGeometry>>,
-    monitors: Query<(&Monitor, Has<PrimaryMonitor>)>,
+    monitors: LiveMonitors,
     mut window: Query<
         (
             Entity,
@@ -334,11 +333,6 @@ fn restore_geometry(
         return;
     };
     if let Ok((entity, mut window, pending, restore_done)) = window.single_mut() {
-        let live: Vec<(&Monitor, IRect, bool)> = monitors
-            .iter()
-            .map(|(monitor, primary)| (monitor, MonitorBounds(monitor).rect(), primary))
-            .collect();
-        let monitor_rects: Vec<IRect> = live.iter().map(|(_, rect, _)| *rect).collect();
         let scale = window.resolution.scale_factor().max(1.0);
         let size_logical = geom.size.unwrap_or_else(|| window.resolution.size());
         let phys_rect = geom.position.map(|pos| {
@@ -349,19 +343,14 @@ fn restore_geometry(
             IRect::from_corners(pos, pos + phys_size)
         });
         if let Some(pos) = geom.position {
-            if !monitor_rects.is_empty()
-                && phys_rect
-                    .is_some_and(|rect| MonitorBounds::off_all_monitors(rect, &monitor_rects))
-            {
+            if !monitors.is_empty() && phys_rect.is_some_and(|rect| monitors.off_all(rect)) {
                 window.position = WindowPosition::Centered(MonitorSelection::Primary);
             } else {
                 window.position = WindowPosition::At(pos);
             }
         }
         if let Some(mut size) = geom.size {
-            if let Some(monitor) = MonitorBounds::select(&live, phys_rect)
-                && let Some(fitted) = MonitorBounds(monitor).fit_size(size, false)
-            {
+            if let Some(fitted) = monitors.fit_for_rect(phys_rect, size, false) {
                 size = fitted;
             }
             window.resolution.set(size.x, size.y);

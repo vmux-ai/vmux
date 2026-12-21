@@ -5,12 +5,9 @@ use crate::protocol::ExtensionApiError;
 
 use super::model::{ExtensionWindowSnapshot, VirtualWindowModelEvent};
 pub(super) use popup_windows::PopupWindows;
-use snapshot::{VirtualWindowSnapshot, VirtualWindowView};
+use snapshot::VirtualWindowSnapshot;
 pub use urls::CloseExtensionWindowRequest;
-use urls::{
-    CloseWindowMatch, VirtualWindowTabSync, VirtualWindowTabView, VirtualWindowTabs,
-    VirtualWindowUrls, WindowUrlMatch,
-};
+use urls::{VirtualWindowTabs, VirtualWindowTabsAccess, VirtualWindowUrls, WindowUrlMatch};
 
 mod create;
 mod create_spec;
@@ -82,6 +79,17 @@ pub(super) struct VirtualWindowOwner(pub(super) String);
 pub(super) struct WindowQueryOptions {
     pub(super) populate: bool,
     pub(super) window_types: Option<Vec<String>>,
+}
+
+impl WindowQueryOptions {
+    pub(super) fn matches_window(&self, window: &ExtensionWindowSnapshot) -> bool {
+        let Some(types) = self.window_types.as_ref() else {
+            return true;
+        };
+        types
+            .iter()
+            .any(|window_type| window_type == &window.window_type)
+    }
 }
 
 impl<'de> Deserialize<'de> for WindowQueryOptions {

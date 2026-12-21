@@ -10,7 +10,7 @@ use crate::host::access::BridgeAuthorizationRevoked;
 use crate::host::bridge::{BridgeAuthorization, BridgeRegistration, ExtensionBridgeServer};
 use crate::host::manager_page::popup;
 use crate::host::method::{ExtensionRequest, ExtensionResponse};
-use crate::host::model::ExtensionModel;
+use crate::host::model::{ExtensionModel, ExtensionModelEvent};
 use crate::host::tabs::ExtensionTabsPlugin;
 use crate::host::windows::ExtensionWindowsPlugin;
 use crate::protocol::{
@@ -90,9 +90,8 @@ impl Fixture {
     }
 
     fn connect(server: &ExtensionBridgeServer) -> WebSocket<MaybeTlsStream<std::net::TcpStream>> {
-        let bridge = crate::host::bridge::ExtensionBridge(server);
-        let identity = bridge.identity(EXTENSION_ID).unwrap().clone();
-        let mut request = bridge.endpoint().into_client_request().unwrap();
+        let identity = server.identities.get(EXTENSION_ID).unwrap().clone();
+        let mut request = server.endpoint.as_str().into_client_request().unwrap();
         request.headers_mut().insert(
             "origin",
             HeaderValue::from_str(&format!("chrome-extension://{EXTENSION_ID}")).unwrap(),
@@ -119,10 +118,7 @@ impl Fixture {
     fn connect_socket(
         server: &ExtensionBridgeServer,
     ) -> WebSocket<MaybeTlsStream<std::net::TcpStream>> {
-        let mut request = crate::host::bridge::ExtensionBridge(server)
-            .endpoint()
-            .into_client_request()
-            .unwrap();
+        let mut request = server.endpoint.as_str().into_client_request().unwrap();
         request.headers_mut().insert(
             "origin",
             HeaderValue::from_str(&format!("chrome-extension://{EXTENSION_ID}")).unwrap(),
@@ -338,10 +334,7 @@ fn tabs_create_rejects_protocol_relative_and_foreign_extension_urls() {
 #[test]
 fn rejects_untested_api_request() {
     let server = Fixture::conformance_server();
-    let identity = crate::host::bridge::ExtensionBridge(&server)
-        .identity(EXTENSION_ID)
-        .unwrap()
-        .clone();
+    let identity = server.identities.get(EXTENSION_ID).unwrap().clone();
     let mut socket = Fixture::connect_socket(&server);
     Fixture::send(
         &mut socket,
@@ -473,7 +466,7 @@ fn broker_enforces_api_and_host_permissions() {
     assert!(
         AuthorizedRequest::try_from((
             &model,
-            &server,
+            server.authorizations.get(EXTENSION_ID),
             EXTENSION_ID,
             &request("storage.local", "get", serde_json::json!({})),
         ))
@@ -482,7 +475,7 @@ fn broker_enforces_api_and_host_permissions() {
     assert_eq!(
         AuthorizedRequest::try_from((
             &model,
-            &server,
+            server.authorizations.get(EXTENSION_ID),
             EXTENSION_ID,
             &request("history", "search", serde_json::json!({})),
         ))
@@ -494,7 +487,7 @@ fn broker_enforces_api_and_host_permissions() {
     assert!(
         AuthorizedRequest::try_from((
             &model,
-            &server,
+            server.authorizations.get(EXTENSION_ID),
             EXTENSION_ID,
             &request(
                 "scripting",
@@ -507,7 +500,7 @@ fn broker_enforces_api_and_host_permissions() {
     assert_eq!(
         AuthorizedRequest::try_from((
             &model,
-            &server,
+            server.authorizations.get(EXTENSION_ID),
             EXTENSION_ID,
             &request(
                 "scripting",
@@ -523,7 +516,7 @@ fn broker_enforces_api_and_host_permissions() {
     assert_eq!(
         AuthorizedRequest::try_from((
             &model,
-            &server,
+            server.authorizations.get(EXTENSION_ID),
             EXTENSION_ID,
             &request(
                 "scripting",
@@ -546,10 +539,15 @@ fn broker_enforces_api_and_host_permissions() {
         document_id: Some("document".into()),
     };
     assert_eq!(
-        AuthorizedRequest::try_from((&model, &server, EXTENSION_ID, &invalid_caller))
-            .err()
-            .unwrap()
-            .code,
+        AuthorizedRequest::try_from((
+            &model,
+            server.authorizations.get(EXTENSION_ID),
+            EXTENSION_ID,
+            &invalid_caller,
+        ))
+        .err()
+        .unwrap()
+        .code,
         "invalid_context"
     );
 }
@@ -574,12 +572,12 @@ fn subscription_resends_pending_event_until_acknowledged() {
             arguments: first_event.arguments.clone(),
         },
     ));
-    crate::host::bridge::ExtensionBridge(fixture.server())
-        .send(
-            EXTENSION_ID,
-            BridgeServerMessage::Event(first_event.clone()),
-        )
-        .unwrap();
+    crate::host::bridge::Bridge::send_on(
+        fixture.server(),
+        EXTENSION_ID,
+        BridgeServerMessage::Event(first_event.clone()),
+    )
+    .unwrap();
     assert_eq!(
         Fixture::read(&mut socket),
         BridgeServerMessage::Event(first_event.clone())

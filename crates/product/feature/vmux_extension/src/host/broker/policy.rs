@@ -1,6 +1,6 @@
 use crate::protocol::{ApiRequest, ExtensionApiError};
 
-use super::super::bridge::{BridgeAuthorization, ExtensionBridge, ExtensionBridgeServer};
+use super::super::bridge::BridgeAuthorization;
 use super::super::model::ExtensionModel;
 use super::caller::ValidatedCaller;
 use super::permissions::ApiPermissionCheck;
@@ -10,13 +10,20 @@ use super::{CONFORMANCE_NAMESPACE, ExtensionEnvironment};
 #[derive(Clone, Copy)]
 pub(super) struct AuthorizedRequest;
 
-impl TryFrom<(&ExtensionModel, &ExtensionBridgeServer, &str, &ApiRequest)> for AuthorizedRequest {
+impl
+    TryFrom<(
+        &ExtensionModel,
+        Option<&BridgeAuthorization>,
+        &str,
+        &ApiRequest,
+    )> for AuthorizedRequest
+{
     type Error = ExtensionApiError;
 
     fn try_from(
-        (model, server, extension_id, request): (
+        (model, authorization, extension_id, request): (
             &ExtensionModel,
-            &ExtensionBridgeServer,
+            Option<&BridgeAuthorization>,
             &str,
             &ApiRequest,
         ),
@@ -28,14 +35,12 @@ impl TryFrom<(&ExtensionModel, &ExtensionBridgeServer, &str, &ApiRequest)> for A
                 "extension request id is invalid",
             ));
         }
-        let authorization = ExtensionBridge(server)
-            .authorization(extension_id)
-            .ok_or_else(|| {
-                ExtensionApiError::new(
-                    "permission_denied",
-                    "extension authorization is unavailable",
-                )
-            })?;
+        let authorization = authorization.ok_or_else(|| {
+            ExtensionApiError::new(
+                "permission_denied",
+                "extension authorization is unavailable",
+            )
+        })?;
         if request.namespace == CONFORMANCE_NAMESPACE {
             if ExtensionEnvironment::conformance_enabled() && authorization.conformance {
                 return Ok(Self);

@@ -1,7 +1,6 @@
 use crate::platform::{WindowInputInbox, WindowInputInboxOps};
 use crate::window_interaction::{
-    TitlebarClicks, TitlebarClicksControl, WindowFrame, WindowResizeDrag, WindowTitlebarGesture,
-    WindowZoom,
+    TitlebarClicks, WindowFrame, WindowResizeDrag, WindowTitlebarGesture, WindowZoom,
 };
 use bevy::prelude::*;
 use effects::WindowInputEffectsPlugin;
@@ -131,7 +130,7 @@ fn cancel(
             continue;
         }
         resize.active = false;
-        TitlebarClicksControl(&mut clicks).forget();
+        clicks.0 = None;
         vmux_input::PointerCaptureMut(&mut capture).clear();
         gesture.live_resize = false;
         drag.0 = None;

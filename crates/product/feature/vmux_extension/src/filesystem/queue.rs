@@ -12,8 +12,7 @@ use crate::core::{
 };
 
 use super::jobs::{
-    CleanupJob, Clock, ClockTick, Executing, Lease, MaterializeJob, Queued, ReadJob, Starting,
-    WriteJob,
+    CleanupJob, Executing, Lease, MaterializeJob, QueueClock, Queued, ReadJob, Starting, WriteJob,
 };
 use super::{MaterializeCompleted, MaterializeRequest};
 
@@ -56,7 +55,7 @@ fn receive_reads(
     mut requests: MessageReader<LoadRequest>,
     roots: Query<(Entity, &Root, &Scope)>,
     mut completed: MessageWriter<LoadCompleted>,
-    mut clock: ResMut<Clock>,
+    mut clock: QueueClock,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -80,11 +79,7 @@ fn receive_reads(
             continue;
         }
         commands.spawn((
-            Queued::bundle(
-                ticket.clone(),
-                directory.clone(),
-                ClockTick(&mut clock).next(),
-            ),
+            Queued::bundle(ticket.clone(), directory.clone(), clock.next()),
             ReadJob {
                 directory,
                 request: request.clone(),
@@ -96,7 +91,7 @@ fn receive_reads(
 fn receive_cleanups(
     mut requests: MessageReader<CleanupRequest>,
     roots: Query<(&Root, &Scope)>,
-    mut clock: ResMut<Clock>,
+    mut clock: QueueClock,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -110,11 +105,7 @@ fn receive_cleanups(
         let directory =
             std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
         commands.spawn((
-            Queued::bundle(
-                ticket.clone(),
-                directory.clone(),
-                ClockTick(&mut clock).next(),
-            ),
+            Queued::bundle(ticket.clone(), directory.clone(), clock.next()),
             CleanupJob {
                 directory,
                 request: request.clone(),
@@ -126,7 +117,7 @@ fn receive_cleanups(
 fn receive_writes(
     mut requests: MessageReader<WriteTaskRequest>,
     roots: Query<(&Root, &Scope)>,
-    mut clock: ResMut<Clock>,
+    mut clock: QueueClock,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -140,11 +131,7 @@ fn receive_writes(
         let directory =
             std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
         commands.spawn((
-            Queued::bundle(
-                ticket.clone(),
-                directory.clone(),
-                ClockTick(&mut clock).next(),
-            ),
+            Queued::bundle(ticket.clone(), directory.clone(), clock.next()),
             WriteJob {
                 directory,
                 request: request.clone(),
@@ -156,7 +143,7 @@ fn receive_writes(
 fn receive_materializations(
     mut requests: MessageReader<MaterializeRequest>,
     roots: Query<(&Root, &Scope)>,
-    mut clock: ResMut<Clock>,
+    mut clock: QueueClock,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -170,11 +157,7 @@ fn receive_materializations(
         let directory =
             std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
         commands.spawn((
-            Queued::bundle(
-                ticket.clone(),
-                directory.clone(),
-                ClockTick(&mut clock).next(),
-            ),
+            Queued::bundle(ticket.clone(), directory.clone(), clock.next()),
             MaterializeJob {
                 directory,
                 request: request.clone(),

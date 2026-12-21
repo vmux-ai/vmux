@@ -2,16 +2,17 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::core::parse;
 use crate::core::worktree::{BranchChange, CheckoutInfo};
 use crate::driver::GitCommand;
 #[cfg(test)]
 use crate::event::GitPathChange;
 use crate::event::{
-    GitBranchEntry, GitBranchFileEntry, GitCommitEntry, GitRepositorySnapshot, GitStashEntry,
-    GitTagEntry,
+    GitBranchEntry, GitBranchFileEntry, GitCatalog, GitCommitEntry, GitFileStatus,
+    GitRepositorySnapshot, GitStashEntry, GitTagEntry,
 };
 
-use super::GitError;
+use super::{GitError, RepoRelativePath};
 
 pub(crate) struct BranchFilesPage {
     pub(crate) files: Vec<GitBranchFileEntry>,
@@ -34,6 +35,77 @@ pub(crate) enum GitCatalogPage {
     Stashes(Vec<GitStashEntry>, bool),
 }
 
+impl GitCatalogPage {
+    pub(crate) fn load(
+        path: &Path,
+        catalog: GitCatalog,
+        current_branch: &str,
+        offset: usize,
+        limit: usize,
+    ) -> Result<Self, GitError> {
+        match catalog {
+            GitCatalog::LocalBranches => {
+                let page = CatalogPage::from_all(
+                    GitBranchEntry::local(path, current_branch)?,
+                    offset,
+                    limit,
+                );
+                Ok(Self::LocalBranches(page.entries, page.has_more))
+            }
+            GitCatalog::RemoteBranches => {
+                let page = CatalogPage::from_all(GitBranchEntry::remote(path)?, offset, limit);
+                Ok(Self::RemoteBranches(page.entries, page.has_more))
+            }
+            GitCatalog::Tags => {
+                let page = CatalogPage::from_all(GitTagEntry::list(path)?, offset, limit);
+                Ok(Self::Tags(page.entries, page.has_more))
+            }
+            GitCatalog::Commits => {
+                let page = GitCommitEntry::page(path, offset, limit)?;
+                Ok(Self::Commits(page.entries, page.has_more))
+            }
+            GitCatalog::Stashes => {
+                let page = CatalogPage::from_all(GitStashEntry::list(path)?, offset, limit);
+                Ok(Self::Stashes(page.entries, page.has_more))
+            }
+        }
+    }
+
+    pub(crate) fn statuses(path: &Path, files: &[PathBuf]) -> Result<Vec<GitFileStatus>, GitError> {
+        let (stdout, stderr, ok) = GitCommand::read_bytes(
+            path,
+            &[
+                "status",
+                "--porcelain=v2",
+                "-z",
+                "--branch",
+                "--untracked-files=all",
+            ],
+        )?;
+        if !ok {
+            return Err(GitError(stderr.trim().to_string()));
+        }
+        let repo_root = path.to_string_lossy().into_owned();
+        let parsed = parse::ParsedStatuses::parse(&stdout);
+        Ok(files
+            .iter()
+            .map(|file| {
+                let target = RepoRelativePath(path).resolve(file);
+                GitFileStatus {
+                    path: file.to_string_lossy().into_owned(),
+                    branch: parsed.branch.clone(),
+                    ahead: parsed.ahead,
+                    behind: parsed.behind,
+                    has_upstream: parsed.has_upstream,
+                    file_status: parsed.file_status(&GitCommand::path_bytes(&target)),
+                    staged_count: parsed.staged_count,
+                    repo_root: repo_root.clone(),
+                }
+            })
+            .collect())
+    }
+}
+
 #[derive(Clone)]
 pub(crate) enum GitCatalogSnapshot {
     LocalBranches(Vec<GitBranchEntry>),
@@ -43,6 +115,25 @@ pub(crate) enum GitCatalogSnapshot {
 }
 
 impl GitCatalogSnapshot {
+    pub(crate) fn load(
+        path: &Path,
+        catalog: GitCatalog,
+        current_branch: &str,
+    ) -> Result<Option<Self>, GitError> {
+        match catalog {
+            GitCatalog::LocalBranches => Ok(Some(Self::LocalBranches(GitBranchEntry::local(
+                path,
+                current_branch,
+            )?))),
+            GitCatalog::RemoteBranches => {
+                Ok(Some(Self::RemoteBranches(GitBranchEntry::remote(path)?)))
+            }
+            GitCatalog::Tags => Ok(Some(Self::Tags(GitTagEntry::list(path)?))),
+            GitCatalog::Stashes => Ok(Some(Self::Stashes(GitStashEntry::list(path)?))),
+            GitCatalog::Commits => Ok(None),
+        }
+    }
+
     pub(crate) fn page(&self, offset: usize, limit: usize) -> GitCatalogPage {
         match self {
             Self::LocalBranches(entries) => {

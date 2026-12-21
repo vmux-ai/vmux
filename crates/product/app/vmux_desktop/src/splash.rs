@@ -43,7 +43,7 @@ fn show(
     }
     let Some(panel) = NativeSplashPanel::show(
         vmux_profile::Product::name(),
-        &crate::boot_status::SplashStatusView(boot).display(pages),
+        &boot.phase.display(pages.ready, pages.total),
     ) else {
         return;
     };
@@ -110,6 +110,6 @@ fn update_text(state: NonSend<SplashPanelHandle>, owners: Query<(&SplashStatus, 
         return;
     };
     if let (Some(panel), Ok((status, pages))) = (&state.panel, owners.get(owner)) {
-        panel.update_status(&crate::boot_status::SplashStatusView(status).display(pages));
+        panel.update_status(&status.phase.display(pages.ready, pages.total));
     }
 }

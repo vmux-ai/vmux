@@ -4,7 +4,7 @@ use vmux_ecs::SequenceCounter;
 
 use crate::protocol::{ApiResponse, BridgeServerMessage, ExtensionApiError};
 
-use super::super::bridge::{ExtensionBridge, ExtensionBridgeServer};
+use super::super::bridge::Bridge;
 use super::super::method::{
     ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
 };
@@ -50,15 +50,14 @@ fn snapshot(
 
 fn reply(
     responses: Query<(Entity, &ExtensionRequest, &ExtensionResponse), Added<ExtensionResponse>>,
-    server: Option<Single<&ExtensionBridgeServer>>,
+    bridge: Bridge,
     mut order_sequence: Single<&mut SequenceCounter<BridgeOrder>>,
     cached: Query<(Entity, &crate::Id, &CachedBridgeResponse)>,
     mut commands: Commands,
 ) {
-    let Some(server) = server else {
+    if !bridge.is_available() {
         return;
-    };
-    let bridge = ExtensionBridge(&server);
+    }
     for (entity, pending, outcome) in &responses {
         if !pending.send_to_bridge {
             continue;
