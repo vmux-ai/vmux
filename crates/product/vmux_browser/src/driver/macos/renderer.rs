@@ -7,12 +7,12 @@ use bevy_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfa
 use bevy_cef::prelude::{BinHostEmitEvent, RequestReload, RequestReloadIgnoreCache, ZoomLevel};
 use vmux_api::UiEventPermissions;
 use vmux_ecs::page::PageReady;
+use vmux_ecs::{ResolvedColorScheme, ResolvedScheme};
 use vmux_job::blocking::BlockingPool;
 use vmux_page::{
     Appearance, PageSurfaceAppearance, PlatformWebView, WryWebView, WryWebViewPlugin,
     WryWebViewSet, WryWebViews,
 };
-use vmux_setting::{ResolvedColorScheme, ResolvedScheme};
 
 use super::MacosUpdateSet;
 use super::embedder::PAGE_RENDER_DIRTY;

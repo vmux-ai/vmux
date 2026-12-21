@@ -7,17 +7,15 @@ use vmux_layout::pane::Pane;
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct AgentBrowserResolve<'w, 's> {
     agent_terms: Query<'w, 's, (Entity, &'static vmux_ecs::ProcessId, &'static ChildOf)>,
-    session_targets: Query<'w, 's, &'static vmux_ecs::EntityTarget<vmux_session::Session>>,
+    browser_sources: Query<'w, 's, &'static vmux_ecs::browser::BrowserSource>,
     session_anchors: Query<
         'w,
         's,
         (
             &'static vmux_ecs::ProcessAnchor,
-            &'static vmux_session::SessionId,
+            &'static vmux_api::session::SessionId,
         ),
-        With<vmux_session::Session>,
     >,
-    session_ids: Query<'w, 's, &'static vmux_session::SessionId>,
     child_of: Query<'w, 's, &'static ChildOf>,
     panes: Query<'w, 's, (), With<Pane>>,
     pane_children: Query<'w, 's, &'static Children, With<Pane>>,
@@ -179,13 +177,9 @@ impl BrowserPaneLookup<'_, '_, '_> {
             .agent_terms
             .iter()
             .find(|(_, pid, _)| **pid == anchor)
-            && let Ok(target) = self.0.session_targets.get(term_co.parent())
-            && let Ok(id) = self
-                .0
-                .session_ids
-                .get(vmux_ecs::EntityTargetOps(*target).entity())
+            && let Ok(source) = self.0.browser_sources.get(term_co.parent())
         {
-            return id.0.clone();
+            return source.id.clone();
         }
         format!("{anchor:?}")
     }

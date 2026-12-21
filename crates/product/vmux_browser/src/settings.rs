@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_api::bookmark::BookmarkFolderSettings;
 use vmux_feature::manifest::FeatureManifest;
-use vmux_feature::settings::{SettingsSection, SettingsSectionPlugin};
+use vmux_feature::settings::{SettingsLoadSet, SettingsSection, SettingsSectionPlugin};
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Resource)]
 #[serde(default)]
@@ -100,7 +100,7 @@ impl Plugin for BrowserSettingsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(SettingsSectionPlugin::<BrowserSettings>::default())
             .init_resource::<vmux_ecs::GlobalStartupUrl>()
-            .add_systems(Startup, init_entities.after(vmux_setting::SettingsLoadSet))
+            .add_systems(Startup, init_entities.after(SettingsLoadSet))
             .add_systems(Update, sync_entities);
     }
 }

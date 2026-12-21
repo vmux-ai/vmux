@@ -147,3 +147,26 @@ fn content_hash_is_deterministic() {
     assert_eq!(h1, h2);
     assert_ne!(h1, h3);
 }
+
+#[test]
+fn appearance_settings_sync_into_ecs_appearance_state() {
+    let mut app = App::new();
+    app.add_plugins(SettingsRuntimePlugin);
+    app.update();
+    app.world_mut().resource_mut::<AppearanceSettings>().mode = ColorScheme::Light;
+    app.world_mut().resource_mut::<AppearanceSettings>().preset =
+        vmux_ui::theme::ThemePreset::Ocean;
+    app.world_mut()
+        .resource_mut::<AppearanceSettings>()
+        .project_icon = vmux_api::avatar::IdenticonVariant::Pixel;
+    app.world_mut().resource_mut::<AppearanceSettings>().locale = "en-US".to_string();
+    app.update();
+    let state = app.world().resource::<vmux_ecs::AppearanceState>();
+    assert_eq!(state.mode, ColorScheme::Light);
+    assert_eq!(state.preset, "ocean");
+    assert_eq!(
+        state.project_icon,
+        vmux_api::avatar::IdenticonVariant::Pixel
+    );
+    assert_eq!(state.locale, "en-US");
+}

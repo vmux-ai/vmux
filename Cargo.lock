@@ -10518,8 +10518,6 @@ dependencies = [
  "vmux_page",
  "vmux_path",
  "vmux_project",
- "vmux_session",
- "vmux_setting",
  "vmux_tool",
  "vmux_ui",
  "wry",

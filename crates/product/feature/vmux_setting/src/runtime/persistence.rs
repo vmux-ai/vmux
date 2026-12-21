@@ -13,6 +13,7 @@ use tracing::{debug, error, info, warn};
 use vmux_command::ResolvedLocale;
 use vmux_ecs::watch::{FileWatch, FileWatchEvent};
 use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps};
+pub use vmux_feature::settings::SettingsSaveRequest;
 use vmux_feature::settings::{RawRonFields, SettingsRegistry};
 
 use super::save::{SettingsSavePlugin, SettingsSaveSet};
@@ -351,9 +352,6 @@ impl From<&[u8]> for LastSelfWriteHash {
 pub(super) struct SettingsWriteRequest {
     pub ron_bytes: String,
 }
-
-#[derive(Message, Debug, Clone)]
-pub struct SettingsSaveRequest;
 
 #[derive(Component, Default)]
 pub(super) struct SettingsSaveDebounce {

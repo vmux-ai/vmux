@@ -2,8 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::prelude::*;
 use bevy_window::{WindowTheme, WindowThemeChanged};
-
-use crate::ColorScheme;
+pub use vmux_ecs::{ResolvedColorScheme, ResolvedScheme};
 
 pub struct AppearancePlugin;
 
@@ -23,39 +22,8 @@ fn spawn(mut commands: Commands) {
     ));
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResolvedScheme {
-    Light,
-    Dark,
-}
-
-impl ResolvedScheme {
-    pub fn resolve(mode: ColorScheme, system: Option<Self>) -> Self {
-        match mode {
-            ColorScheme::Light => Self::Light,
-            ColorScheme::Dark => Self::Dark,
-            ColorScheme::Device => system.unwrap_or(Self::Dark),
-        }
-    }
-}
-
 #[derive(Component, Default, Clone, Copy, Debug)]
 pub struct SystemAppearance(pub Option<ResolvedScheme>);
-
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ResolvedColorScheme(pub ResolvedScheme);
-
-impl Default for ResolvedColorScheme {
-    fn default() -> Self {
-        Self(ResolvedScheme::Dark)
-    }
-}
-
-impl ResolvedColorScheme {
-    fn from_mode(mode: ColorScheme, system: Option<ResolvedScheme>) -> Self {
-        Self(ResolvedScheme::resolve(mode, system))
-    }
-}
 
 #[derive(Message, Clone, Copy, Debug)]
 pub struct ColorSchemeChanged(pub ResolvedScheme);
@@ -84,7 +52,7 @@ fn resolve(
     if !appearance.is_changed() && !system.is_changed() {
         return;
     }
-    let next = ResolvedColorScheme::from_mode(appearance.mode, system.0).0;
+    let next = ResolvedScheme::resolve(appearance.mode, system.0);
     if resolved.0 != next {
         resolved.0 = next;
         changed.write(ColorSchemeChanged(next));
@@ -94,6 +62,7 @@ fn resolve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ColorScheme;
 
     #[test]
     fn explicit_modes_ignore_os() {

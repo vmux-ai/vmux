@@ -6,14 +6,8 @@ use syn::{ExprCall, ExprMethodCall, ExprPath, ImplItemFn, ItemFn, ItemMod, Trait
 
 use super::{Workspace, cfg_test, test_source, walk};
 
-const ALLOWED_BROWSER_PRODUCT_DEPS: &[&str] = &[
-    "vmux_command",
-    "vmux_input",
-    "vmux_layout",
-    "vmux_session",
-    "vmux_setting",
-    "vmux_tool",
-];
+const ALLOWED_BROWSER_PRODUCT_DEPS: &[&str] =
+    &["vmux_command", "vmux_input", "vmux_layout", "vmux_tool"];
 
 #[test]
 fn vmux_browser_only_depends_on_allowlisted_sibling_product_crates() {

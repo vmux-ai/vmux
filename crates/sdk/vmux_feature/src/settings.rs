@@ -4,7 +4,7 @@ use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::component::Mutable;
-use bevy_ecs::prelude::{Resource, World};
+use bevy_ecs::prelude::{Message, Resource, SystemSet, World};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -309,6 +309,12 @@ impl SettingsSectionDescriptor {
         }
     }
 }
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SettingsLoadSet;
+
+#[derive(Message, Clone, Copy, Debug, Default)]
+pub struct SettingsSaveRequest;
 
 #[derive(Resource, Default, Clone)]
 pub struct SettingsRegistry {

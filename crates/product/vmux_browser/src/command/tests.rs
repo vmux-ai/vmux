@@ -727,14 +727,14 @@ fn side_sheet_resize_is_live_but_saved_only_when_settled() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, SideSheetCommandPlugin))
         .insert_resource(settings)
-        .add_message::<vmux_setting::SettingsSaveRequest>();
+        .add_message::<vmux_feature::settings::SettingsSaveRequest>();
     let sheet = app
         .world_mut()
         .spawn((SideSheet, SideSheetPosition::Left, Node::default()))
         .id();
     let mut saves = app
         .world()
-        .resource::<Messages<vmux_setting::SettingsSaveRequest>>()
+        .resource::<Messages<vmux_feature::settings::SettingsSaveRequest>>()
         .get_cursor();
 
     app.world_mut().trigger(UiEvent::<SideSheetResizeEvent> {
@@ -755,7 +755,7 @@ fn side_sheet_resize_is_live_but_saved_only_when_settled() {
         saves
             .read(
                 app.world()
-                    .resource::<Messages<vmux_setting::SettingsSaveRequest>>(),
+                    .resource::<Messages<vmux_feature::settings::SettingsSaveRequest>>(),
             )
             .count(),
         0,
@@ -775,7 +775,7 @@ fn side_sheet_resize_is_live_but_saved_only_when_settled() {
         saves
             .read(
                 app.world()
-                    .resource::<Messages<vmux_setting::SettingsSaveRequest>>(),
+                    .resource::<Messages<vmux_feature::settings::SettingsSaveRequest>>(),
             )
             .count(),
         1,

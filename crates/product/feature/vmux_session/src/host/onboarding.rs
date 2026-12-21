@@ -14,6 +14,7 @@ use draft::{Catalog, Draft, DraftPlugin, DraftRecord, Entered};
 use views::ViewsPlugin;
 pub use views::{SetupTarget, SetupView};
 
+mod browser_bridge;
 mod draft;
 #[cfg(test)]
 mod tests;
@@ -39,6 +40,7 @@ impl bevy_app::Plugin for OnboardingPlugin {
             UiIpcEventPlugin::<(ChatKeyEntryChanged, crate::event::ChatRetrySession)>::default(),
             DraftPlugin,
             ViewsPlugin,
+            browser_bridge::BrowserBridgePlugin,
         ))
         .add_message::<ProvidersChanged>()
         .add_message::<StartRequest>()
