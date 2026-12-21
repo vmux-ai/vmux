@@ -1,12 +1,12 @@
 use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use vmux_api::protocol::{
     AgentCommandResult, AgentImage, AgentQueryResult, AgentRequest, ProcessId,
 };
 use vmux_transport::service::ServiceRpc;
+
+use crate::platform::{CliPlatform, Platform};
 
 pub struct CliRuntime;
 
@@ -98,8 +98,7 @@ impl CliIo {
     pub(crate) fn read_file(path: &str) -> Result<String, String> {
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NONBLOCK);
+        Platform::apply_nonblocking_read_flags(&mut options);
         let file = options
             .open(path)
             .map_err(|error| format!("cannot read {path}: {error}"))?;

@@ -1,11 +1,10 @@
-use std::io;
-
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_feature::manifest::FeaturePlugin;
 
 use crate::command::CliRuntimePlugin;
+use crate::platform::{CliPlatform, Platform};
 
 #[vmux_feature::manifest]
 pub(crate) struct Feature;
@@ -35,23 +34,7 @@ fn open(
 ) {
     for (entity, invocation) in &invocations {
         if vmux_ecs::cli::CliInvocationOps(invocation).is("app.open") {
-            #[cfg(target_os = "macos")]
-            let result = match std::process::Command::new("open")
-                .arg("-a")
-                .arg("Vmux")
-                .status()
-            {
-                Ok(status) if status.success() => Ok(()),
-                Ok(status) => Err(io::Error::other(format!(
-                    "open -a Vmux exited with {status}"
-                ))),
-                Err(error) => Err(error),
-            };
-            #[cfg(not(target_os = "macos"))]
-            let result: io::Result<()> = Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "launching the Vmux app is not supported on this platform yet",
-            ));
+            let result = Platform::open_app();
             commands.entity(entity).insert(CliResult::from(result));
         }
     }

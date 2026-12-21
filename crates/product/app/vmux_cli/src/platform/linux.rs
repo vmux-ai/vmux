@@ -1,0 +1,37 @@
+#[cfg(feature = "runtime")]
+use std::fs::OpenOptions;
+#[cfg(feature = "runtime")]
+use std::io;
+
+use super::CliPlatform;
+#[cfg(feature = "runtime")]
+use super::unix::UnixPlatform;
+
+pub(crate) struct Platform;
+
+impl CliPlatform for Platform {
+    fn select_interactive(label: &str, values: &[String]) -> Option<Result<String, String>> {
+        #[cfg(feature = "runtime")]
+        {
+            UnixPlatform::select_interactive(label, values)
+        }
+        #[cfg(not(feature = "runtime"))]
+        {
+            let _ = (label, values);
+            None
+        }
+    }
+
+    #[cfg(feature = "runtime")]
+    fn apply_nonblocking_read_flags(options: &mut OpenOptions) {
+        UnixPlatform::apply_nonblocking_read_flags(options);
+    }
+
+    #[cfg(feature = "runtime")]
+    fn open_app() -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "launching the Vmux app is not supported on this platform yet",
+        ))
+    }
+}

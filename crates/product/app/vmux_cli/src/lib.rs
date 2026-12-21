@@ -13,6 +13,7 @@ mod agent;
 mod command;
 #[cfg(feature = "runtime")]
 mod driver;
+mod platform;
 #[cfg(feature = "runtime")]
 mod plugin;
 #[cfg(feature = "dx")]
