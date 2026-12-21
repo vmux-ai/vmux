@@ -1,9 +1,5 @@
-#![cfg_attr(
-    all(feature = "ui", any(target_os = "ios", target_os = "macos")),
-    allow(non_snake_case)
-)]
+#![cfg_attr(feature = "ui", allow(non_snake_case))]
 
-#[cfg(not(target_os = "ios"))]
 pub use core::{
     BindCommands, Binding, ChordLookup, ChordMatch, CommandBinding, CommandBindingRegistration,
     CommandCatalog, CommandDefinition, CommandDispatch, CommandInvocation, CommandMcp,
@@ -11,7 +7,7 @@ pub use core::{
     KeyContext, Keymap, KeymapTable, KeymapView, Modifiers, ReadCommandRequests, ResolvedKey,
     ResolvedLocale, Shortcut, Source, When, WriteCommandBarSnapshots, WriteCommandRequests,
 };
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use host::{
     AgentInvokeCommand, ClaimedUrl, ClaimedUrls, CommandBar, CommandBarContextSnapshot,
     CommandBarDismiss, CommandBarNativeSize, CommandBarOpenProjection, CommandBarOpenRequest,
@@ -28,7 +24,6 @@ pub use vmux_macro::command;
 
 #[doc(hidden)]
 pub mod __private {
-    #[cfg(not(target_os = "ios"))]
     pub use crate::core::CommandMessageRegistration;
     pub use inventory;
     pub use serde_json;
@@ -36,7 +31,7 @@ pub mod __private {
 
 extern crate self as vmux_command;
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 #[vmux_feature::manifest]
 pub struct Feature;
 
@@ -45,8 +40,7 @@ mod ui;
 
 mod palette_surface;
 
-#[cfg(not(target_os = "ios"))]
 mod core;
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 mod host;

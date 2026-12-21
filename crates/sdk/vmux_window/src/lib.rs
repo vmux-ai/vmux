@@ -22,7 +22,7 @@ pub use driver::relaunch;
 pub use mobile::{MobileConfig, MobilePlugin, MobileRuntime};
 #[cfg(feature = "shutdown-signal")]
 pub use shutdown_signal::ShutdownSignalPlugin;
-#[cfg(all(feature = "winit", not(target_os = "ios")))]
+#[cfg(feature = "winit")]
 pub use wake::ReactiveWakePlugin;
 pub use wake::{ReactiveWakePolicy, WakeSettings};
 
@@ -258,7 +258,7 @@ impl DesktopPlugin {
 impl Plugin for DesktopPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(self.window_plugin());
-        #[cfg(all(feature = "native", not(target_os = "ios")))]
+        #[cfg(feature = "native")]
         if !self.config.headless {
             app.add_plugins((
                 ReactiveWakePlugin,
@@ -652,7 +652,7 @@ mod tests {
         assert!(!app.world().resource::<Messages<AppExit>>().is_empty());
     }
 
-    #[cfg(all(feature = "native", not(target_os = "ios")))]
+    #[cfg(feature = "native")]
     #[test]
     fn window_host_never_uses_continuous_update_mode() {
         let policy = ReactiveWakePolicy::default();
