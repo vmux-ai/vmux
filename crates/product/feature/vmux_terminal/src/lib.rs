@@ -4,7 +4,7 @@
     clippy::new_ret_no_self
 )]
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use host::{
     AgentNewTerminalTab, AgentRun, AgentRunShell, AgentRunTerminal, AgentRunWithPlacementOverride,
     AgentShellMode, AgentTerminalSend, AwaitingProcessCreated, BufferPickerOpenRequested,
@@ -20,31 +20,28 @@ pub use host::{
     TerminalStackSpawnRequest, TerminalStackSpawnSet, TerminalThemePlugin, TerminalToolPlugin,
     TerminalUiStateUpdates,
 };
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub(crate) use host::{contract, launch, pid, plugin, process_monitor, snapshot, theme};
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use settings::{TerminalSettings, TerminalSettingsPlugin, TerminalTheme};
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use themes::{TerminalColorScheme, TerminalColorSchemes, TerminalPaletteLookup};
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 #[vmux_feature::manifest]
 pub struct Feature;
 
 pub mod event;
-#[cfg(any(
-    all(feature = "ui", any(target_os = "ios", target_os = "macos")),
-    all(test, feature = "ui")
-))]
+#[cfg(feature = "ui")]
 mod render_model;
 
 pub mod ui;
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 mod host;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 mod platform;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub mod settings;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub mod themes;

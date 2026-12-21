@@ -117,7 +117,7 @@ impl Viewport {
             viewport_height: (self.client.1 - 2.0 * padding) as f32,
         })
         .send();
-        #[cfg(all(feature = "host", not(target_os = "ios")))]
+        #[cfg(feature = "host")]
         if let Err(error) = &result {
             bevy::log::warn!(%error, "terminal viewport report failed");
         }

@@ -8,23 +8,38 @@ homepage.workspace = true
 repository.workspace = true
 keywords = ["input", "capture", "bevy", "ecs", "vmux"]
 categories = ["gui"]
+[features]
+default = ["host"]
+host = [
+    "dep:bevy",
+    "dep:bevy_cef",
+    "dep:block2",
+    "dep:objc2",
+    "dep:objc2-app-kit",
+    "dep:raw-window-handle",
+    "dep:vmux_command",
+    "dep:vmux_ecs",
+    "dep:vmux_tool",
+]
+
 [lib]
 path = "src/lib.rs"
 
 [dependencies]
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
-bevy = { workspace = true }
+bevy = { workspace = true, optional = true }
+bevy_cef = { workspace = true, optional = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
-vmux_command = { version = "=0.0.35", path = "../vmux_command" }
-vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"] }
-vmux_tool = { version = "=0.0.35", path = "../vmux_tool" }
+vmux_command = { version = "=0.0.35", path = "../vmux_command", optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"], optional = true }
+vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-block2 = "0.6"
-objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = [
+block2 = { version = "0.6", optional = true }
+objc2 = { version = "0.6", optional = true }
+objc2-app-kit = { version = "0.3", default-features = false, optional = true, features = [
     "block2",
     "std",
     "NSApplication",
@@ -32,10 +47,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSView",
     "NSWindow",
 ] }
-raw-window-handle = "0.6"
-
-[target.'cfg(not(target_os = "ios"))'.dependencies]
-bevy_cef = { workspace = true }
+raw-window-handle = { version = "0.6", optional = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }

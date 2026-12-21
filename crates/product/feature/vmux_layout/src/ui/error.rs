@@ -6,6 +6,7 @@ use vmux_ui::hooks::use_theme;
 use vmux_ui::i18n::translate;
 use vmux_ui::theme::ThemeUiState;
 
+#[cfg(feature = "host")]
 #[vmux_page::page(
     page = "error",
     component = Page,
@@ -44,7 +45,7 @@ pub fn Page() -> Element {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "host"))]
 mod tests {
     use bevy::prelude::*;
 

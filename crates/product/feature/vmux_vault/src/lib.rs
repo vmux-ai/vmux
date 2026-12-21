@@ -1,29 +1,25 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 #![cfg_attr(not(feature = "host"), allow(dead_code))]
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use host::VaultPlugin;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use tool::VaultToolPlugin;
 
 #[cfg(feature = "host")]
 #[vmux_feature::manifest]
 pub(crate) struct Feature;
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 mod agent;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 mod host;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod platform;
 pub mod state;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub mod storage;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 mod tool;
-#[cfg(all(
-    feature = "ui",
-    feature = "host",
-    any(target_os = "ios", target_os = "macos")
-))]
-mod ui;
+#[cfg(feature = "ui")]
+pub mod ui;

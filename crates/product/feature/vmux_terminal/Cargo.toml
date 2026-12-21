@@ -10,12 +10,30 @@ keywords = ["terminal", "pty", "alacritty", "bevy", "vmux"]
 categories = ["command-line-interface", "gui"]
 [features]
 default = ["host"]
-ui = ["dep:dioxus", "dep:vmux_ui"]
+ui = ["dep:dioxus", "dep:vmux_ui", "vmux_ecs/ui"]
 host = [
     "ui",
     "vmux_feature/page-binding",
-    "dep:vmux_page",
+    "vmux_ecs/clipboard",
+    "vmux_ecs/host",
+    "dep:bevy",
+    "dep:bevy_cef",
+    "dep:bevy_ecs",
+    "dep:ron",
+    "dep:sysinfo",
+    "dep:tokio",
+    "dep:url",
+    "dep:vmux_command",
+    "dep:vmux_flex",
     "dep:vmux_layout",
+    "dep:vmux_page",
+    "dep:vmux_path",
+    "dep:vmux_process",
+    "dep:vmux_session",
+    "dep:vmux_setting",
+    "dep:vmux_space",
+    "dep:vmux_tool",
+    "dep:vmux_transport",
 ]
 
 [lib]
@@ -23,44 +41,40 @@ path = "src/lib.rs"
 
 [dependencies]
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
-serde = { workspace = true }
+bevy = { workspace = true, optional = true }
+bevy_cef = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
+dioxus = { workspace = true, optional = true }
 regex = { workspace = true }
 rkyv = { workspace = true }
+ron = { workspace = true, optional = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
+sysinfo = { version = "0.38", optional = true }
+tokio = { workspace = true, optional = true }
 tracing = "0.1"
 unicode-width = "0.2"
-vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["clipboard", "host", "product"] }
+url = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
-vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
-vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
-
-[target.'cfg(not(target_os = "ios"))'.dependencies]
-bevy = { workspace = true }
-bevy_cef = { workspace = true }
-bevy_ecs = { workspace = true }
-ron = { workspace = true }
-sysinfo = "0.38"
-tokio = { workspace = true }
-url = { workspace = true }
-vmux_command = { version = "=0.0.35", path = "../vmux_command" }
-vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex" }
+vmux_command = { version = "=0.0.35", path = "../vmux_command", optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["product"] }
+vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }
-vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
-vmux_process = { version = "=0.0.35", path = "../../vmux_process" }
-vmux_tool = { version = "=0.0.35", path = "../vmux_tool" }
-vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport" }
-vmux_setting = { version = "=0.0.35", path = "../vmux_setting" }
-vmux_session = { version = "=0.0.35", path = "../vmux_session" }
-vmux_space = { version = "=0.0.35", path = "../vmux_space" }
-
-[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
-dioxus = { workspace = true, optional = true }
-
-[target.'cfg(not(target_os = "ios"))'.dev-dependencies]
-tempfile = "3"
+vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
+vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = true }
+vmux_process = { version = "=0.0.35", path = "../../vmux_process", optional = true }
+vmux_session = { version = "=0.0.35", path = "../vmux_session", optional = true }
+vmux_setting = { version = "=0.0.35", path = "../vmux_setting", optional = true }
+vmux_space = { version = "=0.0.35", path = "../vmux_space", optional = true }
+vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
+vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport", optional = true }
+vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

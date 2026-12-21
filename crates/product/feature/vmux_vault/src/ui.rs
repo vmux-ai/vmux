@@ -27,6 +27,7 @@ mod files_card;
 mod provider_icon;
 mod recovery_card;
 
+#[cfg(feature = "host")]
 #[vmux_page::page(
     component = Page,
     states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::state::VaultUiState],
