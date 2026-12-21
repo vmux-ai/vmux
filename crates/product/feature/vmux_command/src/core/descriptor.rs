@@ -5,7 +5,7 @@ use vmux_api::json::JsonValue;
 use vmux_api::protocol::AgentCommandTool;
 use vmux_ecs::JsonArguments;
 use vmux_feature::manifest::{self, FeatureManifest};
-use vmux_ui::i18n::Locale;
+use vmux_i18n::Locale;
 
 use super::definition::{
     CommandDefinition, CommandInvocation, CommandMcp, CommandMessage, CommandShortcut,

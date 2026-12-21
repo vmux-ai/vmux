@@ -1,6 +1,9 @@
-#![cfg_attr(ui, allow(non_snake_case))]
+#![cfg_attr(
+    all(feature = "ui", any(target_os = "ios", target_os = "macos")),
+    allow(non_snake_case)
+)]
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub use core::{
     BindCommands, Binding, ChordLookup, ChordMatch, CommandArguments, CommandBinding,
     CommandBindingRegistration, CommandDefinition, CommandDefinitionOps, CommandDispatch,
@@ -9,7 +12,7 @@ pub use core::{
     KeymapOps, Modifiers, ReadCommandRequests, ResolvedKey, ResolvedLocale, Shortcut, Source, When,
     WriteCommandBarSnapshots, WriteCommandRequests,
 };
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub use host::{
     AgentInvokeCommand, ClaimedUrl, ClaimedUrls, CommandBar, CommandBarContextSnapshot,
     CommandBarDismiss, CommandBarNativeSize, CommandBarOpenProjection, CommandBarOpenRequest,
@@ -20,33 +23,33 @@ pub use host::{
     PendingCommandBarReveal, RegisteredPage, WriteCommandBarRequests,
 };
 pub use palette_surface::CommandPaletteSurface;
-#[cfg(ui)]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 pub use ui::{CommandBarPanel, CommandBarUi, CommandPalette, PaletteProps, ResultRow};
 pub use vmux_macro::command;
 
 #[doc(hidden)]
 pub mod __private {
-    #[cfg(host)]
+    #[cfg(not(target_os = "ios"))]
     pub use crate::core::CommandMessageRegistration;
     pub use inventory;
 }
 
 extern crate self as vmux_command;
 
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 #[vmux_feature::manifest]
 pub struct Feature;
 
-#[cfg(ui)]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 mod ui;
 
 mod palette_surface;
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 mod core;
 
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod driver;
 
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod host;

@@ -1,5 +1,5 @@
 use bevy_ecs::prelude::Resource;
-use vmux_ui::i18n::Locale;
+use vmux_i18n::Locale;
 
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedLocale(pub Locale);

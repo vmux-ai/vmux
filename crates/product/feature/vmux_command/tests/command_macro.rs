@@ -1,4 +1,4 @@
-#![cfg(host)]
+#![cfg(not(target_os = "ios"))]
 
 use bevy_app::prelude::*;
 use bevy_ecs::message::Messages;

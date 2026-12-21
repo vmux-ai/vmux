@@ -17,7 +17,7 @@ pub struct NpmToolPlugin;
 
 impl Plugin for NpmToolPlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(host)]
+        #[cfg(not(target_os = "ios"))]
         app.add_plugins(crate::npm_inventory::NpmInventoryPlugin);
         app.add_systems(Startup, spawn)
             .add_systems(Update, route.in_set(ToolOperationRouteSet))
@@ -39,12 +39,12 @@ fn spawn(mut commands: Commands) {
     let provider = commands
         .spawn((ToolProviderBinding::new::<crate::Feature>(2), NpmProvider))
         .id();
-    #[cfg(host)]
+    #[cfg(not(target_os = "ios"))]
     commands.entity(provider).insert((
         crate::observation::Handler,
         crate::observation::PackageProvider,
     ));
-    #[cfg(not(host))]
+    #[cfg(target_os = "ios")]
     let _ = provider;
 }
 

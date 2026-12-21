@@ -10,7 +10,9 @@ keywords = ["command-palette", "bevy", "ecs", "vmux"]
 categories = ["gui"]
 [features]
 default = ["host"]
+ui = ["dep:dioxus", "dep:vmux_ui"]
 host = [
+    "ui",
     "vmux_ecs/host",
     "vmux_ecs/product",
     "dep:async-io",
@@ -39,6 +41,7 @@ vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-featur
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 vmux_macro = { version = "=0.0.35", path = "../../../sdk/vmux_macro", features = ["product"] }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
+vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 async-io = { version = "2", optional = true }
@@ -52,13 +55,12 @@ bevy_window = { workspace = true, optional = true }
 ignore = { version = "0.4", optional = true }
 tracing = "0.1"
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }
+vmux_i18n = { version = "=0.0.35", path = "../../../sdk/vmux_i18n", features = ["product"] }
 vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"], optional = true }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
-vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, features = ["product"] }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
-dioxus = { workspace = true }
-vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, features = ["product"] }
+dioxus = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile = "3"

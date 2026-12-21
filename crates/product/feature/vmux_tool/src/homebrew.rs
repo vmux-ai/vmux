@@ -17,7 +17,7 @@ pub struct HomebrewToolPlugin;
 
 impl Plugin for HomebrewToolPlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(host)]
+        #[cfg(not(target_os = "ios"))]
         app.add_plugins(crate::homebrew_inventory::HomebrewInventoryPlugin);
         app.add_systems(Startup, spawn)
             .add_systems(Update, route.in_set(ToolOperationRouteSet))
@@ -39,7 +39,7 @@ fn spawn(mut commands: Commands) {
     let cask = commands
         .spawn((ToolProviderBinding::new::<crate::Feature>(1),))
         .id();
-    #[cfg(host)]
+    #[cfg(not(target_os = "ios"))]
     {
         commands.entity(formula).insert((
             crate::observation::Handler,
@@ -50,7 +50,7 @@ fn spawn(mut commands: Commands) {
             crate::observation::PackageProvider,
         ));
     }
-    #[cfg(not(host))]
+    #[cfg(target_os = "ios")]
     let _ = (formula, cask);
 }
 
