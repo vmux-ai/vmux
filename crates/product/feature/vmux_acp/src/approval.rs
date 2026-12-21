@@ -21,9 +21,6 @@ pub struct ApprovalPlugin;
 
 impl BevyPlugin for ApprovalPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_ecs::OperationPlugin>() {
-            app.add_plugins(vmux_ecs::OperationPlugin);
-        }
         app.add_plugins(receipts::ReceiptPlugin)
             .add_message::<StoreRequested>()
             .add_message::<Remember>()
@@ -404,7 +401,7 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins(ApprovalPlugin);
+            app.add_plugins((vmux_ecs::OperationPlugin, ApprovalPlugin));
             app.update();
             let file = app
                 .world_mut()

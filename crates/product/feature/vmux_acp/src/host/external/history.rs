@@ -29,9 +29,6 @@ pub(super) struct HistoryReadPlugin;
 
 impl bevy_app::prelude::Plugin for HistoryReadPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_session::history::HistoryPlugin>() {
-            app.add_plugins(vmux_session::history::HistoryPlugin);
-        }
         app.add_plugins((queue::QueuePlugin, finish::FinishPlugin))
             .init_resource::<BlockingRuntime>()
             .add_message::<SnapshotReceived>()

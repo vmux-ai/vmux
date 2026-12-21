@@ -6,7 +6,7 @@ use vmux_api::protocol::ProcessId;
 use vmux_api::service::RUN_OSC;
 use vmux_ecs::AgentPaneDirection;
 use vmux_ecs::agent::{AgentRequestBlocked, AgentRequestInput};
-use vmux_layout::placement::{PlacementCommitSet, PlacementPlugin};
+use vmux_layout::placement::PlacementCommitSet;
 
 use crate::launch::TerminalLaunch;
 use crate::{TerminalReinputRequest, TerminalStackSpawnRequest};
@@ -48,12 +48,6 @@ pub(super) struct AgentRunPlugin;
 
 impl Plugin for AgentRunPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_ecs::agent::AgentRequestDispatchPlugin>() {
-            app.add_plugins(vmux_ecs::agent::AgentRequestDispatchPlugin);
-        }
-        if !app.is_plugin_added::<PlacementPlugin>() {
-            app.add_plugins(PlacementPlugin);
-        }
         app.add_message::<AgentRequestInput>()
             .add_message::<AgentRequestBlocked>()
             .configure_sets(

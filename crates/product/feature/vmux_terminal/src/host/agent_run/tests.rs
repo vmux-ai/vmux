@@ -54,12 +54,17 @@ impl PlacementFixture {
             ],
             ..Default::default()
         };
-        app.add_plugins((MinimalPlugins, AgentRunPlugin))
-            .insert_resource(settings)
-            .add_message::<AgentCommandResponse>()
-            .add_message::<TerminalReinputRequest>()
-            .init_resource::<NativeSpawns>()
-            .add_observer(Self::receive);
+        app.add_plugins((
+            MinimalPlugins,
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_layout::placement::PlacementPlugin,
+            AgentRunPlugin,
+        ))
+        .insert_resource(settings)
+        .add_message::<AgentCommandResponse>()
+        .add_message::<TerminalReinputRequest>()
+        .init_resource::<NativeSpawns>()
+        .add_observer(Self::receive);
         app.world_mut().spawn(crate::TerminalPlugin::manifest());
         let tab = app
             .world_mut()

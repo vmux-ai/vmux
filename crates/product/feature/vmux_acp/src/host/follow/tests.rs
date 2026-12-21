@@ -16,7 +16,12 @@ use vmux_layout::tab::Tab;
 fn workspace_prerequisites_compose_with_command_dispatch_and_file_follow() {
     let mut app = App::new();
     app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        (
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
+        ),
         vmux_space::SpacePlugin,
         super::super::command::CommandPlugin,
         FollowPlugin,
@@ -61,7 +66,7 @@ pub(crate) fn file_touch_test_app() -> App {
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
     .insert_resource(test_settings())
-    .add_plugins(FollowPlugin);
+    .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin));
     app
 }
 
@@ -223,7 +228,7 @@ fn file_search_forwards_results_to_editor() {
         .add_message::<GlobalSearchRequest>()
         .add_message::<AgentRequestInput>()
         .insert_resource(test_settings())
-        .add_plugins(FollowPlugin);
+        .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin));
     let anchor = ProcessId::new();
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
@@ -400,7 +405,7 @@ fn skill_file_read_does_not_open_follow_pane() {
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
     .insert_resource(test_settings())
-    .add_plugins(FollowPlugin);
+    .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin));
 
     let tab = app.world_mut().spawn(Tab::default()).id();
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
@@ -451,7 +456,7 @@ fn file_touch_emits_tab_directory_observation_when_file_follow_is_disabled() {
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
     .insert_resource(settings)
-    .add_plugins(FollowPlugin);
+    .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin));
 
     let tab = app.world_mut().spawn(Tab::default()).id();
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
@@ -515,7 +520,7 @@ fn file_touch_rejects_command_anchor_mismatched_with_origin() {
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
     .insert_resource(settings)
-    .add_plugins(FollowPlugin);
+    .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin));
 
     let tab = app.world_mut().spawn(Tab::default()).id();
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
@@ -591,7 +596,7 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
     .insert_resource(settings)
-    .add_plugins(FollowPlugin)
+    .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin))
     .add_systems(Update, capture_run_cwd.after(TabDirectoryRebindSet));
     let tab = app
         .world_mut()

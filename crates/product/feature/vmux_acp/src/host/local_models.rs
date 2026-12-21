@@ -8,7 +8,7 @@ use vmux_api::command_bar::{AgentModels, CommandBarPage, ProviderHealth};
 use vmux_api::session::ModelOptionEntry;
 use vmux_artifact::http::LoopbackGet;
 use vmux_command::{ContributedAgentModels, ContributedPage};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{
     DomainSet, EntityTarget, Operation, OperationRetained, OperationState, OperationTarget,
     PipelinePlugin,
@@ -27,9 +27,6 @@ pub(super) struct LocalModelsPlugin;
 
 impl Plugin for LocalModelsPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins((
             PipelinePlugin,
             DeadlinePlugin::<LocalModelProbeDeadline>::default(),

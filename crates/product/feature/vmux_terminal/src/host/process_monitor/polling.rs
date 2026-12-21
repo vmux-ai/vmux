@@ -7,7 +7,7 @@ use vmux_api::service::ProcessesUiState;
 use vmux_command::ResolvedLocale;
 use vmux_ecs::page::{Activity, PageReady};
 use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{KeyboardOwner, Order, UiStateWrite};
 use vmux_ui::i18n::Locale;
 
@@ -24,9 +24,6 @@ pub(super) struct MonitorPollingPlugin;
 
 impl Plugin for MonitorPollingPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(DeadlinePlugin::<ProcessMonitorPoll>::default())
             .add_systems(
                 Update,

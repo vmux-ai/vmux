@@ -28,38 +28,16 @@ pub(super) struct PackagePreparationPlugin;
 
 impl Plugin for PackagePreparationPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_tool::io::ObservationIoPlugin>() {
-            app.add_plugins(vmux_tool::io::ObservationIoPlugin);
-        }
-        if !app.is_plugin_added::<activation::PackageActivationPlugin>() {
-            app.add_plugins(activation::PackageActivationPlugin);
-        }
-        if !app.is_plugin_added::<JobPlugin<CreateStaging>>() {
-            app.add_plugins(JobPlugin::<CreateStaging>::default());
-        }
-        if !app.is_plugin_added::<JobPlugin<CloseStaging>>() {
-            app.add_plugins(JobPlugin::<CloseStaging>::default());
-        }
-        if !app.is_plugin_added::<JobPlugin<RemovePackage>>() {
-            app.add_plugins(JobPlugin::<RemovePackage>::default());
-        }
-        if !app.is_plugin_added::<JobPlugin<Unlink>>() {
-            app.add_plugins(JobPlugin::<Unlink>::default());
-        }
-        if !app.is_plugin_added::<JobPlugin<Download>>() {
-            app.add_plugins(JobPlugin::<Download>::default());
-        }
-        if !app.is_plugin_added::<JobPlugin<Extract>>() {
-            app.add_plugins(JobPlugin::<Extract>::default());
-        }
-        if !app.is_plugin_added::<JobPlugin<MakeExecutable>>() {
-            app.add_plugins(JobPlugin::<MakeExecutable>::default());
-        }
-        if !app.is_plugin_added::<JobPlugin<WriteReceipt>>() {
-            app.add_plugins(JobPlugin::<WriteReceipt>::default());
-        }
         app.add_message::<InspectRequest>()
             .add_plugins((
+                JobPlugin::<CreateStaging>::default(),
+                JobPlugin::<CloseStaging>::default(),
+                JobPlugin::<RemovePackage>::default(),
+                JobPlugin::<Unlink>::default(),
+                JobPlugin::<Download>::default(),
+                JobPlugin::<Extract>::default(),
+                JobPlugin::<MakeExecutable>::default(),
+                JobPlugin::<WriteReceipt>::default(),
                 JobPlugin::<Exists>::default(),
                 plan::PlanPlugin,
                 removal::RemovalPlugin,

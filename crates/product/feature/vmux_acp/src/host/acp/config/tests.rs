@@ -280,6 +280,7 @@ fn fresh_agent_session_applies_last_used_model() {
         r#"{"claude":{"url":"vmux://sessions/inbox?agent=claude","selected":"fable","models":[{"id":"fable","name":"Fable","description":""}]}}"#,
     ).unwrap();
     app.add_plugins((
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
         vmux_session::preferences::PreferencesPlugin,
         super::ConfigPlugin,
     ));

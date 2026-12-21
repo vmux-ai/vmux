@@ -17,8 +17,8 @@ use std::process::Output;
 use std::task::Waker;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{
-    EntityTarget, JobWake, Operation, OperationCompleted, OperationPlugin, OperationRetained,
-    OperationState, OperationTarget, PageMetadata, TaskPoll, UiState,
+    EntityTarget, JobWake, Operation, OperationCompleted, OperationRetained, OperationState,
+    OperationTarget, PageMetadata, TaskPoll, UiState,
 };
 
 mod provision;
@@ -30,9 +30,6 @@ pub(super) struct AttachmentPlugin;
 
 impl Plugin for AttachmentPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
         app.configure_sets(
             Update,
             (AdmitSet, ProvisionSet, SessionSet, RetireSet)

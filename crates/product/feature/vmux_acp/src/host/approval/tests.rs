@@ -37,8 +37,11 @@ impl Fixture {
 
     fn install(&mut self) {
         self.app = App::new();
-        self.app
-            .add_plugins((bevy_app::TaskPoolPlugin::default(), super::ApprovalPlugin));
+        self.app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::OperationPlugin,
+            super::ApprovalPlugin,
+        ));
         self.app
             .world_mut()
             .write_message(StoreRequested(self.path.clone()));

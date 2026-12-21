@@ -40,7 +40,11 @@ fn removing_a_package_preserves_foreign_or_replaced_bin_entries() {
             _ => unreachable!(),
         }
         let mut app = App::new();
-        app.add_plugins(PackagePreparationPlugin);
+        app.add_plugins((
+            vmux_tool::io::ObservationIoPlugin,
+            vmux_artifact::activation::PackageActivationPlugin,
+            PackagePreparationPlugin,
+        ));
         let operation = app
             .world_mut()
             .spawn((

@@ -11,7 +11,7 @@ use vmux_ecs::EntityTarget;
 use vmux_ecs::page::{Activity, PageReady};
 use vmux_ecs::profile::CurrentProfile;
 use vmux_ecs::service::{ServiceConnected, ServiceMessageAppExt, ServiceRequest};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_session::host::{SessionManagerView, SessionView};
 use vmux_session::provider::{
     Capability as CatalogCapability, Discovery as CatalogDiscovery,
@@ -36,12 +36,6 @@ pub(super) struct CatalogPlugin;
 
 impl bevy_app::prelude::Plugin for CatalogPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_session::provider::ProviderPlugin>() {
-            app.add_plugins(vmux_session::provider::ProviderPlugin);
-        }
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins((
             DeadlinePlugin::<CatalogTimeout>::default(),
             prepare::PreparePlugin,
@@ -425,7 +419,11 @@ mod tests {
     #[test]
     fn catalog_timeout_rearms_early_drop_and_fails_on_fake_clock() {
         let mut app = App::new();
-        app.add_plugins(CatalogPlugin);
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_session::provider::ProviderPlugin,
+            CatalogPlugin,
+        ));
         let clock = Clock::fake(0);
         app.insert_resource(clock.clone());
         app.world_mut()

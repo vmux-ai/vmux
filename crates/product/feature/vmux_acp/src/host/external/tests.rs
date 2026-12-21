@@ -91,7 +91,12 @@ impl QueuedCatalogFixture {
         };
         let mut app = App::new();
         app.add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            (
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_time::TimePlugin,
+                vmux_ecs::time::TimePlugin,
+            ),
+            vmux_session::provider::ProviderPlugin,
             CatalogPlugin,
         ))
         .insert_resource(settings);
@@ -327,9 +332,15 @@ struct CatalogFixture {
 impl CatalogFixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-            .add_message::<ArchiveRequest>()
-            .add_plugins(ExternalPlugin);
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            vmux_ecs::time::TimePlugin,
+            vmux_session::provider::ProviderPlugin,
+            vmux_session::history::HistoryPlugin,
+        ))
+        .add_message::<ArchiveRequest>()
+        .add_plugins(ExternalPlugin);
         Self { app }
     }
 

@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{EntityTarget, PageMetadata, ProcessPresentationRequest};
 use vmux_layout::placement::{
-    PlaceStackRequest, PlacementCommitSet, PlacementPlugin, PlacementStarting, StackPlaced,
+    PlaceStackRequest, PlacementCommitSet, PlacementStarting, StackPlaced,
 };
 use vmux_layout::stack::Stack;
 use vmux_session::Session;
@@ -15,9 +15,6 @@ pub(super) struct PresentationPlugin;
 
 impl Plugin for PresentationPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<PlacementPlugin>() {
-            app.add_plugins(PlacementPlugin);
-        }
         app.add_message::<PendingProcessPresentation>()
             .add_observer(queue_presentation)
             .add_observer(presentation_placed)
@@ -167,7 +164,11 @@ mod tests {
     #[test]
     fn process_presentation_does_not_take_focus_from_owner() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, PresentationPlugin));
+        app.add_plugins((
+            MinimalPlugins,
+            vmux_layout::placement::PlacementPlugin,
+            PresentationPlugin,
+        ));
         let tab = app.world_mut().spawn(Tab::bundle()).id();
         let pane = app
             .world_mut()
@@ -217,7 +218,11 @@ mod tests {
     #[test]
     fn process_presentation_batches_splits_for_one_session() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, PresentationPlugin));
+        app.add_plugins((
+            MinimalPlugins,
+            vmux_layout::placement::PlacementPlugin,
+            PresentationPlugin,
+        ));
         app.world_mut().spawn(TerminalPlugin::manifest());
         let tab = app.world_mut().spawn(Tab::bundle()).id();
         let pane = app
@@ -287,7 +292,11 @@ mod tests {
     #[test]
     fn process_presentation_refuses_a_retired_session_without_splitting() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, PresentationPlugin));
+        app.add_plugins((
+            MinimalPlugins,
+            vmux_layout::placement::PlacementPlugin,
+            PresentationPlugin,
+        ));
         app.world_mut().spawn(TerminalPlugin::manifest());
         let tab = app.world_mut().spawn(Tab::bundle()).id();
         let pane = app

@@ -21,9 +21,13 @@ struct InstallFixture {
 impl InstallFixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins(crate::host::acp::install::InstallPlugin)
-            .add_message::<ServiceRequest>()
-            .add_message::<vmux_ecs::agent::SwapStackSession>();
+        app.add_plugins((
+            vmux_tool::io::ObservationIoPlugin,
+            vmux_artifact::activation::PackageActivationPlugin,
+            crate::host::acp::install::InstallPlugin,
+        ))
+        .add_message::<ServiceRequest>()
+        .add_message::<vmux_ecs::agent::SwapStackSession>();
         let paths = ProfilePaths::current();
         let agents = paths.agents();
         let profile = app
@@ -391,7 +395,7 @@ fn retired_install_keeps_native_ownership_until_completion() {
 #[test]
 fn publish_ignores_non_utf8_received_bytes_without_panicking() {
     let mut app = App::new();
-    app.add_plugins(RegistryPlugin);
+    app.add_plugins((vmux_tool::io::ObservationIoPlugin, RegistryPlugin));
     let entity = app
         .world_mut()
         .spawn((

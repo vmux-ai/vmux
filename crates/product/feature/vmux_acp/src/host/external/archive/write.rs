@@ -4,7 +4,7 @@ use std::task::Waker;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{EntityTarget, JobWake, TaskPoll};
 use vmux_session::provider::{ArchiveWrite, ArchiveWritten, Source};
 use vmux_session::{
@@ -21,9 +21,6 @@ pub(super) struct WritePlugin;
 
 impl bevy_app::prelude::Plugin for WritePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(DeadlinePlugin::<ArchiveRetryDeadline>::default())
             .add_observer(cancel)
             .add_systems(
