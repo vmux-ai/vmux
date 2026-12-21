@@ -36,7 +36,6 @@ pub mod avatar;
 pub mod bin_event;
 #[cfg(feature = "product")]
 pub mod bookmark;
-#[cfg(feature = "product")]
 pub mod browser;
 #[cfg(feature = "product")]
 pub mod chat;
@@ -44,11 +43,11 @@ pub mod chat;
 mod command;
 #[cfg(feature = "product")]
 pub mod command_bar;
+pub mod composer;
 #[cfg(feature = "product")]
 pub mod control;
 #[cfg(feature = "product")]
 pub mod deep_link;
-#[cfg(feature = "product")]
 pub mod editor;
 pub mod error;
 #[cfg(feature = "product")]
@@ -63,7 +62,6 @@ pub mod json_schema;
 mod json_schema_type;
 #[cfg(feature = "product")]
 pub mod knowledge;
-#[cfg(feature = "product")]
 pub mod layout;
 #[cfg(feature = "product")]
 pub mod mcp;

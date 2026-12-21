@@ -37,3 +37,9 @@ pub enum OpenTarget {
     InNewTab,
     InNewSpace,
 }
+
+#[vmux_api::ui_event(Eq)]
+pub struct OpenRequest {
+    pub value: String,
+    pub open: Option<OpenTarget>,
+}

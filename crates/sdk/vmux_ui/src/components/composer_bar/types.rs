@@ -1,8 +1,7 @@
 use dioxus::prelude::*;
 use vmux_api::PageIcon;
-use vmux_api::protocol::AcpModeOption;
-use vmux_api::session::ModelOptionEntry;
-use vmux_api::space::{ProjectBranch, ProjectRow};
+use vmux_api::composer::{AcpModeOption, CommandPaletteAgent, ModelOptionEntry};
+use vmux_api::project::{ProjectBranch, ProjectRow};
 
 use crate::components::project_picker::ProjectPick;
 
@@ -83,7 +82,7 @@ impl ComposerChip {
 
 #[derive(Clone, PartialEq)]
 pub struct AgentMenuData {
-    pub options: Vec<vmux_api::command_bar::CommandPaletteAgent>,
+    pub options: Vec<CommandPaletteAgent>,
     pub selected_url: String,
     pub on_select: EventHandler<String>,
 }

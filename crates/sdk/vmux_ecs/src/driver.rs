@@ -1,6 +1,6 @@
 #[cfg(feature = "clipboard")]
 pub(crate) mod clipboard;
-#[cfg(all(host, feature = "host", feature = "product"))]
+#[cfg(all(host, feature = "host"))]
 pub(crate) mod page;
 pub(crate) mod resource_path;
 #[cfg(all(host, feature = "watch"))]

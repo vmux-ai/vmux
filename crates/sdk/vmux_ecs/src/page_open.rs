@@ -1,7 +1,5 @@
 use bevy_ecs::prelude::{Component, Entity, Message};
 
-pub use crate::component::{PendingPrompt, PendingPromptAttachments};
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PageOpenId(pub [u8; 16]);
 
@@ -125,7 +123,7 @@ impl From<AgentPaneDirection> for vmux_api::open_target::PaneDirection {
 #[vmux_api::agent]
 pub struct AgentOpenBeside {
     #[serde(default)]
-    pub anchor: Option<vmux_api::protocol::ProcessId>,
+    pub anchor: Option<vmux_api::ProcessId>,
     #[serde(default)]
     pub target: Option<String>,
     pub direction: Option<AgentPaneDirection>,

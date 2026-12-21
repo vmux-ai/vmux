@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use vmux_api::command_bar::{CommandPaletteAgent, ProviderHealth};
+use vmux_api::composer::{CommandPaletteAgent, ProviderHealth};
 
 use crate::cn::cn;
 use crate::components::avatar::AgentThumbnail;

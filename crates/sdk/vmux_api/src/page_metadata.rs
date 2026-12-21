@@ -37,3 +37,12 @@ impl From<&str> for PageIdentity {
         Self::from(title.to_string())
     }
 }
+
+#[vmux_api::contract(Default, Eq)]
+pub struct ActiveTask {
+    pub name: String,
+    pub description: String,
+    pub stage: String,
+    pub stage_name: String,
+    pub runtime: String,
+}

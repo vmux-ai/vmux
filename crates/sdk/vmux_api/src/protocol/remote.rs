@@ -1,3 +1,5 @@
+pub use crate::composer::AcpModeOption;
+
 use super::{
     AgentCommandResult, AgentQueryResult, AgentRequest, AgentRequestId, CommandLifecycleKind,
     CopyModeKey, JsonValue, ProcessInfo, SharedEvent, SharedMessage,
@@ -425,13 +427,6 @@ pub struct AcpSessionConfigValue {
 
 #[vmux_api::contract(Eq)]
 pub struct AcpModelOption {
-    pub id: String,
-    pub name: String,
-    pub description: Option<String>,
-}
-
-#[vmux_api::contract(Eq)]
-pub struct AcpModeOption {
     pub id: String,
     pub name: String,
     pub description: Option<String>,

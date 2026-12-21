@@ -1,3 +1,5 @@
+pub use crate::open_target::OpenRequest;
+
 use super::CommandBarPick;
 
 #[vmux_api::ui_event(Eq)]
@@ -5,12 +7,6 @@ pub struct PromptRequest {
     pub text: String,
     pub target_url: Option<String>,
     pub attachments: Vec<crate::prompt_media::ChatSubmitAttachment>,
-}
-
-#[vmux_api::ui_event(Eq)]
-pub struct OpenRequest {
-    pub value: String,
-    pub open: Option<crate::open_target::OpenTarget>,
 }
 
 #[vmux_api::ui_event(Eq)]
