@@ -21,7 +21,7 @@ pub struct SettingsPlugin;
 
 impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+        #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::SettingsPage::plugin());
         app.add_plugins((
             PipelinePlugin,

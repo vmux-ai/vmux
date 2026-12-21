@@ -20,11 +20,9 @@ pub enum UpdateCheckStatus {
     Unavailable,
 }
 
-#[cfg(not(target_os = "ios"))]
 #[derive(bevy_ecs::prelude::Message, Clone, Copy, Debug, Default)]
 pub struct CheckForUpdatesRequest;
 
-#[cfg(not(target_os = "ios"))]
 #[derive(bevy_ecs::prelude::Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct CurrentUpdateCheckStatus(pub UpdateCheckStatus);
 

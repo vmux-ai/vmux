@@ -1,20 +1,20 @@
 use std::time::Duration;
 
-#[cfg(all(feature = "winit", not(target_os = "ios")))]
+#[cfg(feature = "winit")]
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::Resource;
-#[cfg(all(feature = "winit", not(target_os = "ios")))]
+#[cfg(feature = "winit")]
 use bevy_ecs::prelude::{DetectChanges, Query, Res, ResMut};
-#[cfg(all(feature = "winit", not(target_os = "ios")))]
+#[cfg(feature = "winit")]
 use bevy_window::Window;
-#[cfg(all(feature = "winit", not(target_os = "ios")))]
+#[cfg(feature = "winit")]
 use bevy_winit::{UpdateMode, WinitSettings};
 
-#[cfg(all(feature = "winit", not(target_os = "ios")))]
+#[cfg(feature = "winit")]
 #[derive(Default)]
 pub struct ReactiveWakePlugin;
 
-#[cfg(all(feature = "winit", not(target_os = "ios")))]
+#[cfg(feature = "winit")]
 impl Plugin for ReactiveWakePlugin {
     fn build(&self, app: &mut App) {
         let initial = app
@@ -52,7 +52,7 @@ impl ReactiveWakePolicy {
 
 pub struct WakeSettings<'a>(pub &'a ReactiveWakePolicy);
 
-#[cfg(all(feature = "winit", not(target_os = "ios")))]
+#[cfg(feature = "winit")]
 impl WakeSettings<'_> {
     const LIVE_RESIZE_FRAME_INTERVAL: Duration = Duration::from_millis(16);
 
@@ -90,13 +90,13 @@ impl WakeSettings<'_> {
     }
 }
 
-#[cfg(all(feature = "winit", not(target_os = "ios")))]
+#[cfg(feature = "winit")]
 #[derive(Resource, Default)]
 struct ReactivePowerState {
     all_hidden: Option<bool>,
 }
 
-#[cfg(all(feature = "winit", not(target_os = "ios")))]
+#[cfg(feature = "winit")]
 fn sync_power_mode(
     policy: Res<ReactiveWakePolicy>,
     mut state: ResMut<ReactivePowerState>,
@@ -131,7 +131,7 @@ mod tests {
         assert_eq!(policy.hidden_frame_interval, Duration::from_secs(60));
     }
 
-    #[cfg(all(feature = "winit", not(target_os = "ios")))]
+    #[cfg(feature = "winit")]
     #[test]
     fn foreground_and_hidden_settings_use_reactive_modes() {
         let policy = ReactiveWakePolicy::default();
@@ -184,7 +184,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(feature = "winit", not(target_os = "ios")))]
+    #[cfg(feature = "winit")]
     #[test]
     fn plugin_syncs_winit_settings_with_window_visibility() {
         let mut app = App::new();
