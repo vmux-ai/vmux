@@ -10,11 +10,11 @@ keywords = ["team", "collaboration", "bevy", "ecs", "vmux"]
 categories = ["gui", "network-programming"]
 [features]
 default = ["host"]
+ui = ["dep:dioxus", "dep:vmux_ui"]
 host = [
+    "ui",
     "vmux_feature/page-binding",
-    "dep:dioxus",
     "dep:vmux_page",
-    "dep:vmux_ui",
     "dep:vmux_account",
     "dep:uuid",
     "dep:serde_json",

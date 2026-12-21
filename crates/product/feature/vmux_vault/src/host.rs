@@ -35,7 +35,7 @@ pub struct VaultPlugin;
 
 impl Plugin for VaultPlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(ui)]
+        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
         app.add_plugins(crate::ui::VaultPage::plugin()).add_plugins(
             vmux_ecs::page::PageManifestOps(&Self::manifest())
                 .plugin()

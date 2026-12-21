@@ -1,5 +1,3 @@
-use vmux_api::command_bar::CommandBarPicker;
-
 pub(crate) struct EditorPicker;
 
 impl EditorPicker {
@@ -9,33 +7,6 @@ impl EditorPicker {
     pub(crate) const GOTO_LINE: &str = "browser_open_goto_line";
     pub(crate) const INDENT: &str = "browser_open_indentation";
     pub(crate) const LINE_ENDING: &str = "browser_open_line_ending";
-
-    #[cfg(ui)]
-    pub(crate) fn encoding() -> CommandBarPicker {
-        CommandBarPicker::new(Self::ENCODING)
-    }
-
-    pub(crate) fn encoding_reopen() -> CommandBarPicker {
-        CommandBarPicker::new(Self::ENCODING_REOPEN)
-    }
-
-    pub(crate) fn encoding_save() -> CommandBarPicker {
-        CommandBarPicker::new(Self::ENCODING_SAVE)
-    }
-
-    #[cfg(ui)]
-    pub(crate) fn goto_line() -> CommandBarPicker {
-        CommandBarPicker::new(Self::GOTO_LINE)
-    }
-
-    pub(crate) fn indent() -> CommandBarPicker {
-        CommandBarPicker::new(Self::INDENT)
-    }
-
-    #[cfg(ui)]
-    pub(crate) fn line_ending() -> CommandBarPicker {
-        CommandBarPicker::new(Self::LINE_ENDING)
-    }
 
     pub(crate) fn owns(id: &str) -> bool {
         matches!(

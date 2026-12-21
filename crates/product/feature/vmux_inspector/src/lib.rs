@@ -1,4 +1,4 @@
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub use host::InspectorPlugin;
 use vmux_api::inspect::{
     AgentPromptKind, EcsSection, EntityDetail, InspectorEffect, InspectorView, MutationActor,
@@ -6,15 +6,17 @@ use vmux_api::inspect::{
     SnapshotSummary, TraceBoundary, TracePage, WorldPage,
 };
 
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub(crate) mod driver;
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod host;
-#[cfg(ui)]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 pub mod ui;
 
+#[cfg(feature = "host")]
 pub(crate) struct Feature;
 
+#[cfg(feature = "host")]
 impl vmux_feature::manifest::FeatureManifestSource for Feature {
     const SOURCE: &'static str = include_str!("feature.ron");
 }

@@ -109,7 +109,10 @@ fn open_bound_status_picker(
             .as_deref()
             .map(|locale| locale.0.clone())
             .unwrap_or_else(Locale::preferred);
-        open.write(EditorPicks::request(request.0.clone(), &locale));
+        open.write(CommandBarOpenRequest::from(EditorPicks {
+            picker: request.0.clone(),
+            locale: &locale,
+        }));
     }
 }
 
@@ -236,7 +239,10 @@ fn open_status_picker(
         .as_deref()
         .map(|locale| locale.0.clone())
         .unwrap_or_else(Locale::preferred);
-    open.write(EditorPicks::request(picker.clone(), &locale));
+    open.write(CommandBarOpenRequest::from(EditorPicks {
+        picker: picker.clone(),
+        locale: &locale,
+    }));
 }
 
 fn pick_status(
@@ -254,7 +260,10 @@ fn pick_status(
                 .as_deref()
                 .map(|locale| locale.0.clone())
                 .unwrap_or_else(Locale::preferred);
-            open.write(EditorPicks::request(next.clone(), &locale));
+            open.write(CommandBarOpenRequest::from(EditorPicks {
+                picker: next.clone(),
+                locale: &locale,
+            }));
         }
         pick => {
             picked.write(FileStatusPicked {
@@ -492,7 +501,7 @@ mod tests {
         picks.submit(
             Some(stack),
             CommandBarPick::Typed {
-                picker: EditorPicker::encoding_reopen(),
+                picker: CommandBarPicker::new(EditorPicker::ENCODING_REOPEN),
                 value: "Shift_JIS".to_string(),
             },
         );
@@ -513,7 +522,7 @@ mod tests {
             picks.submit(
                 stack,
                 CommandBarPick::Typed {
-                    picker: EditorPicker::encoding_reopen(),
+                    picker: CommandBarPicker::new(EditorPicker::ENCODING_REOPEN),
                     value: "Shift_JIS".to_string(),
                 },
             );
@@ -530,7 +539,7 @@ mod tests {
         picks.submit(
             Some(stack),
             CommandBarPick::Typed {
-                picker: EditorPicker::encoding_reopen(),
+                picker: CommandBarPicker::new(EditorPicker::ENCODING_REOPEN),
                 value: "Klingon".to_string(),
             },
         );

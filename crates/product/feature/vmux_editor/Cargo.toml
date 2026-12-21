@@ -11,6 +11,7 @@ categories = ["text-editors", "gui"]
 
 [features]
 default = ["host"]
+ui = ["dep:dioxus", "dep:vmux_ui", "vmux_ui?/syntaxes"]
 tool = [
     "dep:bevy_app",
     "dep:bevy_ecs",
@@ -23,6 +24,7 @@ tool = [
 ]
 host = [
     "tool",
+    "ui",
     "vmux_feature/page-binding",
     "vmux_ecs/clipboard",
     "vmux_layout/host",
@@ -67,9 +69,6 @@ host = [
     "dep:vmux_runner",
     "dep:vmux_space",
     "dep:zip",
-    "dep:vmux_ui",
-    "dep:dioxus",
-    "vmux_ui?/syntaxes",
 ]
 
 [lib]

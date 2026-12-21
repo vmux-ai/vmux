@@ -47,7 +47,7 @@ fn build_inspector_app() -> App {
     ));
     app.finish();
     app.cleanup();
-    #[cfg(not(ui))]
+    #[cfg(not(all(feature = "ui", any(target_os = "ios", target_os = "macos"))))]
     app.world_mut().spawn(vmux_api::UiEventPermissions {
         url: "vmux://debug/",
         owns_subtree: true,

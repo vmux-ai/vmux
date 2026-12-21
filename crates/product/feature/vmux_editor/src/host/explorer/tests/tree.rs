@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-#[cfg(ui)]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 use bevy_app::PreStartup;
 use vmux_ecs::UiEvent;
 
@@ -9,7 +9,7 @@ use super::*;
 use crate::host::editor::FileView;
 
 #[test]
-#[cfg(ui)]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 fn editor_page_allows_explorer_section_toggles() {
     let mut app = App::new();
     app.add_plugins((
@@ -34,7 +34,7 @@ fn editor_page_allows_explorer_section_toggles() {
 }
 
 #[test]
-#[cfg(ui)]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 fn projects_page_allows_every_shared_editor_action() {
     let mut app = App::new();
     app.add_plugins((

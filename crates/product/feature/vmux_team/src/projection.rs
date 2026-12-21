@@ -4,11 +4,11 @@ use vmux_api::team::{
 
 use crate::roster::Team;
 
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 #[derive(bevy_ecs::prelude::Component, Clone, Debug, Default, PartialEq)]
 pub(crate) struct TeamPresentation(pub(crate) TeamUiState);
 
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 impl From<(Vec<TeamMemberRow>, Vec<ProfileRow>)> for TeamPresentation {
     fn from((members, profiles): (Vec<TeamMemberRow>, Vec<ProfileRow>)) -> Self {
         Self(Team::from((members, profiles)).0)

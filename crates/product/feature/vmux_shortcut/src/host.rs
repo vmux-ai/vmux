@@ -40,7 +40,7 @@ pub struct ShortcutPlugin;
 impl Plugin for ShortcutPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        #[cfg(ui)]
+        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
         app.add_plugins(crate::ui::ShortcutPage::plugin());
         app.add_plugins((
             crate::claim::ClaimPlugin,

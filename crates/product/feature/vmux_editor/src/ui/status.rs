@@ -33,7 +33,7 @@ pub(super) fn FileStatusInfo(
                 label: position,
                 title: translate("editor-status-goto-title"),
                 extra: "tabular-nums",
-                picker: EditorPicker::goto_line(),
+                picker: CommandBarPicker::new(EditorPicker::GOTO_LINE),
             }
         }
         if scope.shows_indent() {
@@ -41,20 +41,20 @@ pub(super) fn FileStatusInfo(
                 label: IndentChoice::from(indent).label(),
                 title: translate("editor-status-indent-title"),
                 extra: "",
-                picker: EditorPicker::indent(),
+                picker: CommandBarPicker::new(EditorPicker::INDENT),
             }
         }
         StatusItemButton {
             label: encoding.label().to_string(),
             title: translate("editor-status-encoding-title"),
             extra: "",
-            picker: EditorPicker::encoding(),
+            picker: CommandBarPicker::new(EditorPicker::ENCODING),
         }
         StatusItemButton {
             label: eol.to_string(),
             title: translate("editor-status-eol-title"),
             extra: "",
-            picker: EditorPicker::line_ending(),
+            picker: CommandBarPicker::new(EditorPicker::LINE_ENDING),
         }
         if !language.is_empty() {
             span { class: "shrink-0", "{language}" }
@@ -87,7 +87,7 @@ pub(super) fn EncodingRecovery() -> Element {
         button {
             class: "shrink-0 rounded-md bg-foreground/10 px-3 py-1 font-sans text-xs font-medium text-foreground transition-colors hover:bg-foreground/20",
             onclick: move |_| {
-                let _ = send(&FileStatusPickerOpen::from(EditorPicker::encoding_reopen()));
+                let _ = send(&FileStatusPickerOpen::from(CommandBarPicker::new(EditorPicker::ENCODING_REOPEN)));
             },
             {translate("editor-status-encoding-reopen")}
         }
