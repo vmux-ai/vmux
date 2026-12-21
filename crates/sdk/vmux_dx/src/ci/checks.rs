@@ -339,6 +339,7 @@ impl ProfilePaths<'_> {
             ".env",
             ".env.*",
             "**/ecs-policy.ron",
+            "architecture.ron",
             "cef/**",
             "packaging/**",
             "scripts/**",

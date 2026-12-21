@@ -44,6 +44,7 @@ fn policy_ledger_inputs_do_not_expand_the_production_dependency_graph() {
         }
     }
     for path in [
+        "architecture.ron",
         "ecs-policy.ron",
         "crates/ecs-policy.ron",
         "crates/product/feature/leaf/ecs-policy.ron",
@@ -61,6 +62,7 @@ fn policy_ledger_inputs_do_not_expand_the_production_dependency_graph() {
         assert!(!policy.lean, "{path}");
     }
     for path in [
+        "other/architecture.ron",
         "other/ecs-policy.ron",
         "crates/product/feature/leaf/src/ecs-policy.ron",
         "website/nested/ecs-policy.ron",
