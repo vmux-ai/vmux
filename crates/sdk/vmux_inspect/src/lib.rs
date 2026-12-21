@@ -7,7 +7,6 @@ use vmux_api::inspect::{
     RuntimeTargetRow, SnapshotData, SnapshotSummary, TracePage, TraceQuery, WorldInspectQuery,
     WorldPage,
 };
-use vmux_ecs::CreatedAt;
 
 pub use detail::{
     InspectEntityRequest, InspectEntityResponse, InspectResourceRequest, InspectResourceResponse,
@@ -23,7 +22,7 @@ pub use mutate_value::{
     InspectRollbackMutationResponse, MUTATION_BUILD_ENABLED, MutationPolicy, MutationRollbackEntry,
 };
 pub use post_mortem::{MAX_POST_MORTEM_BYTES, MobileInspectOptIn, PostMortemArchive};
-pub use redaction::{RedactionPolicy, RedactionPolicyMut, RedactionRegistry};
+pub use redaction::RedactionRegistry;
 pub use snapshot::{
     InspectDiffPrepareRequest, InspectDiffPrepared, InspectSnapshotCaptureRequest,
     InspectSnapshotCaptured, InspectSnapshotDeleteRequest, InspectSnapshotDeleted,
@@ -235,23 +234,6 @@ pub struct SnapshotRecord {
     pub byte_size: u64,
     pub pinned: bool,
     pub trace_sequence: u64,
-}
-
-pub struct SnapshotRecordView<'a>(pub &'a SnapshotRecord);
-
-impl SnapshotRecordView<'_> {
-    pub fn summary(&self, created_at: CreatedAt) -> SnapshotSummary {
-        SnapshotSummary {
-            id: self.0.id.clone(),
-            label: self.0.label.clone(),
-            created_at_ms: created_at.0,
-            entity_count: self.0.entity_count,
-            resource_count: self.0.resource_count,
-            byte_size: self.0.byte_size,
-            pinned: self.0.pinned,
-            trace_sequence: self.0.trace_sequence,
-        }
-    }
 }
 
 #[derive(Component, Clone)]

@@ -32,15 +32,12 @@ impl SettingsSection for ShortcutSettings {
     const KEY: Option<&'static str> = Some("shortcuts");
 
     fn validate_update(&mut self, _path: &str) -> Result<(), String> {
-        let leader = self
-            .leader
-            .to_key_combo()
-            .ok_or_else(|| format!("unsupported shortcut key '{}'", self.leader.key))?;
+        let leader = ResolvedKeyCombo::try_from(&self.leader)?.0;
         for entry in &self.bindings {
             if matches!(entry.binding, ShortcutDef::Unbind) {
                 continue;
             }
-            if entry.binding.to_shortcut_with_leader(&leader).is_none() {
+            if ResolvedShortcut::try_from((&entry.binding, Some(&leader))).is_err() {
                 return Err(format!(
                     "unsupported shortcut binding for '{}'",
                     entry.command
@@ -69,41 +66,6 @@ pub enum ShortcutDef {
     Unbind,
 }
 
-impl ShortcutDef {
-    pub fn to_shortcut(&self) -> Option<vmux_command::Shortcut> {
-        match self {
-            ShortcutDef::Direct(combo) => {
-                Some(vmux_command::Shortcut::Direct(combo.to_key_combo()?))
-            }
-            ShortcutDef::Chord(prefix, second) => Some(vmux_command::Shortcut::Chord(
-                prefix.to_key_combo()?,
-                second.to_key_combo()?,
-            )),
-            ShortcutDef::Leader(_) | ShortcutDef::Unbind => None,
-        }
-    }
-
-    pub fn to_shortcut_with_leader(
-        &self,
-        leader: &vmux_command::KeyCombo,
-    ) -> Option<vmux_command::Shortcut> {
-        match self {
-            ShortcutDef::Direct(combo) => {
-                Some(vmux_command::Shortcut::Direct(combo.to_key_combo()?))
-            }
-            ShortcutDef::Chord(prefix, second) => Some(vmux_command::Shortcut::Chord(
-                prefix.to_key_combo()?,
-                second.to_key_combo()?,
-            )),
-            ShortcutDef::Leader(second) => Some(vmux_command::Shortcut::Chord(
-                *leader,
-                second.to_key_combo()?,
-            )),
-            ShortcutDef::Unbind => None,
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct KeyComboDef {
     pub key: String,
@@ -117,17 +79,50 @@ pub struct KeyComboDef {
     pub super_key: bool,
 }
 
-impl KeyComboDef {
-    pub fn to_key_combo(&self) -> Option<vmux_command::KeyCombo> {
-        let resolved = vmux_command::ResolvedKey::parse(&self.key)?;
-        Some(vmux_command::KeyCombo {
+pub(crate) struct ResolvedKeyCombo(pub(crate) vmux_command::KeyCombo);
+
+impl TryFrom<&KeyComboDef> for ResolvedKeyCombo {
+    type Error = String;
+
+    fn try_from(def: &KeyComboDef) -> Result<Self, Self::Error> {
+        let resolved = vmux_command::ResolvedKey::parse(&def.key)
+            .ok_or_else(|| format!("unsupported shortcut key '{}'", def.key))?;
+        Ok(Self(vmux_command::KeyCombo {
             key: resolved.key,
             modifiers: vmux_command::Modifiers {
-                ctrl: self.ctrl,
-                shift: self.shift || resolved.implicit_shift,
-                alt: self.alt,
-                super_key: self.super_key,
+                ctrl: def.ctrl,
+                shift: def.shift || resolved.implicit_shift,
+                alt: def.alt,
+                super_key: def.super_key,
             },
-        })
+        }))
+    }
+}
+
+pub(crate) struct ResolvedShortcut(pub(crate) vmux_command::Shortcut);
+
+impl TryFrom<(&ShortcutDef, Option<&vmux_command::KeyCombo>)> for ResolvedShortcut {
+    type Error = ();
+
+    fn try_from(
+        (def, leader): (&ShortcutDef, Option<&vmux_command::KeyCombo>),
+    ) -> Result<Self, Self::Error> {
+        match def {
+            ShortcutDef::Direct(combo) => Ok(Self(vmux_command::Shortcut::Direct(
+                ResolvedKeyCombo::try_from(combo).map_err(|_| ())?.0,
+            ))),
+            ShortcutDef::Chord(prefix, second) => Ok(Self(vmux_command::Shortcut::Chord(
+                ResolvedKeyCombo::try_from(prefix).map_err(|_| ())?.0,
+                ResolvedKeyCombo::try_from(second).map_err(|_| ())?.0,
+            ))),
+            ShortcutDef::Leader(second) => {
+                let leader = leader.ok_or(())?;
+                Ok(Self(vmux_command::Shortcut::Chord(
+                    *leader,
+                    ResolvedKeyCombo::try_from(second).map_err(|_| ())?.0,
+                )))
+            }
+            ShortcutDef::Unbind => Err(()),
+        }
     }
 }

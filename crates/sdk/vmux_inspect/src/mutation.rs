@@ -11,13 +11,13 @@ use vmux_api::inspect::MutationRecord;
 use crate::InspectProbeUpdateSet;
 use crate::detail::TypeName;
 use crate::mutate_value::{
-    InspectMutateComponentRequest, InspectMutateComponentResponse, InspectMutationUnlockRequest,
-    InspectMutationUnlockResponse, InspectRollbackMutationRequest, InspectRollbackMutationResponse,
-    MutationAudit, MutationPolicy, MutationRollbackEntry, RecordMutationCommand,
-    ReflectedFieldMutation,
+    AppliedFieldMutation, FieldPathTarget, InspectMutateComponentRequest,
+    InspectMutateComponentResponse, InspectMutationUnlockRequest, InspectMutationUnlockResponse,
+    InspectRollbackMutationRequest, InspectRollbackMutationResponse, MutationAudit, MutationPolicy,
+    MutationRollbackEntry, RecordMutationCommand,
 };
-use crate::redaction::{RedactionPolicy, RedactionRegistry};
-use crate::reflect;
+use crate::redaction::{RedactedType, RedactionRegistry};
+use crate::reflect::ReflectedJson;
 use crate::snapshot::{InspectSnapshotCaptureRequest, InspectSnapshotCaptured, SnapshotApplySet};
 
 pub(crate) struct MutationProbePlugin;
@@ -306,7 +306,11 @@ impl Command for ApplyReflectedMutation {
             requested: req.component_name.clone(),
         };
         let (type_id, full_name, short_name) = resolve.apply(world)?;
-        if RedactionPolicy(&redaction).is_type_redacted(Some(type_id), &full_name) {
+        if bool::from(RedactedType {
+            registry: &redaction,
+            type_id: Some(type_id),
+            type_name: &full_name,
+        }) {
             return Err(format!(
                 "refusing to mutate redacted component {short_name}"
             ));
@@ -327,9 +331,8 @@ impl Command for ApplyReflectedMutation {
                         .ok_or_else(|| {
                             format!("entity {} does not contain {short_name}", req.entity)
                         })?;
-                let (before, redacted) = reflect::ReflectEncoder::new(&redaction)
-                    .encode_json(reflected.as_partial_reflect());
-                if redacted {
+                let before = ReflectedJson::from((&redaction, reflected.as_partial_reflect()));
+                if before.redacted {
                     return Err(format!(
                         "refusing to mutate component {short_name} containing redacted fields"
                     ));
@@ -341,20 +344,20 @@ impl Command for ApplyReflectedMutation {
                 let reflect_json = serde_json::to_string(&ser).map_err(|error| {
                     format!("failed to serialize rollback snapshot for {short_name}: {error}")
                 })?;
-                (before, previous, reflect_json)
+                (before.text, previous, reflect_json)
             };
-            let mutation = ReflectedFieldMutation(&redaction);
             let outcome = {
                 let mut reflected = reflect_comp.reflect_mut(&mut entity_mut).ok_or_else(|| {
                     format!("entity {} does not contain {short_name}", req.entity)
                 })?;
-                let target =
-                    mutation.navigate(reflected.as_partial_reflect_mut(), &req.field_path)?;
-                mutation.apply_value(target, &parsed).map(|()| {
-                    reflect::ReflectEncoder::new(&redaction)
-                        .encode_json(reflected.as_partial_reflect())
-                        .0
-                })
+                let target = FieldPathTarget::try_from((
+                    &redaction,
+                    reflected.as_partial_reflect_mut(),
+                    req.field_path.as_str(),
+                ))?
+                .0;
+                AppliedFieldMutation::try_from((&redaction, target, &parsed))
+                    .map(|_| ReflectedJson::from((&redaction, reflected.as_partial_reflect())).text)
             };
             match outcome {
                 Ok(after) => (before_json, after, previous_reflect_json),

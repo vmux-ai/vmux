@@ -62,8 +62,12 @@ impl McpCredentialStorage {
     fn account(&self, server: &str) -> String {
         format!("{}:{server}", self.profile)
     }
+}
 
-    fn decode(bytes: &[u8]) -> Result<McpOauthCredentials, String> {
+impl TryFrom<&[u8]> for McpOauthCredentials {
+    type Error = String;
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
         serde_json::from_slice(bytes).map_err(|error| error.to_string())
     }
 }
@@ -97,7 +101,7 @@ impl McpCredentialFile {
         };
         let plaintext = SafeStorage::open_mcp(&self.context, &self.account, &envelope)
             .map_err(|error| error.to_string())?;
-        McpCredentialStorage::decode(&plaintext).map(Some)
+        McpOauthCredentials::try_from(plaintext.as_slice()).map(Some)
     }
 
     fn store(&self, bytes: &[u8]) -> Result<(), String> {
@@ -120,7 +124,7 @@ impl McpCredentialStorage {
     }
 
     fn store_account(&self, account: &str, bytes: &[u8]) -> Result<(), String> {
-        Self::decode(bytes)?;
+        McpOauthCredentials::try_from(bytes)?;
         McpCredentialFile::new(account, self.context.clone()).store(bytes)
     }
 
@@ -137,7 +141,7 @@ impl McpCredentialStorage {
         else {
             return Ok(None);
         };
-        Self::decode(&bytes).map(Some)
+        McpOauthCredentials::try_from(bytes.as_slice()).map(Some)
     }
 
     fn store_account(&self, account: &str, bytes: &[u8]) -> Result<(), String> {

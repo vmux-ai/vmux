@@ -43,7 +43,7 @@ impl SafeStorageContext {
         }
         let _io = ROOT_IO.lock().map_err(|_| SafeStorageError::LockPoisoned)?;
         if let Some(payload) = self.read_root(false)? {
-            let key = RootKeyStore::decode(&payload)?;
+            let key = RootKey::try_from(payload.as_slice())?;
             SafeStorageState::new(self).write()?;
             *cached = Some(key.duplicate());
             return Ok(key);
@@ -52,7 +52,7 @@ impl SafeStorageContext {
             return Err(SafeStorageError::MissingRoot);
         }
         let key = RootKeyStore::random()?;
-        self.write_root(&RootKeyStore::encode(&key))?;
+        self.write_root(&RootKeyPayload::from(&key).0)?;
         SafeStorageState::new(self).write()?;
         *cached = Some(key.duplicate());
         Ok(key)
@@ -83,7 +83,7 @@ impl SafeStorageContext {
             }
             return Ok(None);
         };
-        let key = RootKeyStore::decode(&payload)?;
+        let key = RootKey::try_from(payload.as_slice())?;
         *cached = Some(key.duplicate());
         Ok(Some(key))
     }
@@ -149,21 +149,29 @@ impl RootKeyStore {
             .map_err(|_| SafeStorageError::Crypto("failed to generate Vmux Safe Storage key"))?;
         Ok(RootKey::new(*bytes))
     }
+}
 
-    fn encode(key: &RootKey) -> Zeroizing<Vec<u8>> {
+struct RootKeyPayload(Zeroizing<Vec<u8>>);
+
+impl From<&RootKey> for RootKeyPayload {
+    fn from(key: &RootKey) -> Self {
         let mut payload = Zeroizing::new(Vec::with_capacity(ROOT_HEADER.len() + ROOT_KEY_LENGTH));
         payload.extend_from_slice(ROOT_HEADER);
         payload.extend_from_slice(key.as_bytes());
-        payload
+        Self(payload)
     }
+}
 
-    fn decode(payload: &[u8]) -> Result<RootKey, SafeStorageError> {
+impl TryFrom<&[u8]> for RootKey {
+    type Error = SafeStorageError;
+
+    fn try_from(payload: &[u8]) -> Result<Self, Self::Error> {
         let Some(key) = payload.strip_prefix(ROOT_HEADER) else {
             return Err(SafeStorageError::UnsupportedVersion);
         };
         let key: [u8; ROOT_KEY_LENGTH] =
             key.try_into().map_err(|_| SafeStorageError::CorruptRoot)?;
-        Ok(RootKey::new(key))
+        Ok(Self::new(key))
     }
 }
 
