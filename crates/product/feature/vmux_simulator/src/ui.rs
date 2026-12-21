@@ -21,6 +21,7 @@ mod logs_pane;
 mod mirror;
 mod waiting;
 
+#[cfg(feature = "host")]
 #[vmux_page::page(
     component = Page,
     states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::event::SimulatorUiState],

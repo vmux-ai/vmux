@@ -1,18 +1,18 @@
-#[cfg(ui)]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 pub(crate) use catalog::RegisteredStory;
 pub use catalog::Story;
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub use host::GalleryPlugin;
-#[cfg(ui)]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 #[cfg(feature = "host")]
 #[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
 
 mod catalog;
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod host;
-#[cfg(ui)]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 pub mod ui;
 
 #[vmux_api::ui_state(Default)]
@@ -62,7 +62,7 @@ pub struct Examples {
     pub mcp: vmux_api::mcp::McpServersUiState,
 }
 
-#[cfg(ui)]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 impl Examples {
     pub(crate) fn localized(&self) -> Self {
         let mut examples = self.clone();
@@ -253,7 +253,7 @@ pub struct StoryPreset {
     pub args: ArgsPatch,
 }
 
-#[cfg(any(ui, test))]
+#[cfg(any(all(feature = "ui", any(target_os = "ios", target_os = "macos")), test))]
 impl StoryPreset {
     pub(crate) fn label_key(&self) -> String {
         let mut key = String::from("gallery-preset-");

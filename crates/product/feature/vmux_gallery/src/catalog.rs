@@ -1,6 +1,6 @@
-#[cfg(ui)]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 use crate::GalleryUiState;
-#[cfg(ui)]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 use dioxus::prelude::*;
 
 #[vmux_macro::story_catalog(

@@ -1,40 +1,42 @@
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub use cli::ContainerCliPlugin;
 
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 #[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
 
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 #[vmux_page::page(page = "vm")]
 pub struct ContainerPlugin;
 
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 #[vmux_page::page(page = "docker")]
 pub(crate) struct Docker;
 
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 #[vmux_page::page(page = "containers")]
 pub(crate) struct Containers;
 
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 #[vmux_page::page(page = "http")]
 pub(crate) struct HttpExplorer;
 
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 #[vmux_page::page(page = "sql")]
 pub(crate) struct SqlExplorer;
 
 pub mod event;
 pub mod explorer;
 
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod cli;
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod control;
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod driver;
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod host;
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod inventory;
-#[cfg(ui)]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 pub mod ui;

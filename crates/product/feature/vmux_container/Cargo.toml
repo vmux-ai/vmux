@@ -8,18 +8,28 @@ homepage.workspace = true
 repository.workspace = true
 keywords = ["docker", "containers", "vm", "bevy", "vmux"]
 categories = ["virtualization", "gui"]
+
+[features]
+default = ["host"]
+ui = ["dep:dioxus", "dep:vmux_ui"]
+host = [
+    "ui",
+    "vmux_feature/page-binding",
+    "dep:vmux_page",
+]
+
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_tasks = { workspace = true, features = ["multi_threaded"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs" }
-vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", features = ["page-binding"] }
+vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile" }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_vm = { version = "=0.0.35", path = "../../vmux_vm" }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
-vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page" }
+vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
 rkyv = { workspace = true }
 regex = { workspace = true }
 rusqlite = { workspace = true }
@@ -37,8 +47,8 @@ tracing = "0.1"
 vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"] }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
-dioxus = { workspace = true }
-vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, features = ["product"] }
+dioxus = { workspace = true, optional = true }
+vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 
 [lints]
 workspace = true

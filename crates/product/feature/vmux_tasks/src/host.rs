@@ -41,7 +41,7 @@ impl Plugin for TasksPagePlugin {
             board::BoardPlugin,
             sync::SyncPlugin,
         ));
-        #[cfg(ui)]
+        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
         app.add_plugins(crate::ui::TasksPage::plugin());
     }
 }

@@ -1,4 +1,4 @@
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub use host::{
     Axe, HardwareButtonRequest, SimulatorButtonPressRequest, SimulatorClipboardRequest,
     SimulatorControlResponse, SimulatorDevice, SimulatorFocusSet, SimulatorInputSet,
@@ -7,20 +7,20 @@ pub use host::{
     SimulatorTapRequest, SimulatorToolPlugin, SimulatorTypeTextRequest,
 };
 
-#[cfg(host)]
 #[vmux_feature::manifest]
 pub struct Feature;
 
 pub mod event;
 pub mod url;
 
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 #[vmux_page::page]
 pub struct SimulatorPlugin;
 
-#[cfg(ui)]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 pub mod ui;
 
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod driver;
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod host;

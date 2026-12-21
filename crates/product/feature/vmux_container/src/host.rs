@@ -65,7 +65,7 @@ impl Plugin for ContainerPlugin {
             )
                 .chain(),
         );
-        #[cfg(ui)]
+        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
         app.add_plugins(crate::ui::VmPage::plugin());
         app.add_plugins((
             HostInputPlugin,
