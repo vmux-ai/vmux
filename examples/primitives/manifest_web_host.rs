@@ -1,6 +1,7 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::{EffectiveStartupUrl, Ready};
+use vmux_app::manifest::CompositionPlugin;
 use vmux_app::manifest::hosting::{
     Contract, ContractOps, FeatureHostPlugin, HostedApplication, HostedApplicationReady, Package,
 };
@@ -19,6 +20,7 @@ fn main() {
     App::new()
         .add_plugins((
             DefaultPlugins.set(DesktopPlugin::new(config)),
+            CompositionPlugin::default(),
             FeatureHostPlugin::new(
                 Contract::new(SDK_REVISION),
                 Package::try_parse(PACKAGE).unwrap(),

@@ -38,7 +38,7 @@ impl RenameFixture {
             vmux_ecs::OperationPlugin,
         ))
         .insert_non_send(Browsers::default())
-        .add_plugins(ExplorerEntryPlugin);
+        .add_plugins((vmux_knowledge::KnowledgeGraphPlugin, ExplorerEntryPlugin));
         let view = app.world_mut().spawn_empty().id();
         let operation = app
             .world_mut()
@@ -205,7 +205,7 @@ impl QueuedRenames {
             vmux_ecs::OperationPlugin,
         ))
         .insert_non_send(Browsers::default())
-        .add_plugins(ExplorerEntryPlugin);
+        .add_plugins((vmux_knowledge::KnowledgeGraphPlugin, ExplorerEntryPlugin));
         app.world_mut().flush();
         Self { directory, app }
     }

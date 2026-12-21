@@ -65,6 +65,8 @@ pub enum VmuxPlugin {
         requires(layout, command, setting)
     )]
     LayoutRuntime(vmux_layout::LayoutRuntimePlugin),
+    #[plugin(feature = "tool", desktop, requires(layout_runtime))]
+    Tool(vmux_mcp::McpToolsPlugin),
     #[plugin(feature = "bookmark", desktop, requires(layout_runtime))]
     Bookmark(vmux_bookmark::BookmarkPlugin),
     #[plugin(feature = "capture", desktop, requires(tool))]
@@ -81,7 +83,11 @@ pub enum VmuxPlugin {
     Terminal(vmux_terminal::TerminalPlugin),
     #[plugin(feature = "knowledge", desktop, requires(runtime))]
     Knowledge(vmux_knowledge::KnowledgePlugin),
-    #[plugin(feature = "editor", desktop, requires(layout_runtime, project, lsp))]
+    #[plugin(
+        feature = "editor",
+        desktop,
+        requires(layout_runtime, project, lsp, knowledge, tool)
+    )]
     Editor(vmux_editor::EditorPlugin),
     #[plugin(feature = "extension", desktop, requires(browser, extension_core))]
     Extension(vmux_extension::ExtensionHostPlugin),
@@ -121,8 +127,6 @@ pub enum VmuxPlugin {
     Remote(vmux_remote::RemotePlugin),
     #[plugin(feature = "start", desktop, requires(runtime))]
     Start(vmux_start::StartPlugin),
-    #[plugin(feature = "tool", desktop, requires(layout_runtime))]
-    Tool(vmux_mcp::McpToolsPlugin),
     #[plugin(feature = "browser", desktop, requires(layout_runtime))]
     Browser(vmux_browser::BrowserPlugin),
     #[plugin(feature = "mobile", mobile)]

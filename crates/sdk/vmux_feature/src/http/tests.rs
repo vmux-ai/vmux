@@ -49,6 +49,8 @@ impl Fixture {
         let server = Server::new(replies);
         let mut app = App::new();
         app.add_plugins((
+            crate::FeaturePlugin,
+            crate::clock::ClockPlugin,
             HttpPlugin,
             crate::manifest::FeaturePlugin::<FixtureFeature>::default(),
         ));

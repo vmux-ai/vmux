@@ -18,12 +18,16 @@ pub struct KnowledgeRenamePlugin;
 
 impl Plugin for KnowledgeRenamePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::KnowledgeGraphPlugin>() {
-            app.add_plugins(crate::KnowledgeGraphPlugin);
-        }
         app.add_observer(prepare)
             .add_observer(apply)
             .add_systems(Update, (poll, start, finish).chain());
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<crate::KnowledgeGraphPlugin>(),
+            "KnowledgeRenamePlugin requires KnowledgeGraphPlugin"
+        );
     }
 }
 
@@ -364,10 +368,13 @@ mod tests {
             )
             .unwrap();
             let mut app = App::new();
-            app.add_plugins(bevy_app::TaskPoolPlugin::default())
-                .add_plugins(KnowledgeRenamePlugin)
-                .init_resource::<Completed>()
-                .add_observer(Completed::capture);
+            app.add_plugins((
+                bevy_app::TaskPoolPlugin::default(),
+                crate::KnowledgeGraphPlugin,
+                KnowledgeRenamePlugin,
+            ))
+            .init_resource::<Completed>()
+            .add_observer(Completed::capture);
             let owner = app.world_mut().spawn(KnowledgeIndex::default()).id();
             app.world_mut().flush();
             app.world_mut().trigger(MaterializeKnowledge {

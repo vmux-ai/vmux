@@ -25,6 +25,7 @@ impl SearchFixture {
             ),
             crate::contract::ContractPlugin,
             SearchPlugin,
+            vmux_knowledge::KnowledgeGraphPlugin,
             crate::host::explorer::ExplorerPlugin,
         ))
         .init_non_send::<bevy_cef::prelude::Browsers>()

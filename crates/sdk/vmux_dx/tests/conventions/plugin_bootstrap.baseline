@@ -1,7 +1,5 @@
 crates/product/feature/vmux_acp/src/remote.rs|RemoteRequestPlugin|vmux_ecs::OperationPlugin
-crates/product/feature/vmux_knowledge/src/rename.rs|KnowledgeRenamePlugin|crate::KnowledgeGraphPlugin
 crates/product/feature/vmux_layout/src/host/hosted_page/routing.rs|HostedPagePlugin|PagePlugin
-crates/product/feature/vmux_tool/src/runtime.rs|ToolRuntimePlugin|io::ObservationIoPlugin
 crates/sdk/vmux_ecs/src/agent/routing.rs|AgentRequestRoutePlugin<T>|AgentRequestDispatchPlugin
 crates/sdk/vmux_ecs/src/operation.rs|OperationPlugin|TimePlugin
 crates/sdk/vmux_ecs/src/page.rs|PagePlugin|crate::address::AddressPlugin
@@ -10,11 +8,5 @@ crates/sdk/vmux_ecs/src/timestamp.rs|TimestampPlugin|TimePlugin
 crates/sdk/vmux_ecs/src/ui/registry.rs|UiIpcEventPlugin<E>|UiIpcPlugin
 crates/sdk/vmux_ecs/src/ui_state.rs|UiStatePlugin<S>|UiIpcPlugin
 crates/sdk/vmux_ecs/src/ui_state/bundle.rs|UiPlugin<S,E>|UiIpcPlugin
-crates/sdk/vmux_feature/src/cache.rs|CachePlugin|crate::FeaturePlugin
-crates/sdk/vmux_feature/src/host.rs|FeatureHostPlugin|crate::FeaturePlugin
-crates/sdk/vmux_feature/src/http.rs|HttpPlugin|crate::FeaturePlugin
-crates/sdk/vmux_feature/src/http.rs|HttpPlugin|crate::clock::ClockPlugin
-crates/sdk/vmux_feature/src/manifest.rs|FeaturePlugin<M>|CompositionPlugin
 crates/sdk/vmux_feature/src/manifest.rs|FeaturePlugin<M>|RegistryPlugin
-crates/sdk/vmux_feature/src/registration.rs|FeaturePagePlugin|crate::FeaturePlugin
 crates/sdk/vmux_job/src/plugin.rs|JobPlugin<J>|JobsPlugin

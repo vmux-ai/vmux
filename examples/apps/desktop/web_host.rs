@@ -2,7 +2,9 @@ use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::{EffectiveStartupUrl, UiIpcSet};
 use vmux_app::manifest::hosting::{Contract, FeatureHostPlugin, HostedApplication, Package};
-use vmux_app::manifest::{FeatureManifestOwner, FeatureManifestSource, FeaturePlugin};
+use vmux_app::manifest::{
+    CompositionPlugin, FeatureManifestOwner, FeatureManifestSource, FeaturePlugin,
+};
 use vmux_app::prelude::*;
 
 fn main() {
@@ -20,6 +22,7 @@ fn main() {
     App::new()
         .add_plugins((
             DefaultPlugins.set(DesktopPlugin::new(config)),
+            CompositionPlugin::default(),
             NativePingPlugin,
             FeatureHostPlugin::new(contract, package),
         ))

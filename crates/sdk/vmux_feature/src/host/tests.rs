@@ -291,7 +291,7 @@ impl Fixture {
 
     fn with_schema(server: &Server, schema: u32) -> Self {
         let mut app = App::new();
-        app.add_plugins(FeatureHostPlugin);
+        app.add_plugins((crate::FeaturePlugin, FeatureHostPlugin));
         let endpoint = Endpoint::new(
             &server.url,
             "development",
@@ -754,7 +754,7 @@ fn an_audit_completion_cannot_cross_a_replaced_credential_source() {
 #[test]
 fn the_assignments_navigation_intent_selects_its_page_surface() {
     let mut app = App::new();
-    app.add_plugins(FeatureHostPlugin);
+    app.add_plugins((crate::FeaturePlugin, FeatureHostPlugin));
     let page = app.world_mut().spawn(Selection::default()).id();
     app.world_mut().trigger(UiEvent {
         page,

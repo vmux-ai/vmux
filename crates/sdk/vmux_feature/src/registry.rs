@@ -351,8 +351,11 @@ mod tests {
             1,
         );
         let mut app = App::new();
-        app.add_plugins(FeaturePlugin::<ExternalBindings>::from_manifest(
-            FeatureManifest::try_parse(&source).unwrap(),
+        app.add_plugins((
+            crate::manifest::CompositionPlugin::default(),
+            FeaturePlugin::<ExternalBindings>::from_manifest(
+                FeatureManifest::try_parse(&source).unwrap(),
+            ),
         ))
         .register_page_binding(page_binding)
         .register_command_binding(command_binding);
