@@ -109,5 +109,5 @@ pub mod __private {
 
 mod groups;
 pub mod prelude;
-#[cfg(feature = "ecs")]
+#[cfg(any(feature = "ui", feature = "widgets"))]
 pub mod widgets;

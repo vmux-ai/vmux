@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
-use crate::Order;
+use vmux_ecs::Order;
 
 pub struct TablePlugin;
 
@@ -32,7 +32,7 @@ impl Plugin for TablePlugin {
     }
 }
 
-#[crate::system_set]
+#[vmux_ecs::system_set]
 pub enum TableSet {
     Apply,
 }

@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use bevy_ecs::system::SystemParam;
 
-use crate::Order;
+use vmux_ecs::Order;
 
 pub struct DialogStackPlugin;
 
@@ -31,7 +31,7 @@ impl Plugin for DialogStackPlugin {
     }
 }
 
-#[crate::system_set]
+#[vmux_ecs::system_set]
 pub enum DialogStackSet {
     Apply,
 }

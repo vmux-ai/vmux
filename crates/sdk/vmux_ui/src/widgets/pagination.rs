@@ -18,7 +18,7 @@ impl Plugin for PaginationPlugin {
     }
 }
 
-#[crate::system_set]
+#[vmux_ecs::system_set]
 pub enum PaginationSet {
     Apply,
 }

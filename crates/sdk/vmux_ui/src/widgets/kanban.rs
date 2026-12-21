@@ -1,7 +1,7 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
-#[crate::plugin(configure)]
+#[vmux_ecs::plugin(configure)]
 pub struct KanbanPlugin;
 
 impl KanbanPlugin {
@@ -12,7 +12,7 @@ impl KanbanPlugin {
     }
 }
 
-#[crate::system_set]
+#[vmux_ecs::system_set]
 pub enum KanbanSet {
     Apply,
 }

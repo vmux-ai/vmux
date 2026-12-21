@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
-use crate::Disabled;
+use vmux_ecs::Disabled;
 
 pub struct DatePickerPlugin;
 
@@ -21,7 +21,7 @@ impl Plugin for DatePickerPlugin {
     }
 }
 
-#[crate::system_set]
+#[vmux_ecs::system_set]
 pub enum DatePickerSet {
     Apply,
 }

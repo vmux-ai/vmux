@@ -36,6 +36,8 @@ pub mod matrix_rain;
 #[cfg(feature = "nav")]
 pub mod nav;
 pub mod navigation;
+#[cfg(feature = "widgets")]
+pub mod widgets;
 
 #[cfg(feature = "product")]
 pub mod prompt_ghost;

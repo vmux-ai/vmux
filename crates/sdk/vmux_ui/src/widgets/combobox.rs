@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
-use crate::{Disabled, Order};
+use vmux_ecs::{Disabled, Order};
 
 pub struct ComboboxPlugin;
 
@@ -30,7 +30,7 @@ impl Plugin for ComboboxPlugin {
     }
 }
 
-#[crate::system_set]
+#[vmux_ecs::system_set]
 pub enum ComboboxSet {
     Apply,
 }

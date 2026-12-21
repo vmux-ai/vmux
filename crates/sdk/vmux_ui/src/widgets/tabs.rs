@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
-use crate::{Active, Order};
+use vmux_ecs::{Active, Order};
 
 pub struct TabsPlugin;
 
@@ -28,7 +28,7 @@ impl Plugin for TabsPlugin {
     }
 }
 
-#[crate::system_set]
+#[vmux_ecs::system_set]
 pub enum TabsSet {
     Open,
     Activate,

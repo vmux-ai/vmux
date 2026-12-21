@@ -1,4 +1,4 @@
-pub use vmux_ecs::{
+pub use vmux_ui::widgets::{
     AccordionCollapseAllRequest, AccordionExpanded, AccordionGroup, AccordionItem, AccordionMode,
     AccordionPlugin, AccordionSet, AccordionSetExpandedRequest, AccordionToggleRequest,
     CalendarDate, CheckState, CheckboxGroupChecked, CheckboxGroupEntry, CheckboxGroupItem,
