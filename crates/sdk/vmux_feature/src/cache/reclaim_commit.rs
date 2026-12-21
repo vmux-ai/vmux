@@ -106,12 +106,15 @@ fn admit_clear(
     for (entity, parent, proposal, phase, clear, abandoned) in &proposals {
         let store = parent.parent();
         if *phase != Phase::Accepted
-            || !super::PlanOps(proposal).correlated()
+            || proposal.envelope.sequence != proposal.sequence
+            || proposal.envelope.operation != Some(proposal.operation)
             || !committed.owns(store, entity)
         {
             continue;
         }
-        let fresh = crate::runtime::NowOps(&now).fresh();
+        let fresh = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(now.0, |time| time.as_secs().max(now.0));
         if abandoned
             || !committed.current(clear.record, clear.retained_revision)
             || authority
@@ -156,7 +159,8 @@ fn apply_clear(
     for (entity, owner, plan, phase, clear, abandoned) in &operations {
         let store = owner.parent();
         if *phase != Phase::Accepted
-            || !super::PlanOps(plan).correlated()
+            || plan.envelope.sequence != plan.sequence
+            || plan.envelope.operation != Some(plan.operation)
             || !committed.owns(store, entity)
         {
             continue;

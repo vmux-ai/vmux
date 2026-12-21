@@ -266,7 +266,7 @@ fn prepare_disable(
                 || record.flag != disable.record.flag
         });
         envelope.retained.push(disable.record.clone());
-        let bytes = match envelope.encode() {
+        let bytes = match Vec::<u8>::try_from(&envelope) {
             Ok(bytes) => bytes,
             Err(error) => {
                 commands.entity(store).insert(StoreFailure(error));
@@ -297,7 +297,10 @@ fn apply_disable(
     mut commands: Commands,
 ) {
     for (entity, owner, plan, phase, disable) in &operations {
-        if *phase != Phase::Accepted || !super::PlanOps(plan).correlated() {
+        if *phase != Phase::Accepted
+            || plan.envelope.sequence != plan.sequence
+            || plan.envelope.operation != Some(plan.operation)
+        {
             continue;
         }
         let store = owner.parent();

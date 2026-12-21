@@ -4,8 +4,8 @@ use vmux_ecs::{PageMetadata, UiEvent, UiPageReady};
 use vmux_job::{JobRequest, JobSet};
 
 use super::{
-    Context, Declarations, Flag, OwnedPageValues, Pending, PublicationAttempt, ReadRequested,
-    Selection,
+    Context, Declarations, Flag, FlagStatus, OwnedPageValues, Pending, PublicationAttempt,
+    ReadRequested, Selection,
 };
 use crate::administration::Capabilities;
 use crate::driver::native::{self, Endpoint};
@@ -169,14 +169,14 @@ fn open(
     let Some((entity, endpoint)) = next else {
         return;
     };
-    if Some(entity) != context.endpoint || !super::ContextOps(&context).matches(endpoint) {
+    if Some(entity) != context.endpoint || *context != *endpoint {
         if attempts.contains(page) {
             context.error = "features-publication-pending".into();
             return;
         }
         if flags
             .iter()
-            .any(|(owner, flag)| owner.parent() == page && super::FlagOps(flag).unsaved())
+            .any(|(owner, flag)| owner.parent() == page && FlagStatus::from(flag).unsaved)
         {
             context.error = "features-unsaved".into();
             return;
@@ -235,7 +235,7 @@ fn audit(
         || context.pending.is_some()
         || context.audit_before != Some(before)
         || !native::EndpointOps(endpoint).typed()
-        || !super::ContextOps(&context).matches(endpoint)
+        || *context != *endpoint
     {
         return;
     }

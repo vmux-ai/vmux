@@ -8,6 +8,7 @@ use vmux_http::{HeaderName, HeaderValue, Method};
 use vmux_job::Job;
 
 use crate::administration::{self, Snapshot};
+use crate::flag::LegacyBoolean;
 
 #[derive(Component, Clone)]
 #[component(immutable)]
@@ -231,7 +232,7 @@ impl Job for Load {
             &EndpointOps(&self.endpoint).path("/v1/flags/administration", ""),
             None,
         )?;
-        Snapshot::decode(&bytes, &self.endpoint.environment)
+        Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
     }
 }
 
@@ -254,9 +255,9 @@ impl Job for Save {
             for (key, configuration) in &self.request.changes {
                 changes.insert(
                     key.clone(),
-                    crate::flag::ConfigurationOps(configuration)
-                        .legacy_boolean()
-                        .ok_or("features-typed-unavailable")?,
+                    LegacyBoolean::try_from(configuration)
+                        .map_err(|_| "features-typed-unavailable")?
+                        .0,
                 );
             }
             serde_json::to_vec(&administration::Save {
@@ -281,7 +282,7 @@ impl Job for Save {
             url,
             Some(body),
         )?;
-        Snapshot::decode(&bytes, &self.endpoint.environment)
+        Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
     }
 }
 
@@ -309,7 +310,7 @@ impl Job for Review {
             &EndpointOps(&self.endpoint).path("/v1/flags/review", "/review"),
             Some(body),
         )?;
-        Snapshot::decode(&bytes, &self.endpoint.environment)
+        Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
     }
 }
 
@@ -333,7 +334,7 @@ impl Job for Publish {
             &EndpointOps(&self.endpoint).path("/v1/flags/publish", "/publish"),
             Some(body),
         )?;
-        Snapshot::decode(&bytes, &self.endpoint.environment)
+        Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
     }
 }
 
@@ -366,7 +367,7 @@ impl Job for Discard {
             url,
             Some(body),
         )?;
-        Snapshot::decode(&bytes, &self.endpoint.environment)
+        Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
     }
 }
 
@@ -388,7 +389,11 @@ impl Job for Audit {
             path.push_str(&format!("&before={before}"));
         }
         let bytes = NativeHttpClient(&self.endpoint).request(Method::GET, &path, None)?;
-        administration::AuditPage::decode(&bytes, &self.endpoint.environment, &self.request)
+        administration::AuditPage::try_from((
+            bytes.as_slice(),
+            self.endpoint.environment.as_str(),
+            &self.request,
+        ))
     }
 }
 
@@ -410,6 +415,6 @@ impl Job for Rollback {
             &EndpointOps(&self.endpoint).path("/v1/flags/rollback", "/rollback"),
             Some(body),
         )?;
-        Snapshot::decode(&bytes, &self.endpoint.environment)
+        Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
     }
 }

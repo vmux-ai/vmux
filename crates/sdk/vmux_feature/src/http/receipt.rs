@@ -3,7 +3,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::Revision;
 use vmux_job::{JobOwner, JobOwnerOps, JobResult, JobSet};
 
-use super::{Authentication, Candidate, Credentials, Endpoint, Fetch, Pending, PollState};
+use super::{
+    Authentication, Candidate, Credentials, Endpoint, Fetch, Pending, PollDelay, PollState,
+};
 use crate::flag::Source;
 use crate::runtime::{Lease, Now};
 use crate::{Generation, Provider, Receive, RefreshFailed, Set, snapshot::Document};
@@ -146,7 +148,7 @@ fn receive(
         state.next_at = authority
             .now
             .0
-            .saturating_add(super::PollStateOps(&state).delay(entropy));
+            .saturating_add(PollDelay::from((state.as_ref(), entropy)).0);
         commands.entity(entity).despawn();
     }
 }
@@ -204,7 +206,7 @@ fn validate(
             state.failures = state.failures.saturating_add(1);
             state.next_at = now
                 .0
-                .saturating_add(super::PollStateOps(&state).delay(candidate.entropy));
+                .saturating_add(PollDelay::from((state.as_ref(), candidate.entropy)).0);
         }
         commands.entity(provider).remove::<Candidate>();
     }

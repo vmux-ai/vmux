@@ -7,7 +7,7 @@ use super::{
     RetireAssignments, SaveAssignment, StagePhase, Store, StoreFailure, Stored, WritableStores,
     Writing,
 };
-use crate::flag::{Assignment, Configuration};
+use crate::flag::{Assignment, Configuration, ValidatedAssignment};
 
 pub(super) struct AllocationsPlugin;
 
@@ -44,20 +44,19 @@ fn receive_assignment(
     let mut batch = Vec::<(Entity, Assignment)>::new();
     for request in requests.read() {
         if !stores.contains(request.store)
-            || crate::flag::AssignmentOps(&request.assignment)
-                .validate()
-                .is_err()
+            || ValidatedAssignment::try_from(&request.assignment).is_err()
         {
             continue;
         }
         let assignment = &request.assignment;
         let matches = |other: &Assignment| {
-            crate::flag::AssignmentOps(other).matches(
-                &assignment.environment,
-                &assignment.generation,
-                &assignment.flag,
-                &assignment.subject,
-            )
+            *other
+                == (
+                    assignment.environment.as_str(),
+                    assignment.generation.as_str(),
+                    assignment.flag.as_str(),
+                    &assignment.subject,
+                )
         };
         if pending
             .iter()
@@ -100,12 +99,13 @@ fn prepare_assignment(
             }
         };
         if envelope.assignments.iter().any(|other| {
-            crate::flag::AssignmentOps(other).matches(
-                &assign.0.environment,
-                &assign.0.generation,
-                &assign.0.flag,
-                &assign.0.subject,
-            )
+            *other
+                == (
+                    assign.0.environment.as_str(),
+                    assign.0.generation.as_str(),
+                    assign.0.flag.as_str(),
+                    &assign.0.subject,
+                )
         }) {
             commands.entity(entity).despawn();
             continue;
@@ -146,7 +146,10 @@ fn apply_assignment(
     mut commands: Commands,
 ) {
     for (entity, owner, plan, phase, assign) in &operations {
-        if *phase != Phase::Accepted || !super::PlanOps(plan).correlated() {
+        if *phase != Phase::Accepted
+            || plan.envelope.sequence != plan.sequence
+            || plan.envelope.operation != Some(plan.operation)
+        {
             continue;
         }
         let store = owner.parent();
@@ -261,7 +264,8 @@ fn apply_retirement(
 ) {
     for (entity, request, plan, phase) in &operations {
         if *phase != Phase::Accepted
-            || !super::PlanOps(plan).correlated()
+            || plan.envelope.sequence != plan.sequence
+            || plan.envelope.operation != Some(plan.operation)
             || !stores
                 .get(request.store)
                 .is_ok_and(|writing| writing.0 == entity)

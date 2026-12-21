@@ -118,7 +118,10 @@ fn authorization(
                 || current != Some((authentication.source, authentication.source_revision))
                 || authentication.contexts.iter().any(|captured| {
                     !contexts.get(captured.scope).is_ok_and(|context| {
-                        super::AuthenticationOps(authentication).permits(captured.scope, context)
+                        authentication
+                            .contexts
+                            .iter()
+                            .any(|item| item.scope == captured.scope && item.context == *context)
                     })
                 }))
         {

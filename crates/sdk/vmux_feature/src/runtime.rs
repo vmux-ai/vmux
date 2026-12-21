@@ -186,18 +186,6 @@ struct Published;
 #[derive(Resource, Default)]
 pub(crate) struct Now(pub(crate) u64);
 
-#[cfg(feature = "http")]
-pub(crate) struct NowOps<'a>(pub(crate) &'a Now);
-
-#[cfg(feature = "http")]
-impl NowOps<'_> {
-    pub(crate) fn fresh(&self) -> u64 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(self.0.0, |time| time.as_secs().max(self.0.0))
-    }
-}
-
 fn advance(mut ticks: MessageReader<Tick>, mut now: ResMut<Now>) {
     for tick in ticks.read() {
         now.0 = now.0.max(tick.0);

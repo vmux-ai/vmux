@@ -6,8 +6,8 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Revision, UiStateWriter};
 
 use super::{
-    AuditReceived, Context, Declarations, Draft, Flag, History, HostPhase, OwnedPageValues,
-    PublicationAttempt, Received, Selection,
+    AuditReceived, Context, Declarations, Draft, Flag, FlagStatus, History, HostPhase,
+    OwnedPageValues, PublicationAttempt, Received, Selection,
 };
 use crate::driver::native::Endpoint;
 use crate::flag::Configuration;
@@ -134,7 +134,7 @@ fn adopt(
         let mut local = BTreeMap::new();
         if received.preserve && context.loaded {
             for (name, owner, flag) in &flags {
-                if owner.parent() == received.page && super::FlagOps(flag).unsaved() {
+                if owner.parent() == received.page && FlagStatus::from(flag).unsaved {
                     local.insert(name.as_str().to_string(), flag.desired.clone());
                 }
             }
@@ -144,8 +144,7 @@ fn adopt(
                 commands.entity(entity).despawn();
             }
         }
-        super::ContextMut(&mut context)
-            .read_snapshot_metadata(snapshot, declarations.endpoints.get(received.endpoint).ok());
+        declarations.apply_snapshot_metadata(&mut context, snapshot, received.endpoint);
         let mut values = snapshot.flags.clone();
         if let Some(draft) = &snapshot.draft {
             values.extend(draft.flags.clone());
@@ -199,7 +198,7 @@ fn adopt(
             ));
         }
         if let Some(attempt) = attempt
-            && super::PublicationAttemptOps(attempt).settled_by(snapshot)
+            && declarations.publication_settled(attempt, snapshot)
         {
             commands
                 .entity(received.page)
@@ -222,7 +221,7 @@ fn emit(
             .endpoint
             .and_then(|entity| declarations.endpoints.get(entity).ok())
             .is_some_and(|endpoint| {
-                super::ContextOps(context).matches(endpoint)
+                context == endpoint
                     && context
                         .endpoint
                         .is_some_and(|provider| access.current(provider, endpoint))
@@ -250,7 +249,13 @@ fn emit(
                 && context
                     .endpoint
                     .and_then(|provider| declarations.endpoints.get(provider).ok())
-                    .is_some_and(|endpoint| super::ContextOps(context).can_rollback(endpoint)),
+                    .is_some_and(|endpoint| {
+                        if crate::driver::native::EndpointOps(endpoint).typed() {
+                            context.capabilities.publish
+                        } else {
+                            context.capabilities.edit
+                        }
+                    }),
             revision: context.revision,
             query: selection.query.clone(),
             selected: selection.key.clone(),
@@ -263,7 +268,7 @@ fn emit(
                 continue;
             }
             let default = defaults.get(name.as_str());
-            state.unsaved |= super::FlagOps(flag).unsaved();
+            state.unsaved |= FlagStatus::from(flag).unsaved;
             state
                 .flags
                 .push(FlagRowBuilder(name, flag, default).build());
@@ -296,8 +301,8 @@ fn emit(
                 if before != Some(value) {
                     changes.push(ChangeRow {
                         key: key.clone(),
-                        before: before.map(|c| crate::flag::ConfigurationOps(c).encode()),
-                        after: crate::flag::ConfigurationOps(value).encode(),
+                        before: before.map(ToString::to_string),
+                        after: value.to_string(),
                     });
                 }
             }
@@ -327,14 +332,12 @@ impl FlagRowBuilder<'_> {
                 .and_then(|configuration| configuration.value.as_boolean()),
             proposed: flag.desired.value.as_boolean().unwrap_or(false),
             default: default.and_then(|configuration| configuration.value.as_boolean()),
-            configuration: crate::flag::ConfigurationOps(&flag.desired).encode(),
-            published_configuration: flag
-                .published
-                .as_ref()
-                .map(|configuration| crate::flag::ConfigurationOps(configuration).encode()),
+            configuration: flag.desired.to_string(),
+            published_configuration: flag.published.as_ref().map(ToString::to_string),
             value_type: format!("{:?}", flag.desired.value.value_type()),
-            default_value: default
-                .map_or(String::new(), |configuration| configuration.value.encode()),
+            default_value: default.map_or(String::new(), |configuration| {
+                configuration.value.to_string()
+            }),
             source: if flag.published.is_some() {
                 "published"
             } else {

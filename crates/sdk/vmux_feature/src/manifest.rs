@@ -89,7 +89,7 @@ impl FeatureManifest {
 
     pub fn try_parse(source: &str) -> Result<Self, String> {
         let manifest: Self = ron::from_str(source).map_err(|error| error.to_string())?;
-        ManifestValidator(&manifest).validate()?;
+        ValidFeatureManifest::try_from(&manifest)?;
         Ok(manifest)
     }
 }
@@ -155,27 +155,19 @@ impl<'a> FeatureManifestOps<'a> {
     }
 
     pub fn policy<T: DeserializeOwned>(self) -> Result<Option<T>, String> {
-        Self::decode(&self.0.policy)
+        ParsedSection::try_from(self.0.policy.as_deref()).map(|section| section.0)
     }
 
     pub fn policies<T: DeserializeOwned>(self) -> Result<Option<T>, String> {
-        Self::decode(&self.0.policies)
+        ParsedSection::try_from(self.0.policies.as_deref()).map(|section| section.0)
     }
 
     pub fn settings<T: DeserializeOwned>(self) -> Result<Option<T>, String> {
-        Self::decode(&self.0.settings)
+        ParsedSection::try_from(self.0.settings.as_deref()).map(|section| section.0)
     }
 
     pub fn session<T: DeserializeOwned>(self) -> Result<Option<T>, String> {
-        Self::decode(&self.0.session)
-    }
-
-    fn decode<T: DeserializeOwned>(value: &Option<Box<RawValue>>) -> Result<Option<T>, String> {
-        value
-            .as_deref()
-            .map(|value| ron::from_str(value.get_ron()))
-            .transpose()
-            .map_err(|error| error.to_string())
+        ParsedSection::try_from(self.0.session.as_deref()).map(|section| section.0)
     }
 
     fn section<'de, D: serde::Deserializer<'de>>(
@@ -185,12 +177,26 @@ impl<'a> FeatureManifestOps<'a> {
     }
 }
 
-#[derive(Clone, Copy)]
-struct ManifestValidator<'a>(&'a FeatureManifest);
+struct ParsedSection<T>(Option<T>);
 
-impl ManifestValidator<'_> {
-    fn validate(self) -> Result<(), String> {
-        let manifest = self.0;
+impl<T: DeserializeOwned> TryFrom<Option<&RawValue>> for ParsedSection<T> {
+    type Error = String;
+
+    fn try_from(value: Option<&RawValue>) -> Result<Self, Self::Error> {
+        value
+            .map(|value| ron::from_str(value.get_ron()))
+            .transpose()
+            .map(Self)
+            .map_err(|error| error.to_string())
+    }
+}
+
+struct ValidFeatureManifest;
+
+impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
+    type Error = String;
+
+    fn try_from(manifest: &FeatureManifest) -> Result<Self, Self::Error> {
         if let Some(metadata) = &manifest.metadata {
             metadata.validate()?;
         }
@@ -235,7 +241,15 @@ impl ManifestValidator<'_> {
         for tool in &manifest.tools {
             tool.validate()?;
         }
-        self.validate_workflows()?;
+        for (index, workflow) in manifest.workflows.iter().enumerate() {
+            workflow.validate()?;
+            if manifest.workflows[..index]
+                .iter()
+                .any(|previous| previous.id == workflow.id || previous.slash == workflow.slash)
+            {
+                return Err(format!("duplicate workflow declaration {}", workflow.id));
+            }
+        }
         for (index, demo) in manifest.demos.iter().enumerate() {
             demo.validate()?;
             if manifest.demos[..index]
@@ -248,21 +262,7 @@ impl ManifestValidator<'_> {
         if let Some(cli) = &manifest.cli {
             cli.validate()?;
         }
-        Ok(())
-    }
-
-    fn validate_workflows(self) -> Result<(), String> {
-        let workflows = &self.0.workflows;
-        for (index, workflow) in workflows.iter().enumerate() {
-            workflow.validate()?;
-            if workflows[..index]
-                .iter()
-                .any(|previous| previous.id == workflow.id || previous.slash == workflow.slash)
-            {
-                return Err(format!("duplicate workflow declaration {}", workflow.id));
-            }
-        }
-        Ok(())
+        Ok(Self)
     }
 }
 
@@ -348,9 +348,7 @@ impl<M: FeatureManifestSource> Plugin for FeaturePlugin<M> {
             Some(manifest) => manifest.clone(),
             None => FeatureManifestOps::of::<M>().clone(),
         };
-        ManifestValidator(&manifest)
-            .validate()
-            .expect("valid feature manifest");
+        ValidFeatureManifest::try_from(&manifest).expect("valid feature manifest");
         if manifest.metadata.is_some() && !app.is_plugin_added::<CompositionPlugin>() {
             app.add_plugins(CompositionPlugin::default());
         }

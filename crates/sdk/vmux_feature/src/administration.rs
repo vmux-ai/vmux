@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::flag::Configuration;
+use crate::flag::{Configuration, ValidConfiguration};
 use crate::snapshot::WireFlag;
 use serde::{Deserialize, Serialize};
 
@@ -29,7 +29,40 @@ pub struct Snapshot<F = Configuration> {
 }
 
 impl Snapshot {
-    pub fn decode(bytes: &[u8], environment: &str) -> Result<Self, String> {
+    pub(crate) fn valid_identifier(value: &str) -> bool {
+        !value.is_empty()
+            && value.len() <= 128
+            && !matches!(value, "." | "..")
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    }
+
+    fn valid_values(flags: &BTreeMap<String, Configuration>) -> bool {
+        if flags.len() > 128 {
+            return false;
+        }
+        for (key, configuration) in flags {
+            if key.is_empty()
+                || key.len() > 128
+                || !key.bytes().all(|byte| {
+                    byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte)
+                })
+            {
+                return false;
+            }
+            if ValidConfiguration::try_from(configuration).is_err() {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+impl TryFrom<(&[u8], &str)> for Snapshot {
+    type Error = String;
+
+    fn try_from((bytes, environment): (&[u8], &str)) -> Result<Self, Self::Error> {
         if bytes.len() > 2 * 1024 * 1024 {
             return Err("administration response exceeds 2 MiB".into());
         }
@@ -81,49 +114,6 @@ impl Snapshot {
             return Err("administration history does not match the published snapshot".into());
         }
         Ok(snapshot)
-    }
-
-    pub(crate) fn valid_identifier(value: &str) -> bool {
-        !value.is_empty()
-            && value.len() <= 128
-            && !matches!(value, "." | "..")
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
-    }
-
-    fn valid_values(flags: &BTreeMap<String, Configuration>) -> bool {
-        if flags.len() > 128 {
-            return false;
-        }
-        for (key, configuration) in flags {
-            if key.is_empty()
-                || key.len() > 128
-                || !key.bytes().all(|byte| {
-                    byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte)
-                })
-            {
-                return false;
-            }
-            if crate::flag::ConfigurationOps(configuration)
-                .validate()
-                .is_err()
-            {
-                return false;
-            }
-        }
-        true
-    }
-
-    fn decode_values(
-        schema: u32,
-        values: BTreeMap<String, WireFlag>,
-    ) -> Result<BTreeMap<String, Configuration>, String> {
-        let mut result = BTreeMap::new();
-        for (key, value) in values {
-            result.insert(key, value.decode(schema)?);
-        }
-        Ok(result)
     }
 }
 
@@ -207,19 +197,32 @@ impl TryFrom<Snapshot<WireFlag>> for Snapshot {
 
     fn try_from(wire: Snapshot<WireFlag>) -> Result<Self, Self::Error> {
         let schema = wire.schema_version;
-        let flags = Self::decode_values(schema, wire.flags)?;
+        let mut flags = BTreeMap::new();
+        for (key, value) in wire.flags {
+            flags.insert(key, Configuration::try_from((schema, value))?);
+        }
         let draft = match wire.draft {
-            Some(draft) => Some(Draft {
-                id: draft.id,
-                revision: draft.revision,
-                base_revision: draft.base_revision,
-                reviewed_revision: draft.reviewed_revision,
-                flags: Self::decode_values(schema, draft.flags)?,
-            }),
+            Some(draft) => {
+                let mut draft_flags = BTreeMap::new();
+                for (key, value) in draft.flags {
+                    draft_flags.insert(key, Configuration::try_from((schema, value))?);
+                }
+                Some(Draft {
+                    id: draft.id,
+                    revision: draft.revision,
+                    base_revision: draft.base_revision,
+                    reviewed_revision: draft.reviewed_revision,
+                    flags: draft_flags,
+                })
+            }
             None => None,
         };
         let mut history = Vec::new();
         for publication in wire.history {
+            let mut publication_flags = BTreeMap::new();
+            for (key, value) in publication.flags {
+                publication_flags.insert(key, Configuration::try_from((schema, value))?);
+            }
             history.push(Publication {
                 operation_id: publication.operation_id,
                 draft_id: publication.draft_id,
@@ -227,7 +230,7 @@ impl TryFrom<Snapshot<WireFlag>> for Snapshot {
                 revision: publication.revision,
                 actor: publication.actor,
                 created_at: publication.created_at,
-                flags: Self::decode_values(schema, publication.flags)?,
+                flags: publication_flags,
             });
         }
         Ok(Self {
@@ -269,8 +272,12 @@ pub struct AuditPage {
     pub next: Option<u64>,
 }
 
-impl AuditPage {
-    pub fn decode(bytes: &[u8], environment: &str, request: &ListAudit) -> Result<Self, String> {
+impl TryFrom<(&[u8], &str, &ListAudit)> for AuditPage {
+    type Error = String;
+
+    fn try_from(
+        (bytes, environment, request): (&[u8], &str, &ListAudit),
+    ) -> Result<Self, Self::Error> {
         if bytes.len() > 2 * 1024 * 1024 || request.limit == 0 || request.limit > 128 {
             return Err("invalid audit response bounds".into());
         }
@@ -336,10 +343,16 @@ mod tests {
             "flags": {"account.cloud": false}, "draft": null, "history": []
         });
         let bytes = serde_json::to_vec(&value).unwrap();
-        assert!(Snapshot::decode(&bytes, "development").is_ok());
-        assert!(Snapshot::decode(&bytes, "production").is_err());
+        assert!(Snapshot::try_from((bytes.as_slice(), "development")).is_ok());
+        assert!(Snapshot::try_from((bytes.as_slice(), "production")).is_err());
         value["draft"] = serde_json::json!({"id": "draft", "revision": 2, "base_revision": 3, "reviewed_revision": 1, "flags": {"account.cloud":true}});
-        assert!(Snapshot::decode(&serde_json::to_vec(&value).unwrap(), "development").is_err());
+        assert!(
+            Snapshot::try_from((
+                serde_json::to_vec(&value).unwrap().as_slice(),
+                "development"
+            ))
+            .is_err()
+        );
     }
 
     #[test]
@@ -352,7 +365,13 @@ mod tests {
                 {"operation_id":"b", "draft_id":"e", "draft_revision":1, "revision":2, "actor":"operator", "created_at":2, "flags":{}}
             ]
         });
-        assert!(Snapshot::decode(&serde_json::to_vec(&value).unwrap(), "development").is_err());
+        assert!(
+            Snapshot::try_from((
+                serde_json::to_vec(&value).unwrap().as_slice(),
+                "development"
+            ))
+            .is_err()
+        );
     }
 
     #[test]
@@ -366,11 +385,11 @@ mod tests {
             {"operation_id":"eight","draft_id":"eight","draft_revision":1,"revision":8,"actor":"operator","created_at":1,"flags":{}}
         ]});
         assert!(
-            AuditPage::decode(
-                &serde_json::to_vec(&valid).unwrap(),
+            AuditPage::try_from((
+                serde_json::to_vec(&valid).unwrap().as_slice(),
                 "development",
-                &request
-            )
+                &request,
+            ))
             .is_ok()
         );
         for fault in 0..5 {
@@ -384,11 +403,11 @@ mod tests {
                 _ => unreachable!(),
             }
             assert!(
-                AuditPage::decode(
-                    &serde_json::to_vec(&value).unwrap(),
+                AuditPage::try_from((
+                    serde_json::to_vec(&value).unwrap().as_slice(),
                     "development",
-                    &request
-                )
+                    &request,
+                ))
                 .is_err()
             );
         }

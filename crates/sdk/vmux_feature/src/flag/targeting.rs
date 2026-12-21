@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::fmt;
 
 #[cfg(feature = "ecs")]
 use bevy_ecs::prelude::Component;
@@ -41,89 +42,52 @@ impl Configuration {
     }
 }
 
-pub struct ConfigurationOps<'a>(pub &'a Configuration);
-
-impl ConfigurationOps<'_> {
-    pub fn encode(&self) -> String {
-        serde_json::to_string(self.0).expect("validated flag configuration")
+impl fmt::Display for Configuration {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&serde_json::to_string(self).expect("validated flag configuration"))
     }
+}
 
-    pub(crate) fn legacy_boolean(&self) -> Option<bool> {
-        if self.0.variant.is_some()
-            || !self.0.rules.is_empty()
-            || self.0.experiment_generation.is_some()
+pub(crate) struct LegacyBoolean(pub(crate) bool);
+
+impl TryFrom<&Configuration> for LegacyBoolean {
+    type Error = &'static str;
+
+    fn try_from(configuration: &Configuration) -> Result<Self, Self::Error> {
+        if configuration.variant.is_some()
+            || !configuration.rules.is_empty()
+            || configuration.experiment_generation.is_some()
         {
-            return None;
+            return Err("typed flag cannot use legacy boolean representation");
         }
-        match self.0.value {
-            Value::Boolean(value) => Some(value),
-            _ => None,
+        match configuration.value {
+            Value::Boolean(value) => Ok(Self(value)),
+            _ => Err("typed flag cannot use legacy boolean representation"),
         }
     }
+}
 
-    pub fn validate(&self) -> Result<(), String> {
-        self.0.value.validate()?;
-        Self::identifier(&self.0.variant)?;
-        Self::identifier(&self.0.experiment_generation)?;
-        if self.0.rules.len() > 32 {
+pub(crate) struct ValidConfiguration;
+
+impl TryFrom<&Configuration> for ValidConfiguration {
+    type Error = String;
+
+    fn try_from(configuration: &Configuration) -> Result<Self, Self::Error> {
+        configuration.value.validate()?;
+        for identifier in [&configuration.variant, &configuration.experiment_generation] {
+            if let Some(value) = identifier
+                && (value.is_empty() || value.len() > 128 || value.chars().any(char::is_control))
+            {
+                return Err("invalid flag variant or experiment generation".into());
+            }
+        }
+        if configuration.rules.len() > 32 {
             return Err("too many targeting rules".into());
         }
-        for rule in &self.0.rules {
-            rule.validate(self.0.value.value_type())?;
+        for rule in &configuration.rules {
+            rule.validate(configuration.value.value_type())?;
         }
-        Ok(())
-    }
-
-    fn identifier(value: &Option<String>) -> Result<(), String> {
-        if let Some(value) = value
-            && (value.is_empty() || value.len() > 128 || value.chars().any(char::is_control))
-        {
-            return Err("invalid flag variant or experiment generation".into());
-        }
-        Ok(())
-    }
-
-    #[cfg(any(feature = "ecs", test))]
-    pub(crate) fn hash(&self, digest: &mut Sha256) {
-        let value = serde_json::to_value(self.0).expect("validated flag configuration");
-        Self::hash_json(&value, digest);
-    }
-
-    #[cfg(any(feature = "ecs", test))]
-    fn hash_json(value: &serde_json::Value, digest: &mut Sha256) {
-        match value {
-            serde_json::Value::Null => digest.update([0]),
-            serde_json::Value::Bool(value) => digest.update([1, u8::from(*value)]),
-            serde_json::Value::Number(value) => {
-                let value = value.to_string();
-                digest.update([2]);
-                digest.update((value.len() as u64).to_be_bytes());
-                digest.update(value.as_bytes());
-            }
-            serde_json::Value::String(value) => {
-                digest.update([3]);
-                digest.update((value.len() as u64).to_be_bytes());
-                digest.update(value.as_bytes());
-            }
-            serde_json::Value::Array(values) => {
-                digest.update([4]);
-                digest.update((values.len() as u64).to_be_bytes());
-                for value in values {
-                    Self::hash_json(value, digest);
-                }
-            }
-            serde_json::Value::Object(values) => {
-                let mut entries = values.iter().collect::<Vec<_>>();
-                entries.sort_by_key(|(left, _)| *left);
-                digest.update([5]);
-                digest.update((entries.len() as u64).to_be_bytes());
-                for (key, value) in entries {
-                    digest.update((key.len() as u64).to_be_bytes());
-                    digest.update(key.as_bytes());
-                    Self::hash_json(value, digest);
-                }
-            }
-        }
+        Ok(Self)
     }
 }
 
@@ -145,7 +109,11 @@ impl Rule {
         if self.value.value_type() != expected || self.conditions.len() > 32 {
             return Err("incompatible targeting rule".into());
         }
-        ConfigurationOps::identifier(&self.variant)?;
+        if let Some(value) = &self.variant
+            && (value.is_empty() || value.len() > 128 || value.chars().any(char::is_control))
+        {
+            return Err("invalid flag variant or experiment generation".into());
+        }
         for condition in &self.conditions {
             condition.validate()?;
         }
@@ -393,7 +361,7 @@ mod tests {
             "rules":[{"conditions":[{"attribute":"platform","operator":"equal","values":[{"String":"macos"}]}],"value":{"Boolean":true}}]
         }"#;
         let valid: Configuration = serde_json::from_str(source).unwrap();
-        ConfigurationOps(&valid).validate().unwrap();
+        ValidConfiguration::try_from(&valid).unwrap();
         for invalid in [
             source.replace("\"equal\"", "\"evaluate_script\""),
             source.replace("\"platform\"", "\"access_token\""),
@@ -410,7 +378,7 @@ mod tests {
             source.replace("\"equal\"", "\"semver_matches\""),
         ] {
             let configuration: Configuration = serde_json::from_str(&invalid).unwrap();
-            assert!(ConfigurationOps(&configuration).validate().is_err());
+            assert!(ValidConfiguration::try_from(&configuration).is_err());
         }
     }
 }

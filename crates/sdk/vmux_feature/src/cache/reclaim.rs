@@ -93,7 +93,10 @@ impl ClearAuthority<'_, '_> {
             || proof.source_revision != credential_revision.0
             || proof.generation != generation.0
             || proof.revision != revision.0
-            || !crate::http::AuthenticationOps(proof).permits(definition.scope, context)
+            || !proof
+                .contexts
+                .iter()
+                .any(|captured| captured.scope == definition.scope && captured.context == *context)
             || context.subject.kind != SubjectKind::Installation
             || context.subject.key != binding.installation
         {

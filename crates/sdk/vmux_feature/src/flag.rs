@@ -1,9 +1,14 @@
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
-pub use assignment::{Assignment, AssignmentOps};
+pub use assignment::Assignment;
+#[cfg(feature = "cache")]
+pub(crate) use assignment::ValidatedAssignment;
 pub use context::{Attribute, Context, ContextFailure, ContextOps, Subject, SubjectKind};
 pub use decision::{CastError, Decision, Details, Reason, Retention, Snapshot, Source};
-pub use targeting::{Condition, Configuration, ConfigurationOps, Operator, Rollout, Rule};
+pub use targeting::{Condition, Configuration, Operator, Rollout, Rule};
+pub(crate) use targeting::{LegacyBoolean, ValidConfiguration};
 
 mod assignment;
 mod context;
@@ -27,7 +32,28 @@ impl Value {
         }
     }
 
-    pub fn encode(&self) -> String {
+    pub fn value_type(&self) -> ValueType {
+        match self {
+            Self::Boolean(_) => ValueType::Boolean,
+            Self::String(_) => ValueType::String,
+            Self::Integer(_) => ValueType::Integer,
+            Self::Float(_) => ValueType::Float,
+            Self::Json(_) => ValueType::Json,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if let Self::Float(value) = self
+            && !value.is_finite()
+        {
+            return Err("flag float must be finite".into());
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for Value {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let value = match self {
             Self::Boolean(value) => serde_json::Value::Bool(*value),
             Self::String(value) => serde_json::Value::String(value.clone()),
@@ -35,10 +61,14 @@ impl Value {
             Self::Float(value) => serde_json::json!(value),
             Self::Json(value) => value.clone(),
         };
-        value.to_string()
+        formatter.write_str(&value.to_string())
     }
+}
 
-    pub fn decode(value_type: ValueType, text: &str) -> Result<Self, String> {
+impl TryFrom<(ValueType, &str)> for Value {
+    type Error = String;
+
+    fn try_from((value_type, text): (ValueType, &str)) -> Result<Self, Self::Error> {
         if text.len() > 16384 {
             return Err("flag value exceeds 16 KiB".into());
         }
@@ -58,25 +88,6 @@ impl Value {
         };
         result.validate()?;
         Ok(result)
-    }
-
-    pub fn value_type(&self) -> ValueType {
-        match self {
-            Self::Boolean(_) => ValueType::Boolean,
-            Self::String(_) => ValueType::String,
-            Self::Integer(_) => ValueType::Integer,
-            Self::Float(_) => ValueType::Float,
-            Self::Json(_) => ValueType::Json,
-        }
-    }
-
-    pub fn validate(&self) -> Result<(), String> {
-        if let Self::Float(value) = self
-            && !value.is_finite()
-        {
-            return Err("flag float must be finite".into());
-        }
-        Ok(())
     }
 }
 
@@ -168,5 +179,25 @@ impl Declaration {
             return Err(format!("flag {} RetainOff requires a boolean", self.key));
         }
         Ok(())
+    }
+
+    pub fn decide(
+        &self,
+        context: &Context,
+        configuration: Option<&Configuration>,
+        snapshot: Option<&Snapshot>,
+        development_override: Option<&Value>,
+        retention: Retention,
+        now: u64,
+    ) -> Result<Decision<Value>, String> {
+        Decision::try_from((
+            self,
+            context,
+            configuration,
+            snapshot,
+            development_override,
+            retention,
+            now,
+        ))
     }
 }

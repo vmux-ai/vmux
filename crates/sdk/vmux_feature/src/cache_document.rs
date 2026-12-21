@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::flag::Assignment;
+use crate::flag::{Assignment, ValidatedAssignment};
 use crate::snapshot::Document;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -33,24 +33,6 @@ impl Envelope {
         }
     }
 
-    pub(crate) fn decode(bytes: &[u8]) -> Result<Self, String> {
-        if bytes.len() > 16 * 1024 * 1024 {
-            return Err("feature cache exceeds 16 MiB".into());
-        }
-        let envelope: Self = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
-        envelope.validate()?;
-        Ok(envelope)
-    }
-
-    pub(crate) fn encode(&self) -> Result<Vec<u8>, String> {
-        self.validate()?;
-        let bytes = serde_json::to_vec(self).map_err(|error| error.to_string())?;
-        if bytes.len() > 16 * 1024 * 1024 {
-            return Err("feature cache exceeds 16 MiB".into());
-        }
-        Ok(bytes)
-    }
-
     fn validate(&self) -> Result<(), String> {
         if !matches!(self.schema_version, 1 | 2)
             || self.snapshots.len() > 256
@@ -76,7 +58,7 @@ impl Envelope {
         }
         let mut assignments = BTreeSet::new();
         for assignment in &self.assignments {
-            crate::flag::AssignmentOps(assignment).validate()?;
+            ValidatedAssignment::try_from(assignment)?;
             let key = (
                 &assignment.environment,
                 &assignment.generation,
@@ -100,6 +82,32 @@ impl Envelope {
             }
         }
         RetainedRecords(&self.retained).validate()
+    }
+}
+
+impl TryFrom<&[u8]> for Envelope {
+    type Error = String;
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
+        if bytes.len() > 16 * 1024 * 1024 {
+            return Err("feature cache exceeds 16 MiB".into());
+        }
+        let envelope: Self = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+        envelope.validate()?;
+        Ok(envelope)
+    }
+}
+
+impl TryFrom<&Envelope> for Vec<u8> {
+    type Error = String;
+
+    fn try_from(envelope: &Envelope) -> Result<Self, Self::Error> {
+        envelope.validate()?;
+        let bytes = serde_json::to_vec(envelope).map_err(|error| error.to_string())?;
+        if bytes.len() > 16 * 1024 * 1024 {
+            return Err("feature cache exceeds 16 MiB".into());
+        }
+        Ok(bytes)
     }
 }
 

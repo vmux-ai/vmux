@@ -339,7 +339,7 @@ fn authenticated_newer_on_is_durable_before_reopening_and_survives_offline_resta
             .next()
             .unwrap();
         assert_eq!(receipt.revision, 7);
-        let persisted = Envelope::decode(&std::fs::read(&path).unwrap()).unwrap();
+        let persisted = Envelope::try_from(std::fs::read(&path).unwrap().as_slice()).unwrap();
         assert!(persisted.retained.is_empty());
         assert_eq!(persisted.snapshots[0].document.revision, 7);
     }
@@ -398,7 +398,7 @@ fn changed_context_cancels_a_queued_clear_without_replacing_the_retained_disable
             .resource::<Messages<RetentionCleared>>()
             .is_empty()
     );
-    let persisted = Envelope::decode(&std::fs::read(path).unwrap()).unwrap();
+    let persisted = Envelope::try_from(std::fs::read(path).unwrap().as_slice()).unwrap();
     assert_eq!(persisted.retained[0].revision, 6);
 }
 
@@ -427,7 +427,7 @@ fn pending_clear_restart_keeps_off_before_authority_loss_can_be_repaired() {
     let result = request.run();
     assert!(result.error.is_none(), "real pending-journal write failed");
     let bytes = std::fs::read(&path).unwrap();
-    let persisted = Envelope::decode(&bytes).unwrap();
+    let persisted = Envelope::try_from(bytes.as_slice()).unwrap();
     assert!(!persisted.clear.as_ref().unwrap().admitted);
     assert_eq!(persisted.retained[0].revision, 6);
     std::fs::write(&interrupted, bytes).unwrap();
@@ -509,7 +509,7 @@ fn a_newer_off_during_clear_stays_closed_and_keeps_the_newest_durable_disable() 
             .is_empty()
     );
     assert_eq!(
-        Envelope::decode(&std::fs::read(&path).unwrap())
+        Envelope::try_from(std::fs::read(&path).unwrap().as_slice())
             .unwrap()
             .retained[0]
             .revision,
@@ -568,7 +568,7 @@ fn failed_clear_wakes_for_same_operation_retry_and_never_acknowledges_uncertain_
                 .is_empty()
         );
         assert!(
-            !Envelope::decode(&std::fs::read(&path).unwrap())
+            !Envelope::try_from(std::fs::read(&path).unwrap().as_slice())
                 .unwrap()
                 .retained
                 .is_empty()
@@ -589,7 +589,7 @@ fn failed_clear_wakes_for_same_operation_retry_and_never_acknowledges_uncertain_
         assert_eq!(receipt.operation, operation);
         assert!(fixture.app.world().get::<Current>(fixture.live).unwrap().0);
         assert!(
-            Envelope::decode(&std::fs::read(path).unwrap())
+            Envelope::try_from(std::fs::read(path).unwrap().as_slice())
                 .unwrap()
                 .retained
                 .is_empty()
@@ -632,7 +632,7 @@ fn an_authenticated_snapshot_for_another_account_cannot_clear_retention() {
             .is_empty()
     );
     assert_eq!(
-        Envelope::decode(&std::fs::read(path).unwrap())
+        Envelope::try_from(std::fs::read(path).unwrap().as_slice())
             .unwrap()
             .retained[0]
             .revision,
@@ -648,7 +648,7 @@ fn snapshot_restart_restores_only_the_selected_identity_and_preserves_the_lease(
         let mut writer = Fixture::new(&path, "account-a");
         writer.ready().unwrap();
         let receipt = writer.save("account-a", 7, true);
-        let envelope = Envelope::decode(&std::fs::read(&path).unwrap()).unwrap();
+        let envelope = Envelope::try_from(std::fs::read(&path).unwrap().as_slice()).unwrap();
         assert_eq!(envelope.operation, Some(receipt.operation));
         assert_eq!(envelope.sequence, receipt.sequence);
     }
@@ -713,7 +713,7 @@ fn expired_snapshot_and_changed_identity_do_not_clear_a_durable_disable() {
         assignments: Vec::new(),
         clear: None,
     };
-    std::fs::write(&path, envelope.encode().unwrap()).unwrap();
+    std::fs::write(&path, Vec::<u8>::try_from(&envelope).unwrap()).unwrap();
     let mut fixture = Fixture::new(&path, "account-b");
     fixture.ready().unwrap();
     assert!(!fixture.app.world().get::<Current>(fixture.live).unwrap().0);
@@ -768,7 +768,7 @@ fn a_competing_cache_writer_cannot_replace_a_live_writer() {
     assert!(second.ready().is_err());
     first.save("anonymous", 1, false);
     assert_eq!(
-        Envelope::decode(&std::fs::read(path).unwrap())
+        Envelope::try_from(std::fs::read(path).unwrap().as_slice())
             .unwrap()
             .sequence,
         1
@@ -841,7 +841,7 @@ fn a_type_error_default_false_cannot_be_saved_as_a_cloud_disable() {
         .world_mut()
         .query_filtered::<Entity, With<Retained>>();
     assert_eq!(records.iter(fixture.app.world()).count(), 0);
-    let envelope = Envelope::decode(&std::fs::read(&path).unwrap()).unwrap();
+    let envelope = Envelope::try_from(std::fs::read(&path).unwrap().as_slice()).unwrap();
     assert!(envelope.retained.is_empty());
 }
 
@@ -901,7 +901,7 @@ fn accepted_cloud_off_closes_immediately_and_survives_expired_offline_restart() 
             std::thread::sleep(Duration::from_millis(1));
         };
         assert_eq!(receipt.evaluation, fixture.live);
-        let persisted = Envelope::decode(&std::fs::read(&path).unwrap()).unwrap();
+        let persisted = Envelope::try_from(std::fs::read(&path).unwrap().as_slice()).unwrap();
         assert_eq!(persisted.retained[0].revision, 6);
         fixture.idle();
     }
