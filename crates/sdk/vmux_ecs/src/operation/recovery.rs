@@ -11,17 +11,15 @@ pub(super) struct OperationRecoveryPlugin;
 
 impl Plugin for OperationRecoveryPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<DeadlinePlugin<TimeoutDeadline>>() {
-            app.add_plugins(DeadlinePlugin::<TimeoutDeadline>::default());
-        }
-        if !app.is_plugin_added::<DeadlinePlugin<RetryDeadline>>() {
-            app.add_plugins(DeadlinePlugin::<RetryDeadline>::default());
-        }
-        app.add_observer(arm_timeout)
-            .add_observer(clear_timeout)
-            .add_observer(on_timeout)
-            .add_observer(retry_requested)
-            .add_observer(on_retry_due);
+        app.add_plugins((
+            DeadlinePlugin::<TimeoutDeadline>::default(),
+            DeadlinePlugin::<RetryDeadline>::default(),
+        ))
+        .add_observer(arm_timeout)
+        .add_observer(clear_timeout)
+        .add_observer(on_timeout)
+        .add_observer(retry_requested)
+        .add_observer(on_retry_due);
     }
 }
 

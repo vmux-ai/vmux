@@ -38,30 +38,6 @@ enum InstallStage {
 
 impl Plugin for InstallPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_tool::io::ObservationIoPlugin>() {
-            app.add_plugins(vmux_tool::io::ObservationIoPlugin);
-        }
-        if !app.is_plugin_added::<activation::PackageActivationPlugin>() {
-            app.add_plugins(activation::PackageActivationPlugin);
-        }
-        if !app.is_plugin_added::<JobPlugin<CreateTemporary>>() {
-            app.add_plugins(JobPlugin::<CreateTemporary>::default());
-        }
-        if !app.is_plugin_added::<JobPlugin<CloseTemporary>>() {
-            app.add_plugins(JobPlugin::<CloseTemporary>::default());
-        }
-        if !app.is_plugin_added::<JobPlugin<Download>>() {
-            app.add_plugins(JobPlugin::<Download>::default());
-        }
-        if !app.is_plugin_added::<JobPlugin<Extract>>() {
-            app.add_plugins(JobPlugin::<Extract>::default());
-        }
-        if !app.is_plugin_added::<JobPlugin<MakeExecutable>>() {
-            app.add_plugins(JobPlugin::<MakeExecutable>::default());
-        }
-        if !app.is_plugin_added::<JobPlugin<WriteReceipt>>() {
-            app.add_plugins(JobPlugin::<WriteReceipt>::default());
-        }
         app.add_message::<Retry>()
             .configure_sets(
                 Update,
@@ -76,12 +52,26 @@ impl Plugin for InstallPlugin {
                     .before(vmux_job::JobSet::Submit),
             )
             .add_plugins((
+                activation::PackageActivationPlugin,
+                JobPlugin::<CreateTemporary>::default(),
+                JobPlugin::<CloseTemporary>::default(),
+                JobPlugin::<Download>::default(),
+                JobPlugin::<Extract>::default(),
+                JobPlugin::<MakeExecutable>::default(),
+                JobPlugin::<WriteReceipt>::default(),
                 JobPlugin::<Prepare>::default(),
                 JobPlugin::<Link>::default(),
                 staging::StagingPlugin,
                 acquire::AcquirePlugin,
                 finalize::FinalizePlugin,
             ));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<vmux_tool::io::ObservationIoPlugin>(),
+            "InstallPlugin requires vmux_tool::io::ObservationIoPlugin"
+        );
     }
 }
 

@@ -179,7 +179,11 @@ impl Fixture {
             WakeChannel(wake),
         ))))
         .insert_resource(MetadataEndpoint(format!("http://{address}/release")))
-        .add_plugins((InstallPlugin, MetadataFixturePlugin));
+        .add_plugins((
+            vmux_tool::io::ObservationIoPlugin,
+            InstallPlugin,
+            MetadataFixturePlugin,
+        ));
         let package = app.world_mut().spawn(package).id();
         let operation = app
             .world_mut()

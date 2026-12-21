@@ -13,21 +13,21 @@ pub(super) struct RemovePlugin;
 
 impl Plugin for RemovePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<JobPlugin<Unlink>>() {
-            app.add_plugins(JobPlugin::<Unlink>::default());
-        }
-        app.add_plugins(JobPlugin::<Remove>::default())
-            .add_systems(
-                Update,
-                (cancel, begin, read, unlinked, removed)
-                    .chain()
-                    .after(super::install_runtime::InstallSet)
-                    .before(vmux_job::JobSet::Submit),
-            )
-            .add_systems(
-                PostUpdate,
-                (drain, wake).chain().after(vmux_job::JobSet::Cleanup),
-            );
+        app.add_plugins((
+            JobPlugin::<Unlink>::default(),
+            JobPlugin::<Remove>::default(),
+        ))
+        .add_systems(
+            Update,
+            (cancel, begin, read, unlinked, removed)
+                .chain()
+                .after(super::install_runtime::InstallSet)
+                .before(vmux_job::JobSet::Submit),
+        )
+        .add_systems(
+            PostUpdate,
+            (drain, wake).chain().after(vmux_job::JobSet::Cleanup),
+        );
     }
 }
 
