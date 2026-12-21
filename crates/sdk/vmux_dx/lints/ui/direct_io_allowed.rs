@@ -22,18 +22,20 @@ struct DiskReader<'w> {
 
 impl DiskReader<'_> {
     fn read(&self, name: &str) -> Option<Vec<u8>> {
-        std::fs::read(self.root.0.join(name)).ok()
+        std::fs::metadata(self.root.0.join(name))
+            .ok()
+            .map(|_| Vec::new())
     }
 }
 
 fn sync_assets(reader: DiskReader, root: Res<AssetRoot>) {
     let _ = reader.read("index.css");
-    let _ = std::fs::read(root.0.join("app.css"));
+    let _ = std::fs::metadata(root.0.join("app.css"));
     let _ = TcpListener::bind("127.0.0.1:0");
 }
 
 fn on_load(trigger: On<LoadAsset>, root: Res<AssetRoot>) {
-    let _ = std::fs::read(root.0.join(&trigger.event().name));
+    let _ = std::fs::metadata(root.0.join(&trigger.event().name));
 }
 
 struct DemoPlugin;

@@ -359,6 +359,14 @@ impl Fixture {
         self.verify(name, output, expected, code);
     }
 
+    fn write_src(&self, relative: &str, contents: &str) {
+        let path = self.directory.path().join("src").join(relative);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(path, contents).unwrap();
+    }
+
     fn check_lib(&self, name: &str, code: &str, rustflags: &str, expected: &[&str]) {
         let output = Command::new("cargo")
             .env("DYLINT_RUSTFLAGS", rustflags)
@@ -858,28 +866,25 @@ fn direct_io_allows_systems_observers_system_params_and_platform_and_rejects_ecs
         ],
     );
 
-    let src_dir = fixture.directory.path().join("src");
-    std::fs::create_dir_all(src_dir.join("platform")).unwrap();
-    std::fs::write(src_dir.join("lib.rs"), "mod platform;\n").unwrap();
-    std::fs::write(src_dir.join("platform.rs"), "pub mod fallback;\n").unwrap();
-    std::fs::write(
-        src_dir.join("platform/fallback.rs"),
+    fixture.write_src("lib.rs", "mod platform;\n");
+    fixture.write_src("platform.rs", "pub mod fallback;\n");
+    fixture.write_src(
+        "platform/fallback.rs",
         r#"use std::path::Path;
 
 pub struct PlatformBridge;
 
 impl PlatformBridge {
     pub fn read(path: &Path) -> Option<Vec<u8>> {
-        std::fs::read(path).ok()
+        std::fs::metadata(path).ok().map(|_| Vec::new())
     }
 }
 
 pub fn read_fallback(path: &Path) -> Option<Vec<u8>> {
-    std::fs::read(path).ok()
+    std::fs::metadata(path).ok().map(|_| Vec::new())
 }
 "#,
-    )
-    .unwrap();
+    );
     fixture.check_lib(
         "fallback",
         "vmux_ecs_driver_io",

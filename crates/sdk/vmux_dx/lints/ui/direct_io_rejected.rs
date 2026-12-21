@@ -8,7 +8,7 @@ struct AssetConfig(PathBuf);
 
 impl AssetConfig {
     fn read(&self, name: &str) -> Option<Vec<u8>> {
-        std::fs::read(self.0.join(name)).ok()
+        std::fs::metadata(self.0.join(name)).ok().map(|_| Vec::new())
     }
 }
 
@@ -17,7 +17,7 @@ struct AssetPath(PathBuf);
 
 impl AssetPath {
     fn read(&self, name: &str) -> Option<Vec<u8>> {
-        std::fs::read(self.0.join(name)).ok()
+        std::fs::metadata(self.0.join(name)).ok().map(|_| Vec::new())
     }
 }
 
@@ -27,12 +27,12 @@ struct DomainHelper {
 
 impl DomainHelper {
     fn read(&self, name: &str) -> Option<Vec<u8>> {
-        std::fs::read(self.root.join(name)).ok()
+        std::fs::metadata(self.root.join(name)).ok().map(|_| Vec::new())
     }
 }
 
 fn unregistered_free_read(path: &std::path::Path) -> Option<Vec<u8>> {
-    std::fs::read(path).ok()
+    std::fs::metadata(path).ok().map(|_| Vec::new())
 }
 
 fn use_assets(config: Res<AssetConfig>, paths: Query<&AssetPath>) {
@@ -47,7 +47,7 @@ fn use_assets(config: Res<AssetConfig>, paths: Query<&AssetPath>) {
     }
 }
 
-struct DemoPlugin;
+pub struct DemoPlugin;
 
 impl Plugin for DemoPlugin {
     fn build(&self, app: &mut App) {
