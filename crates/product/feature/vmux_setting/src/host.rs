@@ -4,8 +4,7 @@ use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::*;
 pub use state::Settings;
 pub use tool::SettingToolPlugin;
-use vmux_command::ReadCommandRequests;
-use vmux_ecs::{PageOpenRequest, PageOpenTarget};
+use vmux_ecs::{DomainSet, PageOpenRequest, PageOpenTarget, PipelinePlugin};
 
 pub(crate) use crate::runtime::{
     SettingsDocument, SettingsPatch, SettingsRuntimePlugin, SettingsSaveRequest, SettingsSyncSet,
@@ -25,6 +24,7 @@ impl Plugin for SettingsPlugin {
         #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
         app.add_plugins(crate::ui::SettingsPage::plugin());
         app.add_plugins((
+            PipelinePlugin,
             agent::AgentSettingsPlugin,
             SettingsRuntimePlugin,
             SettingToolPlugin,
@@ -33,7 +33,7 @@ impl Plugin for SettingsPlugin {
             appearance::AppearancePlugin,
         ))
         .add_message::<vmux_ecs::page::SettingsPageSpawnRequest>()
-        .add_systems(Update, respond_settings_spawn.in_set(ReadCommandRequests));
+        .add_systems(Update, respond_settings_spawn.in_set(DomainSet::Domain));
     }
 }
 

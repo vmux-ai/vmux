@@ -2,8 +2,7 @@ use std::collections::HashSet;
 
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, WindowMode, WindowPosition};
-use vmux_ecs::LastActivatedAt;
-use vmux_ecs::PageMetadata;
+use vmux_ecs::{LastActivatedAt, PageMetadata, PipelinePlugin, PresentSet};
 use vmux_layout::stack::{CloseStackRequest, Stack};
 
 use super::super::manager_page::popup;
@@ -21,7 +20,8 @@ pub(super) struct LifecyclePlugin;
 
 impl Plugin for LifecyclePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn)
+        app.add_plugins(PipelinePlugin)
+            .add_systems(Startup, spawn)
             .add_systems(
                 Update,
                 (open, route_close, host_update)
@@ -30,8 +30,10 @@ impl Plugin for LifecyclePlugin {
                     .after(DrainBridgeSet),
             )
             .add_systems(
-                Update,
-                sync.in_set(SyncWindowsSet).after(ExtensionProjectionSet),
+                PostUpdate,
+                sync.in_set(SyncWindowsSet)
+                    .in_set(PresentSet::Present)
+                    .after(ExtensionProjectionSet),
             );
     }
 }

@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentQueryResult, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
 use vmux_inspect::{
-    InspectDiffPrepared, InspectEntityResponse, InspectGraphResponse, InspectProbeUpdateSet,
+    InspectDiffPrepared, InspectEntityResponse, InspectGraphResponse, InspectProbeSet,
     InspectResourceResponse, InspectRuntimesResponse, InspectSnapshotCaptured,
     InspectSnapshotsListed, InspectTraceQueryResponse, InspectWorldResponse, diff as inspect_diff,
 };
@@ -15,7 +15,7 @@ pub(super) struct ToolAnswerPlugin;
 impl Plugin for ToolAnswerPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
-            Update,
+            Last,
             (
                 runtimes,
                 graph,
@@ -27,7 +27,7 @@ impl Plugin for ToolAnswerPlugin {
                 diff,
                 trace,
             )
-                .after(InspectProbeUpdateSet),
+                .after(InspectProbeSet::Finish),
         );
     }
 }

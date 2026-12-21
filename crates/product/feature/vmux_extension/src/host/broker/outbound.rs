@@ -3,11 +3,10 @@ use std::time::Instant;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use vmux_ecs::SequenceCounter;
+use vmux_ecs::{PipelinePlugin, PresentSet, SequenceCounter};
 
 use crate::protocol::{ApiEvent, BridgeServerMessage, ExtensionApiError};
 
-use super::super::DrainBridgeSet;
 use super::super::bridge::{ExtensionBridge, ExtensionBridgeServer};
 use super::super::model::{ExtensionModel, ExtensionModelEvent};
 use super::super::project::ExtensionProjectionSet;
@@ -21,8 +20,8 @@ pub(super) struct OutboundPlugin;
 
 impl Plugin for OutboundPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
+        app.add_plugins(PipelinePlugin).add_systems(
+            PostUpdate,
             (
                 send_fatal,
                 resend_pending,
@@ -31,8 +30,8 @@ impl Plugin for OutboundPlugin {
                 fire_conformance_wake_timer,
             )
                 .chain()
-                .after(ExtensionProjectionSet)
-                .after(DrainBridgeSet),
+                .in_set(PresentSet::Present)
+                .after(ExtensionProjectionSet),
         );
     }
 }

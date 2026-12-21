@@ -14,8 +14,8 @@ use vmux_api::annotation::{
     AnnotationStatusRequest, AnnotationTool, AnnotationTrayToggleRequest, AnnotationUpdateRequest,
     VisualRegion,
 };
-use vmux_command::{CommandRuntimePlugin, ReadCommandRequests};
-use vmux_ecs::UiEvent;
+use vmux_command::CommandRuntimePlugin;
+use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent};
 
 use super::enrich::{
     AnnotationHoverSnapshotRequest, CachedDomNode, HoverCacheLookup, HoverSnapshotCache,
@@ -32,7 +32,8 @@ impl Plugin for IntakePlugin {
         if !app.is_plugin_added::<CommandRuntimePlugin>() {
             app.add_plugins(CommandRuntimePlugin);
         }
-        app.add_message::<AnnotateToggleRequest>()
+        app.add_plugins(PipelinePlugin)
+            .add_message::<AnnotateToggleRequest>()
             .add_observer(on_mode_toggle)
             .add_observer(on_tray_toggle)
             .add_observer(on_drag_start)
@@ -49,7 +50,7 @@ impl Plugin for IntakePlugin {
             .add_observer(on_status)
             .add_observer(on_delete)
             .add_observer(on_clear_resolved)
-            .add_systems(Update, toggle_mode.in_set(ReadCommandRequests));
+            .add_systems(Update, toggle_mode.in_set(DomainSet::Domain));
     }
 }
 

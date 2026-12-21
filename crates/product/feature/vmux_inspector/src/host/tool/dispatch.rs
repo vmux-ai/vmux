@@ -2,7 +2,6 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use serde::Deserialize;
-use vmux_api::BinEvent;
 use vmux_api::inspect::{TraceBoundary, TraceQuery, WorldInspectQuery};
 use vmux_api::protocol::{AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
@@ -11,31 +10,34 @@ use vmux_inspect::{
     InspectRuntimesRequest, InspectSnapshotCaptureRequest, InspectSnapshotsListRequest,
     InspectTraceControlRequest, InspectTraceQueryRequest, InspectWorldRequest,
 };
-use vmux_tool::{
-    AddedTool, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet,
-};
+use vmux_tool::{AddedTool, ToolDispatchSet, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
 
 use super::super::InspectCorrelationSeq;
-use super::{InspectToolRouteSet, PendingToolReply};
+use super::PendingToolReply;
 
 pub(super) struct ToolDispatchPlugin;
 
 impl Plugin for ToolDispatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (runtimes, graph, world, entity, snapshot, diff, trace).in_set(ToolDispatchSet),
-        )
-        .add_systems(
-            Update,
-            (
-                route_world_queries,
-                route_snapshot_queries,
-                route_trace_queries,
+        app.add_tool_query::<AgentInspectRuntimes>()
+            .add_tool_query::<AgentInspectGraph>()
+            .add_tool_query::<AgentInspectWorld>()
+            .add_tool_query::<AgentInspectEntity>()
+            .add_tool_query::<AgentInspectSnapshot>()
+            .add_tool_query::<AgentInspectDiff>()
+            .add_tool_query::<AgentInspectTrace>()
+            .add_systems(
+                Update,
+                (runtimes, graph, world, entity, snapshot, diff, trace).in_set(ToolDispatchSet),
             )
-                .in_set(InspectToolRouteSet)
-                .in_set(ToolQueryRouteSet),
-        );
+            .add_systems(
+                PostUpdate,
+                (
+                    route_world_queries,
+                    route_snapshot_queries,
+                    route_trace_queries,
+                ),
+            );
     }
 }
 
@@ -145,7 +147,6 @@ struct AgentInspectTrace {
 
 #[derive(SystemParam)]
 pub(super) struct ProbeRouter<'w, 's> {
-    handled: MessageWriter<'w, ToolQueryHandled>,
     seq: ResMut<'w, InspectCorrelationSeq>,
     commands: Commands<'w, 's>,
     service_requests: MessageWriter<'w, ServiceRequest>,
@@ -275,162 +276,122 @@ fn trace(
     }
 }
 
-fn route_world_queries(mut queries: MessageReader<ToolQueryRequest>, mut router: ProbeRouter) {
-    for request in queries.read() {
-        let id = request.query.id.as_str();
-        if id == AgentInspectRuntimes::id() {
-            router.handled.write(ToolQueryHandled(request.request_id));
-            match request.query.decode::<AgentInspectRuntimes>() {
-                Ok(Some(_)) => {
-                    let correlation_id = router.claim(request.request_id);
-                    router
-                        .runtimes
-                        .write(InspectRuntimesRequest { correlation_id });
-                }
-                Ok(None) => {}
-                Err(error) => router.fail(request.request_id, error),
-            }
-        } else if id == AgentInspectGraph::id() {
-            router.handled.write(ToolQueryHandled(request.request_id));
-            match request.query.decode::<AgentInspectGraph>() {
-                Ok(Some(_)) => {
-                    let correlation_id = router.claim(request.request_id);
-                    router.graphs.write(InspectGraphRequest { correlation_id });
-                }
-                Ok(None) => {}
-                Err(error) => router.fail(request.request_id, error),
-            }
-        } else if id == AgentInspectWorld::id() {
-            router.handled.write(ToolQueryHandled(request.request_id));
-            match request.query.decode::<AgentInspectWorld>() {
-                Ok(Some(args)) => {
-                    let correlation_id = router.claim(request.request_id);
-                    router.worlds.write(InspectWorldRequest {
-                        correlation_id,
-                        query: WorldInspectQuery {
-                            search: args.search,
-                            component_filter: args.component,
-                            plugin_owner: args.plugin,
-                            offset: args.offset,
-                            limit: args.limit,
-                        },
-                    });
-                }
-                Ok(None) => {}
-                Err(error) => router.fail(request.request_id, error),
-            }
-        } else if id == AgentInspectEntity::id() {
-            router.handled.write(ToolQueryHandled(request.request_id));
-            match request.query.decode::<AgentInspectEntity>() {
-                Ok(Some(args)) => {
-                    if let Some(entity) = args.entity {
-                        let correlation_id = router.claim(request.request_id);
-                        router.entities.write(InspectEntityRequest {
-                            correlation_id,
-                            entity,
-                        });
-                    } else if let Some(name) = args.resource {
-                        let correlation_id = router.claim(request.request_id);
-                        router.resources.write(InspectResourceRequest {
-                            correlation_id,
-                            name,
-                        });
-                    } else {
-                        router.fail(
-                            request.request_id,
-                            "inspect_entity requires either entity or resource".to_string(),
-                        );
-                    }
-                }
-                Ok(None) => {}
-                Err(error) => router.fail(request.request_id, error),
-            }
+fn route_world_queries(
+    mut runtimes: MessageReader<ToolQueryMessage<AgentInspectRuntimes>>,
+    mut graphs: MessageReader<ToolQueryMessage<AgentInspectGraph>>,
+    mut worlds: MessageReader<ToolQueryMessage<AgentInspectWorld>>,
+    mut entities: MessageReader<ToolQueryMessage<AgentInspectEntity>>,
+    mut router: ProbeRouter,
+) {
+    for request in runtimes.read() {
+        let correlation_id = router.claim(request.request_id);
+        router
+            .runtimes
+            .write(InspectRuntimesRequest { correlation_id });
+    }
+    for request in graphs.read() {
+        let correlation_id = router.claim(request.request_id);
+        router.graphs.write(InspectGraphRequest { correlation_id });
+    }
+    for request in worlds.read() {
+        let correlation_id = router.claim(request.request_id);
+        router.worlds.write(InspectWorldRequest {
+            correlation_id,
+            query: WorldInspectQuery {
+                search: request.payload.search.clone(),
+                component_filter: request.payload.component.clone(),
+                plugin_owner: request.payload.plugin.clone(),
+                offset: request.payload.offset,
+                limit: request.payload.limit,
+            },
+        });
+    }
+    for request in entities.read() {
+        if let Some(entity) = request.payload.entity {
+            let correlation_id = router.claim(request.request_id);
+            router.entities.write(InspectEntityRequest {
+                correlation_id,
+                entity,
+            });
+        } else if let Some(name) = &request.payload.resource {
+            let correlation_id = router.claim(request.request_id);
+            router.resources.write(InspectResourceRequest {
+                correlation_id,
+                name: name.clone(),
+            });
+        } else {
+            router.fail(
+                request.request_id,
+                "inspect_entity requires either entity or resource".to_string(),
+            );
         }
     }
 }
 
-fn route_snapshot_queries(mut queries: MessageReader<ToolQueryRequest>, mut router: ProbeRouter) {
-    for request in queries.read() {
-        let id = request.query.id.as_str();
-        if id == AgentInspectSnapshot::id() {
-            router.handled.write(ToolQueryHandled(request.request_id));
-            match request.query.decode::<AgentInspectSnapshot>() {
-                Ok(Some(args)) => {
-                    let correlation_id = router.claim(request.request_id);
-                    if args.capture {
-                        router.captures.write(InspectSnapshotCaptureRequest {
-                            correlation_id,
-                            label: args.label,
-                        });
-                    } else {
-                        router
-                            .lists
-                            .write(InspectSnapshotsListRequest { correlation_id });
-                    }
-                }
-                Ok(None) => {}
-                Err(error) => router.fail(request.request_id, error),
-            }
-        } else if id == AgentInspectDiff::id() {
-            router.handled.write(ToolQueryHandled(request.request_id));
-            match request.query.decode::<AgentInspectDiff>() {
-                Ok(Some(args)) => {
-                    let correlation_id = router.claim(request.request_id);
-                    router.diffs.write(InspectDiffPrepareRequest {
-                        correlation_id,
-                        before_id: args.before,
-                        live: args.after.is_none(),
-                        after_id: args.after,
-                    });
-                }
-                Ok(None) => {}
-                Err(error) => router.fail(request.request_id, error),
-            }
+fn route_snapshot_queries(
+    mut snapshots: MessageReader<ToolQueryMessage<AgentInspectSnapshot>>,
+    mut diffs: MessageReader<ToolQueryMessage<AgentInspectDiff>>,
+    mut router: ProbeRouter,
+) {
+    for request in snapshots.read() {
+        let correlation_id = router.claim(request.request_id);
+        if request.payload.capture {
+            router.captures.write(InspectSnapshotCaptureRequest {
+                correlation_id,
+                label: request.payload.label.clone(),
+            });
+        } else {
+            router
+                .lists
+                .write(InspectSnapshotsListRequest { correlation_id });
         }
+    }
+    for request in diffs.read() {
+        let correlation_id = router.claim(request.request_id);
+        router.diffs.write(InspectDiffPrepareRequest {
+            correlation_id,
+            before_id: request.payload.before.clone(),
+            live: request.payload.after.is_none(),
+            after_id: request.payload.after.clone(),
+        });
     }
 }
 
-fn route_trace_queries(mut queries: MessageReader<ToolQueryRequest>, mut router: ProbeRouter) {
-    for request in queries.read() {
-        if request.query.id.as_str() != AgentInspectTrace::id() {
-            continue;
+fn route_trace_queries(
+    mut traces: MessageReader<ToolQueryMessage<AgentInspectTrace>>,
+    mut router: ProbeRouter,
+) {
+    for request in traces.read() {
+        let args = &request.payload;
+        if args.recording.is_some() || args.clear {
+            router.trace_controls.write(InspectTraceControlRequest {
+                correlation_id: 0,
+                recording: args.recording,
+                clear: args.clear,
+            });
         }
-        router.handled.write(ToolQueryHandled(request.request_id));
-        match request.query.decode::<AgentInspectTrace>() {
-            Ok(Some(args)) => {
-                if args.recording.is_some() || args.clear {
-                    router.trace_controls.write(InspectTraceControlRequest {
-                        correlation_id: 0,
-                        recording: args.recording,
-                        clear: args.clear,
-                    });
-                }
-                let boundary = args.boundary.as_deref().and_then(|raw| match raw {
-                    "ui_to_host" | "UiToHost" => Some(TraceBoundary::UiToHost),
-                    "host_to_ui" | "HostToUi" => Some(TraceBoundary::HostToUi),
-                    "ecs" | "EcsMessage" => Some(TraceBoundary::EcsMessage),
-                    "job" | "process_job" | "ProcessJob" => Some(TraceBoundary::ProcessJob),
-                    "service" | "service_ipc" | "ServiceIpc" => Some(TraceBoundary::ServiceIpc),
-                    "mutation" | "inspector_mutation" | "InspectorMutation" => {
-                        Some(TraceBoundary::InspectorMutation)
-                    }
-                    _ => None,
-                });
-                let correlation_id = router.claim(request.request_id);
-                router.trace_queries.write(InspectTraceQueryRequest {
-                    correlation_id,
-                    query: TraceQuery {
-                        boundary,
-                        search: args.search,
-                        entity: args.entity,
-                        from_seq: args.from_seq,
-                        to_seq: args.to_seq,
-                        limit: args.limit,
-                    },
-                });
+        let boundary = args.boundary.as_deref().and_then(|raw| match raw {
+            "ui_to_host" | "UiToHost" => Some(TraceBoundary::UiToHost),
+            "host_to_ui" | "HostToUi" => Some(TraceBoundary::HostToUi),
+            "ecs" | "EcsMessage" => Some(TraceBoundary::EcsMessage),
+            "job" | "process_job" | "ProcessJob" => Some(TraceBoundary::ProcessJob),
+            "service" | "service_ipc" | "ServiceIpc" => Some(TraceBoundary::ServiceIpc),
+            "mutation" | "inspector_mutation" | "InspectorMutation" => {
+                Some(TraceBoundary::InspectorMutation)
             }
-            Ok(None) => {}
-            Err(error) => router.fail(request.request_id, error),
-        }
+            _ => None,
+        });
+        let correlation_id = router.claim(request.request_id);
+        router.trace_queries.write(InspectTraceQueryRequest {
+            correlation_id,
+            query: TraceQuery {
+                boundary,
+                search: args.search.clone(),
+                entity: args.entity,
+                from_seq: args.from_seq,
+                to_seq: args.to_seq,
+                limit: args.limit,
+            },
+        });
     }
 }

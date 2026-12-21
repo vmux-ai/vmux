@@ -648,9 +648,7 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
         ))
         .add_systems(
             Update,
-            record_capture_ids
-                .after(vmux_tool::ToolQueryRouteSet)
-                .before(vmux_inspect::InspectProbeUpdateSet),
+            record_capture_ids.before(vmux_inspect::InspectProbeUpdateSet),
         );
     let page = app.world_mut().spawn(InspectorSession::default()).id();
     app.update();

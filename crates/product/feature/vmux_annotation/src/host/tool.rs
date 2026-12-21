@@ -1,19 +1,15 @@
 use std::time::SystemTime;
 
-use bevy_app::prelude::{App, Plugin, Update};
+use bevy_app::prelude::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Query,
-    Single,
+    Commands, Component, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, Query, Single,
 };
 use serde::Deserialize;
-use vmux_api::BinEvent;
 use vmux_api::annotation::{AnnotationAnchor, AnnotationItem, AnnotationStatus, VisualRegion};
-use vmux_api::protocol::{AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage};
+use vmux_api::protocol::{AgentQueryResult, AgentRequest, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{
-    AddedTool, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet,
-};
+use vmux_tool::{AddedTool, ToolDispatchSet, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
 
 use super::store::{AnnotationRecord, AnnotationRecords, AnnotationState, WallTimestamp};
 
@@ -24,25 +20,16 @@ impl Plugin for AnnotationToolPlugin {
         if !app.is_plugin_added::<FeaturePlugin<crate::Feature>>() {
             app.add_plugins(FeaturePlugin::<crate::Feature>::default());
         }
-        app.add_message::<ToolQueryRequest>()
-            .add_message::<ToolQueryHandled>()
-            .add_message::<ServiceRequest>()
+        app.add_tool_query::<AgentAnnotationList>()
+            .add_tool_query::<AgentAnnotationAdd>()
+            .add_tool_query::<AgentAnnotationResolve>()
             .add_message::<super::capture::AnnotationCaptureRequest>()
             .add_message::<super::enrich::AnnotationDomEnrichRequest>()
-            .add_message::<AnnotationListQuery>()
-            .add_message::<AnnotationAddQuery>()
-            .add_message::<AnnotationResolveQuery>()
             .add_systems(
                 Update,
                 (dispatch_list, dispatch_add, dispatch_resolve).in_set(ToolDispatchSet),
             )
-            .add_systems(Update, route_queries.in_set(ToolQueryRouteSet))
-            .add_systems(
-                Update,
-                (answer_list, answer_add, answer_resolve)
-                    .after(ToolQueryRouteSet)
-                    .in_set(super::AnnotationSet::Sync),
-            );
+            .add_systems(PostUpdate, (answer_list, answer_add, answer_resolve));
     }
 }
 
@@ -92,23 +79,6 @@ struct AgentAnnotationResolve {
     id: String,
 }
 
-#[derive(Message)]
-struct AnnotationListQuery {
-    request_id: AgentRequestId,
-}
-
-#[derive(Message)]
-struct AnnotationAddQuery {
-    request_id: AgentRequestId,
-    payload: AgentAnnotationAdd,
-}
-
-#[derive(Message)]
-struct AnnotationResolveQuery {
-    request_id: AgentRequestId,
-    id: String,
-}
-
 fn dispatch_list(mut commands: Commands, calls: Query<Entity, AddedTool<AnnotationListTool>>) {
     for entity in &calls {
         commands
@@ -152,68 +122,8 @@ fn dispatch_resolve(
     }
 }
 
-fn route_queries(
-    mut queries: MessageReader<ToolQueryRequest>,
-    mut handled: MessageWriter<ToolQueryHandled>,
-    mut list_writer: MessageWriter<AnnotationListQuery>,
-    mut add_writer: MessageWriter<AnnotationAddQuery>,
-    mut resolve_writer: MessageWriter<AnnotationResolveQuery>,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
-    for request in queries.read() {
-        if request.query.id == AgentAnnotationList::id() {
-            handled.write(ToolQueryHandled(request.request_id));
-            match request.query.decode::<AgentAnnotationList>() {
-                Ok(Some(_)) => {
-                    list_writer.write(AnnotationListQuery {
-                        request_id: request.request_id,
-                    });
-                }
-                Err(message) => {
-                    service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                        AgentQueryResult::text(request.request_id, Err(message)),
-                    )));
-                }
-                Ok(None) => {}
-            }
-        } else if request.query.id == AgentAnnotationAdd::id() {
-            handled.write(ToolQueryHandled(request.request_id));
-            match request.query.decode::<AgentAnnotationAdd>() {
-                Ok(Some(payload)) => {
-                    add_writer.write(AnnotationAddQuery {
-                        request_id: request.request_id,
-                        payload,
-                    });
-                }
-                Err(message) => {
-                    service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                        AgentQueryResult::text(request.request_id, Err(message)),
-                    )));
-                }
-                Ok(None) => {}
-            }
-        } else if request.query.id == AgentAnnotationResolve::id() {
-            handled.write(ToolQueryHandled(request.request_id));
-            match request.query.decode::<AgentAnnotationResolve>() {
-                Ok(Some(payload)) => {
-                    resolve_writer.write(AnnotationResolveQuery {
-                        request_id: request.request_id,
-                        id: payload.id,
-                    });
-                }
-                Err(message) => {
-                    service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                        AgentQueryResult::text(request.request_id, Err(message)),
-                    )));
-                }
-                Ok(None) => {}
-            }
-        }
-    }
-}
-
 fn answer_list(
-    mut queries: MessageReader<AnnotationListQuery>,
+    mut queries: MessageReader<ToolQueryMessage<AgentAnnotationList>>,
     records: Query<&AnnotationRecord>,
     state: Option<Single<&AnnotationState>>,
     mut service_requests: MessageWriter<ServiceRequest>,
@@ -242,7 +152,7 @@ fn answer_list(
 }
 
 fn answer_add(
-    mut queries: MessageReader<AnnotationAddQuery>,
+    mut queries: MessageReader<ToolQueryMessage<AgentAnnotationAdd>>,
     mut state: Option<Single<&mut AnnotationState>>,
     mut commands: Commands,
     mut capture_writer: MessageWriter<super::capture::AnnotationCaptureRequest>,
@@ -287,7 +197,7 @@ fn answer_add(
 }
 
 fn answer_resolve(
-    mut queries: MessageReader<AnnotationResolveQuery>,
+    mut queries: MessageReader<ToolQueryMessage<AgentAnnotationResolve>>,
     mut records: Query<&mut AnnotationRecord>,
     mut state: Option<Single<&mut AnnotationState>>,
     mut service_requests: MessageWriter<ServiceRequest>,
@@ -297,7 +207,7 @@ fn answer_resolve(
             Some(state) => {
                 let mut found = None;
                 for mut record in &mut records {
-                    if record.item.id == query.id {
+                    if record.item.id == query.payload.id {
                         record.item.status = AnnotationStatus::Resolved;
                         record.item.updated_at_secs = WallTimestamp(SystemTime::now()).secs();
                         state.dirty_store = true;
@@ -308,7 +218,7 @@ fn answer_resolve(
                 }
                 match found {
                     Some(item) => serde_json::to_string(&item).map_err(|error| error.to_string()),
-                    None => Err(format!("annotation '{}' not found", query.id)),
+                    None => Err(format!("annotation '{}' not found", query.payload.id)),
                 }
             }
             None => Err("annotation state is unavailable".to_string()),
@@ -323,6 +233,8 @@ fn answer_resolve(
 mod tests {
     use super::*;
     use crate::ActiveAnnotationSpace;
+    use vmux_api::protocol::AgentRequestId;
+    use vmux_tool::ToolQueryRequest;
 
     fn drain_result(app: &mut App, request_id: AgentRequestId) -> Result<String, String> {
         let mut reader = app

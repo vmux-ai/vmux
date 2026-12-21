@@ -5,8 +5,7 @@ use bevy::window::{PrimaryWindow, WindowPosition};
 use bevy_cef::prelude::HostWindow;
 use std::collections::HashMap;
 use vmux_browser::PopupWebview;
-use vmux_ecs::LastActivatedAt;
-use vmux_ecs::{Order, PageMetadata};
+use vmux_ecs::{LastActivatedAt, Order, PageMetadata, PipelinePlugin, PresentSet};
 use vmux_flex::prelude::Visibility;
 use vmux_layout::Loading;
 use vmux_layout::space::Space;
@@ -31,10 +30,11 @@ pub(crate) struct ExtensionProjectionSet;
 
 impl Plugin for ExtensionProjectPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<ExtensionModelEvent>()
+        app.add_plugins(PipelinePlugin)
+            .add_message::<ExtensionModelEvent>()
             .add_systems(Startup, spawn_model)
             .add_systems(
-                Update,
+                PostUpdate,
                 (
                     assign_ids,
                     bevy::ecs::schedule::ApplyDeferred,
@@ -42,8 +42,7 @@ impl Plugin for ExtensionProjectPlugin {
                 )
                     .chain()
                     .in_set(ExtensionProjectionSet)
-                    .after(vmux_layout::LayoutCefStateSet::Apply)
-                    .after(vmux_layout::stack::ComputeFocusSet),
+                    .in_set(PresentSet::ProjectUi),
             );
     }
 }
