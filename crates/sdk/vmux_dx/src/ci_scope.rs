@@ -24,6 +24,9 @@ pub struct Scope {
 
 impl Scope {
     pub(crate) fn policy(path: &Path) -> bool {
+        if path == Path::new("architecture.ron") {
+            return true;
+        }
         if path.file_name().is_none_or(|name| name != "ecs-policy.ron") {
             return false;
         }
