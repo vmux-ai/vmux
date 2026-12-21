@@ -96,7 +96,7 @@ impl Open {
             removed = true;
         }
         if removed {
-            File::open(parent)?.sync_all()?
+            BoundedFile::sync_directory(parent)?;
         }
         Ok(())
     }
@@ -185,13 +185,12 @@ impl Write {
         if self.fail_directory_sync {
             return Err(std::io::Error::other("injected directory sync failure"));
         }
-        File::open(
+        BoundedFile::sync_directory(
             self.writer
                 .path
                 .parent()
                 .ok_or_else(|| std::io::Error::other("feature cache needs a parent"))?,
-        )?
-        .sync_all()?;
+        )?;
         *stage = Stage::Durable;
         Ok(())
     }
@@ -254,7 +253,9 @@ impl Cleanup {
             .map_err(|_| std::io::Error::other("feature writer lock is poisoned"))?;
         let temporary = self.writer.temporary(self.operation);
         match std::fs::remove_file(&temporary) {
-            Ok(()) => File::open(self.writer.path.parent().unwrap_or(Path::new(".")))?.sync_all(),
+            Ok(()) => {
+                BoundedFile::sync_directory(self.writer.path.parent().unwrap_or(Path::new(".")))
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error),
         }
