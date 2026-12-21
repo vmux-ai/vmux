@@ -23,7 +23,7 @@ pub(crate) struct McpConfig {
     pub(crate) run_block_timeout: Duration,
     pub(crate) shell: String,
     pub(crate) external_only: bool,
-    pub(crate) gateway: Option<vmux_tool::McpGatewayHandle>,
+    pub(crate) gateway: Option<crate::McpGatewayHandle>,
 }
 
 #[derive(SystemParam)]
@@ -51,7 +51,7 @@ impl RequestRouter<'_, '_> {
         name: String,
         arguments: Value,
     ) -> Result<(), String> {
-        if vmux_tool::McpGateway::split_qualified_name(&name).is_some() {
+        if crate::McpGateway::split_qualified_name(&name).is_some() {
             let Some(gateway) = config.gateway.clone() else {
                 return Err(format!("external MCP gateway unavailable for tool: {name}"));
             };

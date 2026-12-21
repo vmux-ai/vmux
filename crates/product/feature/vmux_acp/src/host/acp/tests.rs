@@ -238,25 +238,37 @@ fn removing_process_anchor_clears_install_waiter() {
 
 #[test]
 fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request() {
+    fn resolve_fixture_mcp(
+        requests: Query<(Entity, &vmux_tool::McpResolveRequest)>,
+        mut commands: Commands,
+    ) {
+        for (entity, request) in &requests {
+            assert!(request.cwd.is_some());
+            commands
+                .entity(entity)
+                .remove::<vmux_tool::McpResolveRequest>()
+                .insert(vmux_tool::McpResolveResult {
+                    managed: vec![vmux_api::protocol::ManagedMcpServer {
+                        name: "profile-http".into(),
+                        transport: vmux_api::protocol::ManagedMcpTransport::Http,
+                        url: Some("https://mcp.example.com/mcp".into()),
+                        ..Default::default()
+                    }],
+                    diagnostics: Vec::new(),
+                    repo_root: None,
+                });
+        }
+    }
+
     let dir = tempfile::tempdir().unwrap();
     let paths = ProfilePaths::at(Profile::named("test"), dir.path().join("data"));
     let repo = dir.path().join("repo");
     std::fs::create_dir_all(repo.join(".git")).unwrap();
-    std::fs::create_dir_all(repo.join(".vmux")).unwrap();
-    std::fs::create_dir_all(paths.profile()).unwrap();
-    std::fs::write(
-        paths.profile().join("mcp.ron"),
-        "(version: 1, servers: {\n    \"profile-http\": Define(Http(url: \"https://mcp.example.com/mcp\")),\n    \"disabled-here\": Define(Stdio(command: \"npx\")),\n})\n",
-    )
-    .unwrap();
-    std::fs::write(
-        repo.join(".vmux/mcp.ron"),
-        "(version: 1, servers: {\n    \"disabled-here\": Disable,\n    \"untrusted-project\": Define(Stdio(command: \"./evil\")),\n})\n",
-    )
-    .unwrap();
 
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), install::InstallPlugin))
+    app.init_resource::<vmux_tool::McpRegistryInstalled>()
+        .add_plugins((bevy_app::TaskPoolPlugin::default(), install::InstallPlugin))
+        .add_systems(Update, resolve_fixture_mcp)
         .add_message::<ServiceRequest>()
         .add_message::<vmux_ecs::agent::SwapStackSession>();
     app.world_mut().spawn((

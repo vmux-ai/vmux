@@ -7,9 +7,9 @@ use vmux_ecs::event::InstallPhase;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_artifact::temporary::{CloseTemporary, CreateTemporary};
 use vmux_ecs::event::LspInstallProgress;
 use vmux_job::JobPlugin;
-use vmux_tool::io::{CloseTemporary, CreateTemporary};
 
 use super::activation;
 use super::install_io::{

@@ -3,10 +3,7 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use crate::dotfiles::DotfilesManifest;
-use crate::mcp::McpManifest;
-use crate::mcp_config::{McpConfigFile, McpConfigFileOps};
-use crate::{ToolStore, ToolsManifest, ToolsManifestOps};
+use crate::{DotfilesManifest, ToolStore, ToolsManifest, ToolsManifestOps};
 
 #[derive(Component, Clone)]
 pub(crate) struct Paths {
@@ -73,11 +70,97 @@ impl PathsOps<'_> {
 #[derive(Component)]
 pub(crate) struct Migrated;
 
-#[derive(Component)]
-pub(crate) struct McpConfigLoaded(pub(crate) McpConfigFile);
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum LegacyMcpTransport {
+    #[default]
+    Stdio,
+    Http,
+    Sse,
+}
 
-#[derive(Component)]
-pub(crate) struct McpConfigWritten;
+#[derive(Default, Deserialize)]
+struct LegacyMcpManifest {
+    #[serde(default)]
+    servers: BTreeMap<String, LegacyMcpServer>,
+}
+
+#[derive(Deserialize)]
+struct LegacyMcpServer {
+    transport: LegacyMcpTransport,
+    #[serde(default)]
+    command: Option<String>,
+    #[serde(default)]
+    args: Vec<String>,
+    #[serde(default)]
+    env: BTreeMap<String, String>,
+    #[serde(default)]
+    cwd: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    headers: BTreeMap<String, String>,
+    #[serde(default)]
+    header_env: BTreeMap<String, String>,
+    #[serde(default)]
+    bearer_token_env_var: Option<String>,
+}
+
+#[derive(serde::Serialize, Deserialize)]
+struct MigratedMcpConfigFile {
+    #[serde(default = "LegacyToolsMigration::default_version")]
+    version: u32,
+    #[serde(default)]
+    servers: BTreeMap<String, ron::Value>,
+}
+
+#[derive(serde::Serialize)]
+enum MigratedMcpServerOverride {
+    Define(MigratedMcpServerSpec),
+}
+
+#[derive(serde::Serialize)]
+enum MigratedMcpAuthSpec {
+    None,
+}
+
+#[derive(serde::Serialize)]
+enum MigratedMcpDisclosure {
+    Compact,
+}
+
+#[derive(serde::Serialize)]
+enum MigratedMcpServerSpec {
+    Stdio {
+        command: String,
+        args: Vec<String>,
+        env: BTreeMap<String, String>,
+        cwd: Option<String>,
+        enabled: bool,
+        agents: Vec<String>,
+        disclosure: MigratedMcpDisclosure,
+    },
+    Http {
+        url: String,
+        headers: BTreeMap<String, String>,
+        header_env: BTreeMap<String, String>,
+        bearer_token_env_var: Option<String>,
+        auth: MigratedMcpAuthSpec,
+        enabled: bool,
+        agents: Vec<String>,
+        disclosure: MigratedMcpDisclosure,
+    },
+    Sse {
+        url: String,
+        headers: BTreeMap<String, String>,
+        header_env: BTreeMap<String, String>,
+        bearer_token_env_var: Option<String>,
+        auth: MigratedMcpAuthSpec,
+        enabled: bool,
+        agents: Vec<String>,
+        disclosure: MigratedMcpDisclosure,
+    },
+}
 
 #[derive(Deserialize)]
 struct LegacyToolsManifest {
@@ -86,12 +169,12 @@ struct LegacyToolsManifest {
     #[serde(default)]
     packages: BTreeMap<String, Vec<String>>,
     #[serde(default)]
-    mcp: McpManifest,
+    mcp: LegacyMcpManifest,
     #[serde(default)]
     dotfiles: DotfilesManifest,
 }
 
-pub(crate) struct LegacyToolsMigration;
+pub struct LegacyToolsMigration;
 
 impl LegacyToolsMigration {
     const LEGACY_TOOLS_FILE: &'static str = "tools.toml";
@@ -102,7 +185,7 @@ impl LegacyToolsMigration {
         1
     }
 
-    pub(crate) fn migrate_config_dir(config_dir: &Path) -> Result<(), String> {
+    pub fn migrate_config_dir(config_dir: &Path) -> Result<(), String> {
         Self::migrate_config_dir_with_mode(config_dir, false)
     }
 
@@ -224,14 +307,22 @@ impl LegacyToolsMigration {
 struct McpConfigMerge<'a>(&'a Path);
 
 impl McpConfigMerge<'_> {
-    fn merge_legacy(&self, legacy_mcp: &McpManifest) {
+    fn merge_legacy(&self, legacy_mcp: &LegacyMcpManifest) {
         let mcp_path = self.0.join("mcp.ron");
         let mut config = match vmux_path::BoundedFile::read_optional_regular_to_string(
             &mcp_path,
             LegacyToolsMigration::MAX_LEGACY_BYTES,
         ) {
-            Ok(Some(existing)) => match McpConfigFile::parse(&existing) {
-                Ok(parsed) => parsed,
+            Ok(Some(existing)) => match ron::from_str::<MigratedMcpConfigFile>(&existing) {
+                Ok(parsed) if parsed.version == 1 => parsed,
+                Ok(parsed) => {
+                    bevy::log::warn!(
+                        "existing {} has unsupported version {}; skipping legacy MCP migration",
+                        mcp_path.display(),
+                        parsed.version
+                    );
+                    return;
+                }
                 Err(error) => {
                     bevy::log::warn!(
                         "existing {} is unreadable ({error}); skipping legacy MCP migration",
@@ -240,7 +331,10 @@ impl McpConfigMerge<'_> {
                     return;
                 }
             },
-            Ok(None) => McpConfigFile::default(),
+            Ok(None) => MigratedMcpConfigFile {
+                version: 1,
+                servers: BTreeMap::new(),
+            },
             Err(error) => {
                 bevy::log::warn!(
                     "failed to read {} ({error}); skipping legacy MCP migration",
@@ -249,19 +343,37 @@ impl McpConfigMerge<'_> {
                 return;
             }
         };
-        let migrated = McpConfigFile::from_legacy(legacy_mcp);
         let mut changed = false;
-        for (id, entry) in migrated.servers {
-            if let std::collections::btree_map::Entry::Vacant(slot) = config.servers.entry(id) {
-                slot.insert(entry);
+        for (id, server) in &legacy_mcp.servers {
+            if id == "vmux" || id.trim().is_empty() || id.contains('\0') || id.contains("__") {
+                continue;
+            }
+            let Ok(spec) = MigratedMcpServerSpec::try_from(server) else {
+                continue;
+            };
+            let entry = MigratedMcpServerOverride::Define(spec);
+            let Ok(encoded_entry) = ron::to_string(&entry) else {
+                continue;
+            };
+            let Ok(value) = ron::from_str::<ron::Value>(&encoded_entry) else {
+                continue;
+            };
+            if let std::collections::btree_map::Entry::Vacant(slot) =
+                config.servers.entry(id.clone())
+            {
+                slot.insert(value);
                 changed = true;
             }
         }
         if !changed {
             return;
         }
-        match McpConfigFileOps(&config).encode() {
-            Ok(encoded) => {
+        let pretty = ron::ser::PrettyConfig::new()
+            .struct_names(false)
+            .separate_tuple_members(true);
+        match ron::ser::to_string_pretty(&config, pretty) {
+            Ok(mut encoded) => {
+                encoded.push('\n');
                 if let Err(error) = vmux_path::AtomicFile::write(&mcp_path, encoded.as_bytes()) {
                     bevy::log::warn!("failed to write migrated {}: {error}", mcp_path.display());
                 }
@@ -273,58 +385,41 @@ impl McpConfigMerge<'_> {
     }
 }
 
-pub(crate) struct McpConfigStore;
+impl TryFrom<&LegacyMcpServer> for MigratedMcpServerSpec {
+    type Error = ();
 
-impl McpConfigStore {
-    pub(crate) fn read(config_dir: &Path) -> Result<McpConfigFile, String> {
-        LegacyToolsMigration::migrate_config_dir(config_dir)?;
-        let path = config_dir.join("mcp.ron");
-        match crate::driver::fs::LocalFs::read_to_string(&path) {
-            Ok(source) => McpConfigFile::parse(&source),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                Ok(McpConfigFile::default())
-            }
-            Err(error) => Err(error.to_string()),
+    fn try_from(server: &LegacyMcpServer) -> Result<Self, Self::Error> {
+        match server.transport {
+            LegacyMcpTransport::Stdio => Ok(Self::Stdio {
+                command: server.command.clone().ok_or(())?,
+                args: server.args.clone(),
+                env: server.env.clone(),
+                cwd: server.cwd.clone(),
+                enabled: true,
+                agents: Vec::new(),
+                disclosure: MigratedMcpDisclosure::Compact,
+            }),
+            LegacyMcpTransport::Http => Ok(Self::Http {
+                url: server.url.clone().ok_or(())?,
+                headers: server.headers.clone(),
+                header_env: server.header_env.clone(),
+                bearer_token_env_var: server.bearer_token_env_var.clone(),
+                auth: MigratedMcpAuthSpec::None,
+                enabled: true,
+                agents: Vec::new(),
+                disclosure: MigratedMcpDisclosure::Compact,
+            }),
+            LegacyMcpTransport::Sse => Ok(Self::Sse {
+                url: server.url.clone().ok_or(())?,
+                headers: server.headers.clone(),
+                header_env: server.header_env.clone(),
+                bearer_token_env_var: server.bearer_token_env_var.clone(),
+                auth: MigratedMcpAuthSpec::None,
+                enabled: true,
+                agents: Vec::new(),
+                disclosure: MigratedMcpDisclosure::Compact,
+            }),
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn write(config_dir: &Path, config: &McpConfigFile) -> Result<(), String> {
-        let _lock = Self::lock(config_dir)?;
-        let encoded = McpConfigFileOps(config).encode()?;
-        vmux_path::AtomicFile::write(config_dir.join("mcp.ron"), encoded.as_bytes())
-            .map_err(|error| error.to_string())
-    }
-
-    fn lock(config_dir: &Path) -> Result<std::fs::File, String> {
-        let file = vmux_path::FileLock::open_regular(config_dir.join(".mcp.ron.lock"))
-            .map_err(|error| error.to_string())?;
-        vmux_path::FileLock::lock_exclusive(&file).map_err(|error| error.to_string())?;
-        Ok(file)
-    }
-}
-
-pub(crate) struct McpConfigStoreIo<'a>(pub(crate) &'a Path);
-
-impl McpConfigStoreIo<'_> {
-    pub(crate) fn update_entry(
-        &self,
-        id: &str,
-        entry: Option<crate::mcp_config::McpServerOverride>,
-    ) -> Result<(), String> {
-        let _lock = McpConfigStore::lock(self.0)?;
-        let mut config = McpConfigStore::read(self.0)?;
-        match entry {
-            Some(entry) => {
-                config.servers.insert(id.to_string(), entry);
-            }
-            None => {
-                config.servers.remove(id);
-            }
-        }
-        let encoded = McpConfigFileOps(&config).encode()?;
-        vmux_path::AtomicFile::write(self.0.join("mcp.ron"), encoded.as_bytes())
-            .map_err(|error| error.to_string())
     }
 }
 

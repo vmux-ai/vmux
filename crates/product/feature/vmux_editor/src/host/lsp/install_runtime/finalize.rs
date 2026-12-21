@@ -1,14 +1,13 @@
 use super::{Creating, ExecutableFor, Files};
 use crate::host::lsp::install_io::{Link, MakeExecutable, WriteReceipt};
+use vmux_artifact::temporary::{CloseTemporary, TemporaryDirectory, TemporaryTransfer};
 use vmux_ecs::{Operation, OperationTarget};
-use vmux_tool::io::TemporaryTransfer;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::event::InstallPhase;
 use vmux_ecs::{OperationRetained, OperationState};
 use vmux_job::{JobRequest, JobResult};
-use vmux_tool::io::{CloseTemporary, TemporaryDirectory};
 
 use super::{
     Activating, CleanupFailed, CleanupFor, Completed, ConfigurationPending, Downloading,
@@ -354,7 +353,7 @@ fn drain(
             .map(|outcome| outcome.0.clone())
             .unwrap_or_else(|| Err("LSP install canceled".into()));
         if let Some(staging) = staging {
-            if !vmux_tool::io::TemporaryDirectoryHandle(staging).exclusive() {
+            if !vmux_artifact::temporary::TemporaryDirectoryHandle(staging).exclusive() {
                 continue;
             }
             commands.spawn((

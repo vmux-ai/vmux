@@ -5,9 +5,9 @@ use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Add, Commands, Entity, Name, On, Query, Res, ResMut, Resource, With};
 use vmux_artifact::activation::{Request as Activation, RestoreFailed};
 use vmux_artifact::activation_io::{Activate, Backup, Restore};
+use vmux_artifact::http::Get;
 use vmux_ecs::{Operation, OperationRetained};
 use vmux_job::{JobRequest, JobResult};
-use vmux_tool::io::Get;
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
 use super::*;

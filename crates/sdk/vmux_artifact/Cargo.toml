@@ -36,10 +36,15 @@ vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
 vmux_http = { version = "=0.0.35", path = "../vmux_http", default-features = false, features = ["client"] }
 vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
+zeroize = "1"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[dev-dependencies]
+rcgen = { workspace = true }
+rustls = { workspace = true }
 
 [lints]
 workspace = true

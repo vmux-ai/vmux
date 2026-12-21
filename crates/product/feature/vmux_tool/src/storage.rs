@@ -2,10 +2,11 @@ use bevy::prelude::*;
 use vmux_ecs::{IoTask, IoTaskPlugin, IoTaskSet, JobWake};
 
 use crate::driver;
+pub use crate::driver::storage::LegacyToolsMigration;
 use crate::{ToolStore, ToolsManifest};
-pub(crate) use file::{FileReadRequest, FileReadResult};
-pub(crate) use read::{ReadRequest, ReadResult};
-pub(crate) use write::{
+pub use file::{FileReadRequest, FileReadResult};
+pub use read::{ReadRequest, ReadResult};
+pub use write::{
     BrewfileTemplate, ManifestOnly, ManifestReceipt, ManifestReceiptOps, WriteRequest, WriteResult,
 };
 
@@ -16,12 +17,11 @@ mod read;
 mod tests;
 mod write;
 
-pub(crate) struct StoragePlugin;
+pub struct StoragePlugin;
 
 impl Plugin for StoragePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            vmux_runner::WinitWakePlugin,
             IoTaskPlugin::<(
                 StoreLease,
                 driver::Migrated,
@@ -47,8 +47,8 @@ impl Plugin for StoragePlugin {
 }
 
 #[derive(Component, Clone)]
-pub(crate) struct StoreLease {
-    pub(crate) _lease: crate::manifest::Lease,
+pub struct StoreLease {
+    pub _lease: crate::manifest::Lease,
 }
 
 #[derive(Component)]
