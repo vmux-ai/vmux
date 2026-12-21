@@ -115,24 +115,20 @@ impl InputMonitorOps for InputMonitor {
 
     fn local(&self, event: NonNull<NSEvent>) -> *mut NSEvent {
         let native = unsafe { event.as_ref() };
-        let Some((source, direct)) = native.origin(&self.pointer) else {
-            (self.wake)(Self::MOUSE_DRAG_WAKE_INTERVAL);
-            return event.as_ptr();
-        };
         let event_type = native.r#type();
         let scroll = event_type == NSEventType::ScrollWheel;
         let native_webview = native.targets_webview();
         if !scroll || !native_webview {
             self.cef_wake_policy.begin_interaction();
         }
+        let Some(source) = native.direct_source(&self.pointer) else {
+            (self.wake)(Self::MOUSE_DRAG_WAKE_INTERVAL);
+            return event.as_ptr();
+        };
         let location = WindowInputInbox::physical_position(native);
         let position = location.map(|(x, y)| Vec2::new(x, y));
-        let capture = direct && self.windows.suppress(source, native, position);
-        let token = if direct {
-            self.windows.queue(source, native)
-        } else {
-            0
-        };
+        let capture = self.windows.suppress(source, native, position);
+        let token = self.windows.queue(source, native);
         if scroll {
             HistoryScroll::record(native, source, &self.wheel);
         } else if matches!(
@@ -260,31 +256,16 @@ impl InputMonitorDetail for InputMonitor {
 }
 
 trait NativeEventInput {
-    fn origin(&self, pointer: &PointerInbox) -> Option<(Entity, bool)>;
+    fn direct_source(&self, pointer: &PointerInbox) -> Option<Entity>;
 
     fn targets_webview(&self) -> bool;
 }
 
 impl NativeEventInput for NSEvent {
-    fn origin(&self, pointer: &PointerInbox) -> Option<(Entity, bool)> {
+    fn direct_source(&self, pointer: &PointerInbox) -> Option<Entity> {
         let pointer = PointerInboxHandle(pointer);
-        let native_window = MainThreadMarker::new().and_then(|mtm| self.window(mtm));
-        let direct = native_window
-            .as_ref()
-            .and_then(|window| pointer.source((&**window as *const NSWindow) as isize));
-        let mut source = direct;
-        let mut parent = native_window;
-        for _ in 0..8 {
-            if source.is_some() {
-                break;
-            }
-            let window = parent?;
-            parent = window.parentWindow();
-            source = parent
-                .as_ref()
-                .and_then(|window| pointer.source((&**window as *const NSWindow) as isize));
-        }
-        source.map(|source| (source, direct.is_some()))
+        let native_window = MainThreadMarker::new().and_then(|mtm| self.window(mtm))?;
+        pointer.source((&*native_window as *const NSWindow) as isize)
     }
 
     fn targets_webview(&self) -> bool {
