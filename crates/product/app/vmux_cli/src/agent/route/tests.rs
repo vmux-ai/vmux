@@ -5,6 +5,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 use vmux_ecs::JsonArguments;
 use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_feature::CliCommandAppExt;
 use vmux_tool::ToolCommandFallback;
 
 use super::*;
@@ -312,11 +313,37 @@ fn rejects_invalid_int_uint_bool_and_missing_required_arguments() {
     }
 }
 
+fn dispatch_typed(command: &str, pairs: &[(&str, &[&str])], register: bool) -> (App, Entity) {
+    let mut app = App::new();
+    app.add_plugins(RoutePlugin);
+    if register {
+        app.register_cli_command::<TypedSampleCommand>()
+            .register_cli_command::<TypedSampleCommand>();
+    }
+    let mut arguments = BTreeMap::new();
+    for (key, values) in pairs {
+        arguments.insert(
+            (*key).to_string(),
+            values.iter().map(OsString::from).collect(),
+        );
+    }
+    let invocation = app
+        .world_mut()
+        .spawn(CliInvocation {
+            command: command.to_string(),
+            arguments,
+        })
+        .id();
+    app.update();
+    (app, invocation)
+}
+
 #[test]
 fn typed_cli_command_macro_inserts_component_and_reports_parse_errors() {
-    let (app, invocation) = dispatch_with_manifest(
+    let (mut app, invocation) = dispatch_typed(
         "test.typed.sample",
         &[("label", &["hi"]), ("count", &["7"]), ("force", &["true"])],
+        true,
     );
     assert_eq!(
         app.world().get::<TypedSampleCommand>(invocation),
@@ -326,8 +353,28 @@ fn typed_cli_command_macro_inserts_component_and_reports_parse_errors() {
             force: true,
         })
     );
+    assert_eq!(
+        app.world_mut()
+            .query::<&CliCommandRegistration>()
+            .iter(app.world())
+            .filter(|entry| entry.command == "test.typed.sample")
+            .count(),
+        1
+    );
 
-    let (app, invocation) = dispatch_with_manifest("test.typed.sample", &[("count", &["7"])]);
+    let (unregistered, invocation) = dispatch_typed(
+        "test.typed.sample",
+        &[("label", &["hi"]), ("count", &["7"])],
+        false,
+    );
+    assert!(
+        unregistered
+            .world()
+            .get::<TypedSampleCommand>(invocation)
+            .is_none()
+    );
+
+    let (app, invocation) = dispatch_typed("test.typed.sample", &[("count", &["7"])], true);
     let error = app
         .world()
         .get::<CliResult>(invocation)
@@ -337,9 +384,10 @@ fn typed_cli_command_macro_inserts_component_and_reports_parse_errors() {
         .unwrap_err();
     assert!(error.contains("missing required argument: label"));
 
-    let (app, invocation) = dispatch_with_manifest(
+    let (app, invocation) = dispatch_typed(
         "test.typed.sample",
         &[("label", &["hi"]), ("count", &["bad"])],
+        true,
     );
     let error = app
         .world()

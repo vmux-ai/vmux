@@ -159,6 +159,10 @@ pub struct CliArgumentManifest {
 #[cfg(feature = "ecs")]
 pub trait CliCommandInput: bevy_ecs::prelude::Component + Sized {
     const COMMAND: &'static str;
+    const REGISTRATION: CliCommandRegistration = CliCommandRegistration {
+        command: Self::COMMAND,
+        insert: Self::insert_parsed,
+    };
 
     fn parse_invocation(invocation: &vmux_ecs::cli::CliInvocation) -> Result<Self, String>;
 
@@ -186,7 +190,32 @@ pub struct CliCommandRegistration {
 }
 
 #[cfg(feature = "ecs")]
-inventory::collect!(CliCommandRegistration);
+pub trait CliCommandAppExt {
+    fn register_cli_command<T: CliCommandInput>(&mut self) -> &mut Self;
+    fn register_cli_command_entry(&mut self, registration: CliCommandRegistration) -> &mut Self;
+}
+
+#[cfg(feature = "ecs")]
+impl CliCommandAppExt for bevy_app::App {
+    fn register_cli_command<T: CliCommandInput>(&mut self) -> &mut Self {
+        self.register_cli_command_entry(T::REGISTRATION)
+    }
+
+    fn register_cli_command_entry(&mut self, registration: CliCommandRegistration) -> &mut Self {
+        let already_registered = self
+            .world_mut()
+            .query::<&CliCommandRegistration>()
+            .iter(self.world())
+            .any(|entry| entry.command == registration.command);
+        if !already_registered {
+            self.world_mut().spawn((
+                bevy_ecs::prelude::Name::new(registration.command),
+                registration,
+            ));
+        }
+        self
+    }
+}
 
 #[cfg(test)]
 mod tests {

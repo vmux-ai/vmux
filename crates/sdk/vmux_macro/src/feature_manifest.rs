@@ -64,14 +64,26 @@ impl Declaration {
             crate_path,
         }
         .generate();
+        let module = generated.module;
+        let cli_commands = if generated.registrations.is_empty() {
+            TokenStream::new()
+        } else {
+            let registrations = generated.registrations;
+            quote! {
+                const CLI_COMMANDS: &'static [#crate_path::cli::CliCommandRegistration] = &[
+                    #(#registrations,)*
+                ];
+            }
+        };
         quote! {
             #item
 
             impl #crate_path::manifest::FeatureManifestSource for #name {
                 const SOURCE: &'static str = ::core::include_str!(#path);
+                #cli_commands
             }
 
-            #generated
+            #module
         }
     }
 }
@@ -178,6 +190,23 @@ mod tests {
         .to_string();
         assert!(output.contains("impl crate :: manifest :: FeatureManifestSource for Feature"));
         assert!(output.contains(":: core :: include_str ! (\"ci/feature.ron\")"));
+
+        let span = LitStr::new("feature.ron", Span::call_site());
+        let with_cli = ManifestSource(&span)
+            .parse(r#"(cli: Some((commands: [(id: "sample.run", name: "run")])))"#)
+            .unwrap();
+        let cli_item: DeriveInput = parse_quote! {
+            pub(crate) struct CliFeature;
+        };
+        let cli_out = Declaration::parse(quote!("feature.ron"), cli_item, "::vmux_feature")
+            .unwrap()
+            .expand_with_manifest(&with_cli)
+            .to_string();
+        assert!(cli_out.contains(
+            "const CLI_COMMANDS : & 'static [:: vmux_feature :: cli :: CliCommandRegistration]"
+        ));
+        assert!(cli_out.contains("cli_commands :: SampleRun"));
+        assert!(!cli_out.contains("inventory"));
     }
 
     #[test]

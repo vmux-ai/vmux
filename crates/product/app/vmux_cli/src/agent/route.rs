@@ -1,15 +1,15 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use bevy_app::{App, Plugin, Startup, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use serde_json::{Map, Value, json};
 use vmux_ecs::HostShell;
 use vmux_ecs::cli::{CliInvocation, CliInvocationOps};
+use vmux_feature::CliCommandRegistration;
 use vmux_feature::cli::{CliArgTransform, CliArgType, CliArgumentManifest, CliCommandManifest};
 use vmux_feature::manifest::{FeatureManifest, FeaturePlugin};
-use vmux_feature::{__private::inventory, CliCommandRegistration};
 use vmux_mcp::protocol::McpRequest;
 use vmux_tool::{CliResponder, CliToolRequest, CliToolSet, ToolCommandFallback};
 
@@ -32,7 +32,6 @@ impl Plugin for RoutePlugin {
                 .chain(),
         )
         .add_plugins(FeaturePlugin::<crate::plugin::Feature>::default())
-        .add_systems(Startup, register_commands)
         .add_systems(
             Update,
             (sync_declarative, decode).in_set(CliToolSet::Decode),
@@ -169,12 +168,6 @@ impl DeclarativeRouter<'_, '_> {
         };
         args.insert(key.to_string(), value);
         Ok(())
-    }
-}
-
-fn register_commands(mut commands: Commands) {
-    for registration in inventory::iter::<CliCommandRegistration> {
-        commands.spawn((Name::new(registration.command), *registration));
     }
 }
 
