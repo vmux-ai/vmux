@@ -317,6 +317,7 @@ mod tests {
             .write(crate::TerminalSendRequest {
                 text: "hi".to_string(),
                 terminal: Some(pid.to_string()),
+                raw_bytes: None,
             });
         app.update();
 

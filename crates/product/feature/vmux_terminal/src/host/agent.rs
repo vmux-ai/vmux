@@ -2,15 +2,19 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use vmux_api::protocol::AgentCommandResult;
+use vmux_api::target::TargetSpec;
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
 };
 use vmux_ecs::{KeyboardOwner, LastActivatedAt, PageMetadata};
 use vmux_layout::pane::{Pane, PaneSplit};
 use vmux_layout::stack::FocusedStack;
+use vmux_layout::target::LayoutTargets;
 use vmux_space::SpaceConfigRead;
 
+use crate::host::input_queue::{ProcessIndexLookup, TerminalProcessIndex};
 use crate::settings::TerminalSettings;
+use crate::{ProcessExited, Terminal};
 
 pub use super::ShellMode as AgentShellMode;
 
@@ -33,6 +37,10 @@ pub struct AgentRunShell {
 pub struct AgentTerminalSend {
     pub text: String,
     pub terminal: Option<String>,
+    #[serde(default)]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub raw_bytes: Option<Vec<u8>>,
 }
 
 pub(super) struct AgentTerminalPlugin;
@@ -135,25 +143,104 @@ fn run_shell(
 
 fn send_to(
     mut requests: MessageReader<AgentRequestMessage<AgentTerminalSend>>,
+    focus: FocusedStack,
+    targets: LayoutTargets,
+    process_index: Query<&TerminalProcessIndex>,
+    terminals: Query<
+        (Entity, &vmux_ecs::ProcessId, &ChildOf),
+        (With<Terminal>, Without<ProcessExited>),
+    >,
     mut send: MessageWriter<super::TerminalSendRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
+    let index = process_index.iter().next();
     for request in requests.read() {
-        let missing_target = request
+        let explicit_terminal = request
             .payload
             .terminal
             .as_deref()
-            .is_none_or(|target| target.trim().is_empty());
-        if matches!(request.origin, vmux_ecs::agent::CommandOrigin::Agent { .. }) && missing_target
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        let explicit_target = request
+            .payload
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        if explicit_terminal.is_some() && explicit_target.is_some() {
+            responses.write(request.reply.response(AgentCommandResult::Error(
+                "terminal_send accepts either terminal or target, not both".to_string(),
+            )));
+            continue;
+        }
+        if matches!(request.origin, vmux_ecs::agent::CommandOrigin::Agent { .. })
+            && explicit_terminal.is_none()
+            && explicit_target.is_none()
         {
             responses.write(request.reply.response(AgentCommandResult::Error(
                 "terminal_send requires an explicit terminal target".to_string(),
             )));
             continue;
         }
+        let resolved_pid = if let Some(raw_target) = explicit_target {
+            match TargetSpec::parse(raw_target)
+                .and_then(|spec| targets.resolve(&spec, None))
+                .and_then(|resolved| {
+                    resolved
+                        .process_id
+                        .ok_or_else(|| format!("target '{raw_target}' has no terminal process"))
+                }) {
+                Ok(pid) => Some((pid, raw_target)),
+                Err(error) => {
+                    responses.write(request.reply.response(AgentCommandResult::Error(error)));
+                    continue;
+                }
+            }
+        } else if let Some(target) = explicit_terminal {
+            let Ok(process_id) = target.parse::<vmux_ecs::ProcessId>() else {
+                responses.write(request.reply.response(AgentCommandResult::Error(format!(
+                    "terminal_send: invalid terminal id: {target}"
+                ))));
+                continue;
+            };
+            Some((process_id, target))
+        } else {
+            None
+        };
+        let resolved_terminal = if let Some((process_id, label)) = resolved_pid {
+            let found = index
+                .and_then(|idx| ProcessIndexLookup(idx).get(&process_id))
+                .filter(|entity| terminals.contains(*entity))
+                .or_else(|| {
+                    terminals
+                        .iter()
+                        .find_map(|(entity, pid, _)| (*pid == process_id).then_some(entity))
+                });
+            if found.is_none() {
+                responses.write(request.reply.response(AgentCommandResult::Error(format!(
+                    "terminal_send: terminal not found: {label}"
+                ))));
+                continue;
+            }
+            Some(process_id.to_string())
+        } else {
+            let active = focus.stack.and_then(|stack| {
+                terminals.iter().find_map(|(entity, _, child_of)| {
+                    (child_of.parent() == stack).then_some(entity)
+                })
+            });
+            if active.is_none() {
+                responses.write(request.reply.response(AgentCommandResult::Error(
+                    "terminal_send: no active terminal".to_string(),
+                )));
+                continue;
+            }
+            None
+        };
         send.write(super::TerminalSendRequest {
             text: request.payload.text.clone(),
-            terminal: request.payload.terminal.clone(),
+            terminal: resolved_terminal,
+            raw_bytes: request.payload.raw_bytes.clone(),
         });
         responses.write(request.reply.ok());
     }
@@ -201,5 +288,131 @@ fn respond_process_stack_spawn(
             ))
             .id();
         commands.entity(terminal).insert((launch, KeyboardOwner));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vmux_ecs::agent::{AgentReply, CommandOrigin};
+
+    #[test]
+    fn send_to_reports_error_when_target_terminal_is_missing() {
+        let mut app = App::new();
+        app.add_message::<AgentRequestMessage<AgentTerminalSend>>()
+            .add_message::<super::super::TerminalSendRequest>()
+            .add_message::<AgentCommandResponse>()
+            .add_systems(Update, send_to);
+
+        let missing = vmux_ecs::ProcessId::new();
+        let req_id = vmux_api::protocol::AgentRequestId::new();
+        app.world_mut().write_message(AgentRequestMessage {
+            reply: AgentReply::new(req_id),
+            origin: CommandOrigin::User,
+            payload: AgentTerminalSend {
+                text: "echo hi\r".into(),
+                terminal: Some(missing.to_string()),
+                target: None,
+                raw_bytes: Some(b"echo hi\r".to_vec()),
+            },
+        });
+        app.update();
+
+        let responses: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<AgentCommandResponse>>()
+            .drain()
+            .collect();
+        assert_eq!(responses.len(), 1);
+        assert!(
+            matches!(&responses[0].result, AgentCommandResult::Error(msg) if msg.contains("terminal not found")),
+            "expected missing-terminal error, got: {:?}",
+            responses[0].result
+        );
+        assert!(
+            app.world_mut()
+                .resource_mut::<Messages<super::super::TerminalSendRequest>>()
+                .drain()
+                .next()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn send_to_resolves_layout_target_and_rejects_terminal_target_conflict() {
+        let mut app = App::new();
+        app.add_message::<AgentRequestMessage<AgentTerminalSend>>()
+            .add_message::<super::super::TerminalSendRequest>()
+            .add_message::<AgentCommandResponse>()
+            .add_systems(Update, send_to);
+        let space = app
+            .world_mut()
+            .spawn((
+                vmux_layout::space::Space,
+                vmux_layout::space::SpaceId("work".into()),
+                Name::new("Work"),
+                vmux_ecs::Active,
+            ))
+            .id();
+        let tab = app
+            .world_mut()
+            .spawn((
+                vmux_layout::tab::Tab {
+                    name: "shell".into(),
+                    startup_dir: None,
+                },
+                vmux_ecs::Active,
+                ChildOf(space),
+            ))
+            .id();
+        let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
+        let stack = app
+            .world_mut()
+            .spawn((vmux_layout::stack::Stack::default(), ChildOf(pane)))
+            .id();
+        let pid = vmux_ecs::ProcessId::new();
+        app.world_mut().spawn((Terminal, pid, ChildOf(stack)));
+
+        app.world_mut().write_message(AgentRequestMessage {
+            reply: AgentReply::new(vmux_api::protocol::AgentRequestId::new()),
+            origin: CommandOrigin::User,
+            payload: AgentTerminalSend {
+                text: "ls\r".into(),
+                terminal: None,
+                target: Some("Work:shell.0".into()),
+                raw_bytes: Some(b"ls\r".to_vec()),
+            },
+        });
+        app.world_mut().write_message(AgentRequestMessage {
+            reply: AgentReply::new(vmux_api::protocol::AgentRequestId::new()),
+            origin: CommandOrigin::User,
+            payload: AgentTerminalSend {
+                text: "ls\r".into(),
+                terminal: Some(pid.to_string()),
+                target: Some("Work:shell.0".into()),
+                raw_bytes: Some(b"ls\r".to_vec()),
+            },
+        });
+        app.update();
+
+        let sent: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<super::super::TerminalSendRequest>>()
+            .drain()
+            .collect();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].terminal.as_deref(), Some(pid.to_string().as_str()));
+
+        let responses: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<AgentCommandResponse>>()
+            .drain()
+            .collect();
+        assert_eq!(responses.len(), 2);
+        assert_eq!(responses[0].result, AgentCommandResult::Ok);
+        assert!(matches!(
+            &responses[1].result,
+            AgentCommandResult::Error(msg) if msg.contains("not both")
+        ));
     }
 }

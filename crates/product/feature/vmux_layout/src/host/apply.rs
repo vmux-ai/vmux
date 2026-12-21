@@ -3,12 +3,15 @@ use std::collections::HashMap;
 use bevy::ecs::system::Commands;
 use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
+use vmux_api::protocol::ResolvedTarget;
+use vmux_api::target::TargetSpec;
 use vmux_ecs::{OperationTarget, OperationTargetRevision};
 use vmux_ecs::{Order, PageOpenRequest};
 
 use crate::TerminalLayoutSpawnRequest;
 use crate::protocol::{LayoutSnapshot, NodeKind};
 use crate::snapshot::LayoutSnapshotQuery;
+use crate::target::LayoutTargets;
 
 use super::archive::TabArchiveLayout;
 use current::CurrentLayout;
@@ -77,12 +80,15 @@ pub struct LayoutApplyCancelRequest {
 pub struct LayoutSnapshotRequest {
     pub request_id: [u8; 16],
     pub anchor: Option<vmux_ecs::ProcessId>,
+    pub space_id: Option<String>,
+    pub target: Option<String>,
 }
 
 #[derive(Message, Clone)]
 pub struct LayoutSnapshotResponse {
     pub request_id: [u8; 16],
-    pub snapshot: LayoutSnapshot,
+    pub result: Result<LayoutSnapshot, String>,
+    pub resolved: Option<ResolvedTarget>,
 }
 
 #[derive(Component, Clone)]
@@ -294,9 +300,13 @@ fn serve_snapshot_requests(
     mut reader: MessageReader<LayoutSnapshotRequest>,
     snapshot_query: LayoutSnapshotQuery,
     focused: crate::stack::FocusedStack,
+    targets: LayoutTargets,
     process_ids: Query<(&vmux_ecs::ProcessId, &ChildOf)>,
     space_hierarchy: crate::space::SpaceHierarchy,
-    active_space_q: Query<Entity, (With<crate::space::Space>, With<vmux_ecs::Active>)>,
+    spaces: Query<
+        (Entity, &crate::space::SpaceId, Has<vmux_ecs::Active>),
+        With<crate::space::Space>,
+    >,
     mut writer: MessageWriter<LayoutSnapshotResponse>,
 ) {
     let pid_by_stack: HashMap<u64, String> = process_ids
@@ -310,11 +320,56 @@ fn serve_snapshot_requests(
                 .find(|(pid, _)| **pid == anchor)
                 .map(|(_, co)| co.parent())
         });
-        let target_space = self_stack
-            .and_then(|stack| space_hierarchy.get(stack))
-            .or_else(|| active_space_q.iter().next());
+        let (target_space, resolved_target) = if let Some(raw_target) = request
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            match TargetSpec::parse(raw_target)
+                .and_then(|spec| targets.resolve(&spec, request.anchor))
+            {
+                Ok(resolved) => (resolved.space, Some(ResolvedTarget::from(&resolved))),
+                Err(error) => {
+                    writer.write(LayoutSnapshotResponse {
+                        request_id: request.request_id,
+                        result: Err(error),
+                        resolved: None,
+                    });
+                    continue;
+                }
+            }
+        } else if let Some(requested) = request.space_id.as_deref() {
+            let found = spaces
+                .iter()
+                .find(|(_, id, _)| id.0 == requested)
+                .or_else(|| {
+                    spaces
+                        .iter()
+                        .find(|(_, id, _)| id.0.eq_ignore_ascii_case(requested))
+                });
+            let Some((entity, _, _)) = found else {
+                writer.write(LayoutSnapshotResponse {
+                    request_id: request.request_id,
+                    result: Err(format!("target space not found: {requested}")),
+                    resolved: None,
+                });
+                continue;
+            };
+            (Some(entity), None)
+        } else {
+            let space = self_stack
+                .and_then(|stack| space_hierarchy.get(stack))
+                .or_else(|| {
+                    spaces
+                        .iter()
+                        .find_map(|(entity, _, active)| active.then_some(entity))
+                });
+            (space, None)
+        };
         let mut snapshot = snapshot_query.build(&focused, self_stack);
         if let Some(target) = target_space {
+            snapshot.space_id = spaces.get(target).ok().map(|(_, id, _)| id.0.clone());
             snapshot.tabs.retain(|tab| {
                 tab.id
                     .as_deref()
@@ -328,7 +383,8 @@ fn serve_snapshot_requests(
         }
         writer.write(LayoutSnapshotResponse {
             request_id: request.request_id,
-            snapshot,
+            result: Ok(snapshot),
+            resolved: resolved_target,
         });
     }
 }

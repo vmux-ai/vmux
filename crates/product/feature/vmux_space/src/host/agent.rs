@@ -1,9 +1,12 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::protocol::ProcessId;
+use bevy_ecs::system::SystemParam;
+use vmux_api::protocol::{AgentCommandResult, ProcessId};
+use vmux_api::target::TargetSpec;
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
 };
+use vmux_layout::space::{Space, SpaceId};
 
 #[vmux_api::agent]
 pub struct AgentSpaceCreate {
@@ -12,13 +15,19 @@ pub struct AgentSpaceCreate {
 
 #[vmux_api::agent]
 pub struct AgentSpaceRename {
-    pub space_id: String,
+    #[serde(default)]
+    pub space_id: Option<String>,
+    #[serde(default)]
+    pub target: Option<String>,
     pub name: String,
 }
 
 #[vmux_api::agent]
 pub struct AgentSpaceDelete {
-    pub space_id: String,
+    #[serde(default)]
+    pub space_id: Option<String>,
+    #[serde(default)]
+    pub target: Option<String>,
 }
 
 #[vmux_api::agent(Copy, Eq)]
@@ -52,8 +61,11 @@ pub struct AgentPrepareWorktree {
     pub create: bool,
 }
 
-#[vmux_api::agent(Copy, Eq)]
-pub struct AgentListSpaces;
+#[vmux_api::agent(Default, Eq)]
+pub struct AgentListSpaces {
+    #[serde(default)]
+    pub target: Option<String>,
+}
 
 pub(super) struct SpaceAgentPlugin;
 
@@ -67,6 +79,53 @@ impl Plugin for SpaceAgentPlugin {
         .add_agent_request::<AgentSpaceRename>()
         .add_agent_request::<AgentSpaceDelete>()
         .add_systems(Update, (create, rename, delete).after(AgentRequestRouteSet));
+    }
+}
+
+#[derive(SystemParam)]
+struct SpaceTargetLookup<'w, 's> {
+    spaces: Query<'w, 's, (&'static SpaceId, Option<&'static Name>), With<Space>>,
+}
+
+impl SpaceTargetLookup<'_, '_> {
+    fn resolve(&self, space_id: Option<&str>, target: Option<&str>) -> Result<String, String> {
+        let target = target.map(str::trim).filter(|value| !value.is_empty());
+        let space_id = space_id.map(str::trim).filter(|value| !value.is_empty());
+        if let Some(raw_target) = target {
+            let spec = TargetSpec::parse(raw_target)?;
+            let key = spec
+                .session
+                .as_deref()
+                .ok_or_else(|| "target must specify a space name or ID".to_string())?;
+            return self
+                .find_by_key(key)
+                .ok_or_else(|| format!("target space not found: {key}"));
+        }
+        let Some(id) = space_id else {
+            return Err("space_id or target is required".to_string());
+        };
+        if self.spaces.is_empty() {
+            return Ok(id.to_string());
+        }
+        self.find_by_key(id)
+            .ok_or_else(|| format!("target space not found: {id}"))
+    }
+
+    fn find_by_key(&self, key: &str) -> Option<String> {
+        let all: Vec<(&str, Option<&str>)> = self
+            .spaces
+            .iter()
+            .map(|(id, name)| (id.0.as_str(), name.map(Name::as_str)))
+            .collect();
+        all.iter()
+            .find(|(id, _)| *id == key)
+            .or_else(|| all.iter().find(|(id, _)| id.eq_ignore_ascii_case(key)))
+            .or_else(|| all.iter().find(|(_, name)| *name == Some(key)))
+            .or_else(|| {
+                all.iter()
+                    .find(|(_, name)| name.is_some_and(|n| n.eq_ignore_ascii_case(key)))
+            })
+            .map(|(id, _)| (*id).to_string())
     }
 }
 
@@ -85,27 +144,115 @@ fn create(
 
 fn rename(
     mut requests: MessageReader<AgentRequestMessage<AgentSpaceRename>>,
+    lookup: SpaceTargetLookup,
     mut rename: MessageWriter<crate::SpaceRenameRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
-        rename.write(crate::SpaceRenameRequest {
-            space_id: request.payload.space_id.clone(),
-            name: request.payload.name.clone(),
-        });
-        responses.write(request.reply.ok());
+        let result = match lookup.resolve(
+            request.payload.space_id.as_deref(),
+            request.payload.target.as_deref(),
+        ) {
+            Ok(space_id) => {
+                rename.write(crate::SpaceRenameRequest {
+                    space_id,
+                    name: request.payload.name.clone(),
+                });
+                AgentCommandResult::Ok
+            }
+            Err(error) => AgentCommandResult::Error(error),
+        };
+        responses.write(request.reply.response(result));
     }
 }
 
 fn delete(
     mut requests: MessageReader<AgentRequestMessage<AgentSpaceDelete>>,
+    lookup: SpaceTargetLookup,
     mut delete: MessageWriter<crate::SpaceDeleteRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
-        delete.write(crate::SpaceDeleteRequest {
-            space_id: request.payload.space_id.clone(),
+        let result = match lookup.resolve(
+            request.payload.space_id.as_deref(),
+            request.payload.target.as_deref(),
+        ) {
+            Ok(space_id) => {
+                delete.write(crate::SpaceDeleteRequest { space_id });
+                AgentCommandResult::Ok
+            }
+            Err(error) => AgentCommandResult::Error(error),
+        };
+        responses.write(request.reply.response(result));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vmux_ecs::agent::{AgentReply, CommandOrigin};
+
+    #[test]
+    fn rename_and_delete_resolve_space_target_and_reject_missing() {
+        let mut app = App::new();
+        app.add_message::<AgentRequestMessage<AgentSpaceRename>>()
+            .add_message::<AgentRequestMessage<AgentSpaceDelete>>()
+            .add_message::<crate::SpaceRenameRequest>()
+            .add_message::<crate::SpaceDeleteRequest>()
+            .add_message::<AgentCommandResponse>()
+            .add_systems(Update, (rename, delete));
+        app.world_mut()
+            .spawn((Space, SpaceId("work".into()), Name::new("Work")));
+
+        let rename_id = vmux_api::protocol::AgentRequestId::new();
+        let delete_id = vmux_api::protocol::AgentRequestId::new();
+
+        app.world_mut().write_message(AgentRequestMessage {
+            reply: AgentReply::new(rename_id),
+            origin: CommandOrigin::User,
+            payload: AgentSpaceRename {
+                space_id: None,
+                target: Some("Work".into()),
+                name: "Office".into(),
+            },
         });
-        responses.write(request.reply.ok());
+        app.world_mut().write_message(AgentRequestMessage {
+            reply: AgentReply::new(delete_id),
+            origin: CommandOrigin::User,
+            payload: AgentSpaceDelete {
+                space_id: None,
+                target: Some("missing".into()),
+            },
+        });
+        app.update();
+
+        let renames: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<crate::SpaceRenameRequest>>()
+            .drain()
+            .collect();
+        assert_eq!(renames.len(), 1);
+        assert_eq!(renames[0].space_id, "work");
+        assert_eq!(renames[0].name, "Office");
+
+        let responses: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<AgentCommandResponse>>()
+            .drain()
+            .collect();
+        assert_eq!(responses.len(), 2);
+        let rename_response = responses
+            .iter()
+            .find(|response| response.request_id == rename_id)
+            .expect("rename response");
+        let delete_response = responses
+            .iter()
+            .find(|response| response.request_id == delete_id)
+            .expect("delete response");
+        assert_eq!(rename_response.result, AgentCommandResult::Ok);
+        assert!(matches!(
+            &delete_response.result,
+            AgentCommandResult::Error(msg) if msg.contains("target space not found")
+        ));
     }
 }

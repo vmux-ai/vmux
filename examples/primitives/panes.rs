@@ -16,6 +16,7 @@ fn main() {
     App::new()
         .add_plugins((
             DefaultPlugins.set(DesktopPlugin::new(config)),
+            LayoutPlugin,
             PanesExamplePlugin,
         ))
         .run();

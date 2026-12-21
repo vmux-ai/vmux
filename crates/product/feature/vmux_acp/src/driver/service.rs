@@ -5,9 +5,11 @@ use tokio::runtime::Handle;
 use tokio::sync::{broadcast, mpsc};
 use vmux_api::protocol::{
     AgentProcessCommandExit, AgentProcessRunCompletion, AgentQueryResult, AgentReadProcessOutput,
-    AgentReadProcessTranscript, AgentRequest, AgentRequestId, ServiceMessage,
+    AgentReadProcessTranscript, AgentRequest, AgentRequestId, AgentResolveTarget, ProcessId,
+    ResolvedTarget, ServiceMessage,
 };
-use vmux_process::ProcessRuntime;
+use vmux_api::target::TargetSpec;
+use vmux_process::{CaptureOptions, ProcessRuntime};
 use vmux_transport::service::{RemoteDriver, ServiceProtocolConnection, ServiceProtocolDriver};
 
 use super::broker::AgentBroker;
@@ -72,17 +74,95 @@ impl<'a> AcpServiceOps<'a> {
         &self.0.broker
     }
 
+    async fn resolve_target_process(&self, raw_target: &str) -> Result<ProcessId, String> {
+        let spec = TargetSpec::parse(raw_target)?;
+        if let Some(pid) = spec.bare_process_id() {
+            return Ok(pid);
+        }
+        let resolve_query = AgentRequest::encode(&AgentResolveTarget {
+            target: raw_target.to_string(),
+        })?;
+        match self
+            .0
+            .broker
+            .query(AgentRequestId::new(), resolve_query)
+            .await
+        {
+            Ok(ServiceMessage::AgentQueryResult(result)) => {
+                if result.is_error {
+                    return Err(result.content);
+                }
+                let resolved: ResolvedTarget = serde_json::from_str(&result.content)
+                    .map_err(|error| format!("invalid target resolution response: {error}"))?;
+                resolved
+                    .process_id
+                    .ok_or_else(|| format!("target '{raw_target}' has no terminal process"))
+            }
+            Ok(_) => Err("unexpected target resolution response".to_string()),
+            Err(desktop_err) => {
+                if spec.window.is_none()
+                    && spec.pane.is_none()
+                    && let Some(key) = spec.session.as_deref()
+                    && let Ok(processes) = self.0.processes.list().await
+                {
+                    if let Ok(pid) = key.parse::<u32>()
+                        && let Some(found) = processes.iter().find(|proc| proc.pid == pid)
+                    {
+                        return Ok(found.id);
+                    }
+                    let matches: Vec<_> = processes
+                        .iter()
+                        .filter(|proc| proc.id.to_string().starts_with(key))
+                        .collect();
+                    if let [single] = matches.as_slice() {
+                        return Ok(single.id);
+                    }
+                }
+                Err(desktop_err)
+            }
+        }
+    }
+
     pub(super) async fn process_response(
         self,
         request_id: AgentRequestId,
         request: &AgentRequest,
     ) -> Result<Option<ServiceMessage>, String> {
         if let Some(request) = request.decode::<AgentReadProcessOutput>()? {
+            let process_id = match (request.process_id, request.target.as_deref()) {
+                (Some(pid), _) => Ok(pid),
+                (None, Some(raw_target)) => self.resolve_target_process(raw_target).await,
+                (None, None) => Err("read_terminal requires process_id or target".to_string()),
+            };
+            let content = match process_id {
+                Ok(process_id) => {
+                    let has_capture_options = request.start_line.is_some()
+                        || request.end_line.is_some()
+                        || request.escape_sequences
+                        || request.join_lines
+                        || request.alternate_screen;
+                    if has_capture_options {
+                        self.0
+                            .processes
+                            .capture(
+                                process_id,
+                                CaptureOptions {
+                                    start_line: request.start_line,
+                                    end_line: request.end_line,
+                                    escape_sequences: request.escape_sequences,
+                                    join_lines: request.join_lines,
+                                    alternate_screen: request.alternate_screen,
+                                },
+                            )
+                            .await
+                    } else {
+                        self.0.processes.output(process_id).await
+                    }
+                }
+                Err(error) => Err(error),
+            };
             return Ok(Some(ServiceMessage::AgentQueryResult(
-                AgentQueryResult::text(
-                    request_id,
-                    self.0.processes.output(request.process_id).await,
-                ),
+                AgentQueryResult::text(request_id, content),
             )));
         }
         if let Some(request) = request.decode::<AgentReadProcessTranscript>()? {

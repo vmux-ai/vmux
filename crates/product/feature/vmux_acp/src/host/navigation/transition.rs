@@ -1,12 +1,12 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{PageMetadata, PageOpenTask, UiState};
+use vmux_i18n::translate;
 use vmux_session::Route;
 use vmux_session::event::{ChatSnapshot, ChatTranscriptState};
 use vmux_session::host::{SessionManagerView, SessionView};
 use vmux_session::state::{ChatUiState, SessionDetailUiState};
 use vmux_start::{StartInlineTransition, StartInlineTransitionView};
-use vmux_ui::i18n::translate;
 
 use super::PreparingAgentChatView;
 

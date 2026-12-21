@@ -28,13 +28,16 @@ pub enum PlacementMode {
 
 #[vmux_api::agent]
 pub struct AgentRun {
-    pub anchor: ProcessId,
+    #[serde(default)]
+    pub anchor: Option<ProcessId>,
     pub command: String,
     pub direction: AgentPaneDirection,
     pub focus: bool,
     pub beside: Option<ProcessId>,
     pub mode: PlacementMode,
     pub terminal: Option<ProcessId>,
+    #[serde(default)]
+    pub target: Option<String>,
     pub done_marker: Option<String>,
 }
 

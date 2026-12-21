@@ -9,6 +9,7 @@ use vmux_ecs::{
 };
 #[cfg(test)]
 use vmux_flex::Visibility;
+use vmux_i18n::{TranslationValue, translate_with};
 use vmux_layout::tab::{Tab, TabWorkspace};
 use vmux_session::{AgentConversationTitle, PromptQueue, QueuedPrompts, SessionId, TitlePending};
 
@@ -192,10 +193,8 @@ impl AttachWorld<'_, '_> {
             vmux_session::Route::Session(SessionId(sid.to_string())).url()
         };
         let title = if setup {
-            vmux_ui::i18n::translate_with(
-                "onboarding-setup-agent",
-                &[("agent", vmux_ui::i18n::TranslationValue::String(agent_name))],
-            )
+            let args = [("agent", TranslationValue::String(agent_name))];
+            translate_with("onboarding-setup-agent", &args)
         } else {
             session_name.to_string()
         };

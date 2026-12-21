@@ -59,7 +59,7 @@ mod consumer_graph;
 #[cfg(feature = "development")]
 mod debug;
 #[cfg(feature = "development")]
-pub mod demo;
+mod demo;
 mod driver;
 mod environment;
 #[cfg(feature = "development")]
@@ -106,8 +106,6 @@ mod routing;
 mod scaffold;
 #[cfg(feature = "development")]
 mod scaffold_react_vite;
-#[cfg(feature = "development")]
-pub mod screenshot;
 #[cfg(feature = "development")]
 mod serve;
 #[cfg(feature = "development")]
@@ -212,7 +210,6 @@ impl bevy_app::Plugin for DxPlugin {
             launch::LaunchPlugin,
             host_steps::HostStepsPlugin,
             setup::SetupPlugin,
-            screenshot::ScreenshotPlugin,
             demo::DemoPlugin,
             lifecycle::LifecyclePlugin,
         ))

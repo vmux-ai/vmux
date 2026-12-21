@@ -11,9 +11,37 @@ pub struct AgentTuiWindowOpen {
     pub theme: Option<String>,
 }
 
-#[vmux_api::agent(Copy, Eq)]
+#[vmux_api::agent(Eq)]
 pub struct AgentReadProcessOutput {
-    pub process_id: ProcessId,
+    #[serde(default)]
+    pub process_id: Option<ProcessId>,
+    #[serde(default)]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub start_line: Option<i32>,
+    #[serde(default)]
+    pub end_line: Option<i32>,
+    #[serde(default)]
+    pub escape_sequences: bool,
+    #[serde(default)]
+    pub join_lines: bool,
+    #[serde(default)]
+    pub alternate_screen: bool,
+}
+
+#[vmux_api::agent(Eq)]
+pub struct AgentResolveTarget {
+    pub target: String,
+}
+
+#[vmux_api::contract(Default, Eq)]
+pub struct ResolvedTarget {
+    pub space_id: Option<String>,
+    pub tab_id: Option<String>,
+    pub tab_index: Option<u8>,
+    pub pane_id: Option<String>,
+    pub stack_id: Option<String>,
+    pub process_id: Option<ProcessId>,
 }
 
 #[vmux_api::agent(Copy, Eq)]

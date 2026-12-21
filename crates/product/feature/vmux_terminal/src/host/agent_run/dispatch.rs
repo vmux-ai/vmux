@@ -1,19 +1,23 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use bevy::ecs::system::SystemState;
+use bevy::ecs::system::{SystemParam, SystemState};
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
-use vmux_ecs::LastActivatedAt;
+use vmux_api::target::TargetSpec;
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentReply, AgentRequestApplySet, AgentRequestBlocked, AgentRequestReady,
 };
+use vmux_ecs::{LastActivatedAt, OperationState};
 use vmux_layout::placement::PlacementCommitSet;
+use vmux_layout::target::LayoutTargets;
 
-use super::allocation::{PendingAgentPlacement, PendingAgentPlacementMut};
+use super::allocation::PendingAgentPlacement;
 use super::targeting::{
     AgentRunContext, AgentTerminalRegion, AgentTerminalSelector, NextPaneSpawnSequence,
 };
-use super::{AgentRun, AgentRunShell, AgentRunWithPlacementOverride, PlacementMode};
+use super::{
+    AgentRun, AgentRunShell, AgentRunWithPlacementOverride, PendingSpawnInput, PlacementMode,
+};
 use crate::{TerminalReinputRequest, TerminalStackSpawnSet};
 
 pub(super) struct AgentRunDispatchPlugin;
@@ -70,6 +74,7 @@ struct PrepareRun {
 #[derive(Component)]
 pub(super) struct PreparedRun {
     pub(super) run: AgentRun,
+    pub(super) anchor: ProcessId,
     pub(super) reply: AgentReply,
     pub(super) owner: Entity,
     pub(super) pane: Entity,
@@ -120,7 +125,8 @@ fn run_agent_commands(
             .id();
         if let Some((run, _)) =
             ReceivedRunDecoder(world.get::<ReceivedRun>(operation).unwrap()).decode_run()
-            && let Some(reason) = blocked.iter().find(|reason| reason.anchor == run.anchor)
+            && let Some(anchor) = run.anchor
+            && let Some(reason) = blocked.iter().find(|reason| reason.anchor == anchor)
         {
             world
                 .entity_mut(operation)
@@ -131,19 +137,133 @@ fn run_agent_commands(
     }
 }
 
+#[derive(SystemParam)]
+struct RunDispatcher<'w, 's> {
+    context: AgentRunContext<'w, 's>,
+    targets: LayoutTargets<'w, 's>,
+    regions: Query<'w, 's, &'static mut AgentTerminalRegion>,
+    pending: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static mut PendingAgentPlacement,
+            &'static OperationState,
+        ),
+    >,
+    sequences: NextPaneSpawnSequence<'w, 's>,
+    commands: Commands<'w, 's>,
+    terminal_reinput: MessageWriter<'w, TerminalReinputRequest>,
+}
+
+impl RunDispatcher<'_, '_> {
+    fn resolve_explicit_target(&self, run: &AgentRun) -> Result<Option<ProcessId>, String> {
+        let target = run
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty());
+        if run.terminal.is_some() && target.is_some() {
+            return Err("run accepts either terminal or target, not both".into());
+        }
+        if let Some(pid) = run.terminal {
+            return Ok(Some(pid));
+        }
+        let Some(raw) = target else {
+            return Ok(None);
+        };
+        let resolved = self.targets.resolve(&TargetSpec::parse(raw)?, run.anchor)?;
+        resolved
+            .process_id
+            .map(Some)
+            .ok_or_else(|| format!("target '{raw}' has no terminal process"))
+    }
+
+    fn try_append_pending(
+        &mut self,
+        operation: Entity,
+        owner: Entity,
+        run: &AgentRun,
+        cwd: &Path,
+        reply: AgentReply,
+    ) -> bool {
+        if run.beside.is_some() || run.mode != PlacementMode::Auto {
+            return false;
+        }
+        for (placement, mut pending, state) in &mut self.pending {
+            let active = matches!(state, OperationState::Pending | OperationState::Running);
+            if pending.owner != owner
+                || run.anchor != Some(pending.anchor)
+                || !pending.update_latest
+                || !active
+            {
+                continue;
+            }
+            if PendingSpawnInput(&mut pending.request)
+                .append(cwd, &run.command, run.done_marker.as_deref())
+                .is_some()
+            {
+                self.commands
+                    .entity(operation)
+                    .insert(PendingRunReply { placement, reply });
+                return true;
+            }
+        }
+        false
+    }
+
+    fn try_reuse_terminal(
+        &mut self,
+        run: &AgentRun,
+        owner: Entity,
+        pane: Entity,
+        cwd: &Path,
+        focus: bool,
+    ) -> Result<Option<AgentCommandResult>, String> {
+        let Ok(mut region) = self.regions.get_mut(owner) else {
+            return Err("agent terminal placement owner is unavailable".into());
+        };
+        if run.beside.is_some() || run.mode != PlacementMode::Auto {
+            return Ok(None);
+        }
+        let candidates = self
+            .context
+            .terminals
+            .candidates(pane, &self.context.panes, cwd);
+        let Some(candidate) =
+            AgentTerminalSelector(&region).choose_reusable_terminal(pane, &candidates)
+        else {
+            return Ok(None);
+        };
+        let launch = match self.context.terminals.launch(candidate.pid) {
+            Ok(launch) => launch,
+            Err(error) => return Ok(Some(AgentCommandResult::Error(error))),
+        };
+        self.terminal_reinput.write(AgentRunShell::reinput(
+            candidate.pid,
+            &launch,
+            &run.command,
+            run.done_marker.as_deref(),
+            true,
+        ));
+        region.run_terminal = Some(candidate.pid);
+        region.run_pane = Some(candidate.pane);
+        self.commands
+            .entity(candidate.pane)
+            .insert(self.sequences.take());
+        if focus {
+            for entity in self.context.panes.activation_entities(candidate) {
+                self.commands.entity(entity).insert(LastActivatedAt::now());
+            }
+        }
+        Ok(Some(AgentCommandResult::Text(candidate.pid.to_string())))
+    }
+}
+
 fn prepare_run(
     event: On<PrepareRun>,
     requests: Query<(&ReceivedRun, Option<&BlockedRun>)>,
-    context: AgentRunContext,
-    mut regions: Query<&mut AgentTerminalRegion>,
-    mut pending: Query<(
-        Entity,
-        &mut PendingAgentPlacement,
-        &vmux_ecs::OperationState,
-    )>,
-    mut sequences: NextPaneSpawnSequence,
-    mut commands: Commands,
-    mut terminal_reinput: MessageWriter<TerminalReinputRequest>,
+    mut dispatcher: RunDispatcher,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     let operation = event.operation;
@@ -152,7 +272,7 @@ fn prepare_run(
     };
     let request = &received.0;
     let Some((run, placement_override)) = ReceivedRunDecoder(received).decode_run() else {
-        commands.entity(operation).despawn();
+        dispatcher.commands.entity(operation).despawn();
         return;
     };
     let reply = AgentReply::new(request.request_id);
@@ -160,19 +280,27 @@ fn prepare_run(
         if let Some(reason) = blocked {
             break 'run AgentCommandResult::Error(reason.0.clone());
         }
-        if let Err(error) =
-            run.validate_placement(placement_override, context.allow_placement_override())
-        {
+        if let Err(error) = run.validate_placement(
+            placement_override,
+            dispatcher.context.allow_placement_override(),
+        ) {
             break 'run AgentCommandResult::Error(error.into());
         }
+        let explicit_terminal = match dispatcher.resolve_explicit_target(&run) {
+            Ok(terminal) => terminal,
+            Err(error) => break 'run AgentCommandResult::Error(error),
+        };
         let focus = request.origin.allows_focus(run.focus);
-        if let Some(process_id) = run.terminal {
-            let launch =
-                match context.resolve_explicit_terminal(&request.origin, run.anchor, process_id) {
-                    Ok(launch) => launch,
-                    Err(error) => break 'run AgentCommandResult::Error(error),
-                };
-            terminal_reinput.write(AgentRunShell::reinput(
+        if let Some(process_id) = explicit_terminal {
+            let launch = match dispatcher.context.resolve_explicit_terminal(
+                &request.origin,
+                run.anchor,
+                process_id,
+            ) {
+                Ok(launch) => launch,
+                Err(error) => break 'run AgentCommandResult::Error(error),
+            };
+            dispatcher.terminal_reinput.write(AgentRunShell::reinput(
                 process_id,
                 &launch,
                 &run.command,
@@ -181,67 +309,43 @@ fn prepare_run(
             ));
             break 'run AgentCommandResult::Text(process_id.to_string());
         }
-        let Some((owner, pane)) = context.resolve_pane(run.anchor) else {
+        let Some((anchor, owner, pane)) = run.anchor.and_then(|anchor| {
+            dispatcher
+                .context
+                .resolve_pane(anchor)
+                .map(|(o, p)| (anchor, o, p))
+        }) else {
             break 'run AgentCommandResult::Error("self process not found".into());
         };
-        let cwd = match context.resolve_run_cwd(owner, pane) {
+        let cwd = match dispatcher.context.resolve_run_cwd(owner, pane) {
             Ok(cwd) => cwd,
             Err(error) => break 'run AgentCommandResult::Error(error),
         };
-        let Ok(mut region) = regions.get_mut(owner) else {
+        if !dispatcher.regions.contains(owner) {
             break 'run AgentCommandResult::Error(
                 "agent terminal placement owner is unavailable".into(),
             );
-        };
-        if run.beside.is_none() && run.mode == PlacementMode::Auto {
-            for (placement, mut pending, state) in &mut pending {
-                if !PendingAgentPlacementMut(&mut pending).append(owner, &run, &cwd, state) {
-                    continue;
-                }
-                commands
-                    .entity(operation)
-                    .insert(PendingRunReply { placement, reply });
-                return;
-            }
         }
-        let candidates = context.terminals.candidates(pane, &context.panes, &cwd);
-        if run.beside.is_none()
-            && run.mode == PlacementMode::Auto
-            && let Some(candidate) =
-                AgentTerminalSelector(&region).choose_reusable_terminal(pane, &candidates)
-        {
-            let launch = match context.terminals.launch(candidate.pid) {
-                Ok(launch) => launch,
-                Err(error) => break 'run AgentCommandResult::Error(error),
-            };
-            terminal_reinput.write(AgentRunShell::reinput(
-                candidate.pid,
-                &launch,
-                &run.command,
-                run.done_marker.as_deref(),
-                true,
-            ));
-            region.run_terminal = Some(candidate.pid);
-            region.run_pane = Some(candidate.pane);
-            commands.entity(candidate.pane).insert(sequences.take());
-            if focus {
-                for entity in context.panes.activation_entities(candidate) {
-                    commands.entity(entity).insert(LastActivatedAt::now());
-                }
-            }
-            break 'run AgentCommandResult::Text(candidate.pid.to_string());
+        if dispatcher.try_append_pending(operation, owner, &run, &cwd, reply) {
+            return;
         }
-        commands.entity(operation).insert(PreparedRun {
+        match dispatcher.try_reuse_terminal(&run, owner, pane, &cwd, focus) {
+            Ok(Some(reused)) => break 'run reused,
+            Err(error) => break 'run AgentCommandResult::Error(error),
+            Ok(None) => {}
+        }
+        dispatcher.commands.entity(operation).insert(PreparedRun {
             run,
+            anchor,
             reply,
             owner,
             pane,
             cwd,
             focus,
         });
-        commands.trigger(AllocateRun { operation });
+        dispatcher.commands.trigger(AllocateRun { operation });
         return;
     };
     responses.write(reply.response(result));
-    commands.entity(operation).despawn();
+    dispatcher.commands.entity(operation).despawn();
 }

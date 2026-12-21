@@ -146,7 +146,7 @@ impl InstallState {
         if matches!(phase, InstallPhase::Done) {
             Self {
                 pct: None,
-                message: vmux_ui::i18n::translate("agent-starting"),
+                message: vmux_i18n::translate("agent-starting"),
             }
         } else {
             Self {
@@ -159,7 +159,7 @@ impl InstallState {
     pub(super) fn preparing() -> Self {
         Self {
             pct: None,
-            message: vmux_ui::i18n::translate("agent-preparing"),
+            message: vmux_i18n::translate("agent-preparing"),
         }
     }
 }

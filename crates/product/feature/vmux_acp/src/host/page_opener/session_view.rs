@@ -2,6 +2,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::PageIcon;
 use vmux_ecs::{EntityTarget, PageMetadata, PageOpenTask};
 use vmux_flex::Visibility;
+use vmux_i18n::{TranslationValue, translate_with};
 use vmux_session::host::{SessionManagerView, SessionView, SetupTarget, SetupView};
 use vmux_session::{Route, Session};
 
@@ -27,10 +28,8 @@ impl PageOpener<'_, '_> {
                 .iter()
                 .find(|config| config.id == agent_id);
             let agent = self.catalog.profile_name(agent_id, config);
-            vmux_ui::i18n::translate_with(
-                "onboarding-setup-agent",
-                &[("agent", vmux_ui::i18n::TranslationValue::String(&agent))],
-            )
+            let args = [("agent", TranslationValue::String(&agent))];
+            translate_with("onboarding-setup-agent", &args)
         } else {
             name.to_string()
         };

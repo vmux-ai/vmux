@@ -1,4 +1,5 @@
 pub use browser_command::BrowserCommand;
+pub use capture::CaptureOptions;
 pub use driver::runtime::{ProcessCreated, ProcessLaunch, ProcessRuntime, ProcessRuntimeHandle};
 pub use driver::service::ProcessService;
 pub use login_shell::LoginShellEnvironment;
@@ -8,6 +9,7 @@ pub use service::ProcessServicePlugin;
 pub use viewport::{ProcessCommandLifecycle, ProcessMode, ProcessSnapshot, ProcessUpdate};
 
 mod browser_command;
+mod capture;
 mod driver;
 mod login_shell;
 mod plugin;

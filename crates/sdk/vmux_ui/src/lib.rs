@@ -1,4 +1,5 @@
 pub use language_icon::LanguageIconPath;
+pub use vmux_i18n as i18n;
 
 #[cfg(feature = "product")]
 pub mod agent_accent;
@@ -28,7 +29,6 @@ pub mod format;
 pub mod icon;
 pub mod motion;
 
-pub mod i18n;
 pub mod ime;
 #[cfg(feature = "product")]
 pub mod matrix_rain;

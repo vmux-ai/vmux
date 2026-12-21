@@ -336,10 +336,13 @@ impl AgentRunContext<'_, '_> {
     pub(super) fn resolve_explicit_terminal(
         &self,
         origin: &vmux_ecs::agent::CommandOrigin,
-        anchor: ProcessId,
+        anchor: Option<ProcessId>,
         process_id: ProcessId,
     ) -> Result<TerminalLaunch, String> {
         let anchor_pane = if matches!(origin, vmux_ecs::agent::CommandOrigin::Agent { .. }) {
+            let Some(anchor) = anchor else {
+                return Err("self process not found".to_string());
+            };
             let Some((_, pane)) = self.resolve_pane(anchor) else {
                 return Err("self process not found".to_string());
             };

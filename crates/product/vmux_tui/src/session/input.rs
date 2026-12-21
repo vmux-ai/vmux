@@ -13,7 +13,10 @@ use vmux_shortcut::PendingPrefix;
 use vmux_space::SpaceConfig;
 
 use crate::driver::terminal::{TerminalDriver, TerminalDriverMut};
-use crate::input::{CopyModeInput, CsiInput, DecodedKey, MouseEvent, PowerModalInput, RawKeyInput};
+use crate::input::{
+    CopyModeInput, CsiInput, DecodedKey, MouseEvent, PowerModalInput, PromptExecContext,
+    RawKeyInput,
+};
 use crate::navigator::NavigatorMode;
 use crate::render::HitMap;
 use crate::theme::ThemeStore;
@@ -21,8 +24,8 @@ use crate::world::{BootConfig, CommandTracker, LayoutProjection, PowerOverlaySta
 
 use super::SessionSet;
 use super::types::{
-    PaneResizeDrag, PaneWeightResize, PendingKey, PowerModalSpawner, SidebarResizeDrag, TuiDisplay,
-    TuiInputQueue, TuiModalCloseFlush, TuiModals, TuiPendingKey,
+    CommandPromptHistory, PaneResizeDrag, PaneWeightResize, PendingKey, PowerModalSpawner,
+    SidebarResizeDrag, TuiDisplay, TuiInputQueue, TuiModalCloseFlush, TuiModals, TuiPendingKey,
 };
 
 pub(super) struct TuiSessionInputPlugin;
@@ -167,6 +170,7 @@ fn process_queued(
     mut writers: TuiInputWriters,
     mut modals: TuiModals,
     mut power_modals: PowerModalInput,
+    mut prompt_ctx: PromptExecContext,
 ) {
     let Ok((window, mut display, mut queue, mut pending, hits, mut sidebar_drag, mut pane_drag)) =
         windows.single_mut()
@@ -218,6 +222,7 @@ fn process_queued(
             continue;
         }
         if let Some(consumed) = modals.handle_modal_key(
+            &mut prompt_ctx,
             rest,
             &mut display,
             &boot,
@@ -236,8 +241,8 @@ fn process_queued(
         }
         if let Some(decoded) = DecodedKey::parse(rest) {
             let slice = &rest[..decoded.consumed];
+            idx += decoded.consumed;
             if was_pending || decoded.ctrl || decoded.alt || decoded.super_key {
-                idx += decoded.consumed;
                 writers.enqueue_pending_key(
                     window,
                     decoded,
@@ -257,7 +262,6 @@ fn process_queued(
             if !in_copy_mode {
                 pty_batch.extend_from_slice(&decoded.pty_bytes(slice));
             }
-            idx += decoded.consumed;
             continue;
         }
         idx += TuiInputWriters::fallback_step(rest, in_copy_mode, &mut pty_batch);
@@ -277,6 +281,7 @@ fn evaluate_pending_key(
     projection: LayoutProjection,
     power: PowerOverlayState,
     mut modals: TuiModals,
+    prompt_history: Res<CommandPromptHistory>,
     mut command_invocations: MessageWriter<CommandInvocation>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
@@ -339,7 +344,7 @@ fn evaluate_pending_key(
                 let _ = ThemeStore::save(display.theme);
                 display.full_clear = true;
             }
-            [b':'] => modals.open_command_prompt(&mut display),
+            [b':'] => modals.open_command_prompt(&prompt_history.entries, &mut display),
             [b'['] => {
                 if let Some((terminal, pid)) = projection.focused_terminal() {
                     modals.clear_terminal_scroll(terminal, &projection);

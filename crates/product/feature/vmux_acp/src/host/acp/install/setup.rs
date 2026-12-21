@@ -89,7 +89,7 @@ fn queue(
                 }
                 commands.entity(entity).insert((
                     OfflineBlocked,
-                    RunError(vmux_ui::i18n::translate("space-offline-blocked-error")),
+                    RunError(vmux_i18n::translate("space-offline-blocked-error")),
                 ));
             }
             continue;
@@ -189,7 +189,7 @@ fn start(
                 },
                 vmux_session::Preparation {
                     phase: vmux_session::PreparationPhase::Installing,
-                    detail: vmux_ui::i18n::translate("agent-preparing"),
+                    detail: vmux_i18n::translate("agent-preparing"),
                     percent: None,
                 },
             ));
