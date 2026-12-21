@@ -1,4 +1,8 @@
 use std::collections::BTreeMap;
+use std::fs::OpenOptions;
+use std::io::Read;
+#[cfg(all(unix, test))]
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
@@ -9,14 +13,14 @@ use vmux_api::inspect::{
     TracePage, TraceQuery, WorldInspectQuery, WorldPage,
 };
 use vmux_ecs::{Operation, OperationTarget, UiEvent, UiIpcSet};
-use vmux_inspect::InspectWatchers;
+use vmux_inspect::{InspectWatchers, MAX_POST_MORTEM_BYTES, PostMortemArchive};
 use vmux_job::{Job, JobPlugin, JobReady, JobRequest, JobResult, JobSet};
 use vmux_profile::ServicePaths;
 
 use super::offline_snapshot::OfflineSnapshotProjector;
 use super::session::InspectorSession;
 use crate::InspectorLoadSnapshotFileRequest;
-use crate::driver::InspectSocketIo;
+use crate::platform::{Host, InspectPlatform};
 
 pub(super) struct SocketInspectPlugin;
 
@@ -79,10 +83,10 @@ impl Job for SocketDiscoveryJob {
     type Output = BTreeMap<String, (RuntimeTargetRow, PathBuf)>;
 
     fn run(self) -> Self::Output {
-        let discovered = InspectSocketIo::discover_live_sockets(&self.dir);
+        let discovered = Host::discover_live_sockets(&self.dir);
         let mut updated = BTreeMap::new();
         for (stem, path) in discovered {
-            let row = match InspectSocketIo::query_socket(&path, &InspectRemoteRequest::Runtimes) {
+            let row = match Host::query_socket(&path, &InspectRemoteRequest::Runtimes) {
                 Ok(InspectRemoteResponse::Runtimes(mut rows)) if !rows.is_empty() => rows.remove(0),
                 _ => {
                     let (kind, label, profile) = if stem.starts_with("mcp-") {
@@ -135,45 +139,33 @@ impl Job for SocketQueryJob {
     type Output = SocketQueryOutput;
 
     fn run(self) -> Self::Output {
-        let graph = match InspectSocketIo::query_socket(&self.path, &InspectRemoteRequest::Graph) {
+        let graph = match Host::query_socket(&self.path, &InspectRemoteRequest::Graph) {
             Ok(InspectRemoteResponse::Graph(graph)) => Some(graph),
             _ => None,
         };
-        let world = match InspectSocketIo::query_socket(
-            &self.path,
-            &InspectRemoteRequest::World(self.world_query),
-        ) {
-            Ok(InspectRemoteResponse::World(world)) => Ok(world),
-            Ok(_) => Err("unexpected world inspect response".to_string()),
-            Err(error) => Err(error),
-        };
-        let trace = match InspectSocketIo::query_socket(
-            &self.path,
-            &InspectRemoteRequest::Trace(self.trace_query),
-        ) {
-            Ok(InspectRemoteResponse::Trace(trace)) => Some(trace),
-            _ => None,
-        };
-        let entity_detail =
-            self.selected_entity.map(|entity| {
-                match InspectSocketIo::query_socket(
-                    &self.path,
-                    &InspectRemoteRequest::Entity(entity),
-                ) {
-                    Ok(InspectRemoteResponse::Entity(detail)) => detail,
-                    _ => None,
-                }
-            });
-        let resource_detail =
-            self.selected_resource.map(|name| {
-                match InspectSocketIo::query_socket(
-                    &self.path,
-                    &InspectRemoteRequest::Resource(name),
-                ) {
-                    Ok(InspectRemoteResponse::Resource(detail)) => detail,
-                    _ => None,
-                }
-            });
+        let world =
+            match Host::query_socket(&self.path, &InspectRemoteRequest::World(self.world_query)) {
+                Ok(InspectRemoteResponse::World(world)) => Ok(world),
+                Ok(_) => Err("unexpected world inspect response".to_string()),
+                Err(error) => Err(error),
+            };
+        let trace =
+            match Host::query_socket(&self.path, &InspectRemoteRequest::Trace(self.trace_query)) {
+                Ok(InspectRemoteResponse::Trace(trace)) => Some(trace),
+                _ => None,
+            };
+        let entity_detail = self.selected_entity.map(|entity| {
+            match Host::query_socket(&self.path, &InspectRemoteRequest::Entity(entity)) {
+                Ok(InspectRemoteResponse::Entity(detail)) => detail,
+                _ => None,
+            }
+        });
+        let resource_detail = self.selected_resource.map(|name| {
+            match Host::query_socket(&self.path, &InspectRemoteRequest::Resource(name)) {
+                Ok(InspectRemoteResponse::Resource(detail)) => detail,
+                _ => None,
+            }
+        });
         SocketQueryOutput {
             graph,
             world,
@@ -193,7 +185,31 @@ impl Job for LoadSnapshotFileJob {
     type Output = Result<PostMortemSnapshot, String>;
 
     fn run(self) -> Self::Output {
-        InspectSocketIo::load_post_mortem(&self.path)
+        let metadata = std::fs::symlink_metadata(&self.path).map_err(|error| error.to_string())?;
+        if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
+            return Err("post-mortem snapshot must be a regular file".to_string());
+        }
+        if metadata.len() > MAX_POST_MORTEM_BYTES as u64 {
+            return Err("post-mortem snapshot exceeds size limit".to_string());
+        }
+        let mut options = OpenOptions::new();
+        options.read(true);
+        Host::apply_regular_read_flags(&mut options);
+        let file = options
+            .open(&self.path)
+            .map_err(|error| error.to_string())?;
+        let opened = file.metadata().map_err(|error| error.to_string())?;
+        if !opened.file_type().is_file() {
+            return Err("post-mortem snapshot must be a regular file".to_string());
+        }
+        if opened.len() > MAX_POST_MORTEM_BYTES as u64 {
+            return Err("post-mortem snapshot exceeds size limit".to_string());
+        }
+        let mut bytes = Vec::new();
+        file.take((MAX_POST_MORTEM_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|error| error.to_string())?;
+        Ok(PostMortemArchive::try_from(bytes.as_slice())?.0)
     }
 }
 
@@ -456,5 +472,96 @@ fn apply_socket_query(
             session.dirty = true;
         }
         commands.entity(event.entity).try_despawn();
+    }
+}
+
+#[cfg(test)]
+pub(super) fn save_post_mortem_for_test(
+    path: &std::path::Path,
+    archive: &PostMortemArchive,
+) -> Result<(), String> {
+    let bytes = Vec::<u8>::try_from(archive)?;
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    std::fs::write(path, bytes).map_err(|error| error.to_string())?;
+    #[cfg(unix)]
+    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vmux_api::inspect::SnapshotData;
+
+    #[cfg(unix)]
+    #[test]
+    fn discovers_live_socket_and_reaps_dead_pid_socket() {
+        let dir = tempfile::tempdir().unwrap();
+        let live_path = dir.path().join(format!("cli-{}.sock", std::process::id()));
+        let _listener = crate::platform::bind_private_for_test(&live_path).unwrap();
+        let mode = std::fs::metadata(&live_path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+
+        let stale_path = dir.path().join("mcp-999999.sock");
+        std::fs::write(&stale_path, b"").unwrap();
+
+        let live = Host::discover_live_sockets(dir.path());
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].1, live_path);
+        assert!(!stale_path.exists());
+    }
+
+    #[test]
+    fn post_mortem_snapshot_round_trips_as_offline_read_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("run.snapshot.json");
+        let archive = PostMortemArchive(PostMortemSnapshot {
+            runtime: RuntimeTargetRow {
+                id: "cli-42".into(),
+                kind: RuntimeKind::Cli,
+                label: "CLI".into(),
+                target_profile: "cli".into(),
+                sdk_revision: "0.0.35".into(),
+                pid: 42,
+                status: ConnectionStatus::Connected,
+                read_only: false,
+            },
+            graph: PluginGraphSnapshot::default(),
+            snapshot: SnapshotData {
+                id: "postmortem-cli-42".into(),
+                trace_sequence: 5,
+                entities: Vec::new(),
+                resources: Vec::new(),
+                byte_size: 0,
+            },
+            trace: TracePage::default(),
+        });
+        save_post_mortem_for_test(&path, &archive).unwrap();
+        let loaded = LoadSnapshotFileJob { path }.run().unwrap();
+        assert_eq!(loaded.runtime.status, ConnectionStatus::OfflineSnapshot);
+        assert!(loaded.runtime.read_only);
+        assert_eq!(loaded.snapshot.trace_sequence, 5);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_post_mortem_rejects_fifo_and_symlink_without_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("pipe.snapshot.json");
+        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        let fifo_err = LoadSnapshotFileJob { path: fifo }.run().unwrap_err();
+        assert!(fifo_err.contains("regular file"));
+
+        let real = dir.path().join("real.snapshot.json");
+        std::fs::write(&real, b"{}").unwrap();
+        let link = dir.path().join("link.snapshot.json");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let link_err = LoadSnapshotFileJob { path: link }.run().unwrap_err();
+        assert!(link_err.contains("regular file"));
     }
 }

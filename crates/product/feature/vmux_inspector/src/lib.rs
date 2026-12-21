@@ -7,9 +7,9 @@ use vmux_api::inspect::{
 };
 
 #[cfg(feature = "host")]
-pub(crate) mod driver;
-#[cfg(feature = "host")]
 mod host;
+#[cfg(feature = "host")]
+mod platform;
 #[cfg(feature = "ui")]
 pub mod ui;
 

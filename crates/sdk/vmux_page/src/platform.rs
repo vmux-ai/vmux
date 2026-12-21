@@ -1,6 +1,10 @@
 use std::borrow::Cow;
 #[cfg(any(feature = "hot-reload", native_host))]
 use std::fs::OpenOptions;
+#[cfg(native_host)]
+use std::io::Read;
+#[cfg(native_host)]
+use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "ios")]
 pub use ios::IosWebView as PlatformWebView;
@@ -36,6 +40,37 @@ pub(crate) trait PagePlatform {
 
     #[cfg(any(feature = "hot-reload", native_host))]
     fn apply_regular_read_flags(options: &mut OpenOptions);
+
+    #[cfg(native_host)]
+    fn read_directory_file(
+        root: &Path,
+        relative: &str,
+        max_bytes: u64,
+    ) -> Option<(PathBuf, Vec<u8>)> {
+        let canonical_root = std::fs::canonicalize(root).ok()?;
+        let canonical_full = std::fs::canonicalize(canonical_root.join(relative)).ok()?;
+        if !canonical_full.starts_with(&canonical_root) {
+            return None;
+        }
+        let pre_meta = std::fs::symlink_metadata(&canonical_full).ok()?;
+        if pre_meta.file_type().is_symlink()
+            || !pre_meta.file_type().is_file()
+            || pre_meta.len() > max_bytes
+        {
+            return None;
+        }
+        let mut options = OpenOptions::new();
+        options.read(true);
+        Self::apply_regular_read_flags(&mut options);
+        let file = options.open(&canonical_full).ok()?;
+        let meta = file.metadata().ok()?;
+        if !meta.file_type().is_file() || meta.len() > max_bytes {
+            return None;
+        }
+        let mut bytes = Vec::with_capacity(meta.len().min(max_bytes) as usize);
+        file.take(max_bytes + 1).read_to_end(&mut bytes).ok()?;
+        (bytes.len() as u64 <= max_bytes).then_some((canonical_full, bytes))
+    }
 
     fn ensure_webview_runtime() -> Result<(), wry::Error> {
         Ok(())

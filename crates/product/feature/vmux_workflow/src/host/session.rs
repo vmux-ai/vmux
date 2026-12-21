@@ -14,14 +14,14 @@ use vmux_ecs::{
     JobWake, PageMetadata, UiEvent, UiIpcSet, UiState, UiStateEmitSet, UiStatePlugin, UiStateWrite,
 };
 
-use crate::driver::{RunSignal, WorkflowIo};
+use super::files::WorkflowFiles;
+use super::plan::WorkflowPlanner;
+use super::runner::{RunSignal, WorkflowRunner};
 use crate::{
     JobNodeView, SlashWorkflowRow, WorkflowCancelRequest, WorkflowRefreshRequest,
     WorkflowRunRequest, WorkflowSelectJobRequest, WorkflowSelectRequest, WorkflowStatus,
     WorkflowSummaryRow, WorkflowUiState,
 };
-
-use super::plan::WorkflowPlanner;
 
 const MAX_LOG_LINES: usize = 500;
 
@@ -65,7 +65,7 @@ pub(crate) struct WorkflowSession {
 impl Default for WorkflowSession {
     fn default() -> Self {
         Self {
-            root: WorkflowIo::default_root(),
+            root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             workflows: Vec::new(),
             selected_workflow: None,
             selected_job: None,
@@ -87,11 +87,13 @@ impl Default for WorkflowSession {
 #[derive(SystemParam)]
 struct WorkflowSessions<'w, 's> {
     sessions: Query<'w, 's, &'static mut WorkflowSession>,
+    files: WorkflowFiles<'s>,
+    runner: WorkflowRunner<'s>,
 }
 
 impl WorkflowSessions<'_, '_> {
-    fn reload(session: &mut WorkflowSession) {
-        session.workflows = WorkflowPlanner(&session.root).discover();
+    fn reload(session: &mut WorkflowSession, files: &WorkflowFiles<'_>) {
+        session.workflows = WorkflowPlanner(&session.root).discover(files);
         let canonical = session.selected_workflow.as_deref().and_then(|id| {
             session
                 .workflows
@@ -108,9 +110,9 @@ impl WorkflowSessions<'_, '_> {
         if session.active_run_workflow != session.selected_workflow {
             session.logs.clear();
             session.active_run_status = WorkflowStatus::Idle;
-            Self::load_selected_dag(session);
+            Self::load_selected_dag(session, files);
         } else if session.rx.is_none() {
-            Self::load_selected_dag(session);
+            Self::load_selected_dag(session, files);
         } else if session.active_run_workflow.is_some() {
             session.jobs = session.active_run_jobs.clone();
             session.logs = session.active_run_logs.clone();
@@ -120,13 +122,13 @@ impl WorkflowSessions<'_, '_> {
         session.dirty = true;
     }
 
-    fn load_selected_dag(session: &mut WorkflowSession) {
+    fn load_selected_dag(session: &mut WorkflowSession, files: &WorkflowFiles<'_>) {
         session.status_error = None;
         let Some(id) = session.selected_workflow.as_deref() else {
             session.jobs.clear();
             return;
         };
-        match WorkflowPlanner(&session.root).build_dag(id, None) {
+        match WorkflowPlanner(&session.root).build_dag(files, id, None) {
             Ok((views, _)) => session.jobs = views,
             Err(err) => {
                 session.jobs.clear();
@@ -137,6 +139,8 @@ impl WorkflowSessions<'_, '_> {
 
     fn start_run(
         session: &mut WorkflowSession,
+        files: &WorkflowFiles<'_>,
+        runner: &WorkflowRunner<'_>,
         workflow_id: String,
         job_id: Option<String>,
         waker: Option<Waker>,
@@ -146,7 +150,7 @@ impl WorkflowSessions<'_, '_> {
         session.selected_job = job_id.clone();
         session.logs.clear();
         session.status_error = None;
-        match WorkflowPlanner(&session.root).build_dag(&workflow_id, job_id.as_deref()) {
+        match WorkflowPlanner(&session.root).build_dag(files, &workflow_id, job_id.as_deref()) {
             Ok((views, specs)) => {
                 let (tx, rx) = mpsc::channel();
                 let cancel = Arc::new(AtomicBool::new(false));
@@ -158,7 +162,7 @@ impl WorkflowSessions<'_, '_> {
                 session.active_run_status = WorkflowStatus::Running;
                 session.cancel_flag = Some(Arc::clone(&cancel));
                 session.rx = Some(Mutex::new(rx));
-                WorkflowIo::new(session.root.clone()).spawn_dag_run(specs, cancel, tx, waker);
+                runner.spawn_dag_run(session.root.clone(), specs, cancel, tx, waker);
             }
             Err(err) => {
                 session.jobs.clear();
@@ -180,7 +184,7 @@ impl WorkflowSessions<'_, '_> {
 
 fn on_add(add: On<Add<WorkflowSession>>, mut sessions: WorkflowSessions) {
     if let Ok(mut session) = sessions.sessions.get_mut(add.event_target()) {
-        WorkflowSessions::reload(&mut session);
+        WorkflowSessions::reload(&mut session, &sessions.files);
     }
 }
 
@@ -208,7 +212,7 @@ fn on_refresh(event: On<UiEvent<WorkflowRefreshRequest>>, mut sessions: Workflow
             session.root = next_root;
         }
     }
-    WorkflowSessions::reload(&mut session);
+    WorkflowSessions::reload(&mut session, &sessions.files);
 }
 
 fn on_select(event: On<UiEvent<WorkflowSelectRequest>>, mut sessions: WorkflowSessions) {
@@ -230,7 +234,7 @@ fn on_select(event: On<UiEvent<WorkflowSelectRequest>>, mut sessions: WorkflowSe
     } else {
         session.logs.clear();
         session.active_run_status = WorkflowStatus::Idle;
-        WorkflowSessions::load_selected_dag(&mut session);
+        WorkflowSessions::load_selected_dag(&mut session, &sessions.files);
     }
     session.dirty = true;
 }
@@ -256,6 +260,8 @@ fn on_run(
     };
     WorkflowSessions::start_run(
         &mut session,
+        &sessions.files,
+        &sessions.runner,
         event.payload.workflow_id.clone(),
         event.payload.job_id.clone(),
         vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
@@ -272,7 +278,10 @@ fn on_cancel(event: On<UiEvent<WorkflowCancelRequest>>, mut sessions: Query<&mut
     }
 }
 
-fn sync_url(mut pages: Query<(&PageMetadata, &mut WorkflowSession), Changed<PageMetadata>>) {
+fn sync_url(
+    mut pages: Query<(&PageMetadata, &mut WorkflowSession), Changed<PageMetadata>>,
+    files: WorkflowFiles,
+) {
     for (meta, mut session) in &mut pages {
         if let Some(route) = vmux_api::VmuxRoute::parse(&meta.url)
             && let Some(id) = route.path_segments().next()
@@ -298,7 +307,7 @@ fn sync_url(mut pages: Query<(&PageMetadata, &mut WorkflowSession), Changed<Page
             } else {
                 session.logs.clear();
                 session.active_run_status = WorkflowStatus::Idle;
-                WorkflowSessions::load_selected_dag(&mut session);
+                WorkflowSessions::load_selected_dag(&mut session, &files);
             }
             session.dirty = true;
         }

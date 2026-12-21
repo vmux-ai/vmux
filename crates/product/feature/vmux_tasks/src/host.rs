@@ -11,6 +11,7 @@ use crate::{
 };
 
 mod board;
+mod store;
 mod sync;
 
 #[vmux_page::page]

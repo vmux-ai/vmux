@@ -11,7 +11,6 @@ crates/product/feature/vmux_input/src/keyboard.rs|1
 crates/product/feature/vmux_input/src/lib.rs|3
 crates/product/feature/vmux_input/src/pointer.rs|6
 crates/product/feature/vmux_input/src/pointer/inbox.rs|2
-crates/product/feature/vmux_inspector/src/driver.rs|7
 crates/product/feature/vmux_service/src/host.rs|2
 crates/product/feature/vmux_service/src/host/registry.rs|2
 crates/product/feature/vmux_service/src/host/sm_app_service.rs|1
@@ -24,10 +23,8 @@ crates/product/feature/vmux_space/src/host/plugin.rs|1
 crates/product/feature/vmux_space/src/lib.rs|1
 crates/product/feature/vmux_start/src/host.rs|1
 crates/product/feature/vmux_start/src/lib.rs|1
-crates/product/feature/vmux_tasks/src/driver.rs|3
 crates/product/feature/vmux_terminal/src/lib.rs|1
 crates/product/feature/vmux_terminal/src/ui.rs|4
-crates/product/feature/vmux_workflow/src/driver.rs|7
 crates/product/vmux_browser/src/lib.rs|4
 crates/product/vmux_browser/src/native_focus.rs|3
 crates/product/vmux_browser/src/page_backend.rs|1

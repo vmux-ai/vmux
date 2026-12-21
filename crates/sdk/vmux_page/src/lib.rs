@@ -27,8 +27,6 @@ pub use webview::{
     WryWebViewPlugin, WryWebViewSet, WryWebViewState, WryWebViews,
 };
 
-#[cfg(native_webview)]
-mod driver;
 mod event_request;
 mod history_swipe;
 #[cfg(feature = "host")]

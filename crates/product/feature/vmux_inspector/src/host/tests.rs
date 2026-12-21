@@ -370,7 +370,7 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
         },
         trace: TracePage::default(),
     });
-    crate::driver::InspectSocketIo::save_post_mortem(&path, &archive).unwrap();
+    super::socket_bridge::save_post_mortem_for_test(&path, &archive).unwrap();
 
     app.world_mut().trigger(UiEvent {
         page,
@@ -489,7 +489,7 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
 fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
     let dir = tempfile::tempdir().unwrap();
     let sock_path = dir.path().join(format!("cli-{}.sock", std::process::id()));
-    let listener = crate::driver::InspectSocketIo::bind_private(&sock_path).unwrap();
+    let listener = crate::platform::bind_private_for_test(&sock_path).unwrap();
     listener.set_nonblocking(false).unwrap();
     let pid = std::process::id();
     let server_thread = std::thread::spawn(move || {
