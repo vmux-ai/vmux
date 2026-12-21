@@ -107,9 +107,20 @@ fn normalize(
     let Ok(mut page) = pages.get_mut(event.entity) else {
         return;
     };
-    if let Some(url) = crate::GitUrl::canonical_legacy(&page.url) {
+    if let Some(url) = canonical_legacy(&page.url) {
         page.url = url;
     }
+}
+
+fn canonical_legacy(value: &str) -> Option<String> {
+    if !value.starts_with(crate::GitUrl::LEGACY_PAGE_URL) {
+        return None;
+    }
+    let Some(path) = crate::GitUrl::parse(value) else {
+        return Some(crate::GIT_PAGE_URL.to_string());
+    };
+    let url = crate::GitUrl::from_path_preserving_commit(&path, value)?;
+    Some(vmux_api::page_location::PageLocationUiState::from_url(value).url(&url))
 }
 
 #[vmux_ecs::system_set]
@@ -231,6 +242,16 @@ mod tests {
             UiStateFrame::Snapshot(state) => state,
             UiStateFrame::Updates(updates) => GitUiState::from_updates(previous, updates),
         });
+    }
+
+    #[test]
+    fn legacy_workspace_routes_drop_the_embedded_locator_and_branch() {
+        let old =
+            "vmux://git/branch-changes/file:%2F%2F%2FUsers%2Fme%2Fa%2520repo/feature%2Fui#diff-123";
+        assert_eq!(
+            canonical_legacy(old).as_deref(),
+            Some("git:///Users/me/a%20repo?view=branch-changes#diff-123")
+        );
     }
 
     #[test]
