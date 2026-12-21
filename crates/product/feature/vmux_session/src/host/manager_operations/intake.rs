@@ -158,7 +158,7 @@ fn archive_local(
     let bulk = event.payload.ids.len() > 1;
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     let accepted_at = vmux_ecs::UnixMillis::now().0;
     let deadline = if bulk {
         now
@@ -243,7 +243,7 @@ fn archive_provider(
     let bulk = event.payload.ids.len() > 1;
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     let accepted_at = vmux_ecs::UnixMillis::now().0;
     let deadline = if bulk {
         now

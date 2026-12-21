@@ -5,8 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_ecs::event::{FileBreadcrumbRequest, FileBreadcrumbState, FilePreviewRequest};
 use vmux_ecs::{
-    AsyncTask, TaskPlugin, TaskResult, TaskResultMut, TaskResultOps, TaskSet, TaskToken,
-    TaskTokenOps, TaskWaker, UiEvent,
+    AsyncTask, TaskApply, TaskPlugin, TaskResult, TaskSet, TaskToken, TaskWaker, UiEvent,
 };
 
 use super::{
@@ -173,7 +172,7 @@ fn breadcrumb(
 fn cancel_breadcrumbs(tasks: Query<(&FileView, &BreadcrumbPath, &TaskToken)>) {
     for (view, requested, token) in &tasks {
         if !view.path.starts_with(&requested.0) {
-            TaskTokenOps(token).cancel();
+            token.cancel();
         }
     }
 }
@@ -187,7 +186,7 @@ fn finish_breadcrumb(
     mut commands: Commands,
 ) {
     for (entity, mut completion, requested) in &mut tasks {
-        let Some(result) = TaskResultMut(&mut completion).take() else {
+        let Some(result) = completion.value.take() else {
             continue;
         };
         let state = match result {
@@ -198,7 +197,11 @@ fn finish_breadcrumb(
                 pending: false,
             },
         };
-        commands.queue(TaskResultOps(&completion).guard(entity, BreadcrumbReady { entity, state }));
+        commands.queue(TaskApply::for_result(
+            entity,
+            &completion,
+            BreadcrumbReady { entity, state },
+        ));
     }
 }
 

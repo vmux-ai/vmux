@@ -91,7 +91,7 @@ fn install_window(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     for (entity, window) in &windows {
         let Some(native) = NativeWindowGlass::install(entity) else {
             continue;
@@ -126,7 +126,7 @@ fn reveal_window(
     }
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     for (mut window, mut state) in &mut windows {
         if state.revealed {
             continue;
@@ -180,7 +180,7 @@ fn activate_revealed_window(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     for (entity, mut state) in &mut windows {
         if !GlassStateView(&state).should_attempt_activation(now) {
             continue;

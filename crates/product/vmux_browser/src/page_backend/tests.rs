@@ -376,7 +376,8 @@ fn browser_wait_for_polls_until_text_appears() {
             .is_none()
     );
 
-    vmux_ecs::time::ClockOps(app.world().resource::<vmux_ecs::time::Clock>())
+    app.world()
+        .resource::<vmux_ecs::time::Clock>()
         .advance(std::time::Duration::from_millis(200));
     app.update();
     let results = app
@@ -408,7 +409,8 @@ fn browser_wait_for_times_out_when_text_never_appears() {
             .is_none()
     );
 
-    vmux_ecs::time::ClockOps(app.world().resource::<vmux_ecs::time::Clock>())
+    app.world()
+        .resource::<vmux_ecs::time::Clock>()
         .advance(std::time::Duration::from_millis(600));
     app.update();
     let results = app
@@ -605,7 +607,8 @@ fn browser_evaluate_returns_result_blocks_sensitive_pages_and_times_out() {
             .next()
             .is_none()
     );
-    vmux_ecs::time::ClockOps(app.world().resource::<vmux_ecs::time::Clock>())
+    app.world()
+        .resource::<vmux_ecs::time::Clock>()
         .advance(std::time::Duration::from_secs(11));
     app.update();
     let timed_out = app

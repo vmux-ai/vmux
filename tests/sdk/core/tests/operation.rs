@@ -156,13 +156,13 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
             OperationTimeout::from_secs(4),
         ))
         .id();
-    vmux_app::ecs::time::ClockOps(&clock).advance(Duration::from_secs(3));
+    clock.advance(Duration::from_secs(3));
     app.update();
     assert_eq!(
         app.world().get::<OperationState>(timed),
         Some(&OperationState::Running)
     );
-    vmux_app::ecs::time::ClockOps(&clock).advance(Duration::from_secs(1));
+    clock.advance(Duration::from_secs(1));
     app.update();
     assert_eq!(
         app.world().get::<OperationState>(timed),
@@ -190,7 +190,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
         Some(&OperationState::Pending)
     );
     assert!(app.world().get::<OperationRetryWaiting>(retried).is_some());
-    vmux_app::ecs::time::ClockOps(&clock).advance(Duration::from_secs(2));
+    clock.advance(Duration::from_secs(2));
     app.update();
     assert!(app.world().get::<OperationRetryWaiting>(retried).is_none());
     app.world_mut()
@@ -199,7 +199,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
     app.world_mut()
         .trigger(OperationRetryRequested::new(retried, "transient 502"));
     app.update();
-    vmux_app::ecs::time::ClockOps(&clock).advance(Duration::from_secs(4));
+    clock.advance(Duration::from_secs(4));
     app.update();
     assert!(app.world().get::<OperationRetryWaiting>(retried).is_none());
     app.world_mut()

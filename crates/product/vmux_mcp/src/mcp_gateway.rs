@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use vmux_ecs::time::{Clock, ClockOps};
+use vmux_ecs::time::Clock;
 use vmux_profile::{Profile, ProfilePaths};
 
 use crate::mcp_config::{McpResolvedServer, McpServerSpec};
@@ -183,7 +183,7 @@ impl GatewayToolFetcher {
         let clock = Clock::real();
         if let Some(cached) = pool.tool_cache.get(&server.id)
             && cached.spec == server.spec
-            && ClockOps(&clock).elapsed_since(cached.fetched_at) < CACHE_TTL
+            && clock.elapsed_since(cached.fetched_at) < CACHE_TTL
         {
             return Ok(cached.tools.clone());
         }
@@ -229,7 +229,7 @@ impl GatewayToolFetcher {
             CachedTools {
                 spec: server.spec.clone(),
                 tools: tools.clone(),
-                fetched_at: ClockOps(&clock).now(),
+                fetched_at: clock.now(),
             },
         );
         Ok(tools)

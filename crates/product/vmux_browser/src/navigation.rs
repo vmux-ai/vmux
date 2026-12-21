@@ -584,9 +584,15 @@ mod command_definition_tests {
         let tools = query
             .iter(app.world())
             .filter(|definition| {
-                vmux_command::CommandDefinitionOps(definition).matches("browser_open_history")
+                definition.id == "browser_open_history"
+                    || definition
+                        .aliases
+                        .iter()
+                        .any(|alias| alias == "browser_open_history")
             })
-            .filter_map(|definition| vmux_command::CommandDefinitionOps(definition).agent_tool())
+            .filter_map(|definition| {
+                vmux_api::protocol::AgentCommandTool::try_from(definition).ok()
+            })
             .collect::<Vec<_>>();
         assert_eq!(
             tools

@@ -192,7 +192,7 @@ impl CommitFixture {
     }
 
     fn advance_time(&mut self) {
-        vmux_ecs::time::ClockOps(&self.clock).advance(Duration::from_secs(61));
+        self.clock.advance(Duration::from_secs(61));
     }
 }
 

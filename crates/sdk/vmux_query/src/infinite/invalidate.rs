@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Active, OperationBundle};
 use vmux_job::JobRequest;
-use vmux_time::{Clock, ClockOps};
+use vmux_time::Clock;
 
 use crate::{QueryInvalidateTag, QueryPhase, QueryPolicy, QuerySet, QueryTags};
 
@@ -105,7 +105,7 @@ impl InfiniteInvalidation<'_, '_> {
             self.commands.entity(entity).insert(InfiniteInFlight {
                 job,
                 direction: InfinitePageDirection::Initial,
-                started_at_ms: ClockOps(&self.clock).unix_millis(),
+                started_at_ms: self.clock.unix_millis(),
             });
         } else if in_flight.is_some() && !started.contains(&entity) {
             self.commands.entity(entity).remove::<InfiniteInFlight>();

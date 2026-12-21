@@ -1,17 +1,17 @@
-use super::file_rows::PaletteFileRows;
-use super::item_rows::PaletteItemRows;
-use super::matching::PaletteSearchRows;
-use super::nav_rows::PaletteNavRows;
+use super::files::PaletteFileCompletions;
+use super::matching::PaletteSearchInput;
+use super::mode::{PaletteOpenSpec, PaletteQuery};
 use super::*;
 use crate::CommandPaletteSurface;
 use vmux_api::BuiltinIcon;
 use vmux_api::command_bar::{
-    CommandBarCommandEntry, CommandBarOpenEvent, CommandBarPage, CommandBarPicker,
-    CommandBarPromptContext, HistoryEntry, PathEntry, SearchEngine,
+    AgentModels, AgentModes, CommandBarCommandEntry, CommandBarOpenEvent, CommandBarPage,
+    CommandBarPicker, CommandBarPromptContext, HistoryEntry, PathEntry, SearchEngine,
 };
 use vmux_api::open_target::OpenTarget;
 use vmux_api::protocol::AcpModeOption;
 use vmux_api::session::ModelOptionEntry;
+use vmux_api::space::ProjectRow;
 
 struct RowsFixture;
 
@@ -129,27 +129,21 @@ impl RowsFixture {
 
 #[test]
 fn slash_token_is_a_bare_name_and_never_a_path() {
+    assert_eq!(PaletteQuery("/resume").slash_token(), Some(("resume", "")));
     assert_eq!(
-        PaletteDraftRules::slash_token("/resume"),
-        Some(("resume", ""))
-    );
-    assert_eq!(
-        PaletteDraftRules::slash_token("/resume yesterday"),
+        PaletteQuery("/resume yesterday").slash_token(),
         Some(("resume", "yesterday"))
     );
-    assert_eq!(
-        PaletteDraftRules::slash_token("  /model"),
-        Some(("model", ""))
-    );
-    assert_eq!(PaletteDraftRules::slash_token("/Users/jun/notes.md"), None);
-    assert_eq!(PaletteDraftRules::slash_token("/"), None);
-    assert_eq!(PaletteDraftRules::slash_token("resume"), None);
+    assert_eq!(PaletteQuery("  /model").slash_token(), Some(("model", "")));
+    assert_eq!(PaletteQuery("/Users/jun/notes.md").slash_token(), None);
+    assert_eq!(PaletteQuery("/").slash_token(), None);
+    assert_eq!(PaletteQuery("resume").slash_token(), None);
 }
 
 #[test]
 fn prompt_rejects_navigation_and_commands() {
-    assert!(PaletteDraftRules::is_prompt("fix the failing test"));
-    assert!(PaletteDraftRules::is_prompt("codex"));
+    assert!(PaletteQuery("fix the failing test").is_prompt());
+    assert!(PaletteQuery("codex").is_prompt());
     for query in [
         "https://example.com",
         "example.com",
@@ -161,39 +155,29 @@ fn prompt_rejects_navigation_and_commands() {
         "> close tab",
         "@main.rs",
     ] {
-        assert!(!PaletteDraftRules::is_prompt(query), "{query}");
+        assert!(!PaletteQuery(query).is_prompt(), "{query}");
     }
 }
 
 #[test]
 fn typed_url_open_requires_in_place_without_navigation() {
-    assert!(PaletteDraftRules::opens_typed_url_on_enter(
-        "https://example.com",
-        Some(OpenTarget::InPlace),
-        false
-    ));
-    assert!(!PaletteDraftRules::opens_typed_url_on_enter(
-        "https://example.com",
-        Some(OpenTarget::InPlace),
-        true
-    ));
-    assert!(!PaletteDraftRules::opens_typed_url_on_enter(
-        "> close",
-        Some(OpenTarget::InPlace),
-        false
-    ));
-    assert!(!PaletteDraftRules::opens_typed_url_on_enter(
-        "@main.rs",
-        Some(OpenTarget::InPlace),
-        false
-    ));
+    assert!(
+        PaletteQuery("https://example.com")
+            .opens_typed_url_on_enter(Some(OpenTarget::InPlace), false)
+    );
+    assert!(
+        !PaletteQuery("https://example.com")
+            .opens_typed_url_on_enter(Some(OpenTarget::InPlace), true)
+    );
+    assert!(!PaletteQuery("> close").opens_typed_url_on_enter(Some(OpenTarget::InPlace), false));
+    assert!(!PaletteQuery("@main.rs").opens_typed_url_on_enter(Some(OpenTarget::InPlace), false));
 }
 
 #[test]
 fn web_rows_project_synchronous_builtin_icons() {
-    let search = PaletteNavRows::navigate_row("question".to_string(), false).display;
-    let url = PaletteNavRows::navigate_row("example.com".to_string(), true).display;
-    let engine = PaletteNavRows::search_row(&RowsFixture::engine("google"), "question").display;
+    let search = PaletteRow::navigate("question".to_string(), false).display;
+    let url = PaletteRow::navigate("example.com".to_string(), true).display;
+    let engine = PaletteRow::from((&RowsFixture::engine("google"), "question")).display;
 
     assert_eq!(search.icon, PageIcon::Builtin(BuiltinIcon::Search));
     assert_eq!(url.icon, PageIcon::Builtin(BuiltinIcon::Globe));
@@ -207,8 +191,14 @@ fn spaces_query_includes_spaces_page_and_command() {
         name: "Spaces".to_string(),
         shortcut: "<leader> s".to_string(),
     }];
-    let results =
-        PaletteSearchRows::search_rows("spaces", &[], &commands, &RowsFixture::sample_pages(), &[]);
+    let pages = RowsFixture::sample_pages();
+    let results = PaletteSearchInput {
+        tabs: &[],
+        commands: &commands,
+        pages: &pages,
+        history: &[],
+    }
+    .search_rows("spaces");
     assert!(
         results
             .iter()
@@ -224,14 +214,20 @@ fn spaces_query_includes_spaces_page_and_command() {
 #[test]
 fn page_matched_by_keyword_and_sorted_alphabetically() {
     let pages = RowsFixture::sample_pages();
-    let by_keyword = PaletteSearchRows::search_rows("preferences", &[], &[], &pages, &[]);
+    let search = PaletteSearchInput {
+        tabs: &[],
+        commands: &[],
+        pages: &pages,
+        history: &[],
+    };
+    let by_keyword = search.search_rows("preferences");
     assert!(
         by_keyword.iter().any(|row| {
             row.kind == PaletteRowKind::Page && row.display.url == "vmux://settings/"
         })
     );
 
-    let all = PaletteSearchRows::search_rows("", &[], &[], &pages, &[]);
+    let all = search.search_rows("");
     let urls: Vec<&str> = all
         .iter()
         .filter(|row| row.kind == PaletteRowKind::Page)
@@ -251,7 +247,13 @@ fn page_matched_by_keyword_and_sorted_alphabetically() {
 #[test]
 fn command_prefix_excludes_pages_and_file_history_hidden_without_at_prefix() {
     let pages = RowsFixture::sample_pages();
-    let commands_only = PaletteSearchRows::search_rows("> set", &[], &[], &pages, &[]);
+    let commands_only = PaletteSearchInput {
+        tabs: &[],
+        commands: &[],
+        pages: &pages,
+        history: &[],
+    }
+    .search_rows("> set");
     assert!(
         commands_only
             .iter()
@@ -278,7 +280,13 @@ fn command_prefix_excludes_pages_and_file_history_hidden_without_at_prefix() {
             last_visited_at: 1,
         },
     ];
-    let results = PaletteSearchRows::search_rows("main", &[], &[], &pages, &history);
+    let results = PaletteSearchInput {
+        tabs: &[],
+        commands: &[],
+        pages: &pages,
+        history: &history,
+    }
+    .search_rows("main");
     assert!(results.iter().all(|row| {
         !(row.kind == PaletteRowKind::History && row.display.url.starts_with("file://"))
     }));
@@ -290,32 +298,26 @@ fn command_prefix_excludes_pages_and_file_history_hidden_without_at_prefix() {
 #[test]
 fn file_completion_ordering_dedup_partial_and_more_matches() {
     let hits = RowsFixture::hits(&["src/settings.rs"]);
-    let cmd = PaletteItemRows::command_row(&CommandBarCommandEntry {
+    let cmd = PaletteRow::from(&CommandBarCommandEntry {
         id: "settings".to_string(),
         name: "Settings".to_string(),
         shortcut: String::new(),
     });
 
-    let by_name = PaletteMergedRows::merge_file_rows(
-        "@settings",
-        &hits,
-        false,
-        hits.len(),
-        vec![cmd.clone()],
-    );
+    let by_name =
+        PaletteFileCompletions(&hits).merge_rows("@settings", false, hits.len(), vec![cmd.clone()]);
     assert_eq!(by_name[0].kind, PaletteRowKind::Command);
     assert_eq!(by_name[1].kind, PaletteRowKind::File);
 
-    let by_path = PaletteMergedRows::merge_file_rows("@~/src", &hits, false, hits.len(), vec![cmd]);
+    let by_path = PaletteFileCompletions(&hits).merge_rows("@~/src", false, hits.len(), vec![cmd]);
     assert_eq!(by_path[0].kind, PaletteRowKind::File);
     assert_eq!(by_path[1].kind, PaletteRowKind::Command);
 
-    let dedup = PaletteMergedRows::merge_file_rows(
+    let dedup = PaletteFileCompletions(&hits).merge_rows(
         "@~/src",
-        &hits,
         false,
         hits.len(),
-        vec![PaletteNavRows::history_row(&HistoryEntry {
+        vec![PaletteRow::from(&HistoryEntry {
             url_entity_bits: 1,
             url: "file:///root/src/settings.rs".into(),
             title: "settings.rs".into(),
@@ -328,7 +330,7 @@ fn file_completion_ordering_dedup_partial_and_more_matches() {
     assert_eq!(dedup.len(), 1);
     assert_eq!(dedup[0].kind, PaletteRowKind::File);
 
-    let partial = PaletteMergedRows::merge_file_rows("@settings", &hits, true, 14, vec![]);
+    let partial = PaletteFileCompletions(&hits).merge_rows("@settings", true, 14, vec![]);
     assert_eq!(partial.len(), 3);
     assert_eq!(partial[1].kind, PaletteRowKind::Disabled);
     assert_eq!(partial[1].display.leading, "!");
@@ -340,21 +342,23 @@ fn file_completion_ordering_dedup_partial_and_more_matches() {
 fn only_at_prefixed_queries_reach_file_search() {
     for query in ["handler", "mobile main", "/root/src", "file://~/x"] {
         assert_eq!(
-            PaletteDraftRules::parse_completion_query(query),
+            PaletteQuery(query).parse_completion_query(),
             None,
             "{query}"
         );
     }
     assert_eq!(
-        PaletteDraftRules::parse_completion_query("@main.rs").as_deref(),
+        PaletteQuery("@main.rs").parse_completion_query().as_deref(),
         Some("main.rs")
     );
     assert_eq!(
-        PaletteDraftRules::parse_completion_query("@file://~/x").as_deref(),
+        PaletteQuery("@file://~/x")
+            .parse_completion_query()
+            .as_deref(),
         Some("~/x")
     );
     assert_eq!(
-        PaletteDraftRules::parse_completion_query("@").as_deref(),
+        PaletteQuery("@").parse_completion_query().as_deref(),
         Some("")
     );
 }
@@ -368,48 +372,36 @@ fn asserted_picker_outranks_typed_prefixes_and_seeded_prefix_opens_at_end() {
     });
     for typed in [">", ":", "~/etc", "example.com", "how do i", ""] {
         assert_eq!(
-            PaletteOpenMode(&open).mode(typed),
+            PaletteOpenSpec(&open.0).mode(typed),
             PaletteMode::Picking(asserted.clone())
         );
     }
     for seed in [":", ">", "/", "@"] {
-        assert!(PaletteOpenMode::opens_at_end(seed, None));
+        assert!(PaletteQuery(seed).opens_at_end(None));
     }
     for seed in ["https://example.com", "", ":w"] {
-        assert!(!PaletteOpenMode::opens_at_end(seed, None));
+        assert!(!PaletteQuery(seed).opens_at_end(None));
     }
 }
 
 #[test]
 fn highlighted_file_beats_guessed_url_but_not_explicit_scheme_or_directory() {
-    let file = PaletteFileRows::file_row(&PathEntry {
+    let file = PaletteRow::from(&PathEntry {
         name: "ts/packages/csp/src".into(),
         is_dir: false,
         full_path: "/repo/ts/packages/csp/src/index.ts".into(),
         project: "dashboard".into(),
     });
-    let dir = PaletteFileRows::file_row(&PathEntry {
+    let dir = PaletteRow::from(&PathEntry {
         name: String::new(),
         is_dir: true,
         full_path: "/repo/example.com".into(),
         project: "dashboard".into(),
     });
-    assert!(PaletteRowActivation::row_beats_guessed_url(
-        Some(&file),
-        "index.ts"
-    ));
-    assert!(PaletteRowActivation::row_beats_guessed_url(
-        Some(&file),
-        " Index.TS "
-    ));
-    assert!(!PaletteRowActivation::row_beats_guessed_url(
-        Some(&file),
-        "https://index.ts"
-    ));
-    assert!(!PaletteRowActivation::row_beats_guessed_url(
-        Some(&dir),
-        "example.com"
-    ));
+    assert!(file.beats_guessed_url("index.ts"));
+    assert!(file.beats_guessed_url(" Index.TS "));
+    assert!(!file.beats_guessed_url("https://index.ts"));
+    assert!(!dir.beats_guessed_url("example.com"));
 }
 
 #[test]
@@ -466,8 +458,9 @@ fn composer_projects_targeted_agent_models_modes_and_working_directory() {
         query: "fix it".into(),
         ..Default::default()
     };
-    let rows = PaletteRowsBuilder(&opened).build(&draft, &PaletteSnapshot::default(), &draft.query);
-    let (projection, composer) = PaletteRowsView(&rows).project_ui(&opened, &draft);
+    let rows =
+        PaletteRowsSnapshot::build(&opened, &draft, &PaletteSnapshot::default(), &draft.query);
+    let (projection, composer) = PaletteUiProjector::project_ui(&rows, &opened, &draft);
     assert_eq!(composer.model_name, "Big");
     assert_eq!(composer.permission_current_id, "agent");
     assert_eq!(composer.project, "/work/one");
@@ -489,7 +482,7 @@ fn start_surface_stays_empty_until_typed_and_leads_with_selected_agent_for_prose
         ..Default::default()
     };
     let resting =
-        PaletteRowsBuilder(&opened).build(&resting_draft, &PaletteSnapshot::default(), "");
+        PaletteRowsSnapshot::build(&opened, &resting_draft, &PaletteSnapshot::default(), "");
     assert!(resting.items.is_empty());
 
     let prose_draft = PaletteDraftInput {
@@ -498,13 +491,14 @@ fn start_surface_stays_empty_until_typed_and_leads_with_selected_agent_for_prose
         target_url: "vmux://sessions/?agent=codex".into(),
         ..Default::default()
     };
-    let prose = PaletteRowsBuilder(&opened).build(
+    let prose = PaletteRowsSnapshot::build(
+        &opened,
         &prose_draft,
         &PaletteSnapshot::default(),
         &prose_draft.query,
     );
     assert_eq!(
-        PaletteRowActivation::prompt_target_url(&prose.items[0]),
+        prose.items[0].prompt_target_url(),
         Some("vmux://sessions/?agent=codex")
     );
     assert_eq!(prose.items[0].display.title, "Ask Codex");
@@ -530,8 +524,8 @@ fn offline_space_prefers_local_provider_and_projects_health_metadata() {
         target_url: "vmux://sessions/?agent=codex".into(),
         ..Default::default()
     };
-    let rows = PaletteRowsBuilder(&opened).build(&draft, &PaletteSnapshot::default(), "");
-    let (_, composer) = PaletteRowsView(&rows).project_ui(&opened, &draft);
+    let rows = PaletteRowsSnapshot::build(&opened, &draft, &PaletteSnapshot::default(), "");
+    let (_, composer) = PaletteUiProjector::project_ui(&rows, &opened, &draft);
     assert!(composer.offline_only);
     assert_eq!(composer.space_id, "space-1");
     assert_eq!(composer.agent_url, "vmux://sessions/inbox?agent=ollama");

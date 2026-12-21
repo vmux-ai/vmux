@@ -6,7 +6,7 @@ use vmux_ecs::{JobWake, TaskPoll};
 
 use super::{
     CompletionIndex, CompletionPhase, CompletionRoot, PendingProjectCompletion, RootSnapshotQuery,
-    RootWalkBuiltAt, RootWalkTask, Sources, WalkFreshness,
+    RootWalkBuiltAt, RootWalkTask, Sources,
 };
 
 pub(super) struct IndexPlugin;
@@ -37,7 +37,7 @@ fn sync_roots(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     let mut wanted = sources.all();
     for waiting in &pending {
         Sources::include(&mut wanted, &waiting.roots);
@@ -49,7 +49,10 @@ fn sync_roots(
             index.generation += 1;
             continue;
         }
-        if !walking && built_at.is_some_and(|built| WalkFreshness(built).expired(now)) {
+        if !walking
+            && built_at
+                .is_some_and(|built| now.saturating_duration_since(built.0) > RootWalkBuiltAt::TTL)
+        {
             commands
                 .entity(entity)
                 .insert(RootWalkTask::spawn(&root.0, wake.as_deref()));
@@ -78,7 +81,7 @@ fn poll_walks(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     let poll = TaskPoll(wake.as_deref());
     for (entity, mut task) in &mut tasks {
         let Some(walk) = poll.poll(&mut task.0) else {

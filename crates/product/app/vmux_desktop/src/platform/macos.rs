@@ -15,7 +15,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSNotification, NSNotificationCenter, NSObjectProtocol};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use vmux_ecs::time::{Clock, ClockOps, Deadline, DeadlinePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_flex::ComputedNodeOps;
 use vmux_flex::prelude::*;
 use vmux_input::{PointerInbox, PointerInboxHandle, PointerUpdated, WheelInbox};
@@ -322,7 +322,7 @@ fn activate(
     }
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     for (entity, mut activation) in &mut activations {
         if activation.confirmed {
             continue;

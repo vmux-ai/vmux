@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Active, OperationBundle};
 use vmux_job::JobRequest;
-use vmux_time::{Clock, ClockOps, Deadline};
+use vmux_time::{Clock, Deadline};
 
 use crate::{QueryInvalidateTag, QueryPhase, QueryPolicy, QueryRetryTimer, QuerySet, QueryTags};
 
@@ -121,7 +121,7 @@ impl QueryInvalidation<'_, '_> {
             self.commands.entity(entity).insert(QueryInFlight {
                 job,
                 attempt: 1,
-                started_at_ms: ClockOps(&self.clock).unix_millis(),
+                started_at_ms: self.clock.unix_millis(),
             });
         } else if in_flight.is_some() && !started.contains(&entity) {
             self.commands.entity(entity).remove::<QueryInFlight>();

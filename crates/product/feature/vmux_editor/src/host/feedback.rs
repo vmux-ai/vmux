@@ -223,7 +223,7 @@ mod tests {
                 .is_some()
         );
 
-        vmux_ecs::time::ClockOps(&clock).advance(NOTICE_DURATION);
+        clock.advance(NOTICE_DURATION);
         app.update();
         assert!(app.world().get::<EditFailureTimer>(target).is_none());
         assert!(app.world().get::<ExplorerNoticeTimer>(target).is_none());

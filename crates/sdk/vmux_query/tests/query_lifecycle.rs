@@ -14,7 +14,7 @@ use vmux_query::{
     QueryFetch, QueryInFlight, QueryInvalidateTag, QueryKey, QueryPhase, QueryPlugin, QueryPolicy,
     QueryRuntimePlugin, QuerySnapshot, QuerySubscription,
 };
-use vmux_time::{Clock, ClockOps, TimePlugin};
+use vmux_time::{Clock, TimePlugin};
 
 static ITEM_CALLS: AtomicUsize = AtomicUsize::new(0);
 
@@ -240,7 +240,9 @@ fn query_caches_fresh_hits_performs_swr_refreshes_on_tag_invalidation_and_evicts
     app.update();
     assert_eq!(SWR_CALLS.load(Ordering::Acquire), calls_after_first);
 
-    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(1_500));
+    app.world()
+        .resource::<Clock>()
+        .advance(Duration::from_millis(1_500));
     let (swr_tx, swr_rx) = std::sync::mpsc::channel();
     *SWR_GATE.lock().unwrap() = Some(swr_rx);
     app.world_mut()
@@ -268,7 +270,9 @@ fn query_caches_fresh_hits_performs_swr_refreshes_on_tag_invalidation_and_evicts
     app.update();
     assert!(query_phase::<SwrItemQuery>(app.world_mut(), &42).is_some());
 
-    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(5_500));
+    app.world()
+        .resource::<Clock>()
+        .advance(Duration::from_millis(5_500));
     app.update();
     assert!(query_phase::<SwrItemQuery>(app.world_mut(), &42).is_none());
 }
@@ -296,7 +300,9 @@ fn query_retries_with_deterministic_backoff_and_settles_on_permanent_error() {
     });
     assert_eq!(FLAKY_CALLS.load(Ordering::Acquire), 1);
 
-    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(250));
+    app.world()
+        .resource::<Clock>()
+        .advance(Duration::from_millis(250));
     wait_until(&mut app, |world| {
         FLAKY_CALLS.load(Ordering::Acquire) >= 2
             && world
@@ -305,7 +311,9 @@ fn query_retries_with_deterministic_backoff_and_settles_on_permanent_error() {
                 .any(|(k, inflight)| k.key == 7 && inflight.is_none())
     });
 
-    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(500));
+    app.world()
+        .resource::<Clock>()
+        .advance(Duration::from_millis(500));
     wait_until(&mut app, |world| {
         query_phase::<FlakyQuery>(world, &7).is_some_and(|(_, phase, _)| phase == QueryPhase::Ready)
     });
@@ -321,7 +329,9 @@ fn query_retries_with_deterministic_backoff_and_settles_on_permanent_error() {
             .iter(world)
             .any(|(k, inflight)| k.key == 9 && inflight.is_none())
     });
-    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(150));
+    app.world()
+        .resource::<Clock>()
+        .advance(Duration::from_millis(150));
     wait_until(&mut app, |world| {
         query_phase::<FailingQuery>(world, &9)
             .is_some_and(|(_, phase, _)| phase == QueryPhase::Error)
@@ -599,14 +609,18 @@ fn query_subscription_component_drives_auto_fetch_key_switch_and_despawn_gc_in_e
         query_phase::<ItemQuery>(world, &202).is_some_and(|(_, p, _)| p == QueryPhase::Ready)
     });
 
-    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(5_500));
+    app.world()
+        .resource::<Clock>()
+        .advance(Duration::from_millis(5_500));
     app.update();
     assert!(query_phase::<ItemQuery>(app.world_mut(), &101).is_none());
     assert!(query_phase::<ItemQuery>(app.world_mut(), &202).is_some());
 
     app.world_mut().entity_mut(page).despawn();
     app.update();
-    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(5_500));
+    app.world()
+        .resource::<Clock>()
+        .advance(Duration::from_millis(5_500));
     app.update();
     assert!(query_phase::<ItemQuery>(app.world_mut(), &202).is_none());
     let feed_remaining = app

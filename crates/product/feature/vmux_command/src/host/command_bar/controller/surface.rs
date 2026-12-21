@@ -13,7 +13,7 @@ use vmux_flex::Visibility;
 
 use super::{
     CommandBarNativeSize, CommandBarOpenedOnce, CommandBarPanelClose, CommandBarReady,
-    CommandBarRecreating, CommandBarRenderedOpen, CommandBarRevealState, CommandBarSurface,
+    CommandBarRecreating, CommandBarRenderedOpen, CommandBarReveal, CommandBarSurface,
     ControllerSet, PendingCommandBarReveal,
 };
 use crate::CommandBar;
@@ -136,7 +136,7 @@ fn ready(
     {
         let now = clock
             .as_deref()
-            .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+            .map_or_else(Instant::now, |clock| clock.now());
         pending.started_at = Some(now);
     }
     commands
@@ -169,7 +169,7 @@ fn resize(
         return;
     };
     if *visibility == Visibility::Hidden
-        && !pending_reveal.is_some_and(|reveal| CommandBarRevealState(reveal).accepts_size())
+        && !pending_reveal.is_some_and(CommandBarReveal::accepts_size)
     {
         return;
     }
@@ -212,7 +212,7 @@ fn retry(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     for (entity, mut pending, rendered, recreating) in &mut query {
         if recreating {
             continue;
@@ -221,16 +221,17 @@ fn retry(
         let Some(payload) = pending.payload.as_ref() else {
             continue;
         };
-        if !CommandBarRevealState(&pending).should_retry(rendered_open_id) {
+        if !CommandBarReveal::should_retry(&pending, rendered_open_id) {
             pending.last_retry = None;
             continue;
         }
         if !browsers.can_emit_to(entity) {
             continue;
         }
-        if pending.last_retry.is_some_and(|last| {
-            now.duration_since(last) < CommandBarRevealState::OPEN_RETRY_INTERVAL
-        }) {
+        if pending
+            .last_retry
+            .is_some_and(|last| now.duration_since(last) < CommandBarReveal::OPEN_RETRY_INTERVAL)
+        {
             continue;
         }
         commands.trigger(vmux_ecs::UiStateWrite::<

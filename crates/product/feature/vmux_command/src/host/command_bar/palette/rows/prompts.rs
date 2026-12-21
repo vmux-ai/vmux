@@ -1,35 +1,37 @@
-use super::files::PaletteMergedRows;
-use super::item_rows::PaletteItemRows;
-use super::mode::PaletteDraftRules;
-use super::nav_rows::PaletteNavRows;
-use super::{PaletteRow, PaletteRowActivation, PaletteRowKind, PaletteRowsSnapshot};
+use super::files::PalettePages;
+use super::mode::PaletteQuery;
+use super::{PaletteRow, PaletteRowKind};
 use vmux_api::command_bar::{CommandBarPage, SearchEngine};
 use vmux_path::NavigationText;
 
-pub(super) struct PalettePromptRows<'a>(#[allow(dead_code)] &'a PaletteRowsSnapshot);
+#[derive(Clone, Copy)]
+pub(super) struct PalettePromptInput<'a> {
+    pub(super) pages: &'a [CommandBarPage],
+    pub(super) search_engines: &'a [SearchEngine],
+}
 
-impl PalettePromptRows<'_> {
+impl PalettePromptInput<'_> {
     pub(super) fn prepend_targets(
         results: &mut Vec<PaletteRow>,
         selected_target: Option<&PaletteRow>,
         recent_targets: &[PaletteRow],
         query: &str,
     ) {
-        if !PaletteDraftRules::is_prompt(query)
+        if !PaletteQuery(query).is_prompt()
             || results
                 .iter()
-                .any(|item| PaletteRowActivation::prompt_target_url(item).is_some())
+                .any(|item| item.prompt_target_url().is_some())
         {
             return;
         }
         let mut suggestions = Vec::new();
         for target in selected_target.into_iter().chain(recent_targets) {
-            let Some(url) = PaletteRowActivation::prompt_target_url(target) else {
+            let Some(url) = target.prompt_target_url() else {
                 continue;
             };
             if suggestions
                 .iter()
-                .any(|existing| PaletteRowActivation::prompt_target_url(existing) == Some(url))
+                .any(|existing: &PaletteRow| existing.prompt_target_url() == Some(url))
             {
                 continue;
             }
@@ -59,35 +61,32 @@ impl PalettePromptRows<'_> {
         results.extend(tail);
     }
 
-    pub(super) fn prompt_rows(
-        pages: &[CommandBarPage],
-        search_engines: &[SearchEngine],
-        query: &str,
-    ) -> Vec<PaletteRow> {
+    pub(super) fn prompt_rows(self, query: &str) -> Vec<PaletteRow> {
         let search_lower = query.trim().to_lowercase();
         let mut results = Vec::new();
-        for target in PaletteMergedRows::prompt_targets(pages, query) {
-            if PaletteRowActivation::prompt_target_matches(&target, query) {
+        for target in PalettePages(self.pages).prompt_targets(query) {
+            if target.prompt_target_matches(query) {
                 results.push(target);
             }
         }
         let trimmed = query.trim();
-        if PaletteDraftRules::is_prompt(trimmed) {
-            for engine in search_engines.iter().take(3) {
-                results.push(PaletteNavRows::search_row(engine, trimmed));
+        if PaletteQuery(trimmed).is_prompt() {
+            for engine in self.search_engines.iter().take(3) {
+                results.push(PaletteRow::from((engine, trimmed)));
             }
         }
-        let mut app_pages: Vec<&CommandBarPage> = pages
+        let mut app_pages: Vec<&CommandBarPage> = self
+            .pages
             .iter()
             .filter(|page| !page.prompt_target && !page.startup)
-            .filter(|page| PaletteMergedRows::page_matches(page, &search_lower))
+            .filter(|page| PalettePages::page_matches(page, &search_lower))
             .collect();
         app_pages.sort_by_cached_key(|page| page.url.to_lowercase());
         for page in app_pages {
-            results.push(PaletteItemRows::page_row(page, false));
+            results.push(PaletteRow::from((page, false)));
         }
-        if !PaletteDraftRules::is_prompt(trimmed) && !trimmed.is_empty() {
-            results.push(PaletteNavRows::navigate_row(
+        if !PaletteQuery(trimmed).is_prompt() && !trimmed.is_empty() {
+            results.push(PaletteRow::navigate(
                 trimmed.to_string(),
                 NavigationText::new(trimmed).looks_like_url(),
             ));

@@ -4,7 +4,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::time::{Clock, ClockOps};
+use vmux_ecs::time::Clock;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use crate::Terminal;
@@ -211,7 +211,7 @@ fn term(
         return;
     }
     if event.pressed && !event.moving {
-        let now = clock.as_deref().map(|clock| ClockOps(clock).now());
+        let now = clock.as_deref().map(|clock| clock.now());
         mouse.press(
             &mut selection,
             process_id,
@@ -328,7 +328,7 @@ mod tests {
         ));
         assert!(!test.copy_mode_active());
 
-        ClockOps(&test.clock).advance(Duration::from_millis(10));
+        test.clock.advance(Duration::from_millis(10));
         let drag_messages = test.send(MouseTest::event(0, 5, 3, true, true));
         assert!(matches!(
             drag_messages.as_slice(),
@@ -348,7 +348,7 @@ mod tests {
         ));
         assert!(test.copy_mode_active());
 
-        ClockOps(&test.clock).advance(Duration::from_millis(10));
+        test.clock.advance(Duration::from_millis(10));
         let release_messages = test.send(MouseTest::event(0, 5, 3, false, false));
         assert!(matches!(
             release_messages.as_slice(),
@@ -371,7 +371,7 @@ mod tests {
             }] if *pid == process_id
         ));
 
-        ClockOps(&test.clock).advance(Duration::from_millis(20));
+        test.clock.advance(Duration::from_millis(20));
         let release_messages = test.send(MouseTest::event(0, 2, 3, false, false));
         assert!(release_messages.is_empty());
         assert!(!test.copy_mode_active());
@@ -421,13 +421,13 @@ mod tests {
         down.modifiers = MOD_SHIFT;
         let _ = test.send(down);
 
-        ClockOps(&test.clock).advance(Duration::from_millis(10));
+        test.clock.advance(Duration::from_millis(10));
         let mut drag = MouseTest::event(0, 5, 1, true, true);
         drag.modifiers = MOD_SHIFT;
         let _ = test.send(drag);
         assert!(test.copy_mode_active());
 
-        ClockOps(&test.clock).advance(Duration::from_millis(10));
+        test.clock.advance(Duration::from_millis(10));
         let messages = test.send(MouseTest::event(0, 5, 1, false, false));
         assert!(!test.copy_mode_active());
         assert!(

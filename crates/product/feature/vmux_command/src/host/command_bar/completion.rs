@@ -178,14 +178,8 @@ struct CompletionRoot(PathBuf);
 #[derive(Component)]
 struct RootWalkBuiltAt(Instant);
 
-struct WalkFreshness<'a>(&'a RootWalkBuiltAt);
-
-impl WalkFreshness<'_> {
+impl RootWalkBuiltAt {
     const TTL: Duration = Duration::from_secs(60);
-
-    fn expired(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.0.0) > Self::TTL
-    }
 }
 
 #[derive(Component)]
@@ -196,7 +190,7 @@ impl RootWalkTask {
         let walked = root.to_path_buf();
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake);
         Self(IoTaskPool::get().spawn(async move {
-            let result = RootWalkScanner::scan(&walked);
+            let result = RootWalkResult::scan(&walked);
             if let Some(wake) = wake {
                 wake.wake();
             }
@@ -213,18 +207,8 @@ struct WalkedPath {
     is_dir: bool,
 }
 
-#[derive(Component, Default)]
-struct RootWalkResult {
-    paths: Vec<WalkedPath>,
-    partial: bool,
-}
-
-struct RootWalkScanner<'a>(&'a mut RootWalkResult);
-
-impl RootWalkScanner<'_> {
-    const MAX_INDEXED_PATHS: usize = 400_000;
-
-    fn entry(relative: String, is_dir: bool) -> WalkedPath {
+impl WalkedPath {
+    fn new(relative: String, is_dir: bool) -> Self {
         let lowered = relative.to_lowercase();
         let mask = WalkedPathScorer::mask_for(&lowered);
         let folded = if lowered == relative {
@@ -232,34 +216,44 @@ impl RootWalkScanner<'_> {
         } else {
             Some(lowered)
         };
-        WalkedPath {
+        Self {
             relative,
             folded,
             mask,
             is_dir,
         }
     }
+}
 
-    fn scan(root: &Path) -> RootWalkResult {
+#[derive(Component, Default)]
+struct RootWalkResult {
+    paths: Vec<WalkedPath>,
+    partial: bool,
+}
+
+impl RootWalkResult {
+    const MAX_INDEXED_PATHS: usize = 400_000;
+
+    fn scan(root: &Path) -> Self {
         let (entries, partial) =
             crate::driver::CommandBarFsIo::walk_root(root, Self::MAX_INDEXED_PATHS);
-        let mut walked = RootWalkResult {
+        let mut walked = Self {
             paths: Vec::with_capacity(entries.len()),
             partial,
         };
-        let mut scanner = RootWalkScanner(&mut walked);
         for (relative, is_dir) in entries {
-            scanner.push_capped(relative, is_dir, Self::MAX_INDEXED_PATHS);
+            walked = walked.with_capped_entry(relative, is_dir, Self::MAX_INDEXED_PATHS);
         }
         walked
     }
 
-    fn push_capped(&mut self, relative: String, is_dir: bool, ceiling: usize) {
-        if self.0.paths.len() >= ceiling {
-            self.0.partial = true;
-            return;
+    fn with_capped_entry(mut self, relative: String, is_dir: bool, ceiling: usize) -> Self {
+        if self.paths.len() >= ceiling {
+            self.partial = true;
+            return self;
         }
-        self.0.paths.push(Self::entry(relative, is_dir));
+        self.paths.push(WalkedPath::new(relative, is_dir));
+        self
     }
 }
 

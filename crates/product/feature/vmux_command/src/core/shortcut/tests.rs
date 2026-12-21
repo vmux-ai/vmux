@@ -101,18 +101,18 @@ fn command_bar_dismisses_on_escape_and_ctrl_c_only() {
 #[test]
 fn a_configured_binding_outranks_the_default_on_the_same_key() {
     let mut keymap = Keymap::default();
-    KeymapMut(&mut keymap).register([KeymapFixture::STACK_CLOSE, KeymapFixture::PANE_CLOSE]);
-    KeymapMut(&mut keymap).extend(
+    keymap.register([KeymapFixture::STACK_CLOSE, KeymapFixture::PANE_CLOSE]);
+    keymap.extend(
         Source::Default,
         [KeymapFixture::binding(KeymapFixture::STACK_CLOSE, None)],
     );
-    KeymapMut(&mut keymap).extend(
+    keymap.extend(
         Source::Settings,
         [KeymapFixture::binding(KeymapFixture::PANE_CLOSE, None)],
     );
 
     assert_eq!(
-        KeymapOps(&keymap).direct(&KeymapFixture::combo(KeyCode::KeyX)),
+        keymap.direct(&KeymapFixture::combo(KeyCode::KeyX)),
         Some(KeymapFixture::PANE_CLOSE.to_string())
     );
 }
@@ -120,18 +120,18 @@ fn a_configured_binding_outranks_the_default_on_the_same_key() {
 #[test]
 fn the_default_still_loses_when_it_arrives_last() {
     let mut keymap = Keymap::default();
-    KeymapMut(&mut keymap).register([KeymapFixture::STACK_CLOSE, KeymapFixture::PANE_CLOSE]);
-    KeymapMut(&mut keymap).extend(
+    keymap.register([KeymapFixture::STACK_CLOSE, KeymapFixture::PANE_CLOSE]);
+    keymap.extend(
         Source::Settings,
         [KeymapFixture::binding(KeymapFixture::PANE_CLOSE, None)],
     );
-    KeymapMut(&mut keymap).extend(
+    keymap.extend(
         Source::Default,
         [KeymapFixture::binding(KeymapFixture::STACK_CLOSE, None)],
     );
 
     assert_eq!(
-        KeymapOps(&keymap).direct(&KeymapFixture::combo(KeyCode::KeyX)),
+        keymap.direct(&KeymapFixture::combo(KeyCode::KeyX)),
         Some(KeymapFixture::PANE_CLOSE.to_string())
     );
 }
@@ -139,8 +139,8 @@ fn the_default_still_loses_when_it_arrives_last() {
 #[test]
 fn a_scoped_binding_wins_only_inside_its_context() {
     let mut keymap = Keymap::default();
-    KeymapMut(&mut keymap).register([KeymapFixture::STACK_CLOSE, KeymapFixture::PANE_CLOSE]);
-    KeymapMut(&mut keymap).extend(
+    keymap.register([KeymapFixture::STACK_CLOSE, KeymapFixture::PANE_CLOSE]);
+    keymap.extend(
         Source::Settings,
         [
             KeymapFixture::binding(KeymapFixture::STACK_CLOSE, None),
@@ -149,13 +149,13 @@ fn a_scoped_binding_wins_only_inside_its_context() {
     );
 
     assert_eq!(
-        KeymapOps(&keymap)
+        keymap
             .in_context(&KeymapFixture::context(&["chat.selector"]))
             .direct(&KeymapFixture::combo(KeyCode::KeyX)),
         Some(KeymapFixture::PANE_CLOSE.to_string())
     );
     assert_eq!(
-        KeymapOps(&keymap)
+        keymap
             .in_context(&KeymapFixture::context(&["chat"]))
             .direct(&KeymapFixture::combo(KeyCode::KeyX)),
         Some(KeymapFixture::STACK_CLOSE.to_string())
@@ -165,8 +165,8 @@ fn a_scoped_binding_wins_only_inside_its_context() {
 #[test]
 fn a_scoped_binding_never_matches_an_absent_context() {
     let mut keymap = Keymap::default();
-    KeymapMut(&mut keymap).register([KeymapFixture::PANE_CLOSE]);
-    KeymapMut(&mut keymap).extend(
+    keymap.register([KeymapFixture::PANE_CLOSE]);
+    keymap.extend(
         Source::Settings,
         [KeymapFixture::binding(
             KeymapFixture::PANE_CLOSE,
@@ -174,17 +174,14 @@ fn a_scoped_binding_never_matches_an_absent_context() {
         )],
     );
 
-    assert_eq!(
-        KeymapOps(&keymap).direct(&KeymapFixture::combo(KeyCode::KeyX)),
-        None
-    );
+    assert_eq!(keymap.direct(&KeymapFixture::combo(KeyCode::KeyX)), None);
 }
 
 #[test]
 fn an_explicit_second_stroke_modifier_wins_before_inherited_modifier_normalization() {
     let mut keymap = Keymap::default();
-    KeymapMut(&mut keymap).register(["resize_pane_left", "select_pane_left"]);
-    KeymapMut(&mut keymap).extend(
+    keymap.register(["resize_pane_left", "select_pane_left"]);
+    keymap.extend(
         Source::Default,
         [
             Binding {
@@ -210,14 +207,14 @@ fn an_explicit_second_stroke_modifier_wins_before_inherited_modifier_normalizati
     let prefix = KeymapFixture::modified(KeyCode::KeyB, KeymapFixture::CTRL);
 
     assert_eq!(
-        KeymapOps(&keymap).chord(
+        keymap.chord(
             &prefix,
             &KeymapFixture::modified(KeyCode::ArrowLeft, KeymapFixture::CTRL)
         ),
         Some("resize_pane_left".to_string())
     );
     assert_eq!(
-        KeymapOps(&keymap).chord(
+        keymap.chord(
             &prefix,
             &KeymapFixture::modified(KeyCode::KeyH, KeymapFixture::CTRL)
         ),
@@ -325,8 +322,8 @@ fn only_strokes_a_page_cannot_decide_for_itself_are_claimable() {
 #[test]
 fn the_claimed_set_follows_the_context() {
     let mut keymap = Keymap::default();
-    KeymapMut(&mut keymap).register([KeymapFixture::STACK_CLOSE, KeymapFixture::PANE_CLOSE]);
-    KeymapMut(&mut keymap).extend(
+    keymap.register([KeymapFixture::STACK_CLOSE, KeymapFixture::PANE_CLOSE]);
+    keymap.extend(
         Source::Settings,
         [
             Binding {
@@ -357,7 +354,7 @@ fn the_claimed_set_follows_the_context() {
     );
 
     let codes = |context: &KeyContext| -> Vec<String> {
-        let mut codes: Vec<String> = KeymapOps(&keymap)
+        let mut codes: Vec<String> = keymap
             .in_context(context)
             .claims()
             .keys
@@ -378,7 +375,7 @@ fn the_claimed_set_follows_the_context() {
 #[test]
 fn a_binding_on_an_unknown_command_claims_nothing() {
     let mut keymap = Keymap::default();
-    KeymapMut(&mut keymap).extend(
+    keymap.extend(
         Source::Settings,
         [Binding {
             shortcut: Shortcut::Direct(KeymapFixture::modified(KeyCode::KeyX, KeymapFixture::CTRL)),
@@ -388,13 +385,7 @@ fn a_binding_on_an_unknown_command_claims_nothing() {
         }],
     );
 
-    assert_eq!(
-        KeymapOps(&keymap)
-            .in_context(KeyContext::NONE)
-            .claims()
-            .keys,
-        vec![]
-    );
+    assert_eq!(keymap.in_context(KeyContext::NONE).claims().keys, vec![]);
 }
 
 #[test]
@@ -453,7 +444,7 @@ fn the_spaces_page_resolves_every_chord_it_hands_over() {
 
     for (pressed, expected) in table {
         assert_eq!(
-            KeymapOps(&keymap).in_context(&on_spaces).scoped(&pressed),
+            keymap.in_context(&on_spaces).scoped(&pressed),
             Some(expected.to_string()),
             "{pressed:?}"
         );
@@ -461,7 +452,7 @@ fn the_spaces_page_resolves_every_chord_it_hands_over() {
             .claimed(expected)
             .expect("a bound chord is claimable");
         assert!(
-            KeymapOps(&keymap)
+            keymap
                 .in_context(&on_spaces)
                 .claims()
                 .keys
@@ -483,9 +474,7 @@ fn a_spaces_chord_means_nothing_off_the_spaces_page() {
         KeymapFixture::modified(KeyCode::KeyJ, KeymapFixture::CTRL),
     ] {
         assert_eq!(
-            KeymapOps(&keymap)
-                .in_context(KeyContext::NONE)
-                .scoped(&pressed),
+            keymap.in_context(KeyContext::NONE).scoped(&pressed),
             None,
             "{pressed:?}"
         );
@@ -521,10 +510,10 @@ mod display_tests {
 #[test]
 fn chord_lookup_returns_repeatable_metadata_and_recognizes_leader_double() {
     let mut keymap = Keymap::defaults();
-    KeymapMut(&mut keymap).register(["close_pane", "send_prefix"]);
+    keymap.register(["close_pane", "send_prefix"]);
     let leader = KeymapFixture::modified(KeyCode::KeyB, KeymapFixture::CTRL);
     let key_k = KeymapFixture::combo(KeyCode::KeyK);
-    KeymapMut(&mut keymap).extend(
+    keymap.extend(
         Source::Default,
         [
             Binding {

@@ -8,12 +8,9 @@ use vmux_api::command_bar::{
 use vmux_api::prompt_media::ChatAttachPaths;
 use vmux_ecs::launcher::{CommandBarContribution, CommandBarContributionActivated};
 
-use super::rows::{
-    PaletteDraftRules, PaletteOpenMode, PaletteRow, PaletteRowActivation, PaletteRowKind,
-    PaletteRowsSnapshot, PaletteRowsView,
-};
+use super::rows::{PaletteQuery, PaletteRow, PaletteRowKind, PaletteRowsSnapshot};
 use super::{
-    PaletteContributionRows, PaletteDraftControl, PaletteDraftInput, PaletteOpen, PaletteSnapshot,
+    PaletteContributionRows, PaletteDraftInput, PaletteDrafts, PaletteOpen, PaletteSnapshot,
 };
 use crate::host::command_bar::CommandBarDismiss;
 
@@ -48,6 +45,38 @@ struct PaletteFallbackDispatcher<'w, 's> {
 }
 
 impl PaletteFallbackDispatcher<'_, '_> {
+    fn should_activate_selected(
+        rows: &PaletteRowsSnapshot,
+        opened: &PaletteOpen,
+        input: &PaletteDraftInput,
+        clamped: usize,
+    ) -> bool {
+        let Some(selected_row) = rows.items.get(clamped) else {
+            return false;
+        };
+        if input.surface.is_start() {
+            if rows.mode == PaletteMode::Slash && rows.items.is_empty() {
+                return false;
+            }
+            if input.query.trim().is_empty() {
+                return false;
+            }
+            if rows.numbered {
+                return true;
+            }
+            if rows.start_prompt_mode {
+                return input.navigating || selected_row.prompt_target_matches(&input.query);
+            }
+        } else if matches!(rows.mode, PaletteMode::Picking(_)) {
+            return !opened.0.picker_typed;
+        } else if matches!(rows.mode, PaletteMode::Ex) {
+            return input.navigating;
+        }
+        selected_row.beats_guessed_url(&input.query)
+            || !PaletteQuery(&input.query)
+                .opens_typed_url_on_enter(opened.0.target, input.navigating)
+    }
+
     fn submit_fallback(
         &mut self,
         target: Entity,
@@ -58,7 +87,7 @@ impl PaletteFallbackDispatcher<'_, '_> {
     ) {
         if let PaletteMode::Picking(picker) = &rows.mode {
             if opened.0.picker_typed {
-                PaletteDraftControl(input).bump_close_revision();
+                PaletteDrafts::bump_close_revision(input);
                 self.commands.trigger(CommandBarDismiss::new(target, true));
                 let payload = PickRequest {
                     pick: CommandBarPick::Typed {
@@ -74,8 +103,8 @@ impl PaletteFallbackDispatcher<'_, '_> {
             return;
         }
         if matches!(rows.mode, PaletteMode::Ex) {
-            if let Some(line) = PaletteOpenMode::parse_ex_line(&input.query) {
-                PaletteDraftControl(input).bump_close_revision();
+            if let Some(line) = PaletteQuery(&input.query).parse_ex_line() {
+                PaletteDrafts::bump_close_revision(input);
                 self.commands.trigger(CommandBarDismiss::new(target, true));
                 self.commands.trigger(vmux_ecs::UiEvent {
                     page: target,
@@ -84,18 +113,17 @@ impl PaletteFallbackDispatcher<'_, '_> {
             }
             return;
         }
-        let closes =
-            !PaletteRowActivation::row_beats_guessed_url(rows.items.get(clamped), &input.query)
-                && PaletteDraftRules::opens_typed_url_on_enter(
-                    &input.query,
-                    opened.0.target,
-                    input.navigating,
-                );
-        if !closes && (PaletteDraftRules::only_files(&input.query) || input.query.is_empty()) {
+        let closes = !rows
+            .items
+            .get(clamped)
+            .is_some_and(|row| row.beats_guessed_url(&input.query))
+            && PaletteQuery(&input.query)
+                .opens_typed_url_on_enter(opened.0.target, input.navigating);
+        if !closes && (PaletteQuery(&input.query).only_files() || input.query.is_empty()) {
             return;
         }
         if closes {
-            PaletteDraftControl(input).bump_close_revision();
+            PaletteDrafts::bump_close_revision(input);
             self.commands.trigger(CommandBarDismiss::new(target, true));
         }
         let payload = OpenRequest {
@@ -216,27 +244,31 @@ fn submit_input(
         }
         return;
     }
-    let clamped = PaletteRowsView(rows).selected(selected);
+    let clamped = selected.min(rows.items.len().saturating_sub(1));
+    let default_target_url = rows
+        .default_target
+        .as_ref()
+        .and_then(PaletteRow::prompt_target_url)
+        .unwrap_or_default();
     let attachments = &snapshot.attachments;
     if input.surface.is_start() && input.query.trim().is_empty() && !attachments.is_empty() {
-        let target_url = PaletteRowsView(rows).default_prompt_target();
-        if opened.0.prompt_context.offline_only && target_url.is_empty() {
+        if opened.0.prompt_context.offline_only && default_target_url.is_empty() {
             return;
         }
-        if !target_url.is_empty() {
-            PaletteDraftControl(&mut input).bump_close_revision();
+        if !default_target_url.is_empty() {
+            PaletteDrafts::bump_close_revision(&mut input);
             dispatcher
                 .commands
                 .trigger(CommandBarDismiss::new(target, true));
         }
-        let payload = PaletteDraftControl::prompt_request("", target_url, attachments);
+        let payload = PaletteDrafts::prompt_request("", default_target_url, attachments);
         dispatcher.commands.trigger(vmux_ecs::UiEvent {
             page: target,
             payload,
         });
         return;
     }
-    if PaletteRowActivation(rows).should_activate_selected(opened, &input, clamped) {
+    if PaletteFallbackDispatcher::should_activate_selected(rows, opened, &input, clamped) {
         let payload = CommandPaletteActivateRequest {
             open_id,
             index: clamped as u32,
@@ -252,16 +284,15 @@ fn submit_input(
             return;
         }
         if rows.start_prompt_mode {
-            let target_url = PaletteRowsView(rows).default_prompt_target();
-            if opened.0.prompt_context.offline_only && target_url.is_empty() {
+            if opened.0.prompt_context.offline_only && default_target_url.is_empty() {
                 return;
             }
-            PaletteDraftControl(&mut input).bump_close_revision();
+            PaletteDrafts::bump_close_revision(&mut input);
             dispatcher
                 .commands
                 .trigger(CommandBarDismiss::new(target, true));
             let payload =
-                PaletteDraftControl::prompt_request(input.query.trim(), target_url, attachments);
+                PaletteDrafts::prompt_request(input.query.trim(), default_target_url, attachments);
             dispatcher.commands.trigger(vmux_ecs::UiEvent {
                 page: target,
                 payload,
@@ -311,14 +342,14 @@ fn activate(
     };
     let attachments = &snapshot.attachments;
     if input.surface.is_start()
-        && PaletteDraftRules::only_files(&input.query)
+        && PaletteQuery(&input.query).only_files()
         && row.kind == PaletteRowKind::File
     {
         if row.display.directory {
-            PaletteDraftControl(&mut input).replace_query(&format!("@{}", row.display.file_path));
+            PaletteDrafts::replace_query(&mut input, &format!("@{}", row.display.file_path));
         } else {
             let path = row.display.file_path.clone();
-            PaletteDraftControl(&mut input).replace_query("");
+            PaletteDrafts::replace_query(&mut input, "");
             dispatcher.commands.trigger(vmux_ecs::UiEvent {
                 page: target,
                 payload: ChatAttachPaths { paths: vec![path] },
@@ -326,18 +357,17 @@ fn activate(
         }
         return;
     }
-    if (PaletteDraftRules::is_prompt(&input.query) || !attachments.is_empty())
-        && let Some(target_url) = PaletteRowActivation::prompt_target_url(row)
+    if (PaletteQuery(&input.query).is_prompt() || !attachments.is_empty())
+        && let Some(target_url) = row.prompt_target_url()
     {
         if opened.0.prompt_context.offline_only && !row.page_is_local {
             return;
         }
-        PaletteDraftControl(&mut input).bump_close_revision();
+        PaletteDrafts::bump_close_revision(&mut input);
         dispatcher
             .commands
             .trigger(CommandBarDismiss::new(target, true));
-        if PaletteRowActivation::prompt_target_matches(row, &input.query) && attachments.is_empty()
-        {
+        if row.prompt_target_matches(&input.query) && attachments.is_empty() {
             dispatcher.commands.trigger(vmux_ecs::UiEvent {
                 page: target,
                 payload: OpenRequest {
@@ -348,20 +378,16 @@ fn activate(
         } else {
             dispatcher.commands.trigger(vmux_ecs::UiEvent {
                 page: target,
-                payload: PaletteDraftControl::prompt_request(
-                    input.query.trim(),
-                    target_url,
-                    attachments,
-                ),
+                payload: PaletteDrafts::prompt_request(input.query.trim(), target_url, attachments),
             });
         }
         return;
     }
     if row.kind == PaletteRowKind::Slash {
-        PaletteDraftControl(&mut input).replace_query(&format!("/{} ", row.slash_name));
+        PaletteDrafts::replace_query(&mut input, &format!("/{} ", row.slash_name));
         return;
     }
-    PaletteDraftControl(&mut input).bump_close_revision();
+    PaletteDrafts::bump_close_revision(&mut input);
     dispatcher
         .commands
         .trigger(CommandBarDismiss::new(target, true));

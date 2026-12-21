@@ -588,7 +588,7 @@ fn stalled_request_times_out_via_deadline_clock_without_wall_clock_sleep() {
     );
     assert!(harness.app.world().get::<Request>(request).is_some());
 
-    vmux_ecs::time::ClockOps(&clock).advance(Duration::from_secs(5));
+    clock.advance(Duration::from_secs(5));
     harness.app.update();
     harness.app.update();
 
@@ -625,7 +625,7 @@ fn request_timeout_ignores_wall_clock_sleep_and_fires_on_single_update_when_fake
         Some(OperationState::Pending | OperationState::Running)
     ));
 
-    vmux_ecs::time::ClockOps(&clock).advance(Duration::from_millis(5));
+    clock.advance(Duration::from_millis(5));
     harness.app.update();
     assert!(harness.app.world().get::<Request>(request).is_none());
     assert!(

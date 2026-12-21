@@ -350,7 +350,7 @@ fn finish(
         if OperationStateOps(state).is_live() {
             commands.entity(entity).try_remove::<OperationExpiresAt>();
         } else {
-            let deadline = vmux_time::ClockOps(&clock).deadline(OperationExpiry::RETENTION);
+            let deadline = clock.deadline(OperationExpiry::RETENTION);
             if expiry.0.is_none_or(|current| deadline < current) {
                 expiry.0 = Some(deadline);
             }
@@ -385,7 +385,7 @@ fn cleanup(
     mut expiry: ResMut<OperationExpiry>,
     mut commands: Commands,
 ) {
-    let now = vmux_time::ClockOps(&clock).now();
+    let now = clock.now();
     if expiry.0.is_none_or(|deadline| now < deadline) {
         return;
     }

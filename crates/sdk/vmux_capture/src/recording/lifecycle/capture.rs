@@ -416,9 +416,7 @@ fn expire(
             continue;
         }
         let owner = scope.valid(source);
-        let expired = timed_out
-            || deadline
-                .is_some_and(|deadline| vmux_ecs::time::DeadlineOps(deadline).is_due(&clock));
+        let expired = timed_out || deadline.is_some_and(|deadline| clock.now() >= deadline.at);
         if !owner || *operation == OperationState::Canceled || expired && *phase == Phase::Preparing
         {
             let error = if !owner {

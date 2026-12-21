@@ -8,7 +8,7 @@ use crossbeam_channel::{Receiver, bounded};
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use url::Url;
-use vmux_ecs::time::{Clock, ClockOps};
+use vmux_ecs::time::Clock;
 use vmux_http::StatusCode;
 use vmux_http::client::AsyncHttpClient;
 use vmux_job::Job;
@@ -34,9 +34,9 @@ impl ResponseWaiter {
         label: &str,
     ) -> Result<Value, String> {
         let clock = Clock::real();
-        let deadline = ClockOps(&clock).now() + self.timeout;
+        let deadline = clock.now() + self.timeout;
         loop {
-            let remaining = deadline.saturating_duration_since(ClockOps(&clock).now());
+            let remaining = deadline.saturating_duration_since(clock.now());
             if remaining.is_zero() {
                 return Err(format!("timed out waiting for {label} response"));
             }

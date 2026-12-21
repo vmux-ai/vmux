@@ -176,11 +176,9 @@ fn retire(
         let finished = match wake {
             Some(wake) => {
                 let waker = std::task::Waker::from(Arc::new(DialerWaker(wake.0.clone())));
-                vmux_ecs::TokioTaskMut(&mut task)
-                    .poll_outcome(&waker)
-                    .is_some()
+                task.poll_outcome(&waker).is_some()
             }
-            None => vmux_ecs::TokioTaskOps(&task).is_finished(),
+            None => task.is_finished(),
         };
         if finished
             && !sessions

@@ -5,7 +5,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{HostsPage, PageReady};
-use vmux_ecs::time::{Clock, ClockOps, Deadline, DeadlinePlugin, DeadlineSet, TimeWake};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineSet, TimeWake};
 use vmux_ecs::{Active, PagePresented, PageTransition};
 use vmux_flex::prelude::*;
 
@@ -117,7 +117,7 @@ fn expire(
     mut commit: TransitionCommit,
 ) {
     let fallback = Clock::real();
-    let now = ClockOps(clock.as_deref().unwrap_or(&fallback)).now();
+    let now = (clock.as_deref().unwrap_or(&fallback)).now();
     let mut retired = HashSet::new();
     for (incoming, transition) in &pending {
         if now < transition.deadline {
@@ -161,7 +161,7 @@ fn schedule_deadline_wake(
     mut commands: Commands,
 ) {
     let fallback = Clock::real();
-    let now = ClockOps(clock.as_deref().unwrap_or(&fallback)).now();
+    let now = (clock.as_deref().unwrap_or(&fallback)).now();
     for entity in removed.read() {
         commands
             .entity(entity)
@@ -260,7 +260,7 @@ impl PendingTransitions<'_, '_> {
         HashMap<Entity, Transition>,
     ) {
         let fallback = Clock::real();
-        let now = ClockOps(self.clock.as_deref().unwrap_or(&fallback)).now();
+        let now = (self.clock.as_deref().unwrap_or(&fallback)).now();
         let expired = self
             .pending
             .iter()
@@ -412,7 +412,7 @@ fn settle_native(
         surfaces.insert(event.surface);
     }
     let fallback = Clock::real();
-    let now = ClockOps(clock.as_deref().unwrap_or(&fallback)).now();
+    let now = (clock.as_deref().unwrap_or(&fallback)).now();
     let mut changed = false;
     for (incoming, transition, active) in &pending {
         let cancelable = transition.retire.is_empty()

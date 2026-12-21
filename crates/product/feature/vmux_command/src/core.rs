@@ -6,13 +6,12 @@ pub use definition::{
     DispatchCommandInvocations, ReadCommandRequests, WriteCommandBarSnapshots,
     WriteCommandRequests,
 };
+pub use descriptor::CommandCatalog;
 pub use settings::ResolvedLocale;
 pub use shortcut::{
-    Binding, ChordLookup, ChordMatch, KeyCombo, KeyContext, Keymap, KeymapMut, KeymapOps,
+    Binding, ChordLookup, ChordMatch, KeyCombo, KeyContext, Keymap, KeymapTable, KeymapView,
     Modifiers, ResolvedKey, Shortcut, Source, When,
 };
-
-pub use descriptor::{CommandArguments, CommandDefinitionOps, CommandShortcutsOps};
 
 pub(crate) mod definition;
 pub(crate) mod descriptor;

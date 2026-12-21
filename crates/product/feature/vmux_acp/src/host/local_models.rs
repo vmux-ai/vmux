@@ -297,7 +297,7 @@ fn schedule_probes(
     let forced = refreshes.read().count() > 0;
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     for (entity, endpoint, mut status, has_deadline) in &mut endpoints {
         if status.probing {
             continue;
@@ -359,7 +359,7 @@ fn receive_probes(
         status.last_checked = Some(
             clock
                 .as_deref()
-                .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now()),
+                .map_or_else(Instant::now, |clock| clock.now()),
         );
         if let Some(clock) = clock.as_deref() {
             commands

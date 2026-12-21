@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use vmux_ecs::time::{Clock, ClockOps};
+use vmux_ecs::time::Clock;
 use vmux_ecs::{DomainSet, PipelinePlugin};
 use vmux_input::{NativeWheelInput, WheelPhase};
 
@@ -218,7 +218,7 @@ impl HistoryClaims<'_, '_> {
             || region
                 .invalidated_at
                 .is_some_and(|invalidated| gesture.started_at <= invalidated)
-            || !gesture.matches(surface, operation, at, ClockOps(&self.clock).now())
+            || !gesture.matches(surface, operation, at, self.clock.now())
         {
             return false;
         }
@@ -390,7 +390,7 @@ fn publish(
                 if region.window != window || region.frame != frame {
                     region.window = window;
                     region.frame = frame;
-                    region.invalidated_at = Some(ClockOps(&clock).now());
+                    region.invalidated_at = Some(clock.now());
                 }
             }
             Err(_) => {

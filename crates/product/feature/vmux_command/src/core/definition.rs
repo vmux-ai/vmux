@@ -259,8 +259,8 @@ fn register(manifests: Query<(Entity, &FeatureManifest)>, mut commands: Commands
         commands.spawn(*message);
     }
     for (owner, manifest) in &manifests {
-        for definition in super::descriptor::CommandShortcutsOps::from_manifest(manifest) {
-            commands.spawn((definition, ChildOf(owner)));
+        for command in &manifest.commands {
+            commands.spawn((CommandDefinition::from(command.clone()), ChildOf(owner)));
         }
     }
 }
@@ -280,7 +280,7 @@ fn validate(
             for (other_entity, other) in &definitions {
                 assert!(
                     other_entity == entity
-                        || !super::descriptor::CommandDefinitionOps(other).matches(id),
+                        || (other.id != *id && !other.aliases.iter().any(|alias| alias == id)),
                     "duplicate command id: {id}"
                 );
             }
@@ -305,7 +305,11 @@ fn dispatch(
 ) {
     for invocation in invocations.read() {
         let Some((command, definition, message)) = definitions.iter().find(|(_, definition, _)| {
-            super::descriptor::CommandDefinitionOps(definition).matches(&invocation.id)
+            definition.id == invocation.id
+                || definition
+                    .aliases
+                    .iter()
+                    .any(|alias| alias == &invocation.id)
         }) else {
             continue;
         };
@@ -329,7 +333,6 @@ fn dispatch(
 
 #[cfg(test)]
 mod tests {
-    use super::super::descriptor::{CommandDefinitionOps, CommandShortcutsOps};
     use super::*;
     use vmux_feature::manifest::FeatureManifestOwner;
 
@@ -505,13 +508,10 @@ mod tests {
             .find(|definition| definition.id == "test_toggle")
             .unwrap();
 
+        assert_eq!(String::from(definition), "Test > Toggle");
+        assert_eq!(crate::Binding::shortcut_label(definition), "⌘T");
         assert_eq!(
-            CommandDefinitionOps(definition).command_bar_name(),
-            "Test > Toggle"
-        );
-        assert_eq!(CommandShortcutsOps(definition).shortcut_label(), "⌘T");
-        assert_eq!(
-            CommandShortcutsOps::default_shortcuts(&definitions)[0].command,
+            Vec::<crate::Binding>::from(definition)[0].command,
             "test_toggle"
         );
     }
@@ -579,7 +579,9 @@ mod tests {
         };
         let mut tools = definitions
             .iter()
-            .filter_map(|definition| CommandDefinitionOps(definition).agent_tool())
+            .filter_map(|definition| {
+                vmux_api::protocol::AgentCommandTool::try_from(definition).ok()
+            })
             .collect::<Vec<_>>();
         tools.sort_by(|left, right| left.name.cmp(&right.name));
         assert_eq!(
@@ -591,13 +593,14 @@ mod tests {
         );
 
         let caller = app.world_mut().spawn_empty().id();
-        let invocation = CommandDefinitionOps(
+        let invocation = CommandInvocation::for_agent(
             definitions
                 .iter()
-                .find(|definition| CommandDefinitionOps(definition).matches("agent_visible"))
+                .find(|definition| definition.id == "agent_visible")
                 .unwrap(),
+            caller,
+            serde_json::json!({}),
         )
-        .agent_invocation(caller, serde_json::json!({}))
         .unwrap();
         app.world_mut()
             .resource_mut::<Messages<CommandInvocation>>()
@@ -621,26 +624,28 @@ mod tests {
             query.iter(app.world()).cloned().collect::<Vec<_>>()
         };
 
-        let denied = CommandDefinitionOps(
+        let denied = CommandInvocation::for_agent(
             definitions
                 .iter()
-                .find(|definition| CommandDefinitionOps(definition).matches("user_only"))
+                .find(|definition| definition.id == "user_only")
                 .unwrap(),
+            caller,
+            serde_json::json!({}),
         )
-        .agent_invocation(caller, serde_json::json!({}))
         .unwrap_err();
         assert_eq!(
             denied,
             "focus-changing app command is disabled for agents".to_string(),
         );
 
-        let malformed = CommandDefinitionOps(
+        let malformed = CommandInvocation::for_agent(
             definitions
                 .iter()
-                .find(|definition| CommandDefinitionOps(definition).matches("agent_visible"))
+                .find(|definition| definition.id == "agent_visible")
                 .unwrap(),
+            caller,
+            serde_json::json!({"unexpected": true}),
         )
-        .agent_invocation(caller, serde_json::json!({"unexpected": true}))
         .unwrap_err();
         assert_eq!(
             malformed,

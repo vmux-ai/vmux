@@ -114,13 +114,15 @@ impl StackNavigationFixture {
 
 #[test]
 fn stack_mcp_definitions_are_the_dispatchable_command_set() {
-    let definitions = vmux_command::CommandShortcutsOps::from_manifest(FeatureManifestOps::of::<
-        crate::Feature,
-    >())
-    .collect::<Vec<_>>();
+    let definitions = (FeatureManifestOps::of::<crate::Feature>())
+        .commands
+        .iter()
+        .cloned()
+        .map(vmux_command::CommandDefinition::from)
+        .collect::<Vec<_>>();
     let tools = definitions
         .iter()
-        .filter_map(|definition| vmux_command::CommandDefinitionOps(definition).agent_tool())
+        .filter_map(|definition| vmux_api::protocol::AgentCommandTool::try_from(definition).ok())
         .filter(|tool| {
             let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &tool.name);
             OpenCommandRequest::try_from(&invocation).is_ok()

@@ -50,7 +50,7 @@ fn inspect(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     let poll = TaskPoll(wake.as_deref());
     for (entity, settings, mut observed, mut next, revision, task) in &mut engines {
         if let Some(mut task) = task {

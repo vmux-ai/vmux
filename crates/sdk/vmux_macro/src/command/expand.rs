@@ -66,14 +66,21 @@ fn field_initializer(spec: &FieldSpec, field: &Field) -> TokenStream {
                 .arg_name
                 .clone()
                 .unwrap_or_else(|| LitStr::new(&ident.to_string(), ident.span()));
+            let value = quote!(
+                invocation
+                    .arguments
+                    .0
+                    .get(#name)
+                    .and_then(|value| ::vmux_command::__private::serde_json::from_value(value.clone()).ok())
+            );
             if let Some(default_expr) = &spec.default_expr {
-                quote!(#ident: ::vmux_command::CommandArguments(invocation).get(#name).unwrap_or_else(|| #default_expr))
+                quote!(#ident: #value.unwrap_or_else(|| #default_expr))
             } else if spec.has_default {
-                quote!(#ident: ::vmux_command::CommandArguments(invocation).get(#name).unwrap_or_default())
+                quote!(#ident: #value.unwrap_or_default())
             } else if is_option_type(&field.ty) {
-                quote!(#ident: ::vmux_command::CommandArguments(invocation).get(#name))
+                quote!(#ident: #value)
             } else {
-                quote!(#ident: ::vmux_command::CommandArguments(invocation).get(#name).ok_or(())?)
+                quote!(#ident: #value.ok_or(())?)
             }
         }
     }

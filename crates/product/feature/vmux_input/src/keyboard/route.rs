@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 use vmux_api::input::KeyModifiers;
-use vmux_command::{ChordLookup, CommandInvocation, KeyCombo, Keymap, KeymapOps, Shortcut};
+use vmux_command::{ChordLookup, CommandInvocation, KeyCombo, Keymap, Shortcut};
 use vmux_ecs::team::User;
 use vmux_ecs::{Active, DomainSet, PipelinePlugin};
 
@@ -132,13 +132,13 @@ impl Sequences<'_, '_> {
                 return (true, Some(matched.command));
             }
         }
-        if let Some(command) = KeymapOps(map).direct(&combo) {
+        if let Some(command) = map.direct(&combo) {
             if combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key {
                 return (true, Some(command));
             }
             return (false, None);
         }
-        if !text_entry && KeymapOps(map).has_chord_prefix(&combo) {
+        if !text_entry && map.has_chord_prefix(&combo) {
             chord.prefix = Some(NativePrefix {
                 key: NativeKey {
                     key: combo.key,
@@ -329,8 +329,8 @@ fn publish_suppression(
             continue;
         };
         let mut keys = HashSet::new();
-        for binding in KeymapOps(map).bindings() {
-            if binding.when.is_some() || !KeymapOps(map).recognizes(&binding.command) {
+        for binding in map.bindings() {
+            if binding.when.is_some() || !map.recognizes(&binding.command) {
                 continue;
             }
             match &binding.shortcut {

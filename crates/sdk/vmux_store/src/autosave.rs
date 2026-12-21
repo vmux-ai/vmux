@@ -277,7 +277,7 @@ impl<S: Send + Sync + 'static> DirtyStores<'_, '_, S> {
                 if retry.next_retry.is_some() {
                     continue;
                 }
-                if vmux_time::RetryBackoffOps(retry).exhausted() {
+                if retry.policy.exhausted(retry.attempts) {
                     self.commands
                         .entity(entity)
                         .remove::<RetryBackoff<(RetryTag, S)>>();
@@ -367,7 +367,7 @@ fn arm_dirty<S: Send + Sync + 'static>(
             continue;
         }
         if retry.is_some_and(|retry| {
-            retry.next_retry.is_some() || vmux_time::RetryBackoffOps(retry).exhausted()
+            retry.next_retry.is_some() || retry.policy.exhausted(retry.attempts)
         }) {
             continue;
         }
@@ -491,7 +491,7 @@ fn on_result<S: Send + Sync + 'static>(
                 Deadline<(PeriodicTag, S)>,
             )>();
             if let Some(mut retry) = retry {
-                vmux_time::RetryBackoffMut(&mut retry).record_failure(&clock);
+                *retry = retry.with_failure(&clock);
             } else {
                 commands
                     .entity(entity)

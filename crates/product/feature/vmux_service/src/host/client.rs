@@ -149,7 +149,7 @@ impl ServiceHandle {
         }
 
         let runtime = crate::driver::service::ServiceFsIo::single_worker_runtime();
-        let handle = vmux_ecs::TokioRuntimeOps(&runtime).handle();
+        let handle = &runtime.handle;
 
         let connection = match handle.block_on(async {
             tokio::time::timeout(

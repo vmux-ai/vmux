@@ -199,7 +199,7 @@ fn begin(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     for (entity, settings, observed, revision, inventory, next, task) in &mut engines {
         let (Some(mut inventory), Some(next)) = (inventory, next) else {
             let cache = Cache::new(settings);
@@ -269,7 +269,7 @@ fn poll(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     let poll = TaskPoll(wake.as_deref());
     for (entity, mut inventory, mut next, mut task, revision) in &mut engines {
         let Some(result) = poll.poll(&mut task.task) else {

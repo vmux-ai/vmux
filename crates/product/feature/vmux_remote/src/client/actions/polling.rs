@@ -6,7 +6,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query, Res};
 use vmux_api::session::SessionId;
-use vmux_ecs::time::{Clock, Deadline, DeadlineOps, DeadlinePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{Operation, OperationRetained, OperationState};
 use vmux_session::host::Browsed;
 use vmux_team::roster::Members;
@@ -186,7 +186,7 @@ fn poll_team(
     let Ok((mut poll, deadline)) = roots.single_mut() else {
         return;
     };
-    if deadline.is_some_and(|deadline| !DeadlineOps(deadline).is_due(&clock)) {
+    if deadline.is_some_and(|deadline| clock.now() < deadline.at) {
         return;
     }
     let Ok((source, auth, epoch, active_handle)) = sources.single() else {
@@ -250,7 +250,7 @@ fn adopt_team(
         commands
             .entity(root_entity)
             .insert(Deadline::<TeamPoll>::at(
-                vmux_ecs::time::ClockOps(&clock).deadline(TeamPollState::POLL_INTERVAL),
+                clock.deadline(TeamPollState::POLL_INTERVAL),
             ));
         match &receipt.0 {
             Ok(members) => {

@@ -33,10 +33,14 @@ impl When {
         self.0.len()
     }
 
-    pub(super) fn matches(&self, context: &KeyContext) -> bool {
+    pub(super) fn matches_keys(&self, keys: &std::collections::BTreeSet<String>) -> bool {
         self.0
             .iter()
-            .all(|term| context.0.contains(&term.key) != term.negated)
+            .all(|term| keys.contains(&term.key) != term.negated)
+    }
+
+    pub(super) fn matches(&self, context: &KeyContext) -> bool {
+        self.matches_keys(&context.0)
     }
 }
 

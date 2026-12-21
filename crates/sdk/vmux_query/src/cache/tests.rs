@@ -6,7 +6,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_ecs::{IoTask, TaskError};
-use vmux_time::{Clock, ClockOps};
+use vmux_time::Clock;
 
 use crate::{
     QueryCacheCancel, QueryCacheClient, QueryCacheFetch, QueryCacheInvalidate, QueryCacheMeta,
@@ -143,7 +143,9 @@ fn sync_fetch_deduplicates_and_swr_revalidates_after_stale_ms() {
         1
     );
 
-    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(31_000));
+    app.world()
+        .resource::<Clock>()
+        .advance(Duration::from_millis(31_000));
     app.world_mut()
         .run_system_once(|mut client: QueryCacheClient<GreetingKey, Greeting>| {
             client.fetch(GreetingKey("vmux".into()));
@@ -244,7 +246,9 @@ fn retry_backoff_recovers_after_transient_errors() {
     assert_eq!(phase, QueryPhase::Pending);
     assert_eq!(error.as_deref(), Some("temporary failure #1"));
 
-    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(100));
+    app.world()
+        .resource::<Clock>()
+        .advance(Duration::from_millis(100));
     app.update();
     app.update();
     assert_eq!(
@@ -255,7 +259,9 @@ fn retry_backoff_recovers_after_transient_errors() {
         2
     );
 
-    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(200));
+    app.world()
+        .resource::<Clock>()
+        .advance(Duration::from_millis(200));
     app.update();
     app.update();
 
@@ -347,7 +353,9 @@ fn subscription_tag_invalidation_cancel_and_gc_eviction() {
     app.world_mut().entity_mut(subscriber).despawn();
     app.update();
     app.update();
-    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(600));
+    app.world()
+        .resource::<Clock>()
+        .advance(Duration::from_millis(600));
     app.update();
 
     let remaining = app

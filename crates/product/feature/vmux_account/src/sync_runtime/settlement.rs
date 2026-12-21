@@ -418,7 +418,7 @@ mod tests {
                 .contains::<JobRequest<Acknowledge>>()
         );
 
-        vmux_ecs::time::ClockOps(&clock).advance(std::time::Duration::from_secs(10));
+        clock.advance(std::time::Duration::from_secs(10));
         app.update();
         assert!(
             app.world()
@@ -467,7 +467,7 @@ mod tests {
         app.update();
         assert!(app.world().entity(root).contains::<Delayed>());
 
-        vmux_ecs::time::ClockOps(&clock).advance(std::time::Duration::from_secs(2));
+        clock.advance(std::time::Duration::from_secs(2));
         app.update();
         assert!(!app.world().entity(root).contains::<Delayed>());
         assert!(app.world().entity(root).contains::<Enumerated>());
@@ -477,7 +477,7 @@ mod tests {
                 .contains::<crate::sync_runtime::DiscoveryDelayed>()
         );
 
-        vmux_ecs::time::ClockOps(&clock).advance(std::time::Duration::from_secs(4));
+        clock.advance(std::time::Duration::from_secs(4));
         app.update();
         assert!(
             !app.world()

@@ -13,7 +13,7 @@ use vmux_api::BinEvent;
 use vmux_api::command_bar::CommandBarUiState;
 use vmux_ecs::overlay::Overlay;
 use vmux_ecs::overlay::WindowOverlay;
-use vmux_ecs::time::{Clock, ClockOps, Deadline, DeadlinePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_layout::Browser;
 use vmux_layout::{Header, LayoutCef, side_sheet::SideSheet, state::LayoutUiState};
 
@@ -207,7 +207,7 @@ fn request_layout_frame_burst(
     };
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     cap.0 = LayoutFrameRateState::LAYOUT_ACTIVE;
     browsers.set_windowless_frame_rate(&trigger.webview(), LayoutFrameRateState::LAYOUT_ACTIVE);
     match state {
@@ -289,7 +289,7 @@ fn sync_layout_cef(
         .collect::<Vec<_>>();
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     for (entity, host, mut cap, mut state, owns_keyboard, deadline) in &mut layout_q {
         let focused = Some(host.0) == focused_window.entity();
         let (pointer, regions) = match pointers.get(host.0) {

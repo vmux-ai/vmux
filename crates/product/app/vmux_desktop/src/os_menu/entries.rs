@@ -2,9 +2,7 @@ use std::collections::HashMap;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use vmux_command::{
-    BindCommands, CommandDefinition, CommandDefinitionOps, CommandShortcutsOps, ResolvedLocale,
-};
+use vmux_command::{BindCommands, CommandCatalog, CommandDefinition, ResolvedLocale};
 use vmux_i18n::{DEFAULT_LOCALE, Locale, TranslationValue};
 use vmux_menu::{About, Entry, MenuBar, Predefined, Separator, Submenu};
 use vmux_setting::SettingsLoadSet;
@@ -39,12 +37,8 @@ impl MenuLabels<'_> {
     }
 
     fn localized_command_leaf(&self, definition: &CommandDefinition) -> String {
-        let localized = CommandDefinitionOps(definition).localized_name(self.0.locale.as_str());
-        localized
-            .rsplit(" > ")
-            .next()
-            .unwrap_or(&localized)
-            .to_string()
+        let name = CommandCatalog::localized_name(definition, self.0.locale.as_str());
+        name.rsplit(" > ").next().unwrap_or(&name).to_string()
     }
 }
 
@@ -182,7 +176,15 @@ fn setup(
         }
         let mut entry = Entry::new(MenuLabels(&state).localized_command_leaf(definition), true)
             .with_id(&definition.id);
-        if let Some(accelerator) = CommandShortcutsOps(definition).native_menu_accelerator() {
+        let accelerator = definition.accelerator.as_deref().or_else(|| {
+            definition.shortcuts.iter().find_map(|shortcut| {
+                if shortcut.when.is_some() || shortcut.chord {
+                    return None;
+                }
+                Some(shortcut.key.as_str())
+            })
+        });
+        if let Some(accelerator) = accelerator {
             entry = entry.with_accelerator(accelerator);
         }
         spawner

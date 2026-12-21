@@ -97,7 +97,7 @@ fn send(
         }
         let now = clock
             .as_deref()
-            .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+            .map_or_else(Instant::now, |clock| clock.now());
         requests.write(ServiceRequest(wire.0.clone()));
         let mut target = commands.entity(operation);
         target

@@ -2,11 +2,12 @@ use super::menu::{
     AgentMenuOpen, BranchMenuOpen, ModelMenuOpen, PaletteMenuCursor, PermissionMenuOpen,
     ProjectMenuOpen,
 };
-use super::rows::{PaletteDraftRules, PaletteRowsBuilder, PaletteRowsSnapshot, PaletteRowsView};
-use super::{PaletteContext, PaletteDraftControl, PaletteDraftInput, PaletteOpen, PaletteSnapshot};
+use super::rows::{PaletteQuery, PaletteRowCollector, PaletteRowsSnapshot, PaletteUiProjector};
+use super::{PaletteContext, PaletteDraftInput, PaletteDrafts, PaletteOpen, PaletteSnapshot};
 use crate::ResolvedLocale;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use std::time::Instant;
 use vmux_api::command_bar::{
     CommandBarPicker, CommandBarUiState, CommandPaletteProjection, CommandPaletteUiState, OpenId,
@@ -50,15 +51,39 @@ pub(super) struct PublishedQuery {
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct PaletteContributionRows(pub(super) Vec<Entity>);
 
-struct ContributionRowsMut<'a>(&'a mut PaletteContributionRows);
+#[derive(SystemParam)]
+struct PaletteContributions<'w, 's> {
+    contributions: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static CommandBarContribution,
+            Option<&'static ChildOf>,
+        ),
+    >,
+    locale: Option<Res<'w, ResolvedLocale>>,
+}
 
-impl ContributionRowsMut<'_> {
+impl PaletteContributions<'_, '_> {
     fn append_matching(
-        &mut self,
-        contributed: &mut Vec<(Entity, &CommandBarContribution)>,
+        &self,
+        target: Entity,
+        opened: &PaletteOpen,
+        result_query: &str,
+        projected_contributions: &mut PaletteContributionRows,
         projection: &mut CommandPaletteProjection,
-        locale: Option<&ResolvedLocale>,
     ) -> Option<usize> {
+        let mut contributed: Vec<(Entity, &CommandBarContribution)> = Vec::new();
+        for (entity, contribution, parent) in &self.contributions {
+            if parent.is_none_or(|parent| parent.parent() == target)
+                && opened.0.picker == contribution.picker
+                && !PaletteQuery(result_query).only_files()
+                && vmux_ecs::CommandBarContributionOps(contribution).matches(result_query)
+            {
+                contributed.push((entity, contribution));
+            }
+        }
         contributed.sort_by(|(left_entity, left), (right_entity, right)| {
             left.rank
                 .cmp(&right.rank)
@@ -68,6 +93,7 @@ impl ContributionRowsMut<'_> {
         let mut entities = Vec::with_capacity(contributed.len());
         let mut preferred = None;
         let mut numbered_count = 0;
+        let locale = self.locale.as_deref();
         for (entity, contribution) in contributed.iter() {
             if contribution.preferred && preferred.is_none() {
                 preferred = Some(projection.rows.len());
@@ -92,8 +118,8 @@ impl ContributionRowsMut<'_> {
             projection.rows.push(row);
         }
         projection.numbered_count = numbered_count;
-        if self.0.0 != entities {
-            self.0.0 = entities;
+        if projected_contributions.0 != entities {
+            projected_contributions.0 = entities;
         }
         preferred
     }
@@ -103,7 +129,7 @@ impl ContributionRowsMut<'_> {
 #[derive(Resource, Default)]
 pub(super) struct ProjectionBuilds(pub(super) u32);
 
-type ProjectionTargets<'w, 's> = Query<
+pub(super) type ProjectionTargets<'w, 's> = Query<
     'w,
     's,
     (
@@ -168,31 +194,24 @@ fn queue_results(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     for (opened, mut input) in &mut palettes {
         if input.open_id != opened.0.open_id {
             continue;
         }
-        PaletteDraftControl(&mut input).synchronize_results(now);
+        PaletteDrafts::synchronize_results(&mut input, now);
     }
 }
 
-fn rows(
-    mut palettes: Query<(
-        &PaletteOpen,
-        &PaletteDraftInput,
-        &PaletteSnapshot,
-        &mut PaletteRowsSnapshot,
-    )>,
-) {
-    for (opened, input, snapshot, mut projected) in &mut palettes {
+fn rows(mut collector: PaletteRowCollector) {
+    for (opened, input, snapshot, mut projected) in &mut collector.palettes {
         if !input.surface.is_start() && !opened.0.open_id.is_open() {
             continue;
         }
         if input.open_id != opened.0.open_id || snapshot.open_id != opened.0.open_id {
             continue;
         }
-        let next = PaletteRowsBuilder(opened).build(input, snapshot, &input.result_query);
+        let next = PaletteRowsSnapshot::build(opened, input, snapshot, &input.result_query);
         if *projected != next {
             *projected = next;
         }
@@ -200,9 +219,8 @@ fn rows(
 }
 
 fn project(
-    mut palettes: ProjectionTargets,
-    contributions: Query<(Entity, &CommandBarContribution, Option<&ChildOf>)>,
-    locale: Option<Res<ResolvedLocale>>,
+    mut projector: PaletteUiProjector,
+    contributions: PaletteContributions,
     #[cfg(test)] mut builds: Option<ResMut<ProjectionBuilds>>,
 ) {
     for (
@@ -219,7 +237,7 @@ fn project(
         permission_menu,
         project_menu,
         branch_menu,
-    ) in &mut palettes
+    ) in &mut projector.palettes
     {
         if !input.surface.is_start() && !opened.0.open_id.is_open() {
             continue;
@@ -232,26 +250,21 @@ fn project(
         if input.open_id != opened.0.open_id || current.open_id != opened.0.open_id {
             continue;
         }
-        let (mut projection, composer) = PaletteRowsView(projected_rows).project_ui(opened, &input);
+        let (mut projection, composer) =
+            PaletteUiProjector::project_ui(projected_rows, opened, &input);
         projection.history_recalling = input.history_cursor.is_some();
 
-        let mut contributed: Vec<(Entity, &CommandBarContribution)> = Vec::new();
-        for (entity, contribution, parent) in &contributions {
-            if parent.is_none_or(|parent| parent.parent() == target)
-                && opened.0.picker == contribution.picker
-                && !PaletteDraftRules::only_files(&input.result_query)
-                && vmux_ecs::CommandBarContributionOps(contribution).matches(&input.result_query)
-            {
-                contributed.push((entity, contribution));
-            }
-        }
-        let preferred = ContributionRowsMut(&mut projected_contributions).append_matching(
-            &mut contributed,
+        let preferred = contributions.append_matching(
+            target,
+            opened,
+            &input.result_query,
+            &mut projected_contributions,
             &mut projection,
-            locale.as_deref(),
         );
         let selected = if projected_contributions.0.is_empty() {
-            PaletteRowsView(projected_rows).selected(input.selected)
+            input
+                .selected
+                .min(projected_rows.items.len().saturating_sub(1))
         } else if !input.navigating {
             preferred.unwrap_or(input.selected.min(projection.rows.len().saturating_sub(1)))
         } else {

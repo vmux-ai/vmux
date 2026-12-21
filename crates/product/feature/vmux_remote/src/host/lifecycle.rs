@@ -10,7 +10,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use vmux_api::remote::{Live, RemotePhase, RemoteRequest};
-use vmux_ecs::time::{Clock, Deadline, DeadlineOps, DeadlinePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{JobWake, TaskPoll, UiEvent};
 use vmux_feature::flag::Decision;
 use vmux_service::pairing::PreparedPairing;
@@ -288,7 +288,7 @@ fn poll_enable(
             Ok(mut registration) => {
                 let now = clock
                     .as_deref()
-                    .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+                    .map_or_else(Instant::now, |clock| clock.now());
                 registration.deadline = now + Duration::from_secs(20);
                 commands
                     .entity(operation.target)
@@ -327,10 +327,10 @@ fn poll_registration(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     for (entity, mut state, registration, mut visibility, service, poll_deadline) in &mut states {
         if let Some(clock) = clock.as_deref()
-            && poll_deadline.is_some_and(|deadline| !DeadlineOps(deadline).is_due(clock))
+            && poll_deadline.is_some_and(|deadline| clock.now() < deadline.at)
         {
             continue;
         }

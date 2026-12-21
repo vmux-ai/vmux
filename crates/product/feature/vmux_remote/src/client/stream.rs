@@ -282,7 +282,7 @@ fn advance(
             continue;
         };
         if let Some(wait_until) = deadline {
-            if !vmux_ecs::time::DeadlineOps(wait_until).is_due(&clock) {
+            if clock.now() < wait_until.at {
                 continue;
             }
             commands.entity(owner).remove::<StreamReconnectDeadline>();

@@ -5,15 +5,13 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
-pub use clock::{Clock, ClockOps};
+pub use clock::{Clock, ClockHandle};
 pub use deadline::{
-    BackoffPolicy, Deadline, DeadlineMut, DeadlineOps, DeadlinePlugin, DeadlineReached,
-    DeadlineScheduler, DeadlineSchedulerOps, DeadlineSet, DeadlineSync, Debounce, DebounceMut,
-    DebounceOps, RetryBackoff, RetryBackoffMut, RetryBackoffOps,
+    BackoffPolicy, Deadline, DeadlinePlugin, DeadlineReached, DeadlineScheduler,
+    DeadlineSchedulerOps, DeadlineSet, DeadlineSync, Debounce, RetryBackoff,
 };
 pub use rate_limit::{
-    RateLimitDecision, RateLimitPlugin, RateLimitPolicy, RateLimiter, RateLimiterMut,
-    RateLimiterOps,
+    RateLimitDecision, RateLimitPlugin, RateLimitPolicy, RateLimiter, RateLimiters,
 };
 
 mod clock;
@@ -43,7 +41,7 @@ fn bind_wake(world: DeferredWorld, context: HookContext) {
     let waker = wake.0.clone();
     let is_fake = world
         .get_resource::<Clock>()
-        .is_some_and(|clock| ClockOps(clock).is_fake());
+        .is_some_and(|clock| clock.is_fake());
     if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
         DeadlineSchedulerOps(scheduler).set_waker(Some(waker), !is_fake);
     }
@@ -52,7 +50,7 @@ fn bind_wake(world: DeferredWorld, context: HookContext) {
 fn unbind_wake(world: DeferredWorld, _context: HookContext) {
     let is_fake = world
         .get_resource::<Clock>()
-        .is_some_and(|clock| ClockOps(clock).is_fake());
+        .is_some_and(|clock| clock.is_fake());
     if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
         DeadlineSchedulerOps(scheduler).set_waker(None, !is_fake);
     }
@@ -62,9 +60,9 @@ fn sync_wake(clock: Res<Clock>, scheduler: Res<DeadlineScheduler>, wake: Option<
     let ops = DeadlineSchedulerOps(&scheduler);
     if let Some(wake) = wake {
         if wake.is_changed() || scheduler.is_added() || !ops.has_waker() {
-            ops.set_waker(Some(wake.0.clone()), !ClockOps(&clock).is_fake());
+            ops.set_waker(Some(wake.0.clone()), !clock.is_fake());
         }
     } else if ops.has_waker() {
-        ops.set_waker(None, !ClockOps(&clock).is_fake());
+        ops.set_waker(None, !clock.is_fake());
     }
 }

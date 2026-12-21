@@ -43,7 +43,7 @@ fn spawn_runtime(world: &mut World) {
         world.spawn(SessionCliRuntime(handle));
     } else {
         let runtime = vmux_ecs::TokioRuntime::new();
-        let handle = vmux_ecs::TokioRuntimeOps(&runtime).handle().clone();
+        let handle = runtime.handle.clone();
         world.spawn((SessionCliRuntime(handle), runtime));
     }
 }

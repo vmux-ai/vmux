@@ -257,9 +257,7 @@ fn expire(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(std::time::Instant::now, |clock| {
-            vmux_ecs::time::ClockOps(clock).now()
-        });
+        .map_or_else(std::time::Instant::now, |clock| clock.now());
     for (current, mut transition, layer) in &mut transitions {
         let timed_out = !transition.phase.is_terminal()
             && transition.deadline.is_some_and(|deadline| now >= deadline);
@@ -326,9 +324,7 @@ fn schedule_deadline_wake(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(std::time::Instant::now, |clock| {
-            vmux_ecs::time::ClockOps(clock).now()
-        });
+        .map_or_else(std::time::Instant::now, |clock| clock.now());
     for entity in removed.read() {
         commands
             .entity(entity)

@@ -65,7 +65,7 @@ struct MediaInlineQuery<'a>(&'a str);
 
 impl MediaInlineQuery<'_> {
     fn parse(&self, start: bool) -> Option<String> {
-        if !start || super::rows::PaletteDraftRules::only_files(self.0) {
+        if !start || super::rows::PaletteQuery(self.0).only_files() {
             return None;
         }
         InlineMediaQuery::parse(self.0).map(|query| query.query.to_string())

@@ -40,7 +40,7 @@ fn request(
     mut commands: Commands,
 ) {
     if reader.read().count() > 0 {
-        let due = vmux_ecs::time::ClockOps(&clock).deadline(SettingsSaveDebounce::DEBOUNCE);
+        let due = clock.deadline(SettingsSaveDebounce::DEBOUNCE);
         debounce.1.due = Some(due);
         commands
             .entity(debounce.0)
@@ -62,7 +62,7 @@ fn flush(
     let Some(due) = debounce.1.due else {
         return;
     };
-    let now = vmux_ecs::time::ClockOps(&clock).now();
+    let now = clock.now();
     if now < due {
         if !debounce.2 {
             commands

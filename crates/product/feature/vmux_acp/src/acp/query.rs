@@ -288,7 +288,7 @@ fn reap(
     mut commands: Commands,
 ) {
     for (entity, task) in &sessions {
-        if vmux_ecs::TokioTaskOps(task).is_finished() {
+        if task.is_finished() {
             commands.entity(entity).despawn();
         }
     }
@@ -326,8 +326,8 @@ fn shutdown(
 ) {
     runtime.0.block_on(async {
         for (entity, mut task) in &mut tasks {
-            vmux_ecs::TokioTaskOps(&task).abort();
-            let _ = vmux_ecs::TokioTaskMut(&mut task).join().await;
+            task.abort();
+            let _ = task.join().await;
             commands.entity(entity).despawn();
         }
     });

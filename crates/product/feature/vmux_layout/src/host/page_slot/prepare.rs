@@ -130,9 +130,7 @@ fn prepare(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(std::time::Instant::now, |clock| {
-            vmux_ecs::time::ClockOps(clock).now()
-        });
+        .map_or_else(std::time::Instant::now, |clock| clock.now());
     for (incoming, handoff, parent, ready, painted, native_presented, presented, failed) in
         &handoffs
     {
