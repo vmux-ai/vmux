@@ -67,7 +67,7 @@ impl Plugin for VmuxPlugin {
                 DefaultPlugins
                     .set(window::DesktopWindow::primary_plugin())
                     .set(vmux_window::DiagnosticsSetup(&diagnostics).log_plugin()),
-                vmux_window::DiagnosticsPlugin::new(diagnostics),
+                vmux_window::DiagnosticsPlugin::new(diagnostics.with_log_plugin(false)),
                 vmux_app::VmuxPlugin::builder().desktop().build(),
                 DesktopPluginGroup,
             ));

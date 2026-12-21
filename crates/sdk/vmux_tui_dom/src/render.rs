@@ -390,7 +390,6 @@ mod tests {
     use crate::grid::CellGridOps;
     use crate::prelude::*;
     use dioxus::prelude::*;
-    use vmux_flex::FlexPlugin;
 
     #[component]
     fn WrappedParagraphPage() -> Element {
@@ -413,14 +412,16 @@ mod tests {
     #[test]
     fn wrapped_text_reserves_multi_row_height_and_reflows_on_resize() {
         let mut app = App::new();
-        app.add_plugins((FlexPlugin, TuiPlugin::headless(10, 6)))
-            .add_systems(bevy_app::Startup, |mut commands: Commands| {
+        app.add_plugins(TuiPlugin::headless(10, 6)).add_systems(
+            bevy_app::Startup,
+            |mut commands: Commands| {
                 commands.spawn((
                     TuiPage::new(WrappedParagraphPage),
                     KeyboardOwner,
                     Name::new("page"),
                 ));
-            });
+            },
+        );
 
         app.update();
         app.update();

@@ -41,7 +41,7 @@ struct Fixture {
 impl Fixture {
     fn start(space_id: &str) -> Self {
         let mut app = App::new();
-        app.add_plugins(SpaceProjectPlugin)
+        app.add_plugins((vmux_ecs::OperationPlugin, SpaceProjectPlugin))
             .add_message::<SettingsSaveRequest>()
             .init_resource::<SawSettingsChange>()
             .add_systems(Update, record_settings_change.after(ProjectRememberSet))

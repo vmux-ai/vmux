@@ -31,6 +31,7 @@ fn main() -> AppExit {
         if vmux_dx::DxPlugin::selected(args) {
             let mut app = App::new();
             app.add_plugins((
+                vmux_ecs::OperationPlugin,
                 vmux_dx::DxPlugin,
                 vmux_cli::ProductDxPlugin,
                 vmux_cli::CliRuntimePlugin,
@@ -48,6 +49,7 @@ fn main() -> AppExit {
     {
         let mut app = App::new();
         app.add_plugins((
+            vmux_ecs::OperationPlugin,
             vmux_dx::DxPlugin,
             vmux_cli::ProductDxPlugin,
             vmux_cli::CliRuntimePlugin,

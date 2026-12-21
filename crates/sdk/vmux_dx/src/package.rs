@@ -441,7 +441,7 @@ mod tests {
         );
         environment.set("TEST_ROOT", root.as_os_str());
         let mut app = App::new();
-        app.add_plugins(crate::DxPlugin);
+        app.add_plugins((vmux_ecs::OperationPlugin, crate::DxPlugin));
         let context = app
             .world_mut()
             .spawn((

@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_sdk::ecs::{CreatedAt, Order, UiIpcSet};
+use vmux_sdk::ecs::{CreatedAt, Order, UiIpcPlugin, UiIpcSet};
 use vmux_sdk::prelude::*;
 use vmux_sdk::time::Clock;
 
@@ -70,6 +70,8 @@ fn add_todo_event_spawns_item_and_emits_ui_state_headlessly() {
     app.insert_resource(Clock::fake(1_760_000_000_000))
         .add_plugins((
             MinimalPlugins,
+            UiIpcPlugin,
+            FlexPlugin,
             DesktopPlugin::new(
                 DesktopConfig::new("Todo")
                     .page_of::<TodoPageView>()

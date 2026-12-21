@@ -282,14 +282,6 @@ impl Plugin for DesktopPlugin {
                 Update,
                 (open, close, ApplyDeferred, check_exit, hide_all, show_all).chain(),
             );
-        #[cfg(feature = "menu")]
-        if !app.is_plugin_added::<vmux_menu::MenuPlugin>() {
-            app.add_plugins(vmux_menu::MenuPlugin);
-        }
-        #[cfg(feature = "menu-native")]
-        if !self.config.headless && !app.is_plugin_added::<vmux_menu::NativeMenuPlugin>() {
-            app.add_plugins(vmux_menu::NativeMenuPlugin);
-        }
         #[cfg(all(feature = "native", feature = "menu-native", target_os = "windows"))]
         if !self.config.headless {
             app.add_systems(Update, attach_windows_menu_bar);
@@ -493,7 +485,7 @@ mod tests {
     use super::*;
     use bevy_ecs::message::Messages;
     use dioxus::prelude::*;
-    use vmux_ecs::UiIpcReady;
+    use vmux_ecs::{UiIpcPlugin, UiIpcReady};
     use vmux_page::PageBounds;
 
     #[component]
@@ -508,6 +500,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             ShutdownPlugin,
+            UiIpcPlugin,
             DesktopPlugin::new(
                 DesktopConfig::new("Demo App")
                     .size(1024, 720)
@@ -532,7 +525,7 @@ mod tests {
     #[test]
     fn open_close_and_hide_window_requests_manage_windows() {
         let mut app = App::new();
-        app.add_plugins((ShutdownPlugin, DesktopPlugin::headless("Main")));
+        app.add_plugins((ShutdownPlugin, UiIpcPlugin, DesktopPlugin::headless("Main")));
         app.update();
 
         app.world_mut()
@@ -569,6 +562,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             ShutdownPlugin,
+            UiIpcPlugin,
             DesktopPlugin::new(DesktopConfig::new("Main").size(1280, 800).headless()),
         ));
         app.update();
@@ -607,7 +601,11 @@ mod tests {
     #[test]
     fn duplicate_close_and_simultaneous_open_do_not_exit_prematurely() {
         let mut app = App::new();
-        app.add_plugins((ShutdownPlugin, DesktopPlugin::headless("First")));
+        app.add_plugins((
+            ShutdownPlugin,
+            UiIpcPlugin,
+            DesktopPlugin::headless("First"),
+        ));
         app.update();
 
         let first = app

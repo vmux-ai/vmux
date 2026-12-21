@@ -59,14 +59,13 @@ impl Plugin for StartTuiPlugin {
 mod tests {
     use super::*;
     use vmux_ecs::KeyboardOwner;
-    use vmux_flex::FlexPlugin;
     use vmux_tui_dom::prelude::*;
     use vmux_tui_dom::{CellGrid, CellGridOps, TuiSession, TuiTerminalInput};
 
     #[test]
     fn question_mark_on_empty_composer_opens_help_picker_without_leaking_text() {
         let mut app = App::new();
-        app.add_plugins((FlexPlugin, TuiPlugin::headless(80, 24), StartTuiPlugin))
+        app.add_plugins((TuiPlugin::headless(80, 24), StartTuiPlugin))
             .add_systems(Startup, |mut commands: Commands| {
                 commands.spawn((TuiPage::new(Page), KeyboardOwner, Name::new("start")));
             });

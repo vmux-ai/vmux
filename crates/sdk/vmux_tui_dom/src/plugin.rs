@@ -1,5 +1,5 @@
 use bevy_app::{App, Plugin};
-use vmux_ecs::UiIpcPlugin;
+use vmux_ecs::{ScheduleExecutorPlugin, UiIpcPlugin};
 use vmux_flex::FlexPlugin;
 
 use crate::driver::terminal::TerminalOptions;
@@ -39,13 +39,10 @@ impl TuiPlugin {
 
 impl Plugin for TuiPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<FlexPlugin>() {
-            app.add_plugins(FlexPlugin);
-        }
-        if !app.is_plugin_added::<UiIpcPlugin>() {
-            app.add_plugins(UiIpcPlugin);
-        }
         app.insert_resource(self.config).add_plugins((
+            ScheduleExecutorPlugin::default(),
+            FlexPlugin,
+            UiIpcPlugin,
             TuiTerminalPlugin,
             TuiSurfacePlugin,
             TuiRenderPlugin,

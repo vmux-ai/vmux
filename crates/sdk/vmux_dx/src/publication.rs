@@ -348,7 +348,7 @@ mod tests {
             fs::create_dir(&destination).unwrap();
             let staging = Arc::new(Temporary::create(&destination, ".publication").unwrap());
             let mut app = App::new();
-            app.add_plugins(crate::DxPlugin);
+            app.add_plugins((vmux_ecs::OperationPlugin, crate::DxPlugin));
             let context = app
                 .world_mut()
                 .spawn(

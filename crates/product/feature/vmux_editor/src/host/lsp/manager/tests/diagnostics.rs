@@ -478,6 +478,8 @@ fn diagnostics_map_through_editor() {
     let (outbox, inbox) = LspDiagnosticsSender::channel();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
         vmux_lsp::LspPlugin,
         DiagnosticsPlugin,
     ))
@@ -588,6 +590,8 @@ fn lint_diagnostics_sender_wakes_loop_and_drains_into_view() {
     let (lint_tx, lint_rx) = crossbeam_channel::unbounded();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
         vmux_lsp::LspPlugin,
         DiagnosticsPlugin,
     ))

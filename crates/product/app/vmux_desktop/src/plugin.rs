@@ -7,6 +7,7 @@ impl PluginGroup for DesktopPluginGroup {
     fn build(self) -> PluginGroupBuilder {
         #[allow(unused_mut)]
         let mut builder = PluginGroupBuilder::start::<Self>()
+            .add(vmux_runner::TokioRuntimePlugin::default())
             .add(crate::window::WindowPlugin)
             .add(crate::boot_status::BootStatusPlugin)
             .add(crate::deep_link::DeepLinkPlugin)

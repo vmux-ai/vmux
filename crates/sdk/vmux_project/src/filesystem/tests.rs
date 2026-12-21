@@ -97,7 +97,7 @@ fn completed_io_commits_on_the_frame_awakened_by_the_worker() {
     let directory = root.path().canonicalize().unwrap();
     let url = "vmux://projects/ready";
     let mut app = App::new();
-    app.add_plugins(crate::ProjectPlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, crate::ProjectPlugin));
     let owner = app.world_mut().spawn(Root(directory.clone())).id();
     app.update();
     let request = app
@@ -447,7 +447,11 @@ fn legacy_archive_migrates_once_and_unarchive_survives_restart() {
 impl Store {
     fn at(root: &Path) -> Self {
         let mut app = App::new();
-        app.add_plugins((crate::ProjectPlugin, FilesystemPlugin));
+        app.add_plugins((
+            vmux_ecs::OperationPlugin,
+            crate::ProjectPlugin,
+            FilesystemPlugin,
+        ));
         std::fs::create_dir_all(root).unwrap();
         let root = root.canonicalize().unwrap();
         let owner = app.world_mut().spawn(Root(root.clone())).id();
@@ -907,7 +911,7 @@ fn alias_read_failure_retains_committed_state_and_never_dispatches_a_write() {
     let directory = root.path().canonicalize().unwrap();
     let url = "vmux://projects/stable";
     let mut app = App::new();
-    app.add_plugins(crate::ProjectPlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, crate::ProjectPlugin));
     let owner = app.world_mut().spawn(Root(directory.clone())).id();
     app.update();
     let load = app

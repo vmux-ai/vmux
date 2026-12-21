@@ -66,9 +66,6 @@ impl MobilePlugin {
 
 impl Plugin for MobilePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<UiIpcPlugin>() {
-            app.add_plugins(UiIpcPlugin);
-        }
         app.add_message::<AppLifecycle>()
             .insert_resource(ActiveMobileConfig(self.config.clone()))
             .init_resource::<MobilePageSlot>()
@@ -86,6 +83,10 @@ impl Plugin for MobilePlugin {
         assert!(
             app.is_plugin_added::<ShutdownPlugin>(),
             "MobilePlugin requires ShutdownPlugin"
+        );
+        assert!(
+            app.is_plugin_added::<UiIpcPlugin>(),
+            "MobilePlugin requires UiIpcPlugin"
         );
     }
 }

@@ -215,7 +215,7 @@ mod tests {
                 build_target: None,
             };
             let mut app = App::new();
-            app.add_plugins(DxPlugin);
+            app.add_plugins((vmux_ecs::OperationPlugin, DxPlugin));
             let op = app
                 .world_mut()
                 .spawn((
@@ -282,7 +282,7 @@ mod tests {
             build_target: None,
         };
         let mut app = App::new();
-        app.add_plugins(DxPlugin);
+        app.add_plugins((vmux_ecs::OperationPlugin, DxPlugin));
         let op = app
             .world_mut()
             .spawn((

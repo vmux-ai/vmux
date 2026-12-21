@@ -148,6 +148,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
             FileLifecyclePlugin,
             EditExecutionPlugin,
             WorkspaceEditPlugin,
@@ -299,6 +301,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
             FileLifecyclePlugin,
             EditExecutionPlugin,
         ))

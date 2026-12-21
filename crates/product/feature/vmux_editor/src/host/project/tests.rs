@@ -54,6 +54,7 @@ impl ProjectPage {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            vmux_ecs::OperationPlugin,
             vmux_project::ProjectPlugin,
             ProjectPagePlugin,
         ))

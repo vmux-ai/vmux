@@ -181,6 +181,8 @@ impl RestartFixture {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
             vmux_feature::manifest::FeaturePlugin::<crate::Feature>::default(),
             crate::lsp::server_request::ServerRequestPlugin,
             vmux_lsp::LspPlugin,
@@ -298,8 +300,13 @@ impl DiagnosticFixture {
 
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((vmux_lsp::LspPlugin, DiagnosticsPlugin))
-            .insert_non_send(Browsers::default());
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_lsp::LspPlugin,
+            DiagnosticsPlugin,
+        ))
+        .insert_non_send(Browsers::default());
         let (sender, inbox) = LspDiagnosticsSender::channel();
         let (_, lint_rx) = crossbeam_channel::unbounded();
         app.world_mut().spawn(inbox);
@@ -406,8 +413,14 @@ impl DiagnosticFixture {
 impl RequestFixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((vmux_lsp::LspPlugin, RequestsPlugin, CodeActionsPlugin))
-            .insert_non_send(Browsers::default());
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_lsp::LspPlugin,
+            RequestsPlugin,
+            CodeActionsPlugin,
+        ))
+        .insert_non_send(Browsers::default());
         let root = app
             .world_mut()
             .spawn((WorkspaceRoot, vmux_ecs::Cwd("/workspace".into())))

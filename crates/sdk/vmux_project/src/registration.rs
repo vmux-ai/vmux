@@ -3,9 +3,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Commands as WorldCommands, SystemParam};
-use vmux_ecs::{
-    Cwd, EntityTarget, IdentityIndexPlugin, OperationPlugin, Ready, Revision, StatusPlugin,
-};
+use vmux_ecs::{Cwd, EntityTarget, IdentityIndexPlugin, Ready, Revision, StatusPlugin};
 
 use crate::{ProjectId, Record, Snapshot};
 use commit::RegistrationCommitPlugin;
@@ -42,13 +40,8 @@ enum WritePhase {
 
 impl Plugin for ProjectPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
-        if !app.is_plugin_added::<StatusPlugin>() {
-            app.add_plugins(StatusPlugin);
-        }
         app.add_plugins((
+            StatusPlugin,
             IdentityIndexPlugin::<ProjectId>::default(),
             RegistrationLoadPlugin,
             RegistrationWritePlugin,

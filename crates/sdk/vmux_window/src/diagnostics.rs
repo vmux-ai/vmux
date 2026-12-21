@@ -99,7 +99,7 @@ impl Plugin for DiagnosticsPlugin {
         if self.config.install_panic_hook {
             PanicHook::install();
         }
-        if self.config.install_log_plugin && !app.is_plugin_added::<bevy_log::LogPlugin>() {
+        if self.config.install_log_plugin {
             app.add_plugins(DiagnosticsSetup(&self.config).log_plugin());
         }
     }
@@ -146,14 +146,15 @@ mod tests {
         assert_eq!(app.world().resource::<DiagnosticsConfig>(), &config);
 
         let mut existing_log_app = App::new();
+        let without_log_plugin = config.clone().with_log_plugin(false);
         existing_log_app
             .add_plugins(DiagnosticsSetup(&config).log_plugin())
-            .add_plugins(DiagnosticsPlugin::new(config.clone()));
+            .add_plugins(DiagnosticsPlugin::new(without_log_plugin.clone()));
         existing_log_app.update();
         assert!(existing_log_app.is_plugin_added::<bevy_log::LogPlugin>());
         assert_eq!(
             existing_log_app.world().resource::<DiagnosticsConfig>(),
-            &config
+            &without_log_plugin
         );
     }
 
