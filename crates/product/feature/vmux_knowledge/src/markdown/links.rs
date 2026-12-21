@@ -40,7 +40,7 @@ impl<'a> VaultLinkPath<'a> {
     }
 
     fn resolve_relative(self, target: &str) -> Option<PathBuf> {
-        let decoded = LinkText(target.trim()).decode_percent();
+        let decoded = String::from(LinkText(target.trim()));
         let relative = Path::new(&decoded);
         if decoded.is_empty() || relative.is_absolute() {
             return None;
@@ -114,7 +114,7 @@ pub(crate) struct LinkText<'a>(pub(crate) &'a str);
 impl LinkText<'_> {
     pub(crate) fn fallback_title(self, syntax: LinkSyntax) -> String {
         if syntax == LinkSyntax::Markdown {
-            Path::new(&Self(self.0.trim()).decode_percent())
+            Path::new(&String::from(Self(self.0.trim())))
                 .file_stem()
                 .map(|stem| stem.to_string_lossy().into_owned())
                 .unwrap_or_else(|| self.0.trim().to_string())
@@ -122,36 +122,29 @@ impl LinkText<'_> {
             self.0.trim().to_string()
         }
     }
+}
 
-    pub(crate) fn decode_percent(self) -> String {
-        let bytes = self.0.as_bytes();
+impl From<LinkText<'_>> for String {
+    fn from(text: LinkText<'_>) -> Self {
+        let bytes = text.0.as_bytes();
         let mut decoded = Vec::with_capacity(bytes.len());
         let mut index = 0;
         while index < bytes.len() {
             if bytes[index] == b'%'
                 && index + 2 < bytes.len()
                 && let (Some(high), Some(low)) = (
-                    Self::hex_digit(bytes[index + 1]),
-                    Self::hex_digit(bytes[index + 2]),
+                    char::from(bytes[index + 1]).to_digit(16),
+                    char::from(bytes[index + 2]).to_digit(16),
                 )
             {
-                decoded.push((high << 4) | low);
+                decoded.push(((high << 4) | low) as u8);
                 index += 3;
                 continue;
             }
             decoded.push(bytes[index]);
             index += 1;
         }
-        String::from_utf8(decoded).unwrap_or_else(|_| self.0.to_string())
-    }
-
-    fn hex_digit(byte: u8) -> Option<u8> {
-        match byte {
-            b'0'..=b'9' => Some(byte - b'0'),
-            b'a'..=b'f' => Some(byte - b'a' + 10),
-            b'A'..=b'F' => Some(byte - b'A' + 10),
-            _ => None,
-        }
+        String::from_utf8(decoded).unwrap_or_else(|_| text.0.to_string())
     }
 }
 

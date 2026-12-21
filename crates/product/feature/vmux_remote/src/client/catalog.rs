@@ -73,19 +73,19 @@ pub(crate) struct SessionWire<'a> {
     pub(crate) created_at: &'a CreatedAt,
 }
 
-impl SessionWire<'_> {
-    pub(crate) fn build(&self) -> RemoteSession {
-        RemoteSession {
-            id: self.id.clone(),
-            url: self.details.url.clone(),
-            title: self.details.title.clone(),
-            name: self.name.as_str().to_string(),
-            runtime: self.details.runtime.clone(),
-            model: self.details.model.clone(),
-            cwd: self.cwd.0.to_string_lossy().into_owned(),
-            status: self.details.status.clone(),
-            approval: self.details.approval.clone(),
-            created_at_ms: u64::try_from(self.created_at.0).unwrap_or(0),
+impl From<SessionWire<'_>> for RemoteSession {
+    fn from(wire: SessionWire<'_>) -> Self {
+        Self {
+            id: wire.id.clone(),
+            url: wire.details.url.clone(),
+            title: wire.details.title.clone(),
+            name: wire.name.as_str().to_string(),
+            runtime: wire.details.runtime.clone(),
+            model: wire.details.model.clone(),
+            cwd: wire.cwd.0.to_string_lossy().into_owned(),
+            status: wire.details.status.clone(),
+            approval: wire.details.approval.clone(),
+            created_at_ms: u64::try_from(wire.created_at.0).unwrap_or(0),
         }
     }
 }
@@ -393,14 +393,13 @@ fn project(
         if parent.parent() == source {
             ordered_sessions.push((
                 order.0,
-                SessionWire {
+                RemoteSession::from(SessionWire {
                     details,
                     id,
                     name,
                     cwd,
                     created_at: created,
-                }
-                .build(),
+                }),
             ));
         }
     }

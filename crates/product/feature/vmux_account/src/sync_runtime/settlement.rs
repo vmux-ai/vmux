@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -279,7 +280,7 @@ fn receive_ack(
                     .get(entity)
                     .map_or(1, |value| value.0.saturating_add(1)),
             );
-            let duration = super::RetryBackoff(&count).delay();
+            let duration = Duration::from(&count);
             commands
                 .entity(entity)
                 .remove::<JobResult<Acknowledge>>()
@@ -314,7 +315,7 @@ fn receive_conflict(
                     .get(entity)
                     .map_or(1, |value| value.0.saturating_add(1)),
             );
-            let duration = super::RetryBackoff(&count).delay();
+            let duration = Duration::from(&count);
             target.insert((Busy, count, Pause { duration }));
         }
     }

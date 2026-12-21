@@ -51,8 +51,8 @@ impl AccountRelayAccess<'_, '_> {
         self.accounts.iter().any(|(owner, binding)| {
             owner.parent() == root
                 && binding.is_some_and(|binding| {
-                    let state = vmux_account::BindingState(binding);
-                    state.is_linked() && state.is_valid()
+                    let state = vmux_account::BindingState::from(binding);
+                    state.linked && state.valid
                 })
         })
     }

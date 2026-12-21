@@ -383,13 +383,18 @@ fn container_commands_are_idempotent_and_delete_without_removing_volumes() {
 #[test]
 fn docker_logs_preserve_stdout_stderr_and_tty_text() {
     let framed = b"\x01\0\0\0\0\0\0\x04out\n\x02\0\0\0\0\0\0\x04err\n";
-    assert_eq!(Output::decode(framed, false).unwrap(), "out\nerr\n");
     assert_eq!(
-        Output::decode(b"\x1b[32mhello\n", true).unwrap(),
+        Output::try_from((framed.as_slice(), false)).unwrap().0,
+        "out\nerr\n"
+    );
+    assert_eq!(
+        Output::try_from((b"\x1b[32mhello\n".as_slice(), true))
+            .unwrap()
+            .0,
         "\x1b[32mhello\n"
     );
     assert_eq!(
-        Output::decode(&framed[..framed.len() - 1], false)
+        Output::try_from((&framed[..framed.len() - 1], false))
             .unwrap_err()
             .kind(),
         io::ErrorKind::UnexpectedEof
@@ -416,7 +421,7 @@ fn container_requests_refuse_path_and_query_injection_before_connecting() {
 #[test]
 fn inventory_keeps_stopped_services_and_deduplicates_forwarded_ports() {
     let body = br#"[{"Id":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","Names":["/stack-web-1"],"Image":"nginx:alpine","State":"exited","Status":"Exited (0)","Labels":{"com.docker.compose.project":"stack","com.docker.compose.service":"web"},"Ports":[{"PrivatePort":80,"PublicPort":8080,"Type":"tcp","IP":"0.0.0.0"},{"PrivatePort":80,"PublicPort":8080,"Type":"tcp","IP":"::"},{"PrivatePort":443,"Type":"tcp"}]}]"#;
-    let entries = ContainerList(body).decode().unwrap();
+    let entries = ContainerList::try_from(body.as_slice()).unwrap().0;
     assert_eq!(entries[0].name, "stack-web-1");
     assert_eq!(entries[0].project, "stack");
     assert_eq!(entries[0].service, "web");

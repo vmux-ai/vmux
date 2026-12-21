@@ -21,7 +21,10 @@ impl Client {
         let mut retries = 0;
         loop {
             match self.0.get("/containers/json?all=1") {
-                Ok(response) => return ContainerList(&response.require_success()?).decode(),
+                Ok(response) => {
+                    return ContainerList::try_from(response.require_success()?.as_slice())
+                        .map(|list| list.0);
+                }
                 Err(error) => {
                     if retries == 2
                         || !matches!(
@@ -106,7 +109,7 @@ impl Client {
             .0
             .get(&id.endpoint("/logs?stdout=1&stderr=1&tail=200&timestamps=1"))?
             .require_success()?;
-        Output::decode(&body, inspection.config.tty)
+        Output::try_from((body.as_slice(), inspection.config.tty)).map(|output| output.0)
     }
 }
 
@@ -123,12 +126,15 @@ pub struct Container {
     pub ports: Vec<Port>,
 }
 
-struct ContainerList<'a>(&'a [u8]);
+#[derive(Debug)]
+struct ContainerList(Vec<Container>);
 
-impl ContainerList<'_> {
-    fn decode(&self) -> io::Result<Vec<Container>> {
+impl TryFrom<&[u8]> for ContainerList {
+    type Error = io::Error;
+
+    fn try_from(bytes: &[u8]) -> io::Result<Self> {
         let responses: Vec<Description> =
-            serde_json::from_slice(self.0).map_err(io::Error::other)?;
+            serde_json::from_slice(bytes).map_err(io::Error::other)?;
         let mut containers = Vec::new();
         for response in responses {
             Id::new(&response.id)?;
@@ -196,7 +202,7 @@ impl ContainerList<'_> {
                 .cmp(&right.project)
                 .then_with(|| left.name.cmp(&right.name))
         });
-        Ok(containers)
+        Ok(Self(containers))
     }
 }
 
@@ -307,12 +313,15 @@ struct Configuration {
     tty: bool,
 }
 
-struct Output;
+#[derive(Debug)]
+struct Output(String);
 
-impl Output {
-    fn decode(bytes: &[u8], tty: bool) -> io::Result<String> {
+impl TryFrom<(&[u8], bool)> for Output {
+    type Error = io::Error;
+
+    fn try_from((bytes, tty): (&[u8], bool)) -> io::Result<Self> {
         if tty {
-            return Ok(String::from_utf8_lossy(bytes).into_owned());
+            return Ok(Self(String::from_utf8_lossy(bytes).into_owned()));
         }
         let mut output = Vec::new();
         let mut cursor = 0;
@@ -340,7 +349,7 @@ impl Output {
             output.extend_from_slice(&remaining[8..8 + length]);
             cursor += 8 + length;
         }
-        Ok(String::from_utf8_lossy(&output).into_owned())
+        Ok(Self(String::from_utf8_lossy(&output).into_owned()))
     }
 }
 

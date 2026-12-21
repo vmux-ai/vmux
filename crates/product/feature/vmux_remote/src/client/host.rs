@@ -46,17 +46,22 @@ impl MobileHost {
         });
         (HostBinding(host), MountLease { runtime, mount })
     }
+}
 
-    fn decode<T>(bytes: &[u8]) -> Result<T, EventListenerError>
-    where
-        T: rkyv::Archive,
-        T::Archived: rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
-            + for<'a> rkyv::bytecheck::CheckBytes<
-                rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>,
-            >,
-    {
+struct DecodedEvent<T>(T);
+
+impl<T> TryFrom<&[u8]> for DecodedEvent<T>
+where
+    T: rkyv::Archive,
+    T::Archived: rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
+        + for<'a> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
+{
+    type Error = EventListenerError;
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
         HostPayload::new(bytes)
             .decode::<T>()
+            .map(Self)
             .ok_or(EventListenerError::SerializePayload)
     }
 }
@@ -76,17 +81,17 @@ impl PageHost for MobileHost {
     fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
         match id {
             ChatSubmit::ID => {
-                let payload: ChatSubmit = Self::decode(bytes)?;
+                let DecodedEvent(payload) = DecodedEvent::<ChatSubmit>::try_from(bytes)?;
                 self.runtime.send(SubmitPromptIntent { text: payload.text });
                 Ok(())
             }
             ChatDraftChanged::ID => {
-                let payload: ChatDraftChanged = Self::decode(bytes)?;
+                let DecodedEvent(payload) = DecodedEvent::<ChatDraftChanged>::try_from(bytes)?;
                 self.runtime.send(ChangeDraftIntent { text: payload.text });
                 Ok(())
             }
             ChatRemoveAttachment::ID => {
-                let payload: ChatRemoveAttachment = Self::decode(bytes)?;
+                let DecodedEvent(payload) = DecodedEvent::<ChatRemoveAttachment>::try_from(bytes)?;
                 self.runtime
                     .send(RemoveAttachmentIntent { path: payload.path });
                 Ok(())
@@ -100,7 +105,7 @@ impl PageHost for MobileHost {
                 Ok(())
             }
             ChatApproval::ID => {
-                let payload: ChatApproval = Self::decode(bytes)?;
+                let DecodedEvent(payload) = DecodedEvent::<ChatApproval>::try_from(bytes)?;
                 self.runtime.send(ApproveCallIntent {
                     call_id: payload.call_id,
                     decision: payload.decision,
@@ -108,28 +113,29 @@ impl PageHost for MobileHost {
                 Ok(())
             }
             SelectModel::ID => {
-                let payload: SelectModel = Self::decode(bytes)?;
+                let DecodedEvent(payload) = DecodedEvent::<SelectModel>::try_from(bytes)?;
                 self.runtime.send(SelectModelIntent {
                     model_id: payload.model_id,
                 });
                 Ok(())
             }
             SetAgentEffort::ID => {
-                let payload: SetAgentEffort = Self::decode(bytes)?;
+                let DecodedEvent(payload) = DecodedEvent::<SetAgentEffort>::try_from(bytes)?;
                 self.runtime.send(SetEffortIntent {
                     level: payload.level,
                 });
                 Ok(())
             }
             ChatAttachPaths::ID => {
-                let payload: ChatAttachPaths = Self::decode(bytes)?;
+                let DecodedEvent(payload) = DecodedEvent::<ChatAttachPaths>::try_from(bytes)?;
                 self.runtime.send(AttachPathsIntent {
                     paths: payload.paths,
                 });
                 Ok(())
             }
             CommandBarPromptRequest::ID => {
-                let request: CommandBarPromptRequest = Self::decode(bytes)?;
+                let DecodedEvent(request) =
+                    DecodedEvent::<CommandBarPromptRequest>::try_from(bytes)?;
                 self.runtime.send(StartChatRequest {
                     text: request.text,
                     agent_url: request.target_url,
@@ -137,7 +143,7 @@ impl PageHost for MobileHost {
                 Ok(())
             }
             SwitchTabRequest::ID => {
-                let request: SwitchTabRequest = Self::decode(bytes)?;
+                let DecodedEvent(request) = DecodedEvent::<SwitchTabRequest>::try_from(bytes)?;
                 self.runtime.send(SwitchTabIntent {
                     index: request.index,
                 });

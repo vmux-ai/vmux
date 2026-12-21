@@ -18,24 +18,26 @@ pub struct Binding {
     pub credential_generation: u64,
 }
 
-pub struct BindingState<'a>(pub &'a Binding);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BindingState {
+    pub linked: bool,
+    pub valid: bool,
+}
 
-impl BindingState<'_> {
-    pub fn is_linked(&self) -> bool {
-        self.0.account_id.is_some()
-    }
-
-    pub fn is_valid(&self) -> bool {
-        match &self.0.account_id {
+impl From<&Binding> for BindingState {
+    fn from(binding: &Binding) -> Self {
+        let linked = binding.account_id.is_some();
+        let valid = match &binding.account_id {
             Some(id) => {
-                !self.0.server.is_empty()
-                    && self.0.credential_generation > 0
-                    && self.0.server.len() <= 512
-                    && !self.0.server.chars().any(char::is_control)
+                !binding.server.is_empty()
+                    && binding.credential_generation > 0
+                    && binding.server.len() <= 512
+                    && !binding.server.chars().any(char::is_control)
                     && Uuid::parse_str(id).is_ok_and(|id| !id.is_nil())
             }
-            None => self.0.server.is_empty() && self.0.credential_generation == 0,
-        }
+            None => binding.server.is_empty() && binding.credential_generation == 0,
+        };
+        Self { linked, valid }
     }
 }
 

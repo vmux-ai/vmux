@@ -206,7 +206,7 @@ fn apply(
             commands
                 .entity(account)
                 .insert((binding.clone(), Revision(commit.receipt.revision)));
-            if !crate::BindingState(binding).is_linked() {
+            if !crate::BindingState::from(binding).linked {
                 for (_, id, _, _, owner, revision, _) in &catalog.profiles {
                     if owner.0 != account {
                         continue;

@@ -275,20 +275,15 @@ impl Store {
         let conflict = Self::entry(&transaction, &pending.origin, conflict_id)?
             .ok_or("Profile conflict changed")?;
         let profile = Self::record(&transaction, pending.profile_id)?;
-        if !crate::sync::ScopeMatcher(scope).matches(
-            &vmux_ecs::Uuid(account.id.to_string()),
-            binding.as_ref(),
-            account.revision,
-        ) || profile.revision != pending.local_revision
-            || profile.scope_id != scope.account_id
-            || !conflict.conflicted
-            || conflict.profile_id != pending.profile_id
-            || conflict
-                .conflict
-                .as_ref()
-                .map_or(0, |record| record.revision)
-                != pending.base_revision.unwrap_or(0)
-        {
+        let account_id = vmux_ecs::Uuid(account.id.to_string());
+        let conflict_rev = conflict.conflict.as_ref().map_or(0, |r| r.revision);
+        let unchanged = *scope == (&account_id, binding.as_ref(), account.revision)
+            && profile.revision == pending.local_revision
+            && profile.scope_id == scope.account_id
+            && conflict.conflicted
+            && conflict.profile_id == pending.profile_id
+            && conflict_rev == pending.base_revision.unwrap_or(0);
+        if !unchanged {
             return Err("Profile or Account changed before conflict resolution".into());
         }
         transaction
