@@ -2,12 +2,13 @@ use std::path::{Path, PathBuf};
 
 use vmux_job::{BlockingCancellation, Job};
 
-use crate::driver::archive::ArchiveKind;
-use crate::driver::download::{self, RemoteArtifact};
-use crate::driver::store::{PackageStore, Receipt, ReceiptIo};
-use crate::driver::temporary::TemporaryDirectory;
 use crate::package_path::{PackageName, PackagePath};
 use crate::platform::{ArtifactPlatform, Host};
+
+use super::archive::ArchiveKind;
+use super::download::{self, RemoteArtifact};
+use super::store::{PackageStore, Receipt, ReceiptIo};
+use super::temporary::TemporaryDirectory;
 
 #[derive(Clone)]
 pub struct Prepare {

@@ -2,22 +2,10 @@ use std::path::Path;
 
 use pulldown_cmark::Options;
 
-pub use document::{
-    Block, BlockAnchor, CodeBlock, DocumentLink, Heading, Inline, LinkSyntax, ListItem,
-    MarkdownDocument, PositionedBlock, TableAlign,
-};
-pub use frontmatter::{FrontmatterMetadata, FrontmatterProperty, FrontmatterSlot, PropertyKind};
-#[cfg(feature = "html")]
-pub use html::HtmlRenderer;
-pub use inline::{InlineSource, InlineSpanKind, InlineSpanNode};
+use crate::MarkdownDocument;
 
-mod document;
-mod frontmatter;
-#[cfg(feature = "html")]
-mod html;
-mod inline;
-
-pub struct MarkdownParser;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MarkdownParser(Options);
 
 impl MarkdownParser {
     pub const fn base_options() -> Options {
@@ -33,11 +21,11 @@ impl MarkdownParser {
     }
 
     pub fn parse_document(source: &str) -> MarkdownDocument {
-        MarkdownDocument::parse_with_options(source, Self::document_options())
+        Self(Self::document_options()).parse(source)
     }
 
     pub fn parse_prose(source: &str) -> MarkdownDocument {
-        MarkdownDocument::parse_with_options(source, Self::base_options())
+        Self(Self::base_options()).parse(source)
     }
 
     pub fn supports_path(path: &Path) -> bool {
@@ -48,5 +36,9 @@ impl MarkdownParser {
             extension.to_ascii_lowercase().as_str(),
             "md" | "markdown" | "mdx"
         )
+    }
+
+    fn parse(self, source: &str) -> MarkdownDocument {
+        MarkdownDocument::parse_with_options(source, self.0)
     }
 }

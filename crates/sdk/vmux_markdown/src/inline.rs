@@ -1,6 +1,5 @@
-use pulldown_cmark::{Event, LinkType, Parser, Tag, TagEnd};
-
-use crate::MarkdownParser;
+use offset::{ListMarkerPrefix, RenderedOffset};
+use syntax::SyntaxParser;
 
 mod offset;
 mod syntax;
@@ -47,15 +46,6 @@ impl InlineSpanNode {
     }
 }
 
-struct OpenSyntax {
-    kind: InlineSpanKind,
-    start: usize,
-    end: usize,
-    prefix_end: Option<usize>,
-    suffix_start: Option<usize>,
-    children: Vec<InlineSpanNode>,
-}
-
 #[derive(Clone, Copy)]
 pub struct InlineSource<'a> {
     source: &'a str,
@@ -67,92 +57,15 @@ impl<'a> InlineSource<'a> {
     }
 
     pub fn parse_nodes(self, heading_level: Option<u8>) -> Vec<InlineSpanNode> {
-        let char_offsets = Self::byte_to_char_offsets(self.source);
-        let total_chars = char_offsets[self.source.len()];
-        let heading_prefix = Self::heading_prefix_bytes(self.source, heading_level);
-        let mut stack: Vec<OpenSyntax> = Vec::new();
-        let mut opened: Vec<bool> = Vec::new();
-        let mut plain_images: Vec<bool> = Vec::new();
-        let mut roots: Vec<InlineSpanNode> = Vec::new();
-        let mut image_depth = 0usize;
+        SyntaxParser::new(self.source).parse_nodes(heading_level)
+    }
 
-        for (event, range) in
-            Parser::new_ext(self.source, MarkdownParser::document_options()).into_offset_iter()
-        {
-            match event {
-                Event::Start(tag) => {
-                    if let Tag::Image { link_type, .. } = &tag {
-                        let is_plain = matches!(
-                            link_type,
-                            LinkType::Inline
-                                | LinkType::Reference
-                                | LinkType::Collapsed
-                                | LinkType::Shortcut
-                        );
-                        plain_images.push(is_plain);
-                        if is_plain {
-                            image_depth += 1;
-                        }
-                    }
-                    if let Some(open) = self.open_syntax(&tag, range.start, range.end) {
-                        stack.push(open);
-                        opened.push(true);
-                    } else {
-                        opened.push(false);
-                    }
-                }
-                Event::End(tag) => {
-                    if matches!(tag, TagEnd::Image) && plain_images.pop() == Some(true) {
-                        image_depth = image_depth.saturating_sub(1);
-                    }
-                    if opened.pop() == Some(true)
-                        && let Some(open) = stack.pop()
-                    {
-                        let open_start = open.start;
-                        let open_end = open.end;
-                        let node = self.close_syntax(open, &char_offsets);
-                        if image_depth == 0 {
-                            self.record_child_bounds(&mut stack, open_start, open_end);
-                        }
-                        Self::push_node(&mut stack, &mut roots, node);
-                    }
-                }
-                Event::Code(_) if image_depth == 0 => {
-                    self.record_child_bounds(&mut stack, range.start, range.end);
-                    let node = self.code_span_node(range.start, range.end, &char_offsets);
-                    Self::push_node(&mut stack, &mut roots, node);
-                }
-                Event::Text(text) if image_depth == 0 => {
-                    self.record_child_bounds(&mut stack, range.start, range.end);
-                    if let Some(escape) =
-                        self.escape_node(&text, range.start, range.end, &char_offsets)
-                    {
-                        Self::push_node(&mut stack, &mut roots, escape);
-                    }
-                }
-                Event::SoftBreak | Event::HardBreak | Event::InlineHtml(_) if image_depth == 0 => {
-                    self.record_child_bounds(&mut stack, range.start, range.end);
-                }
-                _ => {}
-            }
-        }
-        while let Some(open) = stack.pop() {
-            let node = self.close_syntax(open, &char_offsets);
-            Self::push_node(&mut stack, &mut roots, node);
-        }
-        if let Some(prefix_bytes) = heading_prefix {
-            let prefix_chars = char_offsets[prefix_bytes];
-            let children = Self::fill_gaps(roots, prefix_chars, total_chars);
-            return vec![InlineSpanNode::Syntax {
-                kind: InlineSpanKind::BlockMarker,
-                start: 0,
-                prefix_end: prefix_chars,
-                suffix_start: total_chars,
-                end: total_chars,
-                children,
-            }];
-        }
-        Self::fill_gaps(roots, 0, total_chars)
+    pub fn rendered_char_offset(self, target: u32) -> u32 {
+        RenderedOffset(self.source).char_offset(target)
+    }
+
+    pub fn list_marker_prefix_len(line: &str) -> Option<(usize, usize)> {
+        ListMarkerPrefix(line).len()
     }
 }
 

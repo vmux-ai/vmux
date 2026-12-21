@@ -1,17 +1,17 @@
+pub use storage::archive;
+pub use storage::download;
 #[cfg(feature = "jobs")]
-pub use driver::activation as activation_io;
-pub use driver::archive;
-pub use driver::download;
+pub use storage::install as install_io;
+pub use storage::store;
 #[cfg(feature = "jobs")]
-pub use driver::install as install_io;
-pub use driver::store;
-#[cfg(feature = "jobs")]
-pub use driver::temporary;
+pub use storage::temporary;
 
 #[cfg(feature = "jobs")]
 pub mod activation;
-mod driver;
+#[cfg(feature = "jobs")]
+pub mod activation_io;
 #[cfg(feature = "jobs")]
 pub mod http;
 pub mod package_path;
 mod platform;
+mod storage;

@@ -1,14 +1,43 @@
-use pulldown_cmark::{CowStr, Event, Parser, Tag, TagEnd, html};
+use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, TagEnd, html};
 
 use crate::{MarkdownParser, MarkdownUrl};
 
-pub struct HtmlRenderer;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HtmlRenderer {
+    options: Options,
+}
+
+impl Default for HtmlRenderer {
+    fn default() -> Self {
+        Self {
+            options: MarkdownParser::base_options(),
+        }
+    }
+}
+
+impl HtmlRenderer {
+    pub fn render(source: &str) -> String {
+        let parser =
+            Parser::new_ext(source, Self::default().options).filter_map(MarkdownUrl::filter_event);
+        let mut out = String::new();
+        html::push_html(&mut out, parser);
+        out
+    }
+
+    pub fn render_streaming(source: &str, previous: &str) -> String {
+        HtmlSource(source).render_streaming(previous)
+    }
+
+    pub fn plain_text(source: &str) -> String {
+        HtmlSource(source).plain_text()
+    }
+}
 
 struct HtmlSource<'a>(&'a str);
 
 impl HtmlSource<'_> {
     fn render_streaming(&self, previous: &str) -> String {
-        let stable = HtmlRenderer::shared_visible_prefix(
+        let stable = AnimatedWords::shared_visible_prefix(
             &HtmlSource(previous).plain_text(),
             &self.plain_text(),
         );
@@ -43,7 +72,7 @@ impl HtmlSource<'_> {
                             if !prefix.is_empty() {
                                 events.push(Event::Text(CowStr::Boxed(prefix.into())));
                             }
-                            HtmlRenderer::push_animated_words(&mut events, suffix, &mut word_index);
+                            AnimatedWords(suffix).push(&mut events, &mut word_index);
                         }
                     }
                     visible_offset = end;
@@ -80,23 +109,9 @@ impl HtmlSource<'_> {
     }
 }
 
-impl HtmlRenderer {
-    pub fn render(source: &str) -> String {
-        let parser = Parser::new_ext(source, MarkdownParser::base_options())
-            .filter_map(MarkdownUrl::filter_event);
-        let mut out = String::new();
-        html::push_html(&mut out, parser);
-        out
-    }
+struct AnimatedWords<'a>(&'a str);
 
-    pub fn render_streaming(source: &str, previous: &str) -> String {
-        HtmlSource(source).render_streaming(previous)
-    }
-
-    pub fn plain_text(source: &str) -> String {
-        HtmlSource(source).plain_text()
-    }
-
+impl AnimatedWords<'_> {
     fn shared_visible_prefix(previous: &str, current: &str) -> usize {
         let mut shared = 0;
         for (left, right) in previous.chars().zip(current.chars()) {
@@ -108,9 +123,9 @@ impl HtmlRenderer {
         shared
     }
 
-    fn push_animated_words<'a>(events: &mut Vec<Event<'a>>, text: &str, word_index: &mut usize) {
+    fn push<'e>(self, events: &mut Vec<Event<'e>>, word_index: &mut usize) {
         let mut start = 0;
-        while let Some(rest) = text.get(start..)
+        while let Some(rest) = self.0.get(start..)
             && !rest.is_empty()
         {
             let whitespace = rest.chars().next().is_some_and(char::is_whitespace);
@@ -119,8 +134,8 @@ impl HtmlRenderer {
                 .skip(1)
                 .find(|(_, character)| character.is_whitespace() != whitespace)
                 .map(|(index, _)| start + index)
-                .unwrap_or(text.len());
-            let segment = text.get(start..end).unwrap_or_default();
+                .unwrap_or(self.0.len());
+            let segment = self.0.get(start..end).unwrap_or_default();
             if whitespace {
                 events.push(Event::Text(CowStr::Boxed(
                     segment.to_string().into_boxed_str(),
