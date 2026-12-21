@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::OpenOptions;
 use std::io::Read;
 use std::path::PathBuf;
 
@@ -120,7 +119,7 @@ impl SourceFacts {
         if metadata.len() > 256 * 1024 * 1024 {
             return Err("CI tracked file exceeds 256 MiB".into());
         }
-        let mut options = OpenOptions::new();
+        let mut options = std::fs::OpenOptions::new();
         options.read(true);
         Host::apply_nofollow_nonblock(&mut options);
         let mut file = options.open(&path).map_err(|error| error.to_string())?;
@@ -280,7 +279,7 @@ impl SourceFacts {
         if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() > 4096 {
             return None;
         }
-        let mut options = OpenOptions::new();
+        let mut options = std::fs::OpenOptions::new();
         options.read(true);
         Host::apply_nofollow_nonblock(&mut options);
         let file = options.open(path).ok()?;
