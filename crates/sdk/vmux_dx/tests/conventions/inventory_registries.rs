@@ -15,7 +15,6 @@ use super::Workspace;
 const FROZEN_INVENTORY_MANIFESTS: &[&str] = &[
     "crates/product/feature/vmux_command/Cargo.toml",
     "crates/product/feature/vmux_tool/Cargo.toml",
-    "crates/sdk/vmux_feature/Cargo.toml",
 ];
 
 const FROZEN_INVENTORY_SITES: &[(&str, InventoryCounts)] = &[
@@ -28,23 +27,11 @@ const FROZEN_INVENTORY_SITES: &[(&str, InventoryCounts)] = &[
         InventoryCounts::new(0, 1, 1),
     ),
     (
-        "crates/sdk/vmux_feature/src/binding.rs",
-        InventoryCounts::new(0, 2, 0),
-    ),
-    (
-        "crates/sdk/vmux_feature/src/registry.rs",
-        InventoryCounts::new(0, 0, 2),
-    ),
-    (
         "crates/sdk/vmux_macro/src/command.rs",
-        InventoryCounts::new(3, 0, 0),
+        InventoryCounts::new(2, 0, 0),
     ),
     (
         "crates/sdk/vmux_macro/src/command/expand.rs",
-        InventoryCounts::new(3, 0, 0),
-    ),
-    (
-        "crates/sdk/vmux_macro/src/page.rs",
         InventoryCounts::new(2, 0, 0),
     ),
     (

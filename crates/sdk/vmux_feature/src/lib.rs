@@ -1,7 +1,11 @@
 extern crate self as vmux_feature;
 
 #[cfg(feature = "manifest")]
-pub use binding::{CommandBindingRegistration, FeaturePageBinding, PageBindingRegistration};
+pub use binding::{
+    CommandBindingRegistration, FeatureCommandBinding, FeaturePageBinding, PageBindingRegistration,
+};
+#[cfg(feature = "ecs")]
+pub use binding::{FeatureBindingAppExt, RegisteredCommandBinding, RegisteredPageBinding};
 #[cfg(feature = "ecs")]
 pub use cli::{CliCommandAppExt, CliCommandInput, CliCommandRegistration};
 #[cfg(feature = "ecs")]
@@ -64,7 +68,6 @@ pub mod snapshot;
 pub mod __private {
     #[cfg(feature = "ecs")]
     pub use bevy_ecs::component::{Component, Mutable, StorageType};
-    pub use inventory;
     #[cfg(feature = "ecs")]
     pub use vmux_ecs::cli::{CliInvocation, CliInvocationOps};
 }

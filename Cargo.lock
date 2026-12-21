@@ -10964,7 +10964,6 @@ dependencies = [
  "dioxus",
  "dioxus-ssr",
  "getrandom 0.4.2",
- "inventory",
  "rkyv",
  "ron",
  "semver",

@@ -95,8 +95,11 @@ impl<M: FeatureManifestSource> FeaturePageBinding<M> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct PageBindingRegistration {
+    #[allow(unknown_lints, vmux_ecs_ownership)]
     owner: fn() -> FeatureId,
+    #[allow(unknown_lints, vmux_ecs_ownership)]
     validate: fn(&FeatureManifest, &Self) -> Result<(), String>,
     selector: Option<&'static str>,
     states: &'static [&'static str],
@@ -135,13 +138,20 @@ impl PageBindingRegistration {
         }
         (self.validate)(manifest, self)
     }
-}
 
-inventory::collect!(PageBindingRegistration);
+    #[cfg(feature = "ecs")]
+    pub(crate) fn matches(&self, other: &Self) -> bool {
+        (self.owner)() == (other.owner)()
+            && self.selector == other.selector
+            && self.states == other.states
+    }
+}
 
 #[derive(Clone, Copy)]
 pub struct CommandBindingRegistration {
+    #[allow(unknown_lints, vmux_ecs_ownership)]
     owner: fn() -> FeatureId,
+    #[allow(unknown_lints, vmux_ecs_ownership)]
     declaration: fn() -> &'static FeatureManifest,
     selector: Option<&'static str>,
 }
@@ -194,9 +204,71 @@ impl CommandBindingRegistration {
         }
         self.validate()
     }
+
+    #[cfg(feature = "ecs")]
+    pub(crate) fn matches(&self, other: &Self) -> bool {
+        (self.owner)() == (other.owner)() && self.selector == other.selector
+    }
 }
 
-inventory::collect!(CommandBindingRegistration);
+pub trait FeatureCommandBinding {
+    const REGISTRATION: CommandBindingRegistration;
+}
+
+#[cfg(feature = "ecs")]
+#[derive(bevy_ecs::prelude::Component, Clone, Copy)]
+pub struct RegisteredPageBinding(pub PageBindingRegistration);
+
+#[cfg(feature = "ecs")]
+#[derive(bevy_ecs::prelude::Component, Clone, Copy)]
+pub struct RegisteredCommandBinding(pub CommandBindingRegistration);
+
+#[cfg(feature = "ecs")]
+pub trait FeatureBindingAppExt {
+    fn register_page_binding(&mut self, registration: PageBindingRegistration) -> &mut Self;
+    fn register_page_bindings(&mut self, registrations: &[PageBindingRegistration]) -> &mut Self;
+    fn register_command_binding(&mut self, registration: CommandBindingRegistration) -> &mut Self;
+    fn register_feature_command_binding<T: FeatureCommandBinding>(&mut self) -> &mut Self;
+}
+
+#[cfg(feature = "ecs")]
+impl FeatureBindingAppExt for bevy_app::App {
+    fn register_page_binding(&mut self, registration: PageBindingRegistration) -> &mut Self {
+        let already_registered = self
+            .world_mut()
+            .query::<&RegisteredPageBinding>()
+            .iter(self.world())
+            .any(|entry| entry.0.matches(&registration));
+        if !already_registered {
+            self.world_mut().spawn(RegisteredPageBinding(registration));
+        }
+        self
+    }
+
+    fn register_page_bindings(&mut self, registrations: &[PageBindingRegistration]) -> &mut Self {
+        for registration in registrations {
+            self.register_page_binding(*registration);
+        }
+        self
+    }
+
+    fn register_command_binding(&mut self, registration: CommandBindingRegistration) -> &mut Self {
+        let already_registered = self
+            .world_mut()
+            .query::<&RegisteredCommandBinding>()
+            .iter(self.world())
+            .any(|entry| entry.0.matches(&registration));
+        if !already_registered {
+            self.world_mut()
+                .spawn(RegisteredCommandBinding(registration));
+        }
+        self
+    }
+
+    fn register_feature_command_binding<T: FeatureCommandBinding>(&mut self) -> &mut Self {
+        self.register_command_binding(T::REGISTRATION)
+    }
+}
 
 #[cfg(test)]
 mod tests {

@@ -3944,6 +3944,7 @@ dependencies = [
  "url",
  "vmux_http",
  "vmux_path",
+ "zeroize",
  "zip",
 ]
 
@@ -3989,7 +3990,6 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "chrono",
- "inventory",
  "ron",
  "semver",
  "serde",
@@ -4035,6 +4035,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_i18n"
+version = "0.0.35"
+dependencies = [
+ "fluent-bundle",
+ "sys-locale",
+ "tracing",
+ "unic-langid",
+ "vmux_path",
+]
+
+[[package]]
 name = "vmux_job"
 version = "0.0.35"
 dependencies = [
@@ -4052,6 +4063,8 @@ dependencies = [
  "heck",
  "proc-macro2",
  "quote",
+ "ron",
+ "serde",
  "syn 2.0.119",
 ]
 
@@ -4214,6 +4227,7 @@ dependencies = [
  "dioxus-core",
  "libc",
  "rkyv",
+ "ron",
  "serde",
  "serde_json",
  "unicode-segmentation",
@@ -4230,19 +4244,17 @@ version = "0.0.35"
 dependencies = [
  "base64",
  "dioxus",
- "fluent-bundle",
  "gloo-timers",
  "js-sys",
- "libc",
  "rkyv",
  "serde",
  "serde_json",
  "sha2",
- "sys-locale",
  "tokio",
  "tracing",
  "unic-langid",
  "vmux_api",
+ "vmux_i18n",
  "vmux_markdown",
 ]
 
@@ -4256,7 +4268,6 @@ dependencies = [
  "bevy_window",
  "tracing",
  "vmux_ecs",
- "vmux_flex",
  "vmux_page",
  "vmux_runner",
 ]

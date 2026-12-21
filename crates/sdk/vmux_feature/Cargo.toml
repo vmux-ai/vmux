@@ -11,13 +11,13 @@ keywords = ["feature-flags", "manifest", "bevy", "ecs", "vmux"]
 categories = ["config", "development-tools"]
 [features]
 default = ["ecs"]
-manifest = ["dep:ron", "dep:vmux_api", "dep:inventory", "dep:vmux_macro"]
+manifest = ["dep:ron", "dep:vmux_api", "dep:vmux_macro"]
 ecs = ["manifest", "dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs", "vmux_ecs/cli"]
 cache = ["ecs", "dep:vmux_job", "dep:vmux_path", "dep:uuid", "dep:async-io"]
 hosting = ["ecs", "dep:url"]
 page-binding = ["ecs", "dep:vmux_page", "vmux_ecs/host", "vmux_ecs/product"]
 http = ["cache", "dep:vmux_api", "vmux_api/product", "dep:vmux_http", "dep:url", "dep:async-io", "dep:getrandom", "dep:zeroize"]
-page = ["page-binding", "http", "dep:vmux_api", "dep:vmux_macro", "dep:vmux_ui", "dep:dioxus", "dep:inventory", "dep:uuid", "dep:rkyv"]
+page = ["page-binding", "http", "dep:vmux_api", "dep:vmux_macro", "dep:vmux_ui", "dep:dioxus", "dep:uuid", "dep:rkyv"]
 
 [dependencies]
 url = { workspace = true, optional = true }
@@ -35,7 +35,6 @@ vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
 vmux_http = { version = "=0.0.35", path = "../vmux_http", default-features = false, features = ["client"], optional = true }
 vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
 dioxus = { workspace = true, optional = true }
-inventory = { version = "0.3", optional = true }
 rkyv = { workspace = true, optional = true }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 uuid = { workspace = true, optional = true }
