@@ -1,15 +1,24 @@
-use std::io::Read;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::sync::{
+    Arc, OnceLock,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::Duration;
 
-use portable_pty::{CommandBuilder, MasterPty};
+use portable_pty::{CommandBuilder, MasterPty, NativePtySystem, PtyPair, PtySize, PtySystem};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use vmux_api::protocol::ProcessId;
+use vmux_ecs::TokioRuntime;
+use vmux_ecs::time::Clock;
 
 #[cfg(not(unix))]
 pub(crate) use other::Platform;
 #[cfg(unix)]
 pub(crate) use unix::Platform;
+
+use crate::LoginShellEnvironment;
 
 #[cfg(not(unix))]
 mod other;
@@ -56,4 +65,117 @@ pub(crate) trait ProcessPlatform {
     fn capture_via_pty(shell: &str, args: &[String]) -> Option<Vec<u8>>;
 
     fn nu_config_paths(shell: &str) -> Option<(String, String)>;
+
+    fn nu_default_config_base(home: &Path) -> PathBuf;
+
+    fn join_pty_reader(handle: Option<JoinHandle<()>>) {
+        let Some(handle) = handle else {
+            return;
+        };
+        let clock = Clock::real();
+        let deadline = clock.now() + Duration::from_secs(2);
+        while !handle.is_finished() && clock.now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn blocking_handle() -> tokio::runtime::Handle {
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            return handle;
+        }
+        static FALLBACK: OnceLock<TokioRuntime> = OnceLock::new();
+        FALLBACK.get_or_init(TokioRuntime::new).handle.clone()
+    }
+
+    fn schedule_wake(delay: Duration, tx: mpsc::UnboundedSender<()>, pending: Arc<AtomicBool>) {
+        Self::blocking_handle().spawn(async move {
+            tokio::time::sleep(delay).await;
+            pending.store(false, Ordering::Release);
+            let _ = tx.send(());
+        });
+    }
+
+    fn build_pty_command(
+        command: &str,
+        args: &[String],
+        cwd: &str,
+        env: &[(String, String)],
+    ) -> Result<CommandBuilder, String> {
+        let mut cmd = Self::build_pty_command_base(command, args, cwd, env)?;
+        let paths = vmux_profile::ProfilePaths::current();
+        if paths.isolated() {
+            let _ = std::fs::create_dir_all(paths.tool_home());
+        }
+        LoginShellEnvironment::apply_pty_isolation(&mut cmd);
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("COLORTERM", "truecolor");
+        cmd.env("LANG", "en_US.UTF-8");
+        cmd.env("LC_CTYPE", "UTF-8");
+        for (key, value) in env {
+            cmd.env(key, value);
+        }
+        Self::finalize_pty_command_env(&mut cmd, cwd);
+        Ok(cmd)
+    }
+
+    fn open_pty_pair(cols: u16, rows: u16) -> Result<PtyPair, String> {
+        let pty_system = NativePtySystem::default();
+        let size = PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        };
+        let mut attempts = 0;
+        loop {
+            match pty_system.openpty(size) {
+                Ok(pair) => return Ok(pair),
+                Err(_) if attempts < 2 => {
+                    attempts += 1;
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => return Err(format!("failed to open PTY: {error}")),
+            }
+        }
+    }
+
+    fn create_dir_all(path: &Path) -> io::Result<()> {
+        std::fs::create_dir_all(path)
+    }
+
+    fn path_exists(path: &Path) -> bool {
+        std::fs::metadata(path).is_ok()
+    }
+
+    fn list_child_directories(
+        root: PathBuf,
+    ) -> impl std::future::Future<Output = Result<Vec<String>, String>> + Send {
+        async move {
+            let mut directories = Vec::new();
+            if let Some(parent) = root.parent() {
+                directories.push(parent.to_string_lossy().into_owned());
+            }
+            let mut entries = tokio::fs::read_dir(&root)
+                .await
+                .map_err(|error| error.to_string())?;
+            while let Some(entry) = entries
+                .next_entry()
+                .await
+                .map_err(|error| error.to_string())?
+            {
+                if directories.len() == 1024 {
+                    break;
+                }
+                if entry
+                    .metadata()
+                    .await
+                    .is_ok_and(|metadata| metadata.is_dir())
+                {
+                    directories.push(entry.path().to_string_lossy().into_owned());
+                }
+            }
+            directories.sort();
+            Ok(directories)
+        }
+    }
 }

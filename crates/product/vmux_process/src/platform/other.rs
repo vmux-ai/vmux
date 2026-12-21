@@ -1,5 +1,5 @@
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -9,7 +9,6 @@ use tokio::task::JoinHandle;
 use vmux_api::protocol::ProcessId;
 
 use super::ProcessPlatform;
-use crate::driver::pty_reader::PtyReader;
 
 const CAPTURE_MAX_BYTES: usize = 1024 * 1024;
 const CAPTURE_POLL_ATTEMPTS: usize = 1000;
@@ -30,7 +29,7 @@ impl ProcessPlatform for Platform {
         wake_tx: mpsc::UnboundedSender<()>,
         send_delay: Duration,
     ) -> Result<(Self::PtyReaderState, JoinHandle<()>), String> {
-        let handle = PtyReader::blocking_handle().spawn_blocking(move || {
+        let handle = Self::blocking_handle().spawn_blocking(move || {
             let mut buf = [0u8; 4096];
             loop {
                 match reader.read(&mut buf) {
@@ -67,7 +66,7 @@ impl ProcessPlatform for Platform {
     ) {
         pty_rx.close();
         drop(master.take());
-        PtyReader::join(reader_thread);
+        Self::join_pty_reader(reader_thread);
     }
 
     fn build_pty_command_base(
@@ -112,7 +111,7 @@ impl ProcessPlatform for Platform {
         let mut child = pair.slave.spawn_command(cmd).ok()?;
         drop(pair.slave);
         let (tx, mut rx) = oneshot::channel();
-        PtyReader::blocking_handle().spawn_blocking(move || {
+        Self::blocking_handle().spawn_blocking(move || {
             let mut reader = reader.take(CAPTURE_MAX_BYTES as u64 + 1);
             let mut buf = Vec::new();
             let _ = reader.read_to_end(&mut buf);
@@ -167,5 +166,9 @@ impl ProcessPlatform for Platform {
         let text = String::from_utf8_lossy(&output.stdout);
         let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
         Some((lines.next()?.to_string(), lines.next()?.to_string()))
+    }
+
+    fn nu_default_config_base(home: &Path) -> PathBuf {
+        home.join(".config")
     }
 }

@@ -175,7 +175,7 @@ mod tests {
     use tokio::sync::broadcast;
 
     use super::*;
-    use crate::driver::emulator::{TerminalEmulator, TerminalEmulatorMut};
+    use crate::emulator::{TerminalEmulator, TerminalText};
     use crate::pty::PtyInputWriter;
 
     fn make_emulator(cols: u16, rows: u16) -> TerminalEmulator {
@@ -191,8 +191,7 @@ mod tests {
     #[test]
     fn capture_supports_negative_scrollback_range_ansi_join_and_alt_screen() {
         let mut emu = make_emulator(10, 3);
-        TerminalEmulatorMut(&mut emu)
-            .advance_term_only(b"line0\r\nline1\r\nline2\r\nline3\r\nline4");
+        emu.advance_term_only(b"line0\r\nline1\r\nline2\r\nline3\r\nline4");
 
         let history = emu
             .capture(CaptureOptions {
@@ -204,7 +203,7 @@ mod tests {
         assert_eq!(history, "line0\nline1\nline2");
 
         let mut wrap_emu = make_emulator(6, 4);
-        TerminalEmulatorMut(&mut wrap_emu).advance_term_only(b"abcdefghij\r\nnext");
+        wrap_emu.advance_term_only(b"abcdefghij\r\nnext");
         let joined = wrap_emu
             .capture(CaptureOptions {
                 start_line: Some(0),
@@ -216,7 +215,7 @@ mod tests {
         assert_eq!(joined, "abcdefghij\nnext");
 
         let mut ansi_emu = make_emulator(20, 2);
-        TerminalEmulatorMut(&mut ansi_emu).advance_term_only(b"\x1b[1;31merr\x1b[0m ok");
+        ansi_emu.advance_term_only(b"\x1b[1;31merr\x1b[0m ok");
         let styled = ansi_emu
             .capture(CaptureOptions {
                 start_line: Some(0),
@@ -238,7 +237,7 @@ mod tests {
                 })
                 .is_err()
         );
-        TerminalEmulatorMut(&mut ansi_emu).advance_term_only(b"\x1b[?1049h\x1b[Halt-view");
+        ansi_emu.advance_term_only(b"\x1b[?1049h\x1b[Halt-view");
         let alt = ansi_emu
             .capture(CaptureOptions {
                 start_line: Some(0),
@@ -253,8 +252,8 @@ mod tests {
     #[test]
     fn capture_applies_viewport_offset_and_preserves_indexed_256_colors() {
         let mut emu = make_emulator(12, 3);
-        TerminalEmulatorMut(&mut emu).advance_term_only(b"row0\r\nrow1\r\nrow2\r\nrow3\r\nrow4");
-        TerminalEmulatorMut(&mut emu).scroll_display(2);
+        emu.advance_term_only(b"row0\r\nrow1\r\nrow2\r\nrow3\r\nrow4");
+        emu.scroll_display(2);
         let scrolled = emu
             .capture(CaptureOptions {
                 escape_sequences: true,
@@ -264,7 +263,7 @@ mod tests {
         assert_eq!(scrolled, "row0\nrow1\nrow2");
 
         let mut indexed = make_emulator(12, 2);
-        TerminalEmulatorMut(&mut indexed).advance_term_only(b"\x1b[38;5;52mX\x1b[0m");
+        indexed.advance_term_only(b"\x1b[38;5;52mX\x1b[0m");
         let styled = indexed
             .capture(CaptureOptions {
                 start_line: Some(0),

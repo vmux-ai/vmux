@@ -16,10 +16,14 @@ pub(crate) struct Root(File);
 
 impl Root {
     pub(crate) fn open(settings: &Settings) -> io::Result<Self> {
+        Self::open_dir(&settings.directory)
+    }
+
+    pub(crate) fn open_dir(directory: &Path) -> io::Result<Self> {
         let directory = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-            .open(&settings.directory)?;
+            .open(directory)?;
         Self(directory).child(c"rootfs", false)
     }
 

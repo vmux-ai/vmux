@@ -1,21 +1,31 @@
 use std::io;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::driver::client::Preparation;
-use crate::driver::http::UnixHttp;
-use crate::driver::root::Root;
+use crate::client::Preparation;
+use crate::http::UnixHttp;
+use crate::storage::root::Root;
 use crate::{Settings, SettingsPaths};
 
-pub(crate) struct Ssh;
+pub(crate) struct SshConfig {
+    directory: PathBuf,
+    paths: SettingsPaths,
+}
 
-impl Ssh {
-    pub(crate) fn prepare(settings: &Settings, preparation: &Preparation<'_>) -> io::Result<()> {
+impl SshConfig {
+    pub(crate) fn new(settings: &Settings) -> Self {
+        Self {
+            directory: settings.directory.clone(),
+            paths: SettingsPaths::from(settings),
+        }
+    }
+
+    pub(crate) fn prepare(&self, preparation: &Preparation<'_>) -> io::Result<()> {
         preparation.check()?;
-        let key = settings.directory.join("ssh-key");
-        let public = settings.directory.join("ssh-key.pub");
-        let derived = tempfile::NamedTempFile::new_in(&settings.directory)?;
+        let key = self.directory.join("ssh-key");
+        let public = self.directory.join("ssh-key.pub");
+        let derived = tempfile::NamedTempFile::new_in(&self.directory)?;
         if key.exists() {
             let metadata = std::fs::symlink_metadata(&key)?;
             if !metadata.is_file() {
@@ -27,7 +37,7 @@ impl Ssh {
             std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600))?;
         }
         if !Self::derive(&key, &derived, preparation)? {
-            let staging = tempfile::tempdir_in(&settings.directory)?;
+            let staging = tempfile::tempdir_in(&self.directory)?;
             let staged_key = staging.path().join("ssh-key");
             let status = preparation.run(
                 Command::new("ssh-keygen")
@@ -58,9 +68,13 @@ impl Ssh {
         derived.as_file().sync_all()?;
         derived.persist(&public).map_err(io::Error::other)?;
         preparation.check()?;
-        let root = Root::open(settings)?;
+        let root = Root::open_dir(&self.directory)?;
         root.directory("root/.ssh", 0o700)?;
-        root.write("root/.ssh/authorized_keys", &std::fs::read(public)?, 0o600)?;
+        root.write(
+            "root/.ssh/authorized_keys",
+            &vmux_path::BoundedFile::read_regular(&public, 64 * 1024)?,
+            0o600,
+        )?;
         std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600))?;
         root.write("etc/ssh/sshd_config", b"Port 22\nListenAddress 192.168.127.2\nPermitRootLogin prohibit-password\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\nAuthorizedKeysFile /run/vmux-authorized-keys\nAllowUsers root\n", 0o600)?;
         Ok(())
@@ -85,20 +99,19 @@ impl Ssh {
         Ok(status.success())
     }
 
-    pub(crate) fn forward(settings: &Settings) -> io::Result<()> {
+    pub(crate) fn forward(&self) -> io::Result<()> {
         let mut remote = url::Url::parse("ssh-tunnel://root@192.168.127.2:22/run/docker.sock")
             .map_err(io::Error::other)?;
         remote
             .query_pairs_mut()
-            .append_pair("key", &settings.directory.join("ssh-key").to_string_lossy());
-        let paths = SettingsPaths::from(settings);
+            .append_pair("key", &self.directory.join("ssh-key").to_string_lossy());
         let body = serde_json::to_vec(&serde_json::json!({
             "protocol": "unix",
-            "local": paths.socket,
+            "local": self.paths.socket,
             "remote": remote.as_str(),
         }))
         .map_err(io::Error::other)?;
-        UnixHttp::new(&paths.network_api)
+        UnixHttp::new(&self.paths.network_api)
             .post("/services/forwarder/expose", &body)?
             .require_success()?;
         Ok(())
@@ -116,11 +129,12 @@ mod tests {
         crate::SettingsIo::validate(&mut settings).unwrap();
         let rootfs = SettingsPaths::from(&settings).rootfs;
         std::fs::create_dir(&rootfs).unwrap();
-        Ssh::prepare(&settings, &Preparation::new(None)).unwrap();
+        let ssh = SshConfig::new(&settings);
+        ssh.prepare(&Preparation::new(None)).unwrap();
         let private = std::fs::read(settings.directory.join("ssh-key")).unwrap();
         let public = std::fs::read(settings.directory.join("ssh-key.pub")).unwrap();
         std::fs::write(settings.directory.join("ssh-key.pub"), b"stale public key").unwrap();
-        Ssh::prepare(&settings, &Preparation::new(None)).unwrap();
+        ssh.prepare(&Preparation::new(None)).unwrap();
         assert_eq!(
             std::fs::read(settings.directory.join("ssh-key")).unwrap(),
             private
@@ -144,7 +158,9 @@ mod tests {
         std::fs::create_dir(&rootfs).unwrap();
         let key = settings.directory.join("ssh-key");
         std::fs::write(&key, "incomplete private key").unwrap();
-        Ssh::prepare(&settings, &Preparation::new(None)).unwrap();
+        SshConfig::new(&settings)
+            .prepare(&Preparation::new(None))
+            .unwrap();
         let output = Command::new("ssh-keygen")
             .args(["-y", "-f"])
             .arg(&key)

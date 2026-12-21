@@ -9,14 +9,18 @@ use vmux_ecs::event::{TermColor, TermLine};
 
 use crate::cell_format::{TermCellFlags, TermLineBuilder, TermLineCell};
 
-pub(crate) struct TermRow;
+pub(super) struct TermRowRef<'a, T> {
+    pub(super) term: &'a Term<T>,
+    pub(super) row_idx: usize,
+    pub(super) offset: i32,
+}
 
-impl TermRow {
-    pub(crate) fn hash<T: TermEventListener>(term: &Term<T>, row_idx: usize, offset: i32) -> u64 {
+impl<T: TermEventListener> TermRowRef<'_, T> {
+    pub(super) fn hash(&self) -> u64 {
         let mut hash = 0xcbf29ce484222325;
-        let grid = term.grid();
+        let grid = self.term.grid();
         let num_cols = grid.columns();
-        let row = &grid[Line(row_idx as i32 - offset)];
+        let row = &grid[Line(self.row_idx as i32 - self.offset)];
         for col_idx in 0..num_cols {
             let cell = &row[Column(col_idx)];
             Self::mix_hash(&mut hash, cell.c as u32 as u64);
@@ -41,15 +45,10 @@ impl TermRow {
         hash
     }
 
-    pub(crate) fn line<T: TermEventListener>(
-        term: &Term<T>,
-        row_idx: usize,
-        offset: i32,
-        preserve_indexed: bool,
-    ) -> TermLine {
-        let grid = term.grid();
+    pub(super) fn line(&self, preserve_indexed: bool) -> TermLine {
+        let grid = self.term.grid();
         let num_cols = grid.columns();
-        let row = &grid[Line(row_idx as i32 - offset)];
+        let row = &grid[Line(self.row_idx as i32 - self.offset)];
         let mut builder = TermLineBuilder::default();
         for col_idx in 0..num_cols {
             let cell = &row[Column(col_idx)];
@@ -57,12 +56,12 @@ impl TermRow {
             builder.push(TermLineCell {
                 col_idx,
                 ch: cell.c,
-                fg: Self::color_to_term_color(&cell.fg, preserve_indexed),
-                bg: Self::color_to_term_color(&cell.bg, preserve_indexed),
+                fg: TermColor::from(CellColor(cell.fg, preserve_indexed)),
+                bg: TermColor::from(CellColor(cell.bg, preserve_indexed)),
                 flags: u16::from(TermCellFlags(cell.flags)),
                 underline_color: cell
                     .underline_color()
-                    .map(|color| Self::color_to_term_color(&color, preserve_indexed)),
+                    .map(|color| TermColor::from(CellColor(color, preserve_indexed))),
                 wide_spacer: cell.flags.contains(CellFlags::WIDE_CHAR_SPACER),
                 hyperlink: link.as_ref().map(|h| h.uri()),
             });
@@ -93,59 +92,47 @@ impl TermRow {
             }
         }
     }
+}
 
-    fn color_to_term_color(color: &Color, preserve_indexed: bool) -> TermColor {
+struct CellColor(Color, bool);
+
+impl From<CellColor> for TermColor {
+    fn from(CellColor(color, preserve_indexed): CellColor) -> Self {
         match color {
             Color::Named(named) => match named {
                 NamedColor::Foreground
                 | NamedColor::DimForeground
                 | NamedColor::BrightForeground
                 | NamedColor::Background
-                | NamedColor::Cursor => TermColor::Default,
-                other => TermColor::Indexed(Self::named_to_ansi_index(other)),
+                | NamedColor::Cursor => Self::Default,
+                NamedColor::Black | NamedColor::DimBlack => Self::Indexed(0),
+                NamedColor::Red | NamedColor::DimRed => Self::Indexed(1),
+                NamedColor::Green | NamedColor::DimGreen => Self::Indexed(2),
+                NamedColor::Yellow | NamedColor::DimYellow => Self::Indexed(3),
+                NamedColor::Blue | NamedColor::DimBlue => Self::Indexed(4),
+                NamedColor::Magenta | NamedColor::DimMagenta => Self::Indexed(5),
+                NamedColor::Cyan | NamedColor::DimCyan => Self::Indexed(6),
+                NamedColor::White | NamedColor::DimWhite => Self::Indexed(7),
+                NamedColor::BrightBlack => Self::Indexed(8),
+                NamedColor::BrightRed => Self::Indexed(9),
+                NamedColor::BrightGreen => Self::Indexed(10),
+                NamedColor::BrightYellow => Self::Indexed(11),
+                NamedColor::BrightBlue => Self::Indexed(12),
+                NamedColor::BrightMagenta => Self::Indexed(13),
+                NamedColor::BrightCyan => Self::Indexed(14),
+                NamedColor::BrightWhite => Self::Indexed(15),
             },
-            Color::Indexed(idx) if preserve_indexed || *idx < 16 => TermColor::Indexed(*idx),
-            Color::Indexed(idx) => {
-                let [r, g, b] = Self::ansi_256_to_rgb(*idx);
-                TermColor::Rgb(r, g, b)
+            Color::Indexed(idx) if preserve_indexed || idx < 16 => Self::Indexed(idx),
+            Color::Indexed(idx) if idx < 232 => {
+                const CUBE: [u8; 6] = [0, 95, 135, 175, 215, 255];
+                let i = usize::from(idx - 16);
+                Self::Rgb(CUBE[i / 36], CUBE[(i % 36) / 6], CUBE[i % 6])
             }
-            Color::Spec(rgb) => TermColor::Rgb(rgb.r, rgb.g, rgb.b),
-        }
-    }
-
-    pub(crate) fn named_to_ansi_index(named: &NamedColor) -> u8 {
-        match named {
-            NamedColor::Black | NamedColor::DimBlack => 0,
-            NamedColor::Red | NamedColor::DimRed => 1,
-            NamedColor::Green | NamedColor::DimGreen => 2,
-            NamedColor::Yellow | NamedColor::DimYellow => 3,
-            NamedColor::Blue | NamedColor::DimBlue => 4,
-            NamedColor::Magenta | NamedColor::DimMagenta => 5,
-            NamedColor::Cyan | NamedColor::DimCyan => 6,
-            NamedColor::White | NamedColor::DimWhite => 7,
-            NamedColor::BrightBlack => 8,
-            NamedColor::BrightRed => 9,
-            NamedColor::BrightGreen => 10,
-            NamedColor::BrightYellow => 11,
-            NamedColor::BrightBlue => 12,
-            NamedColor::BrightMagenta => 13,
-            NamedColor::BrightCyan => 14,
-            NamedColor::BrightWhite => 15,
-            _ => 7,
-        }
-    }
-
-    fn ansi_256_to_rgb(idx: u8) -> [u8; 3] {
-        const CUBE: [u8; 6] = [0, 95, 135, 175, 215, 255];
-        if idx < 16 {
-            return [0, 0, 0];
-        }
-        if idx < 232 {
-            let i = usize::from(idx - 16);
-            [CUBE[i / 36], CUBE[(i % 36) / 6], CUBE[i % 6]]
-        } else {
-            let v = 8 + (idx - 232) * 10;
-            [v, v, v]
+            Color::Indexed(idx) => {
+                let v = 8 + (idx - 232) * 10;
+                Self::Rgb(v, v, v)
+            }
+            Color::Spec(rgb) => Self::Rgb(rgb.r, rgb.g, rgb.b),
         }
     }
 }
@@ -158,7 +145,7 @@ mod tests {
     use vmux_ecs::event::{FLAG_HIDDEN, FLAG_UNDERCURL};
 
     use super::*;
-    use crate::driver::emulator::{TerminalEmulator, TerminalEmulatorMut};
+    use crate::emulator::TerminalEmulator;
     use crate::pty::PtyInputWriter;
 
     #[test]
@@ -166,7 +153,7 @@ mod tests {
         let (tx, _) = broadcast::channel(8);
         let writer = PtyInputWriter::new(Box::new(io::sink()));
         let mut emu = TerminalEmulator::new(60, 4, writer, tx);
-        TerminalEmulatorMut(&mut emu).advance_term_only(
+        emu.advance_term_only(
             b"\x1b]8;;https://vmux.ai/docs\x1b\\docs\x1b]8;;\x1b\\ \x1b]8;;javascript:alert(1)\x1b\\bad\x1b]8;;\x1b\\",
         );
         let line = emu.row_line(0, 0);
@@ -181,8 +168,7 @@ mod tests {
         let (tx, _) = broadcast::channel(8);
         let writer = PtyInputWriter::new(Box::new(io::sink()));
         let mut emu = TerminalEmulator::new(40, 4, writer, tx);
-        TerminalEmulatorMut(&mut emu)
-            .advance_term_only(b"\x1b[4:3;58;2;255;0;128merr\x1b[0m \x1b[8msec\x1b[0m");
+        emu.advance_term_only(b"\x1b[4:3;58;2;255;0;128merr\x1b[0m \x1b[8msec\x1b[0m");
         let line = emu.row_line(0, 0);
         let err_span = line
             .spans

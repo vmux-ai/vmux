@@ -1,6 +1,36 @@
-pub(crate) use crate::driver::shell_integration::ShellIntegrationIo;
 use std::collections::VecDeque;
-use std::path::Path;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use vmux_path::{AtomicFile, BoundedFile};
+
+use crate::platform::{Platform, ProcessPlatform};
+
+const BASH_RC: &str = include_str!("shell_integration/bash.sh");
+
+const ZSH_ZSHENV: &str = r#"__vmux_zdotdir="$ZDOTDIR"
+ZDOTDIR="${__VMUX_ZDOTDIR_ORIG:-$HOME}"
+[ -r "$ZDOTDIR/.zshenv" ] && source "$ZDOTDIR/.zshenv"
+if [[ -o interactive ]]; then
+    __VMUX_ZDOTDIR_ORIG="$ZDOTDIR"
+    ZDOTDIR="$__vmux_zdotdir"
+fi
+unset __vmux_zdotdir
+"#;
+
+const ZSH_ZPROFILE: &str = r#"__vmux_zdotdir="$ZDOTDIR"
+ZDOTDIR="${__VMUX_ZDOTDIR_ORIG:-$HOME}"
+[ -r "$ZDOTDIR/.zprofile" ] && source "$ZDOTDIR/.zprofile"
+__VMUX_ZDOTDIR_ORIG="$ZDOTDIR"
+ZDOTDIR="$__vmux_zdotdir"
+unset __vmux_zdotdir
+"#;
+
+const ZSH_ZSHRC: &str = include_str!("shell_integration/zsh.sh");
+
+const FISH_INIT: &str = include_str!("shell_integration/fish.fish");
+
+const NU_HOOKS: &str = include_str!("shell_integration/nu.nu");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Shell {
@@ -20,6 +50,154 @@ impl Shell {
             "nu" | "nushell" => Some(Self::Nu),
             _ => None,
         }
+    }
+}
+
+pub(crate) struct ShellIntegration<'a>(pub(crate) &'a Path);
+
+impl ShellIntegration<'_> {
+    pub(crate) fn inject(
+        self,
+        command: &str,
+        args: &mut Vec<String>,
+        env: &mut Vec<(String, String)>,
+    ) {
+        if args.iter().any(|argument| argument == "-c") {
+            return;
+        }
+        let Some(shell) = Shell::detect(command) else {
+            return;
+        };
+        let _ = Platform::create_dir_all(self.0);
+        match shell {
+            Shell::Bash => {
+                let rc = self.0.join("bashrc");
+                if Self::write_atomic(&rc, BASH_RC.as_bytes()).is_ok() {
+                    Self::prepend_args(
+                        args,
+                        vec!["--rcfile".to_string(), rc.to_string_lossy().into_owned()],
+                    );
+                }
+            }
+            Shell::Zsh => {
+                let zdir = self.0.join("zsh");
+                if Platform::create_dir_all(&zdir).is_ok()
+                    && Self::write_atomic(&zdir.join(".zshenv"), ZSH_ZSHENV.as_bytes()).is_ok()
+                    && Self::write_atomic(&zdir.join(".zprofile"), ZSH_ZPROFILE.as_bytes()).is_ok()
+                    && Self::write_atomic(&zdir.join(".zshrc"), ZSH_ZSHRC.as_bytes()).is_ok()
+                {
+                    let isolated = vmux_profile::ProfilePaths::current().isolated();
+                    let orig = env
+                        .iter()
+                        .find(|(key, _)| key == "ZDOTDIR")
+                        .or_else(|| env.iter().find(|(key, _)| key == "HOME"))
+                        .map(|(_, value)| value.clone())
+                        .or_else(|| {
+                            (!isolated)
+                                .then(|| {
+                                    std::env::var("ZDOTDIR")
+                                        .ok()
+                                        .or_else(|| std::env::var("HOME").ok())
+                                })
+                                .flatten()
+                        })
+                        .unwrap_or_default();
+                    Self::set_env(env, "__VMUX_ZDOTDIR_ORIG", orig);
+                    Self::set_env(env, "ZDOTDIR", zdir.to_string_lossy().into_owned());
+                }
+            }
+            Shell::Fish => {
+                Self::prepend_args(
+                    args,
+                    vec!["--init-command".to_string(), FISH_INIT.to_string()],
+                );
+            }
+            Shell::Nu => {
+                let config = self.0.join("config.nu");
+                if Self::write_atomic(&config, NuConfig(env).render().as_bytes()).is_ok() {
+                    Self::prepend_args(
+                        args,
+                        vec![
+                            "--config".to_string(),
+                            config.to_string_lossy().into_owned(),
+                        ],
+                    );
+                }
+            }
+        }
+    }
+
+    fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
+        if BoundedFile::read_optional_regular(path, content.len() as u64)
+            .ok()
+            .flatten()
+            .is_some_and(|existing| existing == content)
+        {
+            return Ok(());
+        }
+        AtomicFile::write(path, content)
+    }
+
+    fn set_env(env: &mut Vec<(String, String)>, key: &str, value: String) {
+        if let Some(entry) = env.iter_mut().find(|(current, _)| current == key) {
+            entry.1 = value;
+        } else {
+            env.push((key.to_string(), value));
+        }
+    }
+
+    fn prepend_args(args: &mut Vec<String>, mut head: Vec<String>) {
+        head.append(args);
+        *args = head;
+    }
+}
+
+struct NuConfig<'a>(&'a [(String, String)]);
+
+impl NuConfig<'_> {
+    fn dir(&self) -> Option<PathBuf> {
+        let isolated = vmux_profile::ProfilePaths::current().isolated();
+        let lookup = |name: &str| {
+            self.0
+                .iter()
+                .rev()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_str())
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+                .or_else(|| {
+                    (!isolated)
+                        .then(|| {
+                            std::env::var_os(name)
+                                .filter(|value| !value.is_empty())
+                                .map(PathBuf::from)
+                        })
+                        .flatten()
+                })
+        };
+        if let Some(dir) = lookup("NU_CONFIG_DIR") {
+            return Some(dir);
+        }
+        if let Some(xdg) = lookup("XDG_CONFIG_HOME") {
+            return Some(xdg.join("nushell"));
+        }
+        let home = lookup("HOME")?;
+        Some(Platform::nu_default_config_base(&home).join("nushell"))
+    }
+
+    fn render(&self) -> String {
+        let Some(path) = self
+            .dir()
+            .map(|dir| dir.join("config.nu"))
+            .filter(|path| Platform::path_exists(path))
+        else {
+            return NU_HOOKS.to_string();
+        };
+        let escaped = path
+            .to_string_lossy()
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"");
+        format!("source \"{escaped}\"\n{NU_HOOKS}")
     }
 }
 
@@ -119,293 +297,4 @@ impl ShellInput {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn fish_directory_command_escapes_backslashes_and_single_quotes() {
-        let cmd = ShellDirectory("/opt/homebrew/bin/fish")
-            .command(Path::new(r"/tmp/a\';id;#"))
-            .unwrap();
-        assert_eq!(cmd, "cd -- '/tmp/a\\\\\\';id;#'\r");
-        let trailing = ShellDirectory("/opt/homebrew/bin/fish")
-            .command(Path::new(r"/tmp/dir\"))
-            .unwrap();
-        assert_eq!(trailing, "cd -- '/tmp/dir\\\\'\r");
-    }
-
-    struct DirectoryFixture {
-        root: std::path::PathBuf,
-        path: std::path::PathBuf,
-    }
-
-    impl DirectoryFixture {
-        fn new() -> Self {
-            let root =
-                std::env::temp_dir().join(format!("vmux-directory-{}", vmux_api::ProcessId::new()));
-            let path = root.join("space ' $name $(false) `false` \"quoted\" % # ? \\");
-            std::fs::create_dir_all(&path).unwrap();
-            Self { root, path }
-        }
-
-        fn enter(&self, shell: &str) -> String {
-            let command = ShellDirectory(shell)
-                .command(&self.path)
-                .unwrap()
-                .replace('\r', "\n");
-            let output = std::process::Command::new("/bin/sh")
-                .arg("-c")
-                .arg(format!("{command}printf '%s' \"$PWD\""))
-                .output()
-                .unwrap();
-            assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            String::from_utf8(output.stdout).unwrap()
-        }
-    }
-
-    impl Drop for DirectoryFixture {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.root);
-        }
-    }
-
-    #[test]
-    fn directory_commands_keep_shell_metacharacters_inside_the_path() {
-        let fixture = DirectoryFixture::new();
-        for shell in ["/bin/bash", "/bin/zsh"] {
-            assert_eq!(fixture.enter(shell), fixture.path.to_string_lossy());
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn directory_commands_preserve_literal_metacharacters_in_nushell() {
-        let fixture = DirectoryFixture::new();
-        let command = ShellDirectory("nu")
-            .command(&fixture.path)
-            .unwrap()
-            .replace('\r', "\n");
-        let output = std::process::Command::new("/opt/homebrew/bin/nu")
-            .args(["-n", "-c"])
-            .arg(format!("{command}print -n (pwd)"))
-            .output()
-            .expect("Nushell is required on the development host");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(
-            String::from_utf8(output.stdout).unwrap(),
-            fixture.path.to_string_lossy()
-        );
-    }
-
-    #[test]
-    fn directory_switching_requires_an_empty_completed_prompt() {
-        let mut input = ShellInput::default();
-        assert!(!input.ready());
-        input.finished();
-        assert!(input.ready());
-        input.typed(b"sleep 1\r");
-        input.started();
-        assert!(!input.ready());
-        input.typed(b"draft");
-        input.finished();
-        assert!(!input.ready());
-        input.typed(b"\r");
-        input.started();
-        input.finished();
-        assert!(input.ready());
-    }
-
-    #[test]
-    fn screen_redraw_preserves_directory_switching_readiness_and_existing_drafts() {
-        let mut input = ShellInput::default();
-        input.finished();
-        input.typed(b"\x0c");
-        assert!(input.ready());
-        input.typed(b"unfinished command");
-        input.typed(b"\x0c");
-        assert!(!input.ready());
-    }
-
-    #[test]
-    fn cancelled_drafts_restore_directory_switching_only_when_the_next_prompt_arrives() {
-        let mut input = ShellInput::default();
-        input.finished();
-        input.typed(b"unfinished command");
-        input.typed(b"\x03");
-        assert!(!input.ready());
-        input.finished();
-        assert!(input.ready());
-        input.typed(b"other draft");
-        input.typed(b"\x03");
-        input.typed(b"newer input");
-        input.finished();
-        assert!(!input.ready());
-    }
-
-    #[test]
-    fn interrupted_running_commands_restore_directory_switching_after_completion() {
-        let mut input = ShellInput::default();
-        input.finished();
-        input.typed(b"sleep 1\r");
-        input.started();
-        input.typed(b"\x03");
-        assert!(!input.ready());
-        input.finished();
-        assert!(input.ready());
-    }
-
-    #[test]
-    fn startup_markers_cannot_enable_directory_switching_for_cancelled_early_input() {
-        let mut input = ShellInput::default();
-        input.typed(b"early draft");
-        input.typed(b"\x03");
-        input.finished();
-        assert!(!input.ready());
-    }
-
-    #[test]
-    fn unacknowledged_submissions_cannot_be_mistaken_for_a_cancelled_directory_prompt() {
-        let mut input = ShellInput::default();
-        input.finished();
-        input.typed(b"sleep 1\r");
-        input.typed(b"\x03");
-        input.finished();
-        assert!(!input.ready());
-    }
-
-    #[test]
-    fn queued_commands_cannot_be_interrupted_by_a_directory_change() {
-        let mut input = ShellInput::default();
-        input.finished();
-        input.typed(b"one\rtwo\r");
-        input.started();
-        input.finished();
-        assert!(!input.ready());
-        input.started();
-        input.finished();
-        assert!(input.ready());
-    }
-
-    #[test]
-    fn directory_commands_refuse_control_characters_and_unknown_shells() {
-        assert!(
-            ShellDirectory("bash")
-                .command(Path::new("/tmp/path\rcommand"))
-                .is_err()
-        );
-        assert!(
-            ShellDirectory("nu")
-                .command(Path::new("/tmp/path\ncommand"))
-                .is_err()
-        );
-        assert!(
-            ShellDirectory("python3")
-                .command(Path::new("/tmp"))
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn detects_known_shells_by_basename() {
-        assert_eq!(Shell::detect("/bin/bash"), Some(Shell::Bash));
-        assert_eq!(Shell::detect("/usr/bin/zsh"), Some(Shell::Zsh));
-        assert_eq!(Shell::detect("/opt/homebrew/bin/fish"), Some(Shell::Fish));
-        assert_eq!(Shell::detect("/opt/homebrew/bin/nu"), Some(Shell::Nu));
-        assert_eq!(Shell::detect("nu"), Some(Shell::Nu));
-        assert_eq!(Shell::detect("/bin/sh"), None);
-        assert_eq!(Shell::detect("/usr/bin/python3"), None);
-    }
-
-    #[test]
-    fn skips_one_shot_dash_c_invocations() {
-        let dir = std::env::temp_dir().join("vmux-si-test-dashc");
-        let mut args = vec!["-c".to_string(), "echo hi".to_string()];
-        let mut env = vec![];
-        ShellIntegrationIo::inject("/bin/bash", &mut args, &mut env, &dir);
-        assert_eq!(args, vec!["-c".to_string(), "echo hi".to_string()]);
-        assert!(env.is_empty());
-    }
-
-    #[test]
-    fn skips_unknown_shell() {
-        let dir = std::env::temp_dir().join("vmux-si-test-unknown");
-        let mut args: Vec<String> = vec![];
-        let mut env = vec![];
-        ShellIntegrationIo::inject("/bin/sh", &mut args, &mut env, &dir);
-        assert!(args.is_empty());
-        assert!(env.is_empty());
-    }
-
-    #[test]
-    fn bash_injects_rcfile_arg() {
-        let dir = std::env::temp_dir().join(format!("vmux-si-bash-{}", std::process::id()));
-        let mut args: Vec<String> = vec![];
-        let mut env = vec![];
-        ShellIntegrationIo::inject("/bin/bash", &mut args, &mut env, &dir);
-        assert_eq!(args.first().map(String::as_str), Some("--rcfile"));
-        assert!(args[1].ends_with("bashrc"));
-        assert!(
-            std::fs::read_to_string(dir.join("bashrc"))
-                .unwrap()
-                .contains("133;C")
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn zsh_sets_zdotdir_env_and_preserves_original() {
-        let dir = std::env::temp_dir().join(format!("vmux-si-zsh-{}", std::process::id()));
-        let mut args: Vec<String> = vec![];
-        let mut env = vec![("ZDOTDIR".to_string(), "/user/zdot".to_string())];
-        ShellIntegrationIo::inject("/usr/bin/zsh", &mut args, &mut env, &dir);
-        assert!(args.is_empty());
-        let zdot = env.iter().find(|(k, _)| k == "ZDOTDIR").unwrap();
-        assert!(zdot.1.ends_with("zsh"));
-        let orig = env
-            .iter()
-            .find(|(k, _)| k == "__VMUX_ZDOTDIR_ORIG")
-            .unwrap();
-        assert_eq!(orig.1, "/user/zdot");
-        assert!(
-            std::fs::read_to_string(dir.join("zsh/.zshrc"))
-                .unwrap()
-                .contains("add-zsh-hook")
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn fish_injects_inline_init_command() {
-        let dir = std::env::temp_dir().join("vmux-si-fish");
-        let mut args: Vec<String> = vec![];
-        let mut env = vec![];
-        ShellIntegrationIo::inject("/opt/homebrew/bin/fish", &mut args, &mut env, &dir);
-        assert_eq!(args.first().map(String::as_str), Some("--init-command"));
-        assert!(args[1].contains("fish_preexec"));
-        assert!(args[1].contains("133;C"));
-    }
-
-    #[test]
-    fn nu_injects_config_arg() {
-        let dir = std::env::temp_dir().join(format!("vmux-si-nu-{}", std::process::id()));
-        let mut args: Vec<String> = vec![];
-        let mut env = vec![];
-        ShellIntegrationIo::inject("/opt/homebrew/bin/nu", &mut args, &mut env, &dir);
-        assert_eq!(args.first().map(String::as_str), Some("--config"));
-        assert!(args[1].ends_with("config.nu"));
-        assert!(
-            std::fs::read_to_string(dir.join("config.nu"))
-                .unwrap()
-                .contains("pre_prompt")
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+mod tests;

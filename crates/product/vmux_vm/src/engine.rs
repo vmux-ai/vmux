@@ -1,5 +1,5 @@
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
@@ -11,8 +11,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::connection::{ConnectionIssue, ConnectionPlugin};
 use crate::control::ControlPlugin;
-use crate::driver::process::ProcessFsDriver;
-use crate::process::{Executable, Lease, Process};
+use crate::platform::{Platform, VmPlatform};
+use crate::process::{Lease, Process};
+use crate::storage::fs::ProcessFs;
 use crate::{Settings, SettingsIo, SettingsPaths};
 
 pub struct EnginePlugin;
@@ -87,12 +88,20 @@ struct ApplicationOwner(PathBuf);
 #[derive(Component)]
 struct Published(State);
 
+pub(crate) struct StateFile<'a>(pub(crate) &'a Path);
+
+impl StateFile<'_> {
+    pub(crate) fn path(self) -> PathBuf {
+        self.0.join("engine-state.json")
+    }
+}
+
 struct PublishedIo;
 
 impl PublishedIo {
     fn write(state: &State, settings: &Settings) -> io::Result<()> {
         let bytes = serde_json::to_vec(state).map_err(io::Error::other)?;
-        vmux_path::AtomicFile::write(settings.directory.join("engine-state.json"), &bytes)
+        vmux_path::AtomicFile::write(StateFile(&settings.directory).path(), &bytes)
     }
 }
 
@@ -186,7 +195,7 @@ fn initialize(mut engines: InitializingEngines, mut commands: Commands) {
             }
         };
         commands.entity(entity).insert(lease);
-        if let Err(error) = ProcessFsDriver::retired(&settings.directory) {
+        if let Err(error) = ProcessFs::retired(&settings.directory) {
             *phase = Phase::Failed;
             commands.entity(entity).insert(Failure(error.to_string()));
             continue;
@@ -214,12 +223,16 @@ fn initialize(mut engines: InitializingEngines, mut commands: Commands) {
             continue;
         }
         commands.entity(entity).insert(published);
-        let network = ProcessFsDriver::reserve_loopback_port().and_then(|ssh_port| {
+        let network = ProcessFs::reserve_loopback_port().and_then(|ssh_port| {
             Process::supervised(
-                Command::new(Executable::named(&launcher.0, &settings, " - Network")?)
-                    .arg("network")
-                    .arg(settings.directory.join("settings.ron"))
-                    .arg(ssh_port.to_string()),
+                Command::new(ProcessFs::named_helper(
+                    &launcher.0,
+                    &settings,
+                    " - Network",
+                )?)
+                .arg("network")
+                .arg(settings.directory.join("settings.ron"))
+                .arg(ssh_port.to_string()),
             )
         });
         match network {
@@ -256,19 +269,12 @@ fn launch(
             continue;
         }
         let configuration = settings.directory.join("settings.ron");
-        let machine = Executable::named(&launcher.0, settings, " - Linux").and_then(|helper| {
-            #[cfg(target_os = "macos")]
-            let mut command =
-                crate::driver::sandbox::Sandbox::command(&helper, settings, &configuration)?;
-            #[cfg(not(target_os = "macos"))]
-            let mut command = {
-                let mut command = Command::new(helper);
-                command.arg("native").arg(configuration);
-                command
-            };
-            command.env("VMUX_ENGINE_PARENT", std::process::id().to_string());
-            Process::spawn(&mut command)
-        });
+        let machine =
+            ProcessFs::named_helper(&launcher.0, settings, " - Linux").and_then(|helper| {
+                let mut command = Platform::machine_command(&helper, settings, &configuration)?;
+                command.env("VMUX_ENGINE_PARENT", std::process::id().to_string());
+                Process::spawn(&mut command)
+            });
         match machine {
             Ok(process) => {
                 *phase = Phase::DockerStarting;

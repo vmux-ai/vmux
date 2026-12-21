@@ -8,7 +8,7 @@ use scroll::CopyModeJumpOp;
 pub(crate) use scroll::CopyModeScrollOp;
 use search::CopyModeSearch;
 
-use crate::driver::emulator::TerminalEmulator;
+use crate::emulator::{TerminalEmulator, TerminalGrid, TerminalText};
 use crate::pty::PtyInputWriter;
 use crate::viewport::ProcessViewport;
 

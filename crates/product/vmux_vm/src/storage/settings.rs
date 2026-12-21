@@ -1,6 +1,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use super::fs::ProcessFs;
 use crate::{Settings, SettingsPaths};
 
 pub struct SettingsIo;
@@ -62,7 +63,7 @@ impl SettingsIo {
     }
 
     pub(crate) fn load(path: &Path) -> io::Result<Settings> {
-        match crate::driver::process::ProcessFsDriver::read_regular_bounded(path, 64 * 1024) {
+        match ProcessFs::read_regular_bounded(path, 64 * 1024) {
             Ok(bytes) => {
                 let text = std::str::from_utf8(&bytes)
                     .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
@@ -73,10 +74,7 @@ impl SettingsIo {
                     && path.extension().and_then(|ext| ext.to_str()) == Some("ron") =>
             {
                 let legacy = path.with_extension("json");
-                let bytes = crate::driver::process::ProcessFsDriver::read_regular_bounded(
-                    &legacy,
-                    64 * 1024,
-                )?;
+                let bytes = ProcessFs::read_regular_bounded(&legacy, 64 * 1024)?;
                 let settings: Settings =
                     serde_json::from_slice(&bytes).map_err(io::Error::other)?;
                 let _ = Self::save(&settings);

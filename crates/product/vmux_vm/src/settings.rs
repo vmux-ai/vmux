@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
 
-use crate::driver::settings::SettingsIo;
+use crate::storage::settings::SettingsIo;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Settings {

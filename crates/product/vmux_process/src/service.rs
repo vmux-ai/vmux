@@ -5,8 +5,13 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::service::{Protocols, Register};
 use vmux_transport::service::ServiceProtocolDriver;
 
+pub use connection::ProcessService;
+
 use crate::ProcessRuntimeHandle;
-use crate::driver::service::ProcessService;
+
+mod connection;
+mod dispatch;
+mod streams;
 
 pub struct ProcessServicePlugin;
 

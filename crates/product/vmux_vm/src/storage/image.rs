@@ -8,8 +8,8 @@ use std::process::Command;
 use flate2::read::GzDecoder;
 use ring::digest::{Context, SHA256};
 
-use super::client::Preparation;
-use crate::driver::root::Root;
+use super::root::Root;
+use crate::client::Preparation;
 use crate::{Settings, SettingsPaths};
 
 pub(crate) struct GuestImage;
@@ -114,7 +114,10 @@ impl GuestImage {
             tar.set_preserve_permissions(true);
             tar.unpack(staging.path())?;
             preparation.check()?;
-            std::fs::write(staging.path().join(".vmux-image"), Self::SHA256)?;
+            vmux_path::AtomicFile::write(
+                staging.path().join(".vmux-image"),
+                Self::SHA256.as_bytes(),
+            )?;
             if let Ok(meta) = std::fs::symlink_metadata(&rootfs) {
                 if meta.file_type().is_dir() {
                     std::fs::remove_dir_all(&rootfs)?;

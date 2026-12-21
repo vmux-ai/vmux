@@ -8,10 +8,10 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder};
 
+use crate::client::EngineClient;
 use crate::control::GuestControl;
-use crate::driver::client::EngineClient;
-use crate::driver::ssh::Ssh;
 use crate::engine::{Deadline, Engine, EngineSet, Failure, ForcedShutdown, Machine, Phase};
+use crate::platform::SshConfig;
 use crate::ports::PortForwarder;
 use crate::process::Process;
 use crate::{Settings, SettingsPaths};
@@ -202,7 +202,7 @@ fn forward(mut engines: ForwardingConnections, mut commands: Commands) {
         }
         let settings = settings.clone();
         commands.entity(entity).insert(ForwardingTask(
-            IoTaskPool::get().spawn(async move { Ssh::forward(&settings) }),
+            IoTaskPool::get().spawn(async move { SshConfig::new(&settings).forward() }),
         ));
     }
 }

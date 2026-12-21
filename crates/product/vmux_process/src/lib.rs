@@ -1,22 +1,25 @@
 pub use browser_command::BrowserCommand;
 pub use capture::CaptureOptions;
-pub use driver::runtime::{ProcessCreated, ProcessLaunch, ProcessRuntime, ProcessRuntimeHandle};
-pub use driver::service::ProcessService;
 pub use login_shell::LoginShellEnvironment;
 pub use plugin::ProcessPlugin;
 pub use pty::PtyInputWriter;
-pub use service::ProcessServicePlugin;
+pub use runtime::{
+    ProcessCreated, ProcessLaunch, ProcessRuntime, ProcessRuntimeControl, ProcessRuntimeHandle,
+    ProcessRuntimeQueries, ProcessRuntimeSelection,
+};
+pub use service::{ProcessService, ProcessServicePlugin};
 pub use viewport::{ProcessCommandLifecycle, ProcessMode, ProcessSnapshot, ProcessUpdate};
 
 mod browser_command;
 mod capture;
 mod cell_format;
-mod driver;
+mod emulator;
 mod login_shell;
 mod platform;
 mod plugin;
 mod pty;
 mod run_marker;
+mod runtime;
 mod selection;
 mod service;
 mod shell_events;

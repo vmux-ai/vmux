@@ -1,0 +1,105 @@
+use std::fs::File;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+use crate::platform::{Platform, VmPlatform};
+use crate::storage::fs::ProcessFs;
+
+#[derive(Clone)]
+pub struct Owner {
+    pub(super) scope: PathBuf,
+    cancelled: Arc<AtomicBool>,
+    lifetime: Option<Arc<AtomicBool>>,
+}
+
+impl Owner {
+    pub fn new(scope: PathBuf) -> Self {
+        Self {
+            scope: Self::normalize(scope),
+            cancelled: Arc::new(AtomicBool::new(false)),
+            lifetime: None,
+        }
+    }
+
+    pub fn operation(&self) -> Self {
+        Self {
+            scope: self.scope.clone(),
+            cancelled: Arc::new(AtomicBool::new(false)),
+            lifetime: Some(self.lifetime.as_ref().unwrap_or(&self.cancelled).clone()),
+        }
+    }
+
+    fn normalize(scope: PathBuf) -> PathBuf {
+        for ancestor in scope.ancestors() {
+            if let Ok(resolved) = ancestor.canonicalize()
+                && let Ok(suffix) = scope.strip_prefix(ancestor)
+            {
+                return resolved.join(suffix);
+            }
+        }
+        scope
+    }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn check(&self) -> io::Result<()> {
+        if self.cancelled.load(Ordering::Acquire)
+            || self
+                .lifetime
+                .as_ref()
+                .is_some_and(|token| token.load(Ordering::Acquire))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "application VM startup cancelled",
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub(crate) struct Preparation<'a> {
+    owner: Option<&'a Owner>,
+    stop: Option<(PathBuf, Option<File>)>,
+}
+
+impl<'a> Preparation<'a> {
+    pub(crate) fn new(owner: Option<&'a Owner>) -> Self {
+        Self { owner, stop: None }
+    }
+
+    pub(super) fn watch(mut self, directory: &Path) -> io::Result<Self> {
+        let path = directory.join("stop.request");
+        let previous = ProcessFs::open_regular_optional(&path)?;
+        self.stop = Some((path, previous));
+        Ok(self)
+    }
+
+    pub(crate) fn check(&self) -> io::Result<()> {
+        if let Some(owner) = self.owner {
+            owner.check()?;
+        }
+        if let Some((path, previous)) = &self.stop {
+            let current = ProcessFs::regular_dev_ino(path)?;
+            let previous = previous.as_ref().map(Platform::file_dev_ino).transpose()?;
+            if current != previous {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "VM startup cancelled by Stop",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn run(&self, command: &mut Command) -> io::Result<ExitStatus> {
+        Platform::run_cancellable(command, || self.check())
+    }
+}

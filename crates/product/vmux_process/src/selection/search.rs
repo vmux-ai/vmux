@@ -1,7 +1,7 @@
 use regex::Regex;
 use vmux_api::protocol::CopyModeKey;
 
-use crate::driver::emulator::TerminalEmulator;
+use crate::emulator::{TerminalEmulator, TerminalGrid};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct CopyModeSearch {
@@ -176,7 +176,7 @@ mod tests {
     use vmux_api::protocol::CopyModeKey;
 
     use super::super::{CopyModeKeyApply, CopyModeState, ProcessCopyMode, ProcessSelection};
-    use crate::driver::emulator::{TerminalEmulator, TerminalEmulatorMut};
+    use crate::emulator::TerminalEmulator;
     use crate::pty::PtyInputWriter;
     use crate::viewport::ProcessViewport;
 
@@ -184,7 +184,7 @@ mod tests {
         let (tx, _) = broadcast::channel(8);
         let writer = PtyInputWriter::new(Box::new(io::sink()));
         let mut emulator = TerminalEmulator::new(cols, rows, writer.clone(), tx);
-        TerminalEmulatorMut(&mut emulator).advance_term_only(data);
+        emulator.advance_term_only(data);
         (emulator, writer)
     }
 

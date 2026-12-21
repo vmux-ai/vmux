@@ -11,9 +11,9 @@ use super::{
     ProcessDirectory, ProcessExit, ProcessInput, ProcessPid, ProcessShell, ProcessSize,
     ProcessStartedAt, ProcessStepSet, ProcessUpdates,
 };
-use crate::driver::emulator::{ProcessEmulator, TerminalEmulatorMut};
-use crate::driver::runtime::{self, RuntimeInbox};
+use crate::emulator::{ProcessEmulator, TerminalText};
 use crate::pty::ProcessPty;
+use crate::runtime::{self, RuntimeInbox};
 use crate::selection::{CopyModeScrollOp, ProcessCopyMode, ProcessSelection, SelectionBounds};
 use crate::shell_integration::ShellDirectory;
 use crate::viewport::{ProcessMode, ProcessTerminalMode, ProcessUpdate, ViewportSync};
@@ -298,7 +298,7 @@ fn resize(
                 size.cols = cols;
                 size.rows = rows;
                 pty.0.get().resize(cols, rows);
-                TerminalEmulatorMut(emulator.0.get()).resize(cols, rows);
+                emulator.0.get().resize(cols, rows);
                 if let Ok(mut viewport) = viewport_sync.viewports.get_mut(entity) {
                     viewport.line_hashes.clear();
                     viewport.win_hashes.clear();
