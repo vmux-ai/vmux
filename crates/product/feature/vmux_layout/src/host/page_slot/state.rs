@@ -5,26 +5,13 @@ use vmux_ecs::{PageMetadata, PageOpenId};
 
 #[derive(Component, Clone, Debug, Default)]
 pub struct Current {
-    pub(super) surface: Option<Entity>,
-    pub(super) metadata: PageMetadata,
+    pub surface: Option<Entity>,
+    pub metadata: PageMetadata,
 }
 
 impl Current {
     pub fn new(surface: Option<Entity>, metadata: PageMetadata) -> Self {
         Self { surface, metadata }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub struct CurrentOps<'a>(pub &'a Current);
-
-impl<'a> CurrentOps<'a> {
-    pub fn surface(self) -> Option<Entity> {
-        self.0.surface
-    }
-
-    pub fn metadata(self) -> &'a PageMetadata {
-        &self.0.metadata
     }
 }
 

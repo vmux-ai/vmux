@@ -6,7 +6,7 @@ use bevy_input::keyboard::KeyCode;
 use bevy_window::Window;
 use vmux_ecs::workspace::ComputeFocusSet;
 use vmux_ecs::{DomainSet, JobWake, PipelinePlugin};
-use vmux_input::{NativeKeyCapture, NativeKeyInput, NativeKeyRelease};
+use vmux_input::{NativeKeyCapture, NativeKeyInput};
 use vmux_layout::stack::{CloseStackRequest, FocusedStack};
 use vmux_layout::window::WindowHierarchy;
 
@@ -133,7 +133,11 @@ fn capture_native_keys(
         if !input.captured || input.repeat {
             continue;
         }
-        if NativeKeyRelease(input).releases_capture() {
+        if input.key == Some(KeyCode::Tab)
+            && !input.modifiers.ctrl
+            && !input.modifiers.alt
+            && !input.modifiers.super_key
+        {
             close_arm.0 = None;
             capture.released = true;
             commands.entity(target).remove::<NativeKeyCapture>();

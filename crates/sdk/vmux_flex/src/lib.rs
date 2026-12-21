@@ -2,12 +2,14 @@ use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_math::Vec2;
+use taffy::style_helpers;
 
 pub use computed::{ComputedNode, ComputedNodeOps, Insets, LogicalComputedNode};
 pub use node::{
     AlignItems, Display, FlexDirection, JustifyContent, Node, PositionType, UiRect, Val,
 };
-pub use tree::{FlexTree, FlexTreeMut, FlexTreeOps, LayoutContext, LayoutContextOps};
+use tree::FlexLayoutTree;
+pub use tree::{FlexTree, LayoutContext};
 pub use visibility::{Visibility, VisibilityOps};
 #[cfg(feature = "window")]
 pub use window::WindowViewportPlugin;
@@ -95,6 +97,77 @@ impl Viewports<'_, '_> {
     fn explicit(&self, root: Entity, viewport: Option<&FlexViewport>) -> bool {
         viewport.is_some() || self.contexts.contains(root)
     }
+
+    fn is_valid(context: &LayoutContext) -> bool {
+        context.scale_factor.is_finite()
+            && context.scale_factor > 0.0
+            && context.physical_size.is_finite()
+            && context.physical_size.x > 0.0
+            && context.physical_size.y > 0.0
+    }
+
+    fn style_for(context: &LayoutContext, node: &Node) -> taffy::Style {
+        let lpa = |value| match value {
+            Val::Auto => style_helpers::auto(),
+            Val::Px(px) => style_helpers::length(context.scale_factor * px),
+            Val::Percent(percent) => style_helpers::percent(percent / 100.0),
+        };
+        let lp = |value| match value {
+            Val::Auto => style_helpers::length(0.0_f32),
+            Val::Px(px) => style_helpers::length(context.scale_factor * px),
+            Val::Percent(percent) => style_helpers::percent(percent / 100.0),
+        };
+        taffy::Style {
+            display: match node.display {
+                Display::Flex => taffy::Display::Flex,
+                Display::None => taffy::Display::None,
+            },
+            position: match node.position_type {
+                PositionType::Relative => taffy::Position::Relative,
+                PositionType::Absolute => taffy::Position::Absolute,
+            },
+            flex_direction: match node.flex_direction {
+                FlexDirection::Row => taffy::FlexDirection::Row,
+                FlexDirection::Column => taffy::FlexDirection::Column,
+            },
+            align_items: match node.align_items {
+                AlignItems::Default => None,
+                AlignItems::Stretch => Some(taffy::AlignItems::STRETCH),
+            },
+            justify_content: match node.justify_content {
+                JustifyContent::Default => None,
+                JustifyContent::Stretch => Some(taffy::JustifyContent::STRETCH),
+            },
+            inset: taffy::Rect {
+                left: lpa(node.left),
+                right: lpa(node.right),
+                top: lpa(node.top),
+                bottom: lpa(node.bottom),
+            },
+            padding: taffy::Rect {
+                left: lp(node.padding.left),
+                right: lp(node.padding.right),
+                top: lp(node.padding.top),
+                bottom: lp(node.padding.bottom),
+            },
+            flex_grow: node.flex_grow,
+            flex_shrink: node.flex_shrink,
+            flex_basis: lpa(node.flex_basis).into(),
+            size: taffy::Size {
+                width: lpa(node.width).into(),
+                height: lpa(node.height).into(),
+            },
+            min_size: taffy::Size {
+                width: lpa(node.min_width),
+                height: lpa(node.min_height),
+            },
+            gap: taffy::Size {
+                width: lp(node.column_gap),
+                height: lp(node.row_gap),
+            },
+            ..Default::default()
+        }
+    }
 }
 
 #[derive(SystemParam)]
@@ -105,7 +178,7 @@ struct NodeSync<'w, 's> {
 impl NodeSync<'_, '_> {
     fn sync_subtree(
         &self,
-        tree: &mut FlexTree,
+        tree: &mut FlexLayoutTree,
         entity: Entity,
         context: &LayoutContext,
         context_changed: bool,
@@ -117,7 +190,7 @@ impl NodeSync<'_, '_> {
         let context_changed =
             context_changed || node.is_added() || parent.is_some_and(|parent| parent.is_changed());
         if context_changed || node.is_changed() {
-            FlexTreeMut(tree).upsert(context, entity, &node);
+            tree.upsert(entity, Viewports::style_for(context, &node));
         }
         let Ok(children) = children_q.get(entity) else {
             return;
@@ -125,7 +198,7 @@ impl NodeSync<'_, '_> {
         for child in children.iter() {
             self.sync_subtree(tree, child, context, context_changed, children_q);
         }
-        if !FlexTreeOps(tree).contains(entity) {
+        if !tree.tree.entities.contains_key(&entity) {
             return;
         }
         let mut gained_a_child = false;
@@ -139,10 +212,15 @@ impl NodeSync<'_, '_> {
         }
         if context_changed || node.is_added() || children.is_changed() || gained_a_child {
             let owned: Vec<Entity> = children.iter().collect();
-            FlexTreeMut(tree).set_children(entity, &owned);
+            tree.set_children(entity, &owned);
             for child in &owned {
-                if FlexTreeOps(tree).has_viewport(*child) {
-                    FlexTreeMut(tree).detach_viewport(*child);
+                if tree
+                    .tree
+                    .entities
+                    .get(child)
+                    .is_some_and(|node| node.viewport.is_some())
+                {
+                    tree.detach_viewport(*child);
                 }
             }
         }
@@ -150,7 +228,7 @@ impl NodeSync<'_, '_> {
 }
 
 fn compute(
-    mut tree: ResMut<FlexTree>,
+    mut tree: FlexLayoutTree,
     viewports: Viewports,
     sync: NodeSync,
     roots: RootQuery,
@@ -159,34 +237,34 @@ fn compute(
     mut geometry: GeometryWriter,
 ) {
     for entity in removed_children.read() {
-        FlexTreeMut(&mut tree).set_children(entity, &[]);
+        tree.set_children(entity, &[]);
     }
     for entity in removed_nodes.read() {
         if !sync.nodes.contains(entity) {
-            FlexTreeMut(&mut tree).remove(entity);
+            tree.remove(entity);
         }
     }
     for (root, viewport, parent) in &roots {
         if let Some(parent) = parent {
             if sync.nodes.contains(parent.parent()) {
-                FlexTreeMut(&mut tree).detach_viewport(root);
+                tree.detach_viewport(root);
                 continue;
             }
             if !viewports.explicit(root, viewport) {
-                FlexTreeMut(&mut tree).invalidate(root);
+                tree.tree.contexts.remove(&root);
                 continue;
             }
         }
         let Some(context) = viewports.root(root, viewport) else {
-            FlexTreeMut(&mut tree).invalidate(root);
+            tree.tree.contexts.remove(&root);
             continue;
         };
-        if !LayoutContextOps(&context).is_valid() {
-            FlexTreeMut(&mut tree).invalidate(root);
+        if !Viewports::is_valid(&context) {
+            tree.tree.contexts.remove(&root);
             continue;
         }
-        let context_changed = FlexTreeOps(&tree).context(root) != Some(context);
-        FlexTreeMut(&mut tree).set_context(root, context);
+        let context_changed = tree.tree.contexts.get(&root).copied() != Some(context);
+        tree.tree.contexts.insert(root, context);
         sync.sync_subtree(
             &mut tree,
             root,
@@ -194,9 +272,9 @@ fn compute(
             context_changed,
             &geometry.children,
         );
-        FlexTreeMut(&mut tree).compute(&context, root);
+        tree.compute(&context, root);
         geometry.descend(
-            &tree,
+            &tree.tree,
             context.scale_factor.recip(),
             root,
             Vec2::ZERO,
@@ -375,7 +453,13 @@ mod tests {
         let first = fixture.root(Vec2::splat(1000.0), 1.0, Harness::fill());
         let second = fixture.root(Vec2::splat(1000.0), 3.0, Harness::fill());
         fixture.0.update();
-        let count = FlexTreeOps(fixture.0.world().resource::<FlexTree>()).node_count();
+        let count = fixture
+            .0
+            .world()
+            .resource::<FlexTree>()
+            .taffy
+            .0
+            .total_node_count();
         assert_eq!(fixture.rect(child).size, Vec2::new(40.0, 20.0));
         for (parent, scale) in [(first, 1.0), (second, 3.0)] {
             fixture
@@ -390,13 +474,22 @@ mod tests {
                 Vec2::new(20.0, 10.0)
             );
             assert_eq!(
-                FlexTreeOps(fixture.0.world().resource::<FlexTree>()).node_count(),
+                fixture
+                    .0
+                    .world()
+                    .resource::<FlexTree>()
+                    .taffy
+                    .0
+                    .total_node_count(),
                 count - 1
             );
             assert!(
-                FlexTreeOps(fixture.0.world().resource::<FlexTree>())
-                    .context(source)
-                    .is_none()
+                !fixture
+                    .0
+                    .world()
+                    .resource::<FlexTree>()
+                    .contexts
+                    .contains_key(&source)
             );
         }
         fixture.0.world_mut().entity_mut(source).remove::<ChildOf>();
@@ -405,7 +498,13 @@ mod tests {
         fixture.0.world_mut().entity_mut(source).despawn();
         fixture.0.update();
         assert_eq!(
-            FlexTreeOps(fixture.0.world().resource::<FlexTree>()).node_count(),
+            fixture
+                .0
+                .world()
+                .resource::<FlexTree>()
+                .taffy
+                .0
+                .total_node_count(),
             count - 3
         );
     }

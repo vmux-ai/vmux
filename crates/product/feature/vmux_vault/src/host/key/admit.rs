@@ -65,7 +65,9 @@ fn lock(
         let namespace = vmux_ecs::EntityTargetOps(*target).entity();
         let admission = if let Ok((admission, registry)) = namespaces.get_mut(namespace) {
             if let Some(mut registry) = registry {
-                crate::host::VaultRegistryState(&mut registry).invalidate();
+                registry.dirty = true;
+                registry.loaded = false;
+                registry.generation = registry.generation.wrapping_add(1);
             }
             commands.entity(namespace).remove::<VaultStatusProjection>();
             admission.0

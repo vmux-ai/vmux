@@ -8,8 +8,8 @@ use bevy_tasks::Task;
 use vmux_ecs::{UiState, UiStatePlugin};
 
 use crate::state::{
-    VaultAuthorization, VaultCompletion, VaultOperation, VaultOperationKind, VaultOperationState,
-    VaultSnapshot, VaultUiState, VaultWorkflowState,
+    VaultAuthorization, VaultOperation, VaultOperationKind, VaultSnapshot, VaultUiState,
+    VaultWorkflowState,
 };
 
 mod connect;
@@ -62,12 +62,12 @@ impl Plugin for VaultPlugin {
 
 #[derive(Component)]
 pub(crate) struct VaultRegistry {
-    dirty: bool,
-    loaded: bool,
+    pub(crate) dirty: bool,
+    pub(crate) loaded: bool,
     load_repositories: bool,
-    generation: u64,
-    revision: u64,
-    snapshot: VaultSnapshot,
+    pub(crate) generation: u64,
+    pub(crate) revision: u64,
+    pub(crate) snapshot: VaultSnapshot,
 }
 
 impl Default for VaultRegistry {
@@ -109,91 +109,9 @@ struct VaultWorkflow {
 impl VaultSubscriber {
     fn pending(operation_id: u64, kind: VaultOperationKind) -> Self {
         let mut subscriber = Self::default();
-        SubscriberState(&mut subscriber).begin_operation(operation_id, kind);
+        subscriber.state.operation = Some(VaultOperation::pending(operation_id, kind));
+        subscriber.revision = 1;
         subscriber
-    }
-}
-
-struct SubscriberState<'a>(&'a mut VaultSubscriber);
-
-impl SubscriberState<'_> {
-    fn begin_operation(&mut self, operation_id: u64, kind: VaultOperationKind) {
-        match kind {
-            VaultOperationKind::GenerateRecoveryKey => {
-                self.0.state.generated_recovery_key.clear();
-            }
-            VaultOperationKind::ConnectCloud => {
-                self.0.state.cloud_root.clear();
-            }
-            _ => {}
-        }
-        self.0.state.operation = Some(VaultOperation::pending(operation_id, kind));
-        self.touch();
-    }
-
-    fn authorize(&mut self, operation_id: u64, authorization: VaultAuthorization) {
-        let Some(operation) = self.0.state.operation.as_mut() else {
-            return;
-        };
-        if operation.operation_id != operation_id {
-            return;
-        }
-        operation.state = VaultOperationState::Authorizing(authorization);
-        self.touch();
-    }
-
-    fn complete_operation(
-        &mut self,
-        operation_id: u64,
-        kind: VaultOperationKind,
-        mut completion: VaultCompletion,
-    ) {
-        if completion.success {
-            match kind {
-                VaultOperationKind::Sync => {
-                    self.0.state.recovery_upload_pending = false;
-                }
-                VaultOperationKind::GenerateRecoveryKey => {
-                    self.0
-                        .state
-                        .generated_recovery_key
-                        .clone_from(&completion.message);
-                    completion.message.clear();
-                }
-                VaultOperationKind::CreateRecoveryKey => {
-                    self.0.state.generated_recovery_key.clear();
-                    self.0.state.recovery_upload_pending = completion.pending_upload;
-                }
-                VaultOperationKind::ConnectCloud => {
-                    self.0.state.cloud_root.clone_from(&completion.message);
-                }
-                _ => {}
-            }
-        } else if kind == VaultOperationKind::CreateRecoveryKey {
-            self.0.state.generated_recovery_key.clear();
-        }
-        let Some(operation) = self.0.state.operation.as_mut() else {
-            return;
-        };
-        if operation.operation_id != operation_id {
-            return;
-        }
-        operation.state = VaultOperationState::Completed(completion);
-        self.touch();
-    }
-
-    fn synchronize(&mut self, revision: u64, snapshot: &VaultSnapshot) -> bool {
-        if self.0.snapshot_revision == revision {
-            return false;
-        }
-        self.0.snapshot_revision = revision;
-        self.0.state.vault = snapshot.clone();
-        self.touch();
-        true
-    }
-
-    fn touch(&mut self) {
-        self.0.revision = self.0.revision.wrapping_add(1).max(1);
     }
 }
 
@@ -256,28 +174,3 @@ impl Default for VaultRecoveryState {
 
 #[derive(Component)]
 pub(crate) struct VaultStatusProjection(pub(crate) crate::state::VaultStatusSnapshot);
-
-pub(crate) struct VaultRegistryState<'a>(pub(crate) &'a mut VaultRegistry);
-
-impl VaultRegistryState<'_> {
-    pub(crate) fn publish(&mut self, snapshot: VaultSnapshot) {
-        self.0.snapshot = snapshot;
-        self.0.dirty = false;
-        self.0.loaded = true;
-        self.0.revision = self.0.revision.wrapping_add(1);
-    }
-
-    pub(crate) fn invalidate(&mut self) {
-        self.0.dirty = true;
-        self.0.loaded = false;
-        self.0.generation = self.0.generation.wrapping_add(1);
-    }
-}
-
-pub(crate) struct VaultRegistryView<'a>(pub(crate) &'a VaultRegistry);
-
-impl VaultRegistryView<'_> {
-    pub(crate) fn current(&self) -> bool {
-        self.0.loaded && !self.0.dirty
-    }
-}

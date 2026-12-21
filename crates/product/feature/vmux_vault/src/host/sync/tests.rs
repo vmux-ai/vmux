@@ -159,18 +159,19 @@ impl VaultHarness {
             ))
             .id();
         let world = self.app.world_mut();
-        let mut query = world.query::<(
-            &KeyNamespace,
-            &Generation<VaultNamespace>,
-            &mut KeyAdmission,
-        )>();
-        let (access, generation, mut admission) = query.get_mut(world, self.namespace).unwrap();
+        let mut query = world
+            .query_filtered::<(&Generation<VaultNamespace>, &mut KeyAdmission), With<KeyNamespace>>(
+            );
+        let (generation, mut admission) = query.get_mut(world, self.namespace).unwrap();
         let gen_value = generation.value;
-        let (port, ingress) = super::super::key::KeyNamespacePort(access).open(
-            self.namespace,
-            gen_value,
-            &mut admission,
-            op,
+        admission.0 = admission.0.wrapping_add(1).max(1);
+        let (port, ingress) = crate::storage::keys::port::KeyPortIo::open(
+            crate::storage::keys::port::KeyOrigin {
+                operation: op,
+                namespace: self.namespace,
+                generation: gen_value,
+                admission: admission.0,
+            },
             None,
         );
         world

@@ -25,11 +25,9 @@ impl<M: Message> Plugin for AsyncChannelPlugin<M, MessageMode> {
         if !app.world().contains_resource::<MessageChannel<M>>()
             && !app.world().contains_resource::<MessageSender<M>>()
         {
-            let (sender, channel) = match self.capacity {
-                Some(capacity) => MessageChannelOps::<M>::bounded(capacity),
-                None => MessageChannelOps::<M>::unbounded(),
-            };
-            app.insert_resource(sender).insert_resource(channel);
+            let (sender, receiver) = Channel::<M>::open(self.capacity, None);
+            app.insert_resource(MessageSender { sender })
+                .insert_resource(MessageChannel { receiver });
         }
         app.add_systems(
             PreUpdate,
@@ -45,7 +43,7 @@ impl<M: Message> Plugin for AsyncChannelPlugin<M, MessageMode> {
 
 #[derive(Resource)]
 pub struct MessageSender<M: Message> {
-    sender: RawSender<M>,
+    pub(crate) sender: RawSender<M>,
 }
 
 impl<M: Message> Clone for MessageSender<M> {
@@ -85,46 +83,7 @@ impl<M: Message> MessageSenderOps<'_, M> {
 #[derive(Resource)]
 #[component(on_insert = bind_inserted_wake::<M>)]
 pub struct MessageChannel<M: Message> {
-    receiver: RawReceiver<M>,
-}
-
-pub struct MessageChannelOps<'a, M: Message>(pub &'a MessageChannel<M>);
-
-impl<M: Message> MessageChannelOps<'_, M> {
-    pub fn unbounded() -> (MessageSender<M>, MessageChannel<M>) {
-        let (sender, receiver) = Channel::open(None, None);
-        (MessageSender { sender }, MessageChannel { receiver })
-    }
-
-    pub fn bounded(capacity: usize) -> (MessageSender<M>, MessageChannel<M>) {
-        let (sender, receiver) = Channel::open(Some(capacity), None);
-        (MessageSender { sender }, MessageChannel { receiver })
-    }
-
-    pub fn unbounded_with_waker(waker: Waker) -> (MessageSender<M>, MessageChannel<M>) {
-        let (sender, receiver) = Channel::open(None, Some(waker));
-        (MessageSender { sender }, MessageChannel { receiver })
-    }
-
-    pub fn bounded_with_waker(
-        capacity: usize,
-        waker: Waker,
-    ) -> (MessageSender<M>, MessageChannel<M>) {
-        let (sender, receiver) = Channel::open(Some(capacity), Some(waker));
-        (MessageSender { sender }, MessageChannel { receiver })
-    }
-
-    pub fn close(&self) {
-        self.0.receiver.close();
-    }
-
-    pub fn close_and_clear(&self) {
-        self.0.receiver.close_and_clear();
-    }
-
-    pub fn is_disconnected(&self) -> bool {
-        self.0.receiver.is_disconnected()
-    }
+    pub(crate) receiver: RawReceiver<M>,
 }
 
 fn bind_inserted_wake<M: Message>(world: DeferredWorld, context: HookContext) {

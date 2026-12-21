@@ -34,11 +34,8 @@ fn settled_surface_metadata_updates_the_visible_stack_without_navigation() {
         "git://repository#diff-file"
     );
     let current = app.world().get::<Current>(stack).unwrap();
-    assert_eq!(CurrentOps(current).surface(), Some(surface));
-    assert_eq!(
-        CurrentOps(current).metadata().url,
-        "git://repository#diff-file"
-    );
+    assert_eq!(current.surface, Some(surface));
+    assert_eq!(current.metadata.url, "git://repository#diff-file");
     assert!(app.world().get::<Transition>(stack).is_none());
 }
 
@@ -88,9 +85,7 @@ fn prepare_captures_the_live_surface_metadata() {
     app.update();
 
     assert_eq!(
-        CurrentOps(app.world().get::<Current>(stack).unwrap())
-            .metadata()
-            .url,
+        app.world().get::<Current>(stack).unwrap().metadata.url,
         "https://current.example/"
     );
 }
@@ -359,10 +354,7 @@ fn stable_slot_forgets_a_surface_removed_by_legacy_code() {
 
     app.update();
 
-    assert_eq!(
-        CurrentOps(app.world().get::<Current>(stack).unwrap()).surface(),
-        None
-    );
+    assert_eq!(app.world().get::<Current>(stack).unwrap().surface, None);
 }
 
 #[test]

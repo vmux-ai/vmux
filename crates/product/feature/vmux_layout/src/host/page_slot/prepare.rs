@@ -14,7 +14,7 @@ use crate::hosted_page::{
 use crate::presentation::Projection;
 
 use super::SlotStep;
-use super::state::{AckKind, Current, CurrentOps, SurfaceOpacity, Transition};
+use super::state::{AckKind, Current, SurfaceOpacity, Transition};
 
 pub(super) struct PreparePlugin;
 
@@ -48,7 +48,7 @@ impl SlotMetadataResolver<'_, '_> {
             .currents
             .get(stack)
             .ok()
-            .and_then(|current| CurrentOps(current).surface())
+            .and_then(|current| current.surface)
             .filter(|surface| {
                 self.parents
                     .get(*surface)
@@ -81,16 +81,16 @@ impl SlotMetadataResolver<'_, '_> {
                 self.currents
                     .get(stack)
                     .ok()
-                    .filter(|current| !CurrentOps(current).metadata().url.is_empty())
-                    .map(|current| CurrentOps(current).metadata().clone())
+                    .filter(|current| !current.metadata.url.is_empty())
+                    .map(|current| current.metadata.clone())
             })
             .or_else(|| {
                 previous_stack.and_then(|stack| {
                     self.currents
                         .get(stack)
                         .ok()
-                        .filter(|current| !CurrentOps(current).metadata().url.is_empty())
-                        .map(|current| CurrentOps(current).metadata().clone())
+                        .filter(|current| !current.metadata.url.is_empty())
+                        .map(|current| current.metadata.clone())
                 })
             })
             .or_else(|| previous_stack.and_then(|stack| self.metadata.get(stack).ok().cloned()))

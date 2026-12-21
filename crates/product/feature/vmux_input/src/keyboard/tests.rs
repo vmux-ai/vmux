@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     ConsumesNativeKey, ExitFullscreenShortcut, HideWindowsShortcut, KeyboardContext,
-    NativeKeyCapture, NativeKeyRelease, PassesNativeKey,
+    NativeKeyCapture, PassesNativeKey,
 };
 use bevy::ecs::message::Messages;
 use bevy::input::keyboard::KeyCode;
@@ -248,7 +248,10 @@ fn capture_releases_on_tab_before_the_next_input_in_the_batch() {
     assert_eq!(commands, ["bar"]);
     assert_eq!(effects, [true, false]);
     assert_eq!(inputs.len(), 1);
-    assert!(NativeKeyRelease(&inputs[0]).releases_capture());
+    assert_eq!(inputs[0].key, Some(KeyCode::Tab));
+    assert!(
+        !inputs[0].modifiers.ctrl && !inputs[0].modifiers.alt && !inputs[0].modifiers.super_key
+    );
     assert!(
         keyboard
             .app

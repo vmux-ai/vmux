@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     ConsumesNativeKey, KeyboardContext, KeyboardContextSet, NativeKey, NativeKeyCapture,
-    NativeKeyClaimSet, NativeKeyInput, NativeKeyInputSet, NativeKeyRelease, PassesNativeKey,
+    NativeKeyClaimSet, NativeKeyInput, NativeKeyInputSet, PassesNativeKey,
 };
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -264,7 +264,10 @@ fn route(
             if !packet.input.repeat {
                 let mut input = packet.input.clone();
                 input.captured = true;
-                let release = NativeKeyRelease(&input).releases_capture();
+                let release = input.key == Some(KeyCode::Tab)
+                    && !input.modifiers.ctrl
+                    && !input.modifiers.alt
+                    && !input.modifiers.super_key;
                 output.inputs.write(input);
                 if release {
                     capture_active = false;
@@ -382,10 +385,13 @@ fn release_capture(
     captures: Query<Entity, With<NativeKeyCapture>>,
     mut commands: Commands,
 ) {
-    if !inputs
-        .read()
-        .any(|input| input.captured && NativeKeyRelease(input).releases_capture())
-    {
+    if !inputs.read().any(|input| {
+        input.captured
+            && input.key == Some(KeyCode::Tab)
+            && !input.modifiers.ctrl
+            && !input.modifiers.alt
+            && !input.modifiers.super_key
+    }) {
         return;
     }
     for capture in &captures {

@@ -2,20 +2,20 @@ use std::collections::BTreeSet;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiPageReady, UiStateWrite};
 
 use crate::state::{
     VaultConnectionProvider, VaultDestinationSelectRequest, VaultNotice, VaultOperation,
-    VaultOperationKind, VaultOwnerKind, VaultOwnerSelectRequest, VaultPrivacyRequest,
-    VaultProviderSelectRequest, VaultRecoveryConfirmationRequest, VaultRecoveryInputRequest,
-    VaultRefreshRequest, VaultRepository, VaultRepositoryChoice, VaultRepositoryNameRequest,
-    VaultRepositorySelectRequest, VaultSyncStatus, VaultUiState, VaultWorkflowConnectRequest,
-    VaultWorkflowCreateRequest, VaultWorkflowState,
+    VaultOperationKind, VaultOwnerChoice, VaultOwnerKind, VaultOwnerSelectRequest,
+    VaultPrivacyRequest, VaultProviderSelectRequest, VaultRecoveryConfirmationRequest,
+    VaultRecoveryInputRequest, VaultRefreshRequest, VaultRepository, VaultRepositoryChoice,
+    VaultRepositoryNameRequest, VaultRepositorySelectRequest, VaultSyncStatus, VaultUiState,
+    VaultWorkflowConnectRequest, VaultWorkflowCreateRequest, VaultWorkflowState,
 };
 
 use super::{
-    OperationSet, SubscriberState, VaultPlugin, VaultRegistry, VaultSubscriber, VaultWorkflow,
-    WorkflowPlugin,
+    OperationSet, VaultPlugin, VaultRegistry, VaultSubscriber, VaultWorkflow, WorkflowPlugin,
 };
 
 mod actions;
@@ -67,41 +67,52 @@ impl VaultWorkflow {
     }
 }
 
-struct WorkflowProjection<'a>(&'a VaultWorkflow);
+#[derive(SystemParam)]
+struct WorkflowProjector<'w, 's> {
+    registry: Query<'w, 's, &'static VaultRegistry>,
+    subscribers: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static mut VaultSubscriber,
+            &'static mut VaultWorkflow,
+        ),
+    >,
+}
 
-impl WorkflowProjection<'_> {
-    fn projected(&self, state: &VaultUiState, snapshot_changed: bool) -> VaultWorkflowState {
+impl WorkflowProjector<'_, '_> {
+    fn projected(
+        current: &VaultWorkflowState,
+        state: &VaultUiState,
+        snapshot_changed: bool,
+    ) -> VaultWorkflowState {
         let vault = &state.vault;
-        let mut projected = self.0.state.clone();
+        let mut p = current.clone();
         if !vault.github_owner.is_empty()
-            && (projected.selected_owner.is_empty()
-                || !vault.github_owners.contains(&projected.selected_owner))
+            && (p.selected_owner.is_empty() || !vault.github_owners.contains(&p.selected_owner))
         {
-            projected.selected_owner.clone_from(&vault.github_owner);
+            p.selected_owner.clone_from(&vault.github_owner);
         }
-        if snapshot_changed
-            && vault.repositories_loaded
-            && projected.repository_name == "vmux-vault"
-        {
-            projected.repository_name = WorkflowHelpers(&projected.selected_owner)
-                .suggested_repository_name(&vault.repositories);
+        if snapshot_changed && vault.repositories_loaded && p.repository_name == "vmux-vault" {
+            p.repository_name =
+                WorkflowHelpers(&p.selected_owner).suggested_repository_name(&vault.repositories);
         }
         if vault.unlocked {
-            projected.recovery_input.clear();
+            p.recovery_input.clear();
         }
         if state.generated_recovery_key.is_empty() {
-            projected.recovery_confirmation.clear();
+            p.recovery_confirmation.clear();
         }
-        projected.recovery_confirmation_complete =
-            WorkflowHelpers(&projected.recovery_confirmation).recovery_key_complete();
-        projected.recovery_confirmation_matches = WorkflowHelpers(&state.generated_recovery_key)
-            .recovery_keys_match(&projected.recovery_confirmation);
-        projected.recovery_input_complete =
-            WorkflowHelpers(&projected.recovery_input).recovery_key_complete();
-        projected.owners = vault
+        p.recovery_confirmation_complete =
+            WorkflowHelpers(&p.recovery_confirmation).recovery_key_complete();
+        p.recovery_confirmation_matches = WorkflowHelpers(&state.generated_recovery_key)
+            .recovery_keys_match(&p.recovery_confirmation);
+        p.recovery_input_complete = WorkflowHelpers(&p.recovery_input).recovery_key_complete();
+        p.owners = vault
             .github_owners
             .iter()
-            .map(|owner| crate::state::VaultOwnerChoice {
+            .map(|owner| VaultOwnerChoice {
                 value: owner.clone(),
                 kind: if owner == &vault.github_owner {
                     VaultOwnerKind::User
@@ -110,64 +121,60 @@ impl WorkflowProjection<'_> {
                 },
             })
             .collect();
-        let owner_prefix = format!("{}/", projected.selected_owner);
-        projected.repositories = vault
+        let owner_prefix = format!("{}/", p.selected_owner);
+        p.repositories = vault
             .repositories
             .iter()
-            .filter(|repository| repository.name.starts_with(&owner_prefix))
-            .map(|repository| VaultRepositoryChoice {
-                value: repository.url.clone(),
-                name: repository.name.clone(),
-                empty: repository.empty,
+            .filter(|repo| repo.name.starts_with(&owner_prefix))
+            .map(|repo| VaultRepositoryChoice {
+                value: repo.url.clone(),
+                name: repo.name.clone(),
+                empty: repo.empty,
             })
             .collect();
-        if !projected
+        if !p
             .repositories
             .iter()
-            .any(|repository| repository.value == projected.selected_repository)
+            .any(|repo| repo.value == p.selected_repository)
         {
-            projected.selected_repository.clear();
+            p.selected_repository.clear();
         }
-        projected.connected = vault.initialized && !vault.remote.is_empty();
-        projected.pending = state
-            .operation
-            .as_ref()
-            .filter(|operation| operation.is_pending())
-            .map(|operation| operation.kind);
-        projected.authenticated = projected.provider.is_some_and(|provider| {
+        let op = state.operation.as_ref();
+        p.connected = vault.initialized && !vault.remote.is_empty();
+        p.pending = op.filter(|op| op.is_pending()).map(|op| op.kind);
+        let gh_ready = !vault.github_owner.is_empty() && vault.repositories_loaded;
+        p.authenticated = p.provider.is_some_and(|provider| {
             if provider.is_github() {
-                !vault.github_owner.is_empty() && vault.repositories_loaded
+                gh_ready
             } else {
                 !state.cloud_root.is_empty()
             }
         });
-        projected.connecting = projected.pending.is_some_and(|kind| {
-            kind == VaultOperationKind::ConnectGithub || kind == VaultOperationKind::ConnectCloud
-        }) || projected.provider.is_some_and(|provider| {
+        p.connecting = p.pending.is_some_and(|kind| {
+            matches!(
+                kind,
+                VaultOperationKind::ConnectGithub | VaultOperationKind::ConnectCloud
+            )
+        }) || p.provider.is_some_and(|provider| {
             provider.is_github() && !vault.github_owner.is_empty() && !vault.repositories_loaded
         });
         let pending_changes = vault
             .dirty
             .saturating_add(vault.ahead)
             .saturating_add(vault.behind);
-        projected.sync_status = if vault.sync_failed {
+        p.sync_status = if vault.sync_failed {
             VaultSyncStatus::Failed
         } else if pending_changes > 0 {
             VaultSyncStatus::Changes(pending_changes)
         } else {
             VaultSyncStatus::Clean
         };
-        projected.notice = state
-            .operation
-            .as_ref()
-            .and_then(|operation| WorkflowNotice(operation).notice());
-        projected.github_device_code = state
-            .operation
-            .as_ref()
+        p.notice = op.and_then(|op| WorkflowNotice(op).notice());
+        p.github_device_code = op
             .and_then(VaultOperation::authorization)
-            .map(|authorization| authorization.code.clone())
+            .map(|auth| auth.code.clone())
             .unwrap_or_default();
-        projected
+        p
     }
 }
 
@@ -331,25 +338,27 @@ fn refresh(
     state.revision = state.revision.wrapping_add(1);
 }
 
-fn emit_state(
-    registry: Query<&VaultRegistry>,
-    mut subscribers: Query<(Entity, &mut VaultSubscriber, &mut VaultWorkflow)>,
-    mut commands: Commands,
-) {
-    let Ok(state) = registry.single() else {
+fn emit_state(mut projector: WorkflowProjector, mut commands: Commands) {
+    let Ok(state) = projector.registry.single() else {
         return;
     };
-    for (entity, mut subscriber, mut workflow) in &mut subscribers {
-        let snapshot_changed =
-            SubscriberState(&mut subscriber).synchronize(state.revision, &state.snapshot);
+    for (entity, mut subscriber, mut workflow) in &mut projector.subscribers {
+        let snapshot_changed = if subscriber.snapshot_revision == state.revision {
+            false
+        } else {
+            subscriber.snapshot_revision = state.revision;
+            subscriber.state.vault = state.snapshot.clone();
+            subscriber.revision = subscriber.revision.wrapping_add(1).max(1);
+            true
+        };
         let projected =
-            WorkflowProjection(&workflow).projected(&subscriber.state, snapshot_changed);
+            WorkflowProjector::projected(&workflow.state, &subscriber.state, snapshot_changed);
         if workflow.state != projected {
             workflow.state = projected;
         }
         if subscriber.state.workflow != workflow.state {
             subscriber.state.workflow.clone_from(&workflow.state);
-            SubscriberState(&mut subscriber).touch();
+            subscriber.revision = subscriber.revision.wrapping_add(1).max(1);
         }
         if subscriber.emitted_revision == subscriber.revision {
             continue;
@@ -441,10 +450,7 @@ mod tests {
             },
             ..Default::default()
         };
-        let workflow = WorkflowProjection(&VaultWorkflow {
-            state: state.workflow.clone(),
-        })
-        .projected(&state, true);
+        let workflow = WorkflowProjector::projected(&state.workflow, &state, true);
 
         assert_eq!(workflow.selected_owner, "jun");
         assert_eq!(workflow.repository_name, "vmux-vault-3");

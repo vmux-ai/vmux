@@ -9,6 +9,7 @@ use crate::driver::vault::{VaultWake, VaultWakeHandle};
 use crate::storage::{EntryKind, LocalEntry, SnapshotPath};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use std::collections::BTreeSet;
 use std::path::Path;
 use vmux_ecs::OperationTarget;
@@ -170,89 +171,55 @@ fn drain_conflict_label(
     }
 }
 
-fn allocate_conflict_copies(
-    progress: MergeProgress,
-    sessions: Query<
-        (Entity, &ConflictLabel, &VaultWake),
-        (
-            With<ReconcileSession>,
-            With<ReconcileMerging>,
-            Without<ReconcileCanceling>,
-        ),
-    >,
-    all_paths: Query<(&OperationTarget, &RelativePath), With<ReconcileEntry>>,
+#[derive(SystemParam)]
+struct ConflictCollector<'w, 's> {
+    all_paths:
+        Query<'w, 's, (&'static OperationTarget, &'static RelativePath), With<ReconcileEntry>>,
     conflict_entries: Query<
+        'w,
+        's,
         (
             Entity,
-            &OperationTarget,
-            &RelativePath,
-            &CapturedLocal,
-            &RemoteFile,
+            &'static OperationTarget,
+            &'static RelativePath,
+            &'static CapturedLocal,
+            &'static RemoteFile,
         ),
         (With<ReconcileEntry>, With<OpaqueConflict>),
     >,
-    mut commands: Commands,
-) {
-    for (session, label, wake) in &sessions {
-        if progress.has_pending(session) {
-            continue;
-        }
-        let mut occupied: BTreeSet<String> = all_paths
+}
+
+impl ConflictCollector<'_, '_> {
+    fn collect(
+        &self,
+        session: Entity,
+    ) -> (
+        BTreeSet<String>,
+        Vec<(Entity, String, Option<LocalEntry>, Option<LocalEntry>)>,
+    ) {
+        let occupied = self
+            .all_paths
             .iter()
             .filter(|(target, _)| target.entity() == session)
             .map(|(_, path)| path.0.clone())
             .collect();
-        let mut conflicts: Vec<(Entity, String, Option<LocalEntry>, Option<LocalEntry>)> =
-            conflict_entries
-                .iter()
-                .filter(|(_, target, _, _, _)| target.entity() == session)
-                .map(|(entity, _, path, local, remote)| {
-                    (entity, path.0.clone(), local.0.clone(), remote.0.clone())
-                })
-                .collect();
-        if conflicts.is_empty() {
-            continue;
-        }
+        let mut conflicts: Vec<_> = self
+            .conflict_entries
+            .iter()
+            .filter(|(_, target, _, _, _)| target.entity() == session)
+            .map(|(entity, _, path, local, remote)| {
+                (entity, path.0.clone(), local.0.clone(), remote.0.clone())
+            })
+            .collect();
         conflicts.sort_by(|left, right| left.1.cmp(&right.1));
-        for (entry, path, local, remote) in conflicts {
-            commands
-                .entity(entry)
-                .remove::<OpaqueConflict>()
-                .insert(ProposedMutation(remote));
-            let Some(local_entry) = local else {
-                continue;
-            };
-            match ConflictPathAllocator(label).allocate_path(&path, &mut occupied) {
-                Ok(copy_path) => {
-                    commands.spawn((
-                        ReconcileEntry,
-                        OperationTarget::new(session),
-                        RelativePath(copy_path),
-                        BaselineFile(None),
-                        CapturedLocal(None),
-                        RemoteFile(None),
-                        ProposedMutation(Some(local_entry)),
-                        ConflictCopyEntry,
-                    ));
-                }
-                Err(error) => {
-                    commands
-                        .entity(session)
-                        .remove::<ReconcileMerging>()
-                        .insert(ReconcileDone(Err(error)));
-                    break;
-                }
-            }
-        }
-        VaultWakeHandle(wake).notify();
+        (occupied, conflicts)
     }
-}
 
-struct ConflictPathAllocator<'a>(&'a ConflictLabel);
-
-impl ConflictPathAllocator<'_> {
-    fn allocate_path(&self, path: &str, occupied: &mut BTreeSet<String>) -> Result<String, String> {
-        let label = &self.0.0;
+    fn allocate_path(
+        label: &str,
+        path: &str,
+        occupied: &mut BTreeSet<String>,
+    ) -> Result<String, String> {
         let path = Path::new(path);
         let parent = path.parent().unwrap_or_else(|| Path::new(""));
         let stem = path
@@ -277,5 +244,60 @@ impl ConflictPathAllocator<'_> {
             }
         }
         Err("failed to allocate Vault conflict copy".to_string())
+    }
+}
+
+fn allocate_conflict_copies(
+    progress: MergeProgress,
+    sessions: Query<
+        (Entity, &ConflictLabel, &VaultWake),
+        (
+            With<ReconcileSession>,
+            With<ReconcileMerging>,
+            Without<ReconcileCanceling>,
+        ),
+    >,
+    collector: ConflictCollector,
+    mut commands: Commands,
+) {
+    for (session, label, wake) in &sessions {
+        if progress.has_pending(session) {
+            continue;
+        }
+        let (mut occupied, conflicts) = collector.collect(session);
+        if conflicts.is_empty() {
+            continue;
+        }
+        for (entry, path, local, remote) in conflicts {
+            commands
+                .entity(entry)
+                .remove::<OpaqueConflict>()
+                .insert(ProposedMutation(remote));
+            let Some(local_entry) = local else {
+                continue;
+            };
+            match ConflictCollector::allocate_path(&label.0, &path, &mut occupied) {
+                Ok(copy_path) => {
+                    commands.spawn((
+                        ReconcileEntry,
+                        OperationTarget::new(session),
+                        RelativePath(copy_path),
+                        BaselineFile(None),
+                        CapturedLocal(None),
+                        RemoteFile(None),
+                        ProposedMutation(Some(local_entry)),
+                        ConflictCopyEntry,
+                    ));
+                }
+                Err(error) => {
+                    commands
+                        .entity(session)
+                        .remove::<ReconcileMerging>()
+                        .insert(ReconcileDone(Err(error)));
+                    break;
+                }
+            }
+        }
+        VaultWakeHandle(wake).notify();
     }
 }

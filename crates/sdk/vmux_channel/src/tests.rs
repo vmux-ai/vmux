@@ -75,8 +75,11 @@ fn record_entity_item(
 fn message_channel_drains_in_fifo_order_and_wakes_on_send() {
     let mut app = App::new();
     let wake = CountWake::new();
-    let (sender, channel) =
-        MessageChannelOps::<TestMessage>::unbounded_with_waker(Waker::from(Arc::clone(&wake)));
+    let (raw_sender, raw_receiver) = Channel::open(None, Some(Waker::from(Arc::clone(&wake))));
+    let sender = MessageSender::<TestMessage> { sender: raw_sender };
+    let channel = MessageChannel::<TestMessage> {
+        receiver: raw_receiver,
+    };
     app.insert_resource(sender.clone())
         .insert_resource(channel)
         .init_resource::<ReceivedMessages>()

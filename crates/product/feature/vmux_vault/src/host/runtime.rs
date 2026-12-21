@@ -154,14 +154,16 @@ fn spawn(mut commands: Commands) {
 }
 
 fn start_scan(
-    mut registries: Query<(
-        Entity,
-        &mut VaultRegistry,
-        &super::key::KeyNamespace,
-        &Generation<super::key::VaultNamespace>,
-        &mut super::key::KeyAdmission,
-        &super::key::AcceptedStorage,
-    )>,
+    mut registries: Query<
+        (
+            Entity,
+            &mut VaultRegistry,
+            &Generation<super::key::VaultNamespace>,
+            &super::key::AcceptedStorage,
+        ),
+        With<super::key::KeyNamespace>,
+    >,
+    mut ports: super::key::KeyPortAllocator,
     scans: Query<(), With<VaultScanTask>>,
     requests: Query<(), With<VaultScanRequest>>,
     tasks: Query<(), With<VaultOperationTask>>,
@@ -171,9 +173,7 @@ fn start_scan(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((namespace, mut state, access, namespace_generation, mut admission, storage)) =
-        registries.single_mut()
-    else {
+    let Ok((namespace, mut state, namespace_generation, storage)) = registries.single_mut() else {
         return;
     };
     if !state.dirty
@@ -195,13 +195,10 @@ fn start_scan(
         ))
         .id();
     let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
-    let (keys, ingress) = super::key::KeyNamespacePort(access).open(
-        namespace,
-        namespace_generation.value,
-        &mut admission,
-        entity,
-        wake,
-    );
+    let Some((keys, ingress)) = ports.open(namespace, namespace_generation.value, entity, wake)
+    else {
+        return;
+    };
     commands.entity(entity).insert((
         keys,
         ingress,
@@ -306,7 +303,10 @@ fn drain_scan(
         commands
             .entity(target.entity())
             .insert(super::key::KeyManifest(snapshot.vault_id.clone()));
-        super::VaultRegistryState(&mut state).publish(snapshot);
+        state.snapshot = snapshot;
+        state.dirty = false;
+        state.loaded = true;
+        state.revision = state.revision.wrapping_add(1);
         commands
             .entity(target.entity())
             .insert(super::VaultStatusProjection(status.snapshot()));

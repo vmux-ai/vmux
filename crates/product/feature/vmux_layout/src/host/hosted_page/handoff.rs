@@ -152,12 +152,12 @@ impl HandoffFailure<'_, '_> {
         if handoff.error_fallback {
             self.previous_surfaces.restore_previous(
                 handoff,
-                current.and_then(|current| crate::page_slot::CurrentOps(current).surface()),
+                current.and_then(|current| current.surface),
                 commands,
             );
             let mut stack_commands = commands.entity(stack);
             if let Some(current) = current {
-                stack_commands.try_insert(crate::page_slot::CurrentOps(current).metadata().clone());
+                stack_commands.try_insert(current.metadata.clone());
             }
             stack_commands.try_remove::<(PageNavigation, Transition)>();
             commands
@@ -167,7 +167,7 @@ impl HandoffFailure<'_, '_> {
             return;
         }
         let fallback = current
-            .map(|current| crate::page_slot::CurrentOps(current).metadata().clone())
+            .map(|current| current.metadata.clone())
             .filter(|metadata| !metadata.url.is_empty())
             .or_else(|| {
                 handoff
@@ -198,13 +198,12 @@ impl HandoffFailure<'_, '_> {
         }
         let restored = self.previous_surfaces.restore_previous(
             handoff,
-            current.and_then(|current| crate::page_slot::CurrentOps(current).surface()),
+            current.and_then(|current| current.surface),
             commands,
         );
         if restored {
             if let Some(fallback) = fallback {
-                let surface =
-                    current.and_then(|current| crate::page_slot::CurrentOps(current).surface());
+                let surface = current.and_then(|current| current.surface);
                 commands
                     .entity(stack)
                     .try_insert((fallback.clone(), Current::new(surface, fallback)));
@@ -250,8 +249,7 @@ impl HandoffCommit<'_, '_> {
                     .try_remove::<SurfaceOpacity>();
             }
         }
-        if let Some(previous) =
-            current.and_then(|current| crate::page_slot::CurrentOps(current).surface())
+        if let Some(previous) = current.and_then(|current| current.surface)
             && previous != entity
             && !handoff.previous.contains(&previous)
         {

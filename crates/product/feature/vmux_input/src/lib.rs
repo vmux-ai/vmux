@@ -4,7 +4,7 @@ use bevy::prelude::{App, Plugin};
 pub use capture::*;
 pub use native_key::{
     ConsumesNativeKey, NativeKey, NativeKeyCapture, NativeKeyClaimSet, NativeKeyInput,
-    NativeKeyInputSet, NativeKeyRelease, PassesNativeKey,
+    NativeKeyInputSet, PassesNativeKey,
 };
 pub use pointer::{
     PointerCapture, PointerCaptureMut, PointerCaptureRef, PointerInbox, PointerInboxHandle,

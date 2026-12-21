@@ -88,9 +88,7 @@ impl FileOpenContext<'_, '_> {
     fn reusable_view(&self, stack: Entity) -> Option<Entity> {
         let stack = (!self.transitions.contains(stack)).then_some(stack)?;
         if let Ok(c) = self.currents.get(stack) {
-            return vmux_layout::page_slot::CurrentOps(c)
-                .surface()
-                .filter(|s| self.settled_view(*s));
+            return c.surface.filter(|s| self.settled_view(*s));
         }
         let children = self.children.get(stack).ok()?;
         let mut reusable = children.iter().filter(|child| self.settled_view(*child));
