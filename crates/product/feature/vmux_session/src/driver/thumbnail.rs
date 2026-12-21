@@ -1,10 +1,9 @@
-use std::fs::OpenOptions;
 use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use base64::Engine;
+
+use crate::platform::{Host, SessionPlatform};
 
 pub struct MediaThumbnail;
 
@@ -20,19 +19,11 @@ impl MediaThumbnail {
         if mime == "image/svg+xml" || mime == "image/avif" {
             return String::new();
         }
-        #[cfg(not(unix))]
-        {
-            let Ok(metadata) = std::fs::symlink_metadata(path) else {
-                return String::new();
-            };
-            if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
-                return String::new();
-            }
-        }
-        let mut options = OpenOptions::new();
+        let mut options = std::fs::OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        if Host::prepare_regular_read(path, &mut options).is_err() {
+            return String::new();
+        }
         let Ok(file) = options.open(path) else {
             return String::new();
         };

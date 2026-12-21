@@ -1,5 +1,3 @@
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use ignore::WalkBuilder;
@@ -7,6 +5,7 @@ use ignore::WalkBuilder;
 use crate::event::{ChatMediaEntries, ChatMediaEntry};
 use crate::host::media::hydration::ChatAttachmentTask;
 use crate::host::media::search::ComposerFileQuery;
+use crate::platform::{Host, SessionPlatform};
 
 pub(crate) struct MediaFsIo;
 
@@ -227,10 +226,7 @@ impl MediaFsIo {
         if meta.file_type().is_symlink() || !meta.is_dir() {
             return None;
         }
-        #[cfg(unix)]
-        {
-            std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).ok()?;
-        }
+        Host::restrict_directory(&directory).ok()?;
         Some(directory)
     }
 }

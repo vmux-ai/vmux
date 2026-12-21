@@ -1,16 +1,19 @@
 use bevy_app::{App, Plugin};
-#[cfg(all(host, not(target_os = "android")))]
+#[cfg(host)]
 use bevy_app::{PreStartup, Startup};
-#[cfg(all(host, not(target_os = "android")))]
+#[cfg(host)]
 use bevy_ecs::prelude::{Commands, Name};
-#[cfg(all(host, not(target_os = "android")))]
+#[cfg(host)]
 use vmux_ecs::host_spawn::HostSpawnRoute;
-#[cfg(all(host, not(target_os = "android")))]
+#[cfg(host)]
 use vmux_ecs::page::PrewarmPage;
-#[cfg(all(host, not(target_os = "android")))]
+#[cfg(host)]
 use vmux_ecs::store::{WorkspaceRestoreValidator, WorkspaceStoreValidator};
 #[cfg(host)]
 use vmux_feature::manifest::FeaturePlugin;
+
+#[cfg(host)]
+use crate::platform::{Host, SessionPlatform};
 
 pub use SessionClientPlugin as SessionPlugin;
 #[cfg(host)]
@@ -97,12 +100,14 @@ impl Plugin for SessionClientPlugin {
             prompt::ChatPromptPlugin,
             conversation::ChatConversationPlugin,
         ));
-        #[cfg(all(host, not(target_os = "android")))]
-        app.add_plugins((crate::SessionHostPlugin, crate::model::MetadataClientPlugin))
-            .add_systems(PreStartup, (spawn_store_validator, prewarm))
-            .add_systems(Startup, register_route);
-        #[cfg(all(host, not(target_os = "android"), feature = "preferences"))]
-        app.add_plugins(crate::preferences::PreferencesPlugin);
+        #[cfg(host)]
+        if Host::supports_local_host() {
+            app.add_plugins((crate::SessionHostPlugin, crate::model::MetadataClientPlugin))
+                .add_systems(PreStartup, (spawn_store_validator, prewarm))
+                .add_systems(Startup, register_route);
+            #[cfg(feature = "preferences")]
+            app.add_plugins(crate::preferences::PreferencesPlugin);
+        }
         #[cfg(host)]
         app.add_plugins((
             FeaturePlugin::<crate::Feature>::default(),
@@ -118,7 +123,7 @@ impl Plugin for SessionClientPlugin {
     }
 }
 
-#[cfg(all(host, not(target_os = "android")))]
+#[cfg(host)]
 fn prewarm(mut commands: Commands) {
     commands.spawn(PrewarmPage::exact(
         vmux_api::VmuxRoute::SESSIONS_ROOT,
@@ -132,7 +137,7 @@ fn prewarm(mut commands: Commands) {
     ));
 }
 
-#[cfg(all(host, not(target_os = "android")))]
+#[cfg(host)]
 fn spawn_store_validator(mut commands: Commands) {
     commands.spawn(WorkspaceRestoreValidator::unique::<crate::SessionId>(
         "Session ID",
@@ -146,7 +151,7 @@ fn spawn_store_validator(mut commands: Commands) {
     ));
 }
 
-#[cfg(all(host, not(target_os = "android")))]
+#[cfg(host)]
 fn register_route(mut commands: Commands) {
     commands.spawn(HostSpawnRoute::subtree(vmux_api::VmuxRoute::SESSIONS_ROOT));
     commands.spawn(HostSpawnRoute::page(crate::Route::SETUP_URL));

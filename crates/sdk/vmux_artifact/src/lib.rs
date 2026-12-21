@@ -14,3 +14,4 @@ mod driver;
 #[cfg(feature = "jobs")]
 pub mod http;
 pub mod package_path;
+mod platform;

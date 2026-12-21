@@ -47,6 +47,8 @@ mod install;
 #[cfg(all(feature = "host", not(target_os = "ios")))]
 pub mod match_pattern;
 #[cfg(all(feature = "host", not(target_os = "ios")))]
+pub mod platform;
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub mod protocol;
 #[cfg(all(feature = "host", not(target_os = "ios")))]
 pub mod store;

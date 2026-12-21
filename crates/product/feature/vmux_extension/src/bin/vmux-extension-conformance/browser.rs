@@ -1,11 +1,9 @@
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 use vmux_extension::ChromeExtensionId;
+use vmux_extension::platform::{ConformancePlatform, Host};
 
 use super::CHROMIUM_MAJOR;
 use super::fixture;
@@ -59,7 +57,7 @@ pub(super) fn build_browser_command(
             format!("chrome-extension://{extension_id}/echo.html"),
         ]);
     } else {
-        link_debug_cef_framework(&child_home)?;
+        Host::link_debug_cef_framework(&child_home)?;
         fixture::install_vmux_fixture(&child_home, extension, &extension_id, extensions_root)?;
         command
             .env("VMUX_EXTENSION_CONFORMANCE", "1")
@@ -86,7 +84,7 @@ pub(super) fn persist_diagnostics(
         std::fs::remove_dir_all(&destination).map_err(|error| error.to_string())?;
     }
     std::fs::create_dir_all(&destination).map_err(|error| error.to_string())?;
-    secure_directory(&destination)?;
+    Host::secure_directory(&destination)?;
     copy_diagnostic_file(stderr_path, &destination.join("stderr.log"))?;
     if let Some(home) = vmux_home {
         let data = vmux_data_dir(home)?;
@@ -125,20 +123,14 @@ fn vmux_build_profile() -> Result<String, String> {
     Ok(profile)
 }
 
-#[cfg(target_os = "macos")]
 fn vmux_data_dir(home: &Path) -> Result<PathBuf, String> {
-    Ok(home
-        .join("Library/Application Support")
-        .join(vmux_data_suffix()?))
+    Ok(Host::vmux_data_dir(home, &vmux_data_suffix()?))
 }
 
-#[cfg(not(target_os = "macos"))]
-fn vmux_data_dir(home: &Path) -> Result<PathBuf, String> {
-    Ok(home.join("tmp").join(vmux_data_suffix()?))
-}
-
-#[cfg(unix)]
 pub(super) fn terminate_vmux_service(home: &Path) -> Result<(), String> {
+    if !Host::supports_process_signals() {
+        return Ok(());
+    }
     let pid_path = vmux_data_dir(home)?.join(format!(
         "services/vmux-{}-{}.pid",
         vmux_build_profile()?,
@@ -165,45 +157,22 @@ pub(super) fn terminate_vmux_service(home: &Path) -> Result<(), String> {
     if pid <= 1 {
         return Err(format!("invalid vmux service PID: {pid}"));
     }
-    signal_process(pid, libc::SIGTERM)?;
+    Host::terminate_process(pid)?;
     let started = Instant::now();
-    while process_exists(pid) && started.elapsed() < Duration::from_secs(2) {
+    while Host::process_exists(pid) && started.elapsed() < Duration::from_secs(2) {
         std::thread::sleep(Duration::from_millis(20));
     }
-    if process_exists(pid) {
-        signal_process(pid, libc::SIGKILL)?;
+    if Host::process_exists(pid) {
+        Host::kill_process(pid)?;
         let started = Instant::now();
-        while process_exists(pid) && started.elapsed() < Duration::from_secs(1) {
+        while Host::process_exists(pid) && started.elapsed() < Duration::from_secs(1) {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-    if process_exists(pid) {
+    if Host::process_exists(pid) {
         return Err(format!("vmux service {pid} did not exit after SIGKILL"));
     }
     Ok(())
-}
-
-#[cfg(not(unix))]
-pub(super) fn terminate_vmux_service(_home: &Path) -> Result<(), String> {
-    Ok(())
-}
-
-#[cfg(unix)]
-fn signal_process(pid: i32, signal: i32) -> Result<(), String> {
-    if unsafe { libc::kill(pid, signal) } == 0 {
-        return Ok(());
-    }
-    let error = std::io::Error::last_os_error();
-    if error.raw_os_error() == Some(libc::ESRCH) {
-        Ok(())
-    } else {
-        Err(error.to_string())
-    }
-}
-
-#[cfg(unix)]
-fn process_exists(pid: i32) -> bool {
-    unsafe { libc::kill(pid, 0) == 0 }
 }
 
 fn copy_diagnostic_directory(source: &Path, destination: &Path) -> Result<(), String> {
@@ -233,57 +202,13 @@ fn copy_diagnostic_directory(source: &Path, destination: &Path) -> Result<(), St
 fn copy_diagnostic_file(source: &Path, destination: &Path) -> Result<(), String> {
     if let Some(parent) = destination.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        secure_directory(parent)?;
+        Host::secure_directory(parent)?;
     }
     match std::fs::copy(source, destination) {
-        Ok(_) => secure_file(destination),
+        Ok(_) => Host::secure_file(destination),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.to_string()),
     }
-}
-
-#[cfg(unix)]
-fn secure_directory(path: &Path) -> Result<(), String> {
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
-        .map_err(|error| error.to_string())
-}
-
-#[cfg(not(unix))]
-fn secure_directory(_path: &Path) -> Result<(), String> {
-    Ok(())
-}
-
-#[cfg(unix)]
-fn secure_file(path: &Path) -> Result<(), String> {
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-        .map_err(|error| error.to_string())
-}
-
-#[cfg(not(unix))]
-fn secure_file(_path: &Path) -> Result<(), String> {
-    Ok(())
-}
-
-#[cfg(target_os = "macos")]
-fn link_debug_cef_framework(home: &Path) -> Result<(), String> {
-    let real_home = std::env::var_os("HOME").ok_or("HOME is not set")?;
-    let source =
-        PathBuf::from(real_home).join(".local/share/Chromium Embedded Framework.framework");
-    if !source.is_dir() {
-        return Err(format!(
-            "CEF framework not found at {}; run make setup-cef",
-            source.display()
-        ));
-    }
-    let destination = home.join(".local/share/Chromium Embedded Framework.framework");
-    let parent = destination.parent().ok_or("CEF link has no parent")?;
-    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    std::os::unix::fs::symlink(source, destination).map_err(|error| error.to_string())
-}
-
-#[cfg(not(target_os = "macos"))]
-fn link_debug_cef_framework(_home: &Path) -> Result<(), String> {
-    Ok(())
 }
 
 pub(super) fn verify_chromium_major(browser: &Path) -> Result<(), String> {

@@ -5,6 +5,8 @@ use bevy::window::{MonitorSelection, WindowMode, WindowPosition};
 use vmux_ecs::{LastActivatedAt, PageMetadata, PipelinePlugin, PresentSet};
 use vmux_layout::stack::{CloseStackRequest, Stack};
 
+use crate::platform::{ExtensionPlatform, Host};
+
 use super::super::manager_page::popup;
 use super::super::model::{ExtensionModel, ExtensionTabId, ExtensionWindowId};
 use super::super::project::ExtensionProjectionSet;
@@ -53,7 +55,7 @@ fn open(
 ) {
     for request in requests.read() {
         let mut urls = request.urls.iter().cloned();
-        if cfg!(target_os = "macos")
+        if Host::supports_native_popups()
             && request.window_type == "popup"
             && let Some(url) = urls.next()
         {
