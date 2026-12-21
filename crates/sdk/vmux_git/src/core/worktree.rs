@@ -1,4 +1,4 @@
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use crate::core::repository::{GitCommand, GitError};
@@ -68,15 +68,7 @@ impl RepositoryWorktreeLock {
         let path = CheckoutInfo::try_from(root)?
             .common_dir
             .join("vmux-worktrees.lock");
-        let file = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .write(true)
-            .truncate(false)
-            .open(&path)
-            .map_err(|error| GitError(format!("failed to open worktree lock: {error}")))?;
-        Host::lock_worktree_file(&file)?;
-        Ok(Self(file))
+        Ok(Self(crate::driver::GitFsIo::open_worktree_lock(&path)?))
     }
 }
 

@@ -1,4 +1,4 @@
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -59,6 +59,18 @@ impl GitFsIo {
             .prefix(".vmux-project-")
             .tempdir_in(parent)
             .map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn open_worktree_lock(path: &Path) -> Result<File, GitError> {
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(path)
+            .map_err(|error| GitError(format!("failed to open worktree lock: {error}")))?;
+        Host::lock_worktree_file(&file)?;
+        Ok(file)
     }
 
     const MAX_GIT_POINTER_BYTES: u64 = 64 * 1024;
@@ -156,7 +168,7 @@ impl GitFsIo {
         if metadata.len() > max_bytes {
             return Ok(Err(metadata.len()));
         }
-        let mut options = OpenOptions::new();
+        let mut options = std::fs::OpenOptions::new();
         options.read(true);
         Host::apply_regular_read_flags(&mut options);
         let mut file = options

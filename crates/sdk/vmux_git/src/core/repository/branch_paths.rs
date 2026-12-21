@@ -80,14 +80,8 @@ impl GitRepositoryOps<'_> {
         let mut command = GitCommand::command(&self.0.0);
         command
             .env("GIT_LITERAL_PATHSPECS", "1")
-            .arg("ls-files")
-            .arg("--others")
-            .arg("--exclude-standard")
-            .arg("-z")
-            .arg("--");
-        for path in paths {
-            command.arg(path);
-        }
+            .args(["ls-files", "--others", "--exclude-standard", "-z", "--"])
+            .args(paths);
         let output = GitCommand::output(&mut command)?;
         if !output.status.success() {
             return Err(GitCommand::error(
