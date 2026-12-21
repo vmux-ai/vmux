@@ -463,7 +463,7 @@ mod tests {
         let worker = root.join("worker");
         fs::write(
             &worker,
-            "#!/bin/sh\nprintf '%s' \"$$\" > pid\nexec sleep 60\n",
+            "#!/bin/sh\nprintf '%s' \"$$\" > pid.pending && mv pid.pending pid\nexec sleep 60\n",
         )
         .unwrap();
         fs::set_permissions(&worker, fs::Permissions::from_mode(0o755)).unwrap();

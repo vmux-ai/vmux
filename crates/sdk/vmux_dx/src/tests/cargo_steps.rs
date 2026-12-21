@@ -248,7 +248,7 @@ fn canceled_cargo_probe_drains_its_process_and_retains_the_target_until_completi
     let step = fixture.cargo(&["build"]);
     fixture.program(
         "sccache",
-        "printf '%s' \"$$\" > \"$VMUX_CARGO_FIXTURE/probe-pid\"; exec /bin/sleep 30",
+        "printf '%s' \"$$\" > \"$VMUX_CARGO_FIXTURE/probe-pid.pending\" && mv \"$VMUX_CARGO_FIXTURE/probe-pid.pending\" \"$VMUX_CARGO_FIXTURE/probe-pid\"; exec /bin/sleep 30",
     );
     fixture
         .app
