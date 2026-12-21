@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::task::Waker;
 
 use agent_client_protocol::schema::v1::SessionUpdate;
+use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Commands, Component, On, Query};
 use tokio::sync::{mpsc, oneshot};
 use vmux_api::protocol::{AcpSessionConfig, AgentRunStatus, ServiceMessage, SharedEvent};
@@ -13,6 +14,16 @@ use vmux_session::SessionId;
 use super::projection::ApprovalDetailsRequest;
 use super::{AcpStartupFailed, AcpStartupReady};
 use crate::driver::acp::{AcpConfigStateInput, AcpSelectedConfigInput, AcpShared};
+
+pub(super) struct StatePlugin;
+
+impl Plugin for StatePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(project_config)
+            .add_observer(project_status)
+            .add_observer(project_approval);
+    }
+}
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct AcpSessionConfigs(pub(crate) Vec<AcpSessionConfig>);
@@ -79,7 +90,7 @@ pub(crate) struct AcpHistoryReplay {
     pub(crate) active: bool,
 }
 
-pub(super) fn project_config(
+fn project_config(
     mut trigger: On<ChannelReceived<AcpProjectionEvent>>,
     mut sessions: Query<(&SessionId, &AcpSessionShared, &mut AcpSessionConfigs)>,
 ) {
@@ -165,7 +176,7 @@ pub(super) fn project_config(
     }
 }
 
-pub(super) fn project_status(
+fn project_status(
     mut trigger: On<ChannelReceived<AcpProjectionEvent>>,
     mut sessions: Query<(
         &SessionId,
@@ -239,7 +250,7 @@ pub(super) fn project_status(
     }
 }
 
-pub(super) fn project_approval(
+fn project_approval(
     mut trigger: On<ChannelReceived<AcpProjectionEvent>>,
     mut sessions: Query<(&SessionId, &AcpSessionShared, &mut AcpApprovalState)>,
 ) {
