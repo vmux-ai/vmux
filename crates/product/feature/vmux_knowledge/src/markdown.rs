@@ -1,14 +1,14 @@
 use vmux_api::knowledge::{KnowledgeProperty, KnowledgePropertyKind};
 use vmux_markdown::{FrontmatterMetadata, PropertyKind};
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub use frontmatter::Frontmatter;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub(crate) use links::{LinkText, NoteBlocks, VaultLinkPath};
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod frontmatter;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod links;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

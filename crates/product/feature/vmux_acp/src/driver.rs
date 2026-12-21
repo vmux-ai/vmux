@@ -1,28 +1,28 @@
-#[cfg(all(feature = "service", not(target_os = "ios")))]
+#[cfg(feature = "service")]
 pub(crate) mod acp;
-#[cfg(all(feature = "app", not(target_os = "ios")))]
+#[cfg(feature = "app")]
 pub(crate) mod approval;
-#[cfg(all(feature = "service", not(target_os = "ios")))]
+#[cfg(feature = "service")]
 pub(crate) mod broker;
-#[cfg(all(feature = "service", not(target_os = "ios")))]
+#[cfg(feature = "service")]
 pub(crate) mod catalog;
-#[cfg(all(feature = "app", not(target_os = "ios")))]
+#[cfg(feature = "app")]
 pub(crate) mod codex;
-#[cfg(all(feature = "app", not(target_os = "ios")))]
+#[cfg(feature = "app")]
 pub(crate) mod conversation;
-#[cfg(all(feature = "app", not(target_os = "ios")))]
+#[cfg(feature = "app")]
 pub(crate) mod fs;
-#[cfg(all(feature = "app", not(target_os = "ios")))]
+#[cfg(feature = "app")]
 pub(crate) mod mcp;
-#[cfg(all(feature = "app", not(target_os = "ios")))]
+#[cfg(feature = "app")]
 pub(crate) mod package;
-#[cfg(all(feature = "service", not(target_os = "ios")))]
+#[cfg(feature = "service")]
 pub(crate) mod remote;
-#[cfg(all(feature = "service", not(target_os = "ios")))]
+#[cfg(feature = "service")]
 pub(crate) mod remote_file;
-#[cfg(all(feature = "service", not(target_os = "ios")))]
+#[cfg(feature = "service")]
 pub(crate) mod remote_task;
-#[cfg(all(feature = "service", not(target_os = "ios")))]
+#[cfg(feature = "service")]
 pub(crate) mod service;
-#[cfg(all(feature = "service", not(target_os = "ios")))]
+#[cfg(feature = "service")]
 mod service_connection;

@@ -9,7 +9,7 @@ pub struct McpToolPlugin;
 
 impl Plugin for McpToolPlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(not(target_os = "ios"))]
+        #[cfg(feature = "host")]
         app.add_plugins(crate::mcp_inventory::McpInventoryPlugin);
         app.add_systems(Startup, spawn);
     }
@@ -19,11 +19,11 @@ fn spawn(mut commands: Commands) {
     let provider = commands
         .spawn(ToolProviderBinding::new::<crate::Feature>(0))
         .id();
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(feature = "host")]
     commands
         .entity(provider)
         .insert(vmux_tool::observation::Handler);
-    #[cfg(target_os = "ios")]
+    #[cfg(not(feature = "host"))]
     let _ = provider;
 }
 
@@ -63,11 +63,13 @@ pub enum McpTransport {
     Sse,
 }
 
+#[cfg(feature = "host")]
 pub struct McpConfigDocument {
     document: serde_json::Value,
     toml: bool,
 }
 
+#[cfg(feature = "host")]
 impl McpConfigDocument {
     pub fn parse(source: &str) -> Result<Self, String> {
         if let Ok(document) = serde_json::from_str::<serde_json::Value>(source) {

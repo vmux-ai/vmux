@@ -1,34 +1,38 @@
 #![allow(clippy::type_complexity)]
 
+#[cfg(feature = "ui")]
 use bevy_app::{App, Plugin};
+#[cfg(feature = "host")]
 pub use cli::McpCliPlugin;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub use cli_tools::ToolCliPlugin;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub use connection::McpConnectionPlugin;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub use connector_tools::ConnectorToolPlugin;
+#[cfg(feature = "host")]
 pub use disclosure::ToolDisclosureMode;
 pub use dotfiles::*;
 pub use mcp::*;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub use mcp_config::{
     McpAuthSpec, McpConfigFile, McpConfigScope, McpDisclosure, McpLayerInput, McpResolvedServer,
     McpServerOverride, McpServerPatch, McpServerSpec, McpTrustStore, McpWorkspaceRoot,
 };
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub use mcp_gateway::{ExternalListOutcome, ExternalToolDefinition, McpGateway, McpGatewayHandle};
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub use mcp_oauth::{McpOauthFlow, McpOauthStatus};
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub use mcp_proxy::McpProxy;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub use mcp_registry::{
     McpApproveTrust, McpDeleteEntry, McpMutationResult, McpRegistryPlugin, McpResolvedServers,
     McpSaveEntry,
 };
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub use mcp_sync::{McpDoctor, McpSync, McpSyncAgent};
+#[cfg(feature = "ui")]
 use vmux_feature::manifest::FeaturePlugin;
 pub use vmux_tool::{
     CONNECTORS_URL, ConnectionSet, ConnectorAccess, ConnectorConnectionCompleted, EXTENSIONS_URL,
@@ -38,81 +42,87 @@ pub use vmux_tool::{
 #[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod apply;
+#[cfg(feature = "host")]
 mod bridge;
+#[cfg(feature = "host")]
 mod cli;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod cli_tools;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod command_bar;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod connection;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod connector_remote;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod connector_tools;
-#[cfg(any(target_os = "ios", target_os = "macos"))]
+#[cfg(feature = "ui")]
 mod connectors;
+#[cfg(feature = "host")]
 pub mod disclosure;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod dotfile_inventory;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod dotfile_ops;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod dotfile_staging;
 mod dotfiles;
-#[cfg(any(target_os = "ios", target_os = "macos"))]
+#[cfg(feature = "ui")]
 mod extension;
-#[cfg(target_os = "macos")]
+#[cfg(feature = "host")]
 mod host;
 mod mcp;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub mod mcp_config;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub mod mcp_gateway;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod mcp_inventory;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub mod mcp_oauth;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod mcp_oauth_storage;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub mod mcp_proxy;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub mod mcp_registry;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub mod mcp_sync;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod oauth;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod oauth_callback;
-#[cfg(target_os = "macos")]
+#[cfg(feature = "host")]
 mod open;
-#[cfg(target_os = "macos")]
+#[cfg(feature = "host")]
 mod presentation;
+#[cfg(feature = "host")]
 pub mod protocol;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod proxy;
+#[cfg(feature = "host")]
 mod request;
-#[cfg(any(target_os = "ios", target_os = "macos"))]
+#[cfg(feature = "ui")]
 mod route;
-#[cfg(any(target_os = "ios", target_os = "macos"))]
+#[cfg(feature = "ui")]
 mod ui;
 
+#[cfg(feature = "ui")]
 #[vmux_page::page]
 pub struct McpToolsPlugin;
 
+#[cfg(feature = "ui")]
 impl Plugin for McpToolsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             FeaturePlugin::<vmux_tool::Feature>::default(),
             FeaturePlugin::<Feature>::default(),
+            ui::ToolsPage::plugin(),
         ));
-        #[cfg(any(target_os = "ios", target_os = "macos"))]
-        app.add_plugins(ui::ToolsPage::plugin());
 
-        #[cfg(target_os = "macos")]
+        #[cfg(feature = "host")]
         app.add_plugins(
             vmux_ecs::page::PageManifestOps(&Self::manifest())
                 .plugin()
@@ -129,15 +139,13 @@ impl Plugin for McpToolsPlugin {
             mcp::McpToolPlugin,
             dotfiles::DotfileToolPlugin,
         ));
-        #[cfg(not(target_os = "ios"))]
-        app.add_plugins((apply::ApplyPlugin, McpRegistryPlugin));
-
-        #[cfg(not(target_os = "ios"))]
-        app.add_plugins(command_bar::CommandBarPlugin);
-
-        #[cfg(target_os = "macos")]
-        app.add_plugins(host::ToolHostPlugin);
-        #[cfg(not(target_os = "ios"))]
-        app.add_plugins(ConnectorToolPlugin);
+        #[cfg(feature = "host")]
+        app.add_plugins((
+            apply::ApplyPlugin,
+            McpRegistryPlugin,
+            command_bar::CommandBarPlugin,
+            host::ToolHostPlugin,
+            ConnectorToolPlugin,
+        ));
     }
 }

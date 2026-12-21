@@ -7,14 +7,14 @@ use vmux_ecs::{Active, BaseRevision, Cwd, Operation, OperationError, OperationSt
 use vmux_session::{AgentId, Session};
 
 pub use self::grants::Grants;
-#[cfg(any(test, all(feature = "app", not(target_os = "ios"))))]
+#[cfg(any(test, feature = "app"))]
 pub(crate) use self::grants::Records;
 
-#[cfg(all(feature = "app", not(target_os = "ios")))]
+#[cfg(feature = "app")]
 pub(crate) mod codec;
 mod grants;
 mod receipts;
-#[cfg(all(feature = "app", not(target_os = "ios")))]
+#[cfg(feature = "app")]
 pub(crate) mod sync;
 
 pub struct ApprovalPlugin;

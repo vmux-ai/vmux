@@ -1,5 +1,6 @@
 use vmux_api::VmuxRoute;
 use vmux_api::page_metadata::PageMetadata;
+#[cfg(feature = "host")]
 use vmux_tool::state::ToolsNavigateRequest;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -14,6 +15,7 @@ impl ToolRoute {
         Self::parse(&metadata.url)
     }
 
+    #[cfg(feature = "host")]
     pub(crate) fn from_request(request: &ToolsNavigateRequest) -> Option<Self> {
         Self::parse(&request.url)
     }
