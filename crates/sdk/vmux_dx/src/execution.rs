@@ -2,9 +2,6 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::io::{Read, Write};
-use std::os::unix::process::CommandExt;
-#[cfg(any(feature = "development", test))]
-use std::os::unix::process::ExitStatusExt;
 #[cfg(any(feature = "development", test))]
 use std::process::ExitStatus;
 use std::process::{Command, Output, Stdio};
@@ -13,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use crate::Result;
+use crate::platform::{DxPlatform, Host};
 use crate::signals::SignalDriver;
 
 pub struct Execution {
@@ -27,7 +25,7 @@ impl Execution {
     #[cfg(any(feature = "development", test))]
     pub fn run(&mut self) -> Result<()> {
         SignalDriver::check()?;
-        self.command.process_group(0);
+        Host::configure_process_group(&mut self.command);
         if !crate::driver::tui::LiveProgress::is_quiet() {
             let mut child = self.command.spawn()?;
             let mut group = SignalDriver::track(child.id());
@@ -134,10 +132,8 @@ impl Execution {
 
     pub fn output_any(&mut self, input: Option<&[u8]>) -> Result<Output> {
         SignalDriver::check()?;
-        self.command
-            .process_group(0)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        Host::configure_process_group(&mut self.command);
+        self.command.stdout(Stdio::piped()).stderr(Stdio::piped());
         if input.is_some() {
             self.command.stdin(Stdio::piped());
         }
@@ -157,10 +153,9 @@ impl Execution {
         let status = group.wait(&mut child, true);
         let stdout = out.join().map_err(|_| "Command output reader panicked")??;
         let stderr = err.join().map_err(|_| "Command error reader panicked")??;
-        let input = if let Some(input) = input {
-            input.join().map_err(|_| "Command input writer panicked")?
-        } else {
-            Ok(())
+        let input = match input {
+            Some(handle) => handle.join().map_err(|_| "Command input writer panicked")?,
+            None => Ok(()),
         };
         SignalDriver::check()?;
         let status = status?;
@@ -252,10 +247,9 @@ impl Failure {
 
     #[cfg(any(feature = "development", test))]
     pub(crate) fn status(status: ExitStatus) -> Self {
-        let code = match status.code() {
-            Some(code) => code,
-            None => 128 + status.signal().unwrap_or(1),
-        };
+        let code = status
+            .code()
+            .unwrap_or_else(|| 128 + Host::exit_status_signal(status).unwrap_or(1));
         Self {
             code,
             message: format!("Build command exited with {code}"),

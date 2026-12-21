@@ -1,4 +1,5 @@
 use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -8,6 +9,7 @@ use super::{Directory, Original, Phase, ProbeSlot, Requests, Slot, Step};
 use crate::debug::{Facts, Failed, IoWriter};
 use crate::driver::debug::{CreateDirectory, ProbeOutput, ProbeProcess, RunProcess};
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 
 pub(super) struct InvocationPlugin;
 
@@ -83,10 +85,10 @@ fn cache(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
             continue;
         }
         let cache = match settings.0.get("VMUX_CEF_SDK_CACHE") {
-            Some(path) if !path.is_empty() => Some(std::path::PathBuf::from(path)),
+            Some(path) if !path.is_empty() => Some(PathBuf::from(path)),
             _ if settings.0.get("CI") != Some(OsStr::new("true")) => {
                 let home = match settings.0.required("HOME") {
-                    Ok(home) => std::path::PathBuf::from(home),
+                    Ok(home) => PathBuf::from(home),
                     Err(error) => {
                         io.commands
                             .entity(entity)
@@ -94,15 +96,10 @@ fn cache(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
                         continue;
                     }
                 };
-                Some(if cfg!(target_os = "macos") {
-                    home.join("Library/Caches/Vmux/cef-sdk")
-                } else {
-                    let root = match settings.0.get("XDG_CACHE_HOME") {
-                        Some(path) => std::path::PathBuf::from(path),
-                        None => home.join(".cache"),
-                    };
-                    root.join("vmux/cef-sdk")
-                })
+                Some(Host::cef_sdk_cache_dir(
+                    &home,
+                    settings.0.get("XDG_CACHE_HOME").map(Path::new),
+                ))
             }
             _ => None,
         };

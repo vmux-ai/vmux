@@ -1,6 +1,5 @@
 use std::fs::{File, OpenOptions};
 use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -10,6 +9,7 @@ use vmux_job::blocking::Lane;
 
 use crate::driver::storage::{Done, StorageJob};
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 use crate::temporary::Temporary;
 
 #[derive(Component, Clone)]
@@ -65,9 +65,10 @@ impl Job for WriteArchive {
         if vmux_job::blocking::BlockingCancellation::canceled() {
             return Err(Failure::message("Packaging canceled"));
         }
-        let binary = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        let mut options = OpenOptions::new();
+        options.read(true);
+        Host::apply_nofollow_nonblock(&mut options);
+        let binary = options
             .open(self.binary)
             .map_err(|error| Failure::message(error.to_string()))?;
         let metadata = binary
@@ -120,9 +121,10 @@ impl Job for ReadArchive {
         if vmux_job::blocking::BlockingCancellation::canceled() {
             return Err(Failure::message("Packaging canceled"));
         }
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        let mut options = OpenOptions::new();
+        options.read(true);
+        Host::apply_nofollow_nonblock(&mut options);
+        let file = options
             .open(self.0)
             .map_err(|error| Failure::message(error.to_string()))?;
         if !file

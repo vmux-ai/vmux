@@ -12,6 +12,7 @@ use crate::driver::cli_package::CreateTemporary;
 use crate::driver::storage::{Capture, ReadFile, ToolOutput};
 use crate::driver::tooling::CreateDirectory;
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 use crate::repository::Checkout;
 
 pub(super) struct StagePlugin;
@@ -39,7 +40,7 @@ fn compile(
             continue;
         }
         if *phase == Phase::Start {
-            if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            if !Host::is_macos_arm64() {
                 io.fail(
                     entity,
                     Failure::message(
@@ -131,7 +132,7 @@ fn prepare(
             continue;
         };
         if *phase == Phase::Start {
-            if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            if !Host::is_macos_arm64() {
                 io.fail(
                     entity,
                     Failure::message(

@@ -1,9 +1,9 @@
-use std::os::unix::process::CommandExt;
 use std::process::{Child, Stdio};
 
 use crate::Result;
 use crate::driver::fs::DxFsIo;
 use crate::execution::Execution;
+use crate::platform::{DxPlatform, Host};
 use crate::serve::ServePlan;
 use crate::signals::SignalDriver;
 use crate::ts_codegen::TsRustSync;
@@ -35,10 +35,8 @@ impl Native {
                 && let Some(watch_args) = plan.tailwind_watch_args()
             {
                 let mut watch_cmd = self.env_command(&binary, &tailwind.target.root);
-                watch_cmd
-                    .args(&watch_args)
-                    .stdin(Stdio::null())
-                    .process_group(0);
+                watch_cmd.args(&watch_args).stdin(Stdio::null());
+                Host::configure_process_group(&mut watch_cmd);
                 let child = watch_cmd.spawn()?;
                 Some(ChildGuard { child })
             } else {
@@ -69,8 +67,8 @@ impl Native {
                         .arg("--out")
                         .arg(&codegen.out)
                         .arg("--watch")
-                        .stdin(Stdio::null())
-                        .process_group(0);
+                        .stdin(Stdio::null());
+                    Host::configure_process_group(&mut watch);
                     if let Ok(child) = watch.spawn() {
                         _codegen_watcher = Some(ChildGuard { child });
                     }
@@ -85,8 +83,8 @@ impl Native {
                     .env("VITE_VMUX_URL", &frontend.host_url)
                     .env("NEXT_PUBLIC_VMUX_TOKEN", &frontend.bridge_token)
                     .env("NEXT_PUBLIC_VMUX_URL", &frontend.host_url)
-                    .stdin(Stdio::null())
-                    .process_group(0);
+                    .stdin(Stdio::null());
+                Host::configure_process_group(&mut dev);
                 let child = dev.spawn()?;
                 _frontend_dev = Some(ChildGuard { child });
                 println!(

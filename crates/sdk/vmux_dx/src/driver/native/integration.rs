@@ -1,11 +1,11 @@
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use super::Native;
 use crate::Result;
 use crate::execution::Execution;
+use crate::platform::{DxPlatform, Host};
 
 impl Native {
     pub fn internal(&self, task: &str, args: &[OsString]) -> Result<()> {
@@ -86,7 +86,7 @@ impl Native {
             &hook,
             "#!/bin/sh\nexec \"$(git rev-parse --show-toplevel)/scripts/hooks/pre-push\" \"$@\"\n",
         )?;
-        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755))?;
+        Host::set_permissions_mode(&hook, 0o755)?;
         Ok(())
     }
 

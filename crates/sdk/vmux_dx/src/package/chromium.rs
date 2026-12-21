@@ -17,12 +17,12 @@ use crate::driver::storage::PathMetadata;
 use crate::driver::storage::ReadDirectory;
 use crate::driver::storage::ReadFile;
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 use crate::repository::Checkout;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use std::ffi::OsStr;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 pub(super) struct ChromiumPlugin;
@@ -157,9 +157,10 @@ fn validate_cef(
             {
                 continue;
             };
-            executable = value.0.as_ref().is_some_and(|metadata| {
-                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-            });
+            executable = value
+                .0
+                .as_ref()
+                .is_some_and(|metadata| metadata.is_file() && Host::is_executable(metadata));
             io.commands.entity(receipt).despawn();
         }
         let mut arm64 = false;

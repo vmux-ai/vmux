@@ -25,12 +25,12 @@ use crate::driver::storage::Capture;
 use crate::driver::storage::Open;
 use crate::driver::storage::OpenedFile;
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use std::ffi::OsString;
 use std::fs::OpenOptions;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use vmux_ecs::JobWake;
 
@@ -326,12 +326,8 @@ fn locks(
             }
             planned = true;
             let mut options = OpenOptions::new();
-            options
-                .create(true)
-                .read(true)
-                .write(true)
-                .truncate(false)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+            options.create(true).read(true).write(true).truncate(false);
+            Host::apply_nofollow_nonblock(&mut options);
             io.commands.entity(profile).insert(Opening);
             io.request(
                 Open(path.0.join(".cargo-lock"), options),

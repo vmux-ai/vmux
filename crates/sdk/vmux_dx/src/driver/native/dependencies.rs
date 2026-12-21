@@ -1,11 +1,11 @@
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::Result;
 use crate::execution::Execution;
+use crate::platform::{DxPlatform, Host};
 use crate::project_config::{DxProjectConfig, DxProjectConfigOps};
 
 use super::Native;
@@ -51,7 +51,7 @@ impl Native {
         }
     }
 
-    pub(super) fn download(&self, url: &str, path: &std::path::Path) -> Result<()> {
+    pub(super) fn download(&self, url: &str, path: &Path) -> Result<()> {
         let mut command = self.command("curl");
         command
             .args([
@@ -78,7 +78,7 @@ impl Native {
         if !has_cef {
             return Ok(());
         }
-        if cfg!(target_os = "macos") {
+        if Host::is_macos() {
             self.install_cef()?;
         } else if !self
             .home()?
@@ -176,12 +176,7 @@ impl Native {
             self.expose_tool(&destination)?;
             return Ok(());
         }
-        let asset = match (cfg!(target_os = "macos"), cfg!(target_arch = "aarch64")) {
-            (true, true) => "dx-aarch64-apple-darwin.tar.gz",
-            (true, false) => "dx-x86_64-apple-darwin.tar.gz",
-            (false, true) => "dx-aarch64-unknown-linux-gnu.tar.gz",
-            (false, false) => "dx-x86_64-unknown-linux-gnu.tar.gz",
-        };
+        let asset = Host::dioxus_release_asset();
         let temporary = crate::temporary::Temporary::create(&std::env::temp_dir(), "vmux-dioxus")?;
         let archive = temporary.path().join(asset);
         let checksums = temporary.path().join("checksums");
@@ -227,23 +222,16 @@ impl Native {
 
     pub fn binaryen(&self) -> Result<()> {
         let version = self.version("BINARYEN_VERSION")?;
-        let base = if cfg!(target_os = "macos") {
-            self.home()?.join(".dx")
-        } else {
-            PathBuf::from(self.get("XDG_DATA_HOME", self.home()?.join(".local/share"))).join(".dx")
-        };
+        let home = self.home()?;
+        let xdg_data = self.env_get("XDG_DATA_HOME").map(PathBuf::from);
+        let base = Host::binaryen_home_dir(&home, xdg_data.as_deref());
         let directory = PathBuf::from(self.get("DX_HOME", base))
             .join("tools")
             .join(format!("binaryen-{version}"));
         if self.installed(directory.join("bin/wasm-opt").as_os_str(), &version) {
             return Ok(());
         }
-        let architecture = match (cfg!(target_os = "macos"), cfg!(target_arch = "aarch64")) {
-            (true, true) => "arm64-macos",
-            (true, false) => "x86_64-macos",
-            (false, true) => "aarch64-linux",
-            (false, false) => "x86_64-linux",
-        };
+        let architecture = Host::binaryen_architecture();
         let temporary =
             crate::temporary::Temporary::create(&std::env::temp_dir(), "vmux-binaryen")?;
         let archive = temporary.path().join("binaryen.tar.gz");
@@ -290,12 +278,7 @@ impl Native {
             self.expose_tool(&destination)?;
             return Ok(());
         }
-        let platform = match (cfg!(target_os = "macos"), cfg!(target_arch = "aarch64")) {
-            (true, true) => "macos-arm64",
-            (true, false) => "macos-x64",
-            (false, true) => "linux-arm64",
-            (false, false) => "linux-x64",
-        };
+        let platform = Host::tailwind_platform();
         let temporary =
             crate::temporary::Temporary::create(&std::env::temp_dir(), "vmux-tailwind")?;
         let downloaded = temporary.path().join("tailwindcss");
@@ -309,8 +292,8 @@ impl Native {
 
     fn install_binary(
         &self,
-        source: &std::path::Path,
-        destination: &std::path::Path,
+        source: &Path,
+        destination: &Path,
         version: &str,
         probe: &str,
     ) -> Result<()> {
@@ -321,7 +304,7 @@ impl Native {
         let temporary = crate::temporary::Temporary::create(directory, ".vmux-tool")?;
         let binary = temporary.path().join("binary");
         self.copy(source, &binary)?;
-        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755))?;
+        Host::set_permissions_mode(&binary, 0o755)?;
         if !self.installed_with(binary.as_os_str(), version, probe) {
             let mut command = self.command(&binary);
             command.arg(probe);
@@ -337,26 +320,17 @@ impl Native {
             return Err(format!("Downloaded tool did not match pin {version}: probe {probe} exited {}; stdout={stdout:?}; stderr={stderr:?}", output.status).into());
         }
         fs::rename(binary, destination)?;
-        if cfg!(target_os = "macos") {
-            let _ = self
-                .command("xattr")
-                .args(["-d", "com.apple.quarantine"])
-                .arg(destination)
-                .status();
-        }
+        Host::clear_quarantine(&self.env_snapshot(), &self.checkout.root, destination);
         Ok(())
     }
 
     fn tool_cache(&self) -> Result<PathBuf> {
-        Ok(if cfg!(target_os = "macos") {
-            self.home()?.join("Library/Caches/Vmux/tools")
-        } else {
-            PathBuf::from(self.get("XDG_CACHE_HOME", self.home()?.join(".cache")))
-                .join("vmux/tools")
-        })
+        let home = self.home()?;
+        let xdg_cache = self.env_get("XDG_CACHE_HOME").map(PathBuf::from);
+        Ok(Host::tool_cache_dir(&home, xdg_cache.as_deref()))
     }
 
-    fn expose_tool(&self, executable: &std::path::Path) -> Result<()> {
+    fn expose_tool(&self, executable: &Path) -> Result<()> {
         if let Some(path) = self.env_get("GITHUB_PATH") {
             let parent = executable.parent().ok_or("Missing tool directory")?;
             let value = parent.to_string_lossy();
@@ -407,7 +381,7 @@ impl Native {
             };
             results.push((name.clone(), status));
         }
-        if cfg!(target_os = "macos")
+        if Host::is_macos()
             && config
                 .as_ref()
                 .and_then(|c| DxProjectConfigOps(c).cef())
@@ -461,12 +435,11 @@ impl Native {
         }
         let cache = match self.env_get("VMUX_CEF_SDK_CACHE") {
             Some(path) if !path.is_empty() => Some(PathBuf::from(path)),
-            _ if !self.env_eq("CI", "true") => Some(if cfg!(target_os = "macos") {
-                self.home()?.join("Library/Caches/Vmux/cef-sdk")
-            } else {
-                PathBuf::from(self.get("XDG_CACHE_HOME", self.home()?.join(".cache")))
-                    .join("vmux/cef-sdk")
-            }),
+            _ if !self.env_eq("CI", "true") => {
+                let home = self.home()?;
+                let xdg_cache = self.env_get("XDG_CACHE_HOME").map(PathBuf::from);
+                Some(Host::cef_sdk_cache_dir(&home, xdg_cache.as_deref()))
+            }
             _ => None,
         };
         self.env_remove("CEF_PATH");

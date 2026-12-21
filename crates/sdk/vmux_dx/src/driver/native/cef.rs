@@ -1,10 +1,10 @@
 use sha2::Digest;
 use std::ffi::OsStr;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use crate::Result;
+use crate::platform::{DxPlatform, Host};
 use crate::target_lock::TargetLock;
 use crate::temporary::Temporary;
 
@@ -41,7 +41,7 @@ impl Native {
 
     pub fn validate_cef(&self, framework: &Path) -> Result<()> {
         let binary = framework.join("Chromium Embedded Framework");
-        if fs::metadata(&binary)?.permissions().mode() & 0o111 == 0 {
+        if !Host::is_executable(&fs::metadata(&binary)?) {
             return Err("CEF framework binary is not executable".into());
         }
         let version = self.cef_value("cef_version")?;
@@ -77,8 +77,8 @@ impl Native {
 
     pub fn install_cef(&self) -> Result<()> {
         let destination = self.framework()?;
-        if cfg!(target_os = "macos") {
-            if !cfg!(target_arch = "aarch64") {
+        if Host::is_macos() {
+            if !Host::is_macos_arm64() {
                 return Err("Custom CEF is published only for macOS ARM64".into());
             }
             if self.validate_cef(&destination).is_ok() {
@@ -180,15 +180,11 @@ impl Native {
         };
         self.cargo_environment()?;
         let installed = self.framework()?.join("Libraries").join(&cef.helper_bin);
+        let home = self.home()?;
+        let xdg_cache = self.env_get("XDG_CACHE_HOME").map(PathBuf::from);
         let cache = PathBuf::from(self.get(
             "VMUX_CEF_HELPER_CACHE",
-            if cfg!(target_os = "macos") {
-                self.home()?
-                    .join("Library/Caches/Vmux/cef-debug-render-process")
-            } else {
-                PathBuf::from(self.get("XDG_CACHE_HOME", self.home()?.join(".cache")))
-                    .join("vmux/cef-debug-render-process")
-            },
+            Host::cef_helper_cache_dir(&home, xdg_cache.as_deref()),
         ));
         fs::create_dir_all(&cache)?;
         let _lock = TargetLock::acquire(&self.checkout.root, &cache)?;
@@ -213,7 +209,7 @@ impl Native {
             let built = crate::repository::CheckoutOps(&self.checkout)
                 .directory("debug")
                 .join(&cef.helper_bin);
-            if fs::metadata(&built)?.permissions().mode() & 0o111 == 0 {
+            if !Host::is_executable(&fs::metadata(&built)?) {
                 return Err("CEF helper build produced no executable".into());
             }
             let temporary = cached.with_extension("tmp");
@@ -222,7 +218,7 @@ impl Native {
         }
         let temporary = installed.with_extension("tmp");
         self.copy(&cached, &temporary)?;
-        fs::set_permissions(&temporary, fs::Permissions::from_mode(0o755))?;
+        Host::set_permissions_mode(&temporary, 0o755)?;
         fs::rename(temporary, &installed)?;
         let temporary = stamp.with_extension("tmp");
         fs::write(&temporary, format!("{fingerprint}\n"))?;

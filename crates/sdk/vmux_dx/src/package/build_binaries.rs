@@ -19,13 +19,14 @@ use crate::driver::storage::Capture;
 use crate::driver::storage::ToolOutput;
 use crate::driver::tooling::CreateDirectory;
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 use crate::repository::Checkout;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use std::ffi::OsStr;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub(super) struct BuildBinariesPlugin;
 
@@ -91,16 +92,10 @@ fn prepare_cargo(
                 Some(PathBuf::from(path))
             } else if settings.0.get("CI") != Some(OsStr::new("true")) {
                 let home = PathBuf::from(settings.0.required("HOME")?);
-                Some(if cfg!(target_os = "macos") {
-                    home.join("Library/Caches/Vmux/cef-sdk")
-                } else {
-                    settings
-                        .0
-                        .get("XDG_CACHE_HOME")
-                        .map(PathBuf::from)
-                        .unwrap_or_else(|| home.join(".cache"))
-                        .join("vmux/cef-sdk")
-                })
+                Some(Host::cef_sdk_cache_dir(
+                    &home,
+                    settings.0.get("XDG_CACHE_HOME").map(Path::new),
+                ))
             } else {
                 None
             };

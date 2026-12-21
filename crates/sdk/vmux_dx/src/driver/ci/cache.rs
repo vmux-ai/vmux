@@ -1,5 +1,6 @@
 use super::fs::{Location, Written};
 use crate::ci::io::IoJob;
+use crate::platform::{DxPlatform, Host};
 use crate::temporary::Temporary;
 use std::path::{Path, PathBuf};
 use vmux_job::Job;
@@ -152,7 +153,7 @@ impl Files {
                     }
                 }
             }
-            std::os::unix::fs::symlink(link, destination).map_err(|error| error.to_string())?;
+            Host::create_symlink(&link, destination).map_err(|error| error.to_string())?;
         } else if metadata.is_file() {
             std::fs::hard_link(source, destination).map_err(|error| error.to_string())?;
         } else {

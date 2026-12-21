@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use super::Native;
 use crate::Result;
 use crate::execution::Execution;
+use crate::platform::{DxPlatform, Host};
 use crate::temporary::Temporary;
 
 impl Native {
@@ -43,7 +44,7 @@ impl Native {
     }
 
     fn prepare_cef_build(&self) -> Result<(PathBuf, PathBuf, String, String, String, String)> {
-        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        if !Host::is_macos_arm64() {
             return Err("CEF sources require macOS ARM64".into());
         }
         self.text("git-lfs", &[OsStr::new("--version")])?;

@@ -7,6 +7,7 @@ use vmux_ecs::cli::{CliInvocation, CliInvocationOps};
 use super::Plans;
 use crate::cargo;
 use crate::debug;
+use crate::platform::{DxPlatform, Host};
 use crate::project_config::{DxProjectConfig, DxProjectConfigOps};
 use crate::steps::{AutoTailwindStep, HelperStep, NativeToolsStep};
 
@@ -45,7 +46,7 @@ impl DesktopBundlePlans<'_, '_> {
         });
         let ops = DxProjectConfigOps(config);
         let (pkg, bin) = (ops.desktop_package(), ops.desktop_bin());
-        let mut app_args = if cfg!(target_os = "macos") {
+        let mut app_args = if Host::is_macos() {
             ["rustc", "-p", pkg, "--bin", bin]
                 .map(OsString::from)
                 .to_vec()
@@ -61,7 +62,7 @@ impl DesktopBundlePlans<'_, '_> {
             app_args.extend(["--features".into(), OsString::from(default_features)]);
         }
         app_args.append(forwarded);
-        if cfg!(target_os = "macos") && desktop.is_some_and(|d| d.macos_headerpad) {
+        if Host::is_macos() && desktop.is_some_and(|d| d.macos_headerpad) {
             app_args.extend(["--", "-C", "link-arg=-Wl,-headerpad,1000"].map(OsString::from));
         }
         let p = &mut self.plans;
@@ -86,7 +87,7 @@ impl DesktopBundlePlans<'_, '_> {
                 p.request(entity, tail, label, cargo::Run { arguments });
             }
         }
-        if cfg!(target_os = "macos") {
+        if Host::is_macos() {
             p.request(entity, tail, "Sign debug binaries", debug::Sign);
             p.request(entity, tail, "Bundle debug app", debug::Bundle);
         }

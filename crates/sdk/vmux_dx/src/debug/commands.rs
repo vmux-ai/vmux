@@ -25,13 +25,13 @@ use crate::driver::debug::PathMetadata;
 use crate::driver::debug::RunProcess;
 use crate::driver::debug::TemporaryValue;
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 use crate::steps::ResolvedExecutable;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use std::ffi::OsStr;
 use std::ffi::OsString;
-use std::os::unix::fs::PermissionsExt;
 use vmux_ecs::JobWake;
 
 pub(super) struct CommandsPlugin;
@@ -196,7 +196,7 @@ fn snapshot(mut requests: SnapshotRequests, facts: Facts, wake: Res<JobWake>, mu
                 *phase = SnapshotPhase::Inspect;
             }
             SnapshotPhase::Inspect => {
-                let valid = matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(Some(metadata))) if metadata.is_file() && metadata.len() <= 64 * 1024 * 1024 && metadata.permissions().mode() & 0o111 != 0);
+                let valid = matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(Some(metadata))) if metadata.is_file() && metadata.len() <= 64 * 1024 * 1024 && Host::is_executable(metadata));
                 if !valid {
                     io.commands.entity(entity).insert(Failed(Failure::message(
                         "Workspace provider build produced no bounded executable",
@@ -237,7 +237,7 @@ fn snapshot(mut requests: SnapshotRequests, facts: Facts, wake: Res<JobWake>, mu
                 *phase = SnapshotPhase::Check;
             }
             SnapshotPhase::Check => {
-                let valid = matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(Some(metadata))) if metadata.is_file() && metadata.len() <= 64 * 1024 * 1024 && metadata.permissions().mode() & 0o111 != 0);
+                let valid = matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(Some(metadata))) if metadata.is_file() && metadata.len() <= 64 * 1024 * 1024 && Host::is_executable(metadata));
                 if !valid {
                     io.commands.entity(entity).insert(Failed(Failure::message(
                         "Workspace executable snapshot is incomplete",

@@ -1,7 +1,5 @@
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 pub(crate) struct SourceFsIo;
@@ -58,12 +56,19 @@ impl SourceFsIo {
         fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_dir())
     }
 
-    pub(crate) fn read_to_string(path: &Path) -> std::io::Result<String> {
-        let mut options = OpenOptions::new();
+    fn open_nofollow(path: &Path) -> std::io::Result<File> {
+        let mut options = fs::OpenOptions::new();
         options.read(true);
         #[cfg(unix)]
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
-        let file = options.open(path)?;
+        std::os::unix::fs::OpenOptionsExt::custom_flags(
+            &mut options,
+            libc::O_NONBLOCK | libc::O_NOFOLLOW,
+        );
+        options.open(path)
+    }
+
+    pub(crate) fn read_to_string(path: &Path) -> std::io::Result<String> {
+        let file = Self::open_nofollow(path)?;
         if !file.metadata()?.is_file() {
             return Err(std::io::Error::other("CLI manifest must be a regular file"));
         }
@@ -76,11 +81,7 @@ impl SourceFsIo {
     }
 
     pub(crate) fn open_regular_nofollow(path: &Path) -> std::io::Result<File> {
-        let mut options = OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
-        let file = options.open(path)?;
+        let file = Self::open_nofollow(path)?;
         if !file.metadata()?.is_file() {
             return Err(std::io::Error::other(
                 "CLI compiler input must be a regular file",

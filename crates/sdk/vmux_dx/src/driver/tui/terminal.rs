@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use bevy_ecs::prelude::Resource;
 use vmux_tui_dom::{ThemePreset, ThemeStore};
 
+use crate::platform::{DxPlatform, Host, RawTerminal};
 use crate::tui_render::CockpitInput;
 
 pub(crate) struct Terminal;
@@ -38,18 +39,7 @@ impl Terminal {
     }
 
     pub(crate) fn size() -> (u16, u16) {
-        let mut size = libc::winsize {
-            ws_row: 0,
-            ws_col: 0,
-            ws_xpixel: 0,
-            ws_ypixel: 0,
-        };
-        let status = unsafe { libc::ioctl(libc::STDERR_FILENO, libc::TIOCGWINSZ, &mut size) };
-        if status == 0 && size.ws_col > 0 && size.ws_row > 0 {
-            (size.ws_col, size.ws_row)
-        } else {
-            (80, 24)
-        }
+        Host::terminal_size()
     }
 }
 
@@ -175,24 +165,13 @@ impl Drop for LiveWriter {
 }
 
 struct RawTerminalGuard {
-    original: libc::termios,
+    terminal: Option<RawTerminal>,
     alt_screen: bool,
 }
 
 impl RawTerminalGuard {
     fn enter(alt_screen: bool) -> io::Result<Self> {
-        let mut original = unsafe { std::mem::zeroed::<libc::termios>() };
-        if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut original) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let mut raw = original;
-        raw.c_iflag &= !libc::IXON;
-        raw.c_lflag &= !(libc::ICANON | libc::ECHO | libc::IEXTEN);
-        raw.c_cc[libc::VMIN] = 0;
-        raw.c_cc[libc::VTIME] = 0;
-        if unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &raw) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
+        let terminal = Host::enter_raw_terminal()?;
         let mut stderr = io::stderr().lock();
         if alt_screen {
             let _ = stderr.write_all(b"\x1b[?1049h\x1b[2J\x1b[H\x1b[?25l");
@@ -201,7 +180,7 @@ impl RawTerminalGuard {
         }
         let _ = stderr.flush();
         Ok(Self {
-            original,
+            terminal: Some(terminal),
             alt_screen,
         })
     }
@@ -209,9 +188,7 @@ impl RawTerminalGuard {
 
 impl Drop for RawTerminalGuard {
     fn drop(&mut self) {
-        unsafe {
-            let _ = libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &self.original);
-        }
+        self.terminal.take();
         let mut stderr = io::stderr().lock();
         if self.alt_screen {
             let _ = stderr.write_all(b"\x1b[?25h\x1b[?1049l");
@@ -313,40 +290,17 @@ impl KeyReaderMut<'_> {
             out.push(input);
         }
         loop {
-            let mut pollfd = libc::pollfd {
-                fd: libc::STDIN_FILENO,
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            let ready = unsafe { libc::poll(&mut pollfd, 1, 0) };
-            if ready <= 0 || (pollfd.revents & libc::POLLIN) == 0 {
-                break;
-            }
             let mut buffer = [0u8; 64];
-            let count = unsafe {
-                libc::read(
-                    libc::STDIN_FILENO,
-                    buffer.as_mut_ptr().cast::<libc::c_void>(),
-                    buffer.len(),
-                )
+            let Some(count) = Host::read_stdin_nonblocking(&mut buffer)? else {
+                break;
             };
-            if count < 0 {
-                let error = io::Error::last_os_error();
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
-                ) {
-                    break;
-                }
-                return Err(error);
-            }
             if count == 0 {
                 break;
             }
             let remaining = 256usize.saturating_sub(self.0.pending.len());
             self.0
                 .pending
-                .extend_from_slice(&buffer[..(count as usize).min(remaining)]);
+                .extend_from_slice(&buffer[..count.min(remaining)]);
             self.0.pending_since = Some(Instant::now());
             while let Some(input) = KeyReaderMut(self.0).take_one(false) {
                 out.push(input);
@@ -495,17 +449,12 @@ impl TerminalSessionMut<'_> {
         bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
             .spawn(async move {
                 while !flag.load(Ordering::Acquire) {
-                    let mut pfd = libc::pollfd {
-                        fd: libc::STDIN_FILENO,
-                        events: libc::POLLIN,
-                        revents: 0,
-                    };
-                    let _ = unsafe { libc::poll(&mut pfd, 1, 80) };
+                    let ready = Host::poll_stdin_ready(80);
                     if flag.load(Ordering::Acquire) {
                         break;
                     }
                     wake.wake_by_ref();
-                    if (pfd.revents & libc::POLLIN) != 0 {
+                    if ready {
                         thread::sleep(Duration::from_millis(8));
                     }
                 }

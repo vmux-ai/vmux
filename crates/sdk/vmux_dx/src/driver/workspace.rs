@@ -1,7 +1,5 @@
 use std::fs::OpenOptions;
 use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -10,6 +8,7 @@ use serde::Deserialize;
 use vmux_feature::manifest::FeatureManifest;
 
 use crate::Result;
+use crate::platform::{DxPlatform, Host};
 use crate::temporary::Temporary;
 
 pub struct MetadataFile(pub PathBuf);
@@ -35,8 +34,7 @@ impl MetadataFile {
     fn text(&self) -> Result<String> {
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
+        Host::apply_nonblock_cloexec(&mut options);
         let file = options.open(&self.0)?;
         if !file.metadata()?.is_file() {
             return Err("Workspace CLI metadata must be a regular file".into());
