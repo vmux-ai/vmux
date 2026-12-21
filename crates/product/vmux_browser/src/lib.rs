@@ -32,6 +32,8 @@ pub use native_bridge::NativeBridge;
 #[cfg(feature = "host")]
 pub use navigation::OpenHistoryRequest;
 #[cfg(feature = "host")]
+use platform::BrowserPlatform;
+#[cfg(feature = "host")]
 pub use popup::{
     PopupBounds, PopupHideRequest, PopupPresented, PopupScriptRequest, PopupWebviewsPlugin,
 };
@@ -93,6 +95,8 @@ mod native_bridge;
 #[cfg(all(feature = "host", any(target_os = "macos", test)))]
 mod native_focus;
 #[cfg(feature = "host")]
+mod native_history;
+#[cfg(feature = "host")]
 mod navigation;
 #[cfg(feature = "host")]
 mod page;
@@ -120,8 +124,6 @@ mod page_scripts;
 mod page_wait;
 #[cfg(feature = "host")]
 mod platform;
-#[cfg(all(feature = "host", not(target_os = "macos")))]
-mod platform_fallback;
 #[cfg(feature = "host")]
 mod popup;
 #[cfg(feature = "host")]
@@ -287,7 +289,7 @@ impl bevy::prelude::Plugin for BrowserPlugin {
             .add_message::<WebviewLoadCompleted>()
             .add_plugins(vmux_layout::LayoutContractPlugin)
             .add_plugins((
-                CefPlugin {
+                platform::Host::configure_cef_plugin(CefPlugin {
                     command_line_config: host::CefStartup::command_line(),
                     root_cache_path: host::CefStartup::root_cache_path(),
                     locale: startup_locale.value().to_string(),
@@ -296,10 +298,8 @@ impl bevy::prelude::Plugin for BrowserPlugin {
                     embedded_hosts,
                     scheme_routes,
                     bridge_origins,
-                    #[cfg(target_os = "macos")]
-                    os_crypt_key_provider: host::CefStartup::os_crypt_key_provider(),
                     ..default()
-                },
+                }),
                 UiIpcEventPlugin::<(
                     HeaderBackRequest,
                     HeaderForwardRequest,

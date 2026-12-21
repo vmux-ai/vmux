@@ -1,5 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
@@ -15,9 +16,12 @@ use vmux_page::{
 
 use super::MacosUpdateSet;
 use super::embedder::PAGE_RENDER_DIRTY;
+use super::presentation::NativeFinalizeSet;
+use crate::command::StopLoadingRequested;
 use crate::native_focus::{
     FocusAttempt, FocusSet, HostedSurface, ResponderCompleted, ResponderRequested,
 };
+use crate::page_lifecycle::ClosePageDropdownsRequested;
 
 const CLOSE_PAGE_DROPDOWNS: &str = "for (const popup of document.querySelectorAll('[data-vmux-dropdown-popup]:popover-open')) popup.hidePopover();";
 
@@ -38,9 +42,7 @@ impl Plugin for PageRendererPlugin {
             )
             .add_systems(
                 PostUpdate,
-                render
-                    .after(super::presentation::NativeFinalizeSet)
-                    .after(WryWebViewSet::Sync),
+                render.after(NativeFinalizeSet).after(WryWebViewSet::Sync),
             )
             .add_systems(PostUpdate, focus.in_set(FocusSet::Apply))
             .add_observer(close_dropdowns)
@@ -67,13 +69,13 @@ impl Default for PageRenderer {
 
 struct RetiredPage {
     _surface: WryWebView,
-    expires_at: std::time::Instant,
+    expires_at: Instant,
 }
 
 impl RetiredPage {
-    const LIFETIME: std::time::Duration = std::time::Duration::from_millis(500);
+    const LIFETIME: Duration = Duration::from_millis(500);
 
-    fn new(surface: WryWebView, now: std::time::Instant) -> Self {
+    fn new(surface: WryWebView, now: Instant) -> Self {
         let _ = surface
             .raw
             .set_visible(false)
@@ -94,37 +96,64 @@ impl PageRenderer {
     }
 }
 
-pub(super) struct PageRendererDriver;
-
-impl PageRendererDriver {
-    pub(super) fn retire_page(
+pub(super) trait PageSurfaceLifecycle {
+    fn retire_page(
+        &mut self,
         views: &mut WryWebViews,
-        renderer: &mut PageRenderer,
         entity: Entity,
-        now: std::time::Instant,
+        now: Instant,
+        proxy: Option<&EventLoopProxyWrapper>,
+    ) -> bool;
+
+    fn install_page(
+        &mut self,
+        views: &mut WryWebViews,
+        entity: Entity,
+        surface: WryWebView,
+        now: Instant,
+        proxy: Option<&EventLoopProxyWrapper>,
+    );
+
+    fn commit_replacement(
+        &mut self,
+        views: &mut WryWebViews,
+        entity: Entity,
+        now: Instant,
+        proxy: Option<&EventLoopProxyWrapper>,
+    );
+
+    fn collect_retired(&mut self, now: Instant, proxy: Option<&EventLoopProxyWrapper>);
+}
+
+impl PageSurfaceLifecycle for PageRenderer {
+    fn retire_page(
+        &mut self,
+        views: &mut WryWebViews,
+        entity: Entity,
+        now: Instant,
         proxy: Option<&EventLoopProxyWrapper>,
     ) -> bool {
         let mut retired = false;
         if let Some(surface) = views.replacements.remove(&entity) {
-            Self::hold_retired(renderer, surface, now);
+            self.retired.push(RetiredPage::new(surface, now));
             retired = true;
         }
         if let Some(surface) = views.active.remove(&entity) {
-            Self::hold_retired(renderer, surface, now);
+            self.retired.push(RetiredPage::new(surface, now));
             retired = true;
         }
         if retired {
-            Self::schedule_retirement_wake(renderer, now, proxy);
+            self.schedule_retirement_wake(now, proxy);
         }
         retired
     }
 
-    pub(super) fn install_page(
+    fn install_page(
+        &mut self,
         views: &mut WryWebViews,
-        renderer: &mut PageRenderer,
         entity: Entity,
         surface: WryWebView,
-        now: std::time::Instant,
+        now: Instant,
         proxy: Option<&EventLoopProxyWrapper>,
     ) {
         let Some(current) = views.active.insert(entity, surface) else {
@@ -134,55 +163,40 @@ impl PageRendererDriver {
         if let std::collections::hash_map::Entry::Vacant(e) = views.replacements.entry(entity) {
             e.insert(current);
         } else {
-            Self::hold_retired(renderer, current, now);
-            Self::schedule_retirement_wake(renderer, now, proxy);
+            self.retired.push(RetiredPage::new(current, now));
+            self.schedule_retirement_wake(now, proxy);
         }
     }
 
-    pub(super) fn commit_replacement(
+    fn commit_replacement(
+        &mut self,
         views: &mut WryWebViews,
-        renderer: &mut PageRenderer,
         entity: Entity,
-        now: std::time::Instant,
+        now: Instant,
         proxy: Option<&EventLoopProxyWrapper>,
     ) {
         let Some(surface) = views.replacements.remove(&entity) else {
             return;
         };
-        Self::hold_retired(renderer, surface, now);
-        Self::schedule_retirement_wake(renderer, now, proxy);
+        self.retired.push(RetiredPage::new(surface, now));
+        self.schedule_retirement_wake(now, proxy);
     }
 
-    fn hold_retired(renderer: &mut PageRenderer, surface: WryWebView, now: std::time::Instant) {
-        renderer.retired.push(RetiredPage::new(surface, now));
+    fn collect_retired(&mut self, now: Instant, proxy: Option<&EventLoopProxyWrapper>) {
+        self.retired.retain(|surface| surface.expires_at > now);
+        self.schedule_retirement_wake(now, proxy);
     }
+}
 
-    pub(super) fn collect_retired(
-        renderer: &mut PageRenderer,
-        now: std::time::Instant,
-        proxy: Option<&EventLoopProxyWrapper>,
-    ) {
-        renderer.retired.retain(|surface| surface.expires_at > now);
-        Self::schedule_retirement_wake(renderer, now, proxy);
-    }
-
-    fn schedule_retirement_wake(
-        renderer: &PageRenderer,
-        now: std::time::Instant,
-        proxy: Option<&EventLoopProxyWrapper>,
-    ) {
+impl PageRenderer {
+    fn schedule_retirement_wake(&self, now: Instant, proxy: Option<&EventLoopProxyWrapper>) {
         let Some(proxy) = proxy else {
             return;
         };
-        let Some(deadline) = renderer
-            .retired
-            .iter()
-            .map(|surface| surface.expires_at)
-            .min()
-        else {
+        let Some(deadline) = self.retired.iter().map(|surface| surface.expires_at).min() else {
             return;
         };
-        if renderer
+        if self
             .retirement_wake_pending
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .is_err()
@@ -190,8 +204,8 @@ impl PageRendererDriver {
             return;
         }
         let delay = deadline.saturating_duration_since(now);
-        let pending = renderer.retirement_wake_pending.clone();
-        let fallback_pending = renderer.retirement_wake_pending.clone();
+        let pending = self.retirement_wake_pending.clone();
+        let fallback_pending = self.retirement_wake_pending.clone();
         let proxy: EventLoopProxy<WinitUserEvent> = (**proxy).clone();
         if let Some(task) = RETIREMENT_WAKE_POOL.spawn(None, move || {
             std::thread::sleep(delay);
@@ -262,10 +276,7 @@ fn dismiss_popups(
     }
 }
 
-fn close_dropdowns(
-    request: On<crate::page_lifecycle::ClosePageDropdownsRequested>,
-    views: NonSend<WryWebViews>,
-) {
+fn close_dropdowns(request: On<ClosePageDropdownsRequested>, views: NonSend<WryWebViews>) {
     if let Some(surface) = views.active.get(&request.surface) {
         let _ = surface
             .raw
@@ -275,7 +286,7 @@ fn close_dropdowns(
 }
 
 fn stop_loading(
-    request: On<crate::command::StopLoadingRequested>,
+    request: On<StopLoadingRequested>,
     views: NonSend<WryWebViews>,
     mut commands: Commands,
 ) {

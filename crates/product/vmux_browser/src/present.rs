@@ -1,5 +1,5 @@
 use crate::host::LayoutPointerCapture;
-use crate::native_bridge::NativeBridge;
+use crate::platform::{BrowserPlatform, Host};
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use bevy_cef::prelude::{BinIpcSurfaceGeneration, Browsers, WebviewSource, WebviewWindowed};
@@ -61,6 +61,16 @@ impl Plugin for PresentPlugin {
                     .in_set(vmux_layout::presentation::NativePresentationSet::Sync)
                     .run_if(on_message::<vmux_layout::presentation::NativeSelectionCommitted>),
             )
+            .configure_sets(
+                PostUpdate,
+                NativeSurfaceSet::Place
+                    .in_set(vmux_layout::presentation::NativePresentationSet::Place),
+            )
+            .configure_sets(
+                PostUpdate,
+                NativeSurfaceSet::Finalize
+                    .in_set(vmux_layout::presentation::NativePresentationSet::Finalize),
+            )
             .add_systems(
                 PostUpdate,
                 sync_windowed_frames.in_set(crate::BrowserSystemSet::SyncWindowedFrames),
@@ -89,6 +99,12 @@ pub(crate) enum NativeSyncSet {
     Keyboard,
     LayoutChildren,
     WindowedFrames,
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum NativeSurfaceSet {
+    Place,
+    Finalize,
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -440,7 +456,7 @@ fn sync_windowed_frames(
     applier
         .tracker
         .cleanup_untracked(&tracked_q, &current_windowed);
-    let _ = NativeBridge::set_windowed_page_frames(visible_frames);
+    let _ = Host::set_windowed_page_frames(visible_frames);
 }
 
 fn apply_repaint_nudge(browsers: NonSend<Browsers>, ready: Query<Entity, Changed<PageReady>>) {

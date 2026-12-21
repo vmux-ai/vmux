@@ -10,19 +10,21 @@ use bevy_cef::core::prelude::{
     BinIpcEventRaw, CefRequest, CefResponse, Requester, Responser, asset_load_path_from_request_url,
 };
 use bevy_cef::prelude::BinIpcEventRawSender;
+use vmux_ecs::time::{Clock, ClockOps};
 use vmux_page::{
     AssetReply, Assets as RendererAssets, Embedding, LifecycleSink, LifecycleUpdate,
     Outbox as RendererOutbox, Wake as RendererWake,
 };
 use vmux_ui::hooks::EventListenerError;
 
-use super::favicon::FaviconProxyRequest;
-use super::map_tile::MapTileRequest;
 use super::simulator_frame::{SimulatorFrameProxy, SimulatorFrameRequest};
 use crate::page_mailbox::{
     PageConsoleSender, PageConsoleUpdate, PageLifecycleEnvelope, PageLifecycleSender,
     PageMetadataSender, PageMetadataUpdate,
 };
+use crate::platform::SchemeProxy;
+use crate::platform::favicon::FaviconProxyRequest;
+use crate::platform::map_tile::MapTileRequest;
 
 static PAGE_WAKE_PENDING: AtomicBool = AtomicBool::new(false);
 pub(super) static PAGE_RENDER_DIRTY: LazyLock<Mutex<HashSet<Entity>>> =
@@ -74,6 +76,7 @@ impl PageEmbedder {
             ipc_epoch,
         }
     }
+
     pub(super) fn load(
         requester: Option<&Requester>,
         bin_ipc: Option<&BinIpcEventRawSender>,
@@ -114,8 +117,9 @@ struct PageLifecycleOutbox {
 
 impl LifecycleSink for PageLifecycleOutbox {
     fn update(&self, update: LifecycleUpdate) {
+        let clock = Clock::real();
         self.sender.0.send(PageLifecycleEnvelope {
-            at: std::time::Instant::now(),
+            at: ClockOps(&clock).now(),
             webview: self.webview,
             generation: self.generation,
             navigation_revision: self.navigation_revision.get(),

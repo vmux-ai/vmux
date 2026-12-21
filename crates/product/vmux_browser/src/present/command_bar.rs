@@ -1,8 +1,6 @@
 use super::frame::{CommandBarWindowedOpen, WindowedFrameRect};
 use crate::host::{CommandBarRoute, NATIVE_COMMAND_BAR_ROUTE};
-#[cfg(target_os = "macos")]
-use crate::native_bridge::CommandBarPointerEvent;
-use crate::native_bridge::NativeBridge;
+use crate::platform::{BrowserPlatform, CommandBarPointerEvent, Host};
 use bevy::prelude::*;
 use bevy_cef::prelude::{Browsers, HostWindow, WebviewWindowed};
 use vmux_command::{CommandBar, CommandBarNativeSize};
@@ -140,7 +138,7 @@ impl CommandBarWindowedSync<'_, '_> {
             window.resolution.physical_height() as f32,
             scale,
             measured,
-            NativeBridge::windowed_page_bounds(),
+            Host::windowed_page_bounds(),
         ) else {
             CommandBarWindowedFrame::publish_route(owns_input, None, scale);
             self.browsers.set_windowed_hidden(&entity, true);
@@ -296,36 +294,30 @@ fn sync_windowed(
 }
 
 fn flush_pointer(
-    #[cfg(target_os = "macos")] browsers: NonSend<Browsers>,
-    #[cfg(target_os = "macos")] modal_q: Query<
-        Entity,
-        (With<WindowOverlay>, With<WebviewWindowed>, With<CommandBar>),
-    >,
+    browsers: NonSend<Browsers>,
+    modal_q: Query<Entity, (With<WindowOverlay>, With<WebviewWindowed>, With<CommandBar>)>,
 ) {
-    #[cfg(target_os = "macos")]
-    {
-        let Ok(entity) = modal_q.single() else {
-            return;
-        };
-        for event in NativeBridge::drain_command_bar_pointer_events() {
-            match event {
-                CommandBarPointerEvent::Move { position, buttons } => {
-                    browsers.send_native_mouse_move(&entity, buttons, position, false);
-                }
-                CommandBarPointerEvent::Button {
-                    position,
-                    button,
+    let Ok(entity) = modal_q.single() else {
+        return;
+    };
+    for event in Host::drain_command_bar_pointer_events() {
+        match event {
+            CommandBarPointerEvent::Move { position, buttons } => {
+                browsers.send_native_mouse_move(&entity, buttons, position, false);
+            }
+            CommandBarPointerEvent::Button {
+                position,
+                button,
+                released,
+            } => {
+                bevy::log::info!(
+                    ?entity,
+                    ?position,
+                    ?button,
                     released,
-                } => {
-                    bevy::log::info!(
-                        ?entity,
-                        ?position,
-                        ?button,
-                        released,
-                        "command bar native pointer forwarded"
-                    );
-                    browsers.send_mouse_click(&entity, position, button, released);
-                }
+                    "command bar native pointer forwarded"
+                );
+                browsers.send_mouse_click(&entity, position, button, released);
             }
         }
     }

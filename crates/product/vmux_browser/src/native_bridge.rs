@@ -1,20 +1,41 @@
-#[cfg(any(target_os = "macos", test))]
 use bevy::math::Vec2;
+use bevy_cef::core::prelude::NativeMouseButtons;
 
-#[cfg(any(target_os = "macos", test))]
+pub(crate) use crate::native_history::{
+    HistoryClaims, NativeHistoryPlugin, NativeHistoryReceiveSet,
+};
+use crate::platform::{BrowserPlatform, Host};
+#[cfg(test)]
 use crate::present::WindowedFrameRect;
-
-#[cfg(target_os = "macos")]
-pub(crate) use platform::CommandBarPointerEvent;
-
-pub(crate) use history::{HistoryClaims, NativeHistoryPlugin, NativeHistoryReceiveSet};
 
 pub struct NativeBridge;
 
-mod history;
-
 impl NativeBridge {
-    #[cfg(any(target_os = "macos", test))]
+    pub fn windowed_page_changed(previous: Vec2, current: Vec2) -> bool {
+        Host::windowed_page_changed(previous, current)
+    }
+
+    pub fn windowed_page_edge_contains(point: Vec2, margin: f32) -> bool {
+        Host::windowed_page_edge_contains(point, margin)
+    }
+
+    pub fn windowed_page_contains_point(x_px: f32, y_px: f32) -> bool {
+        Host::windowed_page_contains_point(x_px, y_px)
+    }
+
+    pub fn command_bar_contains_point(x_px: f32, y_px: f32) -> bool {
+        Host::command_bar_contains_point(x_px, y_px)
+    }
+
+    pub fn queue_command_bar_pointer_move(x: f32, y: f32, buttons: NativeMouseButtons) -> bool {
+        Host::queue_command_bar_pointer_move(x, y, buttons)
+    }
+
+    pub fn queue_command_bar_pointer_button(x: f32, y: f32, button: u8, released: bool) -> bool {
+        Host::queue_command_bar_pointer_button(x, y, button, released)
+    }
+
+    #[cfg(test)]
     pub(crate) fn frame_contains(frame: WindowedFrameRect, point: Vec2) -> bool {
         point.x >= frame.left
             && point.x <= frame.right()
@@ -32,35 +53,7 @@ impl NativeBridge {
             .position(|frame| Self::frame_contains(*frame, to));
         previous != current
     }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn frames_union(frames: &[WindowedFrameRect]) -> Option<WindowedFrameRect> {
-        let first = *frames.first()?;
-        let mut left = first.left;
-        let mut top = first.top;
-        let mut right = first.right();
-        let mut bottom = first.bottom();
-        for frame in &frames[1..] {
-            left = left.min(frame.left);
-            top = top.min(frame.top);
-            right = right.max(frame.right());
-            bottom = bottom.max(frame.bottom());
-        }
-        Some(WindowedFrameRect {
-            left,
-            top,
-            width: right - left,
-            height: bottom - top,
-        })
-    }
 }
-
-#[cfg(target_os = "macos")]
-#[path = "native_bridge/macos.rs"]
-mod platform;
-#[cfg(not(target_os = "macos"))]
-#[path = "native_bridge/other.rs"]
-mod platform;
 
 #[cfg(test)]
 mod tests {

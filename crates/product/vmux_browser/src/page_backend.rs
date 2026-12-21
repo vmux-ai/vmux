@@ -3,11 +3,13 @@ use std::collections::{HashSet, VecDeque};
 use bevy::prelude::*;
 use serde::Serialize;
 
+use crate::platform::{BrowserPlatform, Host};
+
 mod cef;
 #[cfg(test)]
 mod tests;
 #[cfg(target_os = "macos")]
-mod wkwebview;
+pub(crate) mod wkwebview;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum PageAutomationSet {
@@ -160,8 +162,7 @@ impl Plugin for PageBackendPlugin {
                 crate::page_network::PageNetworkPlugin,
                 crate::page_eval::PageEvalPlugin,
             ));
-        #[cfg(target_os = "macos")]
-        app.add_plugins(wkwebview::WkWebViewPageBackendPlugin);
+        Host::install_page_backend(app);
     }
 }
 

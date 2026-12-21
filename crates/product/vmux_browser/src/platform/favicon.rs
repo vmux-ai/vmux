@@ -1,13 +1,17 @@
 use std::collections::HashMap;
+use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
+use bevy_cef::core::prelude::{CefResponse, Responser};
 use vmux_ecs::profile::ProfilePaths;
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
 use vmux_job::blocking::BlockingPool;
 use vmux_path::{AtomicFile, BoundedFile};
 use vmux_ui::favicon::FaviconSource;
+
+use super::SchemeProxy;
 
 pub(crate) type ProxyReply = Box<dyn FnOnce(u16, &'static str, Vec<u8>) + Send>;
 
@@ -56,53 +60,6 @@ pub(crate) struct FaviconProxyRequest {
 }
 
 impl FaviconProxyRequest {
-    pub(crate) fn parse(request_url: &str) -> Result<Option<Self>, &'static str> {
-        let parsed = url::Url::parse(request_url).map_err(|_| "favicon URL is invalid")?;
-        if parsed.scheme() != "vmux" || parsed.host_str() != Some("favicon") {
-            return Ok(None);
-        }
-        let path = parsed.path().trim_start_matches('/');
-        if let Some(encoded) = path.strip_prefix("url/") {
-            let decoded =
-                FaviconSource::decode_proxy_url(encoded).ok_or("favicon URL payload is invalid")?;
-            let target = url::Url::parse(&decoded).map_err(|_| "favicon target URL is invalid")?;
-            if !matches!(target.scheme(), "http" | "https")
-                || !target.username().is_empty()
-                || target.password().is_some()
-            {
-                return Err("favicon target URL is rejected");
-            }
-            let host = target
-                .host_str()
-                .ok_or("favicon target host is missing")?
-                .to_ascii_lowercase();
-            if !Self::is_public_dns_host(&host) {
-                return Err("favicon target host is invalid");
-            }
-            let digest = FaviconSource::url_digest(&decoded);
-            return Ok(Some(Self {
-                original_url: Some(decoded),
-                host,
-                cache_key: format!("url-{digest}"),
-            }));
-        }
-        let Some(rest) = path.strip_prefix("host/") else {
-            return Err("favicon path is invalid");
-        };
-        let Some(raw_host) = rest.strip_suffix(".png") else {
-            return Err("favicon must end with .png");
-        };
-        let host = raw_host.to_ascii_lowercase();
-        if !Self::is_public_dns_host(&host) {
-            return Err("favicon host is invalid");
-        }
-        Ok(Some(Self {
-            original_url: None,
-            cache_key: format!("host-{host}"),
-            host,
-        }))
-    }
-
     fn is_public_dns_host(host: &str) -> bool {
         if host.is_empty()
             || host.len() > 253
@@ -113,7 +70,7 @@ impl FaviconProxyRequest {
             || host.ends_with(".local")
             || host.ends_with(".internal")
             || host.ends_with(".localhost")
-            || host.parse::<std::net::Ipv4Addr>().is_ok()
+            || host.parse::<Ipv4Addr>().is_ok()
         {
             return false;
         }
@@ -209,8 +166,57 @@ impl FaviconProxyRequest {
         }
         None
     }
+}
 
-    pub(crate) fn fetch(self, reply: ProxyReply) {
+impl SchemeProxy for FaviconProxyRequest {
+    fn parse(request_url: &str) -> Result<Option<Self>, &'static str> {
+        let parsed = url::Url::parse(request_url).map_err(|_| "favicon URL is invalid")?;
+        if parsed.scheme() != "vmux" || parsed.host_str() != Some("favicon") {
+            return Ok(None);
+        }
+        let path = parsed.path().trim_start_matches('/');
+        if let Some(encoded) = path.strip_prefix("url/") {
+            let decoded =
+                FaviconSource::decode_proxy_url(encoded).ok_or("favicon URL payload is invalid")?;
+            let target = url::Url::parse(&decoded).map_err(|_| "favicon target URL is invalid")?;
+            if !matches!(target.scheme(), "http" | "https")
+                || !target.username().is_empty()
+                || target.password().is_some()
+            {
+                return Err("favicon target URL is rejected");
+            }
+            let host = target
+                .host_str()
+                .ok_or("favicon target host is missing")?
+                .to_ascii_lowercase();
+            if !Self::is_public_dns_host(&host) {
+                return Err("favicon target host is invalid");
+            }
+            let digest = FaviconSource::url_digest(&decoded);
+            return Ok(Some(Self {
+                original_url: Some(decoded),
+                host,
+                cache_key: format!("url-{digest}"),
+            }));
+        }
+        let Some(rest) = path.strip_prefix("host/") else {
+            return Err("favicon path is invalid");
+        };
+        let Some(raw_host) = rest.strip_suffix(".png") else {
+            return Err("favicon must end with .png");
+        };
+        let host = raw_host.to_ascii_lowercase();
+        if !Self::is_public_dns_host(&host) {
+            return Err("favicon host is invalid");
+        }
+        Ok(Some(Self {
+            original_url: None,
+            cache_key: format!("host-{host}"),
+            host,
+        }))
+    }
+
+    fn fetch(self, reply: ProxyReply) {
         let should_enqueue = {
             let mut in_flight = FAVICON_IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
             let entry = in_flight.entry(self.cache_key.clone()).or_default();
@@ -249,30 +255,26 @@ impl FaviconProxyRequest {
         }
     }
 
-    pub(crate) fn handle_cef(url: &str, responser: bevy_cef::core::prelude::Responser) -> bool {
+    fn handle_cef(url: &str, responser: Responser) -> bool {
         match Self::parse(url) {
             Ok(Some(request)) => {
                 request.fetch(Box::new(move |status, mime, data| {
-                    let _ = responser
-                        .0
-                        .send_blocking(bevy_cef::core::prelude::CefResponse {
-                            mime_type: mime.to_string(),
-                            status_code: u32::from(status),
-                            data,
-                        });
+                    let _ = responser.0.send_blocking(CefResponse {
+                        mime_type: mime.to_string(),
+                        status_code: u32::from(status),
+                        data,
+                    });
                 }));
                 true
             }
             Ok(None) => false,
             Err(error) => {
                 bevy::log::error!("favicon proxy asset rejected url={url}: {error}");
-                let _ = responser
-                    .0
-                    .send_blocking(bevy_cef::core::prelude::CefResponse {
-                        mime_type: "text/plain".to_string(),
-                        status_code: 400,
-                        data: error.as_bytes().to_vec(),
-                    });
+                let _ = responser.0.send_blocking(CefResponse {
+                    mime_type: "text/plain".to_string(),
+                    status_code: 400,
+                    data: error.as_bytes().to_vec(),
+                });
                 true
             }
         }

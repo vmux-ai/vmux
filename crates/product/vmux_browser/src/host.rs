@@ -45,18 +45,6 @@ impl CefStartup {
     pub(crate) fn root_cache_path() -> Option<String> {
         vmux_ecs::profile::ProfilePaths::current().cef_cache()
     }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn os_crypt_key_provider() -> Option<bevy_cef::CefOsCryptKeyProvider> {
-        Some(Self::os_crypt_key)
-    }
-
-    #[cfg(target_os = "macos")]
-    fn os_crypt_key() -> Result<bevy_cef::CefOsCryptKey, String> {
-        let key = vmux_ecs::profile::safe_storage::SafeStorage::browser_key()
-            .map_err(|error| error.to_string())?;
-        Ok(bevy_cef::CefOsCryptKey::new(*key.as_bytes()))
-    }
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -173,32 +161,12 @@ pub(crate) struct CommandBarRoute {
     pub(crate) scale: f32,
 }
 
+#[cfg(test)]
 impl CommandBarRoute {
-    #[cfg(any(target_os = "macos", test))]
     pub(crate) fn current() -> Self {
         *NATIVE_COMMAND_BAR_ROUTE
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn local_position(self, cursor: Vec2) -> Option<Vec2> {
-        if !self.owns_input {
-            return None;
-        }
-        let frame = self.frame?;
-        if cursor.x < frame.left_px
-            || cursor.x > frame.left_px + frame.width_px
-            || cursor.y < frame.top_px
-            || cursor.y > frame.top_px + frame.height_px
-        {
-            return None;
-        }
-        let scale = self.scale.max(1.0e-6);
-        Some(Vec2::new(
-            (cursor.x - frame.left_px) / scale,
-            (cursor.y - frame.top_px) / scale,
-        ))
     }
 }
 

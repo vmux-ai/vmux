@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS};
@@ -5,10 +7,11 @@ use bevy_cef::core::prelude::{
     BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers, Requester,
 };
 use bevy_cef::prelude::BinIpcEventRawSender;
-use vmux_ecs::PageMetadata;
-use vmux_ecs::ResolvedColorScheme;
 use vmux_ecs::page::PageReady;
+use vmux_ecs::time::{Clock, ClockOps};
+use vmux_ecs::{PageMetadata, ResolvedColorScheme};
 use vmux_layout::hosted_page::{SurfaceHandoffMut, SurfaceHandoffOps};
+use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_page::{
     Appearance, PageInteractiveState, PageNavigationCommitted, PagePlacement, PageRegistration,
     PageRegistrationOps, PageRouteState, PageSurfaceAppearance, PlatformWebView, WryWebViewBuilder,
@@ -18,16 +21,17 @@ use vmux_page::{
 use super::MacosUpdateSet;
 use super::embedder::PageEmbedder;
 use super::presentation::Placement;
-use super::renderer::PageRenderer;
+use super::renderer::{PageRenderer, PageSurfaceLifecycle};
+use crate::HostedPageLifecycle;
 use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
-use crate::page_discovery::{OpenScratch, PageClaims};
+use crate::page_discovery::{OpenScratch, OpenScratchMut, PageClaims};
 use crate::page_mailbox::{PageConsoleSender, PageLifecycleSender, PageMetadataSender};
 use crate::present::WindowFrameQueries;
 
 type ReplacedSurfaceComponents = (
     HostedSurface,
     HostedSurfaceGeneration,
-    crate::HostedPageLifecycle,
+    HostedPageLifecycle,
     BinIpcEpoch,
     BinIpcSurfaceGeneration,
     BinIpcNavigationRevision,
@@ -37,20 +41,32 @@ type ReplacedSurfaceComponents = (
     vmux_layout::hosted_page::SurfaceTransitionReady,
 );
 
+type InspectedWanted = (
+    Entity,
+    Option<HostedSurface>,
+    bool,
+    u64,
+    bool,
+    String,
+    bool,
+    bool,
+);
+
 pub(super) struct SurfaceOpenPlugin;
 
 impl Plugin for SurfaceOpenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            retire_released_surfaces.in_set(MacosUpdateSet::Retire),
-        )
-        .add_systems(
-            Update,
-            (open_wanted, bevy::ecs::schedule::ApplyDeferred)
-                .chain()
-                .in_set(MacosUpdateSet::Open),
-        );
+        app.init_resource::<Clock>()
+            .add_systems(
+                Update,
+                retire_released_surfaces.in_set(MacosUpdateSet::Retire),
+            )
+            .add_systems(
+                Update,
+                (open_wanted, bevy::ecs::schedule::ApplyDeferred)
+                    .chain()
+                    .in_set(MacosUpdateSet::Open),
+            );
     }
 }
 
@@ -79,33 +95,62 @@ struct SurfaceOpenContext<'w, 's> {
     >,
     proxy: Option<Res<'w, EventLoopProxyWrapper>>,
     time: Res<'w, Time>,
+    clock: Res<'w, Clock>,
     scratch: ResMut<'w, OpenScratch>,
     commands: Commands<'w, 's>,
 }
 
-impl SurfaceOpenContext<'_, '_> {
+trait SurfaceOpener {
     fn inspect_wanted(
         &mut self,
         entity: Entity,
         registration: PageRegistration,
         primary_window: Option<Entity>,
         claim_changed: bool,
-    ) -> Option<(
-        Entity,
-        Option<HostedSurface>,
-        bool,
-        u64,
-        bool,
-        String,
-        bool,
-        bool,
-    )> {
+    ) -> Option<InspectedWanted>;
+
+    #[allow(clippy::too_many_arguments)]
+    fn reuse_hosted(
+        &mut self,
+        entity: Entity,
+        registration: PageRegistration,
+        window_entity: Entity,
+        current: Option<&HostedSurface>,
+        has_surface: bool,
+        reactivating: bool,
+        instance_changed: bool,
+        baseline_navigation_revision: u64,
+        url: &str,
+        blocked: bool,
+    ) -> bool;
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_hosted(
+        &mut self,
+        embedder: &PageEmbedder,
+        entity: Entity,
+        registration: PageRegistration,
+        window_entity: Entity,
+        replacing: bool,
+        url: String,
+        blocked: bool,
+        appearance: Appearance,
+    );
+}
+
+impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
+    fn inspect_wanted(
+        &mut self,
+        entity: Entity,
+        registration: PageRegistration,
+        primary_window: Option<Entity>,
+        claim_changed: bool,
+    ) -> Option<InspectedWanted> {
         let page = registration.page;
         let entities = self.state.p0();
         let Some(window_entity) = entities.host_window(entity).or(primary_window) else {
             self.scratch.discovery.retry(entity);
-            crate::page_discovery::OpenScratchMut(&mut self.scratch)
-                .report_waiting("page has no host window entity");
+            OpenScratchMut(&mut self.scratch).report_waiting("page has no host window entity");
             return None;
         };
         let candidate = entities.get(entity).ok()?;
@@ -113,7 +158,7 @@ impl SurfaceOpenContext<'_, '_> {
             .get::<vmux_layout::hosted_page::SurfaceHandoff>()
             .is_some_and(|h| !SurfaceHandoffOps(h).navigation_started());
         let baseline_navigation_revision = candidate
-            .get::<crate::HostedPageLifecycle>()
+            .get::<HostedPageLifecycle>()
             .map(|lifecycle| lifecycle.navigation_revision)
             .unwrap_or_default();
         let instance_changed =
@@ -137,7 +182,6 @@ impl SurfaceOpenContext<'_, '_> {
         ))
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn reuse_hosted(
         &mut self,
         entity: Entity,
@@ -151,7 +195,7 @@ impl SurfaceOpenContext<'_, '_> {
         url: &str,
         blocked: bool,
     ) -> bool {
-        let now = self.time.elapsed();
+        let now = Duration::from_secs_f64(self.time.elapsed_secs_f64());
         let page = registration.page;
         let placement = registration.placement;
         let Some(current) =
@@ -226,7 +270,6 @@ impl SurfaceOpenContext<'_, '_> {
         true
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn build_hosted(
         &mut self,
         embedder: &PageEmbedder,
@@ -238,7 +281,7 @@ impl SurfaceOpenContext<'_, '_> {
         blocked: bool,
         appearance: Appearance,
     ) {
-        let now = self.time.elapsed();
+        let elapsed = Duration::from_secs_f64(self.time.elapsed_secs_f64());
         let page = registration.page;
         let placement = registration.placement;
         let bounds = wry::Rect {
@@ -272,7 +315,7 @@ impl SurfaceOpenContext<'_, '_> {
         match built {
             None => {
                 self.scratch.discovery.retry(entity);
-                crate::page_discovery::OpenScratchMut(&mut self.scratch)
+                OpenScratchMut(&mut self.scratch)
                     .report_waiting("primary window has no winit window yet");
             }
             Some(Ok((surface, mut webview_state))) => {
@@ -292,15 +335,9 @@ impl SurfaceOpenContext<'_, '_> {
                     "browser_platform: hosting {} for {entity:?} as {placement:?}, {appearance:?}",
                     page.url
                 );
+                let now = ClockOps(&self.clock).now();
                 let (mut views, mut renderer, _) = self.state.p1();
-                super::renderer::PageRendererDriver::install_page(
-                    &mut views,
-                    &mut renderer,
-                    entity,
-                    surface,
-                    std::time::Instant::now(),
-                    self.proxy.as_deref(),
-                );
+                renderer.install_page(&mut views, entity, surface, now, self.proxy.as_deref());
                 self.commands.entity(entity).insert((
                     webview_state,
                     HostedSurface {
@@ -310,13 +347,13 @@ impl SurfaceOpenContext<'_, '_> {
                         url,
                     },
                     HostedSurfaceGeneration(generation),
-                    crate::HostedPageLifecycle::default(),
+                    HostedPageLifecycle::default(),
                     BinIpcEpoch(ipc_epoch),
                     BinIpcSurfaceGeneration(generation),
                     BinIpcNavigationRevision(navigation_revision),
                 ));
                 if let Ok(mut handoff) = self.state.p3().get_mut(entity) {
-                    SurfaceHandoffMut(&mut handoff).begin_navigation(0, now);
+                    SurfaceHandoffMut(&mut handoff).begin_navigation(0, elapsed);
                 }
             }
             Some(Err(error)) => {
@@ -358,7 +395,7 @@ fn open_wanted(
         Ok(embedder) => embedder,
         Err(reason) => {
             open.scratch.discovery.retry_wanted();
-            crate::page_discovery::OpenScratchMut(&mut open.scratch).report_waiting(reason);
+            OpenScratchMut(&mut open.scratch).report_waiting(reason);
             return;
         }
     };
@@ -380,11 +417,11 @@ fn open_wanted(
             continue;
         };
         let has_surface = open.state.p1().0.active.contains_key(&entity);
-        if !has_surface
-            && placement == PagePlacement::Pane
-            && !frame_queries.page_is_active(entity)
-            && !is_warm_spare
-        {
+        let page_active = matches!(
+            frame_queries.presentation(entity),
+            PresentationLayer::Current | PresentationLayer::Incoming
+        );
+        if !has_surface && placement == PagePlacement::Pane && !page_active && !is_warm_spare {
             continue;
         }
         if open.reuse_hosted(
@@ -419,6 +456,7 @@ fn retire_released_surfaces(
     mut views: NonSendMut<WryWebViews>,
     mut renderer: NonSendMut<PageRenderer>,
     mut browsers: NonSendMut<Browsers>,
+    clock: Res<Clock>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut scratch: ResMut<OpenScratch>,
     mut commands: Commands,
@@ -427,15 +465,9 @@ fn retire_released_surfaces(
     if released.is_empty() {
         return;
     }
-    let now = std::time::Instant::now();
+    let now = ClockOps(&clock).now();
     for entity in &released {
-        super::renderer::PageRendererDriver::retire_page(
-            &mut views,
-            &mut renderer,
-            *entity,
-            now,
-            proxy.as_deref(),
-        );
+        renderer.retire_page(&mut views, *entity, now, proxy.as_deref());
         browsers.unset_externally_hosted(*entity);
     }
     for entity in released {

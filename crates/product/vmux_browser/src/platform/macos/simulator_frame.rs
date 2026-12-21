@@ -1,11 +1,12 @@
-use std::io::{Read, Write};
-use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
 
 use bevy::prelude::error;
 use vmux_job::blocking::BlockingPool;
 use vmux_page::AssetReply;
+
+use super::{Host, MacosTransport};
 
 const SIMULATOR_FRAME_WORKER_COUNT: usize = 2;
 const SIMULATOR_FRAME_QUEUE_CAPACITY: usize = 16;
@@ -108,9 +109,10 @@ impl SimulatorFrameJob {
 
 impl SimulatorFrameRequest {
     const PATH: &'static str = "/__simulator-frame";
-    const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
-    const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-    const WRITE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+    const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+    const READ_TIMEOUT: Duration = Duration::from_secs(5);
+    const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+    const MAX_RESPONSE_BYTES: u64 = 32 * 1024 * 1024;
 
     pub(super) fn parse(request_url: &str, page_url: &str) -> Result<Option<Self>, &'static str> {
         let parsed = url::Url::parse(request_url).map_err(|_| "simulator frame URL is invalid")?;
@@ -154,48 +156,33 @@ impl SimulatorFrameRequest {
         }))
     }
 
-    const MAX_RESPONSE_BYTES: u64 = 32 * 1024 * 1024;
-
     fn fetch(&self) -> Result<SimulatorFrame, String> {
         self.fetch_with_cap(Self::MAX_RESPONSE_BYTES)
     }
 
     fn fetch_with_cap(&self, max_bytes: u64) -> Result<SimulatorFrame, String> {
-        let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, self.port);
-        let mut socket = TcpStream::connect_timeout(&address.into(), Self::CONNECT_TIMEOUT)
-            .map_err(|error| format!("simulator frame connection failed: {error}"))?;
-        socket
-            .set_nodelay(true)
-            .map_err(|error| format!("simulator frame socket setup failed: {error}"))?;
-        socket
-            .set_read_timeout(Some(Self::READ_TIMEOUT))
-            .map_err(|error| format!("simulator frame read timeout setup failed: {error}"))?;
-        socket
-            .set_write_timeout(Some(Self::WRITE_TIMEOUT))
-            .map_err(|error| format!("simulator frame write timeout setup failed: {error}"))?;
         let request = format!(
             "GET /{capability}?after={after} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n",
             capability = self.capability,
             after = self.after,
             port = self.port,
         );
-        socket
-            .write_all(request.as_bytes())
-            .map_err(|error| format!("simulator frame request failed: {error}"))?;
-        let mut response = Vec::new();
-        socket
-            .take(max_bytes.saturating_add(1))
-            .read_to_end(&mut response)
-            .map_err(|error| format!("simulator frame response failed: {error}"))?;
-        if response.len() as u64 > max_bytes {
-            return Err("simulator frame response exceeds size limit".to_string());
-        }
-        SimulatorFrame::decode(response, self.after)
+        let response = Host::fetch_loopback_http(
+            self.port,
+            &request,
+            Self::CONNECT_TIMEOUT,
+            Self::READ_TIMEOUT,
+            Self::WRITE_TIMEOUT,
+            max_bytes,
+        )?;
+        SimulatorFrame::try_from((response, self.after))
     }
 }
 
-impl SimulatorFrame {
-    pub(super) fn decode(response: Vec<u8>, after: u64) -> Result<Self, String> {
+impl TryFrom<(Vec<u8>, u64)> for SimulatorFrame {
+    type Error = String;
+
+    fn try_from((response, after): (Vec<u8>, u64)) -> Result<Self, Self::Error> {
         let header_end = response
             .windows(4)
             .position(|bytes| bytes == b"\r\n\r\n")
@@ -238,8 +225,10 @@ impl SimulatorFrame {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write};
+    use std::net::{Ipv4Addr, SocketAddrV4, TcpListener};
+
     use super::*;
-    use std::net::TcpListener;
 
     #[test]
     fn fetch_with_cap_rejects_oversized_response_stream() {

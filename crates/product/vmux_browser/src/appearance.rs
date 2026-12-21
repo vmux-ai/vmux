@@ -40,13 +40,10 @@ impl BrowserLocale {
     }
 
     fn catalog(&self) -> Option<String> {
-        let directory = vmux_ecs::profile::ProfilePaths::current()
-            .config()
-            .join("locales");
-        crate::driver::appearance::AppearanceIo::read_catalog(
-            &directory,
-            [self.0.as_str(), self.0.split('-').next().unwrap_or(&self.0)],
-        )
+        crate::driver::AppearanceIo::read_catalog([
+            self.0.as_str(),
+            self.0.split('-').next().unwrap_or(&self.0),
+        ])
     }
 }
 

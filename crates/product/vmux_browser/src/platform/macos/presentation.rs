@@ -10,14 +10,14 @@ use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_layout::settings::LayoutSettings;
 use vmux_page::{PagePlacement, PlatformWebView, SiblingOrder, WryWebViews};
 
-use super::renderer::PageRenderer;
+use super::renderer::{PageRenderer, PageSurfaceLifecycle};
 use super::surface_state::{
-    AppliedSurfacePresentation, SURFACE_SETTLE_RETRY_INTERVAL, SurfaceHistory, SurfacePresentation,
-    SurfaceSettleDeadline,
+    AppliedSurfacePresentation, CachedNativeFrame, SURFACE_SETTLE_RETRY_INTERVAL, SurfaceHistory,
+    SurfacePresentation, SurfaceSettleAttempt, SurfaceSettleDeadline,
 };
 use crate::host::LayoutPointerCapture;
 use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
-use crate::present::{AllCorners, FocusRing, PaneFrame, WindowFrameQueries};
+use crate::present::{AllCorners, FocusRing, NativeSurfaceSet, PaneFrame, WindowFrameQueries};
 
 pub(super) struct SurfacePresentationPlugin;
 
@@ -41,7 +41,7 @@ impl Plugin for SurfacePresentationPlugin {
                     bevy::ecs::schedule::ApplyDeferred,
                 )
                     .chain()
-                    .in_set(vmux_layout::presentation::NativePresentationSet::Place)
+                    .in_set(NativeSurfaceSet::Place)
                     .after(vmux_ecs::UiStateFlushSet)
                     .after(crate::BrowserSystemSet::SyncWindowedFrames),
             )
@@ -49,7 +49,7 @@ impl Plugin for SurfacePresentationPlugin {
                 PostUpdate,
                 (initialize, place, bevy::ecs::schedule::ApplyDeferred)
                     .chain()
-                    .in_set(vmux_layout::presentation::NativePresentationSet::Finalize)
+                    .in_set(NativeSurfaceSet::Finalize)
                     .in_set(NativeFinalizeSet)
                     .run_if(on_message::<vmux_layout::presentation::NativeSelectionCommitted>),
             );
@@ -219,13 +219,14 @@ fn collect(
     renderer: Option<NonSendMut<PageRenderer>>,
     all_hosted: Query<(), With<HostsPage>>,
     histories: Query<Entity, With<SurfaceHistory>>,
+    clock: Res<Clock>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
     let (Some(mut views), Some(mut renderer)) = (views, renderer) else {
         return;
     };
-    let now = std::time::Instant::now();
+    let now = ClockOps(&clock).now();
     let stale = views
         .active
         .keys()
@@ -234,15 +235,9 @@ fn collect(
         .collect::<Vec<_>>();
     let held = views.active.len();
     for entity in stale {
-        super::renderer::PageRendererDriver::retire_page(
-            &mut views,
-            &mut renderer,
-            entity,
-            now,
-            proxy.as_deref(),
-        );
+        renderer.retire_page(&mut views, entity, now, proxy.as_deref());
     }
-    super::renderer::PageRendererDriver::collect_retired(&mut renderer, now, proxy.as_deref());
+    renderer.collect_retired(now, proxy.as_deref());
     for entity in &histories {
         if !views.active.contains_key(&entity) {
             commands.entity(entity).try_remove::<SurfaceHistory>();
@@ -306,23 +301,19 @@ fn place(
             });
         let previous = history.applied;
         let same = !page.is_changed()
-            && super::surface_state::SurfaceHistoryOps(&history).matches(generation.0, next);
-        let native_settled = match next {
-            SurfacePresentation::Hidden => true,
-            SurfacePresentation::Visible { opacity, .. } => {
-                !pending || native.presentation_settled(opacity)
-            }
-        };
-        let retain_visible = matches!(previous, Some(AppliedSurfacePresentation { generation: current, presentation: SurfacePresentation::Visible { .. }, .. }) if current == generation.0);
-        let settled = if same && previous.is_some_and(|current| current.settled) && native_settled {
-            true
-        } else if same {
-            next.settle(surface, retain_visible, pending)
-        } else {
-            next.apply(surface, retain_visible, pending)
-        };
-        super::surface_state::SurfaceHistoryMut(&mut history).record(generation.0, next, settled);
-        if settled {
+            && previous.is_some_and(|current| {
+                current.generation == generation.0 && current.presentation == next
+            });
+        let applied = AppliedSurfacePresentation::apply_next(
+            previous,
+            surface,
+            generation.0,
+            next,
+            same,
+            pending,
+        );
+        history.applied = Some(applied);
+        if applied.settled {
             history.attempt = None;
             commands
                 .entity(entity)
@@ -342,7 +333,7 @@ fn place(
             vmux_layout::hosted_page::SurfacePresentationReady,
             vmux_layout::hosted_page::SurfaceTransitionReady,
         )>();
-        if super::surface_state::SurfaceHistoryMut(&mut history).retry(generation.0, next, now) {
+        if SurfaceSettleAttempt::should_retry(&mut history.attempt, generation.0, next, now) {
             target.try_insert(Deadline::<SurfaceSettleDeadline>::after(
                 &clock,
                 SURFACE_SETTLE_RETRY_INTERVAL,
@@ -353,11 +344,11 @@ fn place(
         target
             .try_remove::<Deadline<SurfaceSettleDeadline>>()
             .try_insert(vmux_layout::hosted_page::SurfaceHandoffFailed);
-        super::surface_state::SurfaceHistoryMut(&mut history).record(
-            generation.0,
-            SurfacePresentation::Hidden,
-            true,
-        );
+        history.applied = Some(AppliedSurfacePresentation {
+            generation: generation.0,
+            presentation: SurfacePresentation::Hidden,
+            settled: true,
+        });
         history.attempt = None;
     }
 }
@@ -421,6 +412,7 @@ fn confirm(
     >,
     views: Option<NonSendMut<WryWebViews>>,
     renderer: Option<NonSendMut<PageRenderer>>,
+    clock: Res<Clock>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut readiness: ReadinessSync,
 ) {
@@ -460,13 +452,15 @@ fn confirm(
             .write_message(vmux_layout::presentation::NativeSurfaceReused { surface: entity });
     }
     if completed.reusable
-        && !super::surface_state::SurfaceHistoryOps(&history).remembered(
+        && !CachedNativeFrame::is_remembered(
+            history.cached,
             generation.0,
             surface.navigation_revision(),
             applied.presentation,
         )
     {
-        super::surface_state::SurfaceHistoryMut(&mut history).remember(
+        CachedNativeFrame::remember(
+            &mut history.cached,
             generation.0,
             surface.navigation_revision(),
             applied.presentation,
@@ -481,13 +475,7 @@ fn confirm(
             SurfacePresentation::Visible { opacity, .. } if opacity >= 1.0
         )
     {
-        let now = std::time::Instant::now();
-        super::renderer::PageRendererDriver::commit_replacement(
-            &mut views,
-            &mut renderer,
-            entity,
-            now,
-            proxy.as_deref(),
-        );
+        let now = ClockOps(&clock).now();
+        renderer.commit_replacement(&mut views, entity, now, proxy.as_deref());
     }
 }
