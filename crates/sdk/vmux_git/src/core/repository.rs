@@ -3,15 +3,15 @@ use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
 
+pub(crate) use crate::core::command::GitCommand;
 use crate::core::parse;
 use crate::core::worktree::CheckoutInfo;
-pub(crate) use crate::driver::GitCommand;
 use crate::event::{FileGitBranch, FileStatus, GitBranchFileEntry, GitFileStatus, GitPathChange};
 use crate::platform::{GitPlatform, Host};
 
+pub(crate) use catalog::GitCatalogPage;
 #[cfg(feature = "host")]
-pub(crate) use catalog::{BranchFilesCatalog, RepositorySummary};
-pub(crate) use catalog::{GitCatalogPage, GitCatalogSnapshot};
+pub(crate) use catalog::{BranchFilesCatalog, GitCatalogSnapshot, RepositorySummary};
 #[cfg(feature = "host")]
 pub(crate) use review_diff::DiffSource;
 #[cfg(feature = "host")]

@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
 
-use crate::driver::GitCommand;
+use crate::core::command::GitCommand;
 
 use super::review_diff::DiffFileContent;
 use super::{GitError, GitRepositoryOps};

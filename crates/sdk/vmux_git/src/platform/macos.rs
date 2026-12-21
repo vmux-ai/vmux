@@ -3,7 +3,6 @@ use std::fs::{File, Metadata, OpenOptions};
 #[cfg(feature = "host")]
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
 
 #[cfg(feature = "desktop")]
 use bevy_app::App;
@@ -33,14 +32,6 @@ impl GitPlatform for Host {
 
     fn apply_regular_read_flags(options: &mut OpenOptions) {
         UnixHost::apply_regular_read_flags(options);
-    }
-
-    fn configure_process_group(command: &mut Command) {
-        UnixHost::configure_process_group(command);
-    }
-
-    fn kill_process_group(child: &mut Child) {
-        UnixHost::kill_process_group(child);
     }
 
     fn path_bytes(path: &Path) -> Vec<u8> {

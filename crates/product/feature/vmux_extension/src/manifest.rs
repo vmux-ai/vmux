@@ -1,7 +1,10 @@
-use serde_json::Value;
 use std::path::Path;
 
+use serde_json::Value;
+use vmux_path::BoundedFile;
+
 use crate::match_pattern::ExtensionMatchPattern;
+use crate::platform::{ExtensionFsPlatform, FsHost};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExtensionManifest {
@@ -18,18 +21,13 @@ pub struct ExtensionManifest {
 }
 
 impl ExtensionManifest {
-    const MAX_PERMISSION_COUNT: usize = 256;
-    const MAX_PERMISSION_LENGTH: usize = 1024;
-    const MAX_PERMISSION_BYTES: usize = 64 * 1024;
-
     const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
     const MAX_MESSAGES_BYTES: u64 = 4 * 1024 * 1024;
 
     pub fn prepare_unpacked(dir: &Path, key_b64: &str, _popup: Option<&str>) -> Result<(), String> {
         let path = dir.join("manifest.json");
-        let bytes =
-            crate::driver::fs::ExtensionFsIo::read_regular_bounded(&path, Self::MAX_MANIFEST_BYTES)
-                .map_err(|error| error.to_string())?;
+        let bytes = BoundedFile::read_regular(&path, Self::MAX_MANIFEST_BYTES)
+            .map_err(|error| error.to_string())?;
         let text = String::from_utf8(bytes).map_err(|error| error.to_string())?;
         let mut manifest: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
         let Some(object) = manifest.as_object_mut() else {
@@ -43,7 +41,7 @@ impl ExtensionManifest {
         if changed {
             let output =
                 serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
-            crate::driver::fs::ExtensionFsIo::write_regular_atomic(&path, output.as_bytes())
+            FsHost::write_regular_atomic(&path, output.as_bytes())
                 .map_err(|error| error.to_string())?;
         }
         Ok(())
@@ -62,11 +60,14 @@ impl ExtensionManifest {
         raw.to_string()
     }
 
+    pub fn parse(json: &str) -> Result<Self, String> {
+        let value: Value = serde_json::from_str(json).map_err(|error| error.to_string())?;
+        ManifestJson(value).parse()
+    }
+
     fn read_message(dir: &Path, locale: &str, key: &str) -> Option<String> {
         let path = dir.join("_locales").join(locale).join("messages.json");
-        let bytes =
-            crate::driver::fs::ExtensionFsIo::read_regular_bounded(&path, Self::MAX_MESSAGES_BYTES)
-                .ok()?;
+        let bytes = BoundedFile::read_regular(&path, Self::MAX_MESSAGES_BYTES).ok()?;
         let text = String::from_utf8(bytes).ok()?;
         let value: Value = serde_json::from_str(&text).ok()?;
         let object = value.as_object()?;
@@ -78,44 +79,41 @@ impl ExtensionManifest {
         })?;
         entry.get("message")?.as_str().map(str::to_string)
     }
+}
 
-    pub fn parse(json: &str) -> Result<Self, String> {
-        let v: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-        let manifest_version = v
+struct ManifestJson(Value);
+
+impl ManifestJson {
+    fn parse(self) -> Result<ExtensionManifest, String> {
+        let value = &self.0;
+        let manifest_version = value
             .get("manifest_version")
             .and_then(Value::as_u64)
             .and_then(|version| u32::try_from(version).ok())
             .filter(|version| matches!(version, 2 | 3))
             .ok_or("manifest_version must be 2 or 3")?;
-        let name = v
+        let name = value
             .get("name")
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        let version = v
+        let version = value
             .get("version")
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
         Self::validate_version(&version)?;
-        let manifest_action = v.get("action").or_else(|| v.get("browser_action"));
-        let popup = manifest_action
-            .and_then(|a| a.get("default_popup"))
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        let icon = manifest_action
-            .and_then(|a| a.get("default_icon"))
-            .and_then(Self::pick_icon);
-        let default_locale = v
+        let action = ManifestAction(
+            value
+                .get("action")
+                .or_else(|| value.get("browser_action"))
+                .cloned(),
+        );
+        let (popup, icon) = action.parse()?;
+        let default_locale = value
             .get("default_locale")
             .and_then(Value::as_str)
             .map(str::to_string);
-        if let Some(path) = popup.as_deref() {
-            Self::validate_resource_path("popup", path)?;
-        }
-        if let Some(path) = icon.as_deref() {
-            Self::validate_resource_path("icon", path)?;
-        }
         if let Some(locale) = default_locale.as_deref()
             && (locale.is_empty()
                 || !locale
@@ -124,54 +122,18 @@ impl ExtensionManifest {
         {
             return Err("manifest default_locale is invalid".into());
         }
-        let mut permissions = Self::string_array(&v, "permissions")?;
-        let mut optional_permissions = Self::string_array(&v, "optional_permissions")?;
-        let mut host_permissions = Self::string_array(&v, "host_permissions")?;
-        let mut optional_host_permissions = Self::string_array(&v, "optional_host_permissions")?;
-        if manifest_version == 2 {
-            if !host_permissions.is_empty() || !optional_host_permissions.is_empty() {
-                return Err("manifest version 2 cannot declare host_permissions fields".into());
-            }
-            host_permissions.extend(
-                permissions
-                    .extract_if(.., |permission| Self::is_host_permission(permission))
-                    .collect::<Vec<_>>(),
-            );
-            optional_host_permissions.extend(
-                optional_permissions
-                    .extract_if(.., |permission| Self::is_host_permission(permission))
-                    .collect::<Vec<_>>(),
-            );
-        } else if permissions
-            .iter()
-            .any(|permission| Self::is_host_permission(permission))
-            || optional_permissions
-                .iter()
-                .any(|permission| Self::is_host_permission(permission))
-        {
-            return Err("manifest version 3 host patterns must use host_permissions fields".into());
-        }
-        for pattern in host_permissions
-            .iter()
-            .chain(optional_host_permissions.iter())
-        {
-            ExtensionMatchPattern::parse(pattern)?;
-        }
-        host_permissions.sort();
-        host_permissions.dedup();
-        optional_host_permissions.sort();
-        optional_host_permissions.dedup();
-        Ok(Self {
+        let parsed = ManifestPermissions::parse(value, manifest_version)?;
+        Ok(ExtensionManifest {
             manifest_version,
             name,
             version,
             popup,
             icon,
             default_locale,
-            permissions,
-            optional_permissions,
-            host_permissions,
-            optional_host_permissions,
+            permissions: parsed.permissions,
+            optional_permissions: parsed.optional_permissions,
+            host_permissions: parsed.host_permissions,
+            optional_host_permissions: parsed.optional_host_permissions,
         })
     }
 
@@ -191,6 +153,31 @@ impl ExtensionManifest {
         }
         Ok(())
     }
+}
+
+struct ManifestAction(Option<Value>);
+
+impl ManifestAction {
+    fn parse(&self) -> Result<(Option<String>, Option<String>), String> {
+        let popup = self
+            .0
+            .as_ref()
+            .and_then(|action| action.get("default_popup"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let icon = self
+            .0
+            .as_ref()
+            .and_then(|action| action.get("default_icon"))
+            .and_then(Self::pick_icon);
+        if let Some(path) = popup.as_deref() {
+            Self::validate_resource_path("popup", path)?;
+        }
+        if let Some(path) = icon.as_deref() {
+            Self::validate_resource_path("icon", path)?;
+        }
+        Ok((popup, icon))
+    }
 
     fn validate_resource_path(kind: &str, path: &str) -> Result<(), String> {
         if path.is_empty()
@@ -207,6 +194,98 @@ impl ExtensionManifest {
         Ok(())
     }
 
+    fn pick_icon(value: &Value) -> Option<String> {
+        if let Some(path) = value.as_str() {
+            return Some(path.to_string());
+        }
+        let map = value.as_object()?;
+        let mut best: Option<(u32, String)> = None;
+        for (size_key, icon_value) in map {
+            let (Ok(size), Some(path)) = (size_key.parse::<u32>(), icon_value.as_str()) else {
+                continue;
+            };
+            let prefer = size <= 48;
+            let better = match &best {
+                None => true,
+                Some((best_size, _)) => {
+                    let best_prefer = *best_size <= 48;
+                    match (prefer, best_prefer) {
+                        (true, false) => true,
+                        (false, true) => false,
+                        (true, true) | (false, false) => size > *best_size,
+                    }
+                }
+            };
+            if better {
+                best = Some((size, path.to_string()));
+            }
+        }
+        best.map(|(_, path)| path)
+    }
+}
+
+struct ManifestPermissions {
+    permissions: Vec<String>,
+    optional_permissions: Vec<String>,
+    host_permissions: Vec<String>,
+    optional_host_permissions: Vec<String>,
+}
+
+impl ManifestPermissions {
+    const MAX_PERMISSION_COUNT: usize = 256;
+    const MAX_PERMISSION_LENGTH: usize = 1024;
+    const MAX_PERMISSION_BYTES: usize = 64 * 1024;
+
+    fn parse(value: &Value, manifest_version: u32) -> Result<Self, String> {
+        let mut permissions = Self::string_array(value, "permissions")?;
+        let mut optional_permissions = Self::string_array(value, "optional_permissions")?;
+        let mut host_permissions = Self::string_array(value, "host_permissions")?;
+        let mut optional_host_permissions = Self::string_array(value, "optional_host_permissions")?;
+        if manifest_version == 2 {
+            if !host_permissions.is_empty() || !optional_host_permissions.is_empty() {
+                return Err("manifest version 2 cannot declare host_permissions fields".into());
+            }
+            host_permissions.extend(
+                permissions
+                    .extract_if(.., |permission| {
+                        ExtensionMatchPattern::is_candidate(permission)
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            optional_host_permissions.extend(
+                optional_permissions
+                    .extract_if(.., |permission| {
+                        ExtensionMatchPattern::is_candidate(permission)
+                    })
+                    .collect::<Vec<_>>(),
+            );
+        } else if permissions
+            .iter()
+            .any(|permission| ExtensionMatchPattern::is_candidate(permission))
+            || optional_permissions
+                .iter()
+                .any(|permission| ExtensionMatchPattern::is_candidate(permission))
+        {
+            return Err("manifest version 3 host patterns must use host_permissions fields".into());
+        }
+        for pattern in host_permissions
+            .iter()
+            .chain(optional_host_permissions.iter())
+        {
+            ExtensionMatchPattern::parse(pattern)?;
+        }
+        host_permissions.sort();
+        host_permissions.dedup();
+        optional_host_permissions.sort();
+        optional_host_permissions.dedup();
+        Ok(Self {
+            permissions,
+            optional_permissions,
+            host_permissions,
+            optional_host_permissions,
+        })
+    }
+
     fn string_array(value: &Value, key: &str) -> Result<Vec<String>, String> {
         let Some(value) = value.get(key) else {
             return Ok(Vec::new());
@@ -220,54 +299,20 @@ impl ExtensionManifest {
         let mut total = 0;
         values
             .iter()
-            .map(|value| {
-                let value = value
+            .map(|entry| {
+                let text = entry
                     .as_str()
                     .ok_or_else(|| format!("manifest {key} entries must be strings"))?;
-                if value.len() > Self::MAX_PERMISSION_LENGTH {
+                if text.len() > Self::MAX_PERMISSION_LENGTH {
                     return Err(format!("manifest {key} entry exceeds length limit"));
                 }
-                total += value.len();
+                total += text.len();
                 if total > Self::MAX_PERMISSION_BYTES {
                     return Err(format!("manifest {key} exceeds byte limit"));
                 }
-                Ok(value.to_string())
+                Ok(text.to_string())
             })
             .collect()
-    }
-
-    fn is_host_permission(permission: &str) -> bool {
-        ExtensionMatchPattern::is_candidate(permission)
-    }
-
-    fn pick_icon(v: &Value) -> Option<String> {
-        if let Some(s) = v.as_str() {
-            return Some(s.to_string());
-        }
-        let map = v.as_object()?;
-        let mut best: Option<(u32, String)> = None;
-        for (k, val) in map {
-            let (Ok(size), Some(path)) = (k.parse::<u32>(), val.as_str()) else {
-                continue;
-            };
-            let prefer = size <= 48;
-            let better = match &best {
-                None => true,
-                Some((bsize, _)) => {
-                    let bprefer = *bsize <= 48;
-                    match (prefer, bprefer) {
-                        (true, false) => true,
-                        (false, true) => false,
-                        (true, true) => size > *bsize,
-                        (false, false) => size > *bsize,
-                    }
-                }
-            };
-            if better {
-                best = Some((size, path.to_string()));
-            }
-        }
-        best.map(|(_, path)| path)
     }
 }
 
@@ -367,9 +412,9 @@ mod tests {
     #[test]
     fn no_action_means_no_icon() {
         let m = ExtensionManifest::parse(
-        r#"{ "manifest_version": 3, "name": "bg", "version": "1", "icons": { "48": "x.png" } }"#,
-    )
-    .unwrap();
+            r#"{ "manifest_version": 3, "name": "bg", "version": "1", "icons": { "48": "x.png" } }"#,
+        )
+        .unwrap();
         assert!(m.popup.is_none());
         assert!(m.icon.is_none());
     }

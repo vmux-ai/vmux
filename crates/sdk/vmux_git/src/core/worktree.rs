@@ -68,7 +68,7 @@ impl RepositoryWorktreeLock {
         let path = CheckoutInfo::try_from(root)?
             .common_dir
             .join("vmux-worktrees.lock");
-        Ok(Self(crate::driver::GitFsIo::open_worktree_lock(&path)?))
+        Ok(Self(Host::open_worktree_lock(&path)?))
     }
 }
 

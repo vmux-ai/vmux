@@ -9,9 +9,8 @@ use bevy::prelude::{App, Commands, Component, Entity, Name, Plugin, Query, Singl
 use polling::{Event, Poller};
 use vmux_ecs::JobWake;
 
-use crate::driver::bridge::BridgeSocketDriver;
-
 use crate::match_pattern::ExtensionMatchPattern;
+use crate::platform::{ExtensionSocketPlatform, Host};
 use crate::protocol::{
     BRIDGE_MAX_FRAME_SIZE, BridgeClientMessage, BridgeServerMessage, ExtensionContextKind,
 };
@@ -250,7 +249,7 @@ impl ExtensionBridgeServer {
             .into_iter()
             .map(|registration| (registration.extension_id, registration.authorization))
             .collect::<HashMap<_, _>>();
-        let (listener, endpoint) = BridgeSocketDriver::bind_loopback()?;
+        let (listener, endpoint) = Host::bind_loopback()?;
         let accept_poller = Arc::new(Poller::new().map_err(|error| error.to_string())?);
         unsafe {
             accept_poller

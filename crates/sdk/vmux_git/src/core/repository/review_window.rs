@@ -2,9 +2,9 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::core::command::GitCommand;
 use crate::core::highlight::{FileHighlight, Highlighter};
 use crate::core::parse;
-use crate::driver::GitCommand;
 use crate::event::{DiffKind, DiffLine, FileStatus};
 
 use super::review_diff::{DiffFileContent, DiffSource, ReviewDiffDocument};

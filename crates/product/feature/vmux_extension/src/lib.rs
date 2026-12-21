@@ -10,6 +10,8 @@ pub use host::ExtensionPlugin as ExtensionHostPlugin;
 pub use host::method::{ExtensionMethod, ExtensionMethodAppExt, ExtensionMethodRegistration};
 #[cfg(all(feature = "host", not(target_os = "ios")))]
 pub use install::{ExtensionInstallCompleted, ExtensionInstallRequest};
+#[cfg(all(feature = "host", not(target_os = "ios")))]
+pub use manifest::ExtensionManifest;
 #[cfg(all(any(feature = "tool", feature = "host"), not(target_os = "ios")))]
 pub use tool::ExtensionToolPlugin;
 #[cfg(all(feature = "host", not(target_os = "ios")))]
@@ -45,8 +47,10 @@ mod host;
 #[cfg(all(feature = "host", not(target_os = "ios")))]
 mod install;
 #[cfg(all(feature = "host", not(target_os = "ios")))]
-pub mod match_pattern;
+pub mod manifest;
 #[cfg(all(feature = "host", not(target_os = "ios")))]
+pub mod match_pattern;
+#[cfg(any(feature = "filesystem", all(feature = "host", not(target_os = "ios"))))]
 pub mod platform;
 #[cfg(all(feature = "host", not(target_os = "ios")))]
 pub mod protocol;
@@ -58,9 +62,6 @@ pub mod webstore;
 pub mod snapshot;
 
 mod core;
-
-#[cfg(any(feature = "filesystem", all(feature = "host", not(target_os = "ios"))))]
-pub mod driver;
 
 #[cfg(feature = "filesystem")]
 pub mod filesystem;

@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::core::command::GitCommand;
 use crate::core::parse;
 use crate::core::worktree::CheckoutInfo;
 
@@ -28,7 +29,7 @@ impl GitRepositoryOps<'_> {
             Ok(()) => Ok(()),
             Err(error) => {
                 let (_, _, has_head) =
-                    crate::driver::GitCommand::read(&self.0.0, &["rev-parse", "--verify", "HEAD"])?;
+                    GitCommand::read(&self.0.0, &["rev-parse", "--verify", "HEAD"])?;
                 if has_head {
                     return Err(error);
                 }

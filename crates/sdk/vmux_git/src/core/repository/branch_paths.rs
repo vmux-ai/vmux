@@ -1,9 +1,11 @@
 use std::collections::HashSet;
+use std::fs::File;
 use std::io::{Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::driver::{GitCommand, GitFsIo};
+use crate::core::command::GitCommand;
+use crate::platform::{GitPlatform, Host};
 
 use super::review_diff::{DiffSource, ReviewDiffDocument};
 use super::{GitError, GitRepositoryOps};
@@ -53,7 +55,7 @@ impl GitRepositoryOps<'_> {
         reference: &str,
         prefix: &Path,
         paths: &[PathBuf],
-        output: &mut std::fs::File,
+        output: &mut File,
     ) -> Result<(), GitError> {
         if let Some(checkout) = self.branch_checkout(reference) {
             return GitRepositoryOps(&checkout)
@@ -69,8 +71,8 @@ impl GitRepositoryOps<'_> {
         )
     }
 
-    pub(super) fn separate_diff_spool(output: &mut std::fs::File) -> Result<(), GitError> {
-        GitFsIo::separate_diff_spool(output)
+    pub(super) fn separate_diff_spool(output: &mut File) -> Result<(), GitError> {
+        Host::separate_diff_spool(output)
     }
 
     pub(super) fn untracked_paths(&self, paths: &[PathBuf]) -> Result<HashSet<Vec<u8>>, GitError> {

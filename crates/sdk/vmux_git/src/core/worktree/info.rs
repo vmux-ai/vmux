@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::core::repository::{GitCommand, GitError};
+use crate::platform::{GitPlatform, Host};
 
 use super::CheckoutInfo;
 use super::branches::BranchHolder;
@@ -176,15 +177,15 @@ impl RepoLabel {
     }
 
     fn git_dir_of(dir: &Path) -> Option<PathBuf> {
-        crate::driver::GitFsIo::git_dir_of(dir)
+        Host::git_dir_of(dir)
     }
 
     fn common_dir_of(git_dir: &Path) -> PathBuf {
-        crate::driver::GitFsIo::common_dir_of(git_dir)
+        Host::common_dir_of(git_dir)
     }
 
     fn branch_in(git_dir: &Path) -> Option<String> {
-        crate::driver::GitFsIo::branch_in(git_dir)
+        Host::branch_in(git_dir)
     }
 }
 
@@ -224,5 +225,34 @@ impl MainWorktreeRoot<'_> {
             }
         }
         self.checkout.to_path_buf()
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn common_dir_and_branch_ignore_fifos_and_symlinks_without_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let git_dir = dir.path().join(".git");
+        fs::create_dir_all(&git_dir).unwrap();
+        let fifo_head = git_dir.join("HEAD");
+        let c_head = std::ffi::CString::new(fifo_head.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_head.as_ptr(), 0o600) }, 0);
+        let fifo_common = git_dir.join("commondir");
+        let c_common = std::ffi::CString::new(fifo_common.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_common.as_ptr(), 0o600) }, 0);
+
+        assert_eq!(RepoLabel::branch_in(&git_dir), None);
+        assert_eq!(RepoLabel::common_dir_of(&git_dir), git_dir);
+
+        let real_head = dir.path().join("real-head");
+        fs::write(&real_head, "ref: refs/heads/main\n").unwrap();
+        fs::remove_file(&fifo_head).unwrap();
+        std::os::unix::fs::symlink(&real_head, &fifo_head).unwrap();
+        assert_eq!(RepoLabel::branch_in(&git_dir), None);
     }
 }

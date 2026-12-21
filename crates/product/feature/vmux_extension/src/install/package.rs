@@ -5,10 +5,12 @@ use std::sync::Arc;
 use base64::Engine;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, TaskPool};
+use vmux_path::BoundedFile;
 
-use crate::driver::crx::CrxArchive;
+use crate::crx::CrxArchive;
+use crate::platform::{ExtensionFsPlatform, FsHost};
 use crate::webstore::ChromeWebStore;
-use crate::{download, driver, store};
+use crate::{ExtensionManifest, download, store};
 
 #[derive(Component, Clone)]
 pub(super) struct Staging(pub(super) Arc<StagingDirectory>);
@@ -41,7 +43,7 @@ impl Drop for StagingDirectory {
         let path = self.0.clone();
         IoTaskPool::get()
             .spawn(async move {
-                if let Err(error) = driver::fs::ExtensionFsIo::remove_dir_all(&path)
+                if let Err(error) = FsHost::remove_dir_all(&path)
                     && error.kind() != std::io::ErrorKind::NotFound
                 {
                     warn!(path = %path.display(), %error, "failed to remove extension staging");
@@ -110,8 +112,7 @@ impl ResolvedInstall {
         self,
         progress: impl FnMut(u64, Option<u64>),
     ) -> Result<DownloadedInstall, String> {
-        driver::fs::ExtensionFsIo::create_dir_all(&self.staging.0.0)
-            .map_err(|error| error.to_string())?;
+        FsHost::create_dir_all(&self.staging.0.0).map_err(|error| error.to_string())?;
         download::Downloader::fetch(&self.download_url, &self.crx_path, progress)?;
         Ok(DownloadedInstall {
             id: self.id,
@@ -130,9 +131,9 @@ impl PackageInstaller {
         let unpack_dir = self.staging.0.0.join("unpacked");
         archive.unpack(&unpack_dir)?;
         let manifest_json =
-            driver::fs::ExtensionFsIo::read_to_string(unpack_dir.join("manifest.json"))
+            BoundedFile::read_regular_to_string(unpack_dir.join("manifest.json"), 2 * 1024 * 1024)
                 .map_err(|error| error.to_string())?;
-        let manifest = driver::ExtensionManifest::parse(&manifest_json)?;
+        let manifest = ExtensionManifest::parse(&manifest_json)?;
         let name = manifest.resolve_name(&unpack_dir);
         let icon = manifest
             .icon
@@ -174,11 +175,7 @@ impl PackageInstaller {
 
     fn icon_data_url(&self, directory: &Path, relative: &str) -> Option<String> {
         const MAX_ICON_BYTES: u64 = 512 * 1024;
-        let bytes = driver::fs::ExtensionFsIo::read_regular_bounded(
-            directory.join(relative),
-            MAX_ICON_BYTES,
-        )
-        .ok()?;
+        let bytes = BoundedFile::read_regular(directory.join(relative), MAX_ICON_BYTES).ok()?;
         let mime = if relative.to_ascii_lowercase().ends_with(".svg") {
             "image/svg+xml"
         } else {

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use crate::driver::GitCommand;
+use crate::core::command::GitCommand;
 
 use super::branch_diff::BranchDiffContext;
 use super::review_diff::{DiffSource, ReviewDiffDocument};

@@ -4,7 +4,6 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, UiEvent, UiPlugin, UiState, UiStatePlugin, UiStateWrite};
 
-use crate::driver::GitReviewDriver;
 use crate::host::runtime::{GitRuntime, GitTask};
 use crate::review::{
     GitReviewDraftAddRequest, GitReviewDraftClearRequest, GitReviewDraftComment,
@@ -12,9 +11,11 @@ use crate::review::{
     GitReviewSyncRequest, GitReviewToggleRequest, GitReviewUiState,
 };
 
+use cli::GitHubCli;
 use parse::{GitHubPrSync, SyncedGitHubPr};
 use payload::GitHubReviewPayload;
 
+mod cli;
 mod parse;
 mod payload;
 
@@ -342,7 +343,7 @@ fn on_submit(
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     let submit_root = repo_root.clone();
     let Some(task) = crate::GitRuntimeOps(&runtime).spawn(wake, move || {
-        GitReviewDriver::submit_github_review(&submit_root, pr_number, &json_body)
+        GitHubCli(submit_root).submit_review(pr_number, &json_body)
     }) else {
         state.error = "Git runtime worker pool is unavailable".to_string();
         return;

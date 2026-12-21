@@ -3,8 +3,9 @@ use std::task::Waker;
 use bevy::prelude::*;
 use crossbeam_channel::{Receiver, Sender};
 use vmux_job::Job;
+use vmux_path::BoundedFile;
 
-use crate::{InstallRequest, driver};
+use crate::InstallRequest;
 
 use super::package::{DownloadedInstall, InstallOutput, PackageInstaller, ResolvedInstall};
 
@@ -76,7 +77,7 @@ impl Job for UnpackJob {
         {
             return Err("downloaded extension context changed".into());
         }
-        let bytes = driver::fs::ExtensionFsIo::read(&self.downloaded.crx_path)
+        let bytes = BoundedFile::read_regular(&self.downloaded.crx_path, 200 * 1024 * 1024)
             .map_err(|error| error.to_string())?;
         PackageInstaller {
             id: self.request.id,

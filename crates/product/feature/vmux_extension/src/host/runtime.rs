@@ -1,11 +1,15 @@
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
+use vmux_path::{AtomicFile, BoundedFile};
+
 use crate::filesystem::FileStore;
+use crate::platform::{ExtensionFsPlatform, FsHost};
 use crate::protocol::{
     BRIDGE_CHANNEL, BRIDGE_CONTEXT_ID, BRIDGE_MAX_FRAME_SIZE, BRIDGE_MAX_MESSAGE_SIZE,
     BRIDGE_PROTOCOL_VERSION, KEEPALIVE_CHANNEL,
 };
-use crate::{driver, snapshot};
-use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
+use crate::{ExtensionManifest, snapshot};
 
 use super::shim::ExtensionShim;
 use super::template::Template;
@@ -94,23 +98,26 @@ impl PreparedRuntime {
         let runtime_hash = Self::runtime_hash(&source_hash, &worker_source)
             .map_err(PrepareRuntimeError::Infrastructure)?;
         let runtime_root = FileStore::runtime_dir(runtime_store_root, profile, &entry.id);
-        driver::fs::ExtensionFsIo::create_dir_all(&runtime_root)
+        FsHost::create_dir_all(&runtime_root)
             .map_err(|error| PrepareRuntimeError::Infrastructure(error.to_string()))?;
         let temp_dir = runtime_root.join(format!("current-{runtime_hash}.tmp"));
         let final_dir = runtime_root.join("current");
         if temp_dir.exists() {
-            driver::fs::ExtensionFsIo::remove_dir_all(&temp_dir)
+            FsHost::remove_dir_all(&temp_dir)
                 .map_err(|error| PrepareRuntimeError::Infrastructure(error.to_string()))?;
         }
         Self::copy_tree(&source, &temp_dir).map_err(PrepareRuntimeError::Infrastructure)?;
         if let Some(key) = entry.public_key_b64.as_deref() {
-            driver::ExtensionManifest::prepare_unpacked(&temp_dir, key, entry.popup.as_deref())
+            ExtensionManifest::prepare_unpacked(&temp_dir, key, entry.popup.as_deref())
                 .map_err(PrepareRuntimeError::Infrastructure)?;
         }
-        driver::fs::ExtensionFsIo::write(temp_dir.join("vmux_runtime.js"), worker_source)
+        AtomicFile::write(temp_dir.join("vmux_runtime.js"), worker_source.as_bytes())
             .map_err(|error| PrepareRuntimeError::Infrastructure(error.to_string()))?;
-        driver::fs::ExtensionFsIo::write(temp_dir.join("vmux_bridge.html"), Self::BRIDGE_HTML)
-            .map_err(|error| PrepareRuntimeError::Infrastructure(error.to_string()))?;
+        AtomicFile::write(
+            temp_dir.join("vmux_bridge.html"),
+            Self::BRIDGE_HTML.as_bytes(),
+        )
+        .map_err(|error| PrepareRuntimeError::Infrastructure(error.to_string()))?;
         Self::install_content_script(&temp_dir).map_err(PrepareRuntimeError::Infrastructure)?;
         let loader = ExtensionShim::install_worker_loader(&temp_dir, "vmux_runtime.js")
             .map_err(PrepareRuntimeError::Infrastructure)?;
@@ -120,10 +127,10 @@ impl PreparedRuntime {
         }
         Self::validate(&temp_dir, &loader).map_err(PrepareRuntimeError::Infrastructure)?;
         if final_dir.exists() {
-            driver::fs::ExtensionFsIo::remove_dir_all(&final_dir)
+            FsHost::remove_dir_all(&final_dir)
                 .map_err(|error| PrepareRuntimeError::Infrastructure(error.to_string()))?;
         }
-        driver::fs::ExtensionFsIo::rename(&temp_dir, &final_dir)
+        FsHost::rename(&temp_dir, &final_dir)
             .map_err(|error| PrepareRuntimeError::Infrastructure(error.to_string()))?;
         Self::remove_siblings(&runtime_root, &final_dir)
             .map_err(PrepareRuntimeError::Infrastructure)?;
@@ -158,11 +165,10 @@ impl PreparedRuntime {
 
     fn install_content_script(dir: &Path) -> Result<(), String> {
         let manifest_path = dir.join("manifest.json");
-        let mut manifest: serde_json::Value = serde_json::from_str(
-            &driver::fs::ExtensionFsIo::read_to_string(&manifest_path)
-                .map_err(|error| error.to_string())?,
-        )
-        .map_err(|error| error.to_string())?;
+        let raw = BoundedFile::read_regular_to_string(&manifest_path, 4 * 1024 * 1024)
+            .map_err(|error| error.to_string())?;
+        let mut manifest: serde_json::Value =
+            serde_json::from_str(&raw).map_err(|error| error.to_string())?;
         let Some(content_scripts) = manifest
             .get_mut("content_scripts")
             .and_then(serde_json::Value::as_array_mut)
@@ -192,13 +198,13 @@ impl PreparedRuntime {
         if !installed {
             return Ok(());
         }
-        driver::fs::ExtensionFsIo::write(dir.join(Self::CONTENT_SCRIPT_FILE), Self::CONTENT_SCRIPT)
-            .map_err(|error| error.to_string())?;
-        driver::fs::ExtensionFsIo::write(
-            manifest_path,
-            serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?,
+        AtomicFile::write(
+            dir.join(Self::CONTENT_SCRIPT_FILE),
+            Self::CONTENT_SCRIPT.as_bytes(),
         )
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+        let encoded = serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?;
+        AtomicFile::write(manifest_path, &encoded).map_err(|error| error.to_string())
     }
 
     fn runtime_hash(source_hash: &str, worker_source: &str) -> Result<String, String> {
@@ -212,19 +218,15 @@ impl PreparedRuntime {
     }
 
     fn copy_tree(source: &Path, destination: &Path) -> Result<(), String> {
-        driver::fs::ExtensionFsIo::create_dir_all(destination)
-            .map_err(|error| error.to_string())?;
-        for entry in
-            driver::fs::ExtensionFsIo::read_dir(source).map_err(|error| error.to_string())?
-        {
+        FsHost::create_dir_all(destination).map_err(|error| error.to_string())?;
+        for entry in FsHost::read_dir(source).map_err(|error| error.to_string())? {
             let entry = entry.map_err(|error| error.to_string())?;
             let file_type = entry.file_type().map_err(|error| error.to_string())?;
             let target = destination.join(entry.file_name());
             if file_type.is_dir() {
                 Self::copy_tree(&entry.path(), &target)?;
             } else if file_type.is_file() {
-                driver::fs::ExtensionFsIo::copy(entry.path(), target)
-                    .map_err(|error| error.to_string())?;
+                FsHost::copy(entry.path(), target).map_err(|error| error.to_string())?;
             } else {
                 return Err(format!(
                     "unsupported extension source entry: {}",
@@ -236,11 +238,10 @@ impl PreparedRuntime {
     }
 
     fn validate(dir: &Path, loader: &str) -> Result<(), String> {
-        let manifest: serde_json::Value = serde_json::from_str(
-            &driver::fs::ExtensionFsIo::read_to_string(dir.join("manifest.json"))
-                .map_err(|error| error.to_string())?,
-        )
-        .map_err(|error| error.to_string())?;
+        let raw = BoundedFile::read_regular_to_string(dir.join("manifest.json"), 4 * 1024 * 1024)
+            .map_err(|error| error.to_string())?;
+        let manifest: serde_json::Value =
+            serde_json::from_str(&raw).map_err(|error| error.to_string())?;
         if !manifest.is_object() {
             return Err("runtime manifest is not an object".into());
         }
@@ -265,19 +266,16 @@ impl PreparedRuntime {
     }
 
     fn remove_siblings(runtime_root: &Path, keep: &Path) -> Result<(), String> {
-        for entry in
-            driver::fs::ExtensionFsIo::read_dir(runtime_root).map_err(|error| error.to_string())?
-        {
+        for entry in FsHost::read_dir(runtime_root).map_err(|error| error.to_string())? {
             let entry = entry.map_err(|error| error.to_string())?;
             let path = entry.path();
             if path == keep {
                 continue;
             }
             if path.is_dir() {
-                driver::fs::ExtensionFsIo::remove_dir_all(path)
-                    .map_err(|error| error.to_string())?;
+                FsHost::remove_dir_all(path).map_err(|error| error.to_string())?;
             } else {
-                driver::fs::ExtensionFsIo::remove_file(path).map_err(|error| error.to_string())?;
+                FsHost::remove_file(path).map_err(|error| error.to_string())?;
             }
         }
         Ok(())

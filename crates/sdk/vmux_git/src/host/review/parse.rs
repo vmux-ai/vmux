@@ -2,8 +2,9 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::driver::GitReviewDriver;
 use crate::review::GitReviewRemoteComment;
+
+use super::cli::GitHubCli;
 
 pub(super) struct SyncedGitHubPr {
     pub(super) pr_number: u64,
@@ -17,9 +18,10 @@ pub(super) struct GitHubPrSync<'a>(pub(super) &'a Path);
 
 impl GitHubPrSync<'_> {
     pub(super) fn run(&self, pr_override: Option<u64>) -> Result<SyncedGitHubPr, String> {
-        let pr_bytes = GitReviewDriver::fetch_pr_view_json(self.0, pr_override)?;
+        let cli = GitHubCli(self.0.to_path_buf());
+        let pr_bytes = cli.fetch_pr_view_json(pr_override)?;
         let (pr_number, title, url, state) = Self::parse_pr_view(&pr_bytes)?;
-        let comments_bytes = GitReviewDriver::fetch_pr_comments_json(self.0, pr_number)?;
+        let comments_bytes = cli.fetch_pr_comments_json(pr_number)?;
         let comments = Self::parse_review_comments(&comments_bytes)?;
         Ok(SyncedGitHubPr {
             pr_number,

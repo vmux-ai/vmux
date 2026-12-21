@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::driver::GitCommand;
+use crate::core::command::GitCommand;
 use crate::event::{GitBranchFileEntry, GitPathChange};
 
 use super::catalog::{BranchFilesCatalog, BranchFilesCatalogData};

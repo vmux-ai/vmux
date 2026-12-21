@@ -1,9 +1,11 @@
 use std::path::Path;
 
-use crate::filesystem::FileStore;
-use crate::{Catalog, Evidence, PreparedEvidence, driver, snapshot};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Component, Query};
+use vmux_path::BoundedFile;
+
+use crate::filesystem::FileStore;
+use crate::{Catalog, Evidence, ExtensionManifest, PreparedEvidence, snapshot};
 
 use super::bridge::{BridgeAuthorization, BridgeRegistration};
 use super::runtime::{self, PreparedRuntime};
@@ -170,9 +172,10 @@ impl CatalogPermissionsMigration<'_> {
                     &entry.source_hash,
                 )?
             };
-            let text = driver::fs::ExtensionFsIo::read_to_string(source.join("manifest.json"))
-                .map_err(|error| error.to_string())?;
-            let parsed = driver::ExtensionManifest::parse(&text)?;
+            let text =
+                BoundedFile::read_regular_to_string(source.join("manifest.json"), 2 * 1024 * 1024)
+                    .map_err(|error| error.to_string())?;
+            let parsed = ExtensionManifest::parse(&text)?;
             evidence.push(Evidence {
                 id: entry.id.clone(),
                 declared_permissions: Some(parsed.permissions),
