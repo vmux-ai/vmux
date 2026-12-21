@@ -1,7 +1,6 @@
-use crate::url::{IosVersion, SimulatorRoute};
+use crate::url::IosVersion;
 use std::option::Option;
 use std::path::PathBuf;
-use std::process::Command;
 use std::string::String;
 
 #[derive(bevy_ecs::prelude::Component, Clone)]
@@ -17,31 +16,6 @@ impl Axe {
     }
 }
 
-pub struct AxeTool<'a>(pub &'a Axe);
-
-impl AxeTool<'_> {
-    pub fn command(&self) -> Command {
-        Command::new(&self.0.path)
-    }
-
-    pub fn run_detached(mut command: Command) {
-        bevy_tasks::IoTaskPool::get()
-            .spawn(async move {
-                let command_debug = format!("{command:?}");
-                match command.status() {
-                    Ok(status) if status.success() => {}
-                    Ok(status) => {
-                        tracing::error!("simulator command failed ({status}): {command_debug}")
-                    }
-                    Err(error) => {
-                        tracing::error!("could not run simulator command: {error}: {command_debug}")
-                    }
-                }
-            })
-            .detach();
-    }
-}
-
 #[derive(bevy_ecs::prelude::Component, Debug, Clone, PartialEq, Eq)]
 pub struct SimulatorDevice {
     pub udid: String,
@@ -49,45 +23,11 @@ pub struct SimulatorDevice {
     pub version: Option<IosVersion>,
 }
 
-pub struct SimulatorDeviceOps<'a>(pub &'a SimulatorDevice);
+pub(crate) struct PngHeader<'a>(pub(crate) &'a [u8]);
 
-impl SimulatorDeviceOps<'_> {
-    pub fn canonical_url(&self) -> Option<String> {
-        self.0
-            .version
-            .as_ref()
-            .map(|version| SimulatorRoute::url(version, Some(&self.0.name)))
-    }
-
-    pub(super) fn matches_route(&self, route: &SimulatorRoute) -> bool {
-        let Some(version) = route.version() else {
-            return true;
-        };
-        self.0.version.as_ref() == Some(version)
-            && route.device_name().is_none_or(|name| name == self.0.name)
-    }
-
-    pub fn point_size(&self, axe: &Axe) -> Option<(f32, f32)> {
-        let output = AxeTool(axe)
-            .command()
-            .args(["describe-ui", "--udid", &self.0.udid])
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        Self::root_frame_size(&output.stdout)
-    }
-
-    pub fn pixel_size(&self, axe: &Axe) -> Option<(u32, u32)> {
-        crate::driver::device::SimulatorDeviceDriver::pixel_size(self.0, axe)
-    }
-
-    pub fn screenshot(&self, axe: &Axe, path: &std::path::Path) -> Result<Vec<u8>, String> {
-        crate::driver::device::SimulatorDeviceDriver::screenshot(self.0, axe, path)
-    }
-
-    pub(crate) fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
+impl From<PngHeader<'_>> for Option<(u32, u32)> {
+    fn from(header: PngHeader<'_>) -> Self {
+        let bytes = header.0;
         if bytes.get(..8)? != b"\x89PNG\r\n\x1a\n" || bytes.get(12..16)? != b"IHDR" {
             return None;
         }
@@ -95,9 +35,13 @@ impl SimulatorDeviceOps<'_> {
         let height = u32::from_be_bytes(bytes.get(20..24)?.try_into().ok()?);
         (width > 0 && height > 0).then_some((width, height))
     }
+}
 
-    fn root_frame_size(bytes: &[u8]) -> Option<(f32, f32)> {
-        let parsed: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+pub(crate) struct AccessibilityTree<'a>(pub(crate) &'a [u8]);
+
+impl From<AccessibilityTree<'_>> for Option<(f32, f32)> {
+    fn from(tree: AccessibilityTree<'_>) -> Self {
+        let parsed: serde_json::Value = serde_json::from_slice(tree.0).ok()?;
         let root = match &parsed {
             serde_json::Value::Array(items) => items.first()?,
             other => other,
@@ -122,21 +66,21 @@ mod tests {
         let array = br#"[{"frame":{"x":0,"y":0,"width":402,"height":874}}]"#;
 
         assert_eq!(
-            SimulatorDeviceOps::root_frame_size(object),
+            Option::<(f32, f32)>::from(AccessibilityTree(object)),
             Some((402.0, 874.0))
         );
         assert_eq!(
-            SimulatorDeviceOps::root_frame_size(array),
+            Option::<(f32, f32)>::from(AccessibilityTree(array)),
             Some((402.0, 874.0))
         );
     }
 
     #[test]
     fn an_empty_or_degenerate_accessibility_tree_has_no_point_size() {
-        assert_eq!(SimulatorDeviceOps::root_frame_size(b"[]"), None);
-        assert_eq!(SimulatorDeviceOps::root_frame_size(b"{}"), None);
+        assert_eq!(Option::<(f32, f32)>::from(AccessibilityTree(b"[]")), None);
+        assert_eq!(Option::<(f32, f32)>::from(AccessibilityTree(b"{}")), None);
         assert_eq!(
-            SimulatorDeviceOps::root_frame_size(br#"{"frame":{"width":0,"height":0}}"#),
+            Option::<(f32, f32)>::from(AccessibilityTree(br#"{"frame":{"width":0,"height":0}}"#)),
             None
         );
     }
@@ -149,7 +93,10 @@ mod tests {
         bytes[16..20].copy_from_slice(&1206u32.to_be_bytes());
         bytes[20..24].copy_from_slice(&2622u32.to_be_bytes());
 
-        assert_eq!(SimulatorDeviceOps::png_size(&bytes), Some((1206, 2622)));
-        assert_eq!(SimulatorDeviceOps::png_size(b"not png"), None);
+        assert_eq!(
+            Option::<(u32, u32)>::from(PngHeader(&bytes)),
+            Some((1206, 2622))
+        );
+        assert_eq!(Option::<(u32, u32)>::from(PngHeader(b"not png")), None);
     }
 }

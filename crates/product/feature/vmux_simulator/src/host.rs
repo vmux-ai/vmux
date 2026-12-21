@@ -6,7 +6,8 @@ use attachment::{AttachmentFailed, AttachmentSet, Attempt, Phase};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Commands, Query};
-pub use device::{Axe, AxeTool, SimulatorDevice, SimulatorDeviceOps};
+pub(crate) use device::{AccessibilityTree, PngHeader};
+pub use device::{Axe, SimulatorDevice};
 use stream::StreamServer;
 pub use tool::SimulatorToolPlugin;
 use vmux_ecs::page::{HostedPage, PageReady};
@@ -25,6 +26,9 @@ mod media;
 mod media_tools;
 mod stream;
 mod tool;
+
+type ActiveStreamQuery<'w, 's> =
+    Query<'w, 's, (Entity, Has<ActiveSimulatorView>), (With<StreamServer>, Without<Attempt>)>;
 
 #[vmux_api::contract(Copy, Eq)]
 pub enum SimulatorButton {
@@ -393,7 +397,10 @@ fn announce(
             },
         };
         if let Ok((_, device)) = attachments.get(entity)
-            && let Some(canonical_url) = SimulatorDeviceOps(device).canonical_url()
+            && let Some(canonical_url) = device
+                .version
+                .as_ref()
+                .map(|version| SimulatorRoute::url(version, Some(&device.name)))
             && meta.url != canonical_url
         {
             let mut canonical = meta.clone();
@@ -414,11 +421,9 @@ fn announce(
     }
 }
 
-fn sync_stream_activity(
-    streams: Query<(&StreamServer, Has<ActiveSimulatorView>), Without<Attempt>>,
-) {
-    for (stream, active) in &streams {
-        stream::StreamControl(stream).set_active(active);
+fn sync_stream_activity(streams: ActiveStreamQuery, control: stream::StreamControl) {
+    for (entity, active) in &streams {
+        control.set_active(entity, active);
     }
 }
 
@@ -472,8 +477,8 @@ impl SimulatorScreenshot {
             request_id[2],
             request_id[3]
         ));
-        let png = SimulatorDeviceOps(device).screenshot(axe, &path)?;
-        let (width, height) = SimulatorDeviceOps::png_size(&png)
+        let png = crate::driver::device::SimulatorDeviceDriver::screenshot(device, axe, &path)?;
+        let (width, height) = Option::<(u32, u32)>::from(PngHeader(&png))
             .ok_or_else(|| "simulator screenshot is not a valid PNG".to_string())?;
         Ok(Self {
             path: path.to_string_lossy().into_owned(),

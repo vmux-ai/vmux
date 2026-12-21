@@ -7,7 +7,7 @@ use bevy_ecs::system::SystemParam;
 
 use crate::{
     Document, DocumentBinding, DocumentConnection, DocumentPath, DocumentUri, DocumentViews,
-    Server, ServerFailure, ServerKey, Set, Stopped, Transport, TransportClient,
+    Server, ServerFailure, ServerKey, Set, Stopped, Transport,
 };
 
 pub(crate) struct DocumentsPlugin;
@@ -127,7 +127,7 @@ fn cleanup(documents: Unowned, transports: Query<&Transport>, mut commands: Comm
             && connection.0 == Some(transport.identity)
             && let Some(uri) = Option::<String>::from(DocumentUri(&path.0))
         {
-            TransportClient(transport).did_close(&uri);
+            transport.did_close(&uri);
         }
         commands
             .entity(entity)
@@ -183,7 +183,6 @@ impl DocumentOpener<'_, '_> {
         uri: &str,
         pending: &mut Vec<(Entity, PathBuf, Entity, i32, String, String)>,
     ) -> Result<Option<(Entity, i32)>, &'static str> {
-        let client = TransportClient(transport);
         for (entity, candidate, mut document, parent, connection, closed, contents) in
             &mut self.documents
         {
@@ -201,9 +200,9 @@ impl DocumentOpener<'_, '_> {
                     return Err("document version exhausted");
                 };
                 if closed {
-                    client.did_open(uri, &request.language, version, &request.text);
+                    transport.did_open(uri, &request.language, version, &request.text);
                 } else {
-                    client.did_change(uri, version, &request.text);
+                    transport.did_change(uri, version, &request.text);
                 }
                 document.version = version;
                 self.commands
@@ -235,7 +234,7 @@ impl DocumentOpener<'_, '_> {
         path: DocumentPath,
         pending: &mut Vec<(Entity, PathBuf, Entity, i32, String, String)>,
     ) -> (Entity, i32) {
-        TransportClient(transport).did_open(uri, &request.language, 1, &request.text);
+        transport.did_open(uri, &request.language, 1, &request.text);
         let entity = self
             .commands
             .spawn((
@@ -284,7 +283,7 @@ impl PendingDocuments<'_> {
                 let Some(next) = version.checked_add(1) else {
                     return Err("document version exhausted");
                 };
-                TransportClient(transport).did_change(uri, next, &request.text);
+                transport.did_change(uri, next, &request.text);
                 *version = next;
                 text.clone_from(&request.text);
                 updated = Some((language.clone(), text.clone()));
@@ -411,7 +410,7 @@ fn change(
                 .insert(DocumentFailure("document version exhausted".into()));
             continue;
         };
-        TransportClient(transport).did_change(&uri, version, &request.text);
+        transport.did_change(&uri, version, &request.text);
         document.version = version;
         if let Some(mut contents) = contents {
             contents.text.clone_from(&request.text);

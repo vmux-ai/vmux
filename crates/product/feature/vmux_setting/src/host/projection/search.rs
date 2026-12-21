@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use crate::schema::{FieldSpec, SectionSpec, SettingsSchema, SettingsSchemaView};
+use crate::schema::{FieldSpec, SectionSpec, SettingsPath, SettingsSchema};
 
 pub(super) struct SectionSearchText<'a>(pub(super) &'a SectionSpec);
 
@@ -32,7 +32,7 @@ impl SectionSearchText<'_> {
                     };
                     Self::push_search(search, key);
                     Self::push_search(search, &path);
-                    if let Some(spec) = SettingsSchemaView(schema).field(&path) {
+                    if let Some(spec) = SettingsPath::from(path.as_str()).find_in(&schema.fields) {
                         Self::push_search_spec(search, spec);
                     }
                     Self::push_search_value(search, value, &path, schema);

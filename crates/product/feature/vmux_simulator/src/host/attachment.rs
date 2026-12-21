@@ -309,7 +309,10 @@ fn admit(views: Views, paths: Res<NativePaths>, mut commands: Commands) {
         };
         let matches = attached.is_some_and(|current| current.0 == route)
             || device.is_some_and(|device| {
-                super::device::SimulatorDeviceOps(device).matches_route(&route)
+                route.version().is_none_or(|version| {
+                    device.version.as_ref() == Some(version)
+                        && route.device_name().is_none_or(|name| name == device.name)
+                })
             });
         if matches && (pending.is_some() || failed || device.is_some()) {
             continue;

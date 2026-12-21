@@ -3,7 +3,6 @@ use std::task::Waker;
 
 use bevy_app::{App, AppExit, Plugin, PreUpdate, Update};
 use bevy_ecs::prelude::*;
-use vmux_api::RoutePattern;
 use vmux_ecs::{
     JobWake, KeyboardOwner, PageMetadata, UiEmitEvent, UiIpcEpoch, UiIpcGeneration,
     UiIpcNavigationRevision, UiIpcPlugin, UiIpcSet, UiPageReady, UiReceiveRaw, UiWireFormat,
@@ -11,7 +10,7 @@ use vmux_ecs::{
 
 use crate::driver::dom::{TuiDom, TuiDomMut, TuiPageComponent};
 use crate::elements::ScrollWheelEvent;
-use crate::grid::{TuiHitMap, TuiHitMapOps};
+use crate::grid::{HitTest, TuiHitMap};
 use crate::input::{TuiMouseKind, TuiTerminalInput};
 use crate::terminal_plugin::{TuiInputSet, TuiSession};
 
@@ -38,15 +37,6 @@ impl TuiPageRegistration {
             owns_subtree: true,
             component,
         }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub struct TuiPageMatcher<'a>(pub &'a TuiPageRegistration);
-
-impl TuiPageMatcher<'_> {
-    pub fn answers_for(self, url: &str) -> bool {
-        RoutePattern::new(self.0.url, self.0.owns_subtree).matches(url)
     }
 }
 
@@ -180,8 +170,12 @@ fn route_input(
                         } else {
                             3
                         };
-                        if let Some(hit) =
-                            TuiHitMapOps(hit_map).hit_test_scrollable(mouse.col, mouse.row)
+                        if let Some(hit) = (HitTest {
+                            col: mouse.col,
+                            row: mouse.row,
+                            scrollable_only: true,
+                        })
+                        .find(&hit_map.regions)
                         {
                             if modal.is_some_and(|modal| {
                                 hit.element != modal
@@ -200,7 +194,13 @@ fn route_input(
                         }
                     }
                     _ => {
-                        if let Some(hit) = TuiHitMapOps(hit_map).hit_test(mouse.col, mouse.row) {
+                        if let Some(hit) = (HitTest {
+                            col: mouse.col,
+                            row: mouse.row,
+                            scrollable_only: false,
+                        })
+                        .find(&hit_map.regions)
+                        {
                             if modal.is_some_and(|modal| {
                                 hit.element != modal
                                     && !dom.tree().is_descendant(hit.element, modal)

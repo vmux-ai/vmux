@@ -1,6 +1,7 @@
 use std::net::SocketAddr;
 
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use bytes::Bytes;
 pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 use http_body_util::Full;
@@ -117,7 +118,7 @@ impl From<HttpResponse> for hyper::Response<Full<Bytes>> {
 
 #[derive(Component)]
 pub struct HttpResponder {
-    pub(crate) tx: Option<oneshot::Sender<HttpResponse>>,
+    pub tx: Option<oneshot::Sender<HttpResponse>>,
 }
 
 impl HttpResponder {
@@ -126,23 +127,31 @@ impl HttpResponder {
     }
 }
 
-pub struct HttpReply<'a>(pub &'a mut HttpResponder);
+#[derive(SystemParam)]
+pub struct HttpReply<'w, 's> {
+    responders: Query<'w, 's, &'static mut HttpResponder>,
+}
 
-impl HttpReply<'_> {
+impl HttpReply<'_, '_> {
     pub fn channel() -> (HttpResponder, oneshot::Receiver<HttpResponse>) {
         let (tx, rx) = oneshot::channel();
         (HttpResponder::new(tx), rx)
     }
 
-    pub fn respond(&mut self, response: HttpResponse) -> bool {
-        let Some(tx) = self.0.tx.take() else {
+    pub fn respond(&mut self, entity: Entity, response: HttpResponse) -> bool {
+        let Ok(mut responder) = self.responders.get_mut(entity) else {
+            return false;
+        };
+        let Some(tx) = responder.tx.take() else {
             return false;
         };
         tx.send(response).is_ok()
     }
 
-    pub fn is_responded(&self) -> bool {
-        self.0.tx.is_none()
+    pub fn is_responded(&self, entity: Entity) -> bool {
+        self.responders
+            .get(entity)
+            .map_or(true, |responder| responder.tx.is_none())
     }
 }
 

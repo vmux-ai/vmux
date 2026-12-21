@@ -3,7 +3,7 @@ use vmux_ecs::UiEvent;
 use vmux_layout::SelectRequest;
 use vmux_layout::event::{TabActivateRequest, TabCreateRequest};
 
-use crate::render::{FrameRenderer, HitMap};
+use crate::render::{FrameLayout, HitMap};
 use crate::session::{PaneResizeDrag, SidebarResizeDrag, TuiDisplay, TuiModals};
 use crate::world::{BootConfig, LayoutProjection};
 
@@ -23,7 +23,7 @@ impl TuiModals<'_, '_> {
         select_requests: &mut MessageWriter<SelectRequest>,
     ) -> bool {
         if hits.sidebar_x_end > 0 && mouse.col == hits.sidebar_x_end {
-            let width = FrameRenderer::clamp_sidebar_width(display.cols, hits.sidebar_x_end);
+            let width = FrameLayout::clamp_sidebar_width(display.cols, hits.sidebar_x_end);
             sidebar_drag.active = Some(width);
             display.sidebar_width = Some(width);
             display.full_clear = true;

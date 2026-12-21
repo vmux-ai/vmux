@@ -1,31 +1,36 @@
 use serde_json::json;
 
-use super::{FocusColumn, SettingsKeys, SettingsMutation, SettingsRow};
+use super::navigation::SettingsNavigation;
+use super::steps::SettingsValueStep;
+use super::{FocusColumn, SettingsModal, SettingsMutation, SettingsRow};
 
-impl SettingsKeys<'_> {
+pub(super) struct SettingsRowActivator<'a>(pub(super) &'a [SettingsRow]);
+
+impl SettingsRowActivator<'_> {
     pub(super) fn handle_horizontal(
-        &mut self,
+        self,
+        modal: &mut SettingsModal,
         delta: isize,
-        rows: &[SettingsRow],
     ) -> Option<SettingsMutation> {
-        if self.0.focus == FocusColumn::Sections {
+        if modal.focus == FocusColumn::Sections {
             if delta > 0 {
-                self.0.focus = FocusColumn::Fields;
-                self.select_first_interactive(rows);
+                modal.focus = FocusColumn::Fields;
+                SettingsNavigation::select_first_interactive(modal, self.0);
             }
             return None;
         }
-        if !self.0.adjusting {
+        if !modal.adjusting {
             if delta < 0 {
-                self.0.focus = FocusColumn::Sections;
+                modal.focus = FocusColumn::Sections;
             }
             return None;
         }
-        let row = rows.get(self.0.row_index)?;
+        let row = self.0.get(modal.row_index)?;
         Self::step_row(row, delta)
     }
 
     fn step_row(row: &SettingsRow, delta: isize) -> Option<SettingsMutation> {
+        let step_val = SettingsValueStep { delta };
         match row {
             SettingsRow::Toggle { path, value, .. } => Some(SettingsMutation::Update {
                 path: path.clone(),
@@ -36,10 +41,8 @@ impl SettingsKeys<'_> {
                 value,
                 options,
                 ..
-            } => Self::step_select(path, value, options, delta),
-            SettingsRow::ColorScheme { path, value, .. } => {
-                Self::step_color_scheme(path, value, delta)
-            }
+            } => step_val.step_select(path, value, options),
+            SettingsRow::ColorScheme { path, value, .. } => step_val.step_color_scheme(path, value),
             SettingsRow::Number {
                 path,
                 value,
@@ -48,7 +51,7 @@ impl SettingsKeys<'_> {
                 min,
                 max,
                 ..
-            } => Self::step_number(path, value, *step, *integer, (*min, *max), delta),
+            } => step_val.step_number(path, value, *step, *integer, (*min, *max)),
             _ => None,
         }
     }
@@ -62,17 +65,17 @@ impl SettingsKeys<'_> {
             || value.starts_with("~/")
     }
 
-    pub(super) fn activate_current(&mut self, rows: &[SettingsRow]) -> Option<SettingsMutation> {
-        if self.0.focus == FocusColumn::Sections {
-            self.0.focus = FocusColumn::Fields;
-            self.select_first_interactive(rows);
+    pub(super) fn activate_current(self, modal: &mut SettingsModal) -> Option<SettingsMutation> {
+        if modal.focus == FocusColumn::Sections {
+            modal.focus = FocusColumn::Fields;
+            SettingsNavigation::select_first_interactive(modal, self.0);
             return None;
         }
-        if self.0.adjusting {
-            self.0.adjusting = false;
+        if modal.adjusting {
+            modal.adjusting = false;
             return None;
         }
-        let row = rows.get(self.0.row_index)?;
+        let row = self.0.get(modal.row_index)?;
         match row {
             SettingsRow::Toggle { path, value, .. } => Some(SettingsMutation::Update {
                 path: path.clone(),
@@ -81,7 +84,7 @@ impl SettingsKeys<'_> {
             SettingsRow::Select { .. }
             | SettingsRow::ColorScheme { .. }
             | SettingsRow::Number { .. } => {
-                self.0.adjusting = true;
+                modal.adjusting = true;
                 None
             }
             SettingsRow::Text { path, value, .. } if Self::is_path_field(path, value) => {
@@ -91,7 +94,7 @@ impl SettingsKeys<'_> {
                 })
             }
             SettingsRow::Text { path, value, .. } => {
-                self.0.editing = Some((path.clone(), value.clone()));
+                modal.editing = Some((path.clone(), value.clone()));
                 None
             }
             SettingsRow::Heading { .. }

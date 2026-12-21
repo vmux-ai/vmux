@@ -349,8 +349,7 @@ mod tests {
     use vmux_layout::state::LayoutUiState;
 
     use super::*;
-    use crate::render::FrameRenderer;
-    use crate::render::frame::FramePowerOverlays;
+    use crate::render::frame::{FrameCanvas, FramePowerOverlays};
     use crate::theme::{BarPosition, ThemePreset};
 
     #[test]
@@ -394,7 +393,11 @@ mod tests {
             display_panes: Some(vec![pane_a, pane_b]),
             ..Default::default()
         };
-        let (frame, _) = FrameRenderer::build(
+        let (frame, _) = FrameCanvas {
+            cols: 100,
+            rows: 24,
+        }
+        .build(
             &LayoutUiState::default(),
             &panes,
             &[],
@@ -407,8 +410,6 @@ mod tests {
             false,
             false,
             false,
-            100,
-            24,
             false,
             crate::render::frame::FrameOverlays {
                 power,

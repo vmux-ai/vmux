@@ -1,6 +1,7 @@
 use super::device::{Axe, SimulatorDevice};
 use crate::driver::stream::StreamSocketDriver;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -68,17 +69,20 @@ impl StreamServer {
     }
 }
 
-pub(super) struct StreamControl<'a>(pub(super) &'a StreamServer);
+#[derive(SystemParam)]
+pub(super) struct StreamControl<'w, 's> {
+    streams: Query<'w, 's, &'static StreamServer>,
+}
 
-impl StreamControl<'_> {
-    pub(super) fn set_active(&self, active: bool) {
-        if self.0.active.swap(active, Ordering::AcqRel) == active {
-            return;
-        }
-        let Some(capture) = &self.0.capture else {
+impl StreamControl<'_, '_> {
+    pub(super) fn set_active(&self, entity: Entity, active: bool) {
+        let Ok(stream) = self.streams.get(entity) else {
             return;
         };
-        let Ok(mut slot) = capture.lock() else {
+        if stream.active.swap(active, Ordering::AcqRel) == active {
+            return;
+        }
+        let Some(mut slot) = stream.capture.as_ref().and_then(|c| c.lock().ok()) else {
             return;
         };
         let Some(child) = slot.as_mut() else {
@@ -655,17 +659,22 @@ mod tests {
         CaptureProcess(&capture).stop();
         assert!(capture.lock().unwrap().is_none());
 
-        let server = StreamServer {
-            port: 0,
-            capability: String::new(),
-            layout: BgraFrameLayout::try_from((120, 240)).unwrap(),
-            stop: Arc::new(AtomicBool::new(true)),
-            frames: None,
-            capture: Some(capture.clone()),
-            active: AtomicBool::new(true),
-        };
-        StreamControl(&server).set_active(false);
-        StreamControl(&server).set_active(true);
+        let mut world = World::new();
+        let entity = world
+            .spawn(StreamServer {
+                port: 0,
+                capability: String::new(),
+                layout: BgraFrameLayout::try_from((120, 240)).unwrap(),
+                stop: Arc::new(AtomicBool::new(true)),
+                frames: None,
+                capture: Some(capture.clone()),
+                active: AtomicBool::new(true),
+            })
+            .id();
+        let mut state = bevy_ecs::system::SystemState::<StreamControl>::new(&mut world);
+        let control = state.get(&world).unwrap();
+        control.set_active(entity, false);
+        control.set_active(entity, true);
         assert!(capture.lock().unwrap().is_none());
     }
 

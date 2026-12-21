@@ -67,7 +67,7 @@ impl LspManager<'_, '_> {
         let key = self.document_key_for(entity, path)?;
         let uri = LspManager::uri_for(path)?;
         let client = self.client(key)?;
-        if !vmux_lsp::TransportClient(client).provides(method) {
+        if !client.provides(method) {
             return None;
         }
         let mut params = serde_json::json!({

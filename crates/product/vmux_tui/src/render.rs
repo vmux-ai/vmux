@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -36,10 +36,15 @@ use crate::world::{
     WorkspaceTreeQuery, WorkspaceWindowQuery,
 };
 
-use frame::FramePowerOverlays;
+use frame::{FrameCanvas, FramePowerOverlays};
 
 #[cfg(test)]
+use dividers::DividersCanvas;
+pub(crate) use layout::FrameLayout;
+#[cfg(test)]
 use layout::SIDEBAR_MIN_WIDTH;
+#[cfg(test)]
+use panes::PanesCanvas;
 pub(crate) use sidebar::SanitizedTerminalText;
 
 mod bars;
@@ -100,8 +105,6 @@ pub(crate) struct RenderedFrame {
     pub full_clear: bool,
     pub pending_flush: bool,
 }
-
-pub(crate) struct FrameRenderer<'a>(pub(crate) &'a mut RenderedFrame);
 
 type SurfaceWindow<'w, 's> = Query<
     'w,
@@ -217,7 +220,10 @@ fn compose(
     else {
         return;
     };
-    if !display.full_clear && display.last_render.elapsed() < Duration::from_millis(16) {
+    let now = Instant::now();
+    if !display.full_clear
+        && now.saturating_duration_since(display.last_render) < Duration::from_millis(16)
+    {
         return;
     }
     let mut ui = projection.layout_ui().unwrap_or_default();
@@ -225,17 +231,20 @@ fn compose(
     let (sidebar_open, header_open) = ui
         .layout
         .map_or((true, true), |l| (l.side_sheet_open, l.header_open));
-    let workspace = FrameRenderer::layout_rects(
-        display.cols,
-        display.rows,
-        sidebar_open,
-        header_open,
-        display.bar_position,
-        display.sidebar_width,
-    )
-    .2;
+    let layout = FrameLayout {
+        cols: display.cols,
+        rows: display.rows,
+    };
+    let workspace = layout
+        .rects(
+            sidebar_open,
+            header_open,
+            display.bar_position,
+            display.sidebar_width,
+        )
+        .2;
     let pane_gap = layout_settings.pane.gap > 0.0;
-    let (panes, dividers) = if FrameRenderer::is_too_small(display.cols, display.rows) {
+    let (panes, dividers) = if layout.is_too_small() {
         (Vec::new(), Vec::new())
     } else {
         let (views, divs, _) = projection.pane_views(workspace, pane_gap);
@@ -273,7 +282,11 @@ fn compose(
         navigator: navigators.iter().next(),
         power,
     };
-    let (frame, hits) = FrameRenderer::build(
+    let (frame, hits) = FrameCanvas {
+        cols: display.cols,
+        rows: display.rows,
+    }
+    .build(
         &ui,
         &panes,
         &dividers,
@@ -286,13 +299,19 @@ fn compose(
         pane_gap,
         projection.is_zoomed(),
         display.color,
-        display.cols,
-        display.rows,
         prefixes.iter().any(|prefix| prefix.accepted.is_some()),
         overlays,
     );
     *hit_map = hits;
-    FrameRenderer(&mut rendered).commit(&mut display, frame);
+    display.last_render = now;
+    if !display.full_clear && frame == rendered.content {
+        rendered.pending_flush = false;
+    } else {
+        rendered.full_clear = display.full_clear;
+        display.full_clear = false;
+        rendered.content = frame;
+        rendered.pending_flush = true;
+    }
 }
 
 fn flush(
@@ -320,7 +339,7 @@ mod tests {
     #[test]
     fn small_terminal_fits_physical_bounds_and_shows_resize_message_when_tiny() {
         let (side, bar, ws) =
-            FrameRenderer::layout_rects(50, 13, true, true, BarPosition::Bottom, None);
+            FrameLayout { cols: 50, rows: 13 }.rects(true, true, BarPosition::Bottom, None);
         assert!(side.is_none());
         let bar = bar.unwrap();
         assert!(bar.x + bar.w - 1 <= 50);
@@ -328,7 +347,7 @@ mod tests {
         assert!(ws.y + ws.h - 1 <= 13);
         assert!(bar.y < 13);
         let ui = LayoutUiState::default();
-        let (frame, _) = FrameRenderer::build(
+        let (frame, _) = FrameCanvas { cols: 18, rows: 5 }.build(
             &ui,
             &[],
             &[],
@@ -341,8 +360,6 @@ mod tests {
             false,
             false,
             false,
-            18,
-            5,
             false,
             frame::FrameOverlays::default(),
         );
@@ -374,14 +391,14 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            FrameRenderer::visible_line(&viewport, 0, 2, None)
+            PanesCanvas::visible_line(&viewport, 0, 2, None)
                 .unwrap()
                 .spans[0]
                 .text,
             "tail-98"
         );
         assert_eq!(
-            FrameRenderer::visible_line(&viewport, 0, 2, Some(12))
+            PanesCanvas::visible_line(&viewport, 0, 2, Some(12))
                 .unwrap()
                 .spans[0]
                 .text,
@@ -437,7 +454,11 @@ mod tests {
         });
         let mut out = String::new();
         let theme = Theme::new(ThemePreset::Nord, true);
-        FrameRenderer::draw_dividers(&mut out, ws, &dividers, focused, &[], theme);
+        DividersCanvas {
+            out: &mut out,
+            theme,
+        }
+        .draw(ws, &dividers, focused, &[]);
         let p = theme.palette();
         let expected_corner = format!("\x1b[10;20H{}", theme.fg_bg(p.primary, p.bg, "┌"));
         assert!(out.contains(&expected_corner));
@@ -449,7 +470,11 @@ mod tests {
             h: 20,
         });
         let mut left_out = String::new();
-        FrameRenderer::draw_dividers(&mut left_out, ws, &dividers, left_focused, &[], theme);
+        DividersCanvas {
+            out: &mut left_out,
+            theme,
+        }
+        .draw(ws, &dividers, left_focused, &[]);
         let expected_straight = format!("\x1b[10;20H{}", theme.fg_bg(p.primary, p.bg, "│"));
         assert!(left_out.contains(&expected_straight));
 
@@ -466,33 +491,50 @@ mod tests {
             next_grow: 1.0,
         }];
         let mut dragged_out = String::new();
-        FrameRenderer::draw_dividers(&mut dragged_out, ws, &dividers, focused, &dragged, theme);
+        DividersCanvas {
+            out: &mut dragged_out,
+            theme,
+        }
+        .draw(ws, &dividers, focused, &dragged);
         let expected_dragged = format!("\x1b[5;20H{}", theme.fg_bg(p.gold, p.bg, "│"));
         assert!(dragged_out.contains(&expected_dragged));
     }
 
     #[test]
     fn sidebar_width_respects_custom_clamped_value_and_highlights_drag_edge() {
-        let (side, _, ws) =
-            FrameRenderer::layout_rects(120, 30, true, true, BarPosition::Top, Some(40));
+        let (side, _, ws) = FrameLayout {
+            cols: 120,
+            rows: 30,
+        }
+        .rects(true, true, BarPosition::Top, Some(40));
         let side = side.unwrap();
         assert_eq!(side.w, 40);
         assert_eq!(ws.x, 41);
         assert_eq!(ws.w, 80);
 
-        let (narrow, _, _) =
-            FrameRenderer::layout_rects(120, 30, true, true, BarPosition::Top, Some(4));
+        let (narrow, _, _) = FrameLayout {
+            cols: 120,
+            rows: 30,
+        }
+        .rects(true, true, BarPosition::Top, Some(4));
         assert_eq!(narrow.unwrap().w, SIDEBAR_MIN_WIDTH);
 
-        let (wide, _, ws_wide) =
-            FrameRenderer::layout_rects(120, 30, true, true, BarPosition::Top, Some(110));
+        let (wide, _, ws_wide) = FrameLayout {
+            cols: 120,
+            rows: 30,
+        }
+        .rects(true, true, BarPosition::Top, Some(110));
         assert_eq!(wide.unwrap().w, 60);
         assert_eq!(ws_wide.w, 60);
 
         let ui = LayoutUiState::default();
         let theme = Theme::new(ThemePreset::Nord, true);
         let p = theme.palette();
-        let (frame, hits) = FrameRenderer::build(
+        let (frame, hits) = FrameCanvas {
+            cols: 120,
+            rows: 30,
+        }
+        .build(
             &ui,
             &[],
             &[],
@@ -505,8 +547,6 @@ mod tests {
             false,
             false,
             true,
-            120,
-            30,
             false,
             frame::FrameOverlays::default(),
         );
@@ -528,7 +568,7 @@ mod tests {
                 ..Default::default()
             })
             .collect();
-        let (_, hits) = FrameRenderer::build(
+        let (_, hits) = FrameCanvas { cols: 100, rows: 8 }.build(
             &ui,
             &[],
             &[],
@@ -541,8 +581,6 @@ mod tests {
             false,
             false,
             false,
-            100,
-            8,
             false,
             frame::FrameOverlays::default(),
         );

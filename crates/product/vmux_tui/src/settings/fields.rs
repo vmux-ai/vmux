@@ -1,31 +1,37 @@
-use vmux_setting::state::{SettingsRenderField, SettingsRenderFieldKind, SettingsUiState};
+use vmux_setting::state::{SettingsRenderFieldId, SettingsRenderFieldKind, SettingsUiState};
 
-use super::{SettingsRenderer, SettingsRow};
+use super::SettingsRow;
+use super::rows::SettingsRowList;
 
-impl SettingsRenderer<'_> {
-    pub(super) fn push_field(
-        state: &SettingsUiState,
-        field: &SettingsRenderField,
-        rows: &mut Vec<SettingsRow>,
-    ) {
+pub(super) struct SettingsFieldPush<'a> {
+    pub(super) state: &'a SettingsUiState,
+    pub(super) field_id: SettingsRenderFieldId,
+}
+
+impl SettingsFieldPush<'_> {
+    pub(super) fn push(self, rows: &mut Vec<SettingsRow>) {
+        let Some(field) = self.state.fields.get(self.field_id.0 as usize) else {
+            return;
+        };
+        let (path, label, hint) = (field.path.clone(), field.label.clone(), field.hint.clone());
         match &field.kind {
             SettingsRenderFieldKind::Toggle { value } => rows.push(SettingsRow::Toggle {
-                path: field.path.clone(),
-                label: field.label.clone(),
-                hint: field.hint.clone(),
+                path,
+                label,
+                hint,
                 value: *value,
             }),
             SettingsRenderFieldKind::Select { value, options } => rows.push(SettingsRow::Select {
-                path: field.path.clone(),
-                label: field.label.clone(),
-                hint: field.hint.clone(),
+                path,
+                label,
+                hint,
                 value: value.clone(),
                 options: options.clone(),
             }),
             SettingsRenderFieldKind::Integer { value } => rows.push(SettingsRow::Number {
-                path: field.path.clone(),
-                label: field.label.clone(),
-                hint: field.hint.clone(),
+                path,
+                label,
+                hint,
                 value: value.clone(),
                 step: 1.0,
                 integer: true,
@@ -33,9 +39,9 @@ impl SettingsRenderer<'_> {
                 max: field.max,
             }),
             SettingsRenderFieldKind::Number { value, step } => rows.push(SettingsRow::Number {
-                path: field.path.clone(),
-                label: field.label.clone(),
-                hint: field.hint.clone(),
+                path,
+                label,
+                hint,
                 value: value.clone(),
                 step: *step,
                 integer: false,
@@ -43,32 +49,31 @@ impl SettingsRenderer<'_> {
                 max: field.max,
             }),
             SettingsRenderFieldKind::Text { value, placeholder } => {
-                if field.path.ends_with(".color_scheme") {
-                    rows.push(SettingsRow::ColorScheme {
-                        path: field.path.clone(),
-                        label: field.label.clone(),
-                        hint: field.hint.clone(),
+                let row = if path.ends_with(".color_scheme") {
+                    SettingsRow::ColorScheme {
+                        path,
+                        label,
+                        hint,
                         value: value.clone(),
-                    });
+                    }
                 } else {
-                    rows.push(SettingsRow::Text {
-                        path: field.path.clone(),
-                        label: field.label.clone(),
-                        hint: field.hint.clone(),
+                    SettingsRow::Text {
+                        path,
+                        label,
+                        hint,
                         value: value.clone(),
                         placeholder: placeholder.clone(),
-                    });
-                }
+                    }
+                };
+                rows.push(row);
             }
             SettingsRenderFieldKind::Chord { text } => rows.push(SettingsRow::ReadOnly {
-                label: field.label.clone(),
+                label,
                 value: text.clone(),
-                hint: field.hint.clone(),
+                hint,
             }),
             SettingsRenderFieldKind::Bindings { rows: bindings } => {
-                rows.push(SettingsRow::Heading {
-                    label: field.label.clone(),
-                });
+                rows.push(SettingsRow::Heading { label });
                 for binding in bindings {
                     rows.push(SettingsRow::Binding {
                         command: binding.command.clone(),
@@ -77,24 +82,24 @@ impl SettingsRenderer<'_> {
                 }
             }
             SettingsRenderFieldKind::Group { fields } => {
-                rows.push(SettingsRow::Heading {
-                    label: field.label.clone(),
-                });
+                rows.push(SettingsRow::Heading { label });
                 for &child in fields {
-                    Self::push_field_rows(state, child, rows);
+                    SettingsFieldPush {
+                        state: self.state,
+                        field_id: child,
+                    }
+                    .push(rows);
                 }
             }
             SettingsRenderFieldKind::Array { items } => {
-                rows.push(SettingsRow::Heading {
-                    label: field.label.clone(),
-                });
-                Self::push_array_items(state, items, rows);
+                rows.push(SettingsRow::Heading { label });
+                SettingsRowList::push_array_items(self.state, items, rows);
             }
             SettingsRenderFieldKind::UpdateCheck { button_label, .. } => {
                 rows.push(SettingsRow::ReadOnly {
-                    label: field.label.clone(),
+                    label,
                     value: button_label.clone(),
-                    hint: field.hint.clone(),
+                    hint,
                 });
             }
         }

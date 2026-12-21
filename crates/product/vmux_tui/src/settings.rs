@@ -1,9 +1,9 @@
 use bevy::prelude::Component;
 use vmux_setting::state::SettingsSelectOption;
 
-pub use input::SettingsKeys;
+pub use input::SettingsKeyPress;
 pub use mouse::SettingsPointerInput;
-pub use render::SettingsRenderer;
+pub use render::SettingsCanvas;
 
 mod activate;
 mod badge;

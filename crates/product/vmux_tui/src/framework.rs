@@ -1,5 +1,3 @@
-use std::fmt::Write as _;
-
 use bevy_app::{App, AppExit, Last, Plugin, PreUpdate, Startup};
 use bevy_ecs::prelude::*;
 
@@ -328,45 +326,11 @@ impl TuiScreenOps {
     }
 }
 
-pub struct TuiScreenMut<'a>(pub &'a mut TuiScreen);
-
-impl TuiScreenMut<'_> {
-    pub fn next_theme(&mut self) {
-        self.0.theme = self.0.theme.next();
-        self.0.full_clear = true;
-    }
-
-    pub fn prev_theme(&mut self) {
-        self.0.theme = self.0.theme.prev();
-        self.0.full_clear = true;
-    }
-}
-
 #[derive(Component, Default, Clone, Debug)]
 pub struct TuiFrame {
     pub content: String,
     pub dirty: bool,
     pub clear: bool,
-}
-
-pub struct TuiFrameOps<'a>(pub &'a TuiFrame);
-
-pub struct TuiFrameMut<'a>(pub &'a mut TuiFrame);
-
-impl TuiFrameMut<'_> {
-    pub fn begin(&mut self) {
-        self.0.content.clear();
-        self.0.content.push_str("\x1b[?25l\x1b[0m");
-        self.0.dirty = false;
-    }
-
-    pub fn finish(&mut self) {
-        self.0.dirty = true;
-    }
-
-    pub fn put(&mut self, col: u16, row: u16, text: &str) {
-        let _ = write!(self.0.content, "\x1b[{row};{col}H{text}");
-    }
 }
 
 fn spawn_screen(config: Res<TuiHostConfig>, mut commands: Commands) {
@@ -466,6 +430,7 @@ fn flush_frame(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frame::{TuiFrameMut, TuiFrameSnapshot};
 
     #[test]
     fn framework_plugin_bootstraps_screen_and_renders_boxed_frame_headlessly() {
@@ -478,11 +443,12 @@ mod tests {
         ))
         .add_systems(
             Last,
-            (|mut query: Query<(&TuiScreen, &mut TuiFrame)>| {
-                for (screen, mut frame) in &mut query {
-                    TuiFrameMut(&mut frame).begin();
+            (|screens: Query<(Entity, &TuiScreen)>, mut frames: TuiFrameMut| {
+                for (entity, screen) in &screens {
+                    frames.begin(entity);
                     let (left, right) = TuiScreenOps(*screen).rect().split_vertical(30);
-                    TuiFrameMut(&mut frame).draw_box(
+                    frames.draw_box(
+                        entity,
                         left,
                         "Editor",
                         "1",
@@ -490,7 +456,8 @@ mod tests {
                         &["fn main() {}".to_owned()],
                         TuiScreenOps(*screen).theme(),
                     );
-                    TuiFrameMut(&mut frame).draw_box(
+                    frames.draw_box(
+                        entity,
                         right,
                         "Logs",
                         "2",
@@ -498,7 +465,7 @@ mod tests {
                         &["ready".to_owned()],
                         TuiScreenOps(*screen).theme(),
                     );
-                    TuiFrameMut(&mut frame).finish();
+                    frames.finish(entity);
                 }
             })
             .in_set(TuiFrameSet::Render),
@@ -508,7 +475,11 @@ mod tests {
         app.update();
         let mut frames = app.world_mut().query::<&TuiFrame>();
         let frame = frames.single(app.world()).unwrap();
-        let plain = TuiFrameOps(frame).draw_plain_snapshot(60, 12);
+        let plain = String::from(TuiFrameSnapshot {
+            frame,
+            cols: 60,
+            rows: 12,
+        });
         assert!(plain.contains("Editor"));
         assert!(plain.contains("Logs"));
         assert!(plain.contains("fn main() {}"));

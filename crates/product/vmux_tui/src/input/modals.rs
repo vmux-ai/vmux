@@ -53,7 +53,7 @@ impl TuiModals<'_, '_> {
             let state = self.settings_state();
             if let Ok((modal_entity, mut modal)) = self.settings_modals.modals.single_mut() {
                 let (consumed, close, mutation) =
-                    crate::settings::SettingsKeys(&mut modal).close_requested_on_key(bytes, &state);
+                    crate::settings::SettingsKeyPress(bytes).apply(&mut modal, &state);
                 if let Some(mutation) = mutation {
                     self.apply_settings_mutation(mutation, display, boot, projection);
                 }

@@ -1,4 +1,4 @@
-use super::super::device::{Axe, SimulatorDevice, SimulatorDeviceOps};
+use super::super::device::{Axe, SimulatorDevice};
 use super::{
     AttachedRoute, Attaching, Attempt, AttemptAxe, AttemptDevice, Available, Boot, BootReady,
     Booted, Busy, Candidates, Failure, NativePaths, NativeTask, Phase, Probe, ProvisionSet,
@@ -231,7 +231,14 @@ fn select(
             }
             commands.entity(candidate).despawn();
             let candidate_device = SimulatorDevice::from(device);
-            if !reported.0 || !SimulatorDeviceOps(&candidate_device).matches_route(&route.0) {
+            let matches_route = route.0.version().is_none_or(|version| {
+                candidate_device.version.as_ref() == Some(version)
+                    && route
+                        .0
+                        .device_name()
+                        .is_none_or(|name| name == candidate_device.name)
+            });
+            if !reported.0 || !matches_route {
                 continue;
             }
             let replace = match selected {

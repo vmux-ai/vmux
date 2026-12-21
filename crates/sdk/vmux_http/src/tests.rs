@@ -66,13 +66,28 @@ fn handle_echo_requests(mut requests: Query<(&HttpRequest, &mut HttpResponder)>)
             let query = request.uri.query().unwrap_or("");
             let response = HttpResponse::text(StatusCode::OK, format!("hello:{query}"))
                 .with_header("x-vmux-test", "ok");
-            assert!(HttpReply(&mut responder).respond(response));
+            assert!(
+                responder
+                    .tx
+                    .take()
+                    .is_some_and(|tx| tx.send(response).is_ok())
+            );
         } else if request.method == Method::POST && request.uri.path() == "/echo" {
             let payload: EchoPayload = serde_json::from_slice(&request.body).unwrap();
             let response = HttpResponse::json(StatusCode::CREATED, &payload).unwrap();
-            assert!(HttpReply(&mut responder).respond(response));
+            assert!(
+                responder
+                    .tx
+                    .take()
+                    .is_some_and(|tx| tx.send(response).is_ok())
+            );
         } else {
-            assert!(HttpReply(&mut responder).respond(HttpResponse::not_found()));
+            assert!(
+                responder
+                    .tx
+                    .take()
+                    .is_some_and(|tx| tx.send(HttpResponse::not_found()).is_ok())
+            );
         }
     }
 }
@@ -237,7 +252,9 @@ fn hold_then_reply_during_shutdown(
             && rx.try_recv().is_ok()
         {
             state.release_rx = None;
-            HttpReply(&mut responder).respond(HttpResponse::text(StatusCode::OK, "drained-ok"));
+            if let Some(tx) = responder.tx.take() {
+                let _ = tx.send(HttpResponse::text(StatusCode::OK, "drained-ok"));
+            }
         }
     }
 }
@@ -366,10 +383,12 @@ fn handle_gated_requests(
                 && rx.try_recv().is_ok()
             {
                 gate.release_rx = None;
-                HttpReply(&mut responder).respond(HttpResponse::text(StatusCode::OK, "released"));
+                if let Some(tx) = responder.tx.take() {
+                    let _ = tx.send(HttpResponse::text(StatusCode::OK, "released"));
+                }
             }
-        } else {
-            HttpReply(&mut responder).respond(HttpResponse::text(StatusCode::OK, "pong"));
+        } else if let Some(tx) = responder.tx.take() {
+            let _ = tx.send(HttpResponse::text(StatusCode::OK, "pong"));
         }
     }
 }
@@ -565,10 +584,12 @@ fn serve_async_roundtrip(
 ) {
     for (request, mut responder) in &mut requests {
         if request.uri.path() == "/ping" {
-            HttpReply(&mut responder).respond(HttpResponse::text(StatusCode::OK, "async-pong"));
+            if let Some(tx) = responder.tx.take() {
+                let _ = tx.send(HttpResponse::text(StatusCode::OK, "async-pong"));
+            }
             shutdown.write(ShutdownRequest::success());
-        } else {
-            HttpReply(&mut responder).respond(HttpResponse::not_found());
+        } else if let Some(tx) = responder.tx.take() {
+            let _ = tx.send(HttpResponse::not_found());
         }
     }
 }

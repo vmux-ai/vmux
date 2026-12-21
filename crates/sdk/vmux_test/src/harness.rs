@@ -8,7 +8,7 @@ use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
 use vmux_api::{UiEvent as UiEventContract, UiState as UiStateContract, UiStateFrame};
 
-use crate::{RecordedUiState, RecordedUiStateView, TestAppExt, UiStateRecorderPlugin};
+use crate::{RecordedUiState, TestAppExt, UiStateRecorderPlugin};
 
 pub struct TestApp {
     pub app: App,
@@ -78,7 +78,12 @@ impl TestApp {
 
     pub fn recorded_ui_state<S: UiStateContract>(&self, page: Entity) -> Option<&S::Update> {
         let recorded = self.app.world().get_resource::<RecordedUiState<S>>()?;
-        RecordedUiStateView(recorded).last_for_page(page)
+        recorded
+            .writes
+            .iter()
+            .rev()
+            .find(|(target, _)| *target == page)
+            .map(|(_, update)| update)
     }
 }
 

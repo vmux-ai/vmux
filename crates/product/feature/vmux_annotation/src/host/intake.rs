@@ -17,8 +17,8 @@ use vmux_api::annotation::{
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent};
 
 use super::enrich::{
-    AnnotationHoverSnapshotRequest, CachedDomNode, HoverCacheLookup, HoverSnapshotCache,
-    NormalizedUrl,
+    AnnotationHoverSnapshotRequest, CachedDomNode, HOVER_CACHE_TTL_SECS, HoverHitQuery,
+    HoverSnapshotCache, NormalizedUrl,
 };
 use super::store::{AnnotationRecord, AnnotationRecords, AnnotationState, WallTimestamp};
 
@@ -174,11 +174,19 @@ fn on_pointer_move(
     }
     cache.last_pointer = Some((req.url.clone(), x, y));
     let now = WallTimestamp(SystemTime::now()).secs();
-    let lookup = HoverCacheLookup(&cache);
-    if lookup.needs_refresh(&req.url, now) {
+    if !cache.inflight
+        && (!NormalizedUrl(&cache.url).matches(&req.url)
+            || now.saturating_sub(cache.fetched_at_secs) >= HOVER_CACHE_TTL_SECS)
+    {
         hover_requests.write(AnnotationHoverSnapshotRequest);
     }
-    let next_hover = lookup.pick(cached_nodes.iter(), &req.url, x, y);
+    let next_hover = HoverHitQuery {
+        cached_url: &cache.url,
+        url: &req.url,
+        x_bp: x,
+        y_bp: y,
+    }
+    .pick(cached_nodes.iter());
     if state.hover_target != next_hover {
         state.hover_target = next_hover;
         state.dirty_ui = true;

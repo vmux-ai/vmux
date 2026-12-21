@@ -108,7 +108,7 @@ impl LspManager<'_, '_> {
         let key = self.document_key_for(entity, path)?;
         let uri = LspManager::uri_for(path)?;
         let client = self.client(key)?;
-        if !vmux_lsp::TransportClient(client).provides("textDocument/foldingRange") {
+        if !client.provides("textDocument/foldingRange") {
             return None;
         }
         let params = serde_json::json!({ "textDocument": { "uri": uri } });
@@ -308,7 +308,7 @@ fn file_code_action_pick(
     if let Some(command) = command
         && let Some(client) = manager.client(key)
     {
-        let _response = vmux_lsp::TransportClient(client).request(
+        let _response = client.request(
             "workspace/executeCommand",
             serde_json::json!({
                 "command": command.command,

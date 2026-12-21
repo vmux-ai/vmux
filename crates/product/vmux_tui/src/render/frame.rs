@@ -9,14 +9,21 @@ use crate::navigator::{FileNavigator, NavigatorCanvas};
 use crate::session::{
     CommandPromptModal, PaneDragTarget, PasteBufferPickerModal, SpacePickerModal,
 };
-use crate::settings::{SettingsModal, SettingsRenderer};
+use crate::settings::{SettingsCanvas, SettingsModal};
 use crate::theme::{BarPosition, Palette, Theme, ThemePreset};
 use crate::world::{Divider, FindWindowEntry, PaneView, Rect, TreeEntry};
 
+use super::HitMap;
+use super::bars::TabBarCanvas;
 use super::buffer_picker::{BufferPickerRenderer, CopyModePromptRenderer, PasteBufferRow};
 use super::command_prompt::PromptLineFormat;
+use super::dividers::DividersCanvas;
+use super::layout::FrameLayout;
+use super::panes::PanesCanvas;
+use super::sidebar::SidebarCanvas;
+use super::space_switcher::SpaceSwitcherCanvas;
+use super::status_bar::StatusBarCanvas;
 use super::tree_picker::{FindWindowCanvas, OverlayFrameCanvas, TreePickerCanvas};
-use super::{FrameRenderer, HitMap};
 
 #[derive(Default)]
 pub(crate) struct FramePowerOverlays {
@@ -84,11 +91,11 @@ impl FrameOverlays<'_> {
         hits: &mut HitMap,
     ) {
         if let Some(picker) = self.space_picker {
-            FrameRenderer::draw_space_switcher(out, ws, ui, picker, theme);
+            SpaceSwitcherCanvas { out, theme }.draw(ws, ui, picker);
         }
         self.power.draw(out, ws, panes, theme);
         if let Some((modal, settings_ui)) = self.settings_modal {
-            SettingsRenderer(modal).draw(out, ws, settings_ui, theme, hits);
+            SettingsCanvas { out, theme }.draw(modal, ws, settings_ui, hits);
         }
         if let Some(nav) = self.navigator {
             NavigatorCanvas { out, ws, theme }.draw(nav, hits);
@@ -105,14 +112,20 @@ impl FrameOverlays<'_> {
         } else if let Some(prompt) = self.copy_mode_prompt {
             CopyModePromptRenderer(prompt).draw(out, cols, rows, theme);
         } else if show_leader {
-            FrameRenderer::draw_leader_overlay(out, cols, rows, theme);
+            TabBarCanvas { out, theme }.draw_leader_overlay(cols, rows);
         }
     }
 }
 
-impl FrameRenderer<'_> {
+pub(crate) struct FrameCanvas {
+    pub(crate) cols: u16,
+    pub(crate) rows: u16,
+}
+
+impl FrameCanvas {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn build(
+        self,
         ui: &LayoutUiState,
         panes: &[PaneView],
         dividers: &[Divider],
@@ -125,29 +138,22 @@ impl FrameRenderer<'_> {
         pane_gap: bool,
         zoomed: bool,
         color: bool,
-        cols: u16,
-        rows: u16,
         leader: bool,
         overlays: FrameOverlays<'_>,
     ) -> (String, HitMap) {
+        let (cols, rows) = (self.cols, self.rows);
         let theme = palette.map_or_else(
             || Theme::new(theme_preset, color),
             |p| Theme::with_palette(theme_preset, p, color),
         );
-        if Self::is_too_small(cols, rows) {
-            return (Self::render_too_small(cols, rows, theme), HitMap::default());
+        let layout = FrameLayout { cols, rows };
+        if layout.is_too_small() {
+            return (layout.render_too_small(theme), HitMap::default());
         }
         let (side_open, head_open) = ui
             .layout
             .map_or((true, true), |l| (l.side_sheet_open, l.header_open));
-        let (side_r, bar_r, ws) = Self::layout_rects(
-            cols,
-            rows,
-            side_open,
-            head_open,
-            bar_position,
-            sidebar_width,
-        );
+        let (side_r, bar_r, ws) = layout.rects(side_open, head_open, bar_position, sidebar_width);
         let mut out = String::with_capacity(usize::from(cols) * usize::from(rows) * 3);
         let mut hits = HitMap {
             dividers: dividers.to_vec(),
@@ -155,23 +161,43 @@ impl FrameRenderer<'_> {
         };
         out.push_str("\x1b[?2026h\x1b[?25l\x1b[0m");
         if let Some(side) = side_r {
-            Self::draw_sidebar(&mut out, side, ui, sidebar_dragging, theme, &mut hits);
+            SidebarCanvas {
+                out: &mut out,
+                theme,
+            }
+            .draw(side, ui, sidebar_dragging, &mut hits);
         }
         if let Some(bar) = bar_r {
             let sync = overlays.power.synchronized;
-            Self::draw_tab_bar(&mut out, bar, ui, zoomed, sync, theme, &mut hits);
+            TabBarCanvas {
+                out: &mut out,
+                theme,
+            }
+            .draw_tab_bar(bar, ui, zoomed, sync, &mut hits);
             let sr = Rect {
                 x: bar.x,
                 y: rows.max(1),
                 w: bar.w,
                 h: 1,
             };
-            Self::draw_status_bar(&mut out, sr, ui, panes, leader, sync, theme);
+            StatusBarCanvas {
+                out: &mut out,
+                theme,
+            }
+            .draw(sr, ui, panes, leader, sync);
         }
-        let cursor_pos = Self::draw_panes(&mut out, panes, pane_gap, theme, !overlays.has_any());
+        let cursor_pos = PanesCanvas {
+            out: &mut out,
+            theme,
+        }
+        .draw_panes(panes, pane_gap, !overlays.has_any());
         if !pane_gap {
             let foc = panes.iter().find(|p| p.focused).map(|p| p.rect);
-            Self::draw_dividers(&mut out, ws, dividers, foc, dragged_panes, theme);
+            DividersCanvas {
+                out: &mut out,
+                theme,
+            }
+            .draw(ws, dividers, foc, dragged_panes);
         }
         overlays.draw(
             &mut out,

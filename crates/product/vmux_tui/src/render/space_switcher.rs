@@ -6,16 +6,17 @@ use crate::session::{SpacePickerModal, SpacePickerMode};
 use crate::theme::Theme;
 use crate::world::Rect;
 
-use super::{FrameRenderer, SanitizedTerminalText};
+use super::SanitizedTerminalText;
 
-impl FrameRenderer<'_> {
-    pub(super) fn draw_space_switcher(
-        out: &mut String,
-        ws: Rect,
-        ui: &LayoutUiState,
-        picker: &SpacePickerModal,
-        theme: Theme,
-    ) {
+pub(super) struct SpaceSwitcherCanvas<'a> {
+    pub(super) out: &'a mut String,
+    pub(super) theme: Theme,
+}
+
+impl SpaceSwitcherCanvas<'_> {
+    pub(super) fn draw(self, ws: Rect, ui: &LayoutUiState, picker: &SpacePickerModal) {
+        let out = self.out;
+        let theme = self.theme;
         if ws.w < 6 || ws.h < 4 {
             return;
         }

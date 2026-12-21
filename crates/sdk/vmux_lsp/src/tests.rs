@@ -97,7 +97,7 @@ impl Harness {
             .get::<Transport>(self.servers[root])
             .unwrap()
             .clone();
-        TransportClient(&transport).did_open("file:///shared.rs", "rust", 1, text);
+        transport.did_open("file:///shared.rs", "rust", 1, text);
         let document = self
             .app
             .world_mut()

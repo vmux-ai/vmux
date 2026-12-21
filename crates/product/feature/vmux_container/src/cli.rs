@@ -37,7 +37,35 @@ fn request(
         ) {
             continue;
         }
-        let settings = match Configuration(invocation).load() {
+        let ops = CliInvocationOps(invocation);
+        let directory = ops.value("data").map_or_else(
+            || {
+                vmux_profile::ProfilePaths::current()
+                    .shared_data()
+                    .join("containers")
+            },
+            PathBuf::from,
+        );
+        let saved = directory.join("settings.ron");
+        let legacy = directory.join("settings.json");
+        let settings_result: io::Result<Settings> = (|| {
+            let mut settings = if saved.exists() || legacy.exists() {
+                Settings::load(&saved)?
+            } else {
+                Settings::new(directory, std::env::current_dir()?)
+            };
+            if let Some(shared) = ops.value("shared") {
+                settings.shared_directory = PathBuf::from(shared);
+            }
+            if let Some(cpus) = ops.value("cpus") {
+                settings.cpus = cpus.parse().map_err(io::Error::other)?;
+            }
+            if let Some(memory) = ops.value("memory") {
+                settings.memory_mib = memory.parse().map_err(io::Error::other)?;
+            }
+            Ok(settings)
+        })();
+        let settings = match settings_result {
             Ok(settings) => settings,
             Err(error) => {
                 commands
@@ -62,39 +90,6 @@ fn request(
             "container.logs" => commands.trigger(ReadLogs { entity, target }),
             _ => unreachable!(),
         };
-    }
-}
-
-struct Configuration<'a>(&'a CliInvocation);
-
-impl Configuration<'_> {
-    fn load(self) -> io::Result<Settings> {
-        let ops = CliInvocationOps(self.0);
-        let directory = ops.value("data").map_or_else(
-            || {
-                vmux_profile::ProfilePaths::current()
-                    .shared_data()
-                    .join("containers")
-            },
-            PathBuf::from,
-        );
-        let saved = directory.join("settings.ron");
-        let legacy = directory.join("settings.json");
-        let mut settings = if saved.exists() || legacy.exists() {
-            Settings::load(&saved)?
-        } else {
-            Settings::new(directory, std::env::current_dir()?)
-        };
-        if let Some(shared) = ops.value("shared") {
-            settings.shared_directory = PathBuf::from(shared);
-        }
-        if let Some(cpus) = ops.value("cpus") {
-            settings.cpus = cpus.parse().map_err(io::Error::other)?;
-        }
-        if let Some(memory) = ops.value("memory") {
-            settings.memory_mib = memory.parse().map_err(io::Error::other)?;
-        }
-        Ok(settings)
     }
 }
 

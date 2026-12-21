@@ -104,10 +104,7 @@ pub use vmux_store::{
     StoreWriteResult,
 };
 #[cfg(feature = "test-harness")]
-pub use vmux_test::{
-    RecordedUiState, RecordedUiStateView, TestApp, TestAppExt, TestPagePlugin,
-    UiStateRecorderPlugin,
-};
+pub use vmux_test::{RecordedUiState, TestApp, TestAppExt, TestPagePlugin, UiStateRecorderPlugin};
 #[cfg(feature = "ui")]
 pub use vmux_ui::hooks::{UiEventExt, send as send_ui_event, use_ui_state};
 #[cfg(feature = "nav")]

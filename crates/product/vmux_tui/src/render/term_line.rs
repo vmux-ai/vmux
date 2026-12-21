@@ -8,38 +8,6 @@ use vmux_api::terminal::{
 
 use crate::theme::{Palette, Rgb, Theme};
 
-use super::FrameRenderer;
-
-impl FrameRenderer<'_> {
-    pub(super) fn blank_term_line(cols: usize, palette: Palette, paint_bg: bool) -> String {
-        if paint_bg {
-            let Rgb(r, g, b) = palette.bg;
-            format!("\x1b[48;2;{r};{g};{b}m{}", " ".repeat(cols))
-        } else {
-            " ".repeat(cols)
-        }
-    }
-
-    pub(super) fn render_term_line(
-        line: &TermLine,
-        max_cols: usize,
-        palette: Palette,
-        color: bool,
-        paint_bg: bool,
-        dimmed: bool,
-        selection: Option<(usize, usize)>,
-    ) -> String {
-        TermLinePainter {
-            palette,
-            color,
-            paint_bg,
-            dimmed,
-            selection,
-        }
-        .render(line, max_cols)
-    }
-}
-
 struct Osc8LinkTracker<'a> {
     links: &'a [LinkRange],
     active: Option<&'a str>,
@@ -70,16 +38,24 @@ impl<'a> Osc8LinkTracker<'a> {
     }
 }
 
-struct TermLinePainter {
-    palette: Palette,
-    color: bool,
-    paint_bg: bool,
-    dimmed: bool,
-    selection: Option<(usize, usize)>,
+pub(super) struct TermLinePainter {
+    pub(super) palette: Palette,
+    pub(super) color: bool,
+    pub(super) paint_bg: bool,
+    pub(super) dimmed: bool,
+    pub(super) selection: Option<(usize, usize)>,
 }
 
 impl TermLinePainter {
-    fn render(&self, line: &TermLine, max_cols: usize) -> String {
+    pub(super) fn blank_line(cols: usize, palette: Palette, paint_bg: bool) -> String {
+        if !paint_bg {
+            return " ".repeat(cols);
+        }
+        let Rgb(r, g, b) = palette.bg;
+        format!("\x1b[48;2;{r};{g};{b}m{}", " ".repeat(cols))
+    }
+
+    pub(super) fn render(&self, line: &TermLine, max_cols: usize) -> String {
         let mut out = String::new();
         let bg_code = if self.paint_bg {
             let Rgb(r, g, b) = self.palette.bg;
@@ -93,9 +69,7 @@ impl TermLinePainter {
         } else {
             "\x1b[7m".to_string()
         };
-        if self.paint_bg {
-            out.push_str(&bg_code);
-        }
+        out.push_str(&bg_code);
         let mut col = 0usize;
         let mut links = Osc8LinkTracker {
             links: &line.links,
@@ -138,13 +112,14 @@ impl TermLinePainter {
                 links.sync(&mut out, col);
                 let selected = self.selection.is_some_and(|(lo, hi)| col >= lo && col < hi);
                 if selected != in_sel {
-                    out.push_str(if selected {
-                        &sel_code
+                    let seq = if selected {
+                        sel_code.as_str()
                     } else if self.color {
-                        &span_style
+                        span_style.as_str()
                     } else {
                         "\x1b[0m"
-                    });
+                    };
+                    out.push_str(seq);
                     in_sel = selected;
                 }
                 out.push(ch);
@@ -153,9 +128,7 @@ impl TermLinePainter {
             links.close(&mut out);
             if self.color || in_sel {
                 out.push_str("\x1b[0m");
-                if self.paint_bg {
-                    out.push_str(&bg_code);
-                }
+                out.push_str(&bg_code);
             }
         }
         self.write_spaces(&mut out, &mut col, max_cols, &bg_code, &sel_code);
@@ -400,7 +373,14 @@ mod tests {
                 url: "https://vmux.ai".into(),
             }],
         };
-        let rendered = FrameRenderer::render_term_line(&line, 10, palette, true, true, false, None);
+        let rendered = TermLinePainter {
+            palette,
+            color: true,
+            paint_bg: true,
+            dimmed: false,
+            selection: None,
+        }
+        .render(&line, 10);
         assert!(rendered.contains(";4:3"));
         assert!(rendered.contains(";5"));
         assert!(rendered.contains(";8"));

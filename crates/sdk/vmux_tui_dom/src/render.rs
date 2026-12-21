@@ -12,8 +12,8 @@ use crate::driver::dom::{TuiDomMut, TuiDomNode, TuiDomTree};
 use crate::driver::terminal::TerminalDriver;
 use crate::elements::NodeKind;
 use crate::encoder::FrameDiffEncoder;
-use crate::grid::{CellGrid, TextCells, TuiHitMap};
-use crate::style::TextWrap;
+use crate::grid::{Cell, CellGrid, CellGridOps, TextCells, TuiHitMap};
+use crate::style::{CellStyle, TextWrap};
 use crate::surface::{TuiDomStore, TuiPage};
 use crate::terminal_plugin::{TuiAnimationActive, TuiSession};
 
@@ -359,7 +359,35 @@ fn draw(
     let Some(dom) = store.pages.get_mut(&page) else {
         return;
     };
-    painter.draw_page(page, dom, &mut grid, &mut hits);
+    let has_animation = dom.tree().has_animation();
+    let page_changed = painter.index.last_painted_page != Some(page);
+    if !dom.tree().is_dirty() && !has_animation && !page_changed && !grid.full_redraw {
+        return;
+    }
+    painter.index.last_painted_page = Some(page);
+    if has_animation {
+        painter.index.tick = painter.index.tick.wrapping_add(1);
+    }
+    grid.back.fill(Cell::default());
+    grid.cursor = None;
+    hits.regions.clear();
+    let clip = CellGridOps(&grid).bounds();
+    let focused = dom.focused();
+    let tick = painter.index.tick;
+    painter.paint_subtree(
+        page,
+        focused,
+        tick,
+        dom.tree(),
+        ElementId(0),
+        (0, 0),
+        clip,
+        CellStyle::default(),
+        0,
+        &mut grid,
+        &mut hits,
+    );
+    TuiDomMut(dom).tree_mut().clear_dirty();
 }
 
 fn flush(
@@ -381,13 +409,15 @@ fn flush(
         exits.write(AppExit::error());
         return;
     }
-    crate::grid::CellGridMut(&mut grid).commit();
+    let grid = &mut *grid;
+    grid.front.clone_from(&grid.back);
+    grid.committed_cursor = grid.cursor;
+    grid.full_redraw = false;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::grid::CellGridOps;
     use crate::prelude::*;
     use dioxus::prelude::*;
 

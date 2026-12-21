@@ -31,7 +31,13 @@ fn main() {
             .single(world)
             .expect("headless grid");
         if emit_svg {
-            println!("{}", CellGridSvg(grid).render("vmux tui · workspace"));
+            println!(
+                "{}",
+                String::from(CellGridSvg {
+                    grid,
+                    title: "vmux tui · workspace",
+                })
+            );
         } else {
             println!("{}", CellGridOps(grid).plain_text());
         }

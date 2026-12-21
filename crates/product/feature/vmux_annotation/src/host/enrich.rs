@@ -12,7 +12,7 @@ use vmux_ecs::browser::{BrowserSnapshotRequest, BrowserSnapshotResponse};
 use super::AnnotationSet;
 use super::store::{AnnotationRecord, AnnotationState, WallTimestamp};
 
-const HOVER_CACHE_TTL_SECS: u64 = 2;
+pub(super) const HOVER_CACHE_TTL_SECS: u64 = 2;
 
 pub(super) struct EnrichPlugin;
 
@@ -94,25 +94,19 @@ struct PendingHoverSnapshot {
 #[derive(Resource, Default)]
 struct EnrichSequence(u64);
 
-pub(super) struct HoverCacheLookup<'a>(pub(super) &'a HoverSnapshotCache);
+pub(super) struct HoverHitQuery<'a> {
+    pub(super) cached_url: &'a str,
+    pub(super) url: &'a str,
+    pub(super) x_bp: u16,
+    pub(super) y_bp: u16,
+}
 
-impl HoverCacheLookup<'_> {
-    pub(super) fn needs_refresh(&self, url: &str, now_secs: u64) -> bool {
-        if self.0.inflight {
-            return false;
-        }
-        !NormalizedUrl(&self.0.url).matches(url)
-            || now_secs.saturating_sub(self.0.fetched_at_secs) >= HOVER_CACHE_TTL_SECS
-    }
-
+impl HoverHitQuery<'_> {
     pub(super) fn pick<'a>(
-        &self,
+        self,
         nodes: impl IntoIterator<Item = &'a CachedDomNode>,
-        url: &str,
-        x_bp: u16,
-        y_bp: u16,
     ) -> Option<AnnotationHoverTarget> {
-        if !NormalizedUrl(&self.0.url).matches(url) {
+        if !NormalizedUrl(self.cached_url).matches(self.url) {
             return None;
         }
         let mut best: Option<(u32, &CachedDomNode)> = None;
@@ -121,10 +115,10 @@ impl HoverCacheLookup<'_> {
             let y1 = node.y_bp.saturating_add(node.height_bp);
             if node.width_bp == 0
                 || node.height_bp == 0
-                || x_bp < node.x_bp
-                || x_bp > x1
-                || y_bp < node.y_bp
-                || y_bp > y1
+                || self.x_bp < node.x_bp
+                || self.x_bp > x1
+                || self.y_bp < node.y_bp
+                || self.y_bp > y1
             {
                 continue;
             }
@@ -136,7 +130,7 @@ impl HoverCacheLookup<'_> {
         }
         let (_, node) = best?;
         Some(AnnotationHoverTarget {
-            url: url.to_string(),
+            url: self.url.to_string(),
             ref_id: node.ref_id,
             css_selector: format!("[data-vmux-ref='{}']", node.ref_id),
             role: node.role.clone(),
@@ -287,75 +281,55 @@ fn apply(
 ) {
     let now = WallTimestamp(SystemTime::now()).secs();
     for response in responses.read() {
-        if let Some((hover_entity, _)) = pending_hover
-            .iter()
-            .find(|(_, item)| item.request_id == response.request_id)
-        {
-            commands.entity(hover_entity).despawn();
+        let rid = response.request_id;
+        let enrich = if let Some((e, _)) = pending_hover.iter().find(|(_, i)| i.request_id == rid) {
+            commands.entity(e).despawn();
             cache.inflight = false;
-            if let Ok(raw_json) = &response.result
-                && let Ok(parsed) = serde_json::from_str::<Value>(raw_json)
-                && let Some((url, nodes)) = SnapshotNodes(&parsed).parse()
-            {
-                for old in &existing_nodes {
-                    commands.entity(old).despawn();
-                }
-                cache.url = url;
-                cache.fetched_at_secs = now;
-                if state.mode_active
-                    && state.draft.is_none()
-                    && state.drag_origin.is_none()
-                    && let Some((ptr_url, px, py)) = cache.last_pointer.as_ref()
-                {
-                    let next_hover = HoverCacheLookup(&cache).pick(&nodes, ptr_url, *px, *py);
-                    if state.hover_target != next_hover {
-                        state.hover_target = next_hover;
-                        state.dirty_ui = true;
-                    }
-                }
-                for node in nodes {
-                    commands.spawn(node);
-                }
-            }
+            None
+        } else if let Some((e, i)) = pending_enrich.iter().find(|(_, i)| i.request_id == rid) {
+            commands.entity(e).despawn();
+            Some((i.annotation_id.clone(), i.x_bp, i.y_bp))
+        } else {
             continue;
-        }
-        let Some((pending_entity, entry)) = pending_enrich
-            .iter()
-            .find(|(_, item)| item.request_id == response.request_id)
+        };
+        let Some((snapshot_url, nodes)) = response
+            .result
+            .as_ref()
+            .ok()
+            .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+            .and_then(|parsed| SnapshotNodes(&parsed).parse())
         else {
-            continue;
-        };
-        let annotation_id = entry.annotation_id.clone();
-        let (x_bp, y_bp) = (entry.x_bp, entry.y_bp);
-        commands.entity(pending_entity).despawn();
-        let Ok(raw_json) = &response.result else {
-            continue;
-        };
-        let Ok(parsed) = serde_json::from_str::<Value>(raw_json) else {
-            continue;
-        };
-        let Some((snapshot_url, nodes)) = SnapshotNodes(&parsed).parse() else {
             continue;
         };
         for old in &existing_nodes {
             commands.entity(old).despawn();
         }
-        cache.url = snapshot_url.clone();
+        cache.url.clone_from(&snapshot_url);
         cache.fetched_at_secs = now;
-        let hit = HoverCacheLookup(&cache).pick(&nodes, &snapshot_url, x_bp, y_bp);
-        for node in nodes {
-            commands.spawn(node);
-        }
-        let Some(hit) = hit else {
-            continue;
+        let active = state.mode_active && state.draft.is_none() && state.drag_origin.is_none();
+        let target = match &enrich {
+            None if active => cache
+                .last_pointer
+                .as_ref()
+                .map(|(u, x, y)| (u.as_str(), *x, *y)),
+            Some((_, x, y)) => Some((snapshot_url.as_str(), *x, *y)),
+            None => None,
         };
-        for mut record in &mut records {
-            if record.item.id != annotation_id {
-                continue;
+        let hit = target.and_then(|(url, x_bp, y_bp)| {
+            HoverHitQuery {
+                cached_url: &cache.url,
+                url,
+                x_bp,
+                y_bp,
             }
-            if let AnnotationAnchor::VisualRegion {
-                url, title, region, ..
-            } = record.item.anchor.clone()
+            .pick(&nodes)
+        });
+        if let Some((id, ..)) = enrich {
+            if let Some(hit) = hit
+                && let Some(mut record) = records.iter_mut().find(|r| r.item.id == id)
+                && let AnnotationAnchor::VisualRegion {
+                    url, title, region, ..
+                } = record.item.anchor.clone()
                 && NormalizedUrl(&snapshot_url).matches(&url)
             {
                 let dom_path = if hit.accessible_name.is_empty() {
@@ -376,7 +350,12 @@ fn apply(
                 state.dirty_store = true;
                 state.dirty_ui = true;
             }
-            break;
+        } else if target.is_some() && state.hover_target != hit {
+            state.hover_target = hit;
+            state.dirty_ui = true;
+        }
+        for node in nodes {
+            commands.spawn(node);
         }
     }
 }
@@ -552,9 +531,14 @@ mod tests {
             last_pointer: None,
         };
         assert!(
-            HoverCacheLookup(&cache)
-                .pick(&nodes, &url, 5000, 5000)
-                .is_none()
+            HoverHitQuery {
+                cached_url: &cache.url,
+                url: &url,
+                x_bp: 5000,
+                y_bp: 5000,
+            }
+            .pick(&nodes)
+            .is_none()
         );
     }
 

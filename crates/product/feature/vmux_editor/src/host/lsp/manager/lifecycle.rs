@@ -140,7 +140,7 @@ impl LspManager<'_, '_> {
         ];
         let mut operations = Vec::new();
         for (operation, method) in offered {
-            if vmux_lsp::TransportClient(client).provides(method) {
+            if client.provides(method) {
                 operations.push(operation);
             }
         }
@@ -148,9 +148,7 @@ impl LspManager<'_, '_> {
     }
 
     pub fn semantic_legend(&self, key: &ServerKey) -> Option<crate::lsp::semantic::SemanticLegend> {
-        crate::lsp::semantic::SemanticLegend::from_capabilities(
-            vmux_lsp::TransportClient(self.client(key)?).capabilities(),
-        )
+        crate::lsp::semantic::SemanticLegend::from_capabilities(self.client(key)?.capabilities())
     }
 }
 

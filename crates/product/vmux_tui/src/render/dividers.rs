@@ -5,17 +5,20 @@ use crate::session::PaneDragTarget;
 use crate::theme::Theme;
 use crate::world::{Divider, Rect, SplitAxis};
 
-use super::FrameRenderer;
+pub(crate) struct DividersCanvas<'a> {
+    pub(crate) out: &'a mut String,
+    pub(crate) theme: Theme,
+}
 
-impl FrameRenderer<'_> {
-    pub(crate) fn draw_dividers(
-        out: &mut String,
+impl DividersCanvas<'_> {
+    pub(crate) fn draw(
+        self,
         ws: Rect,
         dividers: &[Divider],
         focused: Option<Rect>,
         dragged_panes: &[PaneDragTarget],
-        theme: Theme,
     ) {
+        let theme = self.theme;
         let mut cells: BTreeMap<(u16, u16), (u8, bool, bool)> = BTreeMap::new();
         for div in dividers {
             if !div.visible {
@@ -92,7 +95,7 @@ impl FrameRenderer<'_> {
             } else {
                 muted
             };
-            let _ = write!(out, "\x1b[{y};{x}H{}", theme.fg_bg(color, p.bg, glyph));
+            let _ = write!(self.out, "\x1b[{y};{x}H{}", theme.fg_bg(color, p.bg, glyph));
         }
     }
 }

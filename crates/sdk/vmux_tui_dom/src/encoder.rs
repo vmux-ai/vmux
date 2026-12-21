@@ -127,7 +127,9 @@ mod tests {
         });
         let first_str = String::from_utf8(first).unwrap();
         assert!(first_str.contains("\x1b[2;4H\x1b[?25h"));
-        crate::grid::CellGridMut(&mut grid).commit();
+        grid.front.clone_from(&grid.back);
+        grid.committed_cursor = grid.cursor;
+        grid.full_redraw = false;
 
         let idle_focused = Vec::<u8>::from(FrameDiffEncoder {
             profile: ColorProfile::TrueColor,
@@ -143,7 +145,9 @@ mod tests {
         let blurred_str = String::from_utf8(blurred).unwrap();
         assert!(blurred_str.contains("\x1b[?25l"));
         assert!(!blurred_str.contains("\x1b[?25h"));
-        crate::grid::CellGridMut(&mut grid).commit();
+        grid.front.clone_from(&grid.back);
+        grid.committed_cursor = grid.cursor;
+        grid.full_redraw = false;
 
         let idle_blurred = Vec::<u8>::from(FrameDiffEncoder {
             profile: ColorProfile::TrueColor,

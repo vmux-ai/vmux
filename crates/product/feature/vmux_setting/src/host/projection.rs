@@ -1,6 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use serde_json::{Map, Value};
+use serde_json::Map;
+#[cfg(test)]
+use serde_json::Value;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageReady;
 use vmux_ui::i18n::Locale;
@@ -8,8 +10,10 @@ use vmux_ui::i18n::Locale;
 use super::state::{Settings, SettingsViewState};
 use crate::event::CurrentUpdateCheckStatus;
 use crate::runtime::SettingsManifest;
-use crate::schema::{SettingsSchema, SettingsSchemaMut, SettingsSchemaView};
-use crate::state::SettingsUiState;
+#[cfg(test)]
+use crate::schema::SettingsPath;
+use crate::schema::{SettingsOptionsSource, SettingsSchema};
+use crate::state::{SettingsSelectOption, SettingsUiState};
 use crate::{AppearanceSettings, SettingsDefaults, SettingsDocument, SettingsSyncSet};
 
 pub(super) use items::DefaultLookup;
@@ -80,7 +84,38 @@ fn project_schema(
     if let Some(directory) = profile.paths().map(|paths| paths.config().join("locales")) {
         locale.load_overrides(&directory);
     }
-    SettingsSchemaMut(&mut schema).localize(&locale);
+    for section in &mut schema.sections {
+        section.title = locale.translate(&section.title);
+        if let Some(description) = &mut section.description {
+            *description = locale.translate(description);
+        }
+        if let Some(preview) = &mut section.preview {
+            preview.caption_key = locale.translate(&preview.caption_key);
+        }
+    }
+    for field in &mut schema.fields {
+        for value in [&mut field.label, &mut field.description, &mut field.hint]
+            .into_iter()
+            .flatten()
+        {
+            *value = locale.translate(value);
+        }
+        for option in &mut field.options {
+            option.label = locale.translate(&option.label);
+        }
+        if field.options_source == Some(SettingsOptionsSource::Locale) {
+            field.options = vec![SettingsSelectOption {
+                value: "system".to_string(),
+                label: locale.translate("schema-system"),
+            }];
+            for available in Locale::available() {
+                field.options.push(SettingsSelectOption {
+                    value: available.as_str().to_string(),
+                    label: available.name().to_string(),
+                });
+            }
+        }
+    }
     for mut current in &mut views {
         if *current != schema {
             current.clone_from(&schema);
@@ -143,36 +178,6 @@ fn publish(
             entity,
             &projection.0,
         ));
-    }
-}
-
-pub(super) struct SchemaOrder<'a>(pub(super) &'a SettingsSchema);
-
-impl SchemaOrder<'_> {
-    pub(super) fn ordered_keys(
-        &self,
-        object: &Map<String, Value>,
-        parent_path: &str,
-    ) -> Vec<String> {
-        let order = SettingsSchemaView(self.0)
-            .field(parent_path)
-            .map(|field| field.order.as_slice())
-            .unwrap_or_default();
-        let mut keys = Vec::new();
-        for key in order {
-            if object.contains_key(key) {
-                keys.push(key.clone());
-            }
-        }
-        let mut rest = Vec::new();
-        for key in object.keys() {
-            if !order.iter().any(|ordered| ordered == key) {
-                rest.push(key.clone());
-            }
-        }
-        rest.sort();
-        keys.extend(rest);
-        keys
     }
 }
 
@@ -327,22 +332,22 @@ mod projection_tests {
                 "spaces",
             ]
         );
-        let language = SettingsSchemaView(schema)
-            .field("appearance.locale")
+        let language = SettingsPath::from("appearance.locale")
+            .find_in(&schema.fields)
             .expect("language field");
         assert_eq!(language.widget, Some(WidgetKind::Select));
         assert_eq!(language.options.first().unwrap().value, "system");
         assert_eq!(
-            SettingsSchemaView(schema)
-                .field("agent.acp[0].command")
+            SettingsPath::from("agent.acp[0].command")
+                .find_in(&schema.fields)
                 .unwrap()
                 .label
                 .as_deref(),
             Some("Command")
         );
         assert_eq!(
-            SettingsSchemaView(schema)
-                .field("spaces.personal.startup_dir")
+            SettingsPath::from("spaces.personal.startup_dir")
+                .find_in(&schema.fields)
                 .unwrap()
                 .label
                 .as_deref(),

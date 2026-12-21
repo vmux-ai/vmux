@@ -159,29 +159,21 @@ impl DesktopConfig {
 
 pub struct WindowSpec<'a>(pub &'a DesktopConfig);
 
-impl WindowSpec<'_> {
-    pub fn primary_window(&self) -> Window {
-        self.window_with_title(&self.0.title, false)
-    }
-
-    pub fn window_with_title(&self, title: &str, secondary: bool) -> Window {
-        Window {
-            title: title.to_string(),
-            transparent: self.0.transparent,
-            composite_alpha_mode: if self.0.transparent {
+impl From<WindowSpec<'_>> for Window {
+    fn from(spec: WindowSpec<'_>) -> Self {
+        Self {
+            title: spec.0.title.clone(),
+            transparent: spec.0.transparent,
+            composite_alpha_mode: if spec.0.transparent {
                 CompositeAlphaMode::PostMultiplied
             } else {
                 CompositeAlphaMode::Auto
             },
             decorations: true,
             resizable: true,
-            ime_enabled: self.0.ime_enabled,
-            position: if secondary {
-                WindowPosition::Automatic
-            } else {
-                WindowPosition::Centered(MonitorSelection::Primary)
-            },
-            resolution: WindowResolution::new(self.0.width, self.0.height),
+            ime_enabled: spec.0.ime_enabled,
+            position: WindowPosition::Centered(MonitorSelection::Primary),
+            resolution: WindowResolution::new(spec.0.width, spec.0.height),
             ..Default::default()
         }
     }
@@ -251,7 +243,7 @@ impl DesktopPlugin {
 
     fn window_plugin(&self) -> WindowPlugin {
         WindowPlugin {
-            primary_window: Some(WindowSpec(&self.config).primary_window()),
+            primary_window: Some(Window::from(WindowSpec(&self.config))),
             close_when_requested: true,
             exit_condition: if self.config.exit_on_last_window_close {
                 ExitCondition::OnAllClosed
@@ -377,7 +369,9 @@ fn open(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let mut window = WindowSpec(&config).window_with_title(&request.title, true);
+        let mut window = Window::from(WindowSpec(&config));
+        window.title.clone_from(&request.title);
+        window.position = WindowPosition::Automatic;
         if request.width.is_some() || request.height.is_some() {
             let width = request.width.unwrap_or(config.width);
             let height = request.height.unwrap_or(config.height);

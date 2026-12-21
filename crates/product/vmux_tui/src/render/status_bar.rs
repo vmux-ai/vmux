@@ -5,18 +5,24 @@ use vmux_layout::state::LayoutUiState;
 use crate::theme::Theme;
 use crate::world::{PaneView, Rect};
 
-use super::{FrameRenderer, SanitizedTerminalText};
+use super::SanitizedTerminalText;
 
-impl FrameRenderer<'_> {
-    pub(super) fn draw_status_bar(
-        out: &mut String,
+pub(super) struct StatusBarCanvas<'a> {
+    pub(super) out: &'a mut String,
+    pub(super) theme: Theme,
+}
+
+impl StatusBarCanvas<'_> {
+    pub(super) fn draw(
+        self,
         rect: Rect,
         ui: &LayoutUiState,
         panes: &[PaneView],
         leader: bool,
         synchronized: bool,
-        theme: Theme,
     ) {
+        let out = self.out;
+        let theme = self.theme;
         let p = theme.palette();
         let width = usize::from(rect.w);
         let active_space = SanitizedTerminalText(
