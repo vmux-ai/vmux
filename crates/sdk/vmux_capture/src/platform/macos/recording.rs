@@ -1,26 +1,23 @@
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Instant;
 
 use bevy_ecs::prelude::Entity;
 use bevy_tasks::{IoTaskPool, Task, TaskPool, futures_lite::future};
-use bevy_winit::WINIT_WINDOWS;
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AllocAnyThread, DefinedClass, define_class, msg_send};
-use objc2_app_kit::NSView;
 use objc2_av_foundation::AVAssetWriterStatus;
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_media::{CMSampleBuffer, CMTime};
-use objc2_foundation::{NSError, NSOperatingSystemVersion, NSProcessInfo};
+use objc2_foundation::NSError;
 use objc2_screen_capture_kit::{
     SCContentFilter, SCShareableContent, SCStream, SCStreamConfiguration, SCStreamOutput,
     SCStreamOutputType,
 };
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use crate::driver::recording_encode::{EncodeState, GifEncoder, GifMsg, SendCell};
+use super::Host;
+use super::recording_encode::{EncodeState, GifEncoder, GifMsg, SampleSink, SendCell};
 use crate::recording::lifecycle::Source;
 use crate::recording::ports::{
     CaptureControl, CaptureHandle, Completion, Encoded, OpenCapture, OpenRequest, Opened,
@@ -28,11 +25,6 @@ use crate::recording::ports::{
 
 const PIXEL_FORMAT_BGRA: u32 = 0x4247_5241;
 const PERMISSION_MSG: &str = "Screen Recording permission required - grant it in System Settings > Privacy & Security > Screen Recording, then call record_start again.";
-
-unsafe extern "C" {
-    fn CGPreflightScreenCaptureAccess() -> bool;
-    fn CGRequestScreenCaptureAccess() -> bool;
-}
 
 struct RecordingState {
     stream: Mutex<Option<SendCell<Retained<SCStream>>>>,
@@ -45,7 +37,7 @@ struct RecordingState {
     finalizing: Mutex<bool>,
 }
 
-pub(crate) struct Backend;
+pub(super) struct Backend;
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -80,10 +72,7 @@ define_class!(
 
 impl RecordingState {
     fn handle_sample(&self, sample: &CMSampleBuffer) {
-        crate::driver::recording_encode::RecordingEncoder::append_sample(
-            &mut self.encode.lock().unwrap(),
-            sample,
-        );
+        self.encode.lock().unwrap().append_sample(sample);
     }
 
     fn prepare(request: &OpenRequest, completion: Completion) -> Result<Arc<Self>, String> {
@@ -99,18 +88,19 @@ impl RecordingState {
             request.width,
             request.height,
             request.bitrate,
-            Instant::now(),
+            Host::monotonic_now(),
             gif_tx,
             request.gif_fps,
             request.gif_max_edge,
         )?;
         let gif_join = match (request.temp_gif.clone(), gif_rx) {
             (Some(path), Some(rx)) => {
-                let fps = request.gif_fps;
-                Some(
-                    IoTaskPool::get_or_init(TaskPool::new)
-                        .spawn(async move { GifEncoder::run(path, rx, fps) }),
-                )
+                let encoder = GifEncoder {
+                    path,
+                    rx,
+                    fps: request.gif_fps,
+                };
+                Some(IoTaskPool::get_or_init(TaskPool::new).spawn(async move { encoder.run() }))
             }
             _ => None,
         };
@@ -125,7 +115,17 @@ impl RecordingState {
             finalizing: Mutex::new(false),
         }))
     }
+}
 
+trait RecordingLifecycle {
+    fn attach(self: Arc<Self>, filter: &SCContentFilter, configuration: &SCStreamConfiguration);
+
+    fn finish_writer(self: Arc<Self>, stream_error: Option<String>);
+
+    fn deliver(&self, finish_result: Result<(), String>);
+}
+
+impl RecordingLifecycle for RecordingState {
     fn attach(self: Arc<Self>, filter: &SCContentFilter, configuration: &SCStreamConfiguration) {
         let delegate = StreamOutput::alloc().set_ivars((
             vmux_ecs::EntityTarget::new(self.attempt),
@@ -239,8 +239,7 @@ impl RecordingState {
     }
 
     fn deliver(&self, finish_result: Result<(), String>) {
-        let result =
-            finish_result.map(|()| self.encode.lock().unwrap().start.elapsed().as_millis() as u64);
+        let result = finish_result.map(|()| Host::elapsed_ms(self.encode.lock().unwrap().start));
         self.completion.encoded(Encoded {
             attempt: self.attempt,
             result,
@@ -248,28 +247,18 @@ impl RecordingState {
     }
 }
 
-impl Backend {
-    fn supported() -> bool {
-        let version = NSOperatingSystemVersion {
-            majorVersion: 14,
-            minorVersion: 0,
-            patchVersion: 0,
-        };
-        NSProcessInfo::processInfo().isOperatingSystemAtLeastVersion(version)
-    }
+trait CaptureSetup {
+    fn setup(
+        content: *mut SCShareableContent,
+        window_id: u32,
+        request: &OpenRequest,
+        completion: &Completion,
+    );
 
-    fn window_number(window_entity: Entity) -> Option<u32> {
-        WINIT_WINDOWS.with_borrow(|winit_windows| {
-            let window = winit_windows.get_window(window_entity)?;
-            let handle = window.window_handle().ok()?;
-            let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
-                return None;
-            };
-            let view: &NSView = unsafe { &*appkit.ns_view.as_ptr().cast::<NSView>() };
-            Some(view.window()?.windowNumber() as u32)
-        })
-    }
+    fn configuration(request: &OpenRequest) -> Retained<SCStreamConfiguration>;
+}
 
+impl CaptureSetup for Backend {
     fn setup(
         content: *mut SCShareableContent,
         window_id: u32,
@@ -337,15 +326,15 @@ impl Backend {
 
 impl OpenCapture for Backend {
     fn open(&self, request: OpenRequest, completion: Completion) -> Result<(), String> {
-        if !Self::supported() {
+        if !Host::os_at_least_14() {
             return Err("recording requires macOS 14 or later".into());
         }
-        if !unsafe { CGPreflightScreenCaptureAccess() } {
-            unsafe { CGRequestScreenCaptureAccess() };
+        if !Host::preflight_screen_capture_access() {
+            Host::request_screen_capture_access();
             return Err(PERMISSION_MSG.into());
         }
         let window_id =
-            Self::window_number(request.window).ok_or("cannot resolve native window")?;
+            Host::window_number(request.window).ok_or("cannot resolve native window")?;
         let handler = RcBlock::new(
             move |content: *mut SCShareableContent, _error: *mut NSError| {
                 Self::setup(content, window_id, &request, &completion);

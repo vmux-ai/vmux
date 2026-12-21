@@ -13,7 +13,6 @@ use super::{
     Scope, Source, StartResponded, StopIntent, StopReceipt, TemporaryOutputs, TerminalResult,
     TimedOut,
 };
-use crate::driver::fs::CaptureFsIo;
 use crate::recording::ports::{CaptureHandle, CapturePorts, OpenRequest};
 use crate::recording::{
     CaptureRecordingCancelRequest, CaptureRecordingFinishRequest, CaptureRecordingPauseRequest,
@@ -139,8 +138,8 @@ fn open(
                 .remove::<(Deadline<CaptureTimeout>, TimedOut)>();
             continue;
         }
-        if let Err(error) = CaptureFsIo::create_dir_all(&source.temporary_root)
-            .and_then(|()| CaptureFsIo::create_dir(&paths.directory))
+        if let Err(error) = std::fs::create_dir_all(&source.temporary_root)
+            .and_then(|()| std::fs::create_dir(&paths.directory))
         {
             let request = attempts.get(entity).unwrap();
             responses.write(CaptureRecordingStartResponse {

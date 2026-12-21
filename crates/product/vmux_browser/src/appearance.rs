@@ -3,20 +3,21 @@ use bevy::prelude::*;
 use bevy_cef::prelude::*;
 use vmux_ecs::overlay::WindowOverlay;
 use vmux_ecs::page::PageReady;
+use vmux_ecs::profile::ProfilePaths;
 use vmux_ecs::{
     AppearanceState, ColorScheme, ResolvedColorScheme, ResolvedScheme, UiPageReady, UiStatePlugin,
     UiStateWrite,
 };
 use vmux_layout::LayoutCef;
 use vmux_layout::settings::LayoutSettings;
-
+use vmux_path::BoundedFile;
 use vmux_ui::i18n::Locale;
 use vmux_ui::theme::{ThemePreset, ThemeScheme, ThemeUiState};
 
+const MAX_CATALOG_BYTES: u64 = 1024 * 1024;
+
 pub(crate) trait BrowserLocaleExt {
     fn accept_language_list(&self) -> String;
-
-    fn catalog(&self) -> Option<String>;
 }
 
 impl BrowserLocaleExt for Locale {
@@ -33,11 +34,6 @@ impl BrowserLocaleExt for Locale {
             return format!("{locale},en-US;q=0.9,en;q=0.8");
         }
         format!("{locale},{language};q=0.9,en-US;q=0.8,en;q=0.7")
-    }
-
-    fn catalog(&self) -> Option<String> {
-        let tag = self.as_str();
-        crate::driver::AppearanceIo::read_catalog([tag, tag.split('-').next().unwrap_or(tag)])
     }
 }
 
@@ -63,6 +59,20 @@ impl BrowserTheme<'_, '_> {
         }
     }
 
+    fn catalog(locale: &Locale) -> Option<String> {
+        let tag = locale.as_str();
+        let directory = ProfilePaths::current().config().join("locales");
+        for candidate in [tag, tag.split('-').next().unwrap_or(tag)] {
+            let path = directory.join(format!("{candidate}.ftl"));
+            if std::fs::metadata(&path).is_ok_and(|meta| meta.is_file())
+                && let Ok(content) = BoundedFile::read_regular_to_string(&path, MAX_CATALOG_BYTES)
+            {
+                return Some(content);
+            }
+        }
+        None
+    }
+
     fn theme(&self) -> ThemeUiState {
         let locale = Locale::requested(Some(&self.appearance.locale));
         let resolved = self
@@ -73,7 +83,7 @@ impl BrowserTheme<'_, '_> {
             .unwrap_or_else(|| ResolvedScheme::resolve(self.appearance.mode, None));
         ThemeUiState {
             radius: self.layout.radius,
-            catalog: locale.catalog(),
+            catalog: Self::catalog(&locale),
             locale: String::from(locale),
             scheme: match resolved {
                 ResolvedScheme::Light => ThemeScheme::Light,

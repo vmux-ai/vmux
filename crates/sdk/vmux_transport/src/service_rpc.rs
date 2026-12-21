@@ -121,6 +121,7 @@ impl ServiceRpc {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::{Host, TransportPlatform};
     use crate::service::ServiceCodec;
     use tokio::io::BufReader;
     use vmux_api::protocol::AgentListCommands;
@@ -184,12 +185,9 @@ mod tests {
             .unwrap();
         });
 
-        let stream = crate::driver::service_socket::ServiceSocketDriver::connect(&sock)
-            .await
-            .unwrap();
+        let stream = Host::connect_socket(&sock).await.unwrap();
         let peer = crate::service_peer::LocalPeer::inspect(&stream, None).unwrap();
-        let (reader, writer) =
-            crate::driver::service_socket::ServiceSocketDriver::into_split(stream);
+        let (reader, writer) = Host::split_socket(stream);
         let connection = ServiceConnection::from_parts(peer, reader, writer);
 
         let timeout = Duration::from_secs(5);

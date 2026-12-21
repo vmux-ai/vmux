@@ -10,7 +10,7 @@ use super::{
     ReservedTemporaryDirectory, Scope, Source, StopIntent, StopReceipt, TemporaryOutputs,
     TerminalResult,
 };
-use crate::driver::fs::CaptureFsIo;
+use crate::platform::{CapturePlatform, Host};
 use crate::recording::ports::CaptureHandle;
 use crate::recording::{CaptureRecordingStopResponse, CapturedRecording};
 
@@ -84,7 +84,7 @@ fn prepare_parent(
             continue;
         }
         let result = match paths.mp4.parent() {
-            Some(path) => CaptureFsIo::create_dir_all(path),
+            Some(path) => std::fs::create_dir_all(path),
             None => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "recording output parent is unavailable",
@@ -121,7 +121,7 @@ fn publish_mp4(
                 .insert(Failure("recording source was retired".into()));
             continue;
         }
-        match CaptureFsIo::rename(&temporary.mp4, &paths.mp4) {
+        match Host::replace_file(&temporary.mp4, &paths.mp4) {
             Ok(()) => {
                 commands.entity(entity).insert(Mp4Published);
             }
@@ -152,7 +152,7 @@ fn publish_gif(
             continue;
         }
         if !scope.valid(source) {
-            let _ = CaptureFsIo::remove_file(&paths.mp4);
+            let _ = std::fs::remove_file(&paths.mp4);
             *phase = Phase::Canceled;
             commands
                 .entity(entity)
@@ -160,7 +160,7 @@ fn publish_gif(
             continue;
         }
         let result = match (&temporary.gif, &paths.gif) {
-            (Some(source), Some(target)) => match CaptureFsIo::rename(source, target) {
+            (Some(source), Some(target)) => match Host::replace_file(source, target) {
                 Ok(()) => Ok(true),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
                 Err(error) => Err(error),
@@ -175,7 +175,7 @@ fn publish_gif(
                 commands.entity(entity).insert(GifPublished);
             }
             Err(error) => {
-                let _ = CaptureFsIo::remove_file(&paths.mp4);
+                let _ = std::fs::remove_file(&paths.mp4);
                 *phase = Phase::Canceled;
                 commands.entity(entity).insert(Failure(error.to_string()));
             }
@@ -203,9 +203,9 @@ fn measure(
             continue;
         }
         if !scope.valid(source) {
-            let _ = CaptureFsIo::remove_file(&paths.mp4);
+            let _ = std::fs::remove_file(&paths.mp4);
             if let Some(gif) = &paths.gif {
-                let _ = CaptureFsIo::remove_file(gif);
+                let _ = std::fs::remove_file(gif);
             }
             *phase = Phase::Canceled;
             commands
@@ -213,7 +213,7 @@ fn measure(
                 .insert(Failure("recording source was retired".into()));
             continue;
         }
-        match CaptureFsIo::file_size(&paths.mp4) {
+        match std::fs::metadata(&paths.mp4).map(|metadata| metadata.len()) {
             Ok(bytes) => {
                 commands
                     .entity(entity)
@@ -227,9 +227,9 @@ fn measure(
                 *phase = Phase::Complete;
             }
             Err(error) => {
-                let _ = CaptureFsIo::remove_file(&paths.mp4);
+                let _ = std::fs::remove_file(&paths.mp4);
                 if let Some(gif) = &paths.gif {
-                    let _ = CaptureFsIo::remove_file(gif);
+                    let _ = std::fs::remove_file(gif);
                 }
                 *phase = Phase::Canceled;
                 commands.entity(entity).insert(Failure(error.to_string()));
@@ -266,7 +266,7 @@ fn cleanup(
                 let Some(path) = path else {
                     continue;
                 };
-                if let Err(error) = CaptureFsIo::remove_file(path)
+                if let Err(error) = std::fs::remove_file(path)
                     && error.kind() != io::ErrorKind::NotFound
                 {
                     failure = Some(error);
@@ -274,7 +274,7 @@ fn cleanup(
                 }
             }
             if failure.is_none()
-                && let Err(error) = CaptureFsIo::remove_dir(&paths.directory)
+                && let Err(error) = std::fs::remove_dir(&paths.directory)
                 && error.kind() != io::ErrorKind::NotFound
             {
                 failure = Some(error);

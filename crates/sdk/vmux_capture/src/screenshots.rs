@@ -8,7 +8,7 @@ use crossbeam_channel::{Receiver, Sender};
 use vmux_ecs::JobWake;
 use vmux_ecs::time::TimeWake;
 
-use crate::driver::screenshot::NativeScreenshot;
+use crate::platform::{CapturePlatform, Host};
 use crate::{CaptureTarget, WakeFn};
 
 pub struct ScreenshotPlugin;
@@ -78,7 +78,7 @@ fn start(
         .or_else(|| time_wake.map(|wake| wake.0.clone()))
         .map(|waker| Arc::new(move || waker.wake_by_ref()) as WakeFn);
     for req in reader.read() {
-        NativeScreenshot.capture(
+        Host::capture_screenshot(
             req.target.window,
             req.target.size.width,
             req.target.size.height,
@@ -107,7 +107,7 @@ mod tests {
     #[test]
     fn encode_downscaled_png_emits_png_header() {
         let img = image::RgbaImage::new(10, 10);
-        let (png, w, h) = NativeScreenshot::encode_downscaled_png(&img, 1568).unwrap();
+        let (png, w, h) = Host::downscale_png(&img, 1568).unwrap();
         assert_eq!((w, h), (10, 10));
         assert_eq!(&png[..4], &[137, 80, 78, 71]);
     }
