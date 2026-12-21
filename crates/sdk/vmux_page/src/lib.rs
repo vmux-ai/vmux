@@ -8,6 +8,10 @@ pub use host::{
 #[cfg(feature = "hot-reload")]
 pub use host_hot_reload::{HotReloadPlugin, HotReloadStylesheet, StylesheetReloaded};
 pub use instance::{Instance, PageScope};
+pub use overlay_slot::{
+    LayoutOverlayActivation, LayoutOverlayFrame, LayoutOverlayRenderer, LayoutOverlaySlots,
+    RegisteredLayoutOverlay,
+};
 pub use page::{Page, StaticPage};
 pub use page_dom::{PageComponent, PageDom};
 pub use registration::{
@@ -32,6 +36,7 @@ pub mod host;
 #[cfg(feature = "hot-reload")]
 mod host_hot_reload;
 mod instance;
+mod overlay_slot;
 mod page;
 mod page_dom;
 mod page_dom_converter;

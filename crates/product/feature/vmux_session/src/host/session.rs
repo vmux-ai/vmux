@@ -1,5 +1,5 @@
 #[cfg(host)]
-use bevy_app::{App, Plugin, Update};
+use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::avatar::IdenticonSpec;
@@ -37,6 +37,8 @@ pub use projections::{
 use start::StartPlugin;
 pub use start::{StartRequest, StartRequestOps};
 
+#[cfg(host)]
+mod active_task;
 mod agent;
 mod projections;
 pub(crate) mod start;
@@ -68,7 +70,11 @@ impl Plugin for ChatHostPlugin {
             super::composer::ChatComposerPlugin,
             super::prompt::ChatPromptInputPlugin,
         ))
-        .add_systems(Update, report_tab_identity);
+        .add_systems(Update, report_tab_identity)
+        .add_systems(
+            PostUpdate,
+            active_task::project.in_set(vmux_ecs::address::AddressProjectionSet),
+        );
     }
 }
 

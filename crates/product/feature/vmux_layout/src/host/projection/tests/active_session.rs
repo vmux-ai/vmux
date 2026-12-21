@@ -1,17 +1,16 @@
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use vmux_ecs::event::team::TeamMemberRow;
-use vmux_ecs::{Description, EntityTarget};
-use vmux_session::{RunState, Session, Stage, StageDefinition, StageId};
+use vmux_ecs::page::ActiveTaskProjection;
 
 use crate::cef::LayoutCef;
 use crate::event::{
-    ActiveSession, ActiveWorkspaceProject, PaneNode, PaneTreeState, StackNode, TabBoundary,
-    TabBoundaryState,
+    ActiveSession, ActiveTask, ActiveWorkspaceProject, PaneNode, PaneTreeState, StackNode,
+    TabBoundary, TabBoundaryState,
 };
 use crate::state::LayoutUiState;
 
-use super::super::active_session::{ActiveSessionProjection, GitPageSelection, SessionProjection};
+use super::super::active_session::{ActiveSessionProjection, GitPageSelection, TaskProjection};
 use super::super::{LayoutUiProjectionPlugin, PaneTreeProjection};
 
 #[derive(Resource, Default)]
@@ -110,10 +109,10 @@ impl ActiveSessionPages {
 }
 
 #[derive(Resource, Default)]
-struct SessionProjectionChanges(u32);
+struct TaskProjectionChanges(u32);
 
-fn count_changes(mut sessions: SessionProjection, mut changes: ResMut<SessionProjectionChanges>) {
-    if sessions.is_changed() {
+fn count_changes(mut tasks: TaskProjection, mut changes: ResMut<TaskProjectionChanges>) {
+    if tasks.is_changed() {
         changes.0 += 1;
     }
 }
@@ -191,22 +190,17 @@ fn stable_layout_sources_publish_once_and_title_changes_publish_current_state() 
 #[test]
 fn a_retained_loading_page_reads_current_canonical_task_state() {
     let mut pages = ActiveSessionPages::new();
-    let session = pages
-        .app
-        .world_mut()
-        .spawn((
-            Session,
-            Name::new("Task"),
-            Description::default(),
-            Stage(StageId("in_progress".into())),
-            RunState::Idle,
-        ))
-        .id();
     pages
         .app
         .world_mut()
         .entity_mut(pages.page)
-        .insert(EntityTarget::<Session>::new(session));
+        .insert(ActiveTaskProjection(ActiveTask {
+            name: "Task".into(),
+            description: String::new(),
+            stage: "in_progress".into(),
+            stage_name: "in_progress".into(),
+            runtime: "idle".into(),
+        }));
     pages.app.update();
     assert_eq!(
         pages.current().unwrap().task.as_ref().unwrap().runtime,
@@ -216,8 +210,10 @@ fn a_retained_loading_page_reads_current_canonical_task_state() {
     pages
         .app
         .world_mut()
-        .entity_mut(session)
-        .insert(RunState::Streaming);
+        .get_mut::<ActiveTaskProjection>(pages.page)
+        .unwrap()
+        .0
+        .runtime = "streaming".into();
     pages.app.update();
     assert_eq!(
         pages.current().unwrap().task.as_ref().unwrap().runtime,
@@ -226,23 +222,17 @@ fn a_retained_loading_page_reads_current_canonical_task_state() {
 }
 
 #[test]
-fn session_projection_reads_task_stage_and_runtime_from_the_target() {
+fn task_projection_reads_task_stage_and_runtime_from_the_stack() {
     let mut world = World::new();
-    let session = world
-        .spawn((
-            Session,
-            Name::new("Ship session manager"),
-            Description("End-to-end slice".into()),
-            Stage(StageId("in_review".into())),
-            RunState::Streaming,
-        ))
+    let stack = world
+        .spawn(ActiveTaskProjection(ActiveTask {
+            name: "Ship session manager".into(),
+            description: "End-to-end slice".into(),
+            stage: "in_review".into(),
+            stage_name: "session-stage-in-review".into(),
+            runtime: "streaming".into(),
+        }))
         .id();
-    let stack = world.spawn(EntityTarget::<Session>::new(session)).id();
-    world.spawn((
-        StageDefinition,
-        StageId("in_review".into()),
-        Name::new("session-stage-in-review"),
-    ));
     let page = StackNode {
         id: stack.to_bits(),
         agent_id: None,
@@ -256,7 +246,7 @@ fn session_projection_reads_task_stage_and_runtime_from_the_target() {
     };
 
     let task = world
-        .run_system_once(move |sessions: SessionProjection| sessions.task(&page))
+        .run_system_once(move |tasks: TaskProjection| tasks.task(&page))
         .unwrap()
         .unwrap();
 
@@ -268,68 +258,55 @@ fn session_projection_reads_task_stage_and_runtime_from_the_target() {
 }
 
 #[test]
-fn session_projection_reacts_to_component_removal() {
+fn task_projection_reacts_to_component_removal() {
     let mut app = App::new();
-    app.init_resource::<SessionProjectionChanges>()
+    app.init_resource::<TaskProjectionChanges>()
         .add_systems(Update, count_changes);
-    let session = app
-        .world_mut()
-        .spawn((
-            Session,
-            Name::new("Task"),
-            Description::default(),
-            Stage(StageId("in_progress".into())),
-            RunState::Idle,
-        ))
-        .id();
     let stack = app
         .world_mut()
-        .spawn(EntityTarget::<Session>::new(session))
-        .id();
-    let stage = app
-        .world_mut()
-        .spawn((
-            StageDefinition,
-            StageId("in_progress".into()),
-            Name::new("In progress"),
-        ))
+        .spawn(ActiveTaskProjection(ActiveTask {
+            name: "Task".into(),
+            description: String::new(),
+            stage: "in_progress".into(),
+            stage_name: "In progress".into(),
+            runtime: "idle".into(),
+        }))
         .id();
 
     app.update();
-    let initial = app.world().resource::<SessionProjectionChanges>().0;
+    let initial = app.world().resource::<TaskProjectionChanges>().0;
 
-    app.world_mut().entity_mut(session).remove::<RunState>();
-    app.update();
-    app.world_mut().despawn(stage);
+    app.world_mut()
+        .get_mut::<ActiveTaskProjection>(stack)
+        .unwrap()
+        .0
+        .runtime = "inactive".into();
     app.update();
     app.world_mut()
         .entity_mut(stack)
-        .remove::<EntityTarget<Session>>();
+        .remove::<ActiveTaskProjection>();
     app.update();
 
     assert_eq!(
-        app.world().resource::<SessionProjectionChanges>().0,
-        initial + 3
+        app.world().resource::<TaskProjectionChanges>().0,
+        initial + 2
     );
 }
 
 #[test]
-fn session_projection_ignores_unrelated_component_removal() {
+fn task_projection_ignores_unrelated_component_removal() {
     let mut app = App::new();
-    app.init_resource::<SessionProjectionChanges>()
+    app.init_resource::<TaskProjectionChanges>()
         .add_systems(Update, count_changes);
     let unrelated = app.world_mut().spawn(Name::new("Unrelated")).id();
 
     app.update();
-    let initial = app.world().resource::<SessionProjectionChanges>().0;
+    let initial = app.world().resource::<TaskProjectionChanges>().0;
     app.world_mut().despawn(unrelated);
     app.update();
     app.update();
 
-    assert_eq!(
-        app.world().resource::<SessionProjectionChanges>().0,
-        initial
-    );
+    assert_eq!(app.world().resource::<TaskProjectionChanges>().0, initial);
 }
 
 #[test]

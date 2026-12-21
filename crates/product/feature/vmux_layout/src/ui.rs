@@ -8,8 +8,10 @@ use self::workflow::{WorkflowModalHandle, WorkflowPopup};
 use dioxus::prelude::*;
 #[cfg(host)]
 pub(crate) use error::ErrorPage;
-use vmux_annotation::AnnotationOverlay;
 use vmux_command::CommandBarPanel;
+use vmux_page::{
+    LayoutOverlayActivation, LayoutOverlayFrame, LayoutOverlaySlots, RegisteredLayoutOverlay,
+};
 use vmux_ui::components::dropdown::Dropdown;
 use vmux_ui::hooks::{send, use_theme, use_versioned_effect_from_current};
 
@@ -35,6 +37,8 @@ mod workflow;
     component = Page,
     states = [vmux_ui::theme::ThemeUiState, crate::state::LayoutUiState, vmux_api::extension::ExtensionsUiState, vmux_api::command_bar::CommandBarUiState, vmux_api::input::KeyClaimsUiState, vmux_api::annotation::AnnotationUiState],
     placement = layout,
+    takes = LayoutOverlaySlots,
+    reactive_takes,
     transparent,
     stylesheet = "./assets/index.css",
     body_class = "m-0 flex h-full min-h-0 flex-col overflow-hidden bg-transparent p-0 text-foreground antialiased"
@@ -74,6 +78,31 @@ pub fn Page() -> Element {
     } else {
         "page"
     };
+    let next_overlay_frame = LayoutOverlayFrame {
+        active_url,
+        active_title,
+        page_kind: page_kind.to_string(),
+        left_px: geometry.main_cef_left(),
+        top_px: content_top,
+        right_px: geometry.window_pad_right,
+        bottom_px: geometry.window_pad_bottom,
+    };
+    let mut overlay_frame = use_context_provider(|| Signal::new(LayoutOverlayFrame::default()));
+    if *overlay_frame.peek() != next_overlay_frame {
+        overlay_frame.set(next_overlay_frame);
+    }
+    let _overlay_activation = use_context_provider(|| {
+        LayoutOverlayActivation(Callback::new(move |active| {
+            let _ = send(&LayoutOverlayEvent {
+                id: "annotation-overlay".to_string(),
+                active,
+                kind: LayoutOverlayKind::Panel,
+            });
+        }))
+    });
+    let overlays = try_consume_context::<LayoutOverlaySlots>()
+        .map(|slots| slots.0)
+        .unwrap_or_default();
 
     rsx! {
         div {
@@ -82,27 +111,19 @@ pub fn Page() -> Element {
             SideSheetView {}
             HeaderView {}
             CommandBarPanel {}
-            AnnotationOverlay {
-                active_url,
-                active_title,
-                page_kind: page_kind.to_string(),
-                left_px: geometry.main_cef_left(),
-                top_px: content_top,
-                right_px: geometry.window_pad_right,
-                bottom_px: geometry.window_pad_bottom,
-                on_overlay_active: move |active| {
-                    let _ = send(&LayoutOverlayEvent {
-                        id: "annotation-overlay".to_string(),
-                        active,
-                        kind: LayoutOverlayKind::Panel,
-                    });
-                },
+            for slot in overlays {
+                LayoutOverlayHost { key: "{slot.id}", slot }
             }
             ExtensionPopup {}
             AuthenticationPopup {}
             WorkflowPopup {}
         }
     }
+}
+
+#[component]
+fn LayoutOverlayHost(slot: RegisteredLayoutOverlay) -> Element {
+    (slot.render)()
 }
 
 #[component]

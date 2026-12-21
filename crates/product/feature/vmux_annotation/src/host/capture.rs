@@ -65,13 +65,7 @@ impl Plugin for CapturePlugin {
     }
 }
 
-#[derive(Resource, Default, Clone, Copy, Debug, PartialEq)]
-pub struct AnnotationViewportInset {
-    pub left_px: f32,
-    pub top_px: f32,
-    pub right_px: f32,
-    pub bottom_px: f32,
-}
+pub use vmux_ecs::overlay::AnnotationViewportInset;
 
 #[derive(Message, Clone, Debug)]
 pub(super) struct AnnotationCaptureRequest {

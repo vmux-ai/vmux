@@ -44,6 +44,9 @@ mod tests;
 #[require(crate::address::EffectRevision)]
 pub struct AddressContribution(pub vmux_api::address::PageAddress);
 
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ActiveTaskProjection(pub vmux_api::session::ActiveTask);
+
 #[derive(EntityEvent, Clone)]
 pub struct AddressIntentRequest {
     #[event_target]

@@ -51,14 +51,7 @@ pub struct ActiveSession {
     pub pane_id: u64,
 }
 
-#[vmux_api::contract(Default, Eq)]
-pub struct ActiveTask {
-    pub name: String,
-    pub description: String,
-    pub stage: String,
-    pub stage_name: String,
-    pub runtime: String,
-}
+pub use vmux_api::session::ActiveTask;
 
 #[vmux_api::contract]
 pub struct ActiveWorkspaceProject {

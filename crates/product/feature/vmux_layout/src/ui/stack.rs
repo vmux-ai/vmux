@@ -171,7 +171,9 @@ pub(super) fn StackIcon(
     if loading {
         return rsx! { vmux_ui::components::progress::LoadingIcon {} };
     }
-    if let Some(vmux_session::Route::Session(id)) = vmux_session::Route::parse(&url) {
+    if let Some(vmux_api::session::SessionRoute::Session(id)) =
+        vmux_api::session::SessionRoute::parse(&url)
+    {
         return rsx! {
             IdentityOrb { seed: id.0, alt: title, class: "size-4 shrink-0".to_string() }
         };

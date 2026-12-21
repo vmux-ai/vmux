@@ -3,8 +3,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, Name, Or, Query, Res,
-    Resource, Single, With,
+    Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, Name, Or, Query, Res, Single,
+    With,
 };
 use bevy_ecs::system::SystemParam;
 use vmux_api::annotation::{
@@ -18,8 +18,7 @@ use super::AnnotationSet;
 
 const MAX_STORE_BYTES: u64 = 4 * 1024 * 1024;
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
-pub struct ActiveAnnotationSpace(pub String);
+pub use vmux_ecs::overlay::ActiveAnnotationSpace;
 
 pub(super) struct StorePlugin;
 

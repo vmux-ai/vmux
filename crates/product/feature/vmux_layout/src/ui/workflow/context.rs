@@ -137,8 +137,8 @@ pub(super) struct SessionIdentity<'a>(
 impl SessionIdentity<'_> {
     pub(super) fn resolve(self) -> (String, String) {
         if let Some(session) = self.0 {
-            let seed = match vmux_session::Route::parse(&session.page.url) {
-                Some(vmux_session::Route::Session(id)) => id.0,
+            let seed = match vmux_api::session::SessionRoute::parse(&session.page.url) {
+                Some(vmux_api::session::SessionRoute::Session(id)) => id.0,
                 _ => session.page.url.clone(),
             };
             let title = if session.page.title.trim().is_empty() {
@@ -148,7 +148,9 @@ impl SessionIdentity<'_> {
             };
             return (seed, title);
         }
-        if let Some(vmux_session::Route::Session(id)) = vmux_session::Route::parse(self.2) {
+        if let Some(vmux_api::session::SessionRoute::Session(id)) =
+            vmux_api::session::SessionRoute::parse(self.2)
+        {
             return (id.0, translate("layout-agent-workflows"));
         }
         if let Some(run) = self.1 {
