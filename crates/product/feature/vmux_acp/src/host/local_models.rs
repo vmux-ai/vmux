@@ -163,16 +163,13 @@ impl LocalAgentPolicy<'_, '_> {
                 Some(config),
             );
         }
-        if config
+        config
             .args
             .iter()
             .any(|arg| LoopbackEndpoint(arg).is_valid())
-        {
-            return true;
-        }
-        config.env.iter().any(|(key, value)| {
-            LoopbackEndpoint::is_llm_base_url_key(key) && LoopbackEndpoint(value).is_valid()
-        })
+            || config.env.iter().any(|(key, value)| {
+                LoopbackEndpoint::is_llm_base_url_key(key) && LoopbackEndpoint(value).is_valid()
+            })
     }
 }
 
