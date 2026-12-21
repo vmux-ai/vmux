@@ -1,5 +1,6 @@
 use vmux_ecs::channel::MessageSender;
 
+use crate::platform::{Host, WindowPlatform};
 use crate::shutdown_signal::ShutdownRequested;
 
 pub(crate) struct SignalListener;
@@ -12,7 +13,7 @@ impl SignalListener {
         >,
         job_wake: Option<std::task::Waker>,
     ) {
-        Self::run_loop(sender, move || {
+        Host::run_shutdown_signal_loop(sender, move || {
             #[cfg(not(target_os = "ios"))]
             if let Some(wake) = winit_wake {
                 let _ = wake.send_event(bevy_winit::WinitUserEvent::WakeUp);
@@ -22,32 +23,5 @@ impl SignalListener {
             }
         })
         .await;
-    }
-
-    #[cfg(unix)]
-    async fn run_loop(sender: MessageSender<ShutdownRequested>, wake: impl FnOnce()) {
-        let mut terminate =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-                .expect("install termination signal");
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = terminate.recv() => {}
-        }
-        let _ = vmux_ecs::channel::MessageSenderOps(&sender).send(ShutdownRequested);
-        wake();
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = terminate.recv() => {}
-        }
-        std::process::exit(130);
-    }
-
-    #[cfg(not(unix))]
-    async fn run_loop(sender: MessageSender<ShutdownRequested>, wake: impl FnOnce()) {
-        let _ = tokio::signal::ctrl_c().await;
-        let _ = vmux_ecs::channel::MessageSenderOps(&sender).send(ShutdownRequested);
-        wake();
-        let _ = tokio::signal::ctrl_c().await;
-        std::process::exit(130);
     }
 }

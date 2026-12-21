@@ -4,8 +4,6 @@ pub mod diagnostics;
 pub(crate) mod dialog;
 #[cfg(all(target_os = "macos", feature = "macos-glass"))]
 pub(crate) mod glass;
-#[cfg(all(feature = "notify", target_os = "macos"))]
-pub(crate) mod notify;
 #[cfg(feature = "relaunch")]
 pub mod relaunch;
 #[cfg(feature = "shutdown-signal")]

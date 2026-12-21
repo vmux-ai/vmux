@@ -1,16 +1,15 @@
+use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
-#[cfg(unix)]
-use std::collections::HashSet;
-#[cfg(unix)]
-use std::os::unix::fs::symlink;
-
 use super::AgentConfigPaths;
+use crate::platform::{Host, KnowledgePlatform};
 
 impl AgentConfigPaths {
-    #[cfg(unix)]
     pub(super) fn link_instructions(path: &Path, canonical: &Path) -> io::Result<()> {
+        if !Host::supports_symlinks() {
+            return Ok(());
+        }
         match std::fs::symlink_metadata(path) {
             Ok(metadata) => {
                 if metadata.file_type().is_symlink() {
@@ -46,15 +45,9 @@ impl AgentConfigPaths {
             }
             Err(error) => return Err(error),
         }
-        symlink(canonical, path)
+        Host::create_symlink(canonical, path)
     }
 
-    #[cfg(not(unix))]
-    pub(super) fn link_instructions(_path: &Path, _canonical: &Path) -> io::Result<()> {
-        Ok(())
-    }
-
-    #[cfg(unix)]
     fn ensure_canonical(canonical: &Path) -> io::Result<()> {
         if canonical.exists() {
             return Ok(());
@@ -65,7 +58,6 @@ impl AgentConfigPaths {
         vmux_path::AtomicFile::write(canonical, b"")
     }
 
-    #[cfg(unix)]
     fn symlink_points_to(path: &Path, canonical: &Path) -> io::Result<bool> {
         let target = std::fs::read_link(path)?;
         let target = if target.is_absolute() {
@@ -76,7 +68,6 @@ impl AgentConfigPaths {
         Ok(target == canonical)
     }
 
-    #[cfg(unix)]
     fn seed_canonical(canonical: &Path, existing: &str) -> io::Result<()> {
         if !Self::read_optional(canonical)?.is_empty() {
             return Ok(());
@@ -90,7 +81,6 @@ impl AgentConfigPaths {
         vmux_path::AtomicFile::write(canonical, format!("{leftover}\n").as_bytes())
     }
 
-    #[cfg(unix)]
     fn back_up(path: &Path) -> io::Result<()> {
         let mut backup = path.as_os_str().to_owned();
         backup.push(".bak");
@@ -144,12 +134,14 @@ impl AgentConfigPaths {
         ))
     }
 
-    #[cfg(unix)]
     pub(super) fn sync_claude_skills(
         destination: &Path,
         skills_root: &Path,
         skills: &[PathBuf],
     ) -> io::Result<()> {
+        if !Host::supports_symlinks() {
+            return Ok(());
+        }
         std::fs::create_dir_all(destination)?;
         let desired = skills.iter().cloned().collect::<HashSet<_>>();
         for entry in std::fs::read_dir(destination)?.flatten() {
@@ -178,15 +170,19 @@ impl AgentConfigPaths {
             let link = destination.join(name);
             match std::fs::symlink_metadata(&link) {
                 Ok(_) => {}
-                Err(error) if error.kind() == io::ErrorKind::NotFound => symlink(skill, link)?,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    Host::create_symlink(skill, &link)?;
+                }
                 Err(error) => return Err(error),
             }
         }
         Ok(())
     }
 
-    #[cfg(unix)]
     pub(super) fn redirect_empty_directory(path: &Path, target: &Path) -> io::Result<()> {
+        if !Host::supports_symlinks() {
+            return Ok(());
+        }
         std::fs::create_dir_all(target)?;
         match std::fs::symlink_metadata(path) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
@@ -217,20 +213,6 @@ impl AgentConfigPaths {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        symlink(target, path)
-    }
-
-    #[cfg(not(unix))]
-    pub(super) fn redirect_empty_directory(_path: &Path, _target: &Path) -> io::Result<()> {
-        Ok(())
-    }
-
-    #[cfg(not(unix))]
-    pub(super) fn sync_claude_skills(
-        _destination: &Path,
-        _skills_root: &Path,
-        _skills: &[PathBuf],
-    ) -> io::Result<()> {
-        Ok(())
+        Host::create_symlink(target, path)
     }
 }

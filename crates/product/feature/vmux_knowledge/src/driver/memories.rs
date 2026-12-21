@@ -2,6 +2,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use super::vault::{MarkdownPath, VaultIo};
+use crate::platform::{Host, KnowledgePlatform};
 
 pub struct MemoriesDir(pub(super) PathBuf);
 
@@ -208,11 +209,7 @@ impl MemoryTree {
         let path = self.source.join(relative);
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::custom_flags(
-            &mut options,
-            libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        );
+        Host::apply_import_read_flags(&mut options);
         let input = options.open(path)?;
         let meta = input.metadata()?;
         if !meta.file_type().is_file() || meta.len() > MAX_IMPORT_MEMORY_BYTES {

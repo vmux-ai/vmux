@@ -1,0 +1,43 @@
+#[cfg(feature = "local")]
+use std::fs::OpenOptions;
+#[cfg(feature = "cloud")]
+use std::path::PathBuf;
+
+#[cfg(feature = "cloud")]
+use zeroize::Zeroizing;
+
+use super::AccountPlatform;
+
+pub(crate) struct Platform;
+
+impl AccountPlatform for Platform {
+    #[cfg(feature = "local")]
+    fn apply_regular_read_flags(_options: &mut OpenOptions) {}
+
+    #[cfg(feature = "cloud")]
+    fn supports_secure_credentials() -> bool {
+        false
+    }
+
+    #[cfg(feature = "cloud")]
+    fn load_existing_account_credential(
+        _data: PathBuf,
+        _scope: String,
+    ) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+        Err("secure account credentials are unavailable on this platform".into())
+    }
+
+    #[cfg(feature = "cloud")]
+    fn load_or_create_account_credential(
+        _data: PathBuf,
+        _scope: String,
+        _proposed: &[u8],
+    ) -> Result<(Zeroizing<Vec<u8>>, bool), String> {
+        Err("secure account credentials are unavailable on this platform".into())
+    }
+
+    #[cfg(feature = "feature-flags")]
+    fn supports_feature_flag_admin() -> bool {
+        false
+    }
+}

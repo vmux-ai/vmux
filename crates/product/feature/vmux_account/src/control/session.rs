@@ -87,9 +87,7 @@ fn configure(
         else {
             continue;
         };
-        #[cfg(target_os = "macos")]
         let scope = format!("{}/{}/{}", context.local, server, context.generation);
-        #[cfg(target_os = "macos")]
         let data = context.data.clone();
         let entity = commands
             .spawn((
@@ -104,9 +102,7 @@ fn configure(
             .id();
         requests.write(StoredKeyRequest {
             entity,
-            #[cfg(target_os = "macos")]
             data,
-            #[cfg(target_os = "macos")]
             scope,
         });
         if let Some(certificate) = certificate {

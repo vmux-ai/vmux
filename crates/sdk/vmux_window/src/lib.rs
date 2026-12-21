@@ -26,6 +26,9 @@ pub use shutdown_signal::ShutdownSignalPlugin;
 pub use wake::ReactiveWakePlugin;
 pub use wake::{ReactiveWakePolicy, WakeSettings};
 
+#[cfg(all(feature = "native", feature = "menu-native"))]
+use platform::{Host, WindowPlatform};
+
 #[cfg(feature = "diagnostics")]
 pub mod diagnostics;
 #[cfg(feature = "dialog")]
@@ -34,7 +37,6 @@ mod display;
 #[cfg(any(
     feature = "diagnostics",
     feature = "dialog",
-    feature = "notify",
     feature = "relaunch",
     feature = "shutdown-signal",
     feature = "tray",
@@ -46,6 +48,14 @@ mod driver;
 pub mod mobile;
 #[cfg(feature = "notify")]
 pub mod notify;
+#[cfg(any(
+    feature = "notify",
+    feature = "relaunch",
+    feature = "shutdown-signal",
+    feature = "tray",
+    all(feature = "native", feature = "menu-native"),
+))]
+mod platform;
 #[cfg(feature = "shutdown-signal")]
 mod shutdown_signal;
 #[cfg(feature = "tray")]
@@ -282,9 +292,9 @@ impl Plugin for DesktopPlugin {
                 Update,
                 (open, close, ApplyDeferred, check_exit, hide_all, show_all).chain(),
             );
-        #[cfg(all(feature = "native", feature = "menu-native", target_os = "windows"))]
-        if !self.config.headless {
-            app.add_systems(Update, attach_windows_menu_bar);
+        #[cfg(all(feature = "native", feature = "menu-native"))]
+        if !self.config.headless && Host::needs_native_menu_window() {
+            app.add_systems(Update, attach_native_menu_window);
         }
     }
 
@@ -443,8 +453,8 @@ fn show_all(mut requests: MessageReader<ShowAllWindowsRequest>, mut windows: Que
     }
 }
 
-#[cfg(all(feature = "native", feature = "menu-native", target_os = "windows"))]
-fn attach_windows_menu_bar(
+#[cfg(all(feature = "native", feature = "menu-native"))]
+fn attach_native_menu_window(
     _main_thread: bevy_ecs::system::NonSendMarker,
     primary: Query<Entity, With<PrimaryWindow>>,
     bars: Query<
@@ -462,15 +472,7 @@ fn attach_windows_menu_bar(
     let Ok(window_entity) = primary.single() else {
         return;
     };
-    let hwnd = bevy_winit::WINIT_WINDOWS.with_borrow(|windows| {
-        let window = windows.get_window(window_entity)?;
-        let handle = raw_window_handle::HasWindowHandle::window_handle(&**window).ok()?;
-        match handle.as_raw() {
-            raw_window_handle::RawWindowHandle::Win32(win32) => Some(win32.hwnd.get()),
-            _ => None,
-        }
-    });
-    let Some(hwnd) = hwnd else {
+    let Some(hwnd) = Host::native_menu_window_handle(window_entity) else {
         return;
     };
     for bar in &bars {
