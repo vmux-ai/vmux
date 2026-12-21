@@ -434,6 +434,7 @@ fn quit_menu_selection_reaches_app_exit_in_the_same_frame_with_settings_flush() 
         .add_message::<vmux_input::PointerUpdated>()
         .add_plugins((
             MinimalPlugins,
+            vmux_ecs::TokioRuntimePlugin::default(),
             vmux_setting::SettingsRuntimePlugin,
             CommandPlugin,
             OsMenuPlugin,
@@ -466,7 +467,11 @@ fn exit_guards_stop_power_mode_updates_on_app_exit() {
         .insert_resource(vmux_input::PointerInbox::default())
         .insert_resource(vmux_input::WheelInbox::default())
         .add_message::<vmux_input::PointerUpdated>()
-        .add_plugins((MinimalPlugins, crate::runtime::RuntimePlugin));
+        .add_plugins((
+            MinimalPlugins,
+            vmux_ecs::TokioRuntimePlugin::default(),
+            crate::runtime::RuntimePlugin,
+        ));
     #[cfg(target_os = "macos")]
     app.world_mut()
         .spawn(vmux_setting::SystemAppearance::default());
