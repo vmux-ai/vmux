@@ -1,10 +1,5 @@
 use bevy::ecs::system::SystemParam;
-#[cfg(target_os = "macos")]
-use bevy::prelude::Vec2;
 use bevy::prelude::{Component, Entity, Query, Window, With};
-
-#[cfg(target_os = "macos")]
-pub(super) const RESIZE_GRIP_PX: f64 = 8.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct WindowFrame {
@@ -185,8 +180,10 @@ pub(super) struct WindowGestures<'w, 's> {
     >,
 }
 
+#[cfg(target_os = "macos")]
 impl WindowGestures<'_, '_> {
-    #[cfg(target_os = "macos")]
+    pub(super) const GRIP_PX: f64 = 8.0;
+
     pub(super) fn cancel(&mut self, window: Entity) {
         if let Ok((mut resize, mut clicks, _)) = self.windows.get_mut(window) {
             resize.active = false;
@@ -194,16 +191,15 @@ impl WindowGestures<'_, '_> {
         }
     }
 
-    #[cfg(target_os = "macos")]
     pub(super) fn begin_resize(
         &mut self,
         window: Entity,
         frame: WindowFrame,
-        cursor: Vec2,
-        minimum: Vec2,
+        cursor: bevy::prelude::Vec2,
+        minimum: bevy::prelude::Vec2,
         fullscreen: bool,
     ) -> bool {
-        let edges = frame.resize_edges(cursor.x as f64, cursor.y as f64, RESIZE_GRIP_PX);
+        let edges = frame.resize_edges(cursor.x as f64, cursor.y as f64, Self::GRIP_PX);
         if fullscreen || !edges.any() {
             return false;
         }
@@ -222,7 +218,9 @@ impl WindowGestures<'_, '_> {
         clicks.0 = None;
         true
     }
+}
 
+impl WindowGestures<'_, '_> {
     pub(super) fn drag_resize(
         &mut self,
         window: Entity,

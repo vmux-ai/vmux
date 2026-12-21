@@ -326,6 +326,7 @@ mod tests {
             });
             app
         }
+
         fn activation_test_app(clock: Clock, state: WindowGlassState) -> (App, Entity) {
             let mut app = App::new();
             app.insert_resource(clock)
@@ -379,7 +380,7 @@ mod tests {
     #[test]
     fn activates_immediately_after_reveal() {
         let clock = Clock::fake(1_000);
-        let now = vmux_ecs::time::ClockOps(&clock).now();
+        let now = clock.now();
         for state in [
             WindowGlassState {
                 revealed: true,
@@ -404,7 +405,7 @@ mod tests {
     #[test]
     fn stops_once_confirmed() {
         let clock = Clock::fake(1_000);
-        let now = vmux_ecs::time::ClockOps(&clock).now();
+        let now = clock.now();
         let (mut app, entity) = GlassFixture::activation_test_app(
             clock,
             WindowGlassState {
@@ -425,7 +426,7 @@ mod tests {
     #[test]
     fn retries_within_budget_then_gives_up() {
         let clock = Clock::fake(10_000);
-        let start = vmux_ecs::time::ClockOps(&clock).now();
+        let start = clock.now();
         let (mut app, within) = GlassFixture::activation_test_app(
             clock.clone(),
             WindowGlassState {
@@ -434,8 +435,7 @@ mod tests {
                 ..default()
             },
         );
-        vmux_ecs::time::ClockOps(&clock)
-            .advance(ACTIVATION_RETRY_BUDGET - Duration::from_millis(50));
+        clock.advance(ACTIVATION_RETRY_BUDGET - Duration::from_millis(50));
         app.update();
         assert!(
             app.world()
@@ -444,7 +444,7 @@ mod tests {
         );
 
         let clock = Clock::fake(10_000);
-        let start = vmux_ecs::time::ClockOps(&clock).now();
+        let start = clock.now();
         let (mut app, expired) = GlassFixture::activation_test_app(
             clock.clone(),
             WindowGlassState {
@@ -453,8 +453,7 @@ mod tests {
                 ..default()
             },
         );
-        vmux_ecs::time::ClockOps(&clock)
-            .advance(ACTIVATION_RETRY_BUDGET + Duration::from_millis(10));
+        clock.advance(ACTIVATION_RETRY_BUDGET + Duration::from_millis(10));
         app.update();
         assert!(
             !app.world()
