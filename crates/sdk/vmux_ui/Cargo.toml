@@ -12,7 +12,7 @@ categories = ["gui", "internationalization"]
 exclude = ["dist/", "src/**/*.stories.ron", "assets/agent-logos/"]
 [features]
 default = []
-product = ["vmux_api/product", "vmux_ecs?/product"]
+product = ["vmux_api/product", "vmux_ecs?/product", "vmux_i18n/product"]
 nav = ["dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs"]
 syntax = ["dep:syntect"]
 syntaxes = ["syntax", "dep:two-face"]
@@ -21,13 +21,11 @@ syntaxes = ["syntax", "dep:two-face"]
 base64 = "0.22"
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
-sys-locale = { workspace = true }
 dioxus = { version = "0.7.9", default-features = false, features = [
     "minimal",
     "document",
     "mounted",
 ] }
-fluent-bundle = { workspace = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -37,6 +35,7 @@ two-face = { version = "0.5", default-features = false, features = ["syntect-fan
 unic-langid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api" }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["contracts"], optional = true }
+vmux_i18n = { version = "=0.0.35", path = "../vmux_i18n" }
 vmux_markdown = { version = "=0.0.35", path = "../vmux_markdown" }
 
 [build-dependencies]
@@ -51,9 +50,6 @@ tokio = { workspace = true, features = ["time"] }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 gloo-timers = { version = "0.3", features = ["futures"] }
 js-sys = "0.3"
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
 
 [lints]
 workspace = true

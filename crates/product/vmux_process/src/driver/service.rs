@@ -26,6 +26,7 @@ impl ServiceProtocolDriver for ProcessService {
             processes: self.processes.clone(),
             outbound,
             attached: HashMap::new(),
+            output_subs: HashMap::new(),
             directory_tasks: Vec::new(),
             created: Vec::new(),
         })
@@ -36,6 +37,7 @@ struct ProcessConnection {
     processes: ProcessRuntime,
     outbound: mpsc::UnboundedSender<ServiceMessage>,
     attached: HashMap<ProcessId, tokio::task::JoinHandle<()>>,
+    output_subs: HashMap<ProcessId, tokio::task::JoinHandle<()>>,
     directory_tasks: Vec<tokio::task::JoinHandle<()>>,
     created: Vec<ProcessId>,
 }
@@ -123,6 +125,7 @@ impl ProcessConnectionMut<'_> {
                     .await;
             }
             ClientMessage::DetachProcess { process_id } => {
+                self.0.created.retain(|id| *id != process_id);
                 ProcessConnectionMut(self.0).detach(process_id);
             }
             ClientMessage::ProcessInput { process_id, data } => {
@@ -231,6 +234,14 @@ impl ProcessConnectionMut<'_> {
             ClientMessage::SelectLineAt { process_id, row } => {
                 let _ = self.0.processes.select_line(process_id, row).await;
             }
+            ClientMessage::SubscribeProcessOutput {
+                process_id,
+                enabled,
+            } => {
+                ProcessConnectionMut(self.0)
+                    .subscribe_process_output(process_id, enabled)
+                    .await;
+            }
             ClientMessage::GetSelectionText { process_id } => {
                 let _ = self.0.outbound.send(ServiceMessage::SelectionText {
                     process_id,
@@ -308,6 +319,41 @@ impl ProcessConnectionMut<'_> {
         self.0.attached.insert(process_id, task);
     }
 
+    async fn subscribe_process_output(self, process_id: ProcessId, enabled: bool) {
+        if let Some(task) = self.0.output_subs.remove(&process_id) {
+            task.abort();
+        }
+        if !enabled {
+            return;
+        }
+        let Ok(mut rx) = self.0.processes.subscribe_output(process_id).await else {
+            let _ = self.0.outbound.send(ServiceMessage::Error {
+                message: format!("process not found: {process_id}"),
+            });
+            return;
+        };
+        let outbound = self.0.outbound.clone();
+        let task = tokio::spawn(async move {
+            loop {
+                match rx.recv().await {
+                    Ok(data) => {
+                        if outbound
+                            .send(ServiceMessage::ProcessOutput { process_id, data })
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(dropped)) => {
+                        tracing::warn!(dropped, "process output stream lagged; chunks dropped");
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
+        self.0.output_subs.insert(process_id, task);
+    }
+
     async fn change_directory(self, process_id: ProcessId, cwd: String, path: String) {
         if !self.0.attached.contains_key(&process_id) {
             return;
@@ -351,10 +397,16 @@ impl ProcessConnectionMut<'_> {
         if let Some(task) = self.0.attached.remove(&process_id) {
             task.abort();
         }
+        if let Some(task) = self.0.output_subs.remove(&process_id) {
+            task.abort();
+        }
     }
 
     fn abort_tasks(self) {
         for (_, task) in self.0.attached.drain() {
+            task.abort();
+        }
+        for (_, task) in self.0.output_subs.drain() {
             task.abort();
         }
         for task in self.0.directory_tasks.drain(..) {

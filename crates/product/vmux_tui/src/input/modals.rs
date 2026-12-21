@@ -8,10 +8,13 @@ use crate::navigator::NavigatorKeys;
 use crate::session::{TuiDisplay, TuiModals};
 use crate::world::{BootConfig, LayoutProjection};
 
+use super::command_exec::PromptExecContext;
+
 impl TuiModals<'_, '_> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn handle_modal_key(
         &mut self,
+        prompt_ctx: &mut PromptExecContext,
         bytes: &[u8],
         display: &mut TuiDisplay,
         boot: &BootConfig,
@@ -22,6 +25,7 @@ impl TuiModals<'_, '_> {
         service_requests: &mut MessageWriter<ServiceRequest>,
     ) -> Option<usize> {
         if let Some(consumed) = self.handle_command_prompt_key(
+            prompt_ctx,
             bytes,
             display,
             boot,

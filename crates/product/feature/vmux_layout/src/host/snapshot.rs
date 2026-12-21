@@ -57,16 +57,14 @@ impl LayoutSnapshotQuery<'_, '_> {
                 root,
             });
         }
+        let id = |kind: NodeKind, e: Option<Entity>| e.map(|entity| kind.id(entity.to_bits()));
         LayoutSnapshot {
+            space_id: None,
             tabs,
             focused: Focus {
-                tab: focused.tab.map(|entity| NodeKind::Tab.id(entity.to_bits())),
-                pane: focused
-                    .pane
-                    .map(|entity| NodeKind::Pane.id(entity.to_bits())),
-                stack: focused
-                    .stack
-                    .map(|entity| NodeKind::Stack.id(entity.to_bits())),
+                tab: id(NodeKind::Tab, focused.tab),
+                pane: id(NodeKind::Pane, focused.pane),
+                stack: id(NodeKind::Stack, focused.stack),
             },
         }
     }

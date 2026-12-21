@@ -216,6 +216,10 @@ pub enum ClientMessage {
         sid: String,
         method_id: String,
     },
+    SubscribeProcessOutput {
+        process_id: ProcessId,
+        enabled: bool,
+    },
 }
 
 #[derive(Debug, Clone, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]

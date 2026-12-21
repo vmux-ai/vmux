@@ -126,9 +126,6 @@ ref_wrapper|vmux_dx::project_config::hooks::PackagingHookOutcomeOps
 ref_wrapper|vmux_dx::repository::CheckoutMut
 ref_wrapper|vmux_dx::repository::CheckoutOps
 ref_wrapper|vmux_dx::routing::desktop_plan::DesktopBundleArgs
-ref_wrapper|vmux_dx::screenshot::NumericFlagParser
-ref_wrapper|vmux_dx::screenshot::ScreenshotOptionParser
-ref_wrapper|vmux_dx::screenshot::StudioScreenshotStepOps
 ref_wrapper|vmux_dx::serve::HeadlessServeArgs
 ref_wrapper|vmux_dx::serve::WorkspaceServeArgs
 ref_wrapper|vmux_dx::setup::SetupOnboardingOps
@@ -472,7 +469,6 @@ ref_wrapper|vmux_task::tokio_task::TokioRuntimeOps
 ref_wrapper|vmux_task::tokio_task::TokioTaskMut
 ref_wrapper|vmux_task::tokio_task::TokioTaskOps
 ref_wrapper|vmux_terminal::host::agent_run::PendingSpawnInput
-ref_wrapper|vmux_terminal::host::agent_run::allocation::PendingAgentPlacementMut
 ref_wrapper|vmux_terminal::host::agent_run::dispatch::ReceivedRunDecoder
 ref_wrapper|vmux_terminal::host::agent_run::targeting::AgentTerminalSelector
 ref_wrapper|vmux_terminal::host::input_queue::ProcessIndexLookup

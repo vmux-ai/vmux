@@ -25,6 +25,7 @@ impl Plugin for TerminalRequestPlugin {
 pub struct TerminalSendRequest {
     pub text: String,
     pub terminal: Option<String>,
+    pub raw_bytes: Option<Vec<u8>>,
 }
 
 #[vmux_api::contract(Copy, Eq)]
@@ -58,7 +59,11 @@ fn send(
     mut terminal_inputs: MessageWriter<QueueTerminalInput>,
 ) {
     for request in reader.read() {
-        let TerminalSendRequest { text, terminal } = request.clone();
+        let TerminalSendRequest {
+            text,
+            terminal,
+            raw_bytes,
+        } = request.clone();
         let mut target_entity = None;
         if let Some(target) = terminal.as_deref() {
             if let Ok(process_id) = target.parse::<ProcessId>()
@@ -81,7 +86,7 @@ fn send(
         };
         terminal_inputs.write(QueueTerminalInput {
             terminal,
-            data: text.into_bytes(),
+            data: raw_bytes.unwrap_or_else(|| text.into_bytes()),
         });
     }
 }

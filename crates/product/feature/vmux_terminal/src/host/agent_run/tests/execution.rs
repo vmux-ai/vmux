@@ -95,15 +95,17 @@ fn a_prepared_run_with_a_retired_owner_replies_and_retires() {
             vmux_ecs::OperationRetained,
             PreparedRun {
                 run: AgentRun {
-                    anchor: fixture.process,
+                    anchor: Some(fixture.process),
                     command: "printf unstarted".into(),
                     direction: AgentPaneDirection::Right,
                     focus: false,
                     beside: None,
                     mode: PlacementMode::Auto,
                     terminal: None,
+                    target: None,
                     done_marker: None,
                 },
+                anchor: fixture.process,
                 reply: AgentReply::new(request_id),
                 owner: fixture.owner,
                 pane: fixture.pane,
@@ -157,13 +159,14 @@ fn agent_run_is_handled_by_the_terminal_feature() {
         request_id,
         origin: CommandOrigin::User,
         request: AgentRequest::encode(&AgentRun {
-            anchor: ProcessId::new(),
+            anchor: Some(ProcessId::new()),
             command: "pwd".to_string(),
             direction: AgentPaneDirection::Right,
             focus: false,
             beside: None,
             mode: PlacementMode::Auto,
             terminal: Some(process_id),
+            target: None,
             done_marker: None,
         })
         .unwrap(),
@@ -190,6 +193,84 @@ fn agent_run_is_handled_by_the_terminal_feature() {
         responses[0].result,
         AgentCommandResult::Text(process_id.to_string())
     );
+}
+
+#[test]
+fn agent_run_resolves_layout_target_without_anchor() {
+    let mut app = App::new();
+    app.add_message::<AgentRequestInput>()
+        .add_message::<AgentRequestBlocked>()
+        .add_message::<AgentCommandResponse>()
+        .add_message::<TerminalStackSpawnRequest>()
+        .add_message::<TerminalReinputRequest>()
+        .insert_resource(test_settings())
+        .add_plugins(AgentRunPlugin);
+    app.world_mut().spawn(SpawnCounter::default());
+    let space = app
+        .world_mut()
+        .spawn((
+            vmux_layout::space::Space,
+            vmux_layout::space::SpaceId("work".into()),
+            Name::new("Work"),
+            vmux_ecs::Active,
+        ))
+        .id();
+    let tab = app
+        .world_mut()
+        .spawn((
+            vmux_layout::tab::Tab {
+                name: "dev".into(),
+                startup_dir: None,
+            },
+            vmux_ecs::Active,
+            ChildOf(space),
+        ))
+        .id();
+    let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
+    let stack = app
+        .world_mut()
+        .spawn((vmux_layout::stack::Stack::default(), ChildOf(pane)))
+        .id();
+    let process_id = ProcessId::new();
+    app.world_mut().spawn((
+        Terminal,
+        process_id,
+        TerminalLaunch {
+            command: "/bin/zsh".to_string(),
+            args: Vec::new(),
+            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            env: Vec::new(),
+        },
+        ChildOf(stack),
+    ));
+    app.update();
+
+    let request_id = AgentRequestId::new();
+    app.world_mut().write_message(AgentRequestInput {
+        request_id,
+        origin: CommandOrigin::User,
+        request: AgentRequest::encode(&AgentRun {
+            anchor: None,
+            command: "echo ok".to_string(),
+            direction: AgentPaneDirection::Right,
+            focus: false,
+            beside: None,
+            mode: PlacementMode::Auto,
+            terminal: None,
+            target: Some("Work:dev.0".to_string()),
+            done_marker: None,
+        })
+        .unwrap(),
+    });
+    app.update();
+
+    let reinputs: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<TerminalReinputRequest>>()
+        .drain()
+        .collect();
+    assert_eq!(reinputs.len(), 1);
+    assert_eq!(reinputs[0].process_id, process_id);
 }
 
 #[test]
@@ -519,13 +600,14 @@ fn run_placement_policy_rejects_override_by_default() {
         request_id,
         origin: CommandOrigin::User,
         request: AgentRequest::encode(&AgentRunWithPlacementOverride(AgentRun {
-            anchor: fixture.process,
+            anchor: Some(fixture.process),
             command: "pwd".into(),
             direction: AgentPaneDirection::Right,
             focus: false,
             beside: None,
             mode: PlacementMode::Auto,
             terminal: None,
+            target: None,
             done_marker: None,
         }))
         .unwrap(),
@@ -551,13 +633,14 @@ fn run_placement_policy_rejects_override_by_default() {
 #[test]
 fn run_placement_policy_allows_bare_run() {
     let run = AgentRun {
-        anchor: ProcessId::new(),
+        anchor: Some(ProcessId::new()),
         command: "pwd".into(),
         direction: AgentPaneDirection::Right,
         focus: false,
         beside: None,
         mode: PlacementMode::Auto,
         terminal: None,
+        target: None,
         done_marker: None,
     };
     assert_eq!(run.validate_placement(false, false), Ok(()));
@@ -566,13 +649,14 @@ fn run_placement_policy_allows_bare_run() {
 #[test]
 fn run_placement_policy_honors_user_opt_out() {
     let run = AgentRun {
-        anchor: ProcessId::new(),
+        anchor: Some(ProcessId::new()),
         command: "pwd".into(),
         direction: AgentPaneDirection::Bottom,
         focus: false,
         beside: None,
         mode: PlacementMode::Split,
         terminal: None,
+        target: None,
         done_marker: None,
     };
     assert_eq!(run.validate_placement(true, true), Ok(()));

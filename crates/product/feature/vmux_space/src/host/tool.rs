@@ -7,16 +7,18 @@ use bevy_window::Window;
 use serde::Deserialize;
 use vmux_api::BinEvent;
 use vmux_api::protocol::{AgentQueryResult, AgentRequest, AgentSpace, ClientMessage};
+use vmux_api::target::TargetSpec;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{Active, Order, ProcessAnchor};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::space::{Space, SpaceId};
 use vmux_layout::window::{FocusedWindow, WindowHierarchy};
 use vmux_tool::{
-    AddedTool, CliRenderedOutput, CliToolCompleted, CliToolRequest, CliToolSet, CompletedCliTool,
-    ToolCommand, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet,
+    AddedTool, ToolCommand, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest,
+    ToolQueryRouteSet,
 };
 
+use super::cli::SpaceCliPlugin;
 use super::{
     AgentChooseWorkspace, AgentChooseWorkspaceAtPath, AgentCreateWorktreeOnBranch, AgentListSpaces,
     AgentPrepareWorktree, AgentSpaceCreate, AgentSpaceDelete, AgentSpaceRename,
@@ -25,7 +27,7 @@ pub struct SpaceToolPlugin;
 
 impl Plugin for SpaceToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
+        app.add_plugins((FeaturePlugin::<crate::Feature>::default(), SpaceCliPlugin))
             .add_message::<ToolQueryRequest>()
             .add_message::<ToolQueryHandled>()
             .add_message::<ServiceRequest>()
@@ -46,8 +48,7 @@ impl Plugin for SpaceToolPlugin {
                 answer_queries
                     .in_set(ToolQueryRouteSet)
                     .after(ServiceMessageSet),
-            )
-            .add_systems(Update, format_list.in_set(CliToolSet::Format));
+            );
     }
 }
 
@@ -65,12 +66,15 @@ fn answer_queries(
             continue;
         }
         handled.write(ToolQueryHandled(request.request_id));
-        if let Err(error) = serde_json::from_slice::<AgentListSpaces>(&request.query.body) {
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(request.request_id, Err(error.to_string())),
-            )));
-            continue;
-        }
+        let query = match serde_json::from_slice::<Option<AgentListSpaces>>(&request.query.body) {
+            Ok(query) => query.unwrap_or_default(),
+            Err(error) => {
+                service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+                    AgentQueryResult::text(request.request_id, Err(error.to_string())),
+                )));
+                continue;
+            }
+        };
         let profile = profile.label().unwrap_or("Personal");
         let mut rows: Vec<(u32, AgentSpace)> = Vec::new();
         for (entity, id, name, is_active, order) in &spaces {
@@ -99,7 +103,35 @@ fn answer_queries(
         }
         rows.sort_by_key(|(order, _)| *order);
         let rows = rows.into_iter().map(|(_, row)| row).collect::<Vec<_>>();
-        let result = serde_json::to_string(&rows).map_err(|error| error.to_string());
+        let result = if let Some(raw_target) = query
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            TargetSpec::parse(raw_target)
+                .and_then(|spec| {
+                    let key = spec
+                        .session
+                        .as_deref()
+                        .ok_or_else(|| "target must specify a space name or ID".to_string())?;
+                    rows.iter()
+                        .find(|space| space.id == key)
+                        .or_else(|| rows.iter().find(|space| space.id.eq_ignore_ascii_case(key)))
+                        .or_else(|| rows.iter().find(|space| space.name == key))
+                        .or_else(|| {
+                            rows.iter()
+                                .find(|space| space.name.eq_ignore_ascii_case(key))
+                        })
+                        .cloned()
+                        .ok_or_else(|| format!("target space not found: {key}"))
+                })
+                .and_then(|matched| {
+                    serde_json::to_string(&vec![matched]).map_err(|error| error.to_string())
+                })
+        } else {
+            serde_json::to_string(&rows).map_err(|error| error.to_string())
+        };
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
             AgentQueryResult::text(request.request_id, result),
         )));
@@ -109,7 +141,10 @@ fn answer_queries(
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ListSpacesTool {}
+struct ListSpacesTool {
+    #[serde(default)]
+    target: Option<String>,
+}
 
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
@@ -122,7 +157,10 @@ struct CreateSpaceTool {
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RenameSpaceTool {
-    space_id: String,
+    #[serde(default)]
+    space_id: Option<String>,
+    #[serde(default)]
+    target: Option<String>,
     name: String,
 }
 
@@ -130,7 +168,10 @@ struct RenameSpaceTool {
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DeleteSpaceTool {
-    space_id: String,
+    #[serde(default)]
+    space_id: Option<String>,
+    #[serde(default)]
+    target: Option<String>,
 }
 
 #[vmux_tool::input]
@@ -151,11 +192,22 @@ struct CreateWorktreeTool {
     create: bool,
 }
 
-fn list_spaces(mut commands: Commands, calls: Query<Entity, AddedTool<ListSpacesTool>>) {
-    for request in &calls {
-        commands
-            .entity(request)
-            .insert(ToolQuery(AgentRequest::encode(&AgentListSpaces)));
+fn list_spaces(
+    mut commands: Commands,
+    calls: Query<(Entity, &ListSpacesTool), AddedTool<ListSpacesTool>>,
+) {
+    for (request, args) in &calls {
+        let target = args
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let query = match target.as_deref().map(TargetSpec::parse) {
+            Some(Err(error)) => Err(error),
+            _ => AgentRequest::encode(&AgentListSpaces { target }),
+        };
+        commands.entity(request).insert(ToolQuery(query));
     }
 }
 
@@ -177,13 +229,28 @@ fn rename(
     requests: Query<(Entity, &RenameSpaceTool), AddedTool<RenameSpaceTool>>,
 ) {
     for (entity, args) in &requests {
-        let command = if args.space_id.trim().is_empty() {
-            Err("rename_space.space_id is empty".to_string())
-        } else if args.name.trim().is_empty() {
+        let space_id = args
+            .space_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let target = args
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let command = if args.name.trim().is_empty() {
             Err("rename_space.name is empty".to_string())
+        } else if space_id.is_none() && target.is_none() {
+            Err("rename_space requires space_id or target".to_string())
+        } else if let Some(Err(error)) = target.as_deref().map(TargetSpec::parse) {
+            Err(error)
         } else {
             AgentRequest::encode(&AgentSpaceRename {
-                space_id: args.space_id.clone(),
+                space_id,
+                target,
                 name: args.name.clone(),
             })
         };
@@ -196,13 +263,24 @@ fn delete(
     requests: Query<(Entity, &DeleteSpaceTool), AddedTool<DeleteSpaceTool>>,
 ) {
     for (entity, args) in &requests {
-        let space_id = &args.space_id;
-        let command = if space_id.trim().is_empty() {
-            Err("delete_space.space_id is empty".to_string())
+        let space_id = args
+            .space_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let target = args
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let command = if space_id.is_none() && target.is_none() {
+            Err("delete_space requires space_id or target".to_string())
+        } else if let Some(Err(error)) = target.as_deref().map(TargetSpec::parse) {
+            Err(error)
         } else {
-            AgentRequest::encode(&AgentSpaceDelete {
-                space_id: space_id.clone(),
-            })
+            AgentRequest::encode(&AgentSpaceDelete { space_id, target })
         };
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -275,35 +353,6 @@ fn create_worktree(
     }
 }
 
-fn format_list(
-    requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
-    mut commands: Commands,
-) {
-    for (entity, request, completed) in &requests {
-        if request.command != "agent.space.list"
-            || request.json
-            || completed.image.is_some()
-            || completed.command_ok
-        {
-            continue;
-        }
-        let rendered = match serde_json::from_str::<Vec<AgentSpace>>(&completed.text) {
-            Ok(spaces) => spaces
-                .iter()
-                .map(|space| {
-                    let marker = if space.is_active { "*" } else { " " };
-                    format!("{marker} {}\t{}\t({})", space.id, space.name, space.profile)
-                })
-                .collect::<Vec<_>>()
-                .join("\n"),
-            Err(_) => completed.text.clone(),
-        };
-        commands
-            .entity(entity)
-            .insert(CliRenderedOutput(Ok(rendered)));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -342,7 +391,7 @@ mod tests {
         let request_id = vmux_api::protocol::AgentRequestId([1; 16]);
         app.world_mut().write_message(ToolQueryRequest {
             request_id,
-            query: AgentRequest::encode(&AgentListSpaces).unwrap(),
+            query: AgentRequest::encode(&AgentListSpaces::default()).unwrap(),
         });
 
         app.update();
@@ -366,50 +415,50 @@ mod tests {
     }
 
     #[test]
-    fn space_list_formatting_produces_concise_default_and_skips_json() {
+    fn list_spaces_filters_by_target_and_rejects_missing_target() {
         let mut app = App::new();
-        app.add_systems(Update, format_list);
-        let payload = r#"[{"id":"s1","name":"Work","profile":"personal","is_active":true}]"#;
-        let plain = app
-            .world_mut()
-            .spawn((
-                CliToolRequest {
-                    invocation: Entity::PLACEHOLDER,
-                    command: "agent.space.list".into(),
-                    json: false,
-                    profile: None,
-                    out_path: None,
-                },
-                CliToolCompleted {
-                    text: payload.into(),
-                    image: None,
-                    command_ok: false,
-                },
-            ))
-            .id();
-        let json = app
-            .world_mut()
-            .spawn((
-                CliToolRequest {
-                    invocation: Entity::PLACEHOLDER,
-                    command: "agent.space.list".into(),
-                    json: true,
-                    profile: None,
-                    out_path: None,
-                },
-                CliToolCompleted {
-                    text: payload.into(),
-                    image: None,
-                    command_ok: false,
-                },
-            ))
-            .id();
+        app.add_message::<ToolQueryRequest>()
+            .add_message::<ToolQueryHandled>()
+            .add_message::<ServiceRequest>()
+            .add_systems(Update, answer_queries);
+        app.world_mut()
+            .spawn((Space, SpaceId("work".into()), Name::new("Work"), Active));
+        let ok_id = vmux_api::protocol::AgentRequestId([2; 16]);
+        let bad_id = vmux_api::protocol::AgentRequestId([3; 16]);
+        app.world_mut().write_message(ToolQueryRequest {
+            request_id: ok_id,
+            query: AgentRequest::encode(&AgentListSpaces {
+                target: Some("Work".into()),
+            })
+            .unwrap(),
+        });
+        app.world_mut().write_message(ToolQueryRequest {
+            request_id: bad_id,
+            query: AgentRequest::encode(&AgentListSpaces {
+                target: Some("missing".into()),
+            })
+            .unwrap(),
+        });
         app.update();
 
-        assert_eq!(
-            app.world().get::<CliRenderedOutput>(plain).unwrap().0,
-            Ok("* s1\tWork\t(personal)".into())
-        );
-        assert!(app.world().get::<CliRenderedOutput>(json).is_none());
+        let results: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<ServiceRequest>>()
+            .drain()
+            .collect();
+        assert_eq!(results.len(), 2);
+        let ClientMessage::AgentQueryResult(ok) = &results[0].0 else {
+            panic!("expected ok result");
+        };
+        assert!(!ok.is_error);
+        let rows: Vec<AgentSpace> = serde_json::from_str(&ok.content).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "work");
+
+        let ClientMessage::AgentQueryResult(err) = &results[1].0 else {
+            panic!("expected err result");
+        };
+        assert!(err.is_error);
+        assert!(err.content.contains("target space not found"));
     }
 }

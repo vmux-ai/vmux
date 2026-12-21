@@ -11,11 +11,11 @@ use vmux_command::{
 #[cfg(target_os = "macos")]
 use vmux_ecs::page::BindsEditingChords;
 use vmux_ecs::team::User;
+use vmux_i18n::Locale;
 use vmux_layout::stack::CloseRequest;
 use vmux_layout::tab::TabClosed;
 use vmux_menu::{Entry, MenuPlugin, MenuSet, MenuWake, NativeMenuPlugin, Selection};
 use vmux_runner::WinitWake;
-use vmux_ui::i18n::Locale;
 
 use entries::OsMenuEntriesPlugin;
 #[cfg(target_os = "macos")]

@@ -9,10 +9,10 @@ use vmux_ecs::{
     Cwd, EntityTarget, PageNavigation, PageOpenTask, PendingPrompt, PendingPromptAttachments,
     ProcessAnchor,
 };
+use vmux_i18n::translate;
 use vmux_layout::tab::{Tab, TabWorkspace};
 use vmux_session::host::{SessionView, SetupTarget, SetupView};
 use vmux_session::{AgentId, QueuedPrompts, Route, Session, SessionId};
-use vmux_ui::i18n::translate;
 
 pub(super) use self::catalog::AcpCatalog;
 pub(super) use self::workspace::AgentPageOpenWorkspace;

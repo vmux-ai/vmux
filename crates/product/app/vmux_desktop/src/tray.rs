@@ -5,8 +5,8 @@ use vmux_command::{
     CommandDefinition, CommandInvocation, CommandRuntimePlugin, ReadCommandRequests, ResolvedLocale,
 };
 use vmux_ecs::team::User;
+use vmux_i18n::Locale;
 use vmux_menu::MenuSet;
-use vmux_ui::i18n::Locale;
 use vmux_window::tray::{
     TrayConfig, TrayIconData, TrayItem, TrayItemSelected, TrayItemUpdate, TraySet,
 };

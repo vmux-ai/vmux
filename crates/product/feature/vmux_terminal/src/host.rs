@@ -20,9 +20,11 @@ pub use tool::TerminalToolPlugin;
 
 mod agent;
 mod agent_run;
+mod cli;
 mod command;
 pub(crate) mod component;
 pub(crate) mod contract;
+mod daemon_send;
 mod directory;
 mod highlight;
 pub(crate) mod host_quote;

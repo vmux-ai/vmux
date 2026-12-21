@@ -520,3 +520,193 @@ fn leader_bracket_enters_copy_mode_selects_and_renders_scroll_badge() {
     }
     assert!(exited, "pressing q must exit copy mode");
 }
+
+#[test]
+fn prompt_supports_cursor_editing_history_completion_settings_and_tmux_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = boot_session_app(120, 30, dir.path());
+
+    send_input(&mut app, b"\x02");
+    for _ in 0..3 {
+        app.update();
+    }
+    send_input(&mut app, b":");
+    for _ in 0..3 {
+        app.update();
+    }
+
+    send_input(&mut app, b"rename-windo\x1b[D\x1b[Cw ops\r");
+    for _ in 0..6 {
+        app.update();
+    }
+    let renamed = app
+        .world_mut()
+        .query::<&vmux_layout::tab::Tab>()
+        .iter(app.world())
+        .any(|tab| tab.name == "ops");
+    assert!(renamed, ":rename-window must update the active tab name");
+
+    send_input(&mut app, b"\x02");
+    for _ in 0..3 {
+        app.update();
+    }
+    send_input(&mut app, b":");
+    for _ in 0..3 {
+        app.update();
+    }
+    send_input(&mut app, b"\x1b[A");
+    app.update();
+    let recalled = app
+        .world_mut()
+        .query::<&CommandPromptModal>()
+        .single(app.world())
+        .unwrap()
+        .input
+        .clone();
+    assert_eq!(recalled, "rename-window ops");
+
+    send_input(&mut app, b"\x15set layout.pane.gap 12\r");
+    for _ in 0..6 {
+        app.update();
+    }
+    assert_eq!(app.world().resource::<LayoutSettings>().pane.gap, 12.0);
+
+    send_input(&mut app, b"\x02");
+    for _ in 0..3 {
+        app.update();
+    }
+    send_input(&mut app, b":");
+    for _ in 0..3 {
+        app.update();
+    }
+    send_input(&mut app, b"set unknown.option.path 99\r");
+    for _ in 0..4 {
+        app.update();
+    }
+    let err = app
+        .world_mut()
+        .query::<&CommandPromptModal>()
+        .single(app.world())
+        .unwrap()
+        .error
+        .clone();
+    assert!(err.is_some(), "invalid set-option must show error");
+    assert_eq!(
+        app.world().resource::<LayoutSettings>().pane.gap,
+        12.0,
+        "invalid set-option must leave LayoutSettings unchanged"
+    );
+
+    send_input(&mut app, b"\x15show layout.pane.gap\r");
+    for _ in 0..4 {
+        app.update();
+    }
+    let notice = app
+        .world_mut()
+        .query::<&CommandPromptModal>()
+        .single(app.world())
+        .unwrap()
+        .notice
+        .clone();
+    assert!(
+        notice.as_deref().is_some_and(|n| n.contains("12")),
+        "show-options must display current value, got: {notice:?}"
+    );
+
+    send_input(&mut app, b"sync-panes on\r");
+    for _ in 0..4 {
+        app.update();
+    }
+    let synced_tabs = app
+        .world_mut()
+        .query_filtered::<Entity, With<vmux_layout::pane::SynchronizePanes>>()
+        .iter(app.world())
+        .count();
+    assert_eq!(synced_tabs, 1, "sync-panes on must mark active tab synced");
+
+    send_input(&mut app, b"lsk\r");
+    for _ in 0..4 {
+        app.update();
+    }
+    assert!(
+        !app.world().resource::<TuiPasteBuffers>().entries.is_empty(),
+        ":list-keys must populate bindings output"
+    );
+
+    send_input(&mut app, b"unknown-cmd-xyz\r");
+    for _ in 0..4 {
+        app.update();
+    }
+    send_input(&mut app, b"\x15\x1b[A");
+    app.update();
+    let recalled_err = app
+        .world_mut()
+        .query::<&CommandPromptModal>()
+        .single(app.world())
+        .unwrap()
+        .input
+        .clone();
+    assert_eq!(
+        recalled_err, "unknown-cmd-xyz",
+        "failed submission must be immediately recallable from prompt history"
+    );
+
+    send_input(&mut app, b"\x15respawn-pane\r");
+    for _ in 0..4 {
+        app.update();
+    }
+    let respawn_err = app
+        .world_mut()
+        .query::<&CommandPromptModal>()
+        .single(app.world())
+        .unwrap()
+        .error
+        .clone();
+    assert!(
+        respawn_err.as_deref().is_some_and(|e| e.contains("-k")),
+        "respawn-pane without -k must reject running pane, got: {respawn_err:?}"
+    );
+
+    let missing_pipe = dir.path().join("no-such-parent").join("pipe.log");
+    let pipe_cmd = format!("\x15pipe-pane {}\r", missing_pipe.display());
+    send_input(&mut app, pipe_cmd.as_bytes());
+    for _ in 0..4 {
+        app.update();
+    }
+    let pipe_err = app
+        .world_mut()
+        .query::<&CommandPromptModal>()
+        .single(app.world())
+        .unwrap()
+        .error
+        .clone();
+    assert!(
+        pipe_err.is_some(),
+        "pipe-pane with nonexistent parent must return error"
+    );
+
+    #[cfg(unix)]
+    {
+        let fifo_path = dir.path().join("pipe.fifo");
+        let c_path = std::ffi::CString::new(fifo_path.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
+        let fifo_cmd = format!("\x15pipe-pane {}\r", fifo_path.display());
+        send_input(&mut app, fifo_cmd.as_bytes());
+        for _ in 0..4 {
+            app.update();
+        }
+        let fifo_err = app
+            .world_mut()
+            .query::<&CommandPromptModal>()
+            .single(app.world())
+            .unwrap()
+            .error
+            .clone();
+        assert!(
+            fifo_err
+                .as_deref()
+                .is_some_and(|e| e.contains("regular file")),
+            "pipe-pane must reject FIFO without blocking, got: {fifo_err:?}"
+        );
+    }
+}

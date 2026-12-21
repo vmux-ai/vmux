@@ -108,13 +108,14 @@ impl PlacementFixture {
             request_id,
             origin: CommandOrigin::User,
             request: AgentRequest::encode(&AgentRun {
-                anchor: self.process,
+                anchor: Some(self.process),
                 command: command.into(),
                 direction: AgentPaneDirection::Right,
                 focus: false,
                 beside: None,
                 mode: PlacementMode::Auto,
                 terminal: None,
+                target: None,
                 done_marker: None,
             })
             .unwrap(),

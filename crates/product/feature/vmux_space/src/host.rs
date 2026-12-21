@@ -17,6 +17,7 @@ pub use workspace::{PendingProject, RepositoryNeedsWorktree};
 
 mod agent;
 mod agent_workspace;
+mod cli;
 mod composer;
 mod cwd;
 mod identity;
