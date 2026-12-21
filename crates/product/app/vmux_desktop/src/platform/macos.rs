@@ -261,7 +261,10 @@ fn grab_key_window_on_pane_hover(
     >,
     mut requests: MessageWriter<KeyWindowRequest>,
 ) {
-    if BackgroundWindow::enabled() || !MacWindow::app_is_frontmost() {
+    if BackgroundWindow::enabled()
+        || !MacWindow::app_is_frontmost()
+        || !BackgroundWindow::hover_grab_allowed()
+    {
         return;
     }
     for event in events.read() {
