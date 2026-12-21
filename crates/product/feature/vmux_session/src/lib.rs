@@ -120,6 +120,11 @@ mod model;
 pub mod mutation;
 #[cfg(host)]
 pub mod plan;
+#[cfg(any(
+    all(host, any(feature = "app", feature = "thumbnail")),
+    all(ui, feature = "app")
+))]
+mod platform;
 #[cfg(host)]
 pub mod provider;
 mod route;

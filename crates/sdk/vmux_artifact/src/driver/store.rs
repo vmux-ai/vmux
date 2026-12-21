@@ -1,8 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs::OpenOptions;
 use std::io::{self, Read};
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -10,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use vmux_path::Executable;
 
 use crate::package_path::{PackageName, PackagePath};
+use crate::platform::{ArtifactPlatform, Host};
 
 static LINK_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -83,8 +82,7 @@ impl PackageStore {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Host::apply_regular_read_flags(&mut options);
         let file = options.open(&path).ok()?;
         if !file.metadata().ok()?.file_type().is_file() {
             return None;
@@ -129,14 +127,7 @@ impl PackageStore {
             seq
         ));
         let _ = std::fs::remove_file(&temporary);
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(&target, &temporary)?;
-        }
-        #[cfg(not(unix))]
-        {
-            std::fs::copy(&target, &temporary)?;
-        }
+        Host::stage_bin_link(&target, &temporary)?;
         if let Err(error) = std::fs::rename(&temporary, link) {
             let _ = std::fs::remove_file(&temporary);
             return Err(error);

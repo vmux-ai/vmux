@@ -1,5 +1,3 @@
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use vmux_job::{BlockingCancellation, Job};
@@ -9,6 +7,7 @@ use crate::driver::download::{self, RemoteArtifact};
 use crate::driver::store::{PackageStore, Receipt, ReceiptIo};
 use crate::driver::temporary::TemporaryDirectory;
 use crate::package_path::{PackageName, PackagePath};
+use crate::platform::{ArtifactPlatform, Host};
 
 #[derive(Clone)]
 pub struct Prepare {
@@ -128,12 +127,7 @@ impl Job for MakeExecutable {
                 path.display()
             ));
         }
-        #[cfg(unix)]
-        {
-            let mut permissions = metadata.permissions();
-            permissions.set_mode(0o755);
-            std::fs::set_permissions(path, permissions).map_err(|error| error.to_string())?;
-        }
+        Host::make_executable(&path, &metadata)?;
         Ok(())
     }
 }
@@ -245,41 +239,7 @@ impl Job for Unlink {
             if Self::target(&target) != Self::target(&self.expected) {
                 return Ok(());
             }
-        } else {
-            #[cfg(not(unix))]
-            if metadata.file_type().is_file() {
-                let same = std::fs::metadata(&self.expected)
-                    .ok()
-                    .filter(|exp| exp.is_file() && exp.len() == metadata.len())
-                    .and_then(|_| {
-                        let mut a = std::fs::OpenOptions::new()
-                            .read(true)
-                            .open(&self.path)
-                            .ok()?;
-                        let mut b = std::fs::OpenOptions::new()
-                            .read(true)
-                            .open(&self.expected)
-                            .ok()?;
-                        let (mut buf_a, mut buf_b) = ([0u8; 8192], [0u8; 8192]);
-                        loop {
-                            let n = std::io::Read::read(&mut a, &mut buf_a).ok()?;
-                            let m = std::io::Read::read(&mut b, &mut buf_b).ok()?;
-                            if n != m || buf_a[..n] != buf_b[..m] {
-                                return Some(false);
-                            }
-                            if n == 0 {
-                                return Some(true);
-                            }
-                        }
-                    })
-                    .unwrap_or(false);
-                if !same {
-                    return Ok(());
-                }
-            } else {
-                return Ok(());
-            }
-            #[cfg(unix)]
+        } else if !Host::matches_copied_bin(&self.path, &self.expected, &metadata) {
             return Ok(());
         }
         match std::fs::remove_file(self.path) {

@@ -1,7 +1,7 @@
 use std::io::{Read, Seek, SeekFrom, Write};
-#[cfg(unix)]
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
+
+use crate::platform::{ArtifactPlatform, Host};
 
 struct ZipEntryMode(Option<u32>);
 
@@ -98,17 +98,7 @@ impl TarLink {
             std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
         match self.kind {
-            TarLinkKind::Symbolic => {
-                #[cfg(unix)]
-                {
-                    std::os::unix::fs::symlink(&self.target.0, &self.output)
-                        .map_err(|error| error.to_string())
-                }
-                #[cfg(not(unix))]
-                {
-                    Err("symbolic links are unsupported on this platform".to_string())
-                }
-            }
+            TarLinkKind::Symbolic => Host::create_archive_symlink(&self.target.0, &self.output),
             TarLinkKind::Hard => std::fs::hard_link(self.target.join(destination), self.output)
                 .map_err(|error| error.to_string()),
         }
@@ -164,8 +154,7 @@ impl ArchiveKind {
         }
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Host::apply_regular_read_flags(&mut options);
         let file = options.open(path).map_err(|error| error.to_string())?;
         if !file
             .metadata()
@@ -290,10 +279,8 @@ impl ArchiveKind {
                 .ok_or_else(|| {
                     format!("archive expands beyond {} bytes", ExpandedSize::MAX_BYTES)
                 })?;
-            #[cfg(unix)]
             if let Some(mode) = mode {
-                std::fs::set_permissions(&output, std::fs::Permissions::from_mode(mode & 0o777))
-                    .map_err(|error| error.to_string())?;
+                Host::set_archive_mode(&output, mode)?;
             }
         }
         for link in links {
@@ -309,14 +296,7 @@ impl ArchiveKind {
     fn extract_zip_bounded(file: &Path, destination: &Path, max_bytes: u64) -> Result<(), String> {
         let mut headers = Self::open_regular_file(file)?;
         let file = Self::open_regular_file(file)?;
-        #[cfg(unix)]
-        {
-            let first = headers.metadata().map_err(|error| error.to_string())?;
-            let second = file.metadata().map_err(|error| error.to_string())?;
-            if first.dev() != second.dev() || first.ino() != second.ino() {
-                return Err("archive file changed during extraction".to_string());
-            }
-        }
+        Host::verify_same_file(&headers, &file)?;
         let mut archive = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
         if archive.len() > Self::MAX_ENTRIES {
             return Err(format!(
@@ -378,10 +358,8 @@ impl ArchiveKind {
                 .checked_add(written)
                 .filter(|total| *total <= max_bytes)
                 .ok_or_else(|| format!("archive expands beyond {max_bytes} bytes"))?;
-            #[cfg(unix)]
             if let Some(mode) = mode.0 {
-                std::fs::set_permissions(&output, std::fs::Permissions::from_mode(mode & 0o777))
-                    .map_err(|error| error.to_string())?;
+                Host::set_archive_mode(&output, mode)?;
             }
         }
         Ok(())

@@ -1,16 +1,12 @@
 use std::collections::HashMap;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
-#[cfg(not(any(unix, windows)))]
-use std::io::{Seek, SeekFrom};
 use std::net::{TcpListener, TcpStream};
-#[cfg(unix)]
-use std::os::unix::fs::{FileExt, OpenOptionsExt};
-#[cfg(windows)]
-use std::os::windows::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
+
+use crate::platform::{Host, SessionPlatform};
 
 #[derive(Clone)]
 pub(crate) struct Source(Arc<RegisteredFile>);
@@ -32,22 +28,8 @@ static SERVER: OnceLock<Result<Server, String>> = OnceLock::new();
 impl Source {
     pub(crate) fn open(path: &Path) -> std::io::Result<Self> {
         let server = Server::shared()?;
-        #[cfg(not(unix))]
-        {
-            let pre_meta = std::fs::symlink_metadata(path)?;
-            if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
-                return Err(std::io::Error::other("video source is not a regular file"));
-            }
-        }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        let file = options.open(path)?;
+        let file = Host::open_regular_file(path)?;
         let metadata = file.metadata()?;
-        if !metadata.file_type().is_file() {
-            return Err(std::io::Error::other("video source is not a file"));
-        }
         let mime = vmux_api::media::MediaKind::mime(&path.to_string_lossy())
             .filter(|mime| mime.starts_with("video/"))
             .ok_or_else(|| std::io::Error::other("unsupported video source"))?;
@@ -230,16 +212,7 @@ impl Server {
         let mut buffer = [0u8; 64 * 1024];
         while remaining > 0 {
             let capacity = remaining.min(buffer.len() as u64) as usize;
-            #[cfg(unix)]
-            let count = { source.file.read_at(&mut buffer[..capacity], position)? };
-            #[cfg(windows)]
-            let count = source.file.seek_read(&mut buffer[..capacity], position)?;
-            #[cfg(not(any(unix, windows)))]
-            let count = {
-                let mut file = source.file.try_clone()?;
-                file.seek(SeekFrom::Start(position))?;
-                file.read(&mut buffer[..capacity])?
-            };
+            let count = Host::read_file_at(&source.file, &mut buffer[..capacity], position)?;
             if count == 0 {
                 break;
             }

@@ -7,6 +7,7 @@ use crate::host::bridge::BridgeAuthorization;
 use crate::host::manager_page::popup;
 use crate::host::method::{ExtensionRequest, ExtensionResponse};
 use crate::host::model::{ExtensionModel, ExtensionModelEvent, ExtensionTabSnapshot};
+use crate::platform::{ExtensionPlatform, Host};
 use crate::protocol::{ApiRequest, ExtensionCallerContext};
 
 use super::*;
@@ -144,9 +145,13 @@ fn creates_queries_updates_and_removes_extension_window() {
         .tabs
         .push(ExtensionTabSnapshot {
             id: 8,
-            window_id: if cfg!(target_os = "macos") { id } else { 1 },
+            window_id: if Host::supports_native_popups() {
+                id
+            } else {
+                1
+            },
             index: 1,
-            active: !cfg!(target_os = "macos"),
+            active: !Host::supports_native_popups(),
             highlighted: true,
             pinned: false,
             url: format!("chrome-extension://{EXTENSION_ID}/popup/index.html?x=1#/vault"),

@@ -4,6 +4,8 @@ use bevy::prelude::*;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use crate::platform::{ExtensionPlatform, Host};
+
 use super::super::manager_page::popup;
 use super::super::method::{
     ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
@@ -133,7 +135,7 @@ fn create(
             VirtualWindowUrls(plan.urls.clone()),
             VirtualWindowTabs(Vec::new(), preexisting),
         ));
-        if cfg!(target_os = "macos") && plan.window_type == "popup" {
+        if Host::supports_native_popups() && plan.window_type == "popup" {
             if let Some(host) = base {
                 window_entity.insert(VirtualWindowHost(host.id));
             }

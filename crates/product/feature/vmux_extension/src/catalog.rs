@@ -10,6 +10,7 @@ use vmux_ecs::{
 use vmux_layout::LayoutUiStateUpdates;
 
 use crate::host::{Binding, RuntimeIds};
+use crate::platform::{ExtensionPlatform, Host};
 use crate::{Catalog, ExtensionSet, Pin, Toggle, Uninstall};
 
 pub(crate) struct ExtensionCatalogPlugin;
@@ -40,8 +41,9 @@ impl Plugin for ExtensionCatalogPlugin {
                 (finish, project, publish).chain().after(ExtensionSet::Step),
             );
 
-        #[cfg(target_os = "macos")]
-        app.add_systems(Update, open_page);
+        if Host::supports_manager_page() {
+            app.add_systems(Update, open_page);
+        }
     }
 }
 
@@ -325,7 +327,6 @@ fn filter(
     SubscriberOps(&mut subscriber).filter(&trigger.event().payload.query);
 }
 
-#[cfg(target_os = "macos")]
 fn open_page(
     mut requests: MessageReader<OpenManagerRequest>,
     mut pages: MessageWriter<vmux_layout::stack::OpenRequest>,

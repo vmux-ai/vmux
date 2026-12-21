@@ -5,6 +5,7 @@ use vmux_ecs::{JobWake, SequenceCounter};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
+use crate::platform::{ExtensionPlatform, Host};
 use crate::protocol::ApiEvent;
 
 use super::bridge::{ExtensionBridge, ExtensionBridgeServer};
@@ -186,17 +187,6 @@ impl ExtensionEnvironment {
     }
 
     pub(crate) const fn platform() -> &'static str {
-        #[cfg(target_os = "macos")]
-        {
-            "macos"
-        }
-        #[cfg(target_os = "linux")]
-        {
-            "linux"
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        {
-            "unsupported"
-        }
+        Host::PLATFORM_NAME
     }
 }

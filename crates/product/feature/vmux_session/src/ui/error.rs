@@ -1,5 +1,6 @@
 use super::state::Chat;
 use crate::event::ChatRetrySession;
+use crate::platform::{Host, SessionPlatform};
 use crate::{Failure, FailureKind};
 use dioxus::core::Task;
 use dioxus::prelude::*;
@@ -19,10 +20,7 @@ pub(super) fn ChatFeedback(chat: Chat, #[props(default = rsx! {})] children: Ele
         try_consume_context::<vmux_ui::hooks::UiStateBinding<crate::onboarding::KeyEntryUiState>>()
             .map(|binding| binding.state.read().clone())
             .unwrap_or_default();
-    #[cfg(not(target_os = "ios"))]
-    let setup_url = Some("vmux://start/onboarding/agent".to_string());
-    #[cfg(target_os = "ios")]
-    let setup_url: Option<String> = None;
+    let setup_url = Host::onboarding_setup_url().map(str::to_string);
     let mut visible = use_signal(|| true);
     let mut seen = use_signal(|| None::<(String, String)>);
     let mut dismiss_task = use_signal(|| None::<Task>);
