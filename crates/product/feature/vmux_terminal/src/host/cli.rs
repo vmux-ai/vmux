@@ -6,10 +6,10 @@ use vmux_api::protocol::ProcessId;
 use vmux_api::target::TargetSpec;
 use vmux_api::terminal_keys::SendKeysInput;
 use vmux_ecs::HostShell;
-use vmux_ecs::cli::CliInvocation;
+use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_tool::{
     AsyncToolExecution, CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest,
-    CliToolSet, CompletedCliTool, ToolExecutionContext,
+    CompletedCliTool, ToolExecutionContext,
 };
 
 use super::daemon_send::DaemonTerminalSend;

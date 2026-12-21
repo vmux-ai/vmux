@@ -103,7 +103,6 @@ crates/product/feature/vmux_space/src/host/project_projection.rs -> vmux_layout:
 crates/product/feature/vmux_space/src/host/project_projection.rs -> vmux_layout::LayoutUiProjectionSet
 crates/product/feature/vmux_space/src/host/snapshot_updater.rs -> vmux_command::WriteCommandBarSnapshots
 crates/product/feature/vmux_space/src/host/store/recovery.rs -> vmux_layout::LayoutStoreSet
-crates/product/feature/vmux_space/src/host/tool.rs -> vmux_tool::CliToolSet
 crates/product/feature/vmux_space/src/host/tool.rs -> vmux_tool::ToolDispatchSet
 crates/product/feature/vmux_space/src/host/tool.rs -> vmux_tool::ToolQueryRouteSet
 crates/product/feature/vmux_space/src/host/workspace/selection.rs -> vmux_command::WriteCommandRequests
@@ -121,7 +120,6 @@ crates/product/feature/vmux_terminal/src/host/plugin/lifecycle.rs -> vmux_comman
 crates/product/feature/vmux_terminal/src/host/plugin/update.rs -> vmux_command::WriteCommandRequests
 crates/product/feature/vmux_terminal/src/host/snapshot.rs -> vmux_command::WriteCommandBarSnapshots
 crates/product/feature/vmux_terminal/src/host/theme.rs -> vmux_command::ReadCommandRequests
-crates/product/feature/vmux_terminal/src/host/tool.rs -> vmux_tool::CliToolSet
 crates/product/feature/vmux_terminal/src/host/tool.rs -> vmux_tool::ToolDispatchSet
 crates/product/feature/vmux_terminal/src/settings.rs -> vmux_setting::SettingsLoadSet
 crates/product/feature/vmux_vault/src/agent.rs -> vmux_tool::ToolQueryRouteSet
