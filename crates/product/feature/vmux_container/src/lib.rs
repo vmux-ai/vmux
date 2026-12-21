@@ -38,5 +38,7 @@ mod driver;
 mod host;
 #[cfg(all(feature = "host", not(target_os = "ios")))]
 mod inventory;
+#[cfg(all(feature = "host", not(target_os = "ios")))]
+mod platform;
 #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 pub mod ui;

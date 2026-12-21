@@ -477,7 +477,8 @@ mod tests {
         };
         assert_eq!(
             independent.kind(),
-            if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            if <crate::platform::Host as crate::platform::ContainerPlatform>::supports_container_vm(
+            ) {
                 io::ErrorKind::InvalidInput
             } else {
                 io::ErrorKind::Unsupported

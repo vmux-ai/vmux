@@ -1,9 +1,9 @@
 use std::fs::OpenOptions;
 use std::io::{self, Read, Seek, SeekFrom};
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 
 use vmux_vm::{Settings, SettingsPaths};
+
+use crate::platform::{ContainerPlatform, Host};
 
 pub(crate) struct EngineLogsIo;
 
@@ -29,8 +29,7 @@ impl EngineLogsIo {
             }
             let mut options = OpenOptions::new();
             options.read(true);
-            #[cfg(unix)]
-            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+            Host::apply_regular_log_open_flags(&mut options);
             let mut file = match options.open(&path) {
                 Ok(file) => file,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => continue,

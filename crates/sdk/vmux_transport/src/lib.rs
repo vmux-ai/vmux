@@ -10,6 +10,8 @@ pub mod device;
 pub mod driver;
 pub mod framing;
 pub mod pairing;
+#[cfg(all(not(target_os = "ios"), feature = "service"))]
+mod platform;
 pub mod quic;
 #[cfg(all(not(target_os = "ios"), feature = "service"))]
 pub mod service;

@@ -1,5 +1,6 @@
 use crate::SimulatorPlugin;
 use crate::event::{HardwareButton, SimulatorClipboardOperation, SimulatorUiState};
+use crate::platform::{Host, SimulatorPlatform};
 use crate::url::SimulatorRoute;
 use attachment::{AttachmentFailed, AttachmentSet, Attempt, Phase};
 use bevy_app::prelude::*;
@@ -17,7 +18,6 @@ use vmux_tool::ToolQueryAppExt;
 
 mod attachment;
 mod bridge;
-#[cfg(target_os = "macos")]
 mod core_simulator;
 mod device;
 mod input;
@@ -94,8 +94,7 @@ struct AgentSimulatorUiConfig {
 
 impl Plugin for SimulatorPlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
-        app.add_plugins(crate::ui::SimulatorPage::plugin());
+        Host::register_ui(app);
         app.add_plugins(
             vmux_ecs::page::PageManifestOps(&Self::manifest())
                 .plugin()
@@ -164,8 +163,9 @@ impl Plugin for SimulatorPlugin {
         .add_plugins(media::SimulatorMediaPlugin)
         .add_plugins(input::SimulatorInputPlugin);
 
-        #[cfg(target_os = "macos")]
-        app.add_plugins(core_simulator::CoreSimulatorPlugin);
+        if Host::supports_core_simulator() {
+            app.add_plugins(core_simulator::CoreSimulatorPlugin);
+        }
     }
 }
 
@@ -302,7 +302,6 @@ fn sync_active_view(
 }
 
 impl SimulatorPlugin {
-    #[cfg(target_os = "macos")]
     pub fn exit_helper_if_requested() {
         core_simulator::CoreSimulatorPlugin::exit_helper_if_requested();
     }
