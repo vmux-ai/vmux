@@ -16,7 +16,7 @@ use vmux_command::{CommandBarOpenProjection, CommandBarProjector};
 use vmux_ecs::PageMetadata;
 use vmux_ecs::{KeyboardOwner, PagePresented, UiPageReady};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_ui::i18n::Locale;
+use vmux_i18n::Locale;
 
 use vmux_command::ResolvedLocale;
 use vmux_ecs::launcher::{HostsLauncher, InlineTransitionRequested};
@@ -29,7 +29,7 @@ pub struct StartPlugin;
 impl Plugin for StartPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        #[cfg(ui)]
+        #[cfg(target_os = "macos")]
         app.add_plugins(crate::ui::StartPage::plugin());
         app.add_plugins(
             vmux_ecs::page::PageManifestOps(&Self::manifest())
@@ -509,9 +509,9 @@ mod tests {
     use super::*;
     use bevy_ecs::prelude::Resource;
     use vmux_api::command_bar::CommandBarUiState;
-    #[cfg(ui)]
+    #[cfg(target_os = "macos")]
     use vmux_api::input::{KeyClaimsUiState, KeyContextRequest};
-    #[cfg(ui)]
+    #[cfg(target_os = "macos")]
     use vmux_api::{BinEvent, UiEventPermissions};
     use vmux_ecs::UiStateWrite;
     use vmux_ecs::page::PageManifest;
@@ -600,7 +600,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(ui)]
+    #[cfg(target_os = "macos")]
     fn start_page_allows_keyboard_routing() {
         let mut app = App::new();
         app.add_plugins(StartPlugin);

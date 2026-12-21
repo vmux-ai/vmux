@@ -1,37 +1,37 @@
-#[cfg(all(ui, feature = "desktop"))]
+#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
 pub use root::Page;
-#[cfg(all(ui, feature = "desktop"))]
+#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
 pub use shared::{DiffView, GitFooter};
 
-#[cfg(all(ui, feature = "desktop"))]
+#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
 mod branches;
-#[cfg(all(ui, feature = "desktop"))]
+#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
 mod changes;
-#[cfg(all(ui, feature = "desktop"))]
+#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
 mod dashboard;
-#[cfg(all(ui, feature = "desktop"))]
+#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
 mod diff;
-#[cfg(all(ui, feature = "desktop"))]
+#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
 mod empty;
-#[cfg(all(ui, feature = "desktop"))]
+#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
 mod history;
-#[cfg(all(ui, feature = "desktop"))]
+#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
 mod model;
-#[cfg(all(ui, feature = "desktop"))]
+#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
 mod operation;
-#[cfg(all(ui, feature = "desktop"))]
+#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
 mod review;
-#[cfg(all(ui, feature = "desktop"))]
+#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
 mod root;
-#[cfg(all(ui, feature = "desktop"))]
+#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
 mod shared;
-#[cfg(all(ui, feature = "desktop"))]
+#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
 mod shortcuts;
 pub(crate) mod state;
-#[cfg(all(ui, feature = "desktop"))]
+#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
 mod status;
 
-#[cfg(all(ui, feature = "desktop"))]
+#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
 #[vmux_page::page(
     component = Page,
     document_url = "git://git/",

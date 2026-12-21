@@ -81,7 +81,7 @@ pub struct ProjectUiState {
     pub collection_view: vmux_ecs::CollectionView,
 }
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 impl ProjectUiState {
     pub fn identified(mut self) -> Self {
         let entries = match &mut self.view {

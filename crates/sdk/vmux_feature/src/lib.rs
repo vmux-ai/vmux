@@ -16,7 +16,7 @@ pub use runtime::{
     ReleaseProvider, Set, SnapshotAccepted, Tick,
 };
 
-#[cfg(all(feature = "page", host, ui))]
+#[cfg(all(feature = "page", target_os = "macos"))]
 mod access;
 pub mod administration;
 #[cfg(feature = "manifest")]
@@ -31,18 +31,18 @@ pub mod cli;
 pub mod clock;
 #[cfg(feature = "ecs")]
 mod composition;
-#[cfg(any(feature = "cache", all(feature = "page", host, ui)))]
+#[cfg(any(feature = "cache", all(feature = "page", target_os = "macos")))]
 mod driver;
 #[cfg(feature = "cache")]
 pub mod experiment;
 pub mod flag;
-#[cfg(all(feature = "page", host, ui))]
+#[cfg(all(feature = "page", target_os = "macos"))]
 mod host;
 #[cfg(feature = "hosting")]
 pub mod hosting;
 #[cfg(feature = "http")]
 pub mod http;
-#[cfg(all(feature = "page", host, ui))]
+#[cfg(all(feature = "page", target_os = "macos"))]
 mod inspection;
 #[cfg(feature = "manifest")]
 pub mod manifest;
@@ -70,5 +70,5 @@ pub mod __private {
 }
 #[cfg(feature = "page")]
 pub mod state;
-#[cfg(all(feature = "page", ui))]
+#[cfg(all(feature = "page", any(target_os = "ios", target_os = "macos")))]
 mod ui;

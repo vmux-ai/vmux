@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::command_bar::StartSelectWorkspace;
 use vmux_ecs::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget, PageMetadata, UiEvent};
-use vmux_ui::i18n::translate;
+use vmux_i18n::translate;
 use vmux_window::dialog::{
     DialogButtons, FolderPickRequest, FolderPickResult, MessageDialogRequest, MessageDialogResult,
     NativeDialogPlugin, NativeDialogSet,

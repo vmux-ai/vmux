@@ -81,10 +81,6 @@ impl Catalog {
             categories,
         })
     }
-
-    pub(crate) fn expand(self) -> TokenStream {
-        TokenStream::from(self)
-    }
 }
 
 impl From<Catalog> for TokenStream {

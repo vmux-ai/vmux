@@ -107,7 +107,15 @@ fn normalize(
     let Ok(mut page) = pages.get_mut(event.entity) else {
         return;
     };
-    if let Some(url) = crate::GitUrl::canonical_legacy(&page.url) {
+    if !page.url.starts_with(crate::GitUrl::LEGACY_PAGE_URL) {
+        return;
+    }
+    let next = match crate::GitUrl::parse(&page.url) {
+        Some(path) => crate::GitUrl::from_path_preserving_commit(&path, &page.url)
+            .map(|url| vmux_api::page_location::PageLocationUiState::from_url(&page.url).url(&url)),
+        None => Some(crate::GIT_PAGE_URL.to_string()),
+    };
+    if let Some(url) = next {
         page.url = url;
     }
 }
@@ -231,6 +239,28 @@ mod tests {
             UiStateFrame::Snapshot(state) => state,
             UiStateFrame::Updates(updates) => GitUiState::from_updates(previous, updates),
         });
+    }
+
+    #[test]
+    fn legacy_workspace_routes_drop_the_embedded_locator_and_branch() {
+        let old =
+            "vmux://git/branch-changes/file:%2F%2F%2FUsers%2Fme%2Fa%2520repo/feature%2Fui#diff-123";
+        let mut app = App::new();
+        app.add_observer(normalize);
+        let entity = app
+            .world_mut()
+            .spawn(vmux_ecs::PageMetadata {
+                title: "Git".to_string(),
+                url: old.to_string(),
+                ..Default::default()
+            })
+            .id();
+        assert_eq!(
+            app.world()
+                .get::<vmux_ecs::PageMetadata>(entity)
+                .map(|page| page.url.as_str()),
+            Some("git:///Users/me/a%20repo?view=branch-changes#diff-123")
+        );
     }
 
     #[test]

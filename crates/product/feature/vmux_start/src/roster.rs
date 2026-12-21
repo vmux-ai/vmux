@@ -69,21 +69,30 @@ fn project(mut runtimes: Query<(&Roster, &mut Launcher), (With<Runtime>, Changed
     };
     let mut tabs = Vec::with_capacity(roster.sessions.len());
     for (index, session) in roster.sessions.iter().enumerate() {
-        let cwd = vmux_ui::file_icon::FilePath(&session.cwd).name();
+        let source = if session.cwd.contains("://") {
+            session.cwd.split(['?', '#']).next().unwrap_or(&session.cwd)
+        } else {
+            session.cwd.as_str()
+        };
+        let trimmed = source.trim_end_matches('/');
+        let cwd = match trimmed.rsplit_once('/') {
+            Some((_, name)) => name,
+            None => trimmed,
+        };
         tabs.push(CommandBarTab {
             title: session.name.clone(),
             url: session.url.clone(),
             pane_id: 0,
             tab_index: index as u32,
             is_active: false,
-            location: vmux_ui::i18n::translate_with(
+            location: vmux_i18n::translate_with(
                 "mobile-start-tab-location",
                 &[
                     (
                         "runtime",
-                        vmux_ui::i18n::TranslationValue::String(&session.runtime),
+                        vmux_i18n::TranslationValue::String(&session.runtime),
                     ),
-                    ("cwd", vmux_ui::i18n::TranslationValue::String(cwd)),
+                    ("cwd", vmux_i18n::TranslationValue::String(cwd)),
                 ],
             ),
         });

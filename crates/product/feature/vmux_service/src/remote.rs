@@ -3,22 +3,22 @@ pub use vmux_api::session::{
     RemoteEvent, RemoteMediaEntry, RemoteSession, RemoteStatus, SessionId,
 };
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub use exposure::RemoteExposure;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub(crate) use server::RemotePlugin;
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub mod authorization;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub mod client_operation;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 mod exposure;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub mod pairing;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub mod quic;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 mod quic_dialer;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub mod server;

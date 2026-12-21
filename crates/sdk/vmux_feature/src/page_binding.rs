@@ -1,20 +1,30 @@
 use std::any::TypeId;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
-#[cfg(all(host, feature = "page-binding"))]
+#[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
 use vmux_ecs::page::{PageManifest, PagePlacement, PageReuse, PageSplitAxis, PageSplitPreference};
 
-use crate::FeaturePageBinding;
 use crate::manifest::{FeatureManifestSource, Page};
 
 type BindingKey = (TypeId, &'static str);
 type ResolvedCell = OnceLock<ResolvedPage>;
 type BindingCache = Mutex<HashMap<BindingKey, &'static ResolvedCell>>;
 
-impl<M: FeatureManifestSource> FeaturePageBinding<M> {
-    fn resolved(&self) -> Result<&'static ResolvedPage, String> {
+pub(crate) struct ResolvedPage {
+    #[cfg(feature = "page-binding")]
+    pub(crate) declaration: &'static Page,
+    pub(crate) permissions: &'static [&'static str],
+    #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
+    keywords: &'static [&'static str],
+    #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
+    host: OnceLock<Result<PageManifest, String>>,
+}
+
+impl ResolvedPage {
+    pub(crate) fn for_declaration<M: FeatureManifestSource>(
+        declaration: &'static Page,
+    ) -> &'static Self {
         static PAGES: OnceLock<BindingCache> = OnceLock::new();
-        let declaration = self.declaration()?;
         let cell = {
             let mut pages = PAGES
                 .get_or_init(|| Mutex::new(HashMap::new()))
@@ -29,59 +39,25 @@ impl<M: FeatureManifestSource> FeaturePageBinding<M> {
                 cell
             }
         };
-        Ok(cell.get_or_init(|| ResolvedPage::of(declaration)))
+        cell.get_or_init(|| Self::from(declaration))
     }
 
-    pub fn permissions(&self) -> Result<&'static [&'static str], String> {
-        Ok(self.resolved()?.permissions)
-    }
-
-    #[cfg(feature = "page-binding")]
-    pub fn page(
-        &self,
-        mut page: vmux_page::Page,
-        states: &[&str],
-    ) -> Result<vmux_page::Page, String> {
-        self.validate(states)?;
-        let resolved = self.resolved()?;
-        let declaration = resolved.declaration;
-        page.url = &declaration.url;
-        page.title = &declaration.title;
-        page.permissions = resolved.permissions;
-        page.owns_subtree |= declaration.owns_subtree;
-        if page.document_url.is_none() && !declaration.manifest_url.is_empty() {
-            page.document_url = Some(&declaration.manifest_url);
-        }
-        Ok(page)
-    }
-
-    #[cfg(all(host, feature = "page-binding"))]
-    pub fn manifest(&self) -> Result<&'static PageManifest, String> {
-        let resolved = self.resolved()?;
-        match resolved.host.get_or_init(|| resolved.manifest()) {
+    #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
+    pub(crate) fn manifest(&'static self) -> Result<&'static PageManifest, String> {
+        match self.host.get_or_init(|| PageManifest::try_from(self)) {
             Ok(manifest) => Ok(manifest),
             Err(error) => Err(error.clone()),
         }
     }
 }
 
-struct ResolvedPage {
-    #[cfg(feature = "page-binding")]
-    declaration: &'static Page,
-    permissions: &'static [&'static str],
-    #[cfg(all(host, feature = "page-binding"))]
-    keywords: &'static [&'static str],
-    #[cfg(all(host, feature = "page-binding"))]
-    host: OnceLock<Result<PageManifest, String>>,
-}
-
-impl ResolvedPage {
-    fn of(declaration: &'static Page) -> Self {
+impl From<&'static Page> for ResolvedPage {
+    fn from(declaration: &'static Page) -> Self {
         let mut permissions = Vec::new();
         for permission in &declaration.permissions {
             permissions.push(permission.as_str());
         }
-        #[cfg(all(host, feature = "page-binding"))]
+        #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
         let keywords = {
             let mut keywords = Vec::new();
             for keyword in &declaration.keywords {
@@ -93,16 +69,20 @@ impl ResolvedPage {
             #[cfg(feature = "page-binding")]
             declaration,
             permissions: Box::leak(permissions.into_boxed_slice()),
-            #[cfg(all(host, feature = "page-binding"))]
+            #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
             keywords,
-            #[cfg(all(host, feature = "page-binding"))]
+            #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
             host: OnceLock::new(),
         }
     }
+}
 
-    #[cfg(all(host, feature = "page-binding"))]
-    fn manifest(&self) -> Result<PageManifest, String> {
-        let page = self.declaration;
+#[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
+impl TryFrom<&ResolvedPage> for PageManifest {
+    type Error = String;
+
+    fn try_from(resolved: &ResolvedPage) -> Result<Self, String> {
+        let page = resolved.declaration;
         let url = if page.manifest_url.is_empty() {
             page.url.as_str()
         } else {
@@ -167,7 +147,7 @@ impl ResolvedPage {
             } else {
                 Some(&page.replaces_command)
             },
-            keywords: self.keywords,
+            keywords: resolved.keywords,
             icon,
             command_bar: page.command_bar,
             startup: page.startup,
@@ -177,9 +157,10 @@ impl ResolvedPage {
     }
 }
 
-#[cfg(all(test, host, feature = "page"))]
+#[cfg(all(test, not(target_os = "ios"), feature = "page"))]
 mod tests {
     use super::*;
+    use crate::FeaturePageBinding;
 
     struct Feature;
 

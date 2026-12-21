@@ -137,7 +137,7 @@ pub fn app_plugin(_args: TokenStream, input: TokenStream) -> TokenStream {
 pub fn story_catalog(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
     match story_catalog::Catalog::parse(args.into(), item) {
-        Ok(catalog) => catalog.expand().into(),
+        Ok(catalog) => proc_macro2::TokenStream::from(catalog).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }

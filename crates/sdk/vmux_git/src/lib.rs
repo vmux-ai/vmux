@@ -2,11 +2,11 @@
 
 use sha2::Digest;
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub use core::{GitError, GitRepository, GitRepositoryOps, worktree};
-#[cfg(all(host, feature = "desktop"))]
+#[cfg(all(not(target_os = "ios"), feature = "desktop"))]
 pub use host::GitPlugin;
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(not(target_os = "ios"), feature = "host"))]
 pub use host::{
     FileGit, FileGitOps, GitDiffSource, GitHostPlugin, GitRuntime, GitRuntimeOps, GitTask,
     RepoInfoCache, RepoInfoCacheMut, RepoInfoCacheOps, RepositoryProvisionCompleted,
@@ -184,18 +184,6 @@ impl GitUrl {
         )
     }
 
-    #[cfg(host)]
-    pub(crate) fn canonical_legacy(value: &str) -> Option<String> {
-        if !value.starts_with(Self::LEGACY_PAGE_URL) {
-            return None;
-        }
-        let Some(path) = Self::parse(value) else {
-            return Some(GIT_PAGE_URL.to_string());
-        };
-        let url = Self::from_path_preserving_commit(&path, value)?;
-        Some(vmux_api::page_location::PageLocationUiState::from_url(value).url(&url))
-    }
-
     pub fn commit(value: &str) -> Option<String> {
         if Self::panel(value) == Some(crate::state::GitPanel::Commits) {
             Self::selection(value)
@@ -220,14 +208,17 @@ impl GitUrl {
 #[cfg(feature = "tui")]
 pub mod tui;
 
-#[cfg(any(all(ui, feature = "desktop"), feature = "tui"))]
+#[cfg(any(
+    all(any(target_os = "ios", target_os = "macos"), feature = "desktop"),
+    feature = "tui"
+))]
 pub mod ui;
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 mod core;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 mod driver;
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(not(target_os = "ios"), feature = "host"))]
 mod host;
 
 #[cfg(test)]
@@ -338,16 +329,5 @@ mod tests {
         assert!(GitUrl::is_page("git://Users/me/repo"));
         assert!(GitUrl::is_page("vmux://git/"));
         assert!(!GitUrl::is_page("vmux://projects/"));
-    }
-
-    #[cfg(host)]
-    #[test]
-    fn legacy_workspace_routes_drop_the_embedded_locator_and_branch() {
-        let old =
-            "vmux://git/branch-changes/file:%2F%2F%2FUsers%2Fme%2Fa%2520repo/feature%2Fui#diff-123";
-        assert_eq!(
-            GitUrl::canonical_legacy(old).as_deref(),
-            Some("git:///Users/me/a%20repo?view=branch-changes#diff-123")
-        );
     }
 }
