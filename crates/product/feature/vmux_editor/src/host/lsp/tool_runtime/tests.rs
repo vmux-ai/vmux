@@ -1,3 +1,4 @@
+use super::super::install_runtime as package;
 use super::super::store::Receipt;
 use super::*;
 use crate::host::lsp::package_path::PackageName;
@@ -121,6 +122,7 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
             .add_plugins((
                 bevy_app::TaskPoolPlugin::default(),
                 vmux_tool::ToolRuntimePlugin,
+                package::InstallPlugin,
                 LspToolPlugin,
                 NativeFixturePlugin,
             ));

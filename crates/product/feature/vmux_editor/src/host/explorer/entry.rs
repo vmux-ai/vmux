@@ -4,7 +4,6 @@ use vmux_ecs::UiIpcEventPlugin;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::Task;
-use vmux_ecs::OperationPlugin;
 use vmux_ecs::event::{
     ExplorerCreateDirectoryPromptRequest, ExplorerCreateFilePromptRequest,
     ExplorerDeletePromptRequest, ExplorerPromptDismissRequest, ExplorerPromptDraftRequest,
@@ -22,14 +21,9 @@ pub(super) struct ExplorerEntryPlugin;
 
 impl Plugin for ExplorerEntryPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
-        if !app.is_plugin_added::<KnowledgeRenamePlugin>() {
-            app.add_plugins(KnowledgeRenamePlugin);
-        }
         app.init_resource::<RenameSequence>();
         app.add_plugins((
+            KnowledgeRenamePlugin,
             UiIpcEventPlugin::<(
                 ExplorerCreateFilePromptRequest,
                 ExplorerCreateDirectoryPromptRequest,

@@ -63,7 +63,11 @@ impl Fixture {
             },
         )
         .unwrap();
-        app.add_plugins((FoldStorePlugin, MaterializationPlugin));
+        app.add_plugins((
+            vmux_ecs::OperationPlugin,
+            FoldStorePlugin,
+            MaterializationPlugin,
+        ));
         app.world_mut().spawn((
             Root(root),
             ActiveProfile(vmux_ecs::profile::Profile::current()),

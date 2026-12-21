@@ -11,8 +11,8 @@ use ignore::WalkBuilder;
 use regex::{Regex, RegexBuilder};
 use vmux_ecs::event::{ExplorerSearchFile, ExplorerSearchMatch, ExplorerSearchRequest};
 use vmux_ecs::{
-    JobWake, Operation, OperationCompleted, OperationPlugin, OperationState, OperationTarget,
-    TaskPoll, UiIpcEventPlugin,
+    JobWake, Operation, OperationCompleted, OperationState, OperationTarget, TaskPoll,
+    UiIpcEventPlugin,
 };
 
 use super::explorer::{
@@ -25,9 +25,6 @@ pub(crate) struct SearchPlugin;
 
 impl Plugin for SearchPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
         app.add_plugins(UiIpcEventPlugin::<(ExplorerSearchRequest,)>::default())
             .add_observer(start_project)
             .add_observer(cancel_project)

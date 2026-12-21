@@ -10,7 +10,7 @@ use bevy_ecs::prelude::{
 };
 use serde_json::Value;
 use vmux_ecs::channel::{ChannelReceived, ChannelSender};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 
 use crate::lsp::wire::{ErrorCode, RequestId};
 
@@ -23,9 +23,6 @@ pub struct ServerRequestPlugin;
 
 impl Plugin for ServerRequestPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         ServerInputSender::add_channels(app);
         app.add_plugins(DeadlinePlugin::<ServerRequestTimeout>::default())
             .add_systems(PreStartup, spawn_input)
@@ -245,7 +242,11 @@ mod tests {
         fn start() -> Self {
             let mut app = App::new();
             app.add_plugins((
-                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                (
+                    bevy_app::TaskPoolPlugin::default(),
+                    bevy_time::TimePlugin,
+                    vmux_ecs::time::TimePlugin,
+                ),
                 ServerRequestPlugin,
             ));
             app.update();

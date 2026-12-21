@@ -43,6 +43,7 @@ impl Plugin for LspPlugin {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
         app.add_plugins((
             registry::RegistryPlugin,
+            install_runtime::InstallPlugin,
             catalog::CatalogPlugin,
             inventory::LspInventoryPlugin,
             tool_runtime::LspToolPlugin,

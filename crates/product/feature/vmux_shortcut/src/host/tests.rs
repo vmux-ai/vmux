@@ -67,12 +67,16 @@ impl LayoutCommandFixture {
 
     fn probe_app(keymap: Keymap, definitions: Vec<CommandDefinition>) -> (App, Entity) {
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-            .add_message::<vmux_command::CommandInvocation>()
-            .init_resource::<PublishedStates>()
-            .insert_resource(ResolvedLocale(Locale::from("en-US")))
-            .add_plugins(ShortcutPlugin)
-            .add_observer(PublishedStates::record);
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            vmux_ecs::time::TimePlugin,
+        ))
+        .add_message::<vmux_command::CommandInvocation>()
+        .init_resource::<PublishedStates>()
+        .insert_resource(ResolvedLocale(Locale::from("en-US")))
+        .add_plugins(ShortcutPlugin)
+        .add_observer(PublishedStates::record);
         app.insert_non_send(Browsers::default());
         app.world_mut().spawn((
             Keymap::default(),
@@ -513,9 +517,13 @@ fn projection_marks_the_binding_selected_by_runtime_context() {
 #[test]
 fn page_open_spawns_shortcuts_view() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .add_plugins(HostedPagePlugin)
-        .add_plugins(ShortcutPlugin);
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_time::TimePlugin,
+        vmux_ecs::time::TimePlugin,
+    ))
+    .add_plugins(HostedPagePlugin)
+    .add_plugins(ShortcutPlugin);
     let navigation = PageOpenId::new();
     let stack = app.world_mut().spawn(PageNavigation::new(navigation)).id();
     app.world_mut().spawn(PageOpenTask {
@@ -540,9 +548,13 @@ fn page_open_spawns_shortcuts_view() {
 #[test]
 fn old_cheatsheet_urls_open_the_shortcuts_page() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .add_plugins(HostedPagePlugin)
-        .add_plugins(ShortcutPlugin);
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_time::TimePlugin,
+        vmux_ecs::time::TimePlugin,
+    ))
+    .add_plugins(HostedPagePlugin)
+    .add_plugins(ShortcutPlugin);
     let navigation = PageOpenId::new();
     let stack = app.world_mut().spawn(PageNavigation::new(navigation)).id();
     let mut spawned = false;
@@ -571,8 +583,12 @@ fn old_cheatsheet_urls_open_the_shortcuts_page() {
 #[test]
 fn focused_live_shortcuts_view_automatically_owns_capture() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .add_plugins(ShortcutPlugin);
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_time::TimePlugin,
+        vmux_ecs::time::TimePlugin,
+    ))
+    .add_plugins(ShortcutPlugin);
     let window = app
         .world_mut()
         .spawn(Window {
@@ -660,8 +676,12 @@ fn focused_live_shortcuts_view_automatically_owns_capture() {
 #[test]
 fn tab_capture_release_persists_until_focus_leaves_and_returns() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .add_plugins(ShortcutPlugin);
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_time::TimePlugin,
+        vmux_ecs::time::TimePlugin,
+    ))
+    .add_plugins(ShortcutPlugin);
     let window = app
         .world_mut()
         .spawn(Window {

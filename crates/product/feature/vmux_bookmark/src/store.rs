@@ -16,8 +16,7 @@ use vmux_ecs::store::{
 };
 use vmux_ecs::time::BackoffPolicy;
 use vmux_ecs::{
-    Bookmark, BookmarkOrder, Collapsed, Failure, Folder, Loading, PageMetadata, Pin, Ready,
-    StatusPlugin, Uuid,
+    Bookmark, BookmarkOrder, Collapsed, Failure, Folder, Loading, PageMetadata, Pin, Ready, Uuid,
 };
 
 mod bootstrap;
@@ -29,15 +28,6 @@ pub struct BookmarkStorePlugin;
 
 impl Plugin for BookmarkStorePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<bevy_app::TaskPoolPlugin>() {
-            app.add_plugins(bevy_app::TaskPoolPlugin::default());
-        }
-        if !app.is_plugin_added::<bevy_asset::AssetPlugin>() {
-            app.add_plugins(bevy_asset::AssetPlugin::default());
-        }
-        if !app.is_plugin_added::<StatusPlugin>() {
-            app.add_plugins(StatusPlugin);
-        }
         app.add_plugins((
             SchemaPlugin::<BookmarkStore>::default(),
             AutoSavePlugin::<BookmarkStore>::default(),
