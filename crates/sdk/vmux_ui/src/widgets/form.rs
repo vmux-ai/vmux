@@ -34,7 +34,7 @@ impl Plugin for FormPlugin {
     }
 }
 
-#[crate::system_set]
+#[vmux_ecs::system_set]
 pub enum FormSet {
     Input,
     Validate,

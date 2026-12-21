@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
-#[crate::plugin(configure)]
+#[vmux_ecs::plugin(configure)]
 pub struct TreePlugin;
 
 impl TreePlugin {
@@ -21,7 +21,7 @@ impl TreePlugin {
     }
 }
 
-#[crate::system_set]
+#[vmux_ecs::system_set]
 pub enum TreeSet {
     Apply,
 }

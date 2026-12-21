@@ -3,9 +3,9 @@ use std::collections::{HashMap, HashSet};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
-use crate::{Disabled, Order};
+use vmux_ecs::{Disabled, Order};
 
-#[crate::plugin(configure)]
+#[vmux_ecs::plugin(configure)]
 pub struct RadioGroupPlugin;
 
 impl RadioGroupPlugin {
@@ -21,7 +21,7 @@ impl RadioGroupPlugin {
     }
 }
 
-#[crate::system_set]
+#[vmux_ecs::system_set]
 pub enum RadioGroupSet {
     Apply,
 }

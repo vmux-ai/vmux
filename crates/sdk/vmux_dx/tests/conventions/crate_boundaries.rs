@@ -20,6 +20,31 @@ const HOST_ONLY_CRATES_FORBIDDING_VMUX_UI: &[&str] = &[
     "vmux_vm",
 ];
 
+const FORBIDDEN_VMUX_ECS_WIDGET_MODULES: &[&str] = &[
+    "accordion",
+    "checkbox_group",
+    "combobox",
+    "date_picker",
+    "dialog_stack",
+    "form",
+    "kanban",
+    "menu_state",
+    "number_field",
+    "otp",
+    "pagination",
+    "palette",
+    "popover",
+    "radio",
+    "roving",
+    "slider",
+    "split",
+    "table",
+    "tabs",
+    "toast",
+    "toggle_group",
+    "tree",
+];
+
 #[test]
 fn workspace_crates_respect_dependency_direction_boundaries() {
     let root = Workspace::current().0;
@@ -48,6 +73,36 @@ fn workspace_crates_respect_dependency_direction_boundaries() {
         violations.is_empty(),
         "crate dependency-direction boundary violations:\n{}",
         violations.join("\n")
+    );
+}
+
+#[test]
+fn vmux_ecs_does_not_contain_ui_widget_state_modules() {
+    let root = Workspace::current().0;
+    let src_dir = root.join("crates/sdk/vmux_ecs/src");
+    let violations = audit_vmux_ecs_widget_modules(&src_dir);
+    assert!(
+        violations.is_empty(),
+        "UI widget ECS state machines belong in `crates/sdk/vmux_ui/src/widgets/`, not `crates/sdk/vmux_ecs/src/`:\n{}",
+        violations.join("\n")
+    );
+}
+
+#[test]
+fn vmux_ecs_widget_module_guard_rejects_widget_state_files_and_dirs() {
+    let names = BTreeSet::from([
+        "component.rs".to_string(),
+        "toast.rs".to_string(),
+        "slider".to_string(),
+        "date_picker.rs".to_string(),
+    ]);
+    assert_eq!(
+        audit_vmux_ecs_widget_module_names(&names),
+        vec![
+            "crates/sdk/vmux_ecs/src/date_picker.rs: UI widget state module must live in `crates/sdk/vmux_ui/src/widgets/`".to_string(),
+            "crates/sdk/vmux_ecs/src/slider: UI widget state module must live in `crates/sdk/vmux_ui/src/widgets/`".to_string(),
+            "crates/sdk/vmux_ecs/src/toast.rs: UI widget state module must live in `crates/sdk/vmux_ui/src/widgets/`".to_string(),
+        ]
     );
 }
 
@@ -195,6 +250,32 @@ fn meta_tools() -> Vec<ToolDefinition> {
 }
 "#;
     assert!(audit_declarative_disclosure_source(good).is_empty());
+}
+
+fn audit_vmux_ecs_widget_modules(src_dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(src_dir) else {
+        return vec![format!("missing {}", src_dir.display())];
+    };
+    let mut names = BTreeSet::new();
+    for entry in entries.flatten() {
+        if let Some(name) = entry.file_name().to_str() {
+            names.insert(name.to_string());
+        }
+    }
+    audit_vmux_ecs_widget_module_names(&names)
+}
+
+fn audit_vmux_ecs_widget_module_names(names: &BTreeSet<String>) -> Vec<String> {
+    let mut violations = Vec::new();
+    for name in names {
+        let stem = name.strip_suffix(".rs").unwrap_or(name.as_str());
+        if FORBIDDEN_VMUX_ECS_WIDGET_MODULES.contains(&stem) {
+            violations.push(format!(
+                "crates/sdk/vmux_ecs/src/{name}: UI widget state module must live in `crates/sdk/vmux_ui/src/widgets/`"
+            ));
+        }
+    }
+    violations
 }
 
 fn audit_crate_boundaries(rel: &str, manifest_source: &str) -> Vec<String> {

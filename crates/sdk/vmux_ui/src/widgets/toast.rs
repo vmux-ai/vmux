@@ -3,9 +3,9 @@ use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_time::{Clock, ClockOps, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
+use vmux_ecs::time::{Clock, ClockOps, Deadline, DeadlinePlugin, DeadlineReached};
 
-use crate::Order;
+use vmux_ecs::Order;
 
 struct ToastExpiry;
 
@@ -13,9 +13,6 @@ pub struct ToastPlugin;
 
 impl Plugin for ToastPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(DeadlinePlugin::<ToastExpiry>::default())
             .init_resource::<ToastSequence>()
             .add_message::<ToastPushRequest>()
@@ -39,7 +36,7 @@ impl Plugin for ToastPlugin {
     }
 }
 
-#[crate::system_set]
+#[vmux_ecs::system_set]
 pub enum ToastSet {
     Push,
     Dismiss,

@@ -3,9 +3,9 @@ use std::collections::HashMap;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
-use crate::Disabled;
+use vmux_ecs::Disabled;
 
-#[crate::plugin(configure)]
+#[vmux_ecs::plugin(configure)]
 pub struct CheckboxGroupPlugin;
 
 impl CheckboxGroupPlugin {
@@ -22,7 +22,7 @@ impl CheckboxGroupPlugin {
     }
 }
 
-#[crate::system_set]
+#[vmux_ecs::system_set]
 pub enum CheckboxGroupSet {
     Apply,
 }

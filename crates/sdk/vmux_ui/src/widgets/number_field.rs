@@ -1,9 +1,9 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
-use crate::Disabled;
+use vmux_ecs::Disabled;
 
-#[crate::plugin(configure)]
+#[vmux_ecs::plugin(configure)]
 pub struct NumberFieldPlugin;
 
 impl NumberFieldPlugin {
@@ -21,7 +21,7 @@ impl NumberFieldPlugin {
     }
 }
 
-#[crate::system_set]
+#[vmux_ecs::system_set]
 pub enum NumberFieldSet {
     Apply,
 }

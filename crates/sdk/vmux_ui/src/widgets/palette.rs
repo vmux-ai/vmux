@@ -1,7 +1,7 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
-#[crate::plugin(resources(PaletteState), configure)]
+#[vmux_ecs::plugin(resources(PaletteState), configure)]
 pub struct PalettePlugin;
 
 impl PalettePlugin {
@@ -20,7 +20,7 @@ impl PalettePlugin {
     }
 }
 
-#[crate::system_set]
+#[vmux_ecs::system_set]
 pub enum PaletteSet {
     Apply,
 }

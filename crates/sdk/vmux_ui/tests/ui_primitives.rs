@@ -2,16 +2,17 @@ use std::time::Duration;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{
-    Active, KanbanCardEntry, KanbanCardOrder, KanbanMoveCardRequest, KanbanPlugin, Order,
-    PaletteCloseRequest, PaletteOpenRequest, PalettePlugin, PaletteQueryRequest, PaletteState,
-    PaletteStepDirection, PaletteStepSelectionRequest, SplitPaneKey, SplitPlugin, SplitRatio,
-    SplitResetRequest, SplitResizeRequest, TabActivateRequest, TabCloseRequest, TabEntry,
-    TabOpenRequest, TabReorderRequest, TabsPlugin, ToastDismissAllRequest, ToastDismissRequest,
-    ToastEntry, ToastPlugin, ToastPushRequest, ToastTone, TreeCollapseAllRequest, TreeExpanded,
-    TreeNodeKey, TreePlugin, TreeSetExpandedRequest, TreeToggleExpandRequest,
+use vmux_ecs::time::{Clock, ClockOps};
+use vmux_ecs::{Active, Order};
+use vmux_ui::widgets::{
+    KanbanCardEntry, KanbanCardOrder, KanbanMoveCardRequest, KanbanPlugin, PaletteCloseRequest,
+    PaletteOpenRequest, PalettePlugin, PaletteQueryRequest, PaletteState, PaletteStepDirection,
+    PaletteStepSelectionRequest, SplitPaneKey, SplitPlugin, SplitRatio, SplitResetRequest,
+    SplitResizeRequest, TabActivateRequest, TabCloseRequest, TabEntry, TabOpenRequest,
+    TabReorderRequest, TabsPlugin, ToastDismissAllRequest, ToastDismissRequest, ToastEntry,
+    ToastPlugin, ToastPushRequest, ToastTone, TreeCollapseAllRequest, TreeExpanded, TreeNodeKey,
+    TreePlugin, TreeSetExpandedRequest, TreeToggleExpandRequest,
 };
-use vmux_time::{Clock, ClockOps};
 
 #[test]
 fn toast_plugin_pushes_dedupes_dismisses_and_expires_via_clock() {
