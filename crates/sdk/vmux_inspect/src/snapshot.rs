@@ -42,7 +42,10 @@ impl Plugin for SnapshotProbePlugin {
             .add_message::<InspectDiffPrepared>()
             .add_systems(
                 Update,
-                apply.in_set(SnapshotApplySet).in_set(InspectProbeUpdateSet),
+                (apply, prepare_diffs)
+                    .chain()
+                    .in_set(SnapshotApplySet)
+                    .in_set(InspectProbeUpdateSet),
             )
             .add_systems(Last, finish.in_set(InspectProbeSet::Finish));
     }
@@ -128,17 +131,8 @@ fn apply(world: &mut World) {
         .resource_mut::<bevy_ecs::message::Messages<InspectSnapshotsListRequest>>()
         .drain()
         .collect();
-    let diffs: Vec<_> = world
-        .resource_mut::<bevy_ecs::message::Messages<InspectDiffPrepareRequest>>()
-        .drain()
-        .collect();
 
-    if captures.is_empty()
-        && deletes.is_empty()
-        && pins.is_empty()
-        && lists.is_empty()
-        && diffs.is_empty()
-    {
+    if captures.is_empty() && deletes.is_empty() && pins.is_empty() && lists.is_empty() {
         return;
     }
 
@@ -193,6 +187,20 @@ fn apply(world: &mut World) {
             snapshots,
         });
     }
+}
+
+fn prepare_diffs(world: &mut World) {
+    let diffs: Vec<_> = world
+        .resource_mut::<bevy_ecs::message::Messages<InspectDiffPrepareRequest>>()
+        .drain()
+        .collect();
+    if diffs.is_empty() {
+        return;
+    }
+    let redaction = world
+        .get_resource::<RedactionRegistry>()
+        .cloned()
+        .unwrap_or_default();
     for req in diffs {
         let result = match FindSnapshotPayloadCommand(req.before_id.clone())
             .apply(world)
