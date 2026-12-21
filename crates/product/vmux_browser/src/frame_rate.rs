@@ -13,7 +13,7 @@ use vmux_api::BinEvent;
 use vmux_api::command_bar::CommandBarUiState;
 use vmux_ecs::overlay::Overlay;
 use vmux_ecs::overlay::WindowOverlay;
-use vmux_ecs::time::{Clock, ClockOps, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, ClockOps, Deadline, DeadlinePlugin};
 use vmux_layout::Browser;
 use vmux_layout::{Header, LayoutCef, side_sheet::SideSheet, state::LayoutUiState};
 
@@ -29,9 +29,6 @@ pub(crate) struct FrameRatePlugin;
 
 impl Plugin for FrameRatePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(DeadlinePlugin::<LayoutFrameRateDeadline>::default())
             .add_message::<PointerUpdated>()
             .add_observer(request_layout_frame_burst)

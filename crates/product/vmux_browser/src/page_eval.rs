@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use vmux_ecs::browser::{BrowserEvaluateRequest, BrowserEvaluateResponse};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_layout::Browser;
 
 use crate::page_backend::{PageAutomationSet, PageEvalCompleted, PageEvalDispatch};
@@ -18,9 +18,6 @@ pub(crate) struct PageEvalPlugin;
 
 impl Plugin for PageEvalPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(DeadlinePlugin::<PageEvalTimeoutDeadline>::default())
             .add_message::<BrowserEvaluateRequest>()
             .add_message::<BrowserEvaluateResponse>()

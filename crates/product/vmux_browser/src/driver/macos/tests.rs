@@ -93,7 +93,11 @@ fn despawn_restoring_surface(
 #[test]
 fn interaction_restore_ignores_an_already_despawned_surface() {
     let mut app = App::new();
-    app.add_plugins(PageLifecyclePlugin).add_systems(
+    app.add_plugins((
+        crate::native_bridge::NativeHistoryPlugin,
+        PageLifecyclePlugin,
+    ))
+    .add_systems(
         Update,
         despawn_restoring_surface.before(crate::page_lifecycle::PageLifecycleSet::Interaction),
     );
@@ -114,7 +118,11 @@ fn interaction_restore_ignores_an_already_despawned_surface() {
 #[test]
 fn update_schedule_accepts_page_renderer_accesses() {
     let mut app = App::new();
-    app.add_plugins(MacosBrowserPlugin);
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        crate::native_bridge::NativeHistoryPlugin,
+        MacosBrowserPlugin,
+    ));
 
     let mut schedules = app.world_mut().remove_resource::<Schedules>().unwrap();
     let mut update = schedules.remove(Update).unwrap();
@@ -158,8 +166,12 @@ fn surface_settle_deadlines_are_independent_and_restart_for_new_targets() {
 #[test]
 fn surface_settle_deadline_is_canceled_on_surface_teardown() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, SurfacePresentationPlugin))
-        .init_resource::<vmux_layout::settings::LayoutSettings>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
+        SurfacePresentationPlugin,
+    ))
+    .init_resource::<vmux_layout::settings::LayoutSettings>();
     let clock = app.world().resource::<vmux_ecs::time::Clock>().clone();
     let entity = app
         .world_mut()
@@ -193,8 +205,12 @@ struct HistoryFixture {
 impl HistoryFixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, SurfacePresentationPlugin))
-            .init_resource::<vmux_layout::settings::LayoutSettings>();
+        app.add_plugins((
+            MinimalPlugins,
+            vmux_ecs::time::TimePlugin,
+            SurfacePresentationPlugin,
+        ))
+        .init_resource::<vmux_layout::settings::LayoutSettings>();
         let surface = app
             .world_mut()
             .spawn((
@@ -433,7 +449,11 @@ fn a_navigated_page_emits_from_its_new_url() {
 #[test]
 fn document_title_updates_an_internal_page_without_replacing_its_icon() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageLifecyclePlugin));
+    app.add_plugins((
+        MinimalPlugins,
+        crate::native_bridge::NativeHistoryPlugin,
+        PageLifecyclePlugin,
+    ));
     let metadata = PageMetadataMailbox::default();
     app.world_mut()
         .spawn(PageMetadataReceiver(metadata.clone()));

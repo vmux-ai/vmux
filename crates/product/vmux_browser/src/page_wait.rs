@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use vmux_ecs::browser::{BrowserWaitForRequest, BrowserWaitForResponse};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_layout::Browser;
 
 use crate::dom_snapshot::{RawSnapshot, Snapshot};
@@ -22,9 +22,6 @@ pub(crate) struct PageWaitPlugin;
 
 impl Plugin for PageWaitPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins((
             DeadlinePlugin::<PageWaitPollDeadline>::default(),
             DeadlinePlugin::<PageWaitTimeoutDeadline>::default(),

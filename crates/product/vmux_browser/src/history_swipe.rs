@@ -15,9 +15,6 @@ pub(crate) struct HistorySwipePlugin;
 
 impl Plugin for HistorySwipePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::native_bridge::NativeHistoryPlugin>() {
-            app.add_plugins(crate::native_bridge::NativeHistoryPlugin);
-        }
         app.add_plugins(PipelinePlugin)
             .add_message::<HistorySwipeRaw>()
             .add_observer(retire)
@@ -192,12 +189,16 @@ mod tests {
         fn new() -> Self {
             let mut app = App::new();
             let (_, receiver) = async_channel::bounded(32);
-            app.add_plugins((bevy::prelude::MinimalPlugins, HistorySwipePlugin))
-                .insert_non_send(Browsers::default())
-                .insert_resource(HistorySwipeEventReceiver(receiver))
-                .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
-                .add_message::<WebviewLoadCompleted>()
-                .add_message::<NavigationRequest>();
+            app.add_plugins((
+                bevy::prelude::MinimalPlugins,
+                crate::native_bridge::NativeHistoryPlugin,
+                HistorySwipePlugin,
+            ))
+            .insert_non_send(Browsers::default())
+            .insert_resource(HistorySwipeEventReceiver(receiver))
+            .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
+            .add_message::<WebviewLoadCompleted>()
+            .add_message::<NavigationRequest>();
             let owner = app.world_mut().spawn(vmux_layout::Browser).id();
             app.update();
             Self { app, owner }

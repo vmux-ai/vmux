@@ -26,10 +26,8 @@ pub(super) struct NativeFinalizeSet;
 
 impl Plugin for SurfacePresentationPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<DeadlinePlugin<SurfaceSettleDeadline>>() {
-            app.add_plugins(DeadlinePlugin::<SurfaceSettleDeadline>::default());
-        }
-        app.add_message::<vmux_layout::presentation::NativeSurfaceReused>()
+        app.add_plugins(DeadlinePlugin::<SurfaceSettleDeadline>::default())
+            .add_message::<vmux_layout::presentation::NativeSurfaceReused>()
             .add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
             .add_observer(confirm)
             .add_observer(retire_history::<HostedSurface>)

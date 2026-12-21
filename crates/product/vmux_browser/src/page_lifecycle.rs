@@ -16,9 +16,6 @@ pub(crate) struct PageLifecyclePlugin;
 
 impl Plugin for PageLifecyclePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::native_bridge::NativeHistoryPlugin>() {
-            app.add_plugins(crate::native_bridge::NativeHistoryPlugin);
-        }
         app.init_resource::<OpenPageDropdown>()
             .add_message::<LayoutOverlayOpened>()
             .add_message::<PageLifecycleEnvelope>()

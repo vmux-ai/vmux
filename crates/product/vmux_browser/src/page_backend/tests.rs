@@ -175,6 +175,7 @@ fn automation_app() -> (App, Entity) {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
         FakePageBackendPlugin,
         SnapshotPlugin,
         ScrollPlugin,

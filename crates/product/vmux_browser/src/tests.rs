@@ -76,7 +76,11 @@ fn custom_scheme_proxy_rejects_invalid_favicon_and_map_requests_and_passes_throu
 #[test]
 fn pending_navigation_updates_keep_only_the_latest_request() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, crate::page::PagePlugin));
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
+        crate::page::PagePlugin,
+    ));
     let webview = app.world_mut().spawn_empty().id();
     app.world_mut()
         .resource_mut::<Messages<PendingNavigationUpdate>>()
@@ -107,12 +111,16 @@ fn pending_navigation_updates_keep_only_the_latest_request() {
 #[test]
 fn page_open_keeps_only_the_latest_request_for_a_stack() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, crate::page::PagePlugin))
-        .init_resource::<SeenPageOpens>()
-        .add_systems(
-            Update,
-            record_page_opens.in_set(PageOpenSet::HandleKnownPages),
-        );
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
+        crate::page::PagePlugin,
+    ))
+    .init_resource::<SeenPageOpens>()
+    .add_systems(
+        Update,
+        record_page_opens.in_set(PageOpenSet::HandleKnownPages),
+    );
     let stack = app.world_mut().spawn(Stack::default()).id();
     for (url, request_id) in [
         ("vmux://sessions/", Some([1; 16])),
@@ -174,6 +182,8 @@ fn agent_cli_url_redirects_tab_to_session_id() {
     let (_, receiver) = async_channel::unbounded();
     app.add_plugins((
         MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
+        vmux_command::CommandRuntimePlugin,
         vmux_layout::LayoutContractPlugin,
         crate::page::PagePlugin,
         crate::navigation::NavigationPlugin,

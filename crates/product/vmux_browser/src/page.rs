@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use bevy_cef::prelude::{RequestReload, WebviewRendererTerminatedReceiver};
 use resolve::PageResolvePlugin;
 use vmux_ecs::store::PageRestore;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{
     CefPageAttachRequest, DomainSet, PageMetadata, PageNavigation, PageOpenError, PageOpenHandled,
     PageOpenRequest, PageOpenSet, PageOpenTask, PipelinePlugin,
@@ -25,9 +25,6 @@ pub(crate) struct PagePlugin;
 
 impl Plugin for PagePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins((
             PipelinePlugin,
             DeadlinePlugin::<PageOpenDeadline>::default(),

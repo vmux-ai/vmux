@@ -10,8 +10,7 @@ use vmux_ecs::page::PageReady;
 use vmux_ecs::{ResolvedColorScheme, ResolvedScheme};
 use vmux_job::blocking::BlockingPool;
 use vmux_page::{
-    Appearance, PageSurfaceAppearance, PlatformWebView, WryWebView, WryWebViewPlugin,
-    WryWebViewSet, WryWebViews,
+    Appearance, PageSurfaceAppearance, PlatformWebView, WryWebView, WryWebViewSet, WryWebViews,
 };
 
 use super::MacosUpdateSet;
@@ -29,9 +28,6 @@ pub(super) struct PageRendererPlugin;
 
 impl Plugin for PageRendererPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<WryWebViewPlugin>() {
-            app.add_plugins(WryWebViewPlugin);
-        }
         app.init_non_send::<PageRenderer>()
             .add_systems(Update, dismiss_popups)
             .add_systems(
