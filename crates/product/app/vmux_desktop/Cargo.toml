@@ -103,7 +103,7 @@ tempfile = "3"
 vmux_acp = { version = "=0.0.35", path = "../../feature/vmux_acp" }
 vmux_editor = { version = "=0.0.35", path = "../../feature/vmux_editor" }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
-vmux_tool = { version = "=0.0.35", path = "../../feature/vmux_tool" }
+vmux_mcp = { version = "=0.0.35", path = "../../vmux_mcp" }
 
 [package.metadata.packager]
 product-name = "Vmux"

@@ -13,9 +13,7 @@ use vmux_layout::page_context::PendingWorkspaceSelection;
 use vmux_layout::projection::{LayoutUiProjectionSet, ProjectProjection};
 use vmux_layout::stack::FocusedStack;
 use vmux_layout::state::LayoutUiState;
-use vmux_layout::state_source::{
-    LayoutProjection, LayoutStateSourceSet, ProjectionReceipt, StateRevision,
-};
+use vmux_layout::state_source::{LayoutProjection, ProjectionReceipt, StateRevision};
 use vmux_layout::tab::TabWorktree;
 
 use super::project::{ExpandedProjectDirs, SpaceProjects};
@@ -25,10 +23,7 @@ pub struct SpaceProjectProjectionPlugin;
 impl Plugin for SpaceProjectProjectionPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(retire_receipt)
-            .add_systems(
-                PostUpdate,
-                mark_dirty.in_set(LayoutStateSourceSet::MarkDirty),
-            )
+            .add_systems(PostUpdate, mark_dirty.before(LayoutUiProjectionSet::Source))
             .add_systems(
                 PostUpdate,
                 push_projects.in_set(LayoutUiProjectionSet::Source),

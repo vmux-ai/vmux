@@ -95,7 +95,7 @@ struct AgentSimulatorUiConfig {
 
 impl Plugin for SimulatorPlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(ui)]
+        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
         app.add_plugins(crate::ui::SimulatorPage::plugin());
         app.add_plugins(
             vmux_ecs::page::PageManifestOps(&Self::manifest())

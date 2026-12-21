@@ -201,8 +201,8 @@ mod tests {
             )
             .add_plugins(DesktopPluginGroup);
             assert!(app.is_plugin_added::<vmux_acp::AcpPlugin>());
-            assert!(app.is_plugin_added::<vmux_tool::ToolPlugin>());
-            assert!(app.is_plugin_added::<vmux_tool::McpRegistryPlugin>());
+            assert!(app.is_plugin_added::<vmux_mcp::McpToolsPlugin>());
+            assert!(app.is_plugin_added::<vmux_mcp::McpRegistryPlugin>());
             let mut schedules = app.world_mut().remove_resource::<Schedules>().unwrap();
             for label in [
                 PreStartup.intern(),

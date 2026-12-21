@@ -11,10 +11,10 @@ impl Plugin for FileReadPlugin {
 }
 
 #[derive(Component)]
-pub(crate) struct FileReadRequest(pub(crate) PathBuf);
+pub struct FileReadRequest(pub PathBuf);
 
 #[derive(Component)]
-pub(crate) struct FileReadResult(pub(crate) Result<String, String>);
+pub struct FileReadResult(pub Result<String, String>);
 
 #[derive(Component)]
 pub(super) struct FileBytes(pub(super) String);

@@ -122,7 +122,7 @@ pub enum VmuxPlugin {
     #[plugin(feature = "start", desktop, requires(runtime))]
     Start(vmux_start::StartPlugin),
     #[plugin(feature = "tool", desktop, requires(layout_runtime))]
-    Tool(vmux_tool::ToolPlugin),
+    Tool(vmux_mcp::McpToolsPlugin),
     #[plugin(feature = "browser", desktop, requires(layout_runtime))]
     Browser(vmux_browser::BrowserPlugin),
     #[plugin(feature = "mobile", mobile)]

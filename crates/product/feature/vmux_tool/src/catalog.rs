@@ -16,7 +16,7 @@ use crate::state::{
     ToolsSnapshot,
 };
 
-pub(crate) struct CatalogPlugin;
+pub struct CatalogPlugin;
 
 impl Plugin for CatalogPlugin {
     fn build(&self, app: &mut App) {
@@ -27,27 +27,27 @@ impl Plugin for CatalogPlugin {
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct ProjectionSet;
+pub struct ProjectionSet;
 
 #[derive(Component, Default)]
-pub(crate) struct Catalog {
-    pub(crate) revision: u64,
-    pub(crate) loaded: bool,
-    pub(crate) root: String,
-    pub(crate) providers: Vec<ToolProviderMetadata>,
+pub struct Catalog {
+    pub revision: u64,
+    pub loaded: bool,
+    pub root: String,
+    pub providers: Vec<ToolProviderMetadata>,
     categories: Vec<ToolProvider>,
     error: String,
 }
 
 #[derive(EntityEvent)]
-pub(crate) struct Received {
+pub struct Received {
     #[event_target]
-    pub(crate) entity: Entity,
-    pub(crate) snapshot: ToolsSnapshot,
+    pub entity: Entity,
+    pub snapshot: ToolsSnapshot,
 }
 
 #[derive(Component)]
-pub(crate) struct Item;
+pub struct Item;
 
 #[derive(Component)]
 #[vmux_api::string_id]
@@ -92,141 +92,105 @@ type Items<'w, 's> = Query<
 >;
 
 #[derive(SystemParam)]
-pub(crate) struct Inventory<'w, 's> {
+pub struct Inventory<'w, 's> {
     catalogs: Query<'w, 's, &'static Catalog>,
     items: Items<'w, 's>,
 }
 
-impl Inventory<'_, '_> {
-    #[cfg(ui)]
-    pub(crate) fn view(&self, entity: Entity, route: &str, query: &str) -> Option<ToolsView> {
+#[cfg(ui)]
+#[derive(SystemParam)]
+pub struct InventoryView<'w, 's> {
+    catalogs: Query<'w, 's, &'static Catalog>,
+    items: Items<'w, 's>,
+}
+
+#[cfg(ui)]
+impl InventoryView<'_, '_> {
+    pub fn view(&self, entity: Entity, route: &str, query: &str) -> Option<ToolsView> {
         let catalog = self.catalogs.get(entity).ok()?;
         let route = if route.is_empty() {
             catalog
                 .providers
                 .first()
-                .map(|provider| provider.route.as_str())
+                .map(|p| p.route.as_str())
                 .unwrap_or_default()
         } else {
             route
         };
-        let provider = catalog
-            .providers
-            .iter()
-            .find(|provider| provider.route == route);
         let mut view = ToolsView {
             route: route.to_string(),
             query: query.to_string(),
+            show_brewfile: catalog
+                .providers
+                .iter()
+                .any(|p| p.route == route && p.brewfile),
             ..Default::default()
         };
-        if let Some(provider) = provider {
-            view.route_title = provider.route_title.clone();
-            view.route_title_message_id = provider.route_title_message_id.clone();
-            if provider.apply {
-                view.apply_provider = Some(provider.provider.clone());
-            }
+        if let Some(p) = catalog.providers.iter().find(|p| p.route == route) {
+            view.route_title = p.route_title.clone();
+            view.route_title_message_id = p.route_title_message_id.clone();
+            view.apply_provider = p.apply.then(|| p.provider.clone());
         }
-        view.show_brewfile = catalog
-            .providers
-            .iter()
-            .any(|provider| provider.route == route && provider.brewfile);
         if route == "mcp" && !catalog.root.is_empty() {
-            let mcp_path = std::path::Path::new(&catalog.root)
-                .parent()
-                .map(|dir| dir.join("mcp.ron"))
-                .unwrap_or_else(|| std::path::PathBuf::from(&catalog.root).join("mcp.ron"));
-            view.mcp_config = mcp_path.to_string_lossy().into_owned();
+            let root = std::path::Path::new(&catalog.root);
+            let mcp = root.parent().unwrap_or(root).join("mcp.ron");
+            view.mcp_config = mcp.to_string_lossy().into_owned();
         }
         let query = query.trim().to_ascii_lowercase();
         for id in &catalog.categories {
-            let Some(metadata) = catalog
-                .providers
-                .iter()
-                .find(|provider| &provider.provider == id)
-            else {
+            let Some(meta) = catalog.providers.iter().find(|p| &p.provider == id) else {
                 continue;
             };
-            if metadata.route != route {
+            if meta.route != route {
                 continue;
             }
-            let entries = self.filtered(entity, id, &query, &metadata.title);
+            let mut entries = Vec::new();
+            for (_, p, item_id, name, order, version, icon, detail, status, ops, managed, parent) in
+                &self.items
+            {
+                if parent.parent() != entity || &p.0 != id {
+                    continue;
+                }
+                let lower = name.as_str().to_ascii_lowercase();
+                if !query.is_empty()
+                    && !lower.contains(&query)
+                    && !item_id.0.to_ascii_lowercase().contains(&query)
+                    && !detail.0.to_ascii_lowercase().contains(&query)
+                    && !meta.title.to_ascii_lowercase().contains(&query)
+                {
+                    continue;
+                }
+                entries.push((
+                    (status.0.display_order(), !managed, lower, order.0),
+                    ToolItem {
+                        provider: p.0.clone(),
+                        id: item_id.0.clone(),
+                        name: name.as_str().to_string(),
+                        icon: icon.0.clone(),
+                        version: version.0.clone(),
+                        detail: detail.0.clone(),
+                        status: status.0,
+                        managed,
+                        operations: ops.0.clone(),
+                    },
+                ));
+            }
             if entries.is_empty() {
                 continue;
             }
-            let mut category = ToolCategory {
+            entries.sort_by(|left, right| left.0.cmp(&right.0));
+            view.visible_count += entries.len() as u32;
+            view.categories.push(ToolCategory {
                 provider: id.clone(),
-                items: Vec::new(),
-            };
-            for entry in entries {
-                let (
-                    _,
-                    provider,
-                    id,
-                    name,
-                    _,
-                    version,
-                    icon,
-                    detail,
-                    status,
-                    operations,
-                    managed,
-                    _,
-                ) = self.items.get(entry).ok()?;
-                category.items.push(ToolItem {
-                    provider: provider.0.clone(),
-                    id: id.0.clone(),
-                    name: name.as_str().to_string(),
-                    icon: icon.0.clone(),
-                    version: version.0.clone(),
-                    detail: detail.0.clone(),
-                    status: status.0,
-                    managed,
-                    operations: operations.0.clone(),
-                });
-                view.visible_count += 1;
-            }
-            view.categories.push(category);
+                items: entries.into_iter().map(|(_, item)| item).collect(),
+            });
         }
         Some(view)
     }
+}
 
-    #[cfg(ui)]
-    fn filtered(
-        &self,
-        owner: Entity,
-        provider: &ToolProvider,
-        query: &str,
-        title: &str,
-    ) -> Vec<Entity> {
-        let mut entries = Vec::new();
-        for (entity, id, item, name, order, _, _, detail, status, _, managed, parent) in &self.items
-        {
-            if parent.parent() != owner || &id.0 != provider {
-                continue;
-            }
-            let lower_name = name.as_str().to_ascii_lowercase();
-            if !query.is_empty()
-                && !lower_name.contains(query)
-                && !item.0.to_ascii_lowercase().contains(query)
-                && !detail.0.to_ascii_lowercase().contains(query)
-                && !title.to_ascii_lowercase().contains(query)
-            {
-                continue;
-            }
-            entries.push((
-                (status.0.display_order(), !managed, lower_name, order.0),
-                entity,
-            ));
-        }
-        entries.sort_by(|left, right| left.0.cmp(&right.0));
-        let mut selected = Vec::new();
-        for (_, entity) in entries {
-            selected.push(entity);
-        }
-        selected
-    }
-
-    pub(crate) fn snapshot(&self, entity: Entity) -> Option<ToolsSnapshot> {
+impl Inventory<'_, '_> {
+    pub fn snapshot(&self, entity: Entity) -> Option<ToolsSnapshot> {
         let catalog = self.catalogs.get(entity).ok()?;
         let mut snapshot = ToolsSnapshot {
             loaded: catalog.loaded,

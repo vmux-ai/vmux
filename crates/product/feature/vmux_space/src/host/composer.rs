@@ -186,12 +186,15 @@ fn push_context_to_page(
         ),
         With<SessionView>,
     >,
-    browsers: NonSend<Browsers>,
+    browsers: Option<NonSend<Browsers>>,
     mut projection: ComposerProjection,
     mut commands: Commands,
 ) {
     for (webview, parent, ready, active, mut current, ui) in &mut views {
-        if !browsers.can_emit_to(&webview) {
+        if !browsers
+            .as_ref()
+            .is_some_and(|browsers| browsers.can_emit_to(&webview))
+        {
             continue;
         }
         let pending = ui
@@ -341,7 +344,7 @@ fn chat_branches_request(
 fn drain_branch_reads(
     mut reads: Query<(Entity, &mut BranchRead)>,
     mut projections: Query<&mut ChatBranchesProjection, With<SessionView>>,
-    browsers: NonSend<Browsers>,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     for (entity, mut read) in &mut reads {
@@ -349,7 +352,10 @@ fn drain_branch_reads(
             continue;
         };
         commands.entity(entity).despawn();
-        if !browsers.can_emit_to(&read.webview) {
+        if !browsers
+            .as_ref()
+            .is_some_and(|browsers| browsers.can_emit_to(&read.webview))
+        {
             continue;
         }
         let Ok(mut projection) = projections.get_mut(read.webview) else {

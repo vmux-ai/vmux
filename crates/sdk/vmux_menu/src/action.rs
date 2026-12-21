@@ -44,9 +44,6 @@ impl<A: MenuAction> MenuActionPlugin<A> {
 
 impl<A: MenuAction> Plugin for MenuActionPlugin<A> {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<MenuPlugin>() {
-            app.add_plugins(MenuPlugin);
-        }
         app.add_message::<Selected<A>>().add_systems(
             Update,
             forward::<A>
@@ -60,6 +57,13 @@ impl<A: MenuAction> Plugin for MenuActionPlugin<A> {
             }
             app.add_systems(Startup, spawn::<A>);
         }
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<MenuPlugin>(),
+            "MenuActionPlugin requires MenuPlugin"
+        );
     }
 }
 

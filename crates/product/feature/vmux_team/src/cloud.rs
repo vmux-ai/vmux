@@ -5,14 +5,17 @@ use uuid::Uuid;
 use vmux_account::{
     Account, Authorization, Binding, CancelConnectRequest, CloudAvailable, ConnectRequest,
     Connection, ConnectionError, DisconnectRequest, Disconnecting, Failure, FailureKind,
-    MutationCompleted, Owner, Phase, Profile, Root, Set, SyncEnabled, SyncRequest,
+    MutationCompleted, Owner, Phase, Profile, Root, SyncEnabled, SyncRequest,
 };
 use vmux_api::team::{
     ProfileRow, TeamAccountCancelRequest, TeamAccountConnectRequest, TeamAccountDisconnectRequest,
     TeamAccountError, TeamAccountState, TeamProfileImportRequest, TeamProfileKeepLocalRequest,
     TeamProfileSyncRequest, TeamProfileUseRemoteRequest,
 };
-use vmux_ecs::{Active, ProfileId, Ready, Revision, UiEvent, UiIpcEventPlugin, Uuid as Id};
+use vmux_ecs::{
+    Active, DomainSet, PipelinePlugin, ProfileId, Ready, Revision, UiEvent, UiIpcEventPlugin,
+    Uuid as Id,
+};
 
 use crate::host::Team;
 
@@ -20,20 +23,23 @@ pub(crate) struct AccountLinkPlugin;
 
 impl bevy_app::Plugin for AccountLinkPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<(
-            TeamAccountConnectRequest,
-            TeamAccountDisconnectRequest,
-            TeamAccountCancelRequest,
-            TeamProfileSyncRequest,
-            TeamProfileImportRequest,
-            TeamProfileKeepLocalRequest,
-            TeamProfileUseRemoteRequest,
-        )>::default())
-            .add_observer(connect)
-            .add_observer(disconnect)
-            .add_observer(cancel)
-            .add_observer(select)
-            .add_systems(Update, complete.after(Set::Reply).before(Set::Publish));
+        app.add_plugins((
+            PipelinePlugin,
+            UiIpcEventPlugin::<(
+                TeamAccountConnectRequest,
+                TeamAccountDisconnectRequest,
+                TeamAccountCancelRequest,
+                TeamProfileSyncRequest,
+                TeamProfileImportRequest,
+                TeamProfileKeepLocalRequest,
+                TeamProfileUseRemoteRequest,
+            )>::default(),
+        ))
+        .add_observer(connect)
+        .add_observer(disconnect)
+        .add_observer(cancel)
+        .add_observer(select)
+        .add_systems(Update, complete.in_set(DomainSet::Reconcile));
         #[cfg(feature = "profile-sync")]
         app.add_observer(import_profile)
             .add_observer(keep_local)
@@ -42,10 +48,16 @@ impl bevy_app::Plugin for AccountLinkPlugin {
 }
 
 #[derive(Component)]
+#[relationship(relationship_target = PendingProfileSyncs)]
 struct PendingSync {
     operation_id: Uuid,
-    profile_id: Uuid,
+    #[relationship]
+    profile: Entity,
 }
+
+#[derive(Component)]
+#[relationship_target(relationship = PendingSync)]
+struct PendingProfileSyncs(Vec<Entity>);
 
 #[derive(SystemParam)]
 pub(crate) struct Projection<'w, 's> {
@@ -292,6 +304,22 @@ fn select(
     let Some((root, account_id)) = projection.root(&payload.account_id) else {
         return;
     };
+    let Some(account) = projection
+        .accounts
+        .iter()
+        .find(|(_, owner, id, _, _)| owner.parent() == root && id.0 == payload.account_id)
+        .map(|(entity, ..)| entity)
+    else {
+        return;
+    };
+    let Some(profile) = projection
+        .profiles
+        .iter()
+        .find(|(_, id, _, owner, _)| owner.0 == account && id.0 == payload.profile_id)
+        .map(|(entity, ..)| entity)
+    else {
+        return;
+    };
     let Ok(profile_id) = Uuid::parse_str(&payload.profile_id) else {
         return;
     };
@@ -300,7 +328,7 @@ fn select(
         .entity(root)
         .insert(PendingSync {
             operation_id,
-            profile_id,
+            profile,
         })
         .remove::<ConnectionError>();
     requests.write(SyncRequest {
@@ -401,6 +429,7 @@ fn use_remote(
 fn complete(
     mut results: MessageReader<MutationCompleted>,
     pending: Query<(Entity, &PendingSync), With<Root>>,
+    profiles: Query<&Id, With<Profile>>,
     mut commands: Commands,
 ) {
     for result in results.read() {
@@ -409,10 +438,14 @@ fn complete(
                 continue;
             }
             commands.entity(root).remove::<PendingSync>();
+            let expected_profile_id = profiles
+                .get(pending.profile)
+                .ok()
+                .and_then(|id| Uuid::parse_str(&id.0).ok());
             if result
                 .result
                 .as_ref()
-                .is_ok_and(|receipt| receipt.entity_id != pending.profile_id)
+                .is_ok_and(|receipt| Some(receipt.entity_id) != expected_profile_id)
             {
                 commands
                     .entity(root)
@@ -423,5 +456,76 @@ fn complete(
                 commands.entity(root).insert(ConnectionError(error.clone()));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pending_sync_links_to_profile_and_clears_on_profile_despawn() {
+        let mut app = App::new();
+        app.add_message::<ConnectRequest>()
+            .add_message::<DisconnectRequest>()
+            .add_message::<CancelConnectRequest>()
+            .add_message::<SyncRequest>()
+            .add_message::<MutationCompleted>()
+            .add_plugins(AccountLinkPlugin);
+        #[cfg(feature = "profile-sync")]
+        app.add_message::<vmux_account::ImportRequest>()
+            .add_message::<vmux_account::KeepLocalRequest>()
+            .add_message::<vmux_account::UseRemoteRequest>();
+        let root = app
+            .world_mut()
+            .spawn((
+                Root::at("/tmp/vmux-team-sync-test", "default"),
+                Active,
+                Ready,
+            ))
+            .id();
+        let account_uuid = Uuid::new_v4();
+        let account = app
+            .world_mut()
+            .spawn((
+                Account,
+                Id(account_uuid.to_string()),
+                Revision(1),
+                ChildOf(root),
+            ))
+            .id();
+        let profile_uuid = Uuid::new_v4();
+        let profile = app
+            .world_mut()
+            .spawn((
+                Profile,
+                Id(profile_uuid.to_string()),
+                ProfileId("default".into()),
+                Owner(account),
+            ))
+            .id();
+        let view = app.world_mut().spawn(Team).id();
+        app.update();
+
+        app.world_mut().trigger(UiEvent {
+            page: view,
+            payload: TeamProfileSyncRequest {
+                account_id: account_uuid.to_string(),
+                binding_revision: 1,
+                profile_id: profile_uuid.to_string(),
+                enabled: true,
+            },
+        });
+        app.update();
+
+        let pending = app.world().get::<PendingSync>(root).unwrap();
+        assert_eq!(pending.profile, profile);
+        assert_eq!(
+            app.world().get::<PendingProfileSyncs>(profile).unwrap().0,
+            vec![root]
+        );
+
+        app.world_mut().despawn(profile);
+        assert!(app.world().get::<PendingSync>(root).is_none());
     }
 }

@@ -91,6 +91,7 @@ fn flush_dom(dom: &mut VirtualDom) {
 fn mobile_host_shares_desktop_page_and_round_trips_ui_state_and_events() {
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::ShutdownPlugin,
         MobilePlugin::new(
             MobileConfig::new("Shared Counter")
                 .page(&SHARED_COUNTER_PAGE)
@@ -127,6 +128,7 @@ fn mobile_host_shares_desktop_page_and_round_trips_ui_state_and_events() {
 fn mobile_host_headless_runner_exits_cleanly() {
     let exit = App::new()
         .add_plugins((
+            vmux_ecs::ShutdownPlugin,
             MobilePlugin::new(
                 MobileConfig::new("Headless Mobile")
                     .page(&SHARED_COUNTER_PAGE)

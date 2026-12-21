@@ -70,9 +70,9 @@ impl McpConfig {
                     .collect::<Vec<_>>()
             });
         let external_only = vmux_ecs::cli::CliInvocationOps(invocation).flag("external_only");
-        let gateway = vmux_tool::McpGatewayHandle::spawn(
-            vmux_tool::McpGateway::for_current_profile(profile, cwd, servers),
-        );
+        let gateway = crate::McpGatewayHandle::spawn(crate::McpGateway::for_current_profile(
+            profile, cwd, servers,
+        ));
         Ok(Self {
             anchor,
             profile: profile.map(str::to_string),

@@ -1,0 +1,527 @@
+#[cfg(test)]
+use std::io::{BufRead, BufReader, Write};
+#[cfg(test)]
+use std::net::{TcpListener, TcpStream};
+use std::time::Duration;
+
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use bevy::prelude::Component;
+use ring::digest::{SHA256, digest};
+use serde::{Deserialize, Serialize};
+use url::Url;
+use vmux_http::client::{
+    HttpClient as Client, HttpClientConfig, HttpClientRequest, HttpClientResponse as Response,
+    RedirectPolicy,
+};
+use vmux_profile::mcp_credentials::McpOauthCredentials;
+
+#[cfg(test)]
+pub(crate) use super::oauth_callback::OauthCallbackTarget;
+pub(crate) use super::oauth_callback::{CancelledWait, OauthCallback, OauthCallbackPoller};
+
+const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+
+#[derive(Component, Clone)]
+pub(crate) struct OauthTransport(pub(crate) OauthClient);
+
+#[derive(Component, Clone, Deserialize)]
+pub(crate) struct ProtectedResource {
+    pub(crate) authorization_servers: Vec<String>,
+}
+
+#[derive(Component, Clone, Default, Deserialize)]
+pub(crate) struct AuthorizationServer {
+    #[serde(default)]
+    pub(crate) device_authorization_endpoint: Option<String>,
+    pub(crate) authorization_endpoint: String,
+    pub(crate) token_endpoint: String,
+    pub(crate) registration_endpoint: Option<String>,
+}
+
+#[derive(Component, Clone, Deserialize)]
+pub(crate) struct DeviceAuthorization {
+    pub(crate) device_code: String,
+    pub(crate) user_code: String,
+    pub(crate) verification_uri: String,
+    pub(crate) expires_in: u64,
+    pub(crate) interval: Option<u64>,
+}
+
+#[derive(Component, Clone, Deserialize)]
+pub(crate) struct DeviceToken {
+    pub(crate) access_token: Option<String>,
+    pub(crate) refresh_token: Option<String>,
+    pub(crate) expires_in: Option<u64>,
+    pub(crate) scope: Option<String>,
+    pub(crate) error: Option<String>,
+}
+
+pub(crate) struct DevicePollStep(pub(crate) DeviceToken);
+
+impl DevicePollStep {
+    pub(crate) fn advance(self, interval: &mut u64) -> Result<Option<TokenResponse>, String> {
+        if let Some(access_token) = self.0.access_token {
+            if access_token.is_empty() {
+                return Err("Authentication returned an empty token".to_string());
+            }
+            return Ok(Some(TokenResponse {
+                access_token,
+                refresh_token: self.0.refresh_token,
+                expires_in: self.0.expires_in,
+                scope: self.0.scope,
+            }));
+        }
+        match self.0.error.as_deref() {
+            Some("authorization_pending") => Ok(None),
+            Some("slow_down") => {
+                *interval = interval.saturating_add(5).min(900);
+                Ok(None)
+            }
+            Some("access_denied") => Err("Authentication was denied".to_string()),
+            Some("expired_token") => Err("Authentication timed out".to_string()),
+            _ => Err("Authentication failed".to_string()),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct RegistrationRequest<'a> {
+    client_name: &'static str,
+    redirect_uris: [&'a str; 1],
+    grant_types: [&'static str; 2],
+    response_types: [&'static str; 1],
+    token_endpoint_auth_method: &'static str,
+}
+
+#[derive(Component, Clone, Deserialize)]
+pub(crate) struct ClientRegistration {
+    pub(crate) client_id: String,
+    pub(crate) client_secret: Option<String>,
+}
+
+#[derive(Component, Clone, Deserialize)]
+pub(crate) struct TokenResponse {
+    pub(crate) access_token: String,
+    pub(crate) refresh_token: Option<String>,
+    pub(crate) expires_in: Option<u64>,
+    pub(crate) scope: Option<String>,
+}
+
+#[derive(Clone)]
+pub(crate) struct OauthClient {
+    client: Client,
+    #[cfg(test)]
+    pub(crate) allow_loopback_http: bool,
+}
+
+impl OauthClient {
+    pub(crate) fn new() -> Result<Self, String> {
+        let client = Client::new(HttpClientConfig {
+            timeout: Duration::from_secs(30),
+            user_agent: Some("Vmux".into()),
+            redirect: RedirectPolicy::None,
+            ..Default::default()
+        })?;
+        Ok(Self {
+            client,
+            #[cfg(test)]
+            allow_loopback_http: false,
+        })
+    }
+
+    pub(crate) fn authorizes(&self, credentials: &McpOauthCredentials, resource_url: &str) -> bool {
+        if credentials.authorizes(resource_url) {
+            return true;
+        }
+        #[cfg(test)]
+        if self.allow_loopback_http {
+            return Url::parse(&credentials.resource).ok() == Url::parse(resource_url).ok();
+        }
+        false
+    }
+
+    pub(crate) fn endpoint_url(&self, value: &str, label: &str) -> Result<Url, String> {
+        let url = Url::parse(value).map_err(|error| format!("invalid {label}: {error}"))?;
+        if url.scheme() == "https" {
+            return Ok(url);
+        }
+        #[cfg(test)]
+        if self.allow_loopback_http
+            && url.scheme() == "http"
+            && matches!(url.host_str(), Some("127.0.0.1" | "localhost"))
+        {
+            return Ok(url);
+        }
+        Err(format!("{label} must use https"))
+    }
+
+    pub(crate) fn well_known_url(
+        &self,
+        value: &str,
+        label: &str,
+        metadata: &str,
+        include_path: bool,
+    ) -> Result<Url, String> {
+        let mut url = self.endpoint_url(value, label)?;
+        let suffix = if include_path && url.path() != "/" {
+            url.path().to_string()
+        } else {
+            String::new()
+        };
+        url.set_path(&format!("/.well-known/{metadata}{suffix}"));
+        url.set_query(None);
+        url.set_fragment(None);
+        Ok(url)
+    }
+
+    fn send_json<T: for<'de> Deserialize<'de>>(
+        &self,
+        request: HttpClientRequest,
+    ) -> Result<T, String> {
+        let response = self.client.send(request)?;
+        let status = response.status();
+        let body = Self::read_body(response)?;
+        if !status.is_success() {
+            return Err(format!("OAuth request failed ({status}): {body}"));
+        }
+        serde_json::from_str(&body).map_err(|error| format!("invalid OAuth response: {error}"))
+    }
+
+    fn read_body(response: Response) -> Result<String, String> {
+        let bytes = response.read_bounded(MAX_RESPONSE_BYTES, "OAuth response")?;
+        String::from_utf8(bytes).map_err(|error| error.to_string())
+    }
+}
+
+pub(crate) struct OauthDiscovery {
+    pub(crate) client: OauthClient,
+}
+
+impl OauthDiscovery {
+    pub(crate) fn discover_protected(
+        &self,
+        resource_url: &str,
+    ) -> Result<ProtectedResource, String> {
+        self.discover_json(resource_url, "MCP resource", "oauth-protected-resource")
+    }
+
+    pub(crate) fn discover_authorization(
+        &self,
+        issuer: &str,
+    ) -> Result<AuthorizationServer, String> {
+        self.discover_json(issuer, "OAuth issuer", "oauth-authorization-server")
+    }
+
+    pub(crate) fn register(
+        &self,
+        authorization: &AuthorizationServer,
+        redirect_uri: &str,
+    ) -> Result<ClientRegistration, String> {
+        let endpoint = authorization
+            .registration_endpoint
+            .as_ref()
+            .ok_or_else(|| {
+                "OAuth server does not support dynamic client registration".to_string()
+            })?;
+        let endpoint = self
+            .client
+            .endpoint_url(endpoint, "OAuth registration endpoint")?;
+        let req = HttpClientRequest::post(endpoint).json(&RegistrationRequest {
+            client_name: "vmux",
+            redirect_uris: [redirect_uri],
+            grant_types: ["authorization_code", "refresh_token"],
+            response_types: ["code"],
+            token_endpoint_auth_method: "none",
+        })?;
+        self.client.send_json(req)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn authorization_url(
+        &self,
+        authorization: &AuthorizationServer,
+        registration: &ClientRegistration,
+        redirect_uri: &str,
+        challenge: &str,
+        state: &str,
+        resource_url: &str,
+        scopes: &[String],
+    ) -> Result<Url, String> {
+        let mut url = self.client.endpoint_url(
+            &authorization.authorization_endpoint,
+            "OAuth authorization endpoint",
+        )?;
+        url.query_pairs_mut()
+            .append_pair("response_type", "code")
+            .append_pair("client_id", &registration.client_id)
+            .append_pair("redirect_uri", redirect_uri)
+            .append_pair("code_challenge", challenge)
+            .append_pair("code_challenge_method", "S256")
+            .append_pair("state", state)
+            .append_pair("resource", resource_url);
+        if !scopes.is_empty() {
+            url.query_pairs_mut()
+                .append_pair("scope", &scopes.join(" "));
+        }
+        Ok(url)
+    }
+
+    fn discover_json<T: for<'de> Deserialize<'de>>(
+        &self,
+        value: &str,
+        label: &str,
+        metadata: &str,
+    ) -> Result<T, String> {
+        let suffixed = self.client.well_known_url(value, label, metadata, true)?;
+        match self.client.send_json(HttpClientRequest::get(suffixed)) {
+            Ok(parsed) => Ok(parsed),
+            Err(first_error) => {
+                let root = self.client.well_known_url(value, label, metadata, false)?;
+                self.client
+                    .send_json(HttpClientRequest::get(root))
+                    .map_err(|_| first_error)
+            }
+        }
+    }
+}
+
+pub(crate) struct OauthTokenClient {
+    pub(crate) client: OauthClient,
+}
+
+impl OauthTokenClient {
+    pub(crate) fn exchange(
+        &self,
+        endpoint: &str,
+        registration: &ClientRegistration,
+        code: &str,
+        verifier: &str,
+        redirect_uri: &str,
+        resource: &str,
+    ) -> Result<TokenResponse, String> {
+        let mut form = vec![
+            ("grant_type", "authorization_code".to_string()),
+            ("code", code.to_string()),
+            ("client_id", registration.client_id.clone()),
+            ("redirect_uri", redirect_uri.to_string()),
+            ("code_verifier", verifier.to_string()),
+            ("resource", resource.to_string()),
+        ];
+        if let Some(secret) = &registration.client_secret {
+            form.push(("client_secret", secret.clone()));
+        }
+        let endpoint = self.client.endpoint_url(endpoint, "OAuth token endpoint")?;
+        self.client
+            .send_json(HttpClientRequest::post(endpoint).form(&form))
+    }
+
+    pub(crate) fn refresh(&self, credentials: &mut McpOauthCredentials) -> Result<(), String> {
+        let refresh_token = credentials
+            .refresh_token
+            .as_ref()
+            .ok_or_else(|| "OAuth session expired and has no refresh token".to_string())?;
+        let mut form = vec![
+            ("grant_type", "refresh_token".to_string()),
+            ("refresh_token", refresh_token.clone()),
+            ("client_id", credentials.client_id.clone()),
+        ];
+        if let Some(secret) = &credentials.client_secret {
+            form.push(("client_secret", secret.clone()));
+        }
+        if !credentials.resource.is_empty() {
+            form.push(("resource", credentials.resource.clone()));
+        }
+        if !credentials.scope.is_empty() {
+            form.push(("scope", credentials.scope.clone()));
+        }
+        let endpoint = self
+            .client
+            .endpoint_url(&credentials.token_endpoint, "OAuth token endpoint")?;
+        let token: TokenResponse = self
+            .client
+            .send_json(HttpClientRequest::post(endpoint).form(&form))?;
+        if token.access_token.is_empty() {
+            return Err("OAuth refresh response returned an empty access token".to_string());
+        }
+        credentials.access_token = token.access_token;
+        if token.refresh_token.is_some() {
+            credentials.refresh_token = token.refresh_token;
+        }
+        credentials.expires_at = McpOauthCredentials::expires_at(token.expires_in);
+        if let Some(scope) = token.scope {
+            credentials.scope = scope;
+        }
+        Ok(())
+    }
+}
+
+pub(crate) struct OauthDeviceClient {
+    pub(crate) client: OauthClient,
+}
+
+impl OauthDeviceClient {
+    pub(crate) fn device_authorize(
+        &self,
+        endpoint: &str,
+        client_id: &str,
+        scopes: &[String],
+    ) -> Result<DeviceAuthorization, String> {
+        let endpoint = self
+            .client
+            .endpoint_url(endpoint, "device authorization endpoint")?;
+        let scope = scopes.join(" ");
+        let req = HttpClientRequest::post(endpoint)
+            .header_str("Accept", "application/json")?
+            .form(&[("client_id", client_id), ("scope", scope.as_str())]);
+        self.client.send_json(req)
+    }
+
+    pub(crate) fn device_poll(
+        &self,
+        endpoint: &str,
+        client_id: &str,
+        device_code: &str,
+    ) -> Result<DeviceToken, String> {
+        let endpoint = self.client.endpoint_url(endpoint, "token endpoint")?;
+        let req = HttpClientRequest::post(endpoint)
+            .header_str("Accept", "application/json")?
+            .form(&[
+                ("client_id", client_id),
+                ("device_code", device_code),
+                ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            ]);
+        let response = self.client.client.send(req)?;
+        let body = OauthClient::read_body(response)?;
+        serde_json::from_str(&body).map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn fetch_account(
+        &self,
+        endpoint: &str,
+        access_token: &str,
+    ) -> Result<Option<String>, String> {
+        let endpoint = self.client.endpoint_url(endpoint, "account endpoint")?;
+        let req = HttpClientRequest::get(endpoint).bearer_auth(access_token)?;
+        let value: serde_json::Value = self.client.send_json(req)?;
+        Ok(value
+            .get("preferred_username")
+            .or_else(|| value.get("login"))
+            .or_else(|| value.get("name"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string))
+    }
+}
+
+pub(crate) struct PkceVerifier(pub(crate) String);
+
+impl PkceVerifier {
+    pub(crate) fn challenge(&self) -> String {
+        URL_SAFE_NO_PAD.encode(digest(&SHA256, self.0.as_bytes()).as_ref())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discover_falls_back_from_path_suffixed_well_known_to_root() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let base = format!("http://127.0.0.1:{port}");
+        let server_base = base.clone();
+        let server = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for _ in 0..4 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(&mut stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let path = line.split_whitespace().nth(1).unwrap().to_string();
+                seen.push(path.clone());
+                let (status, body) = match path.as_str() {
+                    "/.well-known/oauth-protected-resource" => (
+                        "200 OK",
+                        format!(r#"{{"authorization_servers":["{server_base}/tenant"]}}"#),
+                    ),
+                    "/.well-known/oauth-authorization-server" => (
+                        "200 OK",
+                        format!(
+                            r#"{{"authorization_endpoint":"{server_base}/auth","token_endpoint":"{server_base}/token","registration_endpoint":"{server_base}/reg"}}"#
+                        ),
+                    ),
+                    _ => ("404 Not Found", "not found".to_string()),
+                };
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).unwrap();
+            }
+            seen
+        });
+
+        let mut client = OauthClient::new().unwrap();
+        client.allow_loopback_http = true;
+        let discovery = OauthDiscovery { client };
+        let protected = discovery
+            .discover_protected(&format!("{base}/mcp"))
+            .unwrap();
+        assert_eq!(
+            protected.authorization_servers,
+            vec![format!("{base}/tenant")]
+        );
+        let auth = discovery
+            .discover_authorization(&protected.authorization_servers[0])
+            .unwrap();
+        assert_eq!(auth.authorization_endpoint, format!("{base}/auth"));
+        assert_eq!(auth.token_endpoint, format!("{base}/token"));
+
+        let seen = server.join().unwrap();
+        assert_eq!(
+            seen,
+            vec![
+                "/.well-known/oauth-protected-resource/mcp",
+                "/.well-known/oauth-protected-resource",
+                "/.well-known/oauth-authorization-server/tenant",
+                "/.well-known/oauth-authorization-server",
+            ]
+        );
+    }
+
+    #[test]
+    fn oauth_callback_handles_delayed_write_and_ignores_favicon() {
+        let callback = OauthCallbackPoller::bind().unwrap();
+        let port = callback.listener.local_addr().unwrap().port();
+        let client = std::thread::spawn(move || {
+            let mut probe = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            probe
+                .write_all(b"GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                .unwrap();
+            drop(probe);
+
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            std::thread::sleep(Duration::from_millis(60));
+            stream
+                .write_all(
+                    b"GET /callback?code=auth123&state=expected HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                )
+                .unwrap();
+        });
+        let code = OauthCallbackPoller::from(callback)
+            .wait("expected")
+            .unwrap();
+        client.join().unwrap();
+        assert_eq!(code, "auth123");
+    }
+
+    #[test]
+    fn pkce_challenge_uses_url_safe_base64_without_padding() {
+        let verifier = PkceVerifier("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk".into());
+        assert_eq!(
+            verifier.challenge(),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
+    }
+}

@@ -12,9 +12,6 @@ pub(super) struct InstallPlugin;
 
 impl Plugin for InstallPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_tool::McpRegistryPlugin>() {
-            app.add_plugins(vmux_tool::McpRegistryPlugin);
-        }
         app.add_plugins((
             package::PackagePreparationPlugin,
             setup::SetupPlugin,

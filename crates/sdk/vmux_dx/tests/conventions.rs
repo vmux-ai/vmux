@@ -46,6 +46,8 @@ mod pure_data_debt;
 mod resource_hygiene;
 #[path = "conventions/safety_guards.rs"]
 mod safety_guards;
+#[path = "conventions/sdk_product_gating.rs"]
+mod sdk_product_gating;
 #[cfg(feature = "development")]
 #[path = "conventions/sdk_publish.rs"]
 mod sdk_publish;
@@ -53,6 +55,8 @@ mod sdk_publish;
 mod storage_layout;
 #[path = "conventions/system_set_boundaries.rs"]
 mod system_set_boundaries;
+#[path = "conventions/tui_boundaries.rs"]
+mod tui_boundaries;
 #[path = "conventions/ui_state.rs"]
 mod ui_state;
 #[path = "conventions/ui_tokens.rs"]

@@ -10,7 +10,7 @@ use vmux_tool::{ToolProviderId, ToolStore};
 
 use super::catalog::Package;
 use super::catalog_runtime::{Catalog, Source as CatalogSource};
-use super::{install_runtime as package, removal};
+use super::removal;
 
 mod lifecycle;
 mod routing;
@@ -21,9 +21,6 @@ pub(super) struct LspToolPlugin;
 
 impl Plugin for LspToolPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<package::InstallPlugin>() {
-            app.add_plugins(package::InstallPlugin);
-        }
         app.add_plugins((
             removal::RemovePlugin,
             routing::RoutingPlugin,

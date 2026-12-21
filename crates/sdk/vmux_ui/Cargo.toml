@@ -14,6 +14,7 @@ exclude = ["dist/", "src/**/*.stories.ron", "assets/agent-logos/"]
 default = []
 product = ["vmux_api/product", "vmux_ecs?/product", "vmux_i18n/product"]
 nav = ["dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs"]
+widgets = ["dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs"]
 syntax = ["dep:syntect"]
 syntaxes = ["syntax", "dep:two-face"]
 
@@ -58,3 +59,11 @@ workspace = true
 dioxus-html = { version = "0.7.9", features = ["serialize"] }
 dioxus-ssr = "0.7.9"
 vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"] }
+
+[[test]]
+name = "form"
+required-features = ["widgets"]
+
+[[test]]
+name = "ui_primitives"
+required-features = ["widgets"]

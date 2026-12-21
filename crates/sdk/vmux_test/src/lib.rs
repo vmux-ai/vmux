@@ -34,10 +34,14 @@ pub struct TestPagePlugin;
 
 impl Plugin for TestPagePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<UiIpcPlugin>() {
-            app.add_plugins(UiIpcPlugin);
-        }
         app.add_observer(capture_emit);
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<UiIpcPlugin>(),
+            "TestPagePlugin requires UiIpcPlugin"
+        );
     }
 }
 
@@ -189,6 +193,9 @@ impl TestAppExt for App {
         }
         if !self.is_plugin_added::<OperationPlugin>() {
             self.add_plugins(OperationPlugin);
+        }
+        if !self.is_plugin_added::<UiIpcPlugin>() {
+            self.add_plugins(UiIpcPlugin);
         }
         if !self.is_plugin_added::<TestPagePlugin>() {
             self.add_plugins(TestPagePlugin);

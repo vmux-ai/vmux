@@ -13,26 +13,21 @@ pub(super) struct RemovePlugin;
 
 impl Plugin for RemovePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_tool::io::ObservationIoPlugin>() {
-            app.add_plugins(vmux_tool::io::ObservationIoPlugin);
-        }
-        if !app.is_plugin_added::<JobPlugin<Remove>>() {
-            app.add_plugins(JobPlugin::<Remove>::default());
-        }
         if !app.is_plugin_added::<JobPlugin<Unlink>>() {
             app.add_plugins(JobPlugin::<Unlink>::default());
         }
-        app.add_systems(
-            Update,
-            (cancel, begin, read, unlinked, removed)
-                .chain()
-                .after(super::install_runtime::InstallSet)
-                .before(vmux_job::JobSet::Submit),
-        )
-        .add_systems(
-            PostUpdate,
-            (drain, wake).chain().after(vmux_job::JobSet::Cleanup),
-        );
+        app.add_plugins(JobPlugin::<Remove>::default())
+            .add_systems(
+                Update,
+                (cancel, begin, read, unlinked, removed)
+                    .chain()
+                    .after(super::install_runtime::InstallSet)
+                    .before(vmux_job::JobSet::Submit),
+            )
+            .add_systems(
+                PostUpdate,
+                (drain, wake).chain().after(vmux_job::JobSet::Cleanup),
+            );
     }
 }
 
@@ -314,7 +309,7 @@ mod tests {
             std::fs::create_dir_all(store.package_dir(&name)).unwrap();
             std::fs::write(store.package_dir(&name).join("server"), b"package bytes").unwrap();
             let mut app = App::new();
-            app.add_plugins(RemovePlugin);
+            app.add_plugins((vmux_tool::io::ObservationIoPlugin, RemovePlugin));
             let operation = app
                 .world_mut()
                 .spawn((

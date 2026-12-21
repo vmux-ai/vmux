@@ -62,7 +62,11 @@ impl ApplyEdit {
     fn bare(path: &Path, panes: usize) -> (App, Vec<Entity>) {
         let mut app = App::new();
         app.add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            (
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_time::TimePlugin,
+                vmux_ecs::time::TimePlugin,
+            ),
             crate::lsp::server_request::ServerRequestPlugin,
             super::super::editing::EditExecutionPlugin,
             WorkspaceEditPlugin,

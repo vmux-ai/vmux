@@ -62,7 +62,7 @@ impl PathReceiptOps<'_> {
             || !receipt.private.lock().unwrap().is_empty()
     }
 
-    pub(crate) fn commit(self) {
+    pub fn commit(self) {
         self.0.0.lock().unwrap().directories.clear();
     }
 

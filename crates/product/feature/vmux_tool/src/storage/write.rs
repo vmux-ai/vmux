@@ -30,34 +30,34 @@ impl Plugin for WritePlugin {
 pub(super) struct WriteSet;
 
 #[derive(Component)]
-pub(crate) struct WriteRequest {
-    pub(crate) manifest: ToolsManifest,
-    pub(crate) retain_lease: bool,
+pub struct WriteRequest {
+    pub manifest: ToolsManifest,
+    pub retain_lease: bool,
 }
 
 #[derive(Component)]
-pub(crate) struct ManifestOnly;
+pub struct ManifestOnly;
 
 #[derive(Component, Clone, Default)]
-pub(crate) struct ManifestReceipt(Arc<AtomicBool>);
+pub struct ManifestReceipt(Arc<AtomicBool>);
 
-pub(crate) struct ManifestReceiptOps<'a>(pub(crate) &'a ManifestReceipt);
+pub struct ManifestReceiptOps<'a>(pub &'a ManifestReceipt);
 
 impl ManifestReceiptOps<'_> {
-    pub(crate) fn published(&self) -> bool {
+    pub fn published(&self) -> bool {
         self.0.0.load(Ordering::Acquire)
     }
 
-    pub(crate) fn record(&self) {
+    pub fn record(&self) {
         self.0.0.store(true, Ordering::Release);
     }
 }
 
 #[derive(Component)]
-pub(crate) struct WriteResult(pub(crate) Result<(), String>);
+pub struct WriteResult(pub Result<(), String>);
 
 #[derive(Component)]
-pub(crate) struct BrewfileTemplate(pub(crate) String);
+pub struct BrewfileTemplate(pub String);
 
 #[derive(Component)]
 struct Active;

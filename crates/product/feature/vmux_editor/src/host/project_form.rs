@@ -9,7 +9,6 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_tasks::Task;
-use vmux_ecs::OperationPlugin;
 use vmux_git::{RepositoryProvisionCompleted, RepositoryProvisionRequest};
 use vmux_window::dialog::NativeDialogPlugin;
 
@@ -26,9 +25,6 @@ pub(super) struct ProjectFormPlugin;
 
 impl Plugin for ProjectFormPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
         app.add_plugins((
             NativeDialogPlugin,
             vmux_ecs::UiStatePlugin::<ProjectFormUiState>::default(),

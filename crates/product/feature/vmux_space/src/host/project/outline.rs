@@ -5,10 +5,10 @@ use std::path::Path;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use moonshine_save::prelude::Save;
-use vmux_command::{CommandBarProjectRoots, WriteCommandBarSnapshots};
+use vmux_command::CommandBarProjectRoots;
 use vmux_ecs::event::{ProjectNavigation, ProjectRow, ProjectRowKind, ProjectTreeToggle};
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{PageMetadata, UiStateWrite};
+use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin, UiStateWrite};
 use vmux_git::state::{GitProjects, GitUiState};
 use vmux_git::{GIT_PAGE_URL, GitPlugin};
 use vmux_layout::space::SpaceOfPane;
@@ -22,16 +22,18 @@ pub(super) struct ProjectOutlinePlugin;
 
 impl Plugin for ProjectOutlinePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(tree_toggle).add_systems(
-            Update,
-            (
-                publish_roots
-                    .in_set(WriteCommandBarSnapshots)
-                    .after(ProjectScanSet),
-                publish_git_projects.after(ProjectScanSet),
-                publish_navigation.after(ProjectScanSet),
-            ),
-        );
+        app.add_plugins(PipelinePlugin)
+            .add_observer(tree_toggle)
+            .add_systems(
+                Update,
+                (
+                    publish_roots
+                        .in_set(DomainSet::Command)
+                        .after(ProjectScanSet),
+                    publish_git_projects.after(ProjectScanSet),
+                    publish_navigation.after(ProjectScanSet),
+                ),
+            );
     }
 }
 

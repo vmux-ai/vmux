@@ -1,86 +1,9 @@
-use std::path::PathBuf;
-
 use bevy_app::App;
 use bevy_ecs::prelude::Entity;
-use vmux_ecs::{AsyncTask, Operation, OperationState, TaskResult};
+use vmux_ecs::{AsyncTask, OperationState, TaskResult};
 
 use super::*;
 use crate::state::{ToolImportRequest, ToolProvider};
-
-#[test]
-fn overridden_data_root_keeps_configuration_and_link_effects_in_the_copy() {
-    if let Some(root) = std::env::var_os("VMUX_QA_PATHS_CHILD") {
-        let root = PathBuf::from(root);
-        let store = ToolStore::current();
-        assert!(
-            crate::ToolStoreOps(&store).root().starts_with(&root),
-            "refuse live configuration writes"
-        );
-        assert!(
-            crate::ToolStoreOps(&store).home().starts_with(&root),
-            "refuse live home mutations"
-        );
-        crate::ToolsManifestOps(&ToolsManifest::default())
-            .write_to(&crate::ToolStoreOps(&store).manifest_path())
-            .unwrap();
-        let source = crate::ToolStoreOps(&store)
-            .dotfiles_dir()
-            .join("qa/.vmx-qa");
-        std::fs::create_dir_all(source.parent().unwrap()).unwrap();
-        std::fs::write(&source, b"copied input").unwrap();
-        let mut app = App::new();
-        app.add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            ToolRuntimePlugin,
-            dotfiles::DotfileToolPlugin,
-        ));
-        let owner = app.world_mut().spawn(store.clone()).id();
-        let request = app
-            .world_mut()
-            .spawn((
-                Operation::bundle("test.copied.dotfile.link").unwrap(),
-                ToolStoreTarget::new(owner),
-                LinkDotfilePackage::new("qa"),
-            ))
-            .id();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while app.world().get::<ToolOperationFinished>(request).is_none() {
-            app.update();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "copied operation did not drain"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        assert!(app.world().get::<ToolOperationSucceeded>(request).is_some());
-        assert!(crate::ToolStoreOps(&store).lease().is_some());
-        return;
-    }
-    let directory = tempfile::tempdir().unwrap();
-    let live = crate::ToolStoreOps(&ToolStore::current()).manifest_path();
-    let before = std::fs::read(&live).ok();
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "tests::overridden_data_root_keeps_configuration_and_link_effects_in_the_copy",
-            "--nocapture",
-        ])
-        .env("VMUX_DATA_DIR", directory.path())
-        .env("VMUX_PROFILE", "qa")
-        .env("VMUX_QA_PATHS_CHILD", directory.path())
-        .env_remove("VMUX_TEST")
-        .status()
-        .unwrap();
-    assert!(status.success());
-    let config = directory.path().join("config/tools.ron");
-    let manifest = ToolsManifest::read(&config).unwrap();
-    assert_eq!(manifest.dotfiles.packages, ["qa"]);
-    assert_eq!(
-        std::fs::read(directory.path().join("profiles/qa/home/.vmx-qa")).unwrap(),
-        b"copied input"
-    );
-    assert_eq!(std::fs::read(&live).ok(), before);
-}
 
 struct TaskFixture {
     app: App,
@@ -465,9 +388,9 @@ fn legacy_tools_toml_migrates_packages_dotfiles_and_mcp_idempotently() {
     assert!(!tools_dir.join("tools.toml").exists());
     assert!(tools_dir.join("tools.toml.migrated").is_file());
 
-    let mcp = crate::driver::storage::McpConfigStore::read(&config_dir).unwrap();
-    assert!(mcp.servers.contains_key("context7"));
-    assert!(mcp.servers.contains_key("filesystem"));
+    let mcp = std::fs::read_to_string(config_dir.join("mcp.ron")).unwrap();
+    assert!(mcp.contains("\"context7\""));
+    assert!(mcp.contains("\"filesystem\""));
 
     let mut updated = manifest.clone();
     crate::ToolsManifestMut(&mut updated).set_package("npm", "eslint", true);
@@ -669,17 +592,4 @@ fn package_imports_merge_without_removing_existing_desired_state() {
     assert_eq!(loaded.packages["npm"], ["eslint", "existing"]);
     assert_eq!(loaded.packages["homebrew-formula"], ["ripgrep"]);
     assert_eq!(loaded.packages["homebrew-cask"], ["ghostty"]);
-}
-
-#[cfg(host)]
-#[test]
-fn tool_runtime_composes_when_mcp_registry_is_already_registered() {
-    let mut app = App::new();
-    app.add_plugins((
-        bevy_app::TaskPoolPlugin::default(),
-        McpRegistryPlugin,
-        ToolRuntimePlugin,
-    ));
-    assert!(app.is_plugin_added::<McpRegistryPlugin>());
-    assert!(app.is_plugin_added::<ToolRuntimePlugin>());
 }

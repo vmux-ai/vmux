@@ -3,10 +3,11 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_artifact::http::Get;
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 use vmux_job::{JobRequest, JobResult};
-use vmux_tool::io::{Get, ReadFile, WriteFile};
+use vmux_tool::io::{ReadFile, WriteFile};
 
 use super::registry::{Registry, RegistryAgent};
 use crate::policy::{AcpRegistryPolicy, PolicyLoaded};

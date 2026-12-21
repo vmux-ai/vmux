@@ -36,9 +36,6 @@ where
     E: Clone + From<String> + Send + Sync + 'static,
 {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<QueryRuntimePlugin>() {
-            app.add_plugins(QueryRuntimePlugin);
-        }
         if app.world().contains_resource::<RegisteredCache<K, V, E>>() {
             return;
         }
@@ -76,6 +73,13 @@ where
             (dispatch::<K, V, E>, retry_due::<K, V, E>)
                 .chain()
                 .in_set(QuerySet::Dispatch),
+        );
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<QueryRuntimePlugin>(),
+            "QueryCachePlugin requires QueryRuntimePlugin"
         );
     }
 

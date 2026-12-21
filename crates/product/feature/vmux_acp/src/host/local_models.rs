@@ -6,6 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::{AgentModels, CommandBarPage, ProviderHealth};
 use vmux_api::session::ModelOptionEntry;
+use vmux_artifact::http::LoopbackGet;
 use vmux_command::{ContributedAgentModels, ContributedPage, WriteCommandBarSnapshots};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState, OperationTarget};
@@ -13,7 +14,6 @@ use vmux_i18n::{TranslationValue, translate, translate_with};
 use vmux_job::{JobRequest, JobResult};
 use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_session::{AgentId, Route as SessionRoute, Session};
-use vmux_tool::io::{LoopbackGet, ObservationIoPlugin};
 
 const PROBE_INTERVAL: Duration = Duration::from_secs(15);
 const PROBE_LIMIT_BYTES: usize = 256 * 1024;
@@ -24,9 +24,6 @@ pub(super) struct LocalModelsPlugin;
 
 impl Plugin for LocalModelsPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<ObservationIoPlugin>() {
-            app.add_plugins(ObservationIoPlugin);
-        }
         if !app.is_plugin_added::<TimePlugin>() {
             app.add_plugins(TimePlugin);
         }
@@ -524,7 +521,7 @@ fn publish_providers(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_tool::io::FileBytes;
+    use vmux_artifact::http::HttpBytes;
 
     #[test]
     fn local_provider_detection_allows_local_and_blocks_cloud() {
@@ -612,7 +609,7 @@ mod tests {
             OperationTarget::new(endpoint),
             OperationState::Running,
             LocalModelProbe,
-            JobResult::<LoopbackGet>(Ok(Ok(FileBytes(Some(body))))),
+            JobResult::<LoopbackGet>(Ok(Ok(HttpBytes(Some(body))))),
         ));
 
         app.update();
@@ -654,7 +651,7 @@ mod tests {
             OperationTarget::new(endpoint),
             OperationState::Running,
             LocalModelProbe,
-            JobResult::<LoopbackGet>(Ok(Ok(FileBytes(Some(body))))),
+            JobResult::<LoopbackGet>(Ok(Ok(HttpBytes(Some(body))))),
         ));
         app.update();
         assert_eq!(

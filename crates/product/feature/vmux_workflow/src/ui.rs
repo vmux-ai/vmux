@@ -20,7 +20,7 @@ use logs::LogStream;
 mod dag;
 mod logs;
 
-#[cfg(feature = "host")]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 #[vmux_page::page(
     component = Page,
     states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::WorkflowUiState],

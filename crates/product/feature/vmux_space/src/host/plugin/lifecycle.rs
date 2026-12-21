@@ -3,12 +3,11 @@ use std::collections::HashSet;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_command::ReadCommandRequests;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::StartupPageUrl;
 use vmux_ecs::{
-    ActivateRequest, Active, EffectiveStartupUrl, Order, PageMetadata, PageOpenRequest,
-    PageOpenTarget, RenameRequest,
+    ActivateRequest, Active, DomainSet, EffectiveStartupUrl, Order, PageMetadata, PageOpenRequest,
+    PageOpenTarget, PipelinePlugin, RenameRequest,
 };
 use vmux_layout::space::{EffectiveStartupDir, FocusedSpace, Space, SpaceId, SpaceOfflineMode};
 use vmux_layout::stack::{FocusedStack, Stack};
@@ -30,7 +29,8 @@ pub(super) struct SpaceLifecyclePlugin;
 
 impl Plugin for SpaceLifecyclePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<OpenRequest>()
+        app.add_plugins(PipelinePlugin)
+            .add_message::<OpenRequest>()
             .add_message::<ToggleOfflineRequest>()
             .add_message::<SpaceOfflineModeRequest>()
             .add_message::<TabLayoutSpawnRequest>()
@@ -42,7 +42,7 @@ impl Plugin for SpaceLifecyclePlugin {
             .add_observer(set_offline_mode)
             .add_systems(
                 Update,
-                (handle_open_in_new, handle_toggle_offline).in_set(ReadCommandRequests),
+                (handle_open_in_new, handle_toggle_offline).in_set(DomainSet::Domain),
             );
     }
 }

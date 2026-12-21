@@ -7,7 +7,17 @@ use async_lock::{Semaphore, SemaphoreGuardArc};
 use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
 
-use crate::dotfiles::DotfilesManifest;
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DotfilesManifest {
+    #[serde(default)]
+    pub packages: Vec<String>,
+}
+
+impl DotfilesManifest {
+    pub fn is_empty(&self) -> bool {
+        self.packages.is_empty()
+    }
+}
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolsManifest {
@@ -213,13 +223,13 @@ impl PartialEq for ToolStore {
 impl Eq for ToolStore {}
 
 #[derive(Clone)]
-pub(crate) struct Lease {
+pub struct Lease {
     execution: Arc<Execution>,
     guard: Option<Arc<SemaphoreGuardArc>>,
 }
 
 impl Lease {
-    pub(crate) fn matches(&self, store: &ToolStore) -> bool {
+    pub fn matches(&self, store: &ToolStore) -> bool {
         Arc::ptr_eq(&self.execution, &store.execution)
     }
 }
@@ -291,11 +301,11 @@ pub struct ToolStoreOps<'a>(pub &'a ToolStore);
 
 impl<'a> ToolStoreOps<'a> {
     #[cfg(any(host, test))]
-    pub(crate) fn is_busy(self) -> bool {
+    pub fn is_busy(self) -> bool {
         self.0.execution.permit.try_acquire().is_none()
     }
 
-    pub(crate) fn lease(self) -> Option<Lease> {
+    pub fn lease(self) -> Option<Lease> {
         Some(Lease {
             execution: Arc::clone(&self.0.execution),
             guard: Some(Arc::new(self.0.execution.permit.try_acquire_arc()?)),
@@ -303,7 +313,7 @@ impl<'a> ToolStoreOps<'a> {
     }
 
     #[cfg(any(not(target_os = "ios"), test))]
-    pub(crate) async fn lease_async(self) -> Lease {
+    pub async fn lease_async(self) -> Lease {
         Lease {
             execution: Arc::clone(&self.0.execution),
             guard: Some(Arc::new(self.0.execution.permit.acquire_arc().await)),
@@ -311,7 +321,7 @@ impl<'a> ToolStoreOps<'a> {
     }
 
     #[cfg(any(host, test))]
-    pub(crate) fn bind_waker(self, waker: Waker) {
+    pub fn bind_waker(self, waker: Waker) {
         let mut current = self.0.execution.waker.lock().unwrap();
         if current
             .as_ref()
@@ -328,10 +338,6 @@ impl<'a> ToolStoreOps<'a> {
 
     pub fn config_dir(self) -> &'a Path {
         &self.0.config_dir
-    }
-
-    pub fn mcp_config_path(self) -> PathBuf {
-        self.0.config_dir.join("mcp.ron")
     }
 
     pub fn root(self) -> PathBuf {
