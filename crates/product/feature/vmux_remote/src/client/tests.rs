@@ -34,11 +34,11 @@ use crate::client::connection::{
 use crate::client::credentials::Credentials;
 use crate::client::host::{MobileHost, MountLease};
 use crate::client::io::{
-    CloseConnectionJob, CloseConnectionReceipt, ConnectionHandle, CreateChatJob, CreateChatReceipt,
-    LoadCredentialsJob, LoadCredentialsReceipt, OpenConnectionJob, OpenConnectionReceipt,
-    OpenStreamJob, OpenStreamReceipt, PersistCredentialsJob, PersistCredentialsReceipt,
-    ReadAgentsJob, ReadAgentsReceipt, ReadMediaJob, ReadMediaReceipt, ReadModelsJob,
-    ReadModelsReceipt, ReadSessionsJob, ReadSessionsReceipt, ReadStreamEventJob,
+    ApiError, CloseConnectionJob, CloseConnectionReceipt, ConnectionHandle, CreateChatJob,
+    CreateChatReceipt, LoadCredentialsJob, LoadCredentialsReceipt, OpenConnectionJob,
+    OpenConnectionReceipt, OpenStreamJob, OpenStreamReceipt, PersistCredentialsJob,
+    PersistCredentialsReceipt, ReadAgentsJob, ReadAgentsReceipt, ReadMediaJob, ReadMediaReceipt,
+    ReadModelsJob, ReadModelsReceipt, ReadSessionsJob, ReadSessionsReceipt, ReadStreamEventJob,
     ReadStreamEventReceipt, ReadUpgradedCredentialJob, ReadUpgradedCredentialReceipt,
     RemoveCredentialsJob, ResetConnectionJob, ResetConnectionReceipt, SendPromptJob,
     SendPromptReceipt, StreamCancel, StreamHandle, StreamReadOutcome,
@@ -53,7 +53,6 @@ use crate::client::session::{
 use crate::client::stream::{
     StreamReconnect, StreamReconnectDeadline, StreamSession, StreamTerminalRefusal,
 };
-use crate::driver::remote::ApiError;
 
 struct MobileChatSinkPlugin;
 

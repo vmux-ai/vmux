@@ -16,11 +16,10 @@ use super::{
 use crate::client::catalog::{ReconcileAgents, ReconcileSessions};
 use crate::client::credentials::CredentialsPath;
 use crate::client::io::{
-    PersistCredentialsJob, PersistCredentialsReceipt, ReadAgentsReceipt, ReadSessionsJob,
+    ApiError, PersistCredentialsJob, PersistCredentialsReceipt, ReadAgentsReceipt, ReadSessionsJob,
     ReadSessionsReceipt, ReadUpgradedCredentialReceipt, RemoveCredentialsReceipt,
 };
 use crate::client::{DecideSet, MaterializeAdoptSet};
-use crate::driver::remote::ApiError;
 
 pub(super) struct ConnectionSyncPlugin;
 

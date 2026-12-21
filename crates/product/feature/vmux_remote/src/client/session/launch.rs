@@ -19,9 +19,10 @@ use crate::client::connection::{
     ActiveConnectionHandle, ClientOperationSequence, ConnectionNotice, ConnectionSource,
     MobileRoot, SourceEpoch, SourceUnauthorized,
 };
-use crate::client::io::{CreateChatJob, CreateChatReceipt, ReadSessionsJob, ReadSessionsReceipt};
+use crate::client::io::{
+    ApiError, CreateChatJob, CreateChatReceipt, ReadSessionsJob, ReadSessionsReceipt,
+};
 use crate::client::{DecideSet, MaterializeAdoptSet};
-use crate::driver::remote::ApiError;
 
 pub(super) struct SessionLaunchPlugin;
 

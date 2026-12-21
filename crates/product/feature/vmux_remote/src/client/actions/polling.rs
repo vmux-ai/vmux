@@ -20,10 +20,9 @@ use crate::client::connection::{
     ActiveConnectionHandle, AuthStage, ConnectionSource, MobileRoot, SourceEpoch,
     SourceUnauthorized,
 };
-use crate::client::io::{ReadMediaJob, ReadMediaReceipt, ReadTeamJob, ReadTeamReceipt};
+use crate::client::io::{ApiError, ReadMediaJob, ReadMediaReceipt, ReadTeamJob, ReadTeamReceipt};
 use crate::client::session::{SelectedSession, SessionGeneration};
 use crate::client::{DecideSet, MaterializeAdoptSet};
-use crate::driver::remote::ApiError;
 
 pub(super) struct TeamPoll;
 

@@ -17,12 +17,11 @@ use crate::client::connection::{
     ActiveConnectionHandle, ConnectionSource, MobileRoot, SourceEpoch, SourceUnauthorized,
 };
 use crate::client::io::{
-    ApproveCallReceipt, CancelChatReceipt, ReadModelsJob, ReadModelsReceipt,
+    ApiError, ApproveCallReceipt, CancelChatReceipt, ReadModelsJob, ReadModelsReceipt,
     SelectRemoteModelReceipt, SendPromptReceipt, SetRemoteEffortReceipt,
 };
 use crate::client::session::{SelectedSession, SessionGeneration};
 use crate::client::{DecideSet, MaterializeAdoptSet};
-use crate::driver::remote::ApiError;
 
 pub(super) struct ModelPoll;
 

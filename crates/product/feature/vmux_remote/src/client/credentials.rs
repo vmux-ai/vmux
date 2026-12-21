@@ -7,7 +7,7 @@ use vmux_profile::RemoteAppPaths;
 use vmux_transport::{ClientCredential, DeviceId, PairingLink, PairingLinkError};
 use vmux_ui::i18n::translate;
 
-use crate::driver::credentials::{CredentialsFile, CredentialsFileIo};
+use crate::client::io::Endpoint;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CredentialsPath(pub(crate) Option<PathBuf>);
@@ -34,29 +34,7 @@ pub(crate) struct Credentials {
 }
 
 impl Credentials {
-    pub(crate) fn load(path: &CredentialsPath) -> Result<Option<Credentials>, String> {
-        let Some(path) = path.0.as_ref() else {
-            return Ok(None);
-        };
-        CredentialsFile::load_ron_or_migrate_json(path)
-    }
-
-    pub(crate) fn save(path: &CredentialsPath, credentials: &Credentials) -> Result<(), String> {
-        let path = path
-            .0
-            .as_ref()
-            .ok_or_else(|| "credentials path unavailable".to_string())?;
-        CredentialsFileIo(path).save_ron(credentials)
-    }
-
-    pub(crate) fn remove(path: &CredentialsPath) -> Result<(), String> {
-        let Some(path) = path.0.as_ref() else {
-            return Ok(());
-        };
-        CredentialsFile::remove(path)
-    }
-
-    pub(crate) fn endpoint(&self) -> Option<crate::driver::quic::Endpoint> {
+    pub(crate) fn endpoint(&self) -> Option<Endpoint> {
         if self.fingerprint.is_empty()
             || self.device.is_empty()
             || self.client_id.as_str().is_empty()
@@ -67,7 +45,7 @@ impl Credentials {
         let parsed = Url::parse(&self.base_url).ok()?;
         let host = parsed.host_str()?;
         let port = parsed.port().unwrap_or(443);
-        Some(crate::driver::quic::Endpoint {
+        Some(Endpoint {
             address: format!("{host}:{port}"),
             relay_token: self.relay_token.clone(),
             credential,
@@ -120,7 +98,7 @@ impl Credentials {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::driver::remote::Api;
+    use crate::client::io::QuicSession;
 
     #[test]
     fn a_pairing_link_carries_the_certificate_fingerprint() {
@@ -151,7 +129,7 @@ mod tests {
         assert!(credentials.fingerprint.is_empty());
         assert_eq!(credentials.relay_token, "secret");
         assert!(
-            Api::new(credentials).is_err(),
+            QuicSession::new(credentials).is_err(),
             "an unpinned pairing must be refused, not silently downgraded"
         );
     }
@@ -218,51 +196,5 @@ mod tests {
 
         assert_eq!(credentials.base_url, "http://localhost:8787/r/device-1");
         assert_eq!(credentials.relay_token, "secret");
-    }
-
-    #[test]
-    fn credential_write_and_remove_failures_are_observable() {
-        let root = std::env::temp_dir().join(format!("vmux-mobile-cred-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
-        let directory_target = root.join("as-dir");
-        std::fs::create_dir_all(&directory_target).unwrap();
-        let storage = CredentialsPath(Some(directory_target));
-        let credentials = Credentials {
-            base_url: "https://mac.example.ts.net".to_string(),
-            relay_token: "relay".to_string(),
-            credential: Some(ClientCredential::Device("device-tok".to_string())),
-            client_id: DeviceId::new("phone-1"),
-            fingerprint: "abcd".to_string(),
-            device: "mac-1".to_string(),
-        };
-
-        assert!(Credentials::save(&storage, &credentials).is_err());
-        assert!(Credentials::remove(&storage).is_err());
-
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn legacy_pairing_json_migrates_to_ron_with_backup() {
-        let dir = tempfile::tempdir().unwrap();
-        let legacy = dir.path().join("pairing.json");
-        let canonical = dir.path().join("pairing.ron");
-        let original = Credentials {
-            base_url: "https://mac.example.ts.net".to_string(),
-            relay_token: "relay-tok".to_string(),
-            credential: Some(ClientCredential::Device("device-tok".to_string())),
-            client_id: DeviceId::new("phone-1"),
-            fingerprint: "abcd".to_string(),
-            device: "mac-1".to_string(),
-        };
-        std::fs::write(&legacy, serde_json::to_string(&original).unwrap()).unwrap();
-
-        let loaded = Credentials::load(&CredentialsPath(Some(canonical.clone())))
-            .unwrap()
-            .unwrap();
-        assert_eq!(loaded, original);
-        assert!(canonical.is_file());
-        assert!(!legacy.exists());
-        assert!(dir.path().join("pairing.json.migrated").is_file());
     }
 }
