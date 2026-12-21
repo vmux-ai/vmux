@@ -21,7 +21,7 @@ use canonicalize::{CanonicalizationChanges, ProviderSessionCandidate};
 pub(crate) use client::MetadataClientPlugin;
 #[cfg(host)]
 pub(crate) use metadata::MetadataPlugin;
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 pub(crate) use retention::ArchiveWrites;
 #[cfg(host)]
 pub use retention::ProviderSessionTombstones;

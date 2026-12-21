@@ -3,9 +3,9 @@ use std::path::Path;
 
 use base64::Engine;
 
-use crate::platform::{Host, SessionPlatform};
+use super::{Host, SessionPlatform};
 
-pub struct MediaThumbnail;
+pub enum MediaThumbnail {}
 
 impl MediaThumbnail {
     pub const SOURCE_LIMIT: u64 = 25 * 1024 * 1024;

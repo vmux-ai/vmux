@@ -1,12 +1,13 @@
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, PreStartup, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use vmux_channel::{AsyncChannelPlugin, MessageSender};
 use vmux_path::PathIdentity;
 
-use crate::driver::watch::{WatchDriver, WatchIo};
 use crate::watch::{
     FileWatch, FileWatchEvent, FileWatchReconciled, FileWatchSet, WatchError, WatchMode,
     WatchReset, Watching,
@@ -34,11 +35,68 @@ impl Plugin for WatchRuntimePlugin {
     }
 }
 
+struct WatchHandle(RecommendedWatcher);
+
 #[derive(Resource, Default)]
 pub(crate) struct WatchedPaths(pub(crate) HashMap<PathBuf, WatchMode>);
 
+#[derive(SystemParam)]
+struct WatchControl<'w> {
+    handle: Option<NonSendMut<'w, WatchHandle>>,
+    registered: ResMut<'w, WatchedPaths>,
+}
+
+impl WatchControl<'_> {
+    fn is_ready(&self) -> bool {
+        self.handle.is_some()
+    }
+
+    fn unwatch(&mut self, path: &Path) -> Result<(), String> {
+        let Some(handle) = self.handle.as_mut() else {
+            return Ok(());
+        };
+        match handle.0.unwatch(path) {
+            Ok(()) => Ok(()),
+            Err(error) if matches!(error.kind, notify::ErrorKind::WatchNotFound) => Ok(()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    fn watch(&mut self, path: &Path, mode: WatchMode) -> Result<(), String> {
+        let Some(handle) = self.handle.as_mut() else {
+            return Ok(());
+        };
+        let recursive = match mode {
+            WatchMode::NonRecursive => RecursiveMode::NonRecursive,
+            WatchMode::Recursive => RecursiveMode::Recursive,
+        };
+        handle
+            .0
+            .watch(path, recursive)
+            .map_err(|error| error.to_string())
+    }
+
+    fn sync(&mut self, path: &Path, mode: WatchMode, reset: bool) -> Result<bool, String> {
+        match self.registered.0.get(path).copied() {
+            Some(current) if current == mode && !reset => Ok(false),
+            Some(_) => {
+                self.unwatch(path)?;
+                self.registered.0.remove(path);
+                self.watch(path, mode)?;
+                self.registered.0.insert(path.to_path_buf(), mode);
+                Ok(true)
+            }
+            None => {
+                self.watch(path, mode)?;
+                self.registered.0.insert(path.to_path_buf(), mode);
+                Ok(true)
+            }
+        }
+    }
+}
+
 fn start(world: &mut World) {
-    if world.contains_non_send::<WatchDriver>() {
+    if world.contains_non_send::<WatchHandle>() {
         return;
     }
     let Some(sender) = world
@@ -47,9 +105,14 @@ fn start(world: &mut World) {
     else {
         return;
     };
-    match WatchIo::open(sender) {
-        Ok(driver) => {
-            world.insert_non_send(driver);
+    let watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
+        if let Some(event) = FileWatchEvent::from_notify(result) {
+            let _ = vmux_channel::MessageSenderOps(&sender).send(event);
+        }
+    });
+    match watcher {
+        Ok(watcher) => {
+            world.insert_non_send(WatchHandle(watcher));
         }
         Err(error) => tracing::warn!("file watcher init failed: {error}"),
     }
@@ -113,14 +176,13 @@ type WatchEntries<'w, 's> = Query<
 
 fn reconcile(
     watches: WatchEntries,
-    driver: Option<NonSendMut<WatchDriver>>,
-    mut registered: ResMut<WatchedPaths>,
+    mut control: WatchControl,
     mut reconciled: MessageWriter<FileWatchReconciled>,
     mut commands: Commands,
 ) {
-    let Some(mut driver) = driver else {
+    if !control.is_ready() {
         return;
-    };
+    }
     let mut desired: HashMap<PathBuf, (WatchMode, bool)> = HashMap::new();
     let mut groups: HashMap<PathBuf, Vec<Entity>> = HashMap::new();
     for (entity, watch, _, reset, _) in &watches {
@@ -132,37 +194,22 @@ fn reconcile(
         entry.1 |= reset;
         groups.entry(path).or_default().push(entity);
     }
-    let stale: Vec<PathBuf> = registered
+    let stale: Vec<PathBuf> = control
+        .registered
         .0
         .keys()
         .filter(|path| !desired.contains_key(*path))
         .cloned()
         .collect();
     for path in stale {
-        if let Err(error) = WatchIo::unwatch(&mut driver, &path) {
+        if let Err(error) = control.unwatch(&path) {
             tracing::warn!(path = %path.display(), "file unwatch failed: {error}");
         }
-        registered.0.remove(&path);
+        control.registered.0.remove(&path);
     }
     for (path, (mode, reset)) in desired {
         let entities = &groups[&path];
-        let sync = match registered.0.get(&path).copied() {
-            Some(current) if current == mode && !reset => Ok(false),
-            Some(_) => WatchIo::unwatch(&mut driver, &path)
-                .and_then(|()| {
-                    registered.0.remove(&path);
-                    WatchIo::watch(&mut driver, &path, mode)
-                })
-                .map(|()| {
-                    registered.0.insert(path.clone(), mode);
-                    true
-                }),
-            None => WatchIo::watch(&mut driver, &path, mode).map(|()| {
-                registered.0.insert(path.clone(), mode);
-                true
-            }),
-        };
-        match sync {
+        match control.sync(&path, mode, reset) {
             Ok(synced) => {
                 let mut became_watching = synced;
                 for &entity in entities {
@@ -184,7 +231,7 @@ fn reconcile(
                 }
             }
             Err(message) => {
-                let still_watching = registered.0.contains_key(&path);
+                let still_watching = control.registered.0.contains_key(&path);
                 for &entity in entities {
                     let Ok((_, _, _, _, error)) = watches.get(entity) else {
                         continue;

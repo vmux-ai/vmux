@@ -7,10 +7,10 @@ use vmux_ecs::{
 use vmux_job::{JobOwner, JobOwnerOps, JobPlugin, JobRequest, JobResult, JobSet};
 
 use super::codec::Content;
+use super::file::FileJob;
 use super::{
     AgentPreferences, Drain, File, FilePath, Kind, Loaded, ModelSelectionSet, Queued, Ready, Root,
 };
-use crate::driver::preferences::FileJob;
 
 pub(super) struct SyncPlugin;
 

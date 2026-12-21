@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use bevy_ecs::reflect::ReflectComponent;
 use bevy_reflect::std_traits::ReflectDefault;
 
+use crate::platform::{DigestPlatform, Host};
+
 #[vmux_ecs::component(reflect = "vmux_ecs", default, ord, hash)]
 pub struct FilePath(PathBuf);
 
@@ -114,11 +116,11 @@ pub struct ContentDigest(String);
 
 impl ContentDigest {
     pub fn sha256(bytes: &[u8]) -> Self {
-        crate::driver::resource_path::ContentDigestIo::sha256(bytes)
+        Host::sha256(bytes)
     }
 
     pub fn from_file(path: impl AsRef<Path>) -> std::io::Result<Self> {
-        crate::driver::resource_path::ContentDigestIo::from_file(path)
+        Host::digest_file(path)
     }
 
     pub fn parse(raw: &str) -> Result<Self, String> {

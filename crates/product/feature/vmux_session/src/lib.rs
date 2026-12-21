@@ -6,7 +6,7 @@ extern crate self as vmux_session;
 #[cfg(host)]
 use bevy_app::{App, Plugin};
 
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 pub use catalog::SessionCatalog;
 pub use catalog::{
     ArchiveState, CatalogSnapshot, ProviderSession, SessionAge, SessionSummary,
@@ -18,8 +18,6 @@ pub use conversation::{
     MaterializedEvent, Member, MessageContent, MessageDelivery, OperationCommitted,
     OperationReceived, SnapshotReceived, Transcript, TranscriptReadySet, Transcripts,
 };
-#[cfg(all(host, feature = "thumbnail"))]
-pub use driver::thumbnail::MediaThumbnail;
 #[cfg(host)]
 pub use history::{MoreRequest as ConversationHistoryMoreRequest, Window as ConversationHistory};
 #[cfg(feature = "app")]
@@ -43,6 +41,8 @@ pub use plan::{
     Plan, PlanChanges, PlanCommitted, PlanId, PlanItem, PlanItemId, PlanPlugin, PlanProjection,
     PlanRevision, PlanRuntimeBinding, PlanSet, PlanSource, PlanSourceItemId, PlanUpdateReceived,
 };
+#[cfg(all(host, feature = "thumbnail"))]
+pub use platform::thumbnail::MediaThumbnail;
 pub use queue::{
     PromptQueue, QueuePlugin, QueuedPrompt, QueuedPromptId, QueuedPromptReads, QueuedPrompts,
 };
@@ -82,11 +82,6 @@ pub struct Feature;
 
 #[cfg(any(feature = "app", feature = "ui"))]
 pub mod activity;
-#[cfg(any(
-    feature = "preferences",
-    all(host, any(feature = "app", feature = "thumbnail"))
-))]
-mod driver;
 #[cfg(any(feature = "app", feature = "ui"))]
 pub mod event;
 #[cfg(feature = "app")]

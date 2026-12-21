@@ -20,6 +20,7 @@ use crate as vmux_session;
 use crate::event::{
     ChatAttachPaths, ChatAttachment, ChatAttachments, ChatComposerMedia, ChatRemoveAttachment,
 };
+use crate::platform::video::Source as VideoSource;
 
 pub(super) struct AttachmentsPlugin;
 
@@ -46,7 +47,7 @@ pub struct ChatAttachmentHydrationRequest {
 struct ChatComposerMediaProjection(ChatComposerMedia);
 
 #[derive(Component, Default)]
-struct CommandBarVideos(HashMap<String, crate::driver::video::Source>);
+struct CommandBarVideos(HashMap<String, VideoSource>);
 
 #[derive(SystemParam)]
 struct NonSessionAttachmentDelivery<'w, 's> {
@@ -60,8 +61,8 @@ impl NonSessionAttachmentDelivery<'_, '_> {
         webview: Entity,
         delivery: ChatAttachmentDelivery,
         attachments: Vec<ChatAttachment>,
-        videos: HashMap<String, crate::driver::video::Source>,
-        inserted_videos: &mut HashMap<Entity, HashMap<String, crate::driver::video::Source>>,
+        videos: HashMap<String, VideoSource>,
+        inserted_videos: &mut HashMap<Entity, HashMap<String, VideoSource>>,
     ) {
         if !videos.is_empty() {
             if let Ok(mut retained) = self.videos.get_mut(webview) {
@@ -289,8 +290,7 @@ fn drain(
     mut delivery: NonSessionAttachmentDelivery,
     wake: Option<Res<vmux_ecs::JobWake>>,
 ) {
-    let mut inserted_videos: HashMap<Entity, HashMap<String, crate::driver::video::Source>> =
-        HashMap::new();
+    let mut inserted_videos: HashMap<Entity, HashMap<String, VideoSource>> = HashMap::new();
     for (entity, mut pending) in &mut tasks {
         let Some(result) = vmux_ecs::TaskPoll(wake.as_deref()).poll(&mut pending.task) else {
             continue;

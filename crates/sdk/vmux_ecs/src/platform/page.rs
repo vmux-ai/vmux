@@ -4,15 +4,14 @@ use std::path::{Path, PathBuf};
 
 use bevy_asset::io::embedded::EmbeddedAssetRegistry;
 
+use super::{EcsPlatform, Host};
 use crate::page::PageManifest;
-use crate::platform::{EcsPlatform, Host};
 
-pub(crate) struct PageAssets;
-
-impl PageAssets {
+pub(crate) trait PageAssetsPlatform: EcsPlatform {
     const MAX_EMBED_DEPTH: usize = 32;
     const MAX_EMBED_ASSET_BYTES: u64 = 32 * 1024 * 1024;
-    pub(crate) fn default_document(host: &str, index: &str) -> String {
+
+    fn default_document(host: &str, index: &str) -> String {
         let host = host.trim().trim_matches('/');
         if host.is_empty() {
             return index.to_string();
@@ -20,13 +19,13 @@ impl PageAssets {
         format!("{host}/{index}")
     }
 
-    pub(crate) fn current_resources() -> Option<PathBuf> {
+    fn current_resources() -> Option<PathBuf> {
         std::env::current_exe()
             .ok()
             .and_then(|exe| Self::resources_from_exe(&exe))
     }
 
-    pub(crate) fn resources_from_exe(exe: &Path) -> Option<PathBuf> {
+    fn resources_from_exe(exe: &Path) -> Option<PathBuf> {
         let macos = exe.parent()?;
         if macos.file_name()? != "MacOS" {
             return None;
@@ -38,7 +37,7 @@ impl PageAssets {
         Some(contents.join("Resources"))
     }
 
-    pub(crate) fn packaged_root(resources: Option<&Path>, host: &str) -> Option<PathBuf> {
+    fn packaged_root(resources: Option<&Path>, host: &str) -> Option<PathBuf> {
         let host = host.trim().trim_matches('/');
         if host.is_empty() {
             return None;
@@ -52,22 +51,22 @@ impl PageAssets {
         shared.is_dir().then_some(shared)
     }
 
-    pub(crate) fn root(manifest: &PageManifest, resources: Option<&Path>) -> PathBuf {
+    fn page_root(manifest: &PageManifest, resources: Option<&Path>) -> PathBuf {
         Self::packaged_root(resources, manifest.asset_host)
             .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../vmux_ui/dist"))
     }
 
-    pub(crate) fn embed(
+    fn embed_page_assets(
         registry: &mut EmbeddedAssetRegistry,
         manifest: &PageManifest,
         root: &Path,
     ) -> std::io::Result<()> {
         let host = manifest.asset_host.trim().trim_matches('/');
         let prefix = (!host.is_empty()).then(|| PathBuf::from(host));
-        Self::embed_dir(registry, root, root, prefix.as_deref(), 0)
+        Self::embed_page_dir(registry, root, root, prefix.as_deref(), 0)
     }
 
-    fn embed_dir(
+    fn embed_page_dir(
         registry: &mut EmbeddedAssetRegistry,
         root: &Path,
         current: &Path,
@@ -91,7 +90,7 @@ impl PageAssets {
                 continue;
             }
             if meta.file_type().is_dir() {
-                Self::embed_dir(registry, root, &path, prefix, depth + 1)?;
+                Self::embed_page_dir(registry, root, &path, prefix, depth + 1)?;
                 continue;
             }
             if !meta.file_type().is_file() || meta.len() > Self::MAX_EMBED_ASSET_BYTES {
@@ -104,7 +103,7 @@ impl PageAssets {
             let embedded = prefix.map_or(relative.clone(), |prefix| prefix.join(&relative));
             let mut options = OpenOptions::new();
             options.read(true);
-            Host::apply_nofollow_nonblock_flags(&mut options);
+            Self::apply_nofollow_nonblock_flags(&mut options);
             let Ok(file) = options.open(&path) else {
                 continue;
             };
@@ -128,6 +127,8 @@ impl PageAssets {
         Ok(())
     }
 }
+
+impl PageAssetsPlatform for Host {}
 
 #[cfg(all(test, unix))]
 mod tests {
@@ -162,6 +163,6 @@ mod tests {
             reports_title: false,
             placement: crate::page::PagePlacement::DEFAULT,
         };
-        PageAssets::embed(&mut registry, &manifest, dir.path()).unwrap();
+        Host::embed_page_assets(&mut registry, &manifest, dir.path()).unwrap();
     }
 }

@@ -1,37 +1,37 @@
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 use bevy_ecs::prelude::*;
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 use bevy_ecs::system::SystemParam;
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 use std::collections::{HashMap, HashSet};
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 use vmux_ecs::{ArchivedAt, CreatedAt, Cwd, Description, LastActivatedAt, Order, Terminal};
 
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 use changes::CatalogChanges;
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 use summary::ConversationPreview;
 pub use summary::{
     ArchiveState, CatalogSnapshot, ProviderSession, SessionAge, SessionSummary,
     SessionSummaryProjection, StageSummary,
 };
 
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 use crate::model::{ArchiveWrites, ProviderSessionKey, ProviderSessionTombstones, SourceUpdatedAt};
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 use crate::{
     AgentConversationTitle, AgentFamily, AgentId, ProviderArchive, ProviderKind, ProviderSessionId,
     ProviderStage, RunState, Session, SessionDuplicate, SessionId, Stage, StageChangedAt,
     StageDefinition, StageId, Transcripts,
 };
 
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 mod changes;
 mod summary;
-#[cfg(all(test, host))]
+#[cfg(all(test, host, feature = "app"))]
 mod tests;
 
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 type SessionCatalogQuery<'w, 's> = Query<
     'w,
     's,
@@ -57,7 +57,7 @@ type SessionCatalogQuery<'w, 's> = Query<
     (With<Session>, Without<SessionDuplicate>),
 >;
 
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 type LinkedSessions<'w, 's> = Query<
     'w,
     's,
@@ -65,7 +65,7 @@ type LinkedSessions<'w, 's> = Query<
     (With<Session>, Without<SessionDuplicate>),
 >;
 
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 type StageCatalog<'w, 's> = Query<
     'w,
     's,
@@ -78,7 +78,7 @@ type StageCatalog<'w, 's> = Query<
     With<StageDefinition>,
 >;
 
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 type ProviderStages<'w, 's> = Query<
     'w,
     's,
@@ -92,7 +92,7 @@ type ProviderStages<'w, 's> = Query<
     With<ProviderStage>,
 >;
 
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 type ProviderArchives<'w, 's> = Query<
     'w,
     's,
@@ -105,7 +105,7 @@ type ProviderArchives<'w, 's> = Query<
     With<ProviderArchive>,
 >;
 
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 #[derive(SystemParam)]
 pub(crate) struct CatalogSources<'w, 's> {
     sessions: SessionCatalogQuery<'w, 's>,
@@ -119,14 +119,14 @@ pub(crate) struct CatalogSources<'w, 's> {
     transcripts: Transcripts<'w, 's>,
 }
 
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 #[derive(SystemParam)]
 pub struct SessionCatalog<'w, 's> {
     sources: CatalogSources<'w, 's>,
     changes: CatalogChanges<'w, 's>,
 }
 
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 impl SessionCatalog<'_, '_> {
     pub fn is_changed(&mut self) -> bool {
         let providers = self.sources.providers.is_changed();
@@ -145,7 +145,7 @@ impl SessionCatalog<'_, '_> {
     }
 }
 
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 impl CatalogSources<'_, '_> {
     pub(crate) fn snapshot(&self) -> CatalogSnapshot {
         self.view_snapshot(&HashSet::new())

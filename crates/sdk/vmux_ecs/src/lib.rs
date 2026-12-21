@@ -151,7 +151,6 @@ pub mod browser;
 pub mod cli;
 mod component;
 mod dirty;
-mod driver;
 #[cfg(feature = "contracts")]
 pub mod event;
 mod external_identity;
@@ -231,7 +230,7 @@ mod ui_state;
 pub mod update;
 #[cfg(feature = "clipboard")]
 pub mod clipboard {
-    pub use crate::driver::clipboard::Clipboard;
+    pub use crate::platform::clipboard::Clipboard;
 }
 #[cfg(all(host, feature = "watch"))]
 pub mod watch;

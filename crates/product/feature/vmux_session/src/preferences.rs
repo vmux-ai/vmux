@@ -20,6 +20,7 @@ use sync::{SubmitSet, SyncPlugin};
 mod apply;
 mod catalog;
 pub(crate) mod codec;
+pub(crate) mod file;
 mod state;
 mod sync;
 #[cfg(test)]
