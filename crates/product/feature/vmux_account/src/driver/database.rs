@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use vmux_ecs::record::{Receipt, Record};
 use vmux_job::BlockingCancellation;
 
+use crate::platform::{AccountPlatform, Host};
 use crate::{Commit, DirectoryObservation, Loaded, WriteFailure, WriteRequest};
 
 pub(crate) struct Database;
@@ -145,11 +146,7 @@ impl Database {
         }
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::custom_flags(
-            &mut options,
-            libc::O_NOFOLLOW | libc::O_NONBLOCK,
-        );
+        Host::apply_regular_read_flags(&mut options);
         let file = match options.open(path) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),

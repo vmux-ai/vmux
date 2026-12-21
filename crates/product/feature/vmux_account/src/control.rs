@@ -80,9 +80,7 @@ pub struct Unavailable(pub crate::Failure);
 #[derive(Message)]
 pub(crate) struct StoredKeyRequest {
     pub entity: Entity,
-    #[cfg(target_os = "macos")]
     pub data: std::path::PathBuf,
-    #[cfg(target_os = "macos")]
     pub scope: String,
 }
 

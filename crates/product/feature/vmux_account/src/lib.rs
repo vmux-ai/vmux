@@ -39,6 +39,8 @@ mod availability;
 mod catalog;
 mod connection;
 mod mutations;
+#[cfg(any(feature = "local", feature = "cloud", feature = "feature-flags"))]
+mod platform;
 mod profile;
 mod wire;
 

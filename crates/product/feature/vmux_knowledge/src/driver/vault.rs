@@ -4,10 +4,8 @@ use std::fs::OpenOptions;
 use std::io::{self, Read};
 use std::path::{Component as PathComponent, Path, PathBuf};
 
-#[cfg(unix)]
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-
 pub use super::memories::MemoriesDir;
+use crate::platform::{Host, KnowledgePlatform};
 
 #[derive(Clone, Component)]
 pub struct KnowledgeVault {
@@ -20,8 +18,7 @@ impl VaultIo {
     pub(super) fn read_regular_text(path: &Path, max_bytes: u64) -> io::Result<String> {
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+        Host::apply_regular_read_flags(&mut options);
         let file = options.open(path)?;
         let opened = file.metadata()?;
         if !opened.file_type().is_file() || opened.len() > max_bytes {
@@ -42,14 +39,8 @@ impl VaultIo {
         String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
     }
 
-    #[cfg(unix)]
     pub(super) fn apply_privacy(path: &Path, mode: u32) -> io::Result<()> {
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
-    }
-
-    #[cfg(not(unix))]
-    pub(super) fn apply_privacy(_path: &Path, _mode: u32) -> io::Result<()> {
-        Ok(())
+        Host::apply_privacy(path, mode)
     }
 
     #[cfg_attr(not(feature = "host"), allow(dead_code))]

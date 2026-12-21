@@ -30,6 +30,8 @@ mod driver;
 mod host;
 mod markdown;
 pub mod outline;
+#[cfg(not(target_os = "ios"))]
+mod platform;
 #[cfg(all(feature = "host", not(target_os = "ios")))]
 mod tool;
 

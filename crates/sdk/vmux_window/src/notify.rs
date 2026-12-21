@@ -2,8 +2,7 @@ use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::{Commands, Component, MessageReader, Name, Res, Resource, Single};
 use vmux_ecs::notify::OsNotify;
 
-#[cfg(target_os = "macos")]
-use crate::driver::notify::NativeNotifier;
+use crate::platform::{Host, WindowPlatform};
 
 #[derive(Resource, Clone, Debug)]
 pub struct NotificationConfig {
@@ -67,12 +66,9 @@ fn spawn_sequence(mut commands: Commands) {
 }
 
 fn request_notification_auth(config: Res<NotificationConfig>) {
-    #[cfg(target_os = "macos")]
     if !config.disabled {
-        NativeNotifier::request_auth();
+        Host::request_notification_auth();
     }
-    #[cfg(not(target_os = "macos"))]
-    let _ = &config;
 }
 
 fn post_os_notifications(
@@ -84,25 +80,15 @@ fn post_os_notifications(
         reader.clear();
         return;
     }
-    #[cfg(target_os = "macos")]
-    {
-        let events: Vec<OsNotify> = reader.read().cloned().collect();
-        if events.is_empty() {
-            return;
-        }
-        NativeNotifier::post(&events, || {
-            let seq = sequence.0;
-            sequence.0 = sequence.0.wrapping_add(1);
-            format!("{}-{seq}", config.identifier_prefix)
-        });
+    let events: Vec<OsNotify> = reader.read().cloned().collect();
+    if events.is_empty() {
+        return;
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = &config;
-        for _ in reader.read() {
-            sequence.0 = sequence.0.wrapping_add(1);
-        }
-    }
+    Host::post_notifications(&events, || {
+        let seq = sequence.0;
+        sequence.0 = sequence.0.wrapping_add(1);
+        format!("{}-{seq}", config.identifier_prefix)
+    });
 }
 
 #[cfg(test)]

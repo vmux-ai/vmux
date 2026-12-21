@@ -1,11 +1,10 @@
 use std::collections::HashMap;
 
-#[cfg(target_os = "macos")]
-use objc2_foundation::MainThreadMarker;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use vmux_menu::{EventDispatch, EventSender};
 
+use crate::platform::{Host, WindowPlatform};
 use crate::tray::{TrayConfig, TrayIconData, TrayItem};
 
 const TRAY_ICON_SIZE: u32 = 16;
@@ -119,31 +118,12 @@ impl TrayDriver {
 
 impl TrayRuntime {
     fn available(&self) -> bool {
-        #[cfg(target_os = "macos")]
-        {
-            MainThreadMarker::new().is_some()
-        }
-        #[cfg(target_os = "linux")]
-        {
-            if gtk::is_initialized() {
-                true
-            } else {
-                gtk::gdk::set_allowed_backends("x11");
-                gtk::init().is_ok()
-            }
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        {
-            true
-        }
+        Host::tray_available()
     }
 
     pub(crate) fn pump_events(&self) {
-        #[cfg(target_os = "linux")]
         if self.handle.is_some() {
-            while gtk::events_pending() {
-                gtk::main_iteration_do(false);
-            }
+            Host::pump_tray_events();
         }
     }
 
@@ -177,20 +157,6 @@ impl TrayRuntime {
             return Ok(());
         };
         let icon = Self::build_icon(data)?;
-        #[cfg(target_os = "macos")]
-        {
-            handle
-                .tray
-                .set_icon_with_as_template(Some(icon), as_template)
-                .map_err(|error| error.to_string())
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = as_template;
-            handle
-                .tray
-                .set_icon(Some(icon))
-                .map_err(|error| error.to_string())
-        }
+        Host::set_tray_icon(&handle.tray, icon, as_template)
     }
 }

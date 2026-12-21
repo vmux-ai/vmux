@@ -12,19 +12,22 @@ use crate::availability::SecureCredentials;
 use crate::cloud::transport::NativePeer;
 use crate::connection::{KeyMaterial, KeyPrepared, KeyRequest, Rejected};
 use crate::control::{StoredKeyPrepared, StoredKeyRequest};
+use crate::platform::{AccountPlatform, Host};
 use crate::{Connection, Failure, Root, Set};
 
 pub(crate) struct CredentialsPlugin;
 
 impl bevy_app::Plugin for CredentialsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            JobPlugin::<ReadKey>::default(),
-            JobPlugin::<ReadStoredKey>::default(),
-        ))
-        .add_systems(Update, (read, read_stored).in_set(Set::Dispatch))
-        .add_systems(Update, offer.in_set(Set::Publish))
-        .add_systems(Update, (receive, receive_stored).in_set(JobSet::Apply));
+        if Host::supports_secure_credentials() {
+            app.add_plugins((
+                JobPlugin::<ReadKey>::default(),
+                JobPlugin::<ReadStoredKey>::default(),
+            ))
+            .add_systems(Update, offer.in_set(Set::Publish))
+            .add_systems(Update, (receive, receive_stored).in_set(JobSet::Apply));
+        }
+        app.add_systems(Update, (read, read_stored).in_set(Set::Dispatch));
     }
 }
 
@@ -55,8 +58,7 @@ impl Job for ReadStoredKey {
         if BlockingCancellation::canceled() {
             return Err("account credential read canceled".into());
         }
-        let file = vmux_profile::account_credentials::AccountCredentials::at(self.data, self.scope);
-        let Some(bytes) = file.load_existing()? else {
+        let Some(bytes) = Host::load_existing_account_credential(self.data, self.scope)? else {
             return Ok(None);
         };
         let id = Uuid::from_slice(&bytes[..16]).map_err(|_| "invalid account device identity")?;
@@ -81,6 +83,14 @@ fn read_stored(
 ) {
     for request in requests.read() {
         if !active.contains(request.entity) {
+            continue;
+        }
+        if !Host::supports_secure_credentials() {
+            commands
+                .entity(request.entity)
+                .insert(StoredKeyPrepared(Some(Err(
+                    "secure account credentials are unavailable on this platform".into(),
+                ))));
             continue;
         }
         let operation = ReadStoredKey {
@@ -138,8 +148,8 @@ impl Job for ReadKey {
         ring::rand::SystemRandom::new()
             .fill(&mut proposed[16..])
             .map_err(|_| "device key generation failed")?;
-        let file = vmux_profile::account_credentials::AccountCredentials::at(self.data, self.scope);
-        let (stored, reused) = file.load_or_create(proposed.as_ref())?;
+        let (stored, reused) =
+            Host::load_or_create_account_credential(self.data, self.scope, proposed.as_ref())?;
         let id = Uuid::from_slice(&stored[..16]).map_err(|_| "invalid account device identity")?;
         if id.is_nil() {
             return Err("invalid account device identity".into());
@@ -158,6 +168,14 @@ fn read(
 ) {
     for request in requests.read() {
         if !active.contains(request.entity) {
+            continue;
+        }
+        if !Host::supports_secure_credentials() {
+            commands
+                .entity(request.entity)
+                .insert(Rejected(Failure::storage(
+                    "secure account credentials are unavailable on this platform".into(),
+                )));
             continue;
         }
         let operation = ReadKey {

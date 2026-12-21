@@ -1,10 +1,7 @@
 use bevy_app::App;
 
-#[cfg(target_os = "macos")]
 mod credentials;
 pub(crate) mod transport;
-#[cfg(not(target_os = "macos"))]
-mod unavailable;
 
 pub struct AccountCloudPlugin;
 
@@ -17,10 +14,7 @@ impl bevy_app::Plugin for AccountCloudPlugin {
             transport::TransportPlugin,
             crate::control::ControlBrokerPlugin,
             crate::relay::RelayAssertionPlugin,
+            credentials::CredentialsPlugin,
         ));
-        #[cfg(target_os = "macos")]
-        app.add_plugins(credentials::CredentialsPlugin);
-        #[cfg(not(target_os = "macos"))]
-        app.add_plugins(unavailable::UnavailablePlugin);
     }
 }

@@ -1,27 +1,22 @@
-#[cfg(target_os = "macos")]
-use bevy_app::Startup;
-use bevy_app::{App, Plugin};
-#[cfg(target_os = "macos")]
+use bevy_app::{App, Plugin, Startup};
 use bevy_ecs::prelude::*;
-#[cfg(target_os = "macos")]
 use vmux_feature::Provider;
-#[cfg(target_os = "macos")]
 use vmux_feature::http::Endpoint;
 
-#[cfg(target_os = "macos")]
 use super::Configured;
+use crate::platform::{AccountPlatform, Host};
 
 pub struct FeatureFlagsPlugin;
 
 impl Plugin for FeatureFlagsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(vmux_feature::registration::FeaturePagePlugin);
-        #[cfg(target_os = "macos")]
-        app.add_systems(Startup, configure_endpoints.after(Configured));
+        if Host::supports_feature_flag_admin() {
+            app.add_systems(Startup, configure_endpoints.after(Configured));
+        }
     }
 }
 
-#[cfg(target_os = "macos")]
 fn configure_endpoints(
     mut commands: Commands,
     providers: Query<(Entity, &Name, Option<&Endpoint>), With<Provider>>,
