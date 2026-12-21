@@ -51,33 +51,11 @@ impl NativeRelocation {
     }
 
     pub fn ensure_parent(path: &Path) -> io::Result<()> {
-        let parent = path.parent().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "relocation target has no parent directory",
-            )
-        })?;
-        RelocationFsDriver::create_dir_all(parent)
+        RelocationFsDriver::ensure_parent(path)
     }
 
     pub fn remove_empty_directory(path: &Path) -> io::Result<()> {
-        let observation = Self::observe(path)?;
-        if observation.is_missing() {
-            return Ok(());
-        }
-        if observation.is_symlink() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "refusing to prune symlink",
-            ));
-        }
-        if !observation.is_directory() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "refusing to prune non-directory",
-            ));
-        }
-        RelocationFsDriver::remove_dir(path)
+        RelocationFsDriver::remove_empty_directory(path)
     }
 
     pub fn read_display_name(path: &Path) -> io::Result<Option<String>> {

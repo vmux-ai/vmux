@@ -11,6 +11,13 @@ use crate::mcp_credentials::McpOauthCredentials;
 use crate::safe_storage::{SafeStorageContext, SafeStorageError};
 
 #[cfg(target_os = "linux")]
+pub(crate) use linux::Platform;
+#[cfg(target_os = "macos")]
+pub(crate) use macos::Platform;
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(crate) use other::Platform;
+
+#[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -18,13 +25,6 @@ mod macos;
 mod other;
 #[cfg(unix)]
 mod unix;
-
-#[cfg(target_os = "linux")]
-pub(crate) use linux::Platform;
-#[cfg(target_os = "macos")]
-pub(crate) use macos::Platform;
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub(crate) use other::Platform;
 
 pub(crate) type McpCredentialBackend = <Platform as McpCredentialPlatform>::Backend;
 

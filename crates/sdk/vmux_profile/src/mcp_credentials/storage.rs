@@ -13,11 +13,10 @@ pub struct McpCredentialStorage {
 
 impl McpCredentialStorage {
     pub fn at(profile: Profile, paths: ProfilePaths) -> Self {
-        let backend = Platform::create_backend(&paths);
         Self {
+            backend: Platform::create_backend(&paths),
             profile,
             paths,
-            backend,
         }
     }
 

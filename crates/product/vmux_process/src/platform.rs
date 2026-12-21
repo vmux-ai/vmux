@@ -7,14 +7,14 @@ use tokio::task::JoinHandle;
 use vmux_api::protocol::ProcessId;
 
 #[cfg(not(unix))]
-mod other;
-#[cfg(unix)]
-mod unix;
-
-#[cfg(not(unix))]
 pub(crate) use other::Platform;
 #[cfg(unix)]
 pub(crate) use unix::Platform;
+
+#[cfg(not(unix))]
+mod other;
+#[cfg(unix)]
+mod unix;
 
 pub(crate) type PlatformPtyReaderState = <Platform as ProcessPlatform>::PtyReaderState;
 

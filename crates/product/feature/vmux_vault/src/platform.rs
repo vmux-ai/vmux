@@ -6,16 +6,16 @@ use zeroize::Zeroizing;
 use crate::storage::keys::KeyWriteReceipt;
 
 #[cfg(target_os = "macos")]
+pub(crate) use macos::Platform;
+#[cfg(not(target_os = "macos"))]
+pub(crate) use other::Platform;
+
+#[cfg(target_os = "macos")]
 mod macos;
 #[cfg(not(target_os = "macos"))]
 mod other;
 #[cfg(unix)]
 mod unix;
-
-#[cfg(target_os = "macos")]
-pub(crate) use macos::Platform;
-#[cfg(not(target_os = "macos"))]
-pub(crate) use other::Platform;
 
 pub(crate) type VaultKeyContext = <Platform as VaultKeyPlatform>::Context;
 

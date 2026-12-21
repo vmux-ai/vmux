@@ -39,11 +39,33 @@ impl RelocationFsDriver {
         Ok(children)
     }
 
-    pub(crate) fn create_dir_all(path: &Path) -> io::Result<()> {
-        std::fs::create_dir_all(path)
+    pub(crate) fn ensure_parent(path: &Path) -> io::Result<()> {
+        let Some(parent) = path.parent() else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "relocation target has no parent directory",
+            ));
+        };
+        std::fs::create_dir_all(parent)
     }
 
-    pub(crate) fn remove_dir(path: &Path) -> io::Result<()> {
+    pub(crate) fn remove_empty_directory(path: &Path) -> io::Result<()> {
+        let observation = Self::observe(path)?;
+        if observation.is_missing() {
+            return Ok(());
+        }
+        if observation.is_symlink() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "refusing to prune symlink",
+            ));
+        }
+        if !observation.is_directory() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "refusing to prune non-directory",
+            ));
+        }
         std::fs::remove_dir(path)
     }
 

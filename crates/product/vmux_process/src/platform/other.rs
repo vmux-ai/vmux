@@ -1,7 +1,7 @@
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use portable_pty::{CommandBuilder, MasterPty, NativePtySystem, PtySize, PtySystem};
 use tokio::sync::{mpsc, oneshot};
@@ -11,8 +11,9 @@ use vmux_api::protocol::ProcessId;
 use super::ProcessPlatform;
 use crate::driver::pty_reader::PtyReader;
 
-const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
 const CAPTURE_MAX_BYTES: usize = 1024 * 1024;
+const CAPTURE_POLL_ATTEMPTS: usize = 1000;
+const READ_DRAIN_ATTEMPTS: usize = 40;
 
 pub(crate) struct Platform;
 
@@ -117,9 +118,8 @@ impl ProcessPlatform for Platform {
             let _ = reader.read_to_end(&mut buf);
             let _ = tx.send(buf);
         });
-        let deadline = Instant::now() + CAPTURE_TIMEOUT;
         let mut exited = false;
-        while Instant::now() < deadline {
+        for _ in 0..CAPTURE_POLL_ATTEMPTS {
             if matches!(child.try_wait(), Ok(Some(_))) {
                 exited = true;
                 break;
@@ -134,19 +134,20 @@ impl ProcessPlatform for Platform {
         if !exited {
             return None;
         }
-        let read_deadline = deadline.max(Instant::now() + Duration::from_millis(200));
-        let bytes = loop {
+        let mut bytes = None;
+        for _ in 0..READ_DRAIN_ATTEMPTS {
             match rx.try_recv() {
-                Ok(bytes) => break bytes,
+                Ok(data) => {
+                    bytes = Some(data);
+                    break;
+                }
                 Err(oneshot::error::TryRecvError::Closed) => return None,
                 Err(oneshot::error::TryRecvError::Empty) => {
-                    if Instant::now() >= read_deadline {
-                        return None;
-                    }
                     std::thread::sleep(Duration::from_millis(5));
                 }
             }
-        };
+        }
+        let bytes = bytes?;
         if bytes.len() > CAPTURE_MAX_BYTES {
             return None;
         }
