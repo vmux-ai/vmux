@@ -6,7 +6,7 @@ use crate::{
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_command::KeyContext;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{UiEvent, UnixMillis};
 
 use super::{CanonicalBindings, Shortcuts};
@@ -20,9 +20,6 @@ pub(super) struct ShortcutProbePlugin;
 
 impl Plugin for ShortcutProbePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(DeadlinePlugin::<ProbeExpireDeadline>::default())
             .add_observer(probe_press_request)
             .add_observer(probe_clear_request)

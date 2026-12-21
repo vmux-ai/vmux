@@ -18,7 +18,11 @@ impl SearchFixture {
         std::fs::write(&anchor, "").expect("anchor");
         let mut app = App::new();
         app.add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            (
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_time::TimePlugin,
+                vmux_ecs::OperationPlugin,
+            ),
             crate::contract::ContractPlugin,
             SearchPlugin,
             crate::host::explorer::ExplorerPlugin,

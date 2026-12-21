@@ -8,7 +8,7 @@ use std::task::{Context, Poll, Waker};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{EntityTarget, Generation, GenerationPlugin};
+use vmux_ecs::{EntityTarget, Generation};
 use zeroize::Zeroizing;
 
 use crate::storage::VaultStorage;
@@ -36,12 +36,6 @@ enum KeyPhase {
 
 impl Plugin for KeyAuthorityPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<GenerationPlugin<VaultNamespace>>() {
-            app.add_plugins(GenerationPlugin::<VaultNamespace>::default());
-        }
-        if !app.is_plugin_added::<GenerationPlugin<VaultKey>>() {
-            app.add_plugins(GenerationPlugin::<VaultKey>::default());
-        }
         app.add_message::<LockVault>()
             .configure_sets(
                 Update,

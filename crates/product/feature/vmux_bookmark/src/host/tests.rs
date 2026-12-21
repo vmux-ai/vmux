@@ -15,7 +15,11 @@ mod input;
 
 fn test_app() -> App {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, BookmarkRuntimePlugin));
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_command::CommandRuntimePlugin,
+        BookmarkRuntimePlugin,
+    ));
     app
 }
 
@@ -52,6 +56,7 @@ fn bookmark_plugin_without_current_profile_writes_nothing_to_disk() {
             bevy::asset::AssetPlugin::default(),
             vmux_ecs::time::TimePlugin,
             vmux_ecs::PrimitivesPlugin,
+            vmux_command::CommandRuntimePlugin,
             BookmarkPlugin,
         ));
     app.update();

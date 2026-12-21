@@ -46,6 +46,8 @@ impl Plugin for VaultPlugin {
         );
 
         app.add_plugins((
+            vmux_ecs::GenerationPlugin::<key::VaultNamespace>::default(),
+            vmux_ecs::GenerationPlugin::<key::VaultKey>::default(),
             crate::agent::VaultAgentPlugin,
             UiStatePlugin::<VaultUiState>::default(),
             key::KeyAuthorityPlugin,

@@ -600,6 +600,7 @@ mod tests {
         fn new(npm: bool) -> Self {
             let mut app = App::new();
             app.add_plugins((
+                vmux_tool::io::ObservationIoPlugin,
                 super::super::catalog::CatalogPlugin,
                 LspInventoryPlugin,
                 NativeInputsPlugin,

@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::BTreeMap;
-use vmux_command::{CommandDispatch, CommandRuntimePlugin};
+use vmux_command::CommandDispatch;
 use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::page_open::{OpenPolicy, OpenRequest};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiState};
@@ -28,9 +28,6 @@ impl Plugin for StatePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        if !app.is_plugin_added::<CommandRuntimePlugin>() {
-            app.add_plugins(CommandRuntimePlugin);
-        }
         app.init_resource::<LocalEditApplied>()
             .add_message::<OpenRequest>()
             .add_observer(issue_open_settings)
@@ -378,6 +375,7 @@ mod page_open_tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            vmux_command::CommandRuntimePlugin,
             StatePlugin,
         ))
         .add_message::<SettingsSaveRequest>()
