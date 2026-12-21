@@ -31,6 +31,7 @@ fn apply_closes_are_scoped_to_active_space() {
         .id();
     let pane_b = app.world_mut().spawn((Pane, ChildOf(tab_b))).id();
     let snapshot = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: Some(NodeKind::Tab.id(tab_a.to_bits())),
             name: String::new(),
@@ -225,6 +226,7 @@ fn updating_split_direction_changes_component() {
     let _pane_b = app.world_mut().spawn((Pane, ChildOf(split_e))).id();
 
     let snap = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: Some(NodeKind::Tab.id(tab.to_bits())),
             name: "S".into(),
@@ -275,6 +277,7 @@ fn updating_flex_weights_writes_pane_size_flex_grow() {
         .id();
 
     let snap = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: Some(NodeKind::Tab.id(tab.to_bits())),
             name: "S".into(),
@@ -340,6 +343,7 @@ fn moves_pane_to_new_parent() {
     let _filler_b = app.world_mut().spawn((Pane, ChildOf(split_b))).id();
 
     let snap = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: Some(NodeKind::Tab.id(tab.to_bits())),
             name: "S".into(),
@@ -388,6 +392,7 @@ fn moves_stack_to_new_tab_reparents_it() {
         .id();
 
     let snap = LayoutSnapshot {
+        space_id: None,
         tabs: vec![
             proto::Tab {
                 id: Some(NodeKind::Tab.id(tab.to_bits())),
@@ -452,6 +457,7 @@ fn snapshot_active_tab_becomes_most_recently_activated() {
     let active_pane = app.world_mut().spawn((Pane, ChildOf(active_tab))).id();
 
     let snap = LayoutSnapshot {
+        space_id: None,
         tabs: vec![
             proto::Tab {
                 id: Some(NodeKind::Tab.id(active_tab.to_bits())),
@@ -524,6 +530,7 @@ fn new_tab_parented_as_sibling_of_existing() {
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
 
     let snap = LayoutSnapshot {
+        space_id: None,
         tabs: vec![
             proto::Tab {
                 id: Some(NodeKind::Tab.id(tab.to_bits())),
@@ -594,6 +601,7 @@ fn omitting_pane_from_snapshot_closes_it() {
     let drop_me = app.world_mut().spawn((Pane, ChildOf(split_e))).id();
 
     let snap = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: Some(NodeKind::Tab.id(tab.to_bits())),
             name: "S".into(),
@@ -642,6 +650,7 @@ fn apply_returns_error_for_stale_tab_id_does_not_panic() {
     app.world_mut().entity_mut(dead_stack).despawn();
 
     let snap = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: Some(NodeKind::Tab.id(tab.to_bits())),
             name: "S".into(),
@@ -679,6 +688,7 @@ fn submitting_new_tab_id_none_spawns_stack_entity() {
     let pane_e = app.world_mut().spawn((Pane, ChildOf(tab))).id();
 
     let snap = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: Some(NodeKind::Tab.id(tab.to_bits())),
             name: "S".into(),

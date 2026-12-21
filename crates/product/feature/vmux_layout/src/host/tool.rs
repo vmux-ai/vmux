@@ -3,8 +3,10 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use vmux_api::BinEvent;
 use vmux_api::protocol::{
-    AgentCommandResult, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, layout,
+    AgentCommandResult, AgentQueryResult, AgentRequest, AgentRequestId, AgentResolveTarget,
+    ClientMessage, ResolvedTarget, layout,
 };
+use vmux_api::target::TargetSpec;
 use vmux_ecs::cli::CliInvocation;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{AgentOpenBeside, AgentPaneDirection, ProcessAnchor};
@@ -16,7 +18,8 @@ use vmux_tool::{
 
 use super::agent::{AgentReadLayout, AgentSelectTab, AgentUpdateLayout};
 use crate::apply::{LayoutApplyResponse, LayoutSnapshotRequest, LayoutSnapshotResponse};
-use crate::cli_commands::AgentLayoutOpenPage;
+use crate::cli_commands::{AgentLayoutOpenPage, AgentLayoutRead, AgentLayoutSelectTab};
+use crate::target::LayoutTargets;
 
 pub struct LayoutToolPlugin;
 
@@ -46,7 +49,10 @@ impl Plugin for LayoutToolPlugin {
                     forward_snapshots,
                 ),
             )
-            .add_systems(Update, route_open_page.in_set(CliToolSet::Route));
+            .add_systems(
+                Update,
+                (route_read, route_select_tab, route_open_page).in_set(CliToolSet::Route),
+            );
     }
 }
 
@@ -78,6 +84,8 @@ struct OpenPageTool {
     direction: Option<PaneDirection>,
     #[serde(default)]
     focus: bool,
+    #[serde(default)]
+    target: Option<String>,
 }
 
 fn open_page(
@@ -85,44 +93,77 @@ fn open_page(
     requests: Query<(Entity, &Name, Option<&ProcessAnchor>, &OpenPageTool), Added<OpenPageTool>>,
 ) {
     for (entity, name, anchor, args) in &requests {
-        let command = ProcessAnchor::required(anchor, name.as_str()).and_then(|anchor| {
+        let target = args
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let command = (|| -> Result<AgentRequest, String> {
             if args.url.trim().is_empty() {
                 return Err("open_page.url is empty".to_string());
             }
+            if let Some(raw_target) = target.as_deref() {
+                TargetSpec::parse(raw_target)?;
+                return AgentRequest::encode(&AgentOpenBeside {
+                    anchor: anchor.map(|anchor| anchor.0),
+                    target,
+                    direction: args.direction.map(Into::into),
+                    url: args.url.clone(),
+                    focus: args.focus,
+                });
+            }
+            let anchor = ProcessAnchor::required(anchor, name.as_str())?;
             AgentRequest::encode(&AgentOpenBeside {
-                anchor,
+                anchor: Some(anchor),
+                target: None,
                 direction: args.direction.map(Into::into),
                 url: args.url.clone(),
                 focus: args.focus,
             })
-        });
+        })();
         commands.entity(entity).insert(ToolCommand(command));
     }
 }
 
 fn route_queries(
     mut queries: MessageReader<ToolQueryRequest>,
+    targets: LayoutTargets,
     mut snapshots: MessageWriter<LayoutSnapshotRequest>,
     mut handled: MessageWriter<ToolQueryHandled>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for request in queries.read() {
-        if request.query.id != AgentReadLayout::ID {
-            continue;
-        }
-        handled.write(ToolQueryHandled(request.request_id));
-        match serde_json::from_slice::<AgentReadLayout>(&request.query.body) {
-            Ok(query) => {
-                snapshots.write(LayoutSnapshotRequest {
-                    request_id: request.request_id.0,
-                    anchor: query.anchor,
+        if request.query.id == AgentReadLayout::ID {
+            handled.write(ToolQueryHandled(request.request_id));
+            match serde_json::from_slice::<AgentReadLayout>(&request.query.body) {
+                Ok(query) => {
+                    snapshots.write(LayoutSnapshotRequest {
+                        request_id: request.request_id.0,
+                        anchor: query.anchor,
+                        space_id: query.space_id,
+                        target: query.target,
+                    });
+                }
+                Err(error) => {
+                    service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+                        AgentQueryResult::text(request.request_id, Err(error.to_string())),
+                    )));
+                }
+            }
+        } else if request.query.id == AgentResolveTarget::ID {
+            handled.write(ToolQueryHandled(request.request_id));
+            let result = serde_json::from_slice::<AgentResolveTarget>(&request.query.body)
+                .map_err(|error| error.to_string())
+                .and_then(|query| {
+                    let spec = TargetSpec::parse(&query.target)?;
+                    let resolved = targets.resolve(&spec, None)?;
+                    serde_json::to_string(&ResolvedTarget::from(&resolved))
+                        .map_err(|error| error.to_string())
                 });
-            }
-            Err(error) => {
-                service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                    AgentQueryResult::text(request.request_id, Err(error.to_string())),
-                )));
-            }
+            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+                AgentQueryResult::text(request.request_id, result),
+            )));
         }
     }
 }
@@ -151,7 +192,22 @@ fn forward_snapshots(
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
-        let result = serde_json::to_string(&response.snapshot).map_err(|error| error.to_string());
+        let result = response
+            .result
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|snapshot| match &response.resolved {
+                Some(resolved) => Ok(json!({
+                    "space_id": resolved.space_id,
+                    "tab_id": resolved.tab_id,
+                    "tab_index": resolved.tab_index,
+                    "pane_id": resolved.pane_id,
+                    "process_id": resolved.process_id.map(|id| id.to_string()),
+                    "layout": snapshot,
+                })
+                .to_string()),
+                None => serde_json::to_string(snapshot).map_err(|e| e.to_string()),
+            });
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
             AgentQueryResult::text(AgentRequestId(response.request_id), result),
         )));
@@ -161,13 +217,19 @@ fn forward_snapshots(
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ReadLayoutTool {}
+struct ReadLayoutTool {
+    #[serde(default)]
+    target: Option<String>,
+}
 
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SelectTabTool {
-    index: u8,
+    #[serde(default)]
+    index: Option<u8>,
+    #[serde(default)]
+    target: Option<String>,
 }
 
 #[vmux_tool::input]
@@ -177,14 +239,24 @@ struct UpdateLayoutTool(layout::LayoutSnapshot);
 
 fn read(
     mut commands: Commands,
-    calls: Query<(Entity, Option<&ProcessAnchor>), AddedTool<ReadLayoutTool>>,
+    calls: Query<(Entity, Option<&ProcessAnchor>, &ReadLayoutTool), AddedTool<ReadLayoutTool>>,
 ) {
-    for (request, anchor) in &calls {
-        commands
-            .entity(request)
-            .insert(ToolQuery(AgentRequest::encode(&AgentReadLayout {
+    for (request, anchor, args) in &calls {
+        let target = args
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let query = match target.as_deref().map(TargetSpec::parse) {
+            Some(Err(error)) => Err(error),
+            _ => AgentRequest::encode(&AgentReadLayout {
                 anchor: anchor.map(|anchor| anchor.0),
-            })));
+                space_id: None,
+                target,
+            }),
+        };
+        commands.entity(request).insert(ToolQuery(query));
     }
 }
 
@@ -206,15 +278,119 @@ fn select_tab(
     requests: Query<(Entity, &SelectTabTool), AddedTool<SelectTabTool>>,
 ) {
     for (entity, args) in &requests {
-        let index = args.index;
-        let command = if (1..=8).contains(&index) {
-            AgentRequest::encode(&AgentSelectTab { index })
+        let target = args
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let command = if args.index.is_some() && target.is_some() {
+            Err("select_tab accepts either index or target, not both".to_string())
+        } else if let Some(raw_target) = target.as_deref() {
+            TargetSpec::parse(raw_target).and_then(|_| {
+                AgentRequest::encode(&AgentSelectTab {
+                    index: None,
+                    target: Some(raw_target.to_string()),
+                })
+            })
+        } else if let Some(index) = args.index {
+            if (1..=8).contains(&index) {
+                AgentRequest::encode(&AgentSelectTab {
+                    index: Some(index),
+                    target: None,
+                })
+            } else {
+                Err(format!(
+                    "select_tab.index must be between 1 and 8, got {index}"
+                ))
+            }
         } else {
-            Err(format!(
-                "select_tab.index must be between 1 and 8, got {index}"
-            ))
+            Err("select_tab requires index or target".to_string())
         };
         commands.entity(entity).insert(ToolCommand(command));
+    }
+}
+
+fn route_read(
+    invocations: Query<(Entity, &CliInvocation, &AgentLayoutRead), Added<AgentLayoutRead>>,
+    mut responder: CliResponder,
+) {
+    for (entity, invocation, command) in &invocations {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
+            continue;
+        };
+        let mut args = Map::new();
+        if let Some(raw_target) = command.target.as_deref() {
+            if let Err(error) = TargetSpec::parse(raw_target) {
+                responder.fail(entity, json, error);
+                continue;
+            }
+            args.insert("target".into(), raw_target.into());
+        }
+        responder.spawn_tool(
+            entity,
+            &invocation.command,
+            json,
+            anchor,
+            profile,
+            "read_layout",
+            Value::Object(args),
+        );
+    }
+}
+
+fn route_select_tab(
+    invocations: Query<
+        (Entity, &CliInvocation, &AgentLayoutSelectTab),
+        Added<AgentLayoutSelectTab>,
+    >,
+    mut responder: CliResponder,
+) {
+    for (entity, invocation, command) in &invocations {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
+            continue;
+        };
+        if command.index.is_some() && command.target.is_some() {
+            responder.fail(
+                entity,
+                json,
+                "layout select-tab accepts either INDEX or --target, not both".into(),
+            );
+            continue;
+        }
+        if let Some(raw_target) = command.target.as_deref() {
+            if let Err(error) = TargetSpec::parse(raw_target) {
+                responder.fail(entity, json, error);
+                continue;
+            }
+            responder.spawn_tool(
+                entity,
+                &invocation.command,
+                json,
+                anchor,
+                profile,
+                "select_tab",
+                json!({ "target": raw_target }),
+            );
+            continue;
+        }
+        let Some(index) = command.index else {
+            responder.fail(
+                entity,
+                json,
+                "layout select-tab requires an INDEX (1-8) or --target".into(),
+            );
+            continue;
+        };
+        responder.spawn_tool(
+            entity,
+            &invocation.command,
+            json,
+            anchor,
+            profile,
+            "select_tab",
+            json!({ "index": index }),
+        );
     }
 }
 
@@ -238,6 +414,13 @@ fn route_open_page(
                 responder.fail(entity, json, "URL is required when --in is auto".into());
                 continue;
             };
+            if let Some(raw_target) = command.tmux_target.as_deref() {
+                if let Err(error) = TargetSpec::parse(raw_target) {
+                    responder.fail(entity, json, error);
+                    continue;
+                }
+                args.insert("target".into(), raw_target.into());
+            }
             args.insert("url".into(), url.into());
             if let Some(direction) = &command.direction {
                 args.insert("direction".into(), direction.clone().into());
@@ -253,6 +436,14 @@ fn route_open_page(
                 profile,
                 "open_page",
                 Value::Object(args),
+            );
+            continue;
+        }
+        if command.tmux_target.is_some() {
+            responder.fail(
+                entity,
+                json,
+                format!("--target is only supported with --in auto (got --in {target})"),
             );
             continue;
         }

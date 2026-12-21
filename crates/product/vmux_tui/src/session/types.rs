@@ -163,7 +163,23 @@ pub(crate) struct SpacePickerModal {
 #[derive(Component, Clone, Debug, Default)]
 pub(crate) struct CommandPromptModal {
     pub input: String,
+    pub cursor: usize,
+    pub history: Vec<String>,
+    pub history_index: Option<usize>,
+    pub completions: Vec<String>,
+    pub draft: String,
     pub error: Option<String>,
+    pub notice: Option<String>,
+}
+
+#[derive(Resource, Clone, Debug, Default)]
+pub(crate) struct CommandPromptHistory {
+    pub entries: Vec<String>,
+}
+
+#[derive(Resource, Clone, Debug, Default)]
+pub(crate) struct TuiPasteBuffers {
+    pub entries: Vec<String>,
 }
 
 #[derive(Component, Clone, Debug, Default)]
@@ -280,7 +296,7 @@ impl TuiModals<'_, '_> {
         display.full_clear = true;
     }
 
-    pub(crate) fn open_command_prompt(&mut self, display: &mut TuiDisplay) {
+    pub(crate) fn open_command_prompt(&mut self, history: &[String], display: &mut TuiDisplay) {
         for (entity, _) in &self.space_pickers {
             self.commands.entity(entity).try_despawn();
         }
@@ -293,7 +309,10 @@ impl TuiModals<'_, '_> {
         for (entity, _) in &self.command_prompts {
             self.commands.entity(entity).try_despawn();
         }
-        self.commands.spawn(CommandPromptModal::default());
+        self.commands.spawn(CommandPromptModal {
+            history: history.to_vec(),
+            ..Default::default()
+        });
         display.full_clear = true;
     }
 }

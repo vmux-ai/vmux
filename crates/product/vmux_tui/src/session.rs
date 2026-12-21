@@ -18,9 +18,9 @@ use crate::world::{LayoutProjection, Rect, SplitAxis};
 use input::TuiSessionInputPlugin;
 use types::TuiPendingKey;
 pub(crate) use types::{
-    CommandPromptModal, FindWindowModal, PaneDragTarget, PaneResizeDrag, PaneWeightResize,
-    RenameTabModal, SidebarResizeDrag, SpacePickerModal, SpacePickerMode, TreePickerModal,
-    TuiDisplay, TuiDisplayLayout, TuiInputQueue, TuiModals,
+    CommandPromptHistory, CommandPromptModal, FindWindowModal, PaneDragTarget, PaneResizeDrag,
+    PaneWeightResize, RenameTabModal, SidebarResizeDrag, SpacePickerModal, SpacePickerMode,
+    TreePickerModal, TuiDisplay, TuiDisplayLayout, TuiInputQueue, TuiModals, TuiPasteBuffers,
 };
 
 mod input;
@@ -57,6 +57,8 @@ impl Plugin for TuiSessionPlugin {
             self.color,
         );
         app.add_plugins((TuiRenderPlugin, TuiSessionInputPlugin))
+            .init_resource::<CommandPromptHistory>()
+            .init_resource::<TuiPasteBuffers>()
             .add_message::<PaneWeightResize>()
             .configure_sets(
                 PreUpdate,

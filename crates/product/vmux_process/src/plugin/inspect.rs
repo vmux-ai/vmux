@@ -4,8 +4,8 @@ use vmux_api::ProcessId;
 use vmux_api::protocol::{AgentCommandExit, AgentRunCompletion};
 
 use super::{
-    ProcessCommandStatus, ProcessExit, ProcessInput, ProcessRunCompletion, ProcessSize,
-    ProcessStepSet, ProcessUpdates,
+    ProcessCommandStatus, ProcessExit, ProcessInput, ProcessRawOutput, ProcessRunCompletion,
+    ProcessSize, ProcessStepSet, ProcessUpdates,
 };
 use crate::driver::emulator::{ProcessEmulator, TerminalEmulatorMut};
 use crate::driver::runtime::{self, RuntimeInbox};
@@ -31,10 +31,12 @@ impl Plugin for InspectPlugin {
                 selection_text,
                 count,
                 output,
+                capture,
                 transcript,
                 command_exit,
                 run_completion,
                 exit_code,
+                subscribe_output,
                 #[cfg(any(test, debug_assertions))]
                 feed_output,
                 #[cfg(any(test, debug_assertions))]
@@ -231,6 +233,20 @@ fn output(
     }
 }
 
+fn capture(
+    mut requests: Single<&mut RuntimeInbox<runtime::CaptureRequest>>,
+    mut processes: Query<(&ProcessId, &mut ProcessEmulator)>,
+) {
+    while let Ok(request) = requests.0.try_recv() {
+        let result = processes
+            .iter_mut()
+            .find(|(id, _)| **id == request.process_id)
+            .ok_or_else(|| format!("process not found: {}", request.process_id))
+            .and_then(|(_, mut emulator)| emulator.0.get().capture(request.options));
+        let _ = request.reply.send(result);
+    }
+}
+
 fn transcript(
     mut requests: Single<&mut RuntimeInbox<runtime::TranscriptRequest>>,
     mut processes: Query<(&ProcessId, &mut ProcessEmulator)>,
@@ -392,6 +408,20 @@ fn selection_text(
                     .or_else(|| SelectionRead(selection).text(emu))
                     .unwrap_or_default()
             })
+            .ok_or_else(|| format!("process not found: {}", request.process_id));
+        let _ = request.reply.send(result);
+    }
+}
+
+fn subscribe_output(
+    mut requests: Single<&mut RuntimeInbox<runtime::SubscribeOutputRequest>>,
+    processes: Query<(&ProcessId, &ProcessRawOutput)>,
+) {
+    while let Ok(request) = requests.0.try_recv() {
+        let result = processes
+            .iter()
+            .find(|(id, _)| **id == request.process_id)
+            .map(|(_, raw_output)| raw_output.0.subscribe())
             .ok_or_else(|| format!("process not found: {}", request.process_id));
         let _ = request.reply.send(result);
     }

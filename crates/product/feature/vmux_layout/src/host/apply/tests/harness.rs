@@ -50,6 +50,7 @@ impl ApplyHarness {
 
     pub(super) fn intent(&self) -> LayoutSnapshot {
         LayoutSnapshot {
+            space_id: None,
             tabs: vec![proto::Tab {
                 id: Some(NodeKind::Tab.id(self.tab.to_bits())),
                 name: "Work".into(),
@@ -107,6 +108,7 @@ impl ApplyHarness {
 
     pub(super) fn snapshot(root: LayoutNode, focus: Focus) -> LayoutSnapshot {
         LayoutSnapshot {
+            space_id: None,
             tabs: vec![TabDto {
                 id: Some("tab:1".into()),
                 name: "S".into(),

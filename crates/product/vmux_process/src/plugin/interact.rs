@@ -9,8 +9,8 @@ use vmux_api::protocol::ProcessInfo;
 use super::poll::ProcessPoller;
 use super::{
     Exited, ProcessCommandStatus, ProcessDirectory, ProcessDirectoryControl, ProcessExit,
-    ProcessInput, ProcessPid, ProcessRunCompletion, ProcessShell, ProcessSize, ProcessStartedAt,
-    ProcessStepSet, ProcessUpdates,
+    ProcessInput, ProcessPid, ProcessRawOutput, ProcessRunCompletion, ProcessShell, ProcessSize,
+    ProcessStartedAt, ProcessStepSet, ProcessUpdates,
 };
 use crate::driver::emulator::{ProcessEmulator, TerminalEmulatorMut};
 use crate::driver::runtime::{self, RuntimeInbox};
@@ -117,6 +117,7 @@ fn change_directory(
             &ProcessSize,
             &ProcessInput,
             &ProcessUpdates,
+            &ProcessRawOutput,
             Option<&Exited>,
         ),
         (&mut ProcessPty, &mut ProcessEmulator),
@@ -141,7 +142,7 @@ fn change_directory(
         {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((
-                (_, shell, size, input, updates, exited),
+                (_, shell, size, input, updates, raw_output, exited),
                 (mut pty, mut emulator),
                 (mut selection, copy_mode, mut viewport, mut terminal_mode),
                 (mut directory, mut command_status, mut run_completion, mut exit),
@@ -152,17 +153,11 @@ fn change_directory(
                     ProcessPoller(&mut exit)
                         .poll_process(
                             *size,
-                            input,
-                            updates,
+                            (input, updates, raw_output),
                             pty,
                             emulator,
-                            &mut selection,
-                            copy_mode,
-                            &mut viewport,
-                            &mut terminal_mode,
-                            &mut directory,
-                            &mut command_status,
-                            &mut run_completion,
+                            (&mut selection, copy_mode, &mut viewport, &mut terminal_mode),
+                            (&mut directory, &mut command_status, &mut run_completion),
                         )
                         .0
                 } else {

@@ -356,19 +356,41 @@ fn route_console_messages(
 fn answer_working_directory(
     mut requests: MessageReader<ToolQueryMessage<AgentWorkingDirectory>>,
     browse: AgentBrowserResolve,
+    targets: vmux_layout::target::LayoutTargets,
     projects: Projects,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for request in requests.read() {
-        let result = if browse.agent_pane(request.payload.anchor).is_none() {
-            Err("agent pane not found".to_string())
-        } else if let Some(path) = browse.working_directory(request.payload.anchor) {
-            Ok(path.to_string_lossy().into_owned())
+        let pane = if let Some(raw_target) = request
+            .payload
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            vmux_api::target::TargetSpec::parse(raw_target)
+                .and_then(|spec| targets.resolve(&spec, request.payload.anchor))
+                .and_then(|resolved| {
+                    resolved
+                        .pane
+                        .ok_or_else(|| format!("target '{raw_target}' has no pane"))
+                })
+        } else if let Some(anchor) = request.payload.anchor {
+            browse
+                .agent_pane(anchor)
+                .ok_or_else(|| "agent pane not found".to_string())
         } else {
-            projects
-                .path()
-                .map(|path| path.to_string_lossy().into_owned())
+            Err("agent pane not found".to_string())
         };
+        let result = pane.and_then(|pane| {
+            if let Some(path) = browse.working_directory_for_pane(pane) {
+                Ok(path.to_string_lossy().into_owned())
+            } else {
+                projects
+                    .path()
+                    .map(|path| path.to_string_lossy().into_owned())
+            }
+        });
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
             AgentQueryResult::text(request.request_id, result),
         )));

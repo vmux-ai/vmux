@@ -244,6 +244,51 @@ impl TuiFs {
             .map_err(|error| error.to_string())
     }
 
+    fn open_regular_append(path: &Path) -> Result<fs::File, String> {
+        if let Ok(meta) = fs::symlink_metadata(path)
+            && !meta.file_type().is_file()
+            && !meta.file_type().is_symlink()
+        {
+            return Err(format!(
+                "pipe-pane destination is not a regular file: {}",
+                path.display()
+            ));
+        }
+        if let Ok(meta) = fs::metadata(path)
+            && !meta.file_type().is_file()
+        {
+            return Err(format!(
+                "pipe-pane destination is not a regular file: {}",
+                path.display()
+            ));
+        }
+        let mut options = fs::OpenOptions::new();
+        options.create(true).append(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NONBLOCK);
+        let file = options
+            .open(path)
+            .map_err(|error| format!("cannot open pipe-pane target {}: {error}", path.display()))?;
+        let meta = file.metadata().map_err(|error| {
+            format!(
+                "cannot inspect pipe-pane target {}: {error}",
+                path.display()
+            )
+        })?;
+        if !meta.file_type().is_file() {
+            return Err(format!(
+                "pipe-pane destination is not a regular file: {}",
+                path.display()
+            ));
+        }
+        Ok(file)
+    }
+
+    pub(crate) fn validate_pipe_target(path: &Path) -> Result<(), String> {
+        let _ = Self::open_regular_append(path)?;
+        Ok(())
+    }
+
     pub(crate) fn knowledge_root() -> PathBuf {
         vmux_ecs::profile::ProfilePaths::current()
             .config()

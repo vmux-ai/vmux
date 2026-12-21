@@ -417,6 +417,7 @@
                         "path": (type: String),
                         "direction": (type: String, values: ["right", "left", "top", "bottom"]),
                         "focus": (type: Boolean),
+                        "target": (type: String),
                     },
                 ),
             ),

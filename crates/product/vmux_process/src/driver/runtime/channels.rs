@@ -2,11 +2,12 @@ use bevy_ecs::prelude::*;
 use tokio::sync::mpsc;
 
 use super::requests::{
-    CommandExitRequest, CopyModeRequest, CountRequest, CreateRequest, DirectoryRequest,
-    EnterCopyModeRequest, ExitCodeRequest, ExitCopyModeRequest, ExtendSelectionRequest,
-    InputRequest, KillRequest, ListRequest, MouseWheelRequest, OutputRequest, RemoveRequest,
-    ResizeRequest, RunCompletionRequest, RuntimeInbox, ScrollWindowRequest, SelectLineRequest,
-    SelectWordRequest, SelectionTextRequest, SetSelectionRequest, ShutdownRequest, SnapshotRequest,
+    CaptureRequest, CommandExitRequest, CopyModeRequest, CountRequest, CreateRequest,
+    DirectoryRequest, EnterCopyModeRequest, ExitCodeRequest, ExitCopyModeRequest,
+    ExtendSelectionRequest, InputRequest, KillRequest, ListRequest, MouseWheelRequest,
+    OutputRequest, RemoveRequest, ResizeRequest, RunCompletionRequest, RuntimeInbox,
+    ScrollWindowRequest, SelectLineRequest, SelectWordRequest, SelectionTextRequest,
+    SetSelectionRequest, ShutdownRequest, SnapshotRequest, SubscribeOutputRequest,
     SubscribeRequest, TranscriptRequest,
 };
 #[cfg(any(test, debug_assertions))]
@@ -15,6 +16,7 @@ use super::requests::{FeedOutputRequest, IsCopyModeRequest};
 pub(super) struct ProcessRequestSenders {
     pub(super) create: mpsc::UnboundedSender<CreateRequest>,
     pub(super) subscribe: mpsc::UnboundedSender<SubscribeRequest>,
+    pub(super) subscribe_output: mpsc::UnboundedSender<SubscribeOutputRequest>,
     pub(super) input: mpsc::UnboundedSender<InputRequest>,
     pub(super) directory: mpsc::UnboundedSender<DirectoryRequest>,
     pub(super) mouse_wheel: mpsc::UnboundedSender<MouseWheelRequest>,
@@ -38,6 +40,7 @@ pub(super) struct ProcessQuerySenders {
     pub(super) shutdown: mpsc::UnboundedSender<ShutdownRequest>,
     pub(super) count: mpsc::UnboundedSender<CountRequest>,
     pub(super) output: mpsc::UnboundedSender<OutputRequest>,
+    pub(super) capture: mpsc::UnboundedSender<CaptureRequest>,
     pub(super) transcript: mpsc::UnboundedSender<TranscriptRequest>,
     pub(super) command_exit: mpsc::UnboundedSender<CommandExitRequest>,
     pub(super) run_completion: mpsc::UnboundedSender<RunCompletionRequest>,
@@ -57,6 +60,7 @@ impl ProcessRequestSenders {
     pub(super) fn open() -> (Self, impl Bundle) {
         let (create, create_inbox) = Self::channel();
         let (subscribe, subscribe_inbox) = Self::channel();
+        let (subscribe_output, subscribe_output_inbox) = Self::channel();
         let (input, input_inbox) = Self::channel();
         let (directory, directory_inbox) = Self::channel();
         let (mouse_wheel, mouse_wheel_inbox) = Self::channel();
@@ -73,6 +77,7 @@ impl ProcessRequestSenders {
             Self {
                 create,
                 subscribe,
+                subscribe_output,
                 input,
                 directory,
                 mouse_wheel,
@@ -89,6 +94,7 @@ impl ProcessRequestSenders {
             (
                 create_inbox,
                 subscribe_inbox,
+                subscribe_output_inbox,
                 input_inbox,
                 directory_inbox,
                 mouse_wheel_inbox,
@@ -121,6 +127,7 @@ impl ProcessQuerySenders {
         let (shutdown, shutdown_inbox) = Self::channel();
         let (count, count_inbox) = Self::channel();
         let (output, output_inbox) = Self::channel();
+        let (capture, capture_inbox) = Self::channel();
         let (transcript, transcript_inbox) = Self::channel();
         let (command_exit, command_exit_inbox) = Self::channel();
         let (run_completion, run_completion_inbox) = Self::channel();
@@ -138,6 +145,7 @@ impl ProcessQuerySenders {
             shutdown,
             count,
             output,
+            capture,
             transcript,
             command_exit,
             run_completion,
@@ -157,6 +165,7 @@ impl ProcessQuerySenders {
             shutdown_inbox,
             count_inbox,
             output_inbox,
+            capture_inbox,
             transcript_inbox,
             command_exit_inbox,
             run_completion_inbox,
@@ -174,6 +183,7 @@ impl ProcessQuerySenders {
             shutdown_inbox,
             count_inbox,
             output_inbox,
+            capture_inbox,
             transcript_inbox,
             command_exit_inbox,
             run_completion_inbox,

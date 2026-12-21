@@ -341,6 +341,7 @@ fn moved_stack_preserves_unsaved_child_and_does_not_reopen_or_archive() {
 fn all_new_tabs_attach_to_captured_space_after_original_tab_is_removed() {
     let mut fixture = ApplyHarness::new();
     let snapshot = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: None,
             name: "New".into(),

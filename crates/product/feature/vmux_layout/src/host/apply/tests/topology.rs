@@ -284,6 +284,7 @@ fn new_layout_roots_inherit_the_canonical_host_window() {
         .entity_mut(fixture.space)
         .insert(ChildOf(host));
     let snapshot = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: None,
             name: "New".into(),
@@ -412,6 +413,7 @@ fn multiple_active_spaces_use_the_canonical_focused_owner() {
             stack: None,
         });
     let snapshot = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: Some(NodeKind::Tab.id(tab.to_bits())),
             name: "Selected".into(),
