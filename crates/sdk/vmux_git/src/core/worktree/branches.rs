@@ -1,5 +1,3 @@
-use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -30,7 +28,7 @@ impl SubmoduleCheckout {
             let Some(separator) = record.iter().position(|byte| *byte == b'\t') else {
                 continue;
             };
-            let relative = PathBuf::from(OsString::from_vec(record[separator + 1..].to_vec()));
+            let relative = GitCommand::path_from_bytes(&record[separator + 1..]);
             let root = checkout.join(&relative);
             let Ok(submodule) = CheckoutInfo::try_from(root.as_path()) else {
                 continue;

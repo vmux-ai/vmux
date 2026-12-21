@@ -44,11 +44,13 @@ impl GitFsIo {
     }
 
     pub(crate) fn source_metadata(path: &Path) -> Option<(u64, u64)> {
-        Host::source_metadata(path)
+        let metadata = std::fs::metadata(path).ok()?;
+        Some(Host::metadata_identity(&metadata))
     }
 
     pub(crate) fn source_marker(path: &Path) -> Option<(u64, u64, u64, i64, i64)> {
-        Host::source_marker(path)
+        let metadata = std::fs::metadata(path).ok()?;
+        Some(Host::metadata_marker(&metadata))
     }
 
     pub(crate) fn create_staging_dir(parent: &Path) -> Result<tempfile::TempDir, String> {
@@ -57,18 +59,6 @@ impl GitFsIo {
             .prefix(".vmux-project-")
             .tempdir_in(parent)
             .map_err(|error| error.to_string())
-    }
-
-    pub(crate) fn open_worktree_lock(path: &Path) -> Result<File, GitError> {
-        let file = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .write(true)
-            .truncate(false)
-            .open(path)
-            .map_err(|error| GitError(format!("failed to open worktree lock: {error}")))?;
-        Host::lock_worktree_file(&file)?;
-        Ok(file)
     }
 
     const MAX_GIT_POINTER_BYTES: u64 = 64 * 1024;

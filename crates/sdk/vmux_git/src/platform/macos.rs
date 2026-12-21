@@ -1,5 +1,5 @@
 use std::ffi::OsString;
-use std::fs::{File, OpenOptions};
+use std::fs::{File, Metadata, OpenOptions};
 #[cfg(feature = "host")]
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,16 +15,20 @@ use crate::core::repository::GitError;
 pub(crate) struct Host;
 
 impl GitPlatform for Host {
-    fn source_metadata(path: &Path) -> Option<(u64, u64)> {
-        UnixHost::source_metadata(path)
+    fn metadata_identity(metadata: &Metadata) -> (u64, u64) {
+        UnixHost::metadata_identity(metadata)
     }
 
-    fn source_marker(path: &Path) -> Option<(u64, u64, u64, i64, i64)> {
-        UnixHost::source_marker(path)
+    fn metadata_marker(metadata: &Metadata) -> (u64, u64, u64, i64, i64) {
+        UnixHost::metadata_marker(metadata)
     }
 
     fn lock_worktree_file(file: &File) -> Result<(), GitError> {
         UnixHost::lock_worktree_file(file)
+    }
+
+    fn unlock_worktree_file(file: &File) {
+        UnixHost::unlock_worktree_file(file);
     }
 
     fn apply_regular_read_flags(options: &mut OpenOptions) {

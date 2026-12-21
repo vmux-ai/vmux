@@ -1,8 +1,8 @@
-use std::fs::File;
-use std::os::fd::AsRawFd;
+use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 
 use crate::core::repository::{GitCommand, GitError};
+use crate::platform::{GitPlatform, Host};
 
 pub(crate) use branches::SubmoduleCheckout;
 pub use branches::{BaseRef, BranchChange, BranchHolder};
@@ -59,7 +59,7 @@ struct RepositoryWorktreeLock(File);
 
 impl Drop for RepositoryWorktreeLock {
     fn drop(&mut self) {
-        let _ = unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
+        Host::unlock_worktree_file(&self.0);
     }
 }
 
@@ -68,7 +68,15 @@ impl RepositoryWorktreeLock {
         let path = CheckoutInfo::try_from(root)?
             .common_dir
             .join("vmux-worktrees.lock");
-        Ok(Self(crate::driver::GitFsIo::open_worktree_lock(&path)?))
+        let file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&path)
+            .map_err(|error| GitError(format!("failed to open worktree lock: {error}")))?;
+        Host::lock_worktree_file(&file)?;
+        Ok(Self(file))
     }
 }
 

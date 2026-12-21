@@ -1,5 +1,5 @@
 use std::ffi::OsString;
-use std::fs::{File, OpenOptions};
+use std::fs::{File, Metadata, OpenOptions};
 #[cfg(feature = "host")]
 use std::io;
 use std::path::{Path, PathBuf};
@@ -27,11 +27,13 @@ mod macos;
 mod unix;
 
 pub(crate) trait GitPlatform {
-    fn source_metadata(path: &Path) -> Option<(u64, u64)>;
+    fn metadata_identity(metadata: &Metadata) -> (u64, u64);
 
-    fn source_marker(path: &Path) -> Option<(u64, u64, u64, i64, i64)>;
+    fn metadata_marker(metadata: &Metadata) -> (u64, u64, u64, i64, i64);
 
     fn lock_worktree_file(file: &File) -> Result<(), GitError>;
+
+    fn unlock_worktree_file(file: &File);
 
     fn apply_regular_read_flags(options: &mut OpenOptions);
 

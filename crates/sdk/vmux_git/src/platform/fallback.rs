@@ -1,5 +1,5 @@
 use std::ffi::OsString;
-use std::fs::{File, OpenOptions};
+use std::fs::{File, Metadata, OpenOptions};
 #[cfg(feature = "host")]
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,13 +15,11 @@ use crate::core::repository::GitError;
 pub(crate) struct Host;
 
 impl GitPlatform for Host {
-    fn source_metadata(path: &Path) -> Option<(u64, u64)> {
-        std::fs::metadata(path).ok()?;
-        Some((0, 0))
+    fn metadata_identity(_metadata: &Metadata) -> (u64, u64) {
+        (0, 0)
     }
 
-    fn source_marker(path: &Path) -> Option<(u64, u64, u64, i64, i64)> {
-        let metadata = std::fs::metadata(path).ok()?;
+    fn metadata_marker(metadata: &Metadata) -> (u64, u64, u64, i64, i64) {
         if metadata.is_file() {
             let (secs, nanos) = metadata
                 .modified()
@@ -33,14 +31,16 @@ impl GitPlatform for Host {
                         i64::from(duration.subsec_nanos()),
                     )
                 });
-            return Some((0, 0, metadata.len(), secs, nanos));
+            return (0, 0, metadata.len(), secs, nanos);
         }
-        Some((0, 0, 0, 0, 0))
+        (0, 0, 0, 0, 0)
     }
 
     fn lock_worktree_file(_file: &File) -> Result<(), GitError> {
         Ok(())
     }
+
+    fn unlock_worktree_file(_file: &File) {}
 
     fn apply_regular_read_flags(_options: &mut OpenOptions) {}
 

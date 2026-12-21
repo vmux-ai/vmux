@@ -1,7 +1,7 @@
 #[cfg(feature = "host")]
 use std::ffi::CString;
 use std::ffi::OsString;
-use std::fs::{File, OpenOptions};
+use std::fs::{File, Metadata, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -15,11 +15,13 @@ use crate::core::repository::GitError;
 pub(super) struct UnixHost;
 
 pub(super) trait UnixGitPlatform {
-    fn source_metadata(path: &Path) -> Option<(u64, u64)>;
+    fn metadata_identity(metadata: &Metadata) -> (u64, u64);
 
-    fn source_marker(path: &Path) -> Option<(u64, u64, u64, i64, i64)>;
+    fn metadata_marker(metadata: &Metadata) -> (u64, u64, u64, i64, i64);
 
     fn lock_worktree_file(file: &File) -> Result<(), GitError>;
+
+    fn unlock_worktree_file(file: &File);
 
     fn apply_regular_read_flags(options: &mut OpenOptions);
 
@@ -38,23 +40,21 @@ pub(super) trait UnixGitPlatform {
 }
 
 impl UnixGitPlatform for UnixHost {
-    fn source_metadata(path: &Path) -> Option<(u64, u64)> {
-        let metadata = std::fs::metadata(path).ok()?;
-        Some((metadata.dev(), metadata.ino()))
+    fn metadata_identity(metadata: &Metadata) -> (u64, u64) {
+        (metadata.dev(), metadata.ino())
     }
 
-    fn source_marker(path: &Path) -> Option<(u64, u64, u64, i64, i64)> {
-        let metadata = std::fs::metadata(path).ok()?;
+    fn metadata_marker(metadata: &Metadata) -> (u64, u64, u64, i64, i64) {
         if metadata.is_file() {
-            return Some((
+            return (
                 metadata.dev(),
                 metadata.ino(),
                 metadata.len(),
                 metadata.mtime(),
                 metadata.mtime_nsec(),
-            ));
+            );
         }
-        Some((metadata.dev(), metadata.ino(), 0, 0, 0))
+        (metadata.dev(), metadata.ino(), 0, 0, 0)
     }
 
     fn lock_worktree_file(file: &File) -> Result<(), GitError> {
@@ -65,6 +65,10 @@ impl UnixGitPlatform for UnixHost {
             )));
         }
         Ok(())
+    }
+
+    fn unlock_worktree_file(file: &File) {
+        let _ = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) };
     }
 
     fn apply_regular_read_flags(options: &mut OpenOptions) {
