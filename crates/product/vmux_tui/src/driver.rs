@@ -4,8 +4,6 @@ pub(crate) mod io;
 pub(crate) mod page_host;
 #[cfg(feature = "runtime")]
 pub(crate) mod service;
-#[cfg(feature = "runtime")]
-pub(crate) mod start_fs;
 #[cfg(feature = "framework")]
 pub(crate) mod terminal;
 #[cfg(feature = "window")]

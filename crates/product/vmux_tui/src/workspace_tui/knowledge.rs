@@ -58,7 +58,11 @@ fn on_init(
         .root
         .as_deref()
         .map(PathBuf::from)
-        .unwrap_or_else(TuiFs::knowledge_root);
+        .unwrap_or_else(|| {
+            vmux_ecs::profile::ProfilePaths::current()
+                .config()
+                .join("knowledge")
+        });
     let mut data = KnowledgeTuiUiState {
         root: root.to_string_lossy().into_owned(),
         ..Default::default()
@@ -174,14 +178,14 @@ impl KnowledgeLoader<'_> {
             return;
         };
         let path = PathBuf::from(&self.0.root).join(&rel);
-        match TuiFs::read_text_file(&path) {
+        match vmux_path::BoundedFile::read_regular_to_string(&path, 2 * 1024 * 1024) {
             Ok(body) => {
                 self.0.content = body;
                 self.0.scroll_top = 0;
                 self.0.status_message = rel;
             }
             Err(error) => {
-                self.0.content = error;
+                self.0.content = error.to_string();
             }
         }
     }

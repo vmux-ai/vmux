@@ -137,55 +137,45 @@ impl EditorFileLoader<'_> {
         if rel_or_abs.is_empty() {
             return;
         }
-        let path = Self::resolve_path(&self.0.workspace, rel_or_abs);
+        let path = PathBuf::from(&self.0.workspace).join(rel_or_abs);
         let display = Self::display_path(&self.0.workspace, rel_or_abs);
-        match TuiFs::read_text_file(&path) {
-            Ok(text) => {
-                let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
-                if lines.is_empty() {
-                    lines.push(String::new());
-                }
-                if let Some(index) = Self::find_file_index(&self.0.files, &display) {
-                    self.0.selected_file = index;
-                }
-                self.0.active_file = display.clone();
-                self.0.lines = lines;
-                self.0.cursor_line = 0;
-                self.0.cursor_col = 0;
-                self.0.scroll_top = 0;
-                self.0.dirty = false;
-                self.0.status_message = format!("opened {display}");
-            }
+        let text = match vmux_path::BoundedFile::read_regular_to_string(&path, 2 * 1024 * 1024) {
+            Ok(text) => text,
             Err(error) => {
-                self.0.status_message = error;
+                self.0.status_message = error.to_string();
+                return;
             }
+        };
+        let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        if lines.is_empty() {
+            lines.push(String::new());
         }
+        if let Some(index) = Self::find_file_index(&self.0.files, &display) {
+            self.0.selected_file = index;
+        }
+        self.0.active_file = display.clone();
+        self.0.lines = lines;
+        self.0.cursor_line = 0;
+        self.0.cursor_col = 0;
+        self.0.scroll_top = 0;
+        self.0.dirty = false;
+        self.0.status_message = format!("opened {display}");
     }
 
     pub(super) fn save(self) {
         if self.0.active_file.is_empty() {
             return;
         }
-        let path = Self::resolve_path(&self.0.workspace, &self.0.active_file);
-        let mut content = self.0.lines.join("\n");
-        content.push('\n');
-        match TuiFs::write_text_file(&path, &content) {
+        let path = PathBuf::from(&self.0.workspace).join(&self.0.active_file);
+        let content = format!("{}\n", self.0.lines.join("\n"));
+        match vmux_path::AtomicFile::write_with_mode(&path, content.as_bytes(), 0o644) {
             Ok(()) => {
                 self.0.dirty = false;
                 self.0.status_message = format!("saved {}", self.0.active_file);
             }
             Err(error) => {
-                self.0.status_message = error;
+                self.0.status_message = error.to_string();
             }
-        }
-    }
-
-    fn resolve_path(workspace: &str, file: &str) -> PathBuf {
-        let candidate = PathBuf::from(file);
-        if candidate.is_absolute() {
-            candidate
-        } else {
-            PathBuf::from(workspace).join(candidate)
         }
     }
 

@@ -128,7 +128,9 @@ impl TaskStore<'_> {
         let files = TuiFs::list_workspace_files(&dir, Some("md"));
         let mut tasks = Vec::new();
         for rel in files {
-            if let Ok(raw) = TuiFs::read_text_file(&dir.join(&rel)) {
+            if let Ok(raw) =
+                vmux_path::BoundedFile::read_regular_to_string(dir.join(&rel), 2 * 1024 * 1024)
+            {
                 tasks.push(TuiTaskRow::from((rel.as_str(), raw.as_str())));
             }
         }
@@ -179,7 +181,7 @@ impl TaskStore<'_> {
 
     fn persist(&mut self, task: &TuiTaskRow, field: &str, value: &str) -> bool {
         let path = self.tasks_dir().join(&task.filename);
-        let out = TuiFs::read_text_file(&path)
+        let out = vmux_path::BoundedFile::read_regular_to_string(&path, 2 * 1024 * 1024)
             .ok()
             .and_then(|raw| FrontmatterPatch(&raw).set(field, value))
             .unwrap_or_else(|| {
@@ -195,13 +197,13 @@ impl TaskStore<'_> {
                 fallback.push('\n');
                 fallback
             });
-        match TuiFs::write_text_file(&path, &out) {
+        match vmux_path::AtomicFile::write_with_mode(&path, out.as_bytes(), 0o644) {
             Ok(()) => {
                 self.0.status_message = format!("updated {} {field} -> {value}", task.id);
                 true
             }
             Err(error) => {
-                self.0.status_message = error;
+                self.0.status_message = error.to_string();
                 false
             }
         }

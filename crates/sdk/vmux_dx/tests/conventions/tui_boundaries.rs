@@ -10,9 +10,7 @@ const FORBIDDEN_TUI_SOURCE_TOKENS: &[&str] = &["bevy_cef", "vmux_cef", "LayoutCe
 
 const ALLOWED_TUI_PRODUCT_DEPS: &[&str] = &[
     "vmux_acp",
-    "vmux_app",
     "vmux_command",
-    "vmux_input",
     "vmux_layout",
     "vmux_process",
     "vmux_setting",
@@ -21,18 +19,7 @@ const ALLOWED_TUI_PRODUCT_DEPS: &[&str] = &[
     "vmux_terminal",
 ];
 
-const ALLOWED_TUI_VMUX_APP_FEATURES: &[&str] = &[
-    "command",
-    "ecs",
-    "flex",
-    "jobs",
-    "layout",
-    "layout-runtime",
-    "runtime",
-    "setting",
-    "shortcut",
-    "space",
-];
+const ALLOWED_TUI_VMUX_APP_FEATURES: &[&str] = &[];
 
 #[test]
 fn vmux_tui_forbids_cef_and_desktop_deps_and_freezes_product_deps() {

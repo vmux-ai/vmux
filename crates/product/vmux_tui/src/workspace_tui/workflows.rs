@@ -121,7 +121,8 @@ impl WorkflowDiscovery<'_> {
         let mut rows = Vec::new();
         for rel in files {
             let full = dir.join(&rel);
-            let body = TuiFs::read_text_file(&full).unwrap_or_default();
+            let body = vmux_path::BoundedFile::read_regular_to_string(&full, 2 * 1024 * 1024)
+                .unwrap_or_default();
             let name = body
                 .lines()
                 .find_map(|line| line.strip_prefix("name:"))
