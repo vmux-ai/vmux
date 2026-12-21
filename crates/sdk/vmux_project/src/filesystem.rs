@@ -178,7 +178,7 @@ fn read(
         {
             continue;
         }
-        let directory = vmux_path::PathIdentity::resolve(&request.ticket.directory).into_path_buf();
+        let directory = PathBuf::from(vmux_path::PathIdentity::resolve(&request.ticket.directory));
         if roots.iter().any(|(owner, root)| {
             owner != request.ticket.owner
                 && vmux_path::PathIdentity::resolve(&root.0).as_path() == directory
@@ -213,7 +213,7 @@ fn write(
         {
             continue;
         }
-        let directory = vmux_path::PathIdentity::resolve(&request.ticket.directory).into_path_buf();
+        let directory = PathBuf::from(vmux_path::PathIdentity::resolve(&request.ticket.directory));
         commands.spawn((
             Cwd(directory),
             QueuedWrite {
@@ -236,7 +236,7 @@ fn aliases(
         {
             continue;
         }
-        let root = vmux_path::PathIdentity::resolve(&request.ticket.directory).into_path_buf();
+        let root = PathBuf::from(vmux_path::PathIdentity::resolve(&request.ticket.directory));
         commands.spawn((
             Cwd(root),
             QueuedAliases {

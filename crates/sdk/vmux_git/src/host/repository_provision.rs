@@ -160,8 +160,9 @@ fn queue(
 ) {
     let mut queued = HashMap::<PathBuf, (Entity, PendingRepositoryProvision)>::new();
     for request in requests.read() {
-        let destination =
-            vmux_path::PathIdentity::lexical(request.operation.destination()).into_path_buf();
+        let destination = PathBuf::from(vmux_path::PathIdentity::lexical(
+            request.operation.destination(),
+        ));
         let mut accepted = false;
         for mut existing in &mut pending {
             if vmux_path::PathIdentity::lexical(existing.operation.destination()).as_path()
@@ -240,7 +241,7 @@ fn start(
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, pending) in &pending {
         let operation = pending.operation.clone();
-        let destination = vmux_path::PathIdentity::lexical(operation.destination()).into_path_buf();
+        let destination = PathBuf::from(vmux_path::PathIdentity::lexical(operation.destination()));
         let queued_operation = operation.clone();
         let Some(task) =
             crate::GitRuntimeOps(&runtime).spawn_operation(wake.clone(), move || operation.run())

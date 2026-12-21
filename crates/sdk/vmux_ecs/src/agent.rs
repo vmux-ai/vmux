@@ -152,14 +152,6 @@ struct RequestAnchor {
     anchor: Option<vmux_api::ProcessId>,
 }
 
-impl RequestAnchor {
-    fn decode(input: &AgentRequestInput) -> Option<vmux_api::ProcessId> {
-        serde_json::from_slice::<Self>(&input.request.body)
-            .ok()
-            .and_then(|context| context.anchor)
-    }
-}
-
 fn dispatch_requests(
     mut inputs: MessageReader<AgentRequestAvailable>,
     pending: Query<&PendingAgentRequest>,
@@ -176,7 +168,11 @@ fn dispatch_requests(
             CommandOrigin::Agent { sid, anchor } => (sid.as_deref(), *anchor),
             CommandOrigin::User => (None, None),
         };
-        let anchor = explicit.or_else(|| RequestAnchor::decode(input));
+        let anchor = explicit.or_else(|| {
+            serde_json::from_slice::<RequestAnchor>(&input.request.body)
+                .ok()
+                .and_then(|context| context.anchor)
+        });
         let gate = gates.iter().find(|gate| {
             gate.active
                 && gate.request_id != input.request_id
@@ -225,17 +221,6 @@ fn release_requests(
     available.sort_by_key(|(order, _)| *order);
     for (_, entity) in available {
         inputs.write(AgentRequestAvailable(entity));
-    }
-}
-
-pub struct AgentRequestInputOps<'a>(pub &'a AgentRequestInput);
-
-impl AgentRequestInputOps<'_> {
-    pub fn decode<T>(&self) -> Result<Option<T>, String>
-    where
-        T: vmux_api::AgentRequestContract + serde::de::DeserializeOwned,
-    {
-        self.0.request.decode()
     }
 }
 

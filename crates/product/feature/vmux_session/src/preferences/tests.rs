@@ -80,8 +80,8 @@ impl Fixture {
     fn stored(&self, kind: Kind) -> serde_json::Value {
         let canonical = self.directory.path().join("session-preferences.ron");
         if canonical.exists() {
-            let store = super::codec::StoredSessionPreferences::decode_ron(
-                &std::fs::read(&canonical).unwrap(),
+            let store = super::codec::StoredSessionPreferences::try_from(
+                std::fs::read(&canonical).unwrap().as_slice(),
             )
             .unwrap();
             return match kind {
@@ -534,8 +534,10 @@ fn an_inactive_profiles_locks_cannot_starve_the_current_profiles_exit_save() {
     });
     fixture.app.world_mut().write_message(AppExit::Success);
     fixture.app.update();
-    let stored = super::codec::StoredSessionPreferences::decode_ron(
-        &std::fs::read(other.path().join("session-preferences.ron")).unwrap(),
+    let stored = super::codec::StoredSessionPreferences::try_from(
+        std::fs::read(other.path().join("session-preferences.ron"))
+            .unwrap()
+            .as_slice(),
     )
     .unwrap();
     assert_eq!(stored.modes["one"].selected, "new");
@@ -626,9 +628,10 @@ fn legacy_models_modes_and_onboarding_migrate_into_single_session_preferences_ro
     updated.paused = true;
     crate::driver::preferences::OnboardingFile::save_onboarding(&canonical, &updated).unwrap();
 
-    let stored =
-        super::codec::StoredSessionPreferences::decode_ron(&std::fs::read(&canonical).unwrap())
-            .unwrap();
+    let stored = super::codec::StoredSessionPreferences::try_from(
+        std::fs::read(&canonical).unwrap().as_slice(),
+    )
+    .unwrap();
     assert_eq!(stored.models["one"].selected, "m1");
     assert_eq!(stored.modes["one"].selected, "ask");
     assert!(stored.onboarding.paused);

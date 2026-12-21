@@ -109,7 +109,7 @@ fn route_requests<T>(
     T: vmux_api::AgentRequestContract + serde::de::DeserializeOwned + Send + Sync,
 {
     for request in requests.read() {
-        match super::AgentRequestInputOps(&request.0).decode::<T>() {
+        match request.0.request.decode::<T>() {
             Ok(Some(payload)) => {
                 routed.write(AgentRequestMessage {
                     reply: AgentReply::new(request.request_id),

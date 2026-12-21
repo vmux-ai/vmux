@@ -83,5 +83,9 @@ fn preview(
             .insert(CheckoutPreview(state.clone()));
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &state));
     }
-    commands.trigger(FileNavigateRequest::new(entity, path.into_path_buf(), 0));
+    commands.trigger(FileNavigateRequest::new(
+        entity,
+        std::path::PathBuf::from(path),
+        0,
+    ));
 }

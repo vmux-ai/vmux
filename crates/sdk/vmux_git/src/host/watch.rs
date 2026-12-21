@@ -185,7 +185,7 @@ impl GitWatch {
         kind: GitSubscriptionKind,
         prepared: GitWatchSubscription,
     ) -> Result<PathBuf, super::repository::GitError> {
-        let path = PathIdentity::lexical(path).into_path_buf();
+        let path = PathBuf::from(PathIdentity::lexical(path));
         if let Some(subscription) = self.subscriptions.get_mut(&entity).filter(|subscription| {
             subscription.path == path
                 && subscription.repo_root == prepared.repo_root
@@ -195,10 +195,8 @@ impl GitWatch {
             subscription.kind = kind;
             return Ok(subscription.repo_root.clone());
         }
-        let repo_root = prepared.repo_root;
-        let targets = prepared.targets;
+        let (repo_root, targets) = (prepared.repo_root, prepared.targets);
         let complete = self.acquire_targets(&targets);
-        let retry_at = Instant::now() + RepoInfoCache::WATCH_RETRY_DELAY;
         let previous = self.subscriptions.insert(
             entity,
             GitSubscription {
@@ -207,7 +205,7 @@ impl GitWatch {
                 repo_root: repo_root.clone(),
                 targets: targets.clone(),
                 complete,
-                retry_at,
+                retry_at: Instant::now() + RepoInfoCache::WATCH_RETRY_DELAY,
             },
         );
         if let Some(previous) = previous.filter(|previous| previous.complete) {
@@ -447,7 +445,7 @@ impl GitWatch {
         path: &Path,
         info: Option<&super::worktree::RepoInfo>,
     ) -> bool {
-        let path = PathIdentity::lexical(path).into_path_buf();
+        let path = PathBuf::from(PathIdentity::lexical(path));
         let targets = GitWatchTarget::for_repo_info(&path, info);
         if self.repo_info_subscriptions.get(&path) == Some(&targets) {
             return true;
@@ -455,10 +453,10 @@ impl GitWatch {
         if !self.acquire_targets(&targets) {
             return false;
         }
-        let previous = self
+        if let Some(previous) = self
             .repo_info_subscriptions
-            .insert(path.clone(), targets.clone());
-        if let Some(previous) = previous {
+            .insert(path.clone(), targets.clone())
+        {
             self.remove_repo_info_owner(&path, &previous);
             self.release_targets(&previous);
         }

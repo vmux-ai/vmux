@@ -19,6 +19,7 @@ use crate::snapshot::BrowserTarget;
 struct PageReadDeadline;
 
 const PAGE_READ_STEP_TIMEOUT: Duration = Duration::from_secs(10);
+const READ_REQUEST_PREFIX: &str = "read-";
 
 pub(crate) struct PageReadPlugin;
 
@@ -57,30 +58,34 @@ struct PageReadOperation {
     digest: PageDigest,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PageReadRequestId([u8; 16]);
 
-impl PageReadRequestId {
-    const PREFIX: &'static str = "read-";
-
-    fn encode(&self) -> String {
-        let mut out = String::with_capacity(Self::PREFIX.len() + 32);
-        out.push_str(Self::PREFIX);
-        for byte in self.0 {
+impl From<PageReadRequestId> for String {
+    fn from(id: PageReadRequestId) -> Self {
+        let mut out = String::with_capacity(READ_REQUEST_PREFIX.len() + 32);
+        out.push_str(READ_REQUEST_PREFIX);
+        for byte in id.0 {
             let _ = write!(&mut out, "{byte:02x}");
         }
         out
     }
+}
 
-    fn decode(value: &str) -> Option<[u8; 16]> {
-        let hex = value.strip_prefix(Self::PREFIX)?;
+impl TryFrom<&str> for PageReadRequestId {
+    type Error = ();
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        let hex = value.strip_prefix(READ_REQUEST_PREFIX).ok_or(())?;
         if hex.len() != 32 || !hex.is_ascii() {
-            return None;
+            return Err(());
         }
         let mut bytes = [0u8; 16];
         for (index, slot) in bytes.iter_mut().enumerate() {
-            *slot = u8::from_str_radix(hex.get(index * 2..index * 2 + 2)?, 16).ok()?;
+            let pair = hex.get(index * 2..index * 2 + 2).ok_or(())?;
+            *slot = u8::from_str_radix(pair, 16).map_err(|_| ())?;
         }
-        Some(bytes)
+        Ok(Self(bytes))
     }
 }
 
@@ -126,7 +131,7 @@ fn start(
         };
         let doc_revision = revisions.get(webview).copied().unwrap_or_default();
         dispatch.write(PageSnapshotDispatch {
-            request_id: PageReadRequestId(request.request_id).encode(),
+            request_id: String::from(PageReadRequestId(request.request_id)),
             webview,
             doc_revision,
         });
@@ -187,7 +192,9 @@ fn step(
     mut responder: PageReadResponder,
 ) {
     for completed in reader.read() {
-        let Some(request_id) = PageReadRequestId::decode(&completed.request_id) else {
+        let Ok(PageReadRequestId(request_id)) =
+            PageReadRequestId::try_from(completed.request_id.as_str())
+        else {
             continue;
         };
         let Some((entity, mut operation)) = operations
@@ -243,15 +250,14 @@ fn step(
             operation.step = operation.step.saturating_add(1);
             responder.scripts.write(PageScriptDispatch {
                 webview: operation.webview,
-                script: ScrollScript {
+                script: String::from(ScrollScript {
                     to: None,
                     delta: Some(delta),
                     anchor: None,
-                }
-                .to_js(),
+                }),
             });
             dispatch.write(PageSnapshotDispatch {
-                request_id: PageReadRequestId(request_id).encode(),
+                request_id: String::from(PageReadRequestId(request_id)),
                 webview: operation.webview,
                 doc_revision: operation.doc_revision,
             });
@@ -422,12 +428,15 @@ mod tests {
     #[test]
     fn encodes_and_decodes_prefixed_page_read_request_ids() {
         let id = [0xAB; 16];
-        let encoded = PageReadRequestId(id).encode();
+        let encoded = String::from(PageReadRequestId(id));
         assert!(encoded.starts_with("read-"));
-        assert_eq!(PageReadRequestId::decode(&encoded), Some(id));
         assert_eq!(
-            PageReadRequestId::decode("abababababababababababababababab"),
-            None
+            PageReadRequestId::try_from(encoded.as_str()),
+            Ok(PageReadRequestId(id))
+        );
+        assert_eq!(
+            PageReadRequestId::try_from("abababababababababababababababab"),
+            Err(())
         );
     }
 }

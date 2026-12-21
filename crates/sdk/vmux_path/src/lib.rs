@@ -85,10 +85,6 @@ impl PathIdentity {
         &self.0
     }
 
-    pub fn into_path_buf(self) -> PathBuf {
-        self.0
-    }
-
     fn normalize(path: &Path) -> PathBuf {
         let mut normalized = PathBuf::new();
         for component in path.components() {
@@ -155,9 +151,11 @@ impl ScopedPath {
     pub fn as_path(&self) -> &Path {
         self.0.as_path()
     }
+}
 
-    pub fn into_path_buf(self) -> PathBuf {
-        self.0.into_path_buf()
+impl From<ScopedPath> for PathBuf {
+    fn from(path: ScopedPath) -> Self {
+        path.0.into()
     }
 }
 
@@ -201,6 +199,12 @@ impl From<&Path> for PathIdentity {
 impl From<PathBuf> for PathIdentity {
     fn from(path: PathBuf) -> Self {
         Self::resolve(path)
+    }
+}
+
+impl From<PathIdentity> for PathBuf {
+    fn from(identity: PathIdentity) -> Self {
+        identity.0
     }
 }
 

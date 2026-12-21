@@ -36,7 +36,16 @@ const REPO_INFO_WATCH_BUDGET: usize = 4;
 
 impl RepoInfoCacheMut<'_> {
     pub(super) fn evict_inactive(&mut self, watch: &mut GitWatch, active: &HashSet<PathBuf>) {
-        for path in self.inactive_paths(active) {
+        let mut inactive = Vec::new();
+        for (path, entry) in &self.0.entries {
+            if entry.pending.is_none()
+                && !active.contains(path)
+                && entry.last_accessed.elapsed() >= RepoInfoCache::IDLE_TTL
+            {
+                inactive.push(path.clone());
+            }
+        }
+        for path in inactive {
             if let Some(targets) = watch.repo_info_subscriptions.remove(&path) {
                 watch.remove_repo_info_owner(&path, &targets);
                 watch.release_targets(&targets);
@@ -52,7 +61,7 @@ impl RepoInfoCacheMut<'_> {
         if self.0.canonical.len() >= RepoInfoCache::CANONICAL_CAP {
             self.0.canonical.clear();
         }
-        let resolved = PathIdentity::lexical(path).into_path_buf();
+        let resolved = PathBuf::from(PathIdentity::lexical(path));
         self.0
             .canonical
             .insert(path.to_path_buf(), resolved.clone());
@@ -67,19 +76,6 @@ impl RepoInfoCacheMut<'_> {
                 self.0.dirty.insert(path.to_path_buf());
             }
         }
-    }
-
-    fn inactive_paths(&mut self, active: &HashSet<PathBuf>) -> Vec<PathBuf> {
-        let mut inactive = Vec::new();
-        for (path, entry) in &mut self.0.entries {
-            if entry.pending.is_some() || active.contains(path) {
-                continue;
-            }
-            if entry.last_accessed.elapsed() >= RepoInfoCache::IDLE_TTL {
-                inactive.push(path.clone());
-            }
-        }
-        inactive
     }
 
     pub(super) fn remove(&mut self, path: &Path) {
@@ -247,7 +243,17 @@ fn sync_leases(
         .flat_map(|lease| lease.paths.iter().cloned())
         .collect::<HashSet<_>>();
     let Some(mut watch) = watch else {
-        for path in RepoInfoCacheMut(repo_info).inactive_paths(&active) {
+        let inactive: Vec<_> = repo_info
+            .entries
+            .iter()
+            .filter(|(path, entry)| {
+                entry.pending.is_none()
+                    && !active.contains(*path)
+                    && now.saturating_duration_since(entry.last_accessed) >= RepoInfoCache::IDLE_TTL
+            })
+            .map(|(path, _)| path.clone())
+            .collect();
+        for path in inactive {
             RepoInfoCacheMut(repo_info).remove(&path);
         }
         RepoInfoCacheMut(repo_info).schedule_next_gc(&active, now);

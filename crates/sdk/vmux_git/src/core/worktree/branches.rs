@@ -289,7 +289,7 @@ impl RepoInfo {
     ) -> Option<Self> {
         let identity = dir
             .canonicalize()
-            .unwrap_or_else(|_| vmux_path::PathIdentity::lexical(dir).into_path_buf());
+            .unwrap_or_else(|_| PathBuf::from(vmux_path::PathIdentity::lexical(dir)));
         let (status, _, ok) =
             GitCommand::read(dir, &["status", "--porcelain=v2", "--branch"]).ok()?;
         if !ok {
@@ -326,30 +326,25 @@ impl RepoInfo {
             return None;
         }
         let mut dirs = dirs.lines().map(PathBuf::from);
-        let repo_root = dirs.next()?;
-        let git_dir = dirs.next()?;
-        let common_dir = dirs.next()?;
+        let (repo_root, git_dir, common_dir) = (dirs.next()?, dirs.next()?, dirs.next()?);
         let worktrees = common_dir.join("worktrees");
         let worktrees_dir = worktrees.is_dir().then_some(worktrees);
-        let name = Self::name_at(&repo_root);
-        let branches = match cached_branches {
-            Some(branches) => branches,
-            None => CheckoutInfo::try_from(repo_root.as_path())
+        let branches = cached_branches.unwrap_or_else(|| {
+            CheckoutInfo::try_from(repo_root.as_path())
                 .and_then(|checkout| checkout.branch_holders())
                 .unwrap_or_default()
-                .into(),
-        };
-        let base = BaseRef::resolve(&repo_root);
+                .into()
+        });
         let main_worktree_root = MainWorktreeRoot {
             checkout: &repo_root,
             common: &common_dir,
         }
         .resolve();
         Some(Self {
-            name,
+            name: Self::name_at(&repo_root),
             branch,
             branches,
-            base_ref: base
+            base_ref: BaseRef::resolve(&repo_root)
                 .map(|base| base.branch().to_string())
                 .unwrap_or_default(),
             is_worktree: git_dir != common_dir,

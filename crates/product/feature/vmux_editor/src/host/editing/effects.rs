@@ -139,7 +139,7 @@ fn save(
     match vmux_path::AtomicFile::write(&path, &bytes) {
         Ok(()) => {
             self_writes.0.insert_by(
-                vmux_path::PathIdentity::resolve(&path).into_path_buf(),
+                std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&path)),
                 std::time::Instant::now(),
                 Some(entity),
             );

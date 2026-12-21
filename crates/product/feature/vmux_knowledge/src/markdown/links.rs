@@ -45,8 +45,7 @@ impl<'a> VaultLinkPath<'a> {
         if decoded.is_empty() || relative.is_absolute() {
             return None;
         }
-        let base = PathIdentity::resolve(self.source)
-            .into_path_buf()
+        let base = PathBuf::from(PathIdentity::resolve(self.source))
             .parent()
             .unwrap_or(self.root)
             .to_path_buf();
@@ -68,7 +67,7 @@ impl<'a> VaultLinkPath<'a> {
         }
         ScopedPath::resolve(self.root, &normalized)
             .ok()
-            .map(ScopedPath::into_path_buf)
+            .map(PathBuf::from)
     }
 
     pub(crate) fn safe_candidate(self, syntax: LinkSyntax, target: &str) -> Option<PathBuf> {
@@ -79,7 +78,7 @@ impl<'a> VaultLinkPath<'a> {
             }
             return ScopedPath::resolve(self.root, &path)
                 .ok()
-                .map(ScopedPath::into_path_buf);
+                .map(PathBuf::from);
         }
         let target = Path::new(target);
         if target.is_absolute()
@@ -92,8 +91,7 @@ impl<'a> VaultLinkPath<'a> {
         let base = if target.components().count() > 1 {
             self.root.to_path_buf()
         } else {
-            PathIdentity::resolve(self.source)
-                .into_path_buf()
+            PathBuf::from(PathIdentity::resolve(self.source))
                 .parent()
                 .unwrap_or(self.root)
                 .to_path_buf()
@@ -104,7 +102,7 @@ impl<'a> VaultLinkPath<'a> {
         }
         ScopedPath::resolve(self.root, &path)
             .ok()
-            .map(ScopedPath::into_path_buf)
+            .map(PathBuf::from)
     }
 }
 

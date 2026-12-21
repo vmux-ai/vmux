@@ -74,7 +74,7 @@ fn drain_watch(
         events.clear();
         return;
     };
-    let root = PathIdentity::resolve(&vault.root).into_path_buf();
+    let root = std::path::PathBuf::from(PathIdentity::resolve(&vault.root));
     let mut dirty = false;
     for event in events.read() {
         if event.error.is_some() {

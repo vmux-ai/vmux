@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-#[cfg(test)]
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
@@ -44,14 +43,14 @@ fn select(
         };
         while let Some(current) = directory {
             if current.is_dir() {
-                wanted.insert(PathIdentity::resolve(current).into_path_buf());
+                wanted.insert(PathBuf::from(PathIdentity::resolve(current)));
                 break;
             }
             directory = current.parent();
         }
     }
     for directory in &expanded {
-        wanted.insert(PathIdentity::resolve(&directory.path).into_path_buf());
+        wanted.insert(PathBuf::from(PathIdentity::resolve(&directory.path)));
     }
     let mut existing = HashSet::new();
     for (entity, watch) in &registrations {

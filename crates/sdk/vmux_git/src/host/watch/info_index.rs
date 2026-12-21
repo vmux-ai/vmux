@@ -75,7 +75,7 @@ impl RepoInfoCacheMut<'_> {
 
     pub(super) fn entry_path(&mut self, path: &Path) -> PathBuf {
         let requested = path.to_path_buf();
-        let path = PathIdentity::resolve(path).into_path_buf();
+        let path = PathBuf::from(PathIdentity::resolve(path));
         if self.0.canonical.len() >= RepoInfoCache::CANONICAL_CAP
             && !self.0.canonical.contains_key(&requested)
         {

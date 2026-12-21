@@ -68,7 +68,7 @@ impl WatchFixture {
     }
 
     fn canonical_root(&self) -> PathBuf {
-        PathIdentity::resolve(self.directory.path()).into_path_buf()
+        PathBuf::from(PathIdentity::resolve(self.directory.path()))
     }
 
     fn registered(&self) -> Vec<(PathBuf, WatchMode)> {
@@ -89,7 +89,7 @@ impl WatchFixture {
     }
 
     fn wait_for_path(&mut self, expected: &Path) -> Vec<FileWatchEvent> {
-        let expected = PathIdentity::resolve(expected).into_path_buf();
+        let expected = PathBuf::from(PathIdentity::resolve(expected));
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -206,7 +206,7 @@ fn missing_path_records_watch_error_and_reconciles_once_created() {
     fixture.app.update();
     assert!(fixture.app.world().get::<Watching>(entity).is_some());
     assert!(fixture.app.world().get::<WatchError>(entity).is_none());
-    let expected = PathIdentity::resolve(&missing).into_path_buf();
+    let expected = PathBuf::from(PathIdentity::resolve(&missing));
     assert_eq!(
         fixture.app.world().resource::<RecordedReconciled>().0,
         [expected]

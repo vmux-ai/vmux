@@ -182,8 +182,7 @@ impl ProjectDirPath<'_> {
         if project_dir.is_empty() {
             return String::new();
         }
-        PathIdentity::lexical(project_dir)
-            .into_path_buf()
+        PathBuf::from(PathIdentity::lexical(project_dir))
             .to_string_lossy()
             .into_owned()
     }

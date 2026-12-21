@@ -71,7 +71,7 @@ impl FileJob {
                 SectionUpdate::Models(models) => store.models = models.clone(),
                 SectionUpdate::Modes(modes) => store.modes = modes.clone(),
             }
-            let bytes = store.encode_ron()?;
+            let bytes = Vec::<u8>::try_from(&store)?;
             AtomicFile::write(&self.path, &bytes).map_err(|error| error.to_string())?;
             return Ok(Content::Written);
         }
@@ -111,7 +111,7 @@ impl FileJob {
         if let Some(bytes) = BoundedFile::read_optional_regular(path, Content::MAX_BYTES as u64)
             .map_err(|error| error.to_string())?
         {
-            return StoredSessionPreferences::decode_ron(&bytes).map(|store| (store, true));
+            return StoredSessionPreferences::try_from(bytes.as_slice()).map(|store| (store, true));
         }
         let Some(parent) = path.parent() else {
             return Ok((StoredSessionPreferences::default(), true));
@@ -213,7 +213,7 @@ impl FileJob {
             None => {}
         }
         if complete && !migrated_paths.is_empty() {
-            let bytes = store.encode_ron()?;
+            let bytes = Vec::<u8>::try_from(&store)?;
             AtomicFile::write(canonical, &bytes).map_err(|error| error.to_string())?;
             for legacy in migrated_paths {
                 let mut backup = legacy.as_os_str().to_os_string();
@@ -278,7 +278,7 @@ impl OnboardingFile {
             );
         }
         store.onboarding = onboarding.clone();
-        let bytes = store.encode_ron()?;
+        let bytes = Vec::<u8>::try_from(&store)?;
         AtomicFile::write(path, &bytes).map_err(|error| error.to_string())
     }
 }

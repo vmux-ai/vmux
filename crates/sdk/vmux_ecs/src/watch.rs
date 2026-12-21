@@ -144,7 +144,7 @@ impl FileWatchEvent {
                 let paths = event
                     .paths
                     .into_iter()
-                    .map(|path| PathIdentity::resolve(path).into_path_buf())
+                    .map(|path| PathBuf::from(PathIdentity::resolve(path)))
                     .collect();
                 Some(Self {
                     paths,

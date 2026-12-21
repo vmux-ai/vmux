@@ -295,7 +295,7 @@ impl WorkspaceEdits<'_, '_> {
             vmux_path::AtomicFile::write(document.path.as_path(), document.updated.as_bytes())
                 .map_err(|error| format!("{}: {error}", document.path.as_path().display()))?;
             self.self_writes.0.insert(
-                vmux_path::PathIdentity::resolve(document.path.as_path()).into_path_buf(),
+                std::path::PathBuf::from(vmux_path::PathIdentity::resolve(document.path.as_path())),
                 std::time::Instant::now(),
             );
             for (entity, file_id, _) in &self.parked {

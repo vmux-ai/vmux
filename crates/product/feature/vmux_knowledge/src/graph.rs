@@ -130,17 +130,17 @@ impl KnowledgeGraph<'_, '_> {
     }
 
     pub fn backlinks(&self, owner: Entity, path: &Path) -> Vec<KnowledgeBacklink> {
-        let path = PathIdentity::resolve(path).into_path_buf();
+        let path = PathIdentity::resolve(path);
         let Some(target) = self
             .resolver
-            .note_entity(owner, &path, LinkSyntax::Wiki, "")
+            .note_entity(owner, path.as_path(), LinkSyntax::Wiki, "")
         else {
             return Vec::new();
         };
-        let mut results = Vec::new();
         let Ok(incoming) = self.incoming.get(target) else {
             return Vec::new();
         };
+        let mut results = Vec::new();
         for entity in incoming.iter() {
             let Ok((link, parent, order, _)) = self.links.get(entity) else {
                 continue;
@@ -178,22 +178,19 @@ impl KnowledgeGraph<'_, '_> {
     }
 
     pub fn broken_links(&self, owner: Entity, path: &Path) -> Vec<KnowledgeBrokenLink> {
-        let path = PathIdentity::resolve(path).into_path_buf();
+        let path = PathIdentity::resolve(path);
         let Some(source) = self
             .resolver
-            .note_entity(owner, &path, LinkSyntax::Wiki, "")
+            .note_entity(owner, path.as_path(), LinkSyntax::Wiki, "")
         else {
             return Vec::new();
         };
-        let mut results = Vec::new();
         let Ok(children) = self.children.get(source) else {
             return Vec::new();
         };
+        let mut results = Vec::new();
         for entity in children.iter() {
-            let Ok((link, _, order, target)) = self.links.get(entity) else {
-                continue;
-            };
-            if target.is_none() {
+            if let Ok((link, _, order, None)) = self.links.get(entity) {
                 results.push((
                     order.0,
                     KnowledgeBrokenLink {
@@ -228,7 +225,7 @@ impl KnowledgeGraph<'_, '_> {
         limit: usize,
         linked: &HashSet<PathBuf>,
     ) -> Vec<KnowledgeBacklink> {
-        let path = PathIdentity::resolve(path).into_path_buf();
+        let path = PathBuf::from(PathIdentity::resolve(path));
         let Some(target) = self
             .resolver
             .note_entity(owner, &path, LinkSyntax::Wiki, "")

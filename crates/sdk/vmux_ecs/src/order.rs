@@ -43,7 +43,7 @@ pub struct ReorderRequest {
 }
 
 impl ReorderRequest {
-    pub const fn to_index(entity: Entity, index: u32) -> Self {
+    pub const fn at_index(entity: Entity, index: u32) -> Self {
         Self {
             entity,
             position: OrderPosition::Index(index),
@@ -239,7 +239,7 @@ mod tests {
             .id();
         app.update();
 
-        app.world_mut().trigger(ReorderRequest::to_index(c, 0));
+        app.world_mut().trigger(ReorderRequest::at_index(c, 0));
         app.world_mut().flush();
         assert_eq!(app.world().get::<Order>(c), Some(&Order(0)));
         assert_eq!(app.world().get::<Order>(a), Some(&Order(1)));

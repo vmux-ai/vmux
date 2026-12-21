@@ -15,8 +15,8 @@ use crate::page_backend::{
 };
 use pending_nav::PendingNavPlugin;
 use routes::{
-    NavigationSnapshotResponseRoute, SnapshotResponseRoute, SnapshotResponseRouteOps,
-    SnapshotRouteQueries, SnapshotRouteTarget,
+    NavigationSnapshotResponseRoute, SnapshotResponseRoute, SnapshotRouteQueries,
+    SnapshotRouteTarget,
 };
 
 mod pending_nav;
@@ -100,7 +100,9 @@ fn start_snapshots(
                 ));
             }
             dispatch.write(PageSnapshotDispatch {
-                request_id: SnapshotResponseRouteOps::encode_id(request.request_id),
+                request_id: String::from(SnapshotResponseRoute {
+                    request_id: request.request_id,
+                }),
                 webview: target,
                 doc_revision,
             });
@@ -191,7 +193,9 @@ fn shape_results(
     mut commands: Commands,
 ) {
     for completed in reader.read() {
-        let Some(request_id) = SnapshotResponseRouteOps::decode_id(&completed.request_id) else {
+        let Ok(SnapshotResponseRoute { request_id }) =
+            SnapshotResponseRoute::try_from(completed.request_id.as_str())
+        else {
             continue;
         };
         let Some((kind, entity, explicit_target)) =
@@ -425,7 +429,7 @@ mod tests {
                 .resource_mut::<Messages<PageSnapshotCompleted>>()
                 .write(PageSnapshotCompleted {
                     webview: Entity::PLACEHOLDER,
-                    request_id: SnapshotResponseRouteOps::encode_id(request_id),
+                    request_id: String::from(SnapshotResponseRoute { request_id }),
                     doc_revision: PageDocRevision::default(),
                     result: Ok("invalid".to_string()),
                 });
@@ -474,7 +478,7 @@ mod tests {
             .resource_mut::<Messages<PageSnapshotCompleted>>()
             .write(PageSnapshotCompleted {
                 webview: Entity::PLACEHOLDER,
-                request_id: SnapshotResponseRouteOps::encode_id(request_id),
+                request_id: String::from(SnapshotResponseRoute { request_id }),
                 doc_revision: PageDocRevision::default(),
                 result: Ok("invalid".to_string()),
             });
@@ -541,7 +545,7 @@ mod tests {
             .resource_mut::<Messages<PageSnapshotCompleted>>()
             .write(PageSnapshotCompleted {
                 webview,
-                request_id: SnapshotResponseRouteOps::encode_id(request_id),
+                request_id: String::from(SnapshotResponseRoute { request_id }),
                 doc_revision: rev,
                 result: Ok(raw_json.clone()),
             });
@@ -586,7 +590,9 @@ mod tests {
             .resource_mut::<Messages<PageSnapshotCompleted>>()
             .write(PageSnapshotCompleted {
                 webview,
-                request_id: SnapshotResponseRouteOps::encode_id(stale_id),
+                request_id: String::from(SnapshotResponseRoute {
+                    request_id: stale_id,
+                }),
                 doc_revision: old_rev,
                 result: Ok(raw_json),
             });

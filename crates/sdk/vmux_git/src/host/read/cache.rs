@@ -38,7 +38,7 @@ pub(in crate::host) struct Repositories<'w, 's> {
 
 impl Repositories<'_, '_> {
     pub(in crate::host) fn cached(&self, path: &Path) -> Option<GitRepositorySnapshot> {
-        let requested = PathIdentity::lexical(path).into_path_buf();
+        let requested = PathBuf::from(PathIdentity::lexical(path));
         let mut latest = None;
         for alias in &self.aliases {
             if alias.requested != requested || !alias.source.matches(path) {

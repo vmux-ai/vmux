@@ -17,7 +17,7 @@ impl FilePath {
             return Self(canonical);
         }
         let lexical = vmux_path::PathIdentity::lexical(path);
-        Self(vmux_path::PathIdentity::resolve(lexical).into_path_buf())
+        Self(PathBuf::from(vmux_path::PathIdentity::resolve(lexical)))
     }
 
     #[cfg(not(feature = "headless-host"))]
@@ -40,7 +40,7 @@ impl FilePath {
 
     #[cfg(feature = "headless-host")]
     pub fn lexical(path: impl AsRef<Path>) -> Self {
-        Self(vmux_path::PathIdentity::lexical(path).into_path_buf())
+        Self(PathBuf::from(vmux_path::PathIdentity::lexical(path)))
     }
 
     #[cfg(not(feature = "headless-host"))]
@@ -55,10 +55,6 @@ pub struct FilePathOps<'a>(pub &'a FilePath);
 impl<'a> FilePathOps<'a> {
     pub fn as_path(self) -> &'a Path {
         &self.0.0
-    }
-
-    pub fn into_path_buf(path: FilePath) -> PathBuf {
-        path.0
     }
 
     #[cfg(not(feature = "headless-host"))]
@@ -104,6 +100,12 @@ impl From<PathBuf> for FilePath {
 impl From<&str> for FilePath {
     fn from(path: &str) -> Self {
         Self::resolve(path)
+    }
+}
+
+impl From<FilePath> for PathBuf {
+    fn from(path: FilePath) -> Self {
+        path.0
     }
 }
 

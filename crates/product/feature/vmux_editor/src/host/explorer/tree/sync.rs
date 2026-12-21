@@ -113,7 +113,7 @@ fn refresh_changed_dirs(
         if entries.is_none() {
             continue;
         }
-        let canonical = vmux_path::PathIdentity::resolve(&dir.path).into_path_buf();
+        let canonical = PathBuf::from(vmux_path::PathIdentity::resolve(&dir.path));
         if changed_dirs.contains(&canonical) {
             targets.push((parent.parent(), dir.path.clone()));
         }

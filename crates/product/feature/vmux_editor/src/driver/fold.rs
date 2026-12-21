@@ -86,7 +86,7 @@ fn queue_loads(
         {
             continue;
         }
-        let path = vmux_path::PathIdentity::resolve(&ticket.path).into_path_buf();
+        let path = std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.path));
         if roots.iter().any(|(owner, root, _)| {
             owner != ticket.owner && vmux_path::PathIdentity::resolve(&root.0).as_path() == path
         }) {
@@ -121,7 +121,7 @@ fn queue_saves(
         {
             continue;
         }
-        let path = vmux_path::PathIdentity::resolve(&ticket.path).into_path_buf();
+        let path = std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.path));
         commands.spawn((
             OperationBundle::named("editor.fold.save"),
             Name::new("Save fold preferences"),

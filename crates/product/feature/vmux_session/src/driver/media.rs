@@ -4,7 +4,6 @@ use ignore::WalkBuilder;
 
 use crate::event::{ChatMediaEntries, ChatMediaEntry};
 use crate::host::media::hydration::ChatAttachmentTask;
-use crate::host::media::search::ComposerFileQuery;
 use crate::platform::{Host, SessionPlatform};
 
 pub(crate) struct MediaFsIo;
@@ -128,13 +127,25 @@ impl MediaFsIo {
     fn resolve_media_directory(query: &str) -> Option<(PathBuf, PathBuf, String)> {
         let home = std::env::var_os("HOME").map(PathBuf::from)?;
         let candidate = if let Some(rest) = query.strip_prefix("file://") {
-            ComposerFileQuery::decode_path(rest)
+            PathBuf::from(
+                percent_encoding::percent_decode_str(rest)
+                    .decode_utf8_lossy()
+                    .as_ref(),
+            )
         } else if let Some(rest) = query.strip_prefix("~/") {
-            home.join(ComposerFileQuery::decode_path(rest))
+            home.join(
+                percent_encoding::percent_decode_str(rest)
+                    .decode_utf8_lossy()
+                    .as_ref(),
+            )
         } else if query == "~" {
             home.clone()
         } else {
-            let path = ComposerFileQuery::decode_path(query);
+            let path = PathBuf::from(
+                percent_encoding::percent_decode_str(query)
+                    .decode_utf8_lossy()
+                    .as_ref(),
+            );
             if path.is_absolute() {
                 path
             } else {

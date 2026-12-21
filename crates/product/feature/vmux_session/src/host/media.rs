@@ -553,10 +553,20 @@ mod tests {
 
     #[test]
     fn media_query_paths_decode_percent_escapes() {
-        assert_eq!(
-            ComposerFileQuery::decode_path("Pictures/My%20Image%25.png"),
-            PathBuf::from("Pictures/My Image%.png")
-        );
+        let root = std::env::temp_dir().join(format!(
+            "vmux-composer-percent-query-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(root.join("Pictures")).unwrap();
+        std::fs::write(root.join("Pictures/My Image%.png"), "png").unwrap();
+
+        let matched =
+            ComposerFileQuery::new(root.clone(), "Pictures/My%20Image%25.png".to_string())
+                .search(1);
+        assert_eq!(matched.entries.len(), 1);
+        assert_eq!(matched.entries[0].name, "My Image%.png");
+        assert_eq!(matched.entries[0].parent, "Pictures");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

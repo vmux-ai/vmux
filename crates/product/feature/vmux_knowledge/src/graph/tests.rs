@@ -51,7 +51,7 @@ impl GraphFixture {
 
     fn note(&mut self, path: &str) -> Entity {
         let path = self.directory.path().join(path);
-        let path = PathIdentity::resolve(path).into_path_buf();
+        let path = std::path::PathBuf::from(PathIdentity::resolve(path));
         self.app
             .world_mut()
             .query::<(Entity, &KnowledgeNote, &ChildOf)>()
@@ -67,8 +67,9 @@ fn resolves_titles_aliases_headings_and_safe_candidates_through_canonical_entiti
     let mut fixture = GraphFixture::new();
     let owner = fixture.owner;
     let source = fixture.directory.path().join("projects/source.md");
-    let expected = PathIdentity::resolve(fixture.directory.path().join("projects/Missing Note.md"))
-        .into_path_buf();
+    let expected = std::path::PathBuf::from(PathIdentity::resolve(
+        fixture.directory.path().join("projects/Missing Note.md"),
+    ));
     let (resolved, missing, block) = fixture
         .app
         .world_mut()
@@ -248,8 +249,9 @@ fn relative_markdown_links_share_resolution_backlinks_broken_state_and_block_pro
     let owner = fixture.owner;
     let alpha = fixture.directory.path().join("projects/alpha.md");
     let source = fixture.directory.path().join("projects/source.md");
-    let expected_missing =
-        PathIdentity::resolve(fixture.directory.path().join("projects/missing.md")).into_path_buf();
+    let expected_missing = std::path::PathBuf::from(PathIdentity::resolve(
+        fixture.directory.path().join("projects/missing.md"),
+    ));
     let (backlinks, broken, heading, block, missing, escaped, blocks) = fixture
         .app
         .world_mut()

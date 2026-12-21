@@ -107,8 +107,9 @@ impl Host {
 #[test]
 fn loaded_editor_projects_fold_preferences_from_the_same_native_runtime() {
     let mut host = Host::new("file.rs", "fn main() {\n    work();\n}\n");
-    let path =
-        vmux_path::PathIdentity::resolve(host.directory.path().join("file.rs")).into_path_buf();
+    let path = std::path::PathBuf::from(vmux_path::PathIdentity::resolve(
+        host.directory.path().join("file.rs"),
+    ));
     let store = host.directory.path().join("folds.ron");
     FileStore::write(
         &store,

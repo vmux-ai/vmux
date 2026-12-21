@@ -61,7 +61,8 @@ fn receive_reads(
 ) {
     for request in requests.read() {
         let ticket = &request.0;
-        let directory = vmux_path::PathIdentity::resolve(&ticket.directory).into_path_buf();
+        let directory =
+            std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
         if roots.iter().any(|(owner, root, _)| {
             owner != ticket.owner
                 && vmux_path::PathIdentity::resolve(&root.0).as_path() == directory
@@ -106,7 +107,8 @@ fn receive_cleanups(
         {
             continue;
         }
-        let directory = vmux_path::PathIdentity::resolve(&ticket.directory).into_path_buf();
+        let directory =
+            std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
         commands.spawn((
             Queued::bundle(
                 ticket.clone(),
@@ -135,7 +137,8 @@ fn receive_writes(
         {
             continue;
         }
-        let directory = vmux_path::PathIdentity::resolve(&ticket.directory).into_path_buf();
+        let directory =
+            std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
         commands.spawn((
             Queued::bundle(
                 ticket.clone(),
@@ -164,7 +167,8 @@ fn receive_materializations(
         {
             continue;
         }
-        let directory = vmux_path::PathIdentity::resolve(&ticket.directory).into_path_buf();
+        let directory =
+            std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
         commands.spawn((
             Queued::bundle(
                 ticket.clone(),
