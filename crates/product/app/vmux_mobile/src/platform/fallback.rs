@@ -2,11 +2,10 @@ use std::ffi::c_void;
 
 use crate::qr::{QrResultCallback, QrScannerCopy};
 
-pub struct QrScannerHost;
+pub struct QrScannerHost(());
 
 impl QrScannerHost {
     pub fn detect_unavailable(
-        self,
         permitted: bool,
         camera_unavailable: &str,
         unsupported: &str,
@@ -28,12 +27,7 @@ impl QrScannerHost {
     ) {
     }
 
-    pub fn start_scan(
-        self,
-        _ticket_id: u64,
-        permitted: bool,
-        copy: QrScannerCopy,
-    ) -> Result<(), String> {
+    pub fn start_scan(_ticket_id: u64, permitted: bool, copy: QrScannerCopy) -> Result<(), String> {
         Err(if permitted {
             copy.unsupported
         } else {
@@ -41,5 +35,5 @@ impl QrScannerHost {
         })
     }
 
-    pub fn cancel_active(self) {}
+    pub fn cancel_active() {}
 }

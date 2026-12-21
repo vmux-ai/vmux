@@ -6,6 +6,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_tasks::{IoTaskPool, Task};
+use ignore::WalkBuilder;
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -235,14 +236,37 @@ impl RootWalkResult {
     const MAX_INDEXED_PATHS: usize = 400_000;
 
     fn scan(root: &Path) -> Self {
-        let (entries, partial) =
-            crate::driver::CommandBarFsIo::walk_root(root, Self::MAX_INDEXED_PATHS);
-        let mut walked = Self {
-            paths: Vec::with_capacity(entries.len()),
-            partial,
-        };
-        for (relative, is_dir) in entries {
-            walked = walked.with_capped_entry(relative, is_dir, Self::MAX_INDEXED_PATHS);
+        let mut walked = Self::default();
+        let walk = WalkBuilder::new(root)
+            .hidden(true)
+            .parents(true)
+            .git_ignore(true)
+            .git_global(true)
+            .git_exclude(true)
+            .follow_links(false)
+            .build();
+        for entry in walk {
+            if walked.paths.len() >= Self::MAX_INDEXED_PATHS {
+                walked.partial = true;
+                break;
+            }
+            let Ok(entry) = entry else {
+                continue;
+            };
+            if entry.depth() == 0 {
+                continue;
+            }
+            let Some(kind) = entry.file_type() else {
+                continue;
+            };
+            let Ok(relative) = entry.path().strip_prefix(root) else {
+                continue;
+            };
+            walked = walked.with_capped_entry(
+                relative.to_string_lossy().into_owned(),
+                kind.is_dir(),
+                Self::MAX_INDEXED_PATHS,
+            );
         }
         walked
     }

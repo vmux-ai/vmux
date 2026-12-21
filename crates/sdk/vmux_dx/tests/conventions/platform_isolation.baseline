@@ -51,9 +51,6 @@ crates/sdk/vmux_feature/src/registration.rs|3
 crates/sdk/vmux_git/src/lib.rs|1
 crates/sdk/vmux_git/src/ui.rs|16
 crates/sdk/vmux_git/src/ui/state.rs|2
-crates/sdk/vmux_job/src/driver.rs|2
-crates/sdk/vmux_job/src/driver/process_group.rs|1
-crates/sdk/vmux_job/src/lib.rs|2
 crates/sdk/vmux_menu/src/driver.rs|12
 crates/sdk/vmux_profile/src/driver.rs|1
 crates/sdk/vmux_profile/src/driver/fs.rs|3
