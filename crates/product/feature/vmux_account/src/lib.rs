@@ -17,7 +17,7 @@ pub use profile::{Failure, FailureKind};
 #[cfg(feature = "cloud")]
 pub use availability::AccountCloudFlag;
 #[cfg(feature = "cloud")]
-pub use relay::{RelayAssertion, RelayAssertionUnavailable};
+pub use relay::{RelayAssertion, RelayAssertionUnavailable, RelayAssertions};
 
 #[cfg(feature = "profile-sync")]
 pub use sync::{CheckpointChange, ExpectedScope, Origin as SyncOrigin, Pending as ProfileOutbox};

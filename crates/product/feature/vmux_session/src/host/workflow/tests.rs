@@ -204,7 +204,6 @@ fn workflow_run_survives_initial_idle_and_cancel_stops_session_and_clears_queue(
         run_id: session_id.0.clone(),
         workflow_id: "wf".into(),
         title: "WF".into(),
-        session_id: session_id.clone(),
         session_url: "vmux://sessions/wf-cancel".into(),
         started: false,
     });
@@ -288,7 +287,6 @@ fn workflow_run_despawns_on_idle_after_streaming_or_on_error() {
         run_id: first_id.0.clone(),
         workflow_id: "wf".into(),
         title: "WF".into(),
-        session_id: first_id,
         session_url: "vmux://sessions/wf-done".into(),
         started: false,
     });
@@ -320,7 +318,6 @@ fn workflow_run_despawns_on_idle_after_streaming_or_on_error() {
         run_id: err_id.0.clone(),
         workflow_id: "wf".into(),
         title: "WF".into(),
-        session_id: err_id,
         session_url: "vmux://sessions/wf-err".into(),
         started: false,
     });
@@ -345,15 +342,24 @@ fn workflow_run_despawns_when_started_session_disappears_or_creation_fails() {
         .world_mut()
         .spawn((Session, gone_id.clone(), RunState::Streaming))
         .id();
-    app.world_mut().spawn(WorkflowRun {
-        run_id: gone_id.0.clone(),
-        workflow_id: "wf".into(),
-        title: "WF".into(),
-        session_id: gone_id,
-        session_url: "vmux://sessions/wf-gone".into(),
-        started: false,
-    });
+    let gone_run = app
+        .world_mut()
+        .spawn(WorkflowRun {
+            run_id: gone_id.0.clone(),
+            workflow_id: "wf".into(),
+            title: "WF".into(),
+            session_url: "vmux://sessions/wf-gone".into(),
+            started: false,
+        })
+        .id();
     app.update();
+    assert_eq!(
+        app.world()
+            .get::<SessionWorkflowRuns>(gone_session)
+            .unwrap()
+            .0,
+        vec![gone_run]
+    );
     assert!(
         app.world_mut()
             .query::<&ActiveWorkflowRun>()
@@ -364,6 +370,7 @@ fn workflow_run_despawns_when_started_session_disappears_or_creation_fails() {
     );
 
     app.world_mut().despawn(gone_session);
+    assert!(app.world().get_entity(gone_run).is_err());
     app.update();
     assert_eq!(
         app.world_mut()
@@ -397,7 +404,6 @@ fn workflow_run_despawns_when_started_session_disappears_or_creation_fails() {
         run_id: failed_id.0.clone(),
         workflow_id: "wf".into(),
         title: "WF".into(),
-        session_id: failed_id,
         session_url: "vmux://sessions/wf-failed".into(),
         started: false,
     });

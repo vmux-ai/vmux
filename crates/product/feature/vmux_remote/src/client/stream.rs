@@ -1,19 +1,13 @@
 use std::time::Duration;
 
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::hierarchy::ChildOf;
-use bevy_ecs::message::MessageWriter;
-use bevy_ecs::query::With;
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query, Res};
+use bevy_ecs::prelude::*;
 use vmux_api::session::{RemoteEvent, SessionId};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{Operation, OperationRetained, OperationState};
 use vmux_session::host::Reported;
 
-use crate::client::catalog::UpdateSessionItem;
+use crate::client::catalog::{RemoteSessionItem, UpdateSessionItem};
 use crate::client::connection::{
     ActiveConnectionHandle, ConnectionSource, MobileRoot, SourceEpoch, SourceUnauthorized,
 };
@@ -52,13 +46,28 @@ impl BevyPlugin for MobileStreamPlugin {
 }
 
 #[derive(Component)]
+#[relationship(relationship_target = SessionStreams)]
 pub(crate) struct StreamSession {
-    source: Entity,
     source_epoch: u64,
-    session_id: SessionId,
+    #[relationship]
+    session: Entity,
     generation: u64,
-    needs_reset: bool,
 }
+
+#[derive(Component)]
+#[relationship_target(relationship = StreamSession)]
+pub(crate) struct SessionStreams(Vec<Entity>);
+
+#[derive(Component)]
+struct StreamNeedsReset;
+
+#[derive(Component)]
+#[relationship(relationship_target = SourceStreams)]
+struct StreamSource(Entity);
+
+#[derive(Component)]
+#[relationship_target(relationship = StreamSource)]
+struct SourceStreams(Vec<Entity>);
 
 #[derive(Component, Default)]
 struct ActiveStreamHandle(Option<StreamHandle>);
@@ -98,21 +107,26 @@ struct StreamReadOp {
 fn cancel_stale(
     roots: Query<(&SessionGeneration, Option<&SelectedSession>), With<MobileRoot>>,
     sources: Query<(Entity, &SourceEpoch), With<ConnectionSource>>,
-    mut streams: Query<(Entity, &StreamSession, &mut ActiveStreamHandle)>,
+    mut streams: Query<(
+        Entity,
+        Option<&StreamSession>,
+        Option<&StreamSource>,
+        &mut ActiveStreamHandle,
+    )>,
     reads: Query<(&StreamReadOp, &StreamCancel)>,
     mut commands: Commands,
 ) {
-    let Ok((generation, selected)) = roots.single() else {
-        return;
-    };
-    let Ok((active_source, active_epoch)) = sources.single() else {
-        return;
-    };
-    for (entity, stream, mut handle) in &mut streams {
-        let current = selected.is_some_and(|sel| sel.session_id == stream.session_id)
-            && stream.source == active_source
-            && stream.source_epoch == active_epoch.0
-            && stream.generation == generation.0;
+    let root_state = roots.single().ok();
+    let source_state = sources.single().ok();
+    for (entity, stream, stream_source, mut handle) in &mut streams {
+        let current = stream.zip(stream_source).is_some_and(|(stream, source)| {
+            root_state.is_some_and(|(generation, selected)| {
+                selected.is_some_and(|sel| sel.0 == stream.session)
+                    && stream.generation == generation.0
+            }) && source_state.is_some_and(|(active_source, active_epoch)| {
+                source.0 == active_source && stream.source_epoch == active_epoch.0
+            })
+        });
         if current {
             continue;
         }
@@ -140,7 +154,7 @@ fn ensure_active(
         With<MobileRoot>,
     >,
     sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
-    streams: Query<&StreamSession>,
+    streams: Query<(&StreamSession, &StreamSource)>,
     mut commands: Commands,
 ) {
     let Ok((root, generation, selected, restart_pending)) = roots.single() else {
@@ -155,11 +169,11 @@ fn ensure_active(
     if active_handle.0.is_none() {
         return;
     }
-    let already_exists = streams.iter().any(|stream| {
-        stream.source == source
+    let already_exists = streams.iter().any(|(stream, stream_source)| {
+        stream_source.0 == source
             && stream.source_epoch == epoch.0
             && stream.generation == generation.0
-            && stream.session_id == selected.session_id
+            && stream.session == selected.0
     });
     if already_exists {
         return;
@@ -168,17 +182,19 @@ fn ensure_active(
     if needs_reset {
         commands.entity(root).remove::<StreamRestartPending>();
     }
-    commands.spawn((
+    let mut stream_entity = commands.spawn((
         ChildOf(root),
+        StreamSource(source),
         StreamSession {
-            source,
             source_epoch: epoch.0,
-            session_id: selected.session_id.clone(),
+            session: selected.0,
             generation: generation.0,
-            needs_reset,
         },
         ActiveStreamHandle::default(),
     ));
+    if needs_reset {
+        stream_entity.insert(StreamNeedsReset);
+    }
 }
 
 type AdvanceStreamQuery<'w, 's> = Query<
@@ -187,14 +203,18 @@ type AdvanceStreamQuery<'w, 's> = Query<
     (
         Entity,
         &'static StreamSession,
+        &'static StreamSource,
+        Has<StreamNeedsReset>,
         &'static mut ActiveStreamHandle,
         Option<&'static StreamReconnectDeadline>,
         Option<&'static StreamTerminalRefusal>,
     ),
 >;
 
+#[allow(clippy::too_many_arguments)]
 fn advance(
     mut streams: AdvanceStreamQuery,
+    sessions: Query<&SessionId, With<RemoteSessionItem>>,
     sources: Query<(&SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     resets: Query<&StreamResetOp>,
     opens: Query<&StreamOpenOp>,
@@ -202,11 +222,12 @@ fn advance(
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    for (owner, stream, mut handle, deadline, terminal) in &mut streams {
+    for (owner, stream, stream_source, needs_reset, mut handle, deadline, terminal) in &mut streams
+    {
         if terminal.is_some() {
             continue;
         }
-        let Ok((epoch, active_handle)) = sources.get(stream.source) else {
+        let Ok((epoch, active_handle)) = sources.get(stream_source.0) else {
             continue;
         };
         if epoch.0 != stream.source_epoch {
@@ -215,7 +236,7 @@ fn advance(
         let Some(conn_handle) = active_handle.0.clone() else {
             continue;
         };
-        if stream.needs_reset {
+        if needs_reset {
             if resets.iter().any(|op| op.owner == owner) {
                 continue;
             }
@@ -257,6 +278,9 @@ fn advance(
         if reads.iter().any(|op| op.owner == owner) || opens.iter().any(|op| op.owner == owner) {
             continue;
         }
+        let Ok(session_id) = sessions.get(stream.session) else {
+            continue;
+        };
         if let Some(wait_until) = deadline {
             if !vmux_ecs::time::DeadlineOps(wait_until).is_due(&clock) {
                 continue;
@@ -273,7 +297,7 @@ fn advance(
             },
             OpenStreamJob {
                 handle: conn_handle,
-                sid: stream.session_id.clone(),
+                sid: session_id.clone(),
             },
         ));
     }
@@ -281,28 +305,26 @@ fn advance(
 
 fn adopt_reset(
     ops: Query<(Entity, &StreamResetOp), With<ResetConnectionReceipt>>,
-    mut streams: Query<&mut StreamSession>,
+    streams: Query<&StreamSession>,
     mut commands: Commands,
 ) {
     for (entity, op) in &ops {
         commands
             .entity(entity)
-            .remove::<ResetConnectionReceipt>()
-            .remove::<StreamResetOp>()
-            .remove::<OperationRetained>()
+            .remove::<(ResetConnectionReceipt, StreamResetOp, OperationRetained)>()
             .insert(OperationState::Succeeded);
-        if let Ok(mut stream) = streams.get_mut(op.owner)
+        if let Ok(stream) = streams.get(op.owner)
             && stream.source_epoch == op.source_epoch
             && stream.generation == op.generation
         {
-            stream.needs_reset = false;
+            commands.entity(op.owner).remove::<StreamNeedsReset>();
         }
     }
 }
 
 fn adopt_open(
     mut ops: Query<(Entity, &StreamOpenOp, &mut OpenStreamReceipt)>,
-    mut streams: Query<(&StreamSession, &mut ActiveStreamHandle)>,
+    mut streams: Query<(&StreamSession, &StreamSource, &mut ActiveStreamHandle)>,
     mut roots: Query<(&SessionGeneration, &mut StreamConnected), With<MobileRoot>>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
     clock: Res<Clock>,
@@ -312,14 +334,12 @@ fn adopt_open(
     for (entity, op, mut receipt) in &mut ops {
         commands
             .entity(entity)
-            .remove::<OpenStreamReceipt>()
-            .remove::<StreamOpenOp>()
-            .remove::<OperationRetained>();
+            .remove::<(OpenStreamReceipt, StreamOpenOp, OperationRetained)>();
         let outcome = std::mem::replace(
             &mut receipt.0,
             Err(ApiError::Message("consumed".to_string())),
         );
-        let Ok((stream, mut active_handle)) = streams.get_mut(op.owner) else {
+        let Ok((stream, stream_source, mut active_handle)) = streams.get_mut(op.owner) else {
             if let Ok(mut handle) = outcome {
                 handle.stop();
             }
@@ -327,7 +347,7 @@ fn adopt_open(
             continue;
         };
         let valid_source = sources
-            .get(stream.source)
+            .get(stream_source.0)
             .is_ok_and(|epoch| epoch.0 == op.source_epoch);
         let Ok((generation, mut connected)) = roots.single_mut() else {
             if let Ok(mut handle) = outcome {
@@ -353,7 +373,7 @@ fn adopt_open(
                 connected.0 = false;
                 commands.entity(op.owner).insert(StreamTerminalRefusal);
                 unauthorized.write(SourceUnauthorized {
-                    source: stream.source,
+                    source: stream_source.0,
                     epoch: op.source_epoch,
                 });
                 commands.entity(entity).insert(OperationState::Failed);
@@ -380,7 +400,7 @@ fn adopt_open(
 #[allow(clippy::too_many_arguments)]
 fn adopt_read(
     mut ops: Query<(Entity, &StreamReadOp, &mut ReadStreamEventReceipt)>,
-    mut streams: Query<(&StreamSession, &mut ActiveStreamHandle)>,
+    mut streams: Query<(&StreamSession, &StreamSource, &mut ActiveStreamHandle)>,
     mut roots: Query<
         (
             &SessionGeneration,
@@ -389,6 +409,7 @@ fn adopt_read(
         ),
         With<MobileRoot>,
     >,
+    sessions: Query<&SessionId, With<RemoteSessionItem>>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
     clock: Res<Clock>,
     mut reported: MessageWriter<Reported>,
@@ -405,8 +426,10 @@ fn adopt_read(
         )>();
         let returned_stream = receipt.stream.take();
         let outcome = std::mem::replace(&mut receipt.outcome, StreamReadOutcome::Canceled);
-        let (Ok((stream, mut active_handle)), Ok((generation, selected, mut connected))) =
-            (streams.get_mut(op.owner), roots.single_mut())
+        let (
+            Ok((stream, stream_source, mut active_handle)),
+            Ok((generation, selected, mut connected)),
+        ) = (streams.get_mut(op.owner), roots.single_mut())
         else {
             if let Some(mut handle) = returned_stream {
                 handle.stop();
@@ -415,9 +438,9 @@ fn adopt_read(
             continue;
         };
         let valid_source = sources
-            .get(stream.source)
+            .get(stream_source.0)
             .is_ok_and(|epoch| epoch.0 == op.source_epoch);
-        let matches_selection = selected.is_some_and(|sel| sel.session_id == stream.session_id)
+        let matches_selection = selected.is_some_and(|sel| sel.0 == stream.session)
             && valid_source
             && generation.0 == op.generation
             && stream.generation == op.generation;
@@ -431,9 +454,12 @@ fn adopt_read(
         match outcome {
             StreamReadOutcome::Event(event) => {
                 if let RemoteEvent::Session { session } = &event {
-                    if session.id == stream.session_id {
+                    if sessions
+                        .get(stream.session)
+                        .is_ok_and(|stream_sid| session.id == *stream_sid)
+                    {
                         updates.write(UpdateSessionItem {
-                            source: stream.source,
+                            source: stream_source.0,
                             epoch: op.source_epoch,
                             session: session.as_ref().clone(),
                         });
@@ -470,7 +496,7 @@ fn adopt_read(
                 connected.0 = false;
                 commands.entity(op.owner).insert(StreamTerminalRefusal);
                 unauthorized.write(SourceUnauthorized {
-                    source: stream.source,
+                    source: stream_source.0,
                     epoch: op.source_epoch,
                 });
                 commands.entity(entity).insert(OperationState::Failed);
