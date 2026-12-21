@@ -248,6 +248,7 @@ fn changed(mut changes: PresentationChanges) -> bool {
 #[derive(SystemParam)]
 struct PendingTransitions<'w, 's> {
     pending: Query<'w, 's, (Entity, &'static Transition, Has<Active>)>,
+    clock: Option<Res<'w, Clock>>,
 }
 
 impl PendingTransitions<'_, '_> {
@@ -258,7 +259,8 @@ impl PendingTransitions<'_, '_> {
         HashSet<Entity>,
         HashMap<Entity, Transition>,
     ) {
-        let now = std::time::Instant::now();
+        let fallback = Clock::real();
+        let now = ClockOps(self.clock.as_deref().unwrap_or(&fallback)).now();
         let expired = self
             .pending
             .iter()
@@ -401,6 +403,7 @@ fn settle_native(
     pending: Query<(Entity, &Transition, Has<Active>)>,
     retiring: Query<(), With<Retiring>>,
     readiness: PresentationReadiness,
+    clock: Option<Res<Clock>>,
     mut committed: MessageWriter<NativeSelectionCommitted>,
     mut commands: Commands,
 ) {
@@ -408,7 +411,8 @@ fn settle_native(
     for event in reused.read() {
         surfaces.insert(event.surface);
     }
-    let now = std::time::Instant::now();
+    let fallback = Clock::real();
+    let now = ClockOps(clock.as_deref().unwrap_or(&fallback)).now();
     let mut changed = false;
     for (incoming, transition, active) in &pending {
         let cancelable = transition.retire.is_empty()
