@@ -1,5 +1,4 @@
-pub use crate::history::{HistoryEntry, HistorySuggestionsRequest, HistorySuggestionsResponse};
-
+pub use history::*;
 pub use input::*;
 pub use open::*;
 pub use palette::*;
@@ -8,6 +7,7 @@ pub use picker::*;
 pub use request::*;
 pub use state::*;
 
+mod history;
 mod input;
 mod open;
 mod palette;

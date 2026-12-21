@@ -1,6 +1,8 @@
-use super::{CommandBarOpenEvent, PathCompleteResponse, StartProjectBranches};
+use super::{
+    CommandBarOpenEvent, HistoryEntry, HistorySuggestionsResponse, PathCompleteResponse,
+    StartProjectBranches,
+};
 use crate::chat::{PromptHistory, ResumableSessions};
-use crate::history::{HistoryEntry, HistorySuggestionsResponse};
 use crate::prompt_media::{
     ChatAttachment, ChatAttachments, ChatMediaEntries, ChatMediaEntry, PromptComposerAttachment,
     PromptMediaOption,

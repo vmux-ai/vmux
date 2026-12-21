@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use vmux_api::space::{ProjectBranch, ProjectRow};
+use vmux_api::{ProjectBranch, ProjectRow};
 
 use crate::cn::cn;
 use crate::components::avatar::IdentityOrb;

@@ -10,7 +10,6 @@ pub use page_metadata::{PageIdentity, PageMetadata};
 pub use process_id::ProcessId;
 pub use project::{ProjectBranch, ProjectRow, ProjectRowKind};
 pub use route::{InvalidVmuxRoute, RoutePattern, VmuxRoute};
-#[cfg(feature = "product")]
 pub use secret::Secret;
 pub use terminal::{
     AnsiPalette, CursorShape, CursorStyle, FLAG_BLINK, FLAG_BOLD, FLAG_DASHED_UNDERLINE, FLAG_DIM,
@@ -56,8 +55,6 @@ pub mod error;
 pub mod extension;
 pub mod fs;
 pub mod git;
-#[cfg(feature = "product")]
-pub mod history;
 pub mod icon;
 pub mod input;
 pub mod inspect;
@@ -85,7 +82,6 @@ pub mod protocol;
 #[cfg(feature = "product")]
 pub mod remote;
 pub mod route;
-#[cfg(feature = "product")]
 mod secret;
 #[cfg(feature = "product")]
 pub mod service;
