@@ -13,9 +13,8 @@ use tokio::task::JoinHandle;
 use vmux_api::protocol::ProcessId;
 use vmux_profile::ServicePaths;
 
-use crate::driver::pty_spawn::PtySpawn;
 use crate::platform::{Platform, PlatformPtyReaderState, ProcessPlatform};
-use crate::shell_integration::{ShellInput, ShellIntegrationIo};
+use crate::shell_integration::{ShellInput, ShellIntegration};
 
 #[derive(Component)]
 pub(crate) struct ProcessPty(pub(crate) SyncCell<NativePty>);
@@ -171,14 +170,10 @@ impl NativePty {
         wake_tx: mpsc::UnboundedSender<()>,
         reader_send_delay: Duration,
     ) -> Result<SpawnedPty, String> {
-        ShellIntegrationIo::inject(
-            command,
-            &mut args,
-            &mut env,
-            &ServicePaths::shell_integration_dir(),
-        );
-        let pair = PtySpawn::open_pair(cols, rows)?;
-        let cmd = PtySpawn::build_command(command, &args, cwd, &env)?;
+        ShellIntegration(&ServicePaths::shell_integration_dir())
+            .inject(command, &mut args, &mut env);
+        let pair = Platform::open_pty_pair(cols, rows)?;
+        let cmd = Platform::build_pty_command(command, &args, cwd, &env)?;
         let (mut guard, pid) = SpawnedChildGuard::spawn(pair.slave.as_ref(), cmd)?;
         let reader = pair
             .master

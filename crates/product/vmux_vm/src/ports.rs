@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::driver::http::UnixHttp;
+use crate::http::UnixHttp;
 
 pub(crate) struct PortForwarder {
     docker: UnixHttp,

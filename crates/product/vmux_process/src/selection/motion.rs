@@ -1,5 +1,5 @@
 use super::SelectionBounds;
-use crate::driver::emulator::TerminalEmulator;
+use crate::emulator::{TerminalEmulator, TerminalGrid};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CopyModeCharClass {

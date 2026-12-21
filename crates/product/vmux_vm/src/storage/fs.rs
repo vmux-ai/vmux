@@ -8,9 +8,9 @@ use vmux_path::{AtomicFile, BoundedFile, FileLock};
 
 use crate::Settings;
 
-pub(crate) struct ProcessFsDriver;
+pub(crate) struct ProcessFs;
 
-impl ProcessFsDriver {
+impl ProcessFs {
     pub(crate) fn named_helper(
         helper: &Path,
         settings: &Settings,

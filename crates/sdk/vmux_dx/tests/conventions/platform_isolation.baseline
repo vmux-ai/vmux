@@ -31,11 +31,7 @@ crates/product/vmux_browser/src/page_backend.rs|1
 crates/product/vmux_mcp/src/cli_tools/mcp_finish.rs|2
 crates/product/vmux_mcp/src/connection/links.rs|2
 crates/product/vmux_mcp/src/mcp_oauth_storage.rs|1
-crates/product/vmux_process/src/driver/shell_integration.rs|1
 crates/product/vmux_tui/src/world.rs|1
-crates/product/vmux_vm/src/driver.rs|1
-crates/product/vmux_vm/src/driver/client.rs|2
-crates/product/vmux_vm/src/engine.rs|2
 crates/product/vmux_vm/src/lib.rs|3
 crates/product/vmux_vm/src/process.rs|2
 crates/sdk/vmux_dx/src/driver/source.rs|1

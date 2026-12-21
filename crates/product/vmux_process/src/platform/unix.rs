@@ -17,7 +17,6 @@ use vmux_api::protocol::ProcessId;
 use vmux_job::process::{BoundedProcess, BoundedProcessOptions, ProcessGroup};
 
 use super::ProcessPlatform;
-use crate::driver::pty_reader::PtyReader;
 
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
 const CAPTURE_MAX_BYTES: usize = 1024 * 1024;
@@ -186,7 +185,7 @@ impl ProcessPlatform for Platform {
         }
         let in_flight = Arc::new(AtomicBool::new(false));
         let thread_in_flight = Arc::clone(&in_flight);
-        let handle = PtyReader::blocking_handle().spawn_blocking(move || {
+        let handle = Self::blocking_handle().spawn_blocking(move || {
             Self::run_unix_reader(
                 reader,
                 poll_fd,
@@ -231,7 +230,7 @@ impl ProcessPlatform for Platform {
     ) {
         drop(state.stop_tx.take());
         pty_rx.close();
-        PtyReader::join(reader_thread);
+        Self::join_pty_reader(reader_thread);
         drop(master.take());
     }
 
@@ -378,5 +377,16 @@ impl ProcessPlatform for Platform {
         let text = String::from_utf8_lossy(&output.stdout);
         let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
         Some((lines.next()?.to_string(), lines.next()?.to_string()))
+    }
+
+    fn nu_default_config_base(home: &Path) -> PathBuf {
+        #[cfg(target_os = "macos")]
+        {
+            home.join("Library/Application Support")
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            home.join(".config")
+        }
     }
 }

@@ -8,14 +8,14 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::Component;
 
-use crate::driver::process::ProcessFsDriver;
+use crate::storage::fs::ProcessFs;
 use crate::{Settings, SettingsPaths};
 
 pub struct Executable;
 
 impl Executable {
     pub(crate) fn named(helper: &Path, settings: &Settings, role: &str) -> io::Result<PathBuf> {
-        ProcessFsDriver::named_helper(helper, settings, role)
+        ProcessFs::named_helper(helper, settings, role)
     }
 
     pub fn find(name: &str) -> io::Result<PathBuf> {
@@ -96,7 +96,7 @@ impl Lease {
     }
 
     pub(crate) fn named(directory: &Path, name: &str) -> io::Result<Self> {
-        Ok(Self(ProcessFsDriver::open_lease(directory, name)?))
+        Ok(Self(ProcessFs::open_lease(directory, name)?))
     }
 }
 

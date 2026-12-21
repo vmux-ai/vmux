@@ -1,30 +1,14 @@
 use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
+use super::VmPlatform;
 use crate::Settings;
 
-pub(crate) struct Sandbox;
+pub(crate) struct Platform;
 
-impl Sandbox {
-    pub(crate) fn command(
-        helper: &Path,
-        settings: &Settings,
-        configuration: &Path,
-    ) -> io::Result<Command> {
-        let helper = helper.canonicalize()?;
-        let profile = Self::profile(&helper, settings)?;
-        let mut command = Command::new("/usr/bin/sandbox-exec");
-        command.env("TMPDIR", &settings.directory);
-        command
-            .arg("-p")
-            .arg(profile)
-            .arg(helper)
-            .arg("native")
-            .arg(configuration);
-        Ok(command)
-    }
-
+impl Platform {
     fn profile(helper: &Path, settings: &Settings) -> io::Result<String> {
         Ok(format!(
             "(version 1)\n(allow default)\n(deny file-read-data)\n(deny file-write*)\n(allow file-read-data (literal \"/\") (subpath \"/System\") (subpath \"/usr\") (subpath \"/Library\") (subpath \"/opt/homebrew\") (subpath \"/dev\") (subpath {data}) (subpath {project}) (literal {binary}))\n(allow file-write* (subpath {data}) (subpath {project}) (literal \"/dev/null\"))\n(deny file-read* (literal {key}))\n(deny file-write* (literal {key}))\n(deny file-link (literal {key}))\n(deny file-clone (literal {key}))\n",
@@ -58,6 +42,40 @@ impl Sandbox {
     }
 }
 
+impl VmPlatform for Platform {
+    fn machine_command(
+        helper: &Path,
+        settings: &Settings,
+        configuration: &Path,
+    ) -> io::Result<Command> {
+        let helper = helper.canonicalize()?;
+        let profile = Self::profile(&helper, settings)?;
+        let mut command = Command::new("/usr/bin/sandbox-exec");
+        command.env("TMPDIR", &settings.directory);
+        command
+            .arg("-p")
+            .arg(profile)
+            .arg(helper)
+            .arg("native")
+            .arg(configuration);
+        Ok(command)
+    }
+
+    fn set_owner_only_permissions(path: &Path) -> io::Result<()> {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
+    }
+
+    fn require_native_backend() -> io::Result<()> {
+        if cfg!(target_arch = "aarch64") {
+            return Ok(());
+        }
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "the native VM backend currently requires Apple Silicon macOS",
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,8 +90,8 @@ mod tests {
             directory.path().join("share"),
         );
 
-        let profile = Sandbox::profile(&helper, &settings).unwrap();
-        let key = Sandbox::literal(&settings.directory.join("ssh-key")).unwrap();
+        let profile = Platform::profile(&helper, &settings).unwrap();
+        let key = Platform::literal(&settings.directory.join("ssh-key")).unwrap();
         let allow_write_pos = profile
             .find("(allow file-write*")
             .expect("profile allows data/project writes");

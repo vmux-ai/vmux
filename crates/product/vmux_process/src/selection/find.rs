@@ -1,6 +1,6 @@
 use vmux_api::protocol::CopyModeKey;
 
-use crate::driver::emulator::TerminalEmulator;
+use crate::emulator::{TerminalEmulator, TerminalGrid};
 
 #[derive(Clone, Copy)]
 pub(super) struct CopyModeFind {
@@ -140,7 +140,6 @@ mod tests {
     use std::io;
     use tokio::sync::broadcast;
 
-    use crate::driver::emulator::TerminalEmulatorMut;
     use crate::pty::PtyInputWriter;
 
     #[test]
@@ -148,7 +147,7 @@ mod tests {
         let (tx, _) = broadcast::channel(8);
         let writer = PtyInputWriter::new(Box::new(io::sink()));
         let mut emulator = TerminalEmulator::new(20, 2, writer, tx);
-        TerminalEmulatorMut(&mut emulator).advance_term_only(b"foo_bar_baz");
+        emulator.advance_term_only(b"foo_bar_baz");
         let ((col1, row1), last) =
             CopyModeFind::resolve_key(&CopyModeKey::TillForward('_'), 0, 0, None, &emulator, 20)
                 .unwrap();

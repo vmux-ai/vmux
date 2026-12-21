@@ -11,7 +11,7 @@ use vmux_ecs::event::{
 };
 use vmux_ecs::scroll::{OVERSCAN_CAP, OVERSCAN_FLOOR, Overscan, ScrollWindow, TERMINAL_OVERSCAN_K};
 
-use crate::driver::emulator::TerminalEmulator;
+use crate::emulator::{TerminalEmulator, TerminalGrid};
 use crate::pty::PtyInputWriter;
 use crate::selection::{ProcessCopyMode, ProcessSelection, SelectionBounds};
 

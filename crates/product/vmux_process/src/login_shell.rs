@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock, TryLockError};
 use std::time::Duration;
@@ -8,7 +8,7 @@ use portable_pty::CommandBuilder;
 #[cfg(test)]
 use portable_pty::{NativePtySystem, PtySize, PtySystem};
 
-use crate::driver::login_shell::LoginShellDriver;
+use crate::platform::{Platform, ProcessPlatform};
 
 const ENV_BEGIN: &str = "__VMUX_LOGIN_ENV_BEGIN_7Qz9__";
 const ENV_END: &str = "__VMUX_LOGIN_ENV_END_7Qz9__";
@@ -60,7 +60,7 @@ impl EnvironmentCache {
             LoginShellEnvironment::capture_snapshot(shell)
         } else {
             let args = LoginShellEnvironment::capture_args(shell);
-            LoginShellDriver::capture_via_pty(shell, &args)
+            Platform::capture_via_pty(shell, &args)
                 .map(|bytes| LoginShellEnvironment::extract(&bytes))
         }) else {
             return &[];
@@ -106,6 +106,72 @@ impl IsolatedPty<'_> {
         for (key, value) in environment {
             self.0.env(key, value);
         }
+    }
+}
+
+struct IsolatedEnvironment<'a>(&'a Path);
+
+impl IsolatedEnvironment<'_> {
+    fn build(self, inherited: impl IntoIterator<Item = (String, String)>) -> Vec<(String, String)> {
+        let keys = std::env::var("VMUX_TEST_ENV_KEYS").ok().as_deref() == Some("1");
+        let mut environment = Vec::new();
+        let mut original_home = None;
+        let mut rustup_home = None;
+        for (key, value) in inherited {
+            if key == "HOME" {
+                original_home = Some(PathBuf::from(value));
+                continue;
+            }
+            if key == "RUSTUP_HOME" {
+                rustup_home = Some(value);
+                continue;
+            }
+            if matches!(
+                key.as_str(),
+                "PATH"
+                    | "TMPDIR"
+                    | "LANG"
+                    | "LC_ALL"
+                    | "LC_CTYPE"
+                    | "SHELL"
+                    | "VMUX_DATA_DIR"
+                    | "VMUX_PROFILE"
+                    | "VMUX_TEST"
+                    | "VMUX_TEST_ENV_KEYS"
+            ) || (keys
+                && matches!(
+                    key.as_str(),
+                    "ANTHROPIC_API_KEY" | "OPENAI_API_KEY" | "MISTRAL_API_KEY"
+                ))
+            {
+                environment.push((key, value));
+            }
+        }
+        if let Some(rustup_home) = rustup_home {
+            environment.push(("RUSTUP_HOME".into(), rustup_home));
+        } else if let Some(original_home) = original_home {
+            environment.push((
+                "RUSTUP_HOME".into(),
+                original_home.join(".rustup").to_string_lossy().into_owned(),
+            ));
+        }
+        let home = self.0;
+        for (key, suffix) in [
+            ("CARGO_HOME", ".cargo"),
+            ("VIBE_HOME", ".vibe"),
+            ("CODEX_HOME", ".codex"),
+            ("CLAUDE_CONFIG_DIR", ".claude"),
+            ("CLAUDE_SECURESTORAGE_CONFIG_DIR", ".claude"),
+            ("XDG_CONFIG_HOME", ".config"),
+            ("XDG_CACHE_HOME", ".cache"),
+            ("XDG_DATA_HOME", ".local/share"),
+            ("XDG_STATE_HOME", ".local/state"),
+        ] {
+            environment.push((key.into(), home.join(suffix).to_string_lossy().into_owned()));
+        }
+        environment.push(("HOME".into(), home.to_string_lossy().into_owned()));
+        environment.push(("VIBE_TEST_DISABLE_KEYRING".into(), "1".into()));
+        environment
     }
 }
 
@@ -169,19 +235,16 @@ impl LoginShellEnvironment {
         home: &Path,
         inherited: impl IntoIterator<Item = (String, String)>,
     ) -> Vec<(String, String)> {
-        LoginShellDriver::isolated(home, inherited)
+        IsolatedEnvironment(home).build(inherited)
     }
 
     fn capture_snapshot(shell: &str) -> Option<Vec<(String, String)>> {
         let paths = vmux_profile::ProfilePaths::current();
         if paths.isolates_agent_home() {
-            return Some(LoginShellDriver::isolated(
-                &paths.tool_home(),
-                std::env::vars(),
-            ));
+            return Some(IsolatedEnvironment(&paths.tool_home()).build(std::env::vars()));
         }
         let args = Self::capture_args(shell);
-        LoginShellDriver::capture_via_pty(shell, &args).map(|bytes| Self::extract(&bytes))
+        Platform::capture_via_pty(shell, &args).map(|bytes| Self::extract(&bytes))
     }
 
     #[cfg(test)]
@@ -192,12 +255,12 @@ impl LoginShellEnvironment {
     #[cfg(test)]
     fn capture_via_pty(shell: &str) -> Option<Vec<(String, String)>> {
         let args = Self::capture_args(shell);
-        LoginShellDriver::capture_via_pty(shell, &args).map(|bytes| Self::extract(&bytes))
+        Platform::capture_via_pty(shell, &args).map(|bytes| Self::extract(&bytes))
     }
 
     #[cfg(test)]
     fn nu_config_paths(shell: &str) -> Option<(String, String)> {
-        LoginShellDriver::nu_config_paths(shell)
+        Platform::nu_config_paths(shell)
     }
 
     fn capture_args(shell: &str) -> Vec<String> {
@@ -208,7 +271,7 @@ impl LoginShellEnvironment {
         match base {
             "nu" | "nushell" => {
                 let command = format!("print '{ENV_BEGIN}'; /usr/bin/env; print '{ENV_END}'");
-                match LoginShellDriver::nu_config_paths(shell) {
+                match Platform::nu_config_paths(shell) {
                     Some((env_path, config_path)) => vec![
                         "--env-config".to_string(),
                         env_path,

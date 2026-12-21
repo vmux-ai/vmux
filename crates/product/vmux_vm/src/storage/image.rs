@@ -8,8 +8,8 @@ use std::process::Command;
 use flate2::read::GzDecoder;
 use ring::digest::{Context, SHA256};
 
-use super::client::Preparation;
-use crate::driver::root::Root;
+use super::root::Root;
+use crate::client::Preparation;
 use crate::{Settings, SettingsPaths};
 
 pub(crate) struct GuestImage;

@@ -9,7 +9,7 @@ use super::{
     Exited, KeepAfterExit, ProcessCommandStatus, ProcessDirectory, ProcessExit, ProcessInput,
     ProcessRawOutput, ProcessRunCompletion, ProcessShell, ProcessSize, ProcessUpdates,
 };
-use crate::driver::emulator::{ProcessEmulator, TerminalEmulator, TerminalEmulatorMut};
+use crate::emulator::{ProcessEmulator, TerminalEmulator};
 use crate::pty::{NativePty, ProcessPty};
 use crate::selection::{ProcessCopyMode, ProcessSelection};
 use crate::shell_events::ShellEvent;
@@ -96,7 +96,7 @@ impl PtyDrain<'_, '_> {
             if raw_output.0.receiver_count() > 0 {
                 let _ = raw_output.0.send(data.clone());
             }
-            let (events, markers) = TerminalEmulatorMut(emulator).advance(&data);
+            let (events, markers) = emulator.advance(&data);
             for event in events {
                 match event {
                     ShellEvent::Directory(cwd) => directory.0 = cwd,

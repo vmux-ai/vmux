@@ -9,10 +9,11 @@ use vmux_api::ProcessId;
 use inspect::InspectPlugin;
 use interact::InteractPlugin;
 
-use crate::driver::emulator::{ProcessEmulator, TerminalEmulator};
-use crate::driver::runtime::{self, ProcessCreated, ProcessWake, RuntimeInbox};
+use crate::emulator::{ProcessEmulator, TerminalEmulator};
+use crate::platform::{Platform, ProcessPlatform};
 use crate::pty::{NativePty, ProcessPty, PtyInputWriter};
 use crate::run_marker::RunMarker;
+use crate::runtime::{self, ProcessCreated, ProcessWake, RuntimeInbox};
 use crate::selection::{ProcessCopyMode, ProcessSelection};
 #[cfg(test)]
 use crate::viewport::ProcessCommandLifecycle;
@@ -283,11 +284,7 @@ fn poll(mut poll: poll::ProcessPoll, wakes: Query<&ProcessWake>, mut commands: C
                     if needs_schedule {
                         let busy = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
                         process.exit.wake_scheduled = Some((target, std::sync::Arc::clone(&busy)));
-                        crate::driver::pty_reader::PtyReader::schedule_wake(
-                            delay,
-                            tx.clone(),
-                            busy,
-                        );
+                        Platform::schedule_wake(delay, tx.clone(), busy);
                     }
                 }
             }

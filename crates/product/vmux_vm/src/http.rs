@@ -1,7 +1,8 @@
-use std::io::{self, Read, Write};
-use std::os::unix::net::UnixStream;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use crate::platform::{Platform, VmPlatform};
 
 #[derive(Clone)]
 pub(crate) struct UnixHttp {
@@ -35,24 +36,8 @@ impl UnixHttp {
     }
 
     fn request(&self, method: &str, path: &str, body: &[u8]) -> io::Result<Response> {
-        let mut stream = UnixStream::connect(&self.socket)?;
-        stream.set_read_timeout(Some(self.timeout))?;
-        stream.set_write_timeout(Some(self.timeout))?;
-        write!(
-            stream,
-            "{method} {path} HTTP/1.0\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            body.len()
-        )?;
-        stream.write_all(body)?;
-        let mut bytes = Vec::new();
-        stream.take(4 * 1024 * 1024 + 1).read_to_end(&mut bytes)?;
-        if bytes.len() > 4 * 1024 * 1024 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "HTTP response is too large",
-            ));
-        }
-        Response::parse(bytes)
+        let bytes = Platform::unix_http_exchange(&self.socket, self.timeout, method, path, body)?;
+        Response::try_from(bytes)
     }
 }
 
@@ -61,8 +46,10 @@ pub(crate) struct Response {
     pub(crate) body: Vec<u8>,
 }
 
-impl Response {
-    fn parse(bytes: Vec<u8>) -> io::Result<Self> {
+impl TryFrom<Vec<u8>> for Response {
+    type Error = io::Error;
+
+    fn try_from(bytes: Vec<u8>) -> io::Result<Self> {
         if bytes.is_empty() {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
@@ -114,7 +101,9 @@ impl Response {
         }
         Ok(Self { status, body })
     }
+}
 
+impl Response {
     pub(crate) fn require_success(self) -> io::Result<Vec<u8>> {
         if (200..300).contains(&self.status) {
             return Ok(self.body);
@@ -134,14 +123,14 @@ mod tests {
     #[test]
     fn docker_readiness_accepts_http11_and_rejects_truncated_responses() {
         let response =
-            Response::parse(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK".to_vec()).unwrap();
+            Response::try_from(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK".to_vec()).unwrap();
         assert_eq!(response.require_success().unwrap(), b"OK");
-        let error = Response::parse(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nO".to_vec())
+        let error = Response::try_from(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nO".to_vec())
             .err()
             .unwrap();
         assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
         assert!(
-            Response::parse(b"HTTP/1.0 500 Broken\r\n\r\nfailed".to_vec())
+            Response::try_from(b"HTTP/1.0 500 Broken\r\n\r\nfailed".to_vec())
                 .unwrap()
                 .require_success()
                 .is_err()

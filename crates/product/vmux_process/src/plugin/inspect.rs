@@ -7,9 +7,9 @@ use super::{
     ProcessCommandStatus, ProcessExit, ProcessInput, ProcessRawOutput, ProcessRunCompletion,
     ProcessSize, ProcessStepSet, ProcessUpdates,
 };
-use crate::driver::emulator::{ProcessEmulator, TerminalEmulatorMut};
-use crate::driver::runtime::{self, RuntimeInbox};
+use crate::emulator::{ProcessEmulator, TerminalText};
 use crate::pty::ProcessPty;
+use crate::runtime::{self, RuntimeInbox};
 use crate::selection::{CopyModeKeyApply, CopyModeState, ProcessCopyMode, ProcessSelection};
 use crate::viewport::{ProcessMode, ProcessTerminalMode, ViewportSync};
 
@@ -327,7 +327,7 @@ fn feed_output(
             )) => {
                 let emulator = emulator.0.get();
                 let in_copy_mode = copy_mode.state.is_some();
-                TerminalEmulatorMut(emulator).advance_term_only(&request.data);
+                emulator.advance_term_only(&request.data);
                 if !in_copy_mode {
                     selection.0 = None;
                 }

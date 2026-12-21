@@ -11,8 +11,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::connection::{ConnectionIssue, ConnectionPlugin};
 use crate::control::ControlPlugin;
-use crate::driver::process::ProcessFsDriver;
+use crate::platform::{Platform, VmPlatform};
 use crate::process::{Executable, Lease, Process};
+use crate::storage::fs::ProcessFs;
 use crate::{Settings, SettingsIo, SettingsPaths};
 
 pub struct EnginePlugin;
@@ -186,7 +187,7 @@ fn initialize(mut engines: InitializingEngines, mut commands: Commands) {
             }
         };
         commands.entity(entity).insert(lease);
-        if let Err(error) = ProcessFsDriver::retired(&settings.directory) {
+        if let Err(error) = ProcessFs::retired(&settings.directory) {
             *phase = Phase::Failed;
             commands.entity(entity).insert(Failure(error.to_string()));
             continue;
@@ -214,7 +215,7 @@ fn initialize(mut engines: InitializingEngines, mut commands: Commands) {
             continue;
         }
         commands.entity(entity).insert(published);
-        let network = ProcessFsDriver::reserve_loopback_port().and_then(|ssh_port| {
+        let network = ProcessFs::reserve_loopback_port().and_then(|ssh_port| {
             Process::supervised(
                 Command::new(Executable::named(&launcher.0, &settings, " - Network")?)
                     .arg("network")
@@ -257,15 +258,7 @@ fn launch(
         }
         let configuration = settings.directory.join("settings.ron");
         let machine = Executable::named(&launcher.0, settings, " - Linux").and_then(|helper| {
-            #[cfg(target_os = "macos")]
-            let mut command =
-                crate::driver::sandbox::Sandbox::command(&helper, settings, &configuration)?;
-            #[cfg(not(target_os = "macos"))]
-            let mut command = {
-                let mut command = Command::new(helper);
-                command.arg("native").arg(configuration);
-                command
-            };
+            let mut command = Platform::machine_command(&helper, settings, &configuration)?;
             command.env("VMUX_ENGINE_PARENT", std::process::id().to_string());
             Process::spawn(&mut command)
         });

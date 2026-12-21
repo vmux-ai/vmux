@@ -1,7 +1,7 @@
 use alacritty_terminal::term::TermMode;
 
 use super::CopyModeState;
-use crate::driver::emulator::TerminalEmulator;
+use crate::emulator::{TerminalEmulator, TerminalGrid};
 use crate::pty::PtyInputWriter;
 use crate::viewport::ProcessViewport;
 
@@ -20,8 +20,7 @@ impl CopyModeScrollOp {
         pty_writer: &PtyInputWriter,
         viewport: &mut ProcessViewport,
     ) -> i32 {
-        let mut actual =
-            crate::driver::emulator::TerminalEmulatorMut(emulator).scroll_display(delta);
+        let mut actual = emulator.scroll_display(delta);
         if actual == 0
             && let Some((bytes, scroll_rows)) =
                 CopyModeAltScroll(emulator.mode()).bytes(delta, self.cols, self.rows)
