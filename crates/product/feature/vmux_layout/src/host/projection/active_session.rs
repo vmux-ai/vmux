@@ -2,8 +2,7 @@ use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::Changed;
 use bevy::prelude::*;
 use vmux_ecs::event::team::{TeamMemberRow, TeamUiState};
-use vmux_ecs::{Description, EntityTarget};
-use vmux_session::{RunState, Session, Stage, StageDefinition, StageId};
+use vmux_ecs::page::ActiveTaskProjection;
 
 use crate::cef::{Browser, LayoutCef};
 use crate::event::{
@@ -155,47 +154,10 @@ impl ActiveSession {
 }
 
 #[derive(SystemParam)]
-pub(super) struct SessionProjection<'w, 's> {
-    targets: Query<'w, 's, &'static EntityTarget<Session>>,
-    session_entities: Query<'w, 's, (), With<Session>>,
-    stage_entities: Query<'w, 's, (), With<StageDefinition>>,
-    sessions: Query<
-        'w,
-        's,
-        (
-            &'static Name,
-            &'static Description,
-            &'static Stage,
-            Option<&'static RunState>,
-        ),
-        With<Session>,
-    >,
-    stages: Query<'w, 's, (&'static StageId, &'static Name), With<StageDefinition>>,
-    changed_targets: Query<'w, 's, (), Changed<EntityTarget<Session>>>,
-    changed_sessions: Query<
-        'w,
-        's,
-        (),
-        (
-            With<Session>,
-            Or<(
-                Changed<Name>,
-                Changed<Description>,
-                Changed<Stage>,
-                Changed<RunState>,
-            )>,
-        ),
-    >,
-    changed_stages:
-        Query<'w, 's, (), (With<StageDefinition>, Or<(Changed<StageId>, Changed<Name>)>)>,
-    removed_targets: RemovedComponents<'w, 's, EntityTarget<Session>>,
-    removed_sessions: RemovedComponents<'w, 's, Session>,
-    removed_names: RemovedComponents<'w, 's, Name>,
-    removed_descriptions: RemovedComponents<'w, 's, Description>,
-    removed_stages: RemovedComponents<'w, 's, Stage>,
-    removed_states: RemovedComponents<'w, 's, RunState>,
-    removed_stage_definitions: RemovedComponents<'w, 's, StageDefinition>,
-    removed_stage_ids: RemovedComponents<'w, 's, StageId>,
+pub(super) struct TaskProjection<'w, 's> {
+    tasks: Query<'w, 's, &'static ActiveTaskProjection>,
+    changed: Query<'w, 's, (), Changed<ActiveTaskProjection>>,
+    removed: RemovedComponents<'w, 's, ActiveTaskProjection>,
 }
 
 #[derive(Clone)]
@@ -264,61 +226,20 @@ impl GitSelectionProjection<'_, '_> {
     }
 }
 
-impl SessionProjection<'_, '_> {
+impl TaskProjection<'_, '_> {
     pub(super) fn is_changed(&mut self) -> bool {
-        let mut changed = !self.changed_targets.is_empty()
-            || !self.changed_sessions.is_empty()
-            || !self.changed_stages.is_empty();
-        changed |= Self::drain_removed(&mut self.removed_targets);
-        changed |= Self::drain_removed(&mut self.removed_sessions);
-        changed |= Self::drain_removed(&mut self.removed_stage_definitions);
-        for entity in self.removed_names.read() {
-            changed |=
-                self.session_entities.contains(entity) || self.stage_entities.contains(entity);
-        }
-        for entity in self.removed_descriptions.read() {
-            changed |= self.session_entities.contains(entity);
-        }
-        for entity in self.removed_stages.read() {
-            changed |= self.session_entities.contains(entity);
-        }
-        for entity in self.removed_states.read() {
-            changed |= self.session_entities.contains(entity);
-        }
-        for entity in self.removed_stage_ids.read() {
-            changed |= self.stage_entities.contains(entity);
-        }
-        changed
-    }
-
-    fn drain_removed<T: Component>(removed: &mut RemovedComponents<T>) -> bool {
-        let changed = !removed.is_empty();
-        removed.clear();
+        let mut changed = !self.changed.is_empty();
+        changed |= !self.removed.is_empty();
+        self.removed.clear();
         changed
     }
 
     pub(super) fn task(&self, page: &StackNode) -> Option<ActiveTask> {
         let stack = Entity::from_bits(page.id);
-        let target = self.targets.get(stack).ok()?;
-        let (name, description, stage, runtime) = self
-            .sessions
-            .get(vmux_ecs::EntityTargetOps(*target).entity())
-            .ok()?;
-        let stage_name = self
-            .stages
-            .iter()
-            .find_map(|(id, name)| (id == &stage.0).then(|| name.as_str().to_string()))
-            .unwrap_or_else(|| stage.0.0.clone());
-        Some(ActiveTask {
-            name: name.as_str().to_string(),
-            description: description.0.clone(),
-            stage: stage.0.0.clone(),
-            stage_name,
-            runtime: runtime
-                .map(|state| vmux_session::RunStateOps(state).status())
-                .unwrap_or("inactive")
-                .to_string(),
-        })
+        self.tasks
+            .get(stack)
+            .ok()
+            .map(|projection| projection.0.clone())
     }
 }
 
@@ -342,14 +263,14 @@ fn publish(
     mut removed_pending_selections: RemovedComponents<
         crate::page_context::PendingWorkspaceSelection,
     >,
-    mut sessions: SessionProjection,
+    mut tasks: TaskProjection,
     mut git: GitSelectionProjection,
     mut commands: Commands,
 ) {
     let empty_panes = PaneTreeState::default();
     let empty_projects = TabBoundaryState::default();
     let empty_team = TeamUiState::default();
-    let sessions_changed = sessions.is_changed();
+    let tasks_changed = tasks.is_changed();
     let git_changed = git.is_changed();
     let section_removed = removed_sections.read().count() > 0;
     let sections_changed = !changed_sections.is_empty() || section_removed;
@@ -364,7 +285,7 @@ fn publish(
             || projects.as_ref().is_some_and(|value| value.is_changed())
             || team.as_ref().is_some_and(|value| value.is_changed());
         if current.is_some()
-            && !sessions_changed
+            && !tasks_changed
             && !git_changed
             && !projection_changed
             && !sections_changed
@@ -397,7 +318,7 @@ fn publish(
             None => current.and_then(|current| ActiveSessionProjectionOps(current).retain(panes)),
         };
         if let Some(active) = session.as_mut() {
-            active.task = sessions.task(&active.page);
+            active.task = tasks.task(&active.page);
             let selection = git.page(&active.page);
             active.project_workspace(
                 projects,

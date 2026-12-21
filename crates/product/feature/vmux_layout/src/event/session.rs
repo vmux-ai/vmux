@@ -1,3 +1,4 @@
+pub use vmux_api::session::ActiveTask;
 use vmux_ecs::PageMetadata;
 
 use super::{StackNode, StackRow};
@@ -49,15 +50,6 @@ pub struct ActiveSession {
     pub project: Option<ActiveWorkspaceProject>,
     pub boundary: Option<TabBoundary>,
     pub pane_id: u64,
-}
-
-#[vmux_api::contract(Default, Eq)]
-pub struct ActiveTask {
-    pub name: String,
-    pub description: String,
-    pub stage: String,
-    pub stage_name: String,
-    pub runtime: String,
 }
 
 #[vmux_api::contract]

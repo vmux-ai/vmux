@@ -4,7 +4,6 @@ use vmux_ecs::PageMetadata;
 use vmux_ecs::event::team::{TeamMemberRow, TeamUiState};
 use vmux_ecs::page::AddressContribution;
 use vmux_feature::manifest::FeatureManifest;
-use vmux_session::Session;
 
 use crate::cef::{Browser, LayoutCef};
 use crate::event::{
@@ -104,20 +103,18 @@ impl HeaderPages {
     }
 }
 
+#[derive(Component)]
+struct UnrelatedScrollState;
+
 #[test]
 fn scrolling_does_not_rebuild_stable_header_choices_but_page_changes_do() {
     let mut pages = HeaderPages::new();
     assert_eq!(pages.address().unwrap().current.label, "First");
     let builds = pages.builds();
-    pages.app.world_mut().spawn((
-        Session,
-        vmux_session::SessionId("viewed".into()),
-        Name::new("Viewed"),
-        vmux_session::event::ChatViewport {
-            top: 500,
-            ..Default::default()
-        },
-    ));
+    pages
+        .app
+        .world_mut()
+        .spawn((Name::new("Viewed"), UnrelatedScrollState));
     pages.app.update();
     pages.app.update();
     assert_eq!(pages.builds(), builds);

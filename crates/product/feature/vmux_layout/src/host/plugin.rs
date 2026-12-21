@@ -42,7 +42,7 @@ impl Plugin for LayoutRuntimePlugin {
                 crate::ui::ErrorPage::plugin(),
             ));
         }
-        app.add_systems(PreUpdate, sync_annotation_space)
+        app.add_systems(PreUpdate, (sync_annotation_space, sync_overlays))
             .add_systems(
                 PostUpdate,
                 sync_header_visibility.before(LayoutSystems::Layout),
@@ -104,7 +104,7 @@ impl Plugin for LayoutRuntimePlugin {
 
 fn sync_annotation_space(
     focused_space: crate::space::FocusedSpace,
-    target: Option<ResMut<vmux_annotation::ActiveAnnotationSpace>>,
+    target: Option<ResMut<vmux_ecs::overlay::ActiveAnnotationSpace>>,
 ) {
     let Some(mut target) = target else {
         return;
@@ -114,6 +114,36 @@ fn sync_annotation_space(
     };
     if target.0 != active {
         target.0 = active.to_string();
+    }
+}
+
+fn sync_overlays(
+    registered: Query<&vmux_page::RegisteredLayoutOverlay>,
+    changed: Query<
+        (),
+        Or<(
+            Added<vmux_page::RegisteredLayoutOverlay>,
+            Changed<vmux_page::RegisteredLayoutOverlay>,
+        )>,
+    >,
+    mut removed: RemovedComponents<vmux_page::RegisteredLayoutOverlay>,
+    mut layouts: Query<(
+        Ref<crate::cef::LayoutCef>,
+        &mut vmux_page::LayoutOverlaySlots,
+    )>,
+) {
+    let overlays_changed = !changed.is_empty() || removed.read().next().is_some();
+    let any_added_layout = layouts.iter().any(|(layout, _)| layout.is_added());
+    if !overlays_changed && !any_added_layout {
+        return;
+    }
+    let mut next: Vec<vmux_page::RegisteredLayoutOverlay> = registered.iter().copied().collect();
+    next.sort_by_key(|entry| entry.id);
+    let next = vmux_page::LayoutOverlaySlots(next);
+    for (_, mut slots) in &mut layouts {
+        if *slots != next {
+            *slots = next.clone();
+        }
     }
 }
 
@@ -140,3 +170,42 @@ fn sync_header_visibility(
 
 #[vmux_page::page(page = "error")]
 pub struct ErrorPage;
+
+#[cfg(all(test, ui))]
+mod tests {
+    use super::*;
+
+    fn dummy_overlay() -> dioxus::prelude::Element {
+        dioxus::prelude::VNode::empty()
+    }
+
+    #[test]
+    fn sync_layout_overlays_tracks_registered_overlays_on_layout_cef() {
+        let mut app = App::new();
+        app.add_systems(PreUpdate, sync_overlays);
+        let registered = app
+            .world_mut()
+            .spawn(vmux_page::RegisteredLayoutOverlay {
+                id: "annotation",
+                render: dummy_overlay,
+            })
+            .id();
+        let layout = app.world_mut().spawn(crate::cef::LayoutCef).id();
+
+        app.update();
+        let slots = app
+            .world()
+            .get::<vmux_page::LayoutOverlaySlots>(layout)
+            .unwrap();
+        assert_eq!(slots.0.len(), 1);
+        assert_eq!(slots.0[0].id, "annotation");
+
+        app.world_mut().despawn(registered);
+        app.update();
+        let slots = app
+            .world()
+            .get::<vmux_page::LayoutOverlaySlots>(layout)
+            .unwrap();
+        assert!(slots.0.is_empty());
+    }
+}

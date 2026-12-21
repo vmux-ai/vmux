@@ -14,6 +14,7 @@ use vmux_capture::{CaptureSize, CaptureTarget, CropRect};
 
 use super::AnnotationSet;
 use super::store::{AnnotationRecord, AnnotationState};
+pub use vmux_ecs::overlay::AnnotationViewportInset;
 
 const MAX_CONTEXT_EDGE: u32 = 1568;
 const ACCENT: Rgba<u8> = Rgba([37, 99, 235, 255]);
@@ -63,14 +64,6 @@ impl Plugin for CapturePlugin {
             .init_resource::<AnnotationViewportInset>()
             .add_systems(Update, (enqueue, apply).chain().in_set(AnnotationSet::Sync));
     }
-}
-
-#[derive(Resource, Default, Clone, Copy, Debug, PartialEq)]
-pub struct AnnotationViewportInset {
-    pub left_px: f32,
-    pub top_px: f32,
-    pub right_px: f32,
-    pub bottom_px: f32,
 }
 
 #[derive(Message, Clone, Debug)]

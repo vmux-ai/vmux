@@ -1,5 +1,5 @@
-use bevy_app::prelude::{App, Plugin, Update};
-use bevy_ecs::prelude::{IntoScheduleConfigs, SystemSet};
+use bevy_app::prelude::{App, Plugin, PreStartup, Update};
+use bevy_ecs::prelude::{Commands, IntoScheduleConfigs, SystemSet};
 use vmux_api::annotation::{
     AnnotationClearResolvedRequest, AnnotationCreateRequest, AnnotationDeleteRequest,
     AnnotationDispatchSessionRequest, AnnotationDraftBodyRequest, AnnotationDraftCancelRequest,
@@ -44,6 +44,7 @@ impl Plugin for AnnotationPlugin {
             )
                 .chain(),
         )
+        .add_systems(PreStartup, register_overlay)
         .add_systems(
             Update,
             bevy_ecs::schedule::ApplyDeferred
@@ -85,4 +86,11 @@ impl Plugin for AnnotationPlugin {
             AnnotationToolPlugin,
         ));
     }
+}
+
+fn register_overlay(mut commands: Commands) {
+    commands.spawn(vmux_page::RegisteredLayoutOverlay {
+        id: "annotation",
+        render: crate::ui::AnnotationOverlaySlot,
+    });
 }
