@@ -29,10 +29,8 @@ impl Plugin for OperationPlugin {
         if !app.is_plugin_added::<TimePlugin>() {
             app.add_plugins(TimePlugin);
         }
-        if !app.is_plugin_added::<OperationRecoveryPlugin>() {
-            app.add_plugins(OperationRecoveryPlugin);
-        }
-        app.register_type::<Operation>()
+        app.add_plugins(OperationRecoveryPlugin)
+            .register_type::<Operation>()
             .register_type::<OperationKind>()
             .register_type::<OperationState>()
             .register_type::<OperationPolicy>()

@@ -14,10 +14,8 @@ impl Plugin for TimestampPlugin {
         if !app.is_plugin_added::<TimePlugin>() {
             app.add_plugins(TimePlugin);
         }
-        if !app.is_plugin_added::<DeadlinePlugin<Expiry>>() {
-            app.add_plugins(DeadlinePlugin::<Expiry>::default());
-        }
-        app.init_resource::<ActivationClock>()
+        app.add_plugins(DeadlinePlugin::<Expiry>::default())
+            .init_resource::<ActivationClock>()
             .register_type::<CreatedAt>()
             .register_type::<UpdatedAt>()
             .register_type::<LastActivatedAt>()

@@ -11,10 +11,7 @@ pub struct PrimitivesPlugin;
 
 impl Plugin for PrimitivesPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimestampPlugin>() {
-            app.add_plugins(TimestampPlugin);
-        }
-        app.add_plugins(PipelinePlugin)
+        app.add_plugins((TimestampPlugin, PipelinePlugin))
             .register_type::<Cwd>()
             .register_type::<FilePath>()
             .register_type::<ContentDigest>()

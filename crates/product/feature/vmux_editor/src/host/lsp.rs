@@ -43,6 +43,7 @@ impl Plugin for LspPlugin {
         app.add_plugins((
             FeaturePlugin::<crate::Feature>::default(),
             vmux_artifact::http::ArtifactHttpPlugin,
+            vmux_tool::io::ObservationIoPlugin,
         ));
         app.add_plugins((
             registry::RegistryPlugin,
