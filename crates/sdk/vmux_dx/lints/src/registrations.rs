@@ -844,11 +844,125 @@ fn driver_io_isolates_direct_io_from_components_and_domain_modules() {
 fn direct_io_allows_systems_observers_system_params_and_platform_and_rejects_ecs_data_and_domain_helpers()
  {
     let fixture = Fixture::new();
-    let allowed = include_str!("../ui/direct_io_allowed.rs");
+    let allowed = r#"use std::net::TcpListener;
+use std::path::PathBuf;
+
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+
+#[derive(Resource)]
+struct AssetRoot(PathBuf);
+
+#[derive(EntityEvent)]
+struct LoadAsset {
+    #[event_target]
+    entity: Entity,
+    name: String,
+}
+
+#[derive(SystemParam)]
+struct DiskReader<'w> {
+    root: Res<'w, AssetRoot>,
+}
+
+impl DiskReader<'_> {
+    fn read(&self, name: &str) -> Option<Vec<u8>> {
+        std::fs::metadata(self.root.0.join(name)).ok().map(|_| Vec::new())
+    }
+}
+
+fn sync_assets(reader: DiskReader, root: Res<AssetRoot>) {
+    let _ = reader.read("index.css");
+    let _ = std::fs::metadata(root.0.join("app.css"));
+    let _ = TcpListener::bind("127.0.0.1:0");
+}
+
+fn on_load(trigger: On<LoadAsset>, root: Res<AssetRoot>) {
+    let _ = std::fs::metadata(root.0.join(&trigger.event().name));
+}
+
+struct DemoPlugin;
+
+impl Plugin for DemoPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(AssetRoot(PathBuf::new()))
+            .add_observer(on_load)
+            .add_systems(Update, sync_assets);
+    }
+}
+
+fn main() {
+    let mut app = App::new();
+    app.add_plugins(DemoPlugin);
+}
+"#;
     fixture.check_driver_io("direct_io_allowed", allowed, &[]);
     fixture.check_ownership("direct_io_allowed", allowed, &[]);
 
-    let rejected = include_str!("../ui/direct_io_rejected.rs");
+    let rejected = r#"use std::path::PathBuf;
+
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+
+#[derive(Resource)]
+struct AssetConfig(PathBuf);
+
+impl AssetConfig {
+    fn read(&self, name: &str) -> Option<Vec<u8>> {
+        std::fs::metadata(self.0.join(name)).ok().map(|_| Vec::new())
+    }
+}
+
+#[derive(Component)]
+struct AssetPath(PathBuf);
+
+impl AssetPath {
+    fn read(&self, name: &str) -> Option<Vec<u8>> {
+        std::fs::metadata(self.0.join(name)).ok().map(|_| Vec::new())
+    }
+}
+
+struct DomainHelper {
+    root: PathBuf,
+}
+
+impl DomainHelper {
+    fn read(&self, name: &str) -> Option<Vec<u8>> {
+        std::fs::metadata(self.root.join(name)).ok().map(|_| Vec::new())
+    }
+}
+
+fn unregistered_free_read(path: &std::path::Path) -> Option<Vec<u8>> {
+    std::fs::metadata(path).ok().map(|_| Vec::new())
+}
+
+fn use_assets(config: Res<AssetConfig>, paths: Query<&AssetPath>) {
+    let _ = config.read("index.css");
+    let _ = unregistered_free_read(&config.0);
+    for path in &paths {
+        let _ = path.read("index.css");
+        let helper = DomainHelper {
+            root: path.0.clone(),
+        };
+        let _ = helper.read("index.css");
+    }
+}
+
+pub struct DemoPlugin;
+
+impl Plugin for DemoPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(AssetConfig(PathBuf::new()))
+            .add_systems(Update, use_assets);
+    }
+}
+
+fn main() {
+    let mut app = App::new();
+    app.add_plugins(DemoPlugin);
+}
+"#;
     fixture.check_ownership(
         "direct_io_rejected",
         rejected,
