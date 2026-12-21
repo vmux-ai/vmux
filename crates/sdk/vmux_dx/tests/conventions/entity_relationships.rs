@@ -34,29 +34,9 @@ const FOREIGN_KEY_TYPE_NAMES: &[&str] = &[
 
 const FROZEN_BASELINE: &[(&str, &str, &str)] = &[
     (
-        "crates/product/feature/vmux_account/src/relay.rs",
-        "RelayAssertion",
-        "account_id",
-    ),
-    (
-        "crates/product/feature/vmux_acp/src/host/handoff.rs",
-        "LoadHandoff",
-        "session_id",
-    ),
-    (
         "crates/product/feature/vmux_layout/src/host/archive/topology/metadata.rs",
         "Origin",
         "space_id",
-    ),
-    (
-        "crates/product/feature/vmux_remote/src/client/session.rs",
-        "SelectedSession",
-        "session_id",
-    ),
-    (
-        "crates/product/feature/vmux_remote/src/client/stream.rs",
-        "StreamSession",
-        "session_id",
     ),
     (
         "crates/product/feature/vmux_session/src/host/conversation.rs",
@@ -69,19 +49,9 @@ const FROZEN_BASELINE: &[(&str, &str, &str)] = &[
         "session_id",
     ),
     (
-        "crates/product/feature/vmux_session/src/host/workflow.rs",
-        "WorkflowRun",
-        "session_id",
-    ),
-    (
         "crates/product/feature/vmux_space/src/host/project/discovery.rs",
         "PendingRepoRoot",
         "space_id",
-    ),
-    (
-        "crates/product/feature/vmux_team/src/cloud.rs",
-        "PendingSync",
-        "profile_id",
     ),
 ];
 

@@ -5,10 +5,10 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use serde::{Deserialize, Serialize};
+use vmux_ecs::Revision;
 pub use vmux_ecs::store::{
     Phase, State, StoreScope as Scope, StoreTicket as Ticket, StoreTicketClock as Clock,
 };
-use vmux_ecs::{OperationPlugin, Revision};
 
 mod persist;
 mod restore;
@@ -19,9 +19,6 @@ pub struct FoldPlugin;
 
 impl Plugin for FoldPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
         app.init_resource::<Clock>()
             .add_message::<LoadRequest>()
             .add_message::<LoadCompleted>()

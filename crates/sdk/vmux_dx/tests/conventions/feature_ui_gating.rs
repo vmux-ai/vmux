@@ -12,8 +12,6 @@ const UI_GATED_DEPS: &[&str] = &["dioxus", "vmux_layout", "vmux_page", "vmux_ui"
 const ALLOWED_UNCONDITIONAL_FEATURE_UI_DEPS: &[(&str, &str)] = &[
     ("vmux_command", "dioxus"),
     ("vmux_command", "vmux_ui"),
-    ("vmux_history", "dioxus"),
-    ("vmux_history", "vmux_ui"),
     ("vmux_inspector", "dioxus"),
     ("vmux_inspector", "vmux_ui"),
     ("vmux_setting", "dioxus"),
@@ -38,8 +36,6 @@ const ALLOWED_UNCONDITIONAL_FEATURE_UI_DEPS: &[(&str, &str)] = &[
     ("vmux_tool", "vmux_page"),
     ("vmux_tool", "vmux_ui"),
     ("vmux_vault", "dioxus"),
-    ("vmux_workflow", "dioxus"),
-    ("vmux_workflow", "vmux_ui"),
 ];
 
 const ALLOWED_HOST_UI_CFG_BUILD_SCRIPTS: &[&str] = &[

@@ -248,7 +248,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<vmux_lsp::ChangeDocument>()
-            .add_plugins(LanguagePlugin);
+            .add_plugins((vmux_ecs::time::TimePlugin, LanguagePlugin));
         let mut views = Vec::new();
         for name in ["first", "second"] {
             let path = std::path::PathBuf::from(format!("/workspace/{name}.rs"));

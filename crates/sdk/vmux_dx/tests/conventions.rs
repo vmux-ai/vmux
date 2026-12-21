@@ -46,6 +46,8 @@ mod pure_data_debt;
 mod resource_hygiene;
 #[path = "conventions/safety_guards.rs"]
 mod safety_guards;
+#[path = "conventions/sdk_product_gating.rs"]
+mod sdk_product_gating;
 #[cfg(feature = "development")]
 #[path = "conventions/sdk_publish.rs"]
 mod sdk_publish;

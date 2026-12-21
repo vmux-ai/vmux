@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_time::Real;
 use bevy_time::prelude::*;
 use vmux_ecs::event::*;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 
 use super::{
     EditorCodeActionRequest, EditorDeclarationRequest, EditorFormatDocumentRequest,
@@ -21,9 +21,6 @@ pub(super) struct InputPlugin;
 
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(DeadlinePlugin::<LspEditDirty>::default())
             .add_observer(on_flush_deadline)
             .add_observer(request_hover)

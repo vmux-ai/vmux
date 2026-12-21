@@ -216,4 +216,51 @@ impl DxFsIo {
         }
         Ok(String::from_utf8(uid.stdout)?)
     }
+
+    #[cfg(feature = "development")]
+    pub(crate) fn git_show_base_file(
+        root: &Path,
+        base_ref: Option<&str>,
+        rel_path: &str,
+    ) -> Option<String> {
+        let candidates: Vec<&str> = match base_ref {
+            Some(reference) => vec![reference],
+            None => vec!["origin/main", "main"],
+        };
+        let mut resolved = None;
+        for candidate in &candidates {
+            let mut command = Command::new("git");
+            vmux_job::process::GitEnv.scrub(&mut command);
+            let output = command
+                .args(["merge-base", candidate, "HEAD"])
+                .current_dir(root)
+                .stdin(Stdio::null())
+                .stderr(Stdio::null())
+                .output()
+                .ok();
+            if let Some(out) = output.filter(|item| item.status.success())
+                && let Ok(text) = String::from_utf8(out.stdout)
+            {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    resolved = Some(trimmed.to_string());
+                    break;
+                }
+            }
+        }
+        let target_ref = resolved.or_else(|| candidates.first().map(|item| (*item).to_string()))?;
+        let mut command = Command::new("git");
+        vmux_job::process::GitEnv.scrub(&mut command);
+        let output = command
+            .args(["show", &format!("{target_ref}:{rel_path}")])
+            .current_dir(root)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        if output.status.success() {
+            return String::from_utf8(output.stdout).ok();
+        }
+        None
+    }
 }

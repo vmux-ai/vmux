@@ -8,8 +8,10 @@ use vmux_api::mcp::{
     McpServerOperation, McpServerSelectionRequest, McpServerStatus, McpServersUiState,
 };
 use vmux_ecs::store::StoreAppExt;
-use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiState, UiStateWrite};
-use vmux_tool::{ConnectionSet, ConnectorAccess, ConnectorConnectionCompleted};
+use vmux_ecs::{
+    IngressSet, PageOpenRequest, PageOpenTarget, PipelinePlugin, PresentSet, UiState, UiStateWrite,
+};
+use vmux_tool::{ConnectorAccess, ConnectorConnectionCompleted};
 
 use super::session::{SessionView, SessionViews};
 
@@ -19,11 +21,15 @@ impl bevy_app::Plugin for SessionConnectorsPlugin {
     fn build(&self, app: &mut App) {
         app.register_required_components::<crate::Session, Connectors>()
             .register_stored::<Connectors>()
-            .add_plugins(vmux_ecs::UiIpcEventPlugin::<(McpServerSelectionRequest,)>::default())
+            .add_plugins((
+                PipelinePlugin,
+                vmux_ecs::UiIpcEventPlugin::<(McpServerSelectionRequest,)>::default(),
+            ))
             .add_message::<PageOpenRequest>()
             .add_observer(select)
             .add_observer(connected)
-            .add_systems(Update, project.before(ConnectionSet));
+            .add_systems(PreUpdate, project.in_set(IngressSet::UiIpcDispatch))
+            .add_systems(PostUpdate, project.in_set(PresentSet::ProjectUi));
     }
 }
 
@@ -187,6 +193,7 @@ mod tests {
     use super::*;
     use vmux_api::mcp::{McpServerEntry, McpServerResult};
     use vmux_ecs::EntityTarget;
+    use vmux_tool::ConnectionSet;
 
     #[derive(Component)]
     struct Published(Vec<String>);

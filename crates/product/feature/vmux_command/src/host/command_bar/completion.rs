@@ -10,8 +10,8 @@ use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vmux_api::command_bar::{CommandBarRecentFile, PathCompleteResponse, PathEntry};
-use vmux_ecs::JobWake;
 use vmux_ecs::search::SearchSet;
+use vmux_ecs::{DomainSet, JobWake, PipelinePlugin};
 
 mod index;
 mod queries;
@@ -22,14 +22,16 @@ pub(super) struct CompletionPlugin;
 
 impl Plugin for CompletionPlugin {
     fn build(&self, app: &mut App) {
-        app.configure_sets(
-            Update,
-            (CompletionPhase::Walks, CompletionPhase::Queries)
-                .chain()
-                .after(WriteCommandBarSnapshots)
-                .after(SearchSet),
-        )
-        .add_plugins((index::IndexPlugin, queries::QueriesPlugin));
+        app.add_plugins(PipelinePlugin)
+            .configure_sets(
+                Update,
+                (CompletionPhase::Walks, CompletionPhase::Queries)
+                    .chain()
+                    .after(WriteCommandBarSnapshots)
+                    .after(DomainSet::Command)
+                    .after(SearchSet),
+            )
+            .add_plugins((index::IndexPlugin, queries::QueriesPlugin));
     }
 }
 

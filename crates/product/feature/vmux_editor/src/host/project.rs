@@ -8,7 +8,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_tasks::Task;
-use vmux_ecs::{JobWake, OperationPlugin, UiIpcEventPlugin};
+use vmux_ecs::{JobWake, UiIpcEventPlugin};
 use vmux_session::{CatalogSnapshot, SessionSummaryProjection};
 use vmux_window::dialog::{FolderPickRequest, NativeDialog, NativeDialogPlugin};
 
@@ -47,9 +47,6 @@ enum ProjectPostSet {
 
 impl Plugin for ProjectPagePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
         app.add_plugins((
             NativeDialogPlugin,
             vmux_ecs::UiStatePlugin::<ProjectUiState>::default(),

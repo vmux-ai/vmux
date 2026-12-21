@@ -112,7 +112,13 @@ impl VaultHarness {
             repository: repository.clone(),
         };
         let mut app = App::new();
-        app.add_plugins((KeyAuthorityPlugin, SyncPlugin, ConnectionPlugin));
+        app.add_plugins((
+            vmux_ecs::GenerationPlugin::<VaultNamespace>::default(),
+            vmux_ecs::GenerationPlugin::<crate::host::key::VaultKey>::default(),
+            KeyAuthorityPlugin,
+            SyncPlugin,
+            ConnectionPlugin,
+        ));
         let namespace = app
             .world_mut()
             .spawn((

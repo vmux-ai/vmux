@@ -10,19 +10,13 @@ use crate::lsp::catalog::{CatalogReady, Package};
 use crate::lsp::registry::LspRegistry;
 use crate::lsp::{install_runtime, store};
 use vmux_ecs::profile::CurrentProfile;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{Operation, OperationRetained, OperationState};
 
 pub struct ManagerPlugin;
 
 impl Plugin for ManagerPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
-        if !app.is_plugin_added::<install_runtime::InstallPlugin>() {
-            app.add_plugins(install_runtime::InstallPlugin);
-        }
         app.add_plugins(DeadlinePlugin::<PackageNoticeExpiry>::default())
             .add_message::<PackageInstallRequest>()
             .add_observer(clear_notices)

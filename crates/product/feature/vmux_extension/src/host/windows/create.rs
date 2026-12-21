@@ -5,7 +5,9 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::super::manager_page::popup;
-use super::super::method::{ExtensionApiSet, ExtensionRequest, ExtensionResponse};
+use super::super::method::{
+    ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
+};
 use super::super::model::{
     ExtensionModel, ExtensionModelEvent, ExtensionWindowId, VirtualWindowModelEvent,
 };
@@ -21,7 +23,8 @@ pub(super) struct CreatePlugin;
 
 impl Plugin for CreatePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, create.in_set(ExtensionApiSet::Handle));
+        app.register_extension_method::<CreateMethod>()
+            .add_systems(Update, create.in_set(ExtensionApiSet::Handle));
     }
 }
 

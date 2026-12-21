@@ -18,9 +18,6 @@ pub(super) struct CatalogRuntimePlugin;
 
 impl Plugin for CatalogRuntimePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_tool::io::ObservationIoPlugin>() {
-            app.add_plugins(vmux_tool::io::ObservationIoPlugin);
-        }
         app.add_plugins(JobPlugin::<DecodeArchive>::default())
             .add_message::<RefreshRequest>()
             .add_systems(Startup, spawn)
@@ -526,7 +523,11 @@ mod tests {
             std::fs::create_dir_all(cache.parent().unwrap()).unwrap();
             std::fs::write(&cache, &bytes).unwrap();
             let mut app = App::new();
-            app.add_plugins((CatalogRuntimePlugin, OfflineFixturePlugin));
+            app.add_plugins((
+                vmux_tool::io::ObservationIoPlugin,
+                CatalogRuntimePlugin,
+                OfflineFixturePlugin,
+            ));
             app.world_mut().spawn((
                 Name::new("Test"),
                 ActiveProfile(Profile::named("test")),

@@ -5,7 +5,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query};
 use vmux_api::prompt_media::{ChatAttachment, InlineMediaQuery};
-use vmux_api::session::{AgentAttachment, RemoteEvent, RemoteStatus};
+use vmux_api::session::{AgentAttachment, RemoteEvent, RemoteStatus, SessionId};
 use vmux_ecs::{Operation, OperationRetained};
 use vmux_session::host::{
     Attach, Attachments, Browsed, ChatRuntime, Conversation, PublishComposerEffect,
@@ -18,6 +18,7 @@ use super::{
     MediaOfferGeneration, MediaOfferItem, MediaOfferPath, MediaQueryState, PromptSendOp,
     RemoveAttachmentIntent, ScopedActionOp, SelectModelIntent, SetEffortIntent, SubmitPromptIntent,
 };
+use crate::client::catalog::RemoteSessionItem;
 use crate::client::connection::{
     ActiveConnectionHandle, ClientOperationSequence, ConnectionSource, MobileRoot, SourceEpoch,
 };
@@ -146,9 +147,11 @@ type SubmitRootQuery<'w, 's> = Query<
     With<MobileRoot>,
 >;
 
+#[allow(clippy::too_many_arguments)]
 fn admit_submit(
     mut intents: MessageReader<SubmitPromptIntent>,
     mut roots: SubmitRootQuery,
+    sessions: Query<&SessionId, With<RemoteSessionItem>>,
     sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     attachments_query: Query<&Attachments, With<ChatRuntime>>,
     mut submitted: MessageWriter<Submitted>,
@@ -160,6 +163,9 @@ fn admit_submit(
         return;
     };
     let Some(selected) = selected else {
+        return;
+    };
+    let Ok(session_id) = sessions.get(selected.0) else {
         return;
     };
     let Ok((source, epoch, active_handle)) = sources.single() else {
@@ -201,7 +207,7 @@ fn admit_submit(
             },
             SendPromptJob {
                 handle: handle.clone(),
-                sid: selected.session_id.clone(),
+                sid: session_id.clone(),
                 client_op_id: crate::client::connection::ConnectionOps::next_op_id(&mut sequence),
                 text: intent.text.clone(),
                 attachments,
@@ -213,6 +219,7 @@ fn admit_submit(
 fn admit_cancel(
     mut intents: MessageReader<CancelChatIntent>,
     roots: Query<Option<&SelectedSession>, With<MobileRoot>>,
+    sessions: Query<&SessionId, With<RemoteSessionItem>>,
     sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     mut commands: Commands,
 ) {
@@ -220,6 +227,9 @@ fn admit_cancel(
         return;
     }
     let Ok(Some(selected)) = roots.single() else {
+        return;
+    };
+    let Ok(session_id) = sessions.get(selected.0) else {
         return;
     };
     let Ok((source, epoch, active_handle)) = sources.single() else {
@@ -237,7 +247,7 @@ fn admit_cancel(
         },
         CancelChatJob {
             handle,
-            sid: selected.session_id.clone(),
+            sid: session_id.clone(),
         },
     ));
 }
@@ -252,6 +262,7 @@ fn admit_escape(
         ),
         With<MobileRoot>,
     >,
+    sessions: Query<&SessionId, With<RemoteSessionItem>>,
     sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     chats: Query<&Conversation, With<ChatRuntime>>,
     mut effects: MessageWriter<PublishComposerEffect>,
@@ -264,6 +275,9 @@ fn admit_escape(
         return;
     };
     let Some(selected) = selected else {
+        return;
+    };
+    let Ok(session_id) = sessions.get(selected.0) else {
         return;
     };
     let running = chats
@@ -295,7 +309,7 @@ fn admit_escape(
         },
         CancelChatJob {
             handle,
-            sid: selected.session_id.clone(),
+            sid: session_id.clone(),
         },
     ));
 }
@@ -303,11 +317,15 @@ fn admit_escape(
 fn admit_approve(
     mut intents: MessageReader<ApproveCallIntent>,
     roots: Query<Option<&SelectedSession>, With<MobileRoot>>,
+    sessions: Query<&SessionId, With<RemoteSessionItem>>,
     sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     mut reported: MessageWriter<Reported>,
     mut commands: Commands,
 ) {
     let Ok(Some(selected)) = roots.single() else {
+        return;
+    };
+    let Ok(session_id) = sessions.get(selected.0) else {
         return;
     };
     let Ok((source, epoch, active_handle)) = sources.single() else {
@@ -327,7 +345,7 @@ fn admit_approve(
             },
             ApproveCallJob {
                 handle: handle.clone(),
-                sid: selected.session_id.clone(),
+                sid: session_id.clone(),
                 call_id: intent.call_id.clone(),
                 decision: intent.decision,
             },
@@ -338,10 +356,14 @@ fn admit_approve(
 fn admit_select_model(
     mut intents: MessageReader<SelectModelIntent>,
     roots: Query<Option<&SelectedSession>, With<MobileRoot>>,
+    sessions: Query<&SessionId, With<RemoteSessionItem>>,
     sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     mut commands: Commands,
 ) {
     let Ok(Some(selected)) = roots.single() else {
+        return;
+    };
+    let Ok(session_id) = sessions.get(selected.0) else {
         return;
     };
     let Ok((source, epoch, active_handle)) = sources.single() else {
@@ -362,7 +384,7 @@ fn admit_select_model(
             },
             SelectRemoteModelJob {
                 handle: handle.clone(),
-                sid: selected.session_id.clone(),
+                sid: session_id.clone(),
                 model_id: intent.model_id.clone(),
             },
         ));
@@ -372,10 +394,14 @@ fn admit_select_model(
 fn admit_set_effort(
     mut intents: MessageReader<SetEffortIntent>,
     roots: Query<Option<&SelectedSession>, With<MobileRoot>>,
+    sessions: Query<&SessionId, With<RemoteSessionItem>>,
     sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     mut commands: Commands,
 ) {
     let Ok(Some(selected)) = roots.single() else {
+        return;
+    };
+    let Ok(session_id) = sessions.get(selected.0) else {
         return;
     };
     let Ok((source, epoch, active_handle)) = sources.single() else {
@@ -396,7 +422,7 @@ fn admit_set_effort(
             },
             SetRemoteEffortJob {
                 handle: handle.clone(),
-                sid: selected.session_id.clone(),
+                sid: session_id.clone(),
                 level: intent.level.clone(),
             },
         ));

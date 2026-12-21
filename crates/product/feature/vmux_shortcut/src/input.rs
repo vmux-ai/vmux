@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use vmux_command::WriteCommandRequests;
 use vmux_command::{Binding, ChordLookup, Source, When};
 use vmux_command::{KeyCombo, Keymap, KeymapMut, KeymapOps, Modifiers, Shortcut};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_input::NativeKeyCapture;
 use vmux_setting::{SettingsLoadSet, SettingsSectionPlugin};
 
@@ -24,9 +24,6 @@ struct Initialize;
 
 impl Plugin for ShortcutInputPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins((
             DeadlinePlugin::<ChordPrefixTimeout>::default(),
             DeadlinePlugin::<ChordRepeatTimeout>::default(),

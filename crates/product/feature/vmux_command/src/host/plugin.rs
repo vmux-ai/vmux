@@ -14,11 +14,11 @@ use crate::core::KeymapMut;
 use crate::core::{CommandDefinitionOps, KeymapOps};
 use crate::host::definition::{
     CommandDefinition, CommandInvocation, CommandRuntimePlugin, DispatchCommandInvocations,
-    WriteCommandRequests,
 };
 use crate::host::shortcut::{KeyCombo, KeyContext, Keymap};
 use crate::host::snapshot::UiStatePlugin;
 use vmux_ecs::team::{Agent, Profile, User};
+use vmux_ecs::{DomainSet, PipelinePlugin};
 
 pub struct CommandPlugin;
 
@@ -27,7 +27,7 @@ impl Plugin for CommandPlugin {
         if !app.is_plugin_added::<CommandRuntimePlugin>() {
             app.add_plugins(CommandRuntimePlugin);
         }
-        app.add_plugins(vmux_runner::WinitWakePlugin)
+        app.add_plugins((PipelinePlugin, vmux_runner::WinitWakePlugin))
             .init_resource::<Settle>()
             .add_agent_request::<AgentInvokeCommand>()
             .add_plugins((UiStatePlugin, crate::CommandToolPlugin))
@@ -35,7 +35,7 @@ impl Plugin for CommandPlugin {
             .add_systems(Update, invoke.after(AgentRequestRouteSet))
             .add_systems(
                 Update,
-                log.after(WriteCommandRequests)
+                log.after(DomainSet::Command)
                     .before(DispatchCommandInvocations),
             )
             .add_systems(Last, wake);

@@ -50,9 +50,6 @@ impl Plugin for InstallPlugin {
         if !app.is_plugin_added::<JobPlugin<CloseTemporary>>() {
             app.add_plugins(JobPlugin::<CloseTemporary>::default());
         }
-        if !app.is_plugin_added::<JobPlugin<Prepare>>() {
-            app.add_plugins(JobPlugin::<Prepare>::default());
-        }
         if !app.is_plugin_added::<JobPlugin<Download>>() {
             app.add_plugins(JobPlugin::<Download>::default());
         }
@@ -64,9 +61,6 @@ impl Plugin for InstallPlugin {
         }
         if !app.is_plugin_added::<JobPlugin<WriteReceipt>>() {
             app.add_plugins(JobPlugin::<WriteReceipt>::default());
-        }
-        if !app.is_plugin_added::<JobPlugin<Link>>() {
-            app.add_plugins(JobPlugin::<Link>::default());
         }
         app.add_message::<Retry>()
             .configure_sets(
@@ -82,6 +76,8 @@ impl Plugin for InstallPlugin {
                     .before(vmux_job::JobSet::Submit),
             )
             .add_plugins((
+                JobPlugin::<Prepare>::default(),
+                JobPlugin::<Link>::default(),
                 staging::StagingPlugin,
                 acquire::AcquirePlugin,
                 finalize::FinalizePlugin,

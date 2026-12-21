@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::BinEvent;
 use vmux_api::protocol::{AgentQueryResult, AgentRequestId, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::{AtGeneration, Generation, GenerationPlugin, GenerationSet, OperationTarget, Stale};
+use vmux_ecs::{AtGeneration, Generation, GenerationSet, OperationTarget, Stale};
 use vmux_tool::{ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet};
 
 use crate::host::key::VaultNamespace;
@@ -13,9 +13,6 @@ pub(super) struct VaultAgentPlugin;
 
 impl Plugin for VaultAgentPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<GenerationPlugin<VaultNamespace>>() {
-            app.add_plugins(GenerationPlugin::<VaultNamespace>::default());
-        }
         app.add_plugins(VaultToolPlugin)
             .add_message::<VaultStatusRequest>()
             .add_systems(Update, route_queries.in_set(ToolQueryRouteSet))
@@ -143,7 +140,10 @@ mod tests {
     impl StatusScenario {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins(VaultAgentPlugin);
+            app.add_plugins((
+                vmux_ecs::GenerationPlugin::<VaultNamespace>::default(),
+                VaultAgentPlugin,
+            ));
             let namespace = app
                 .world_mut()
                 .spawn((
