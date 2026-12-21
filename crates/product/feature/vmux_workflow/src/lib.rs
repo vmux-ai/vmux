@@ -1,19 +1,19 @@
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use host::WorkflowPagePlugin;
 use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
 use serde::{Deserialize, Serialize};
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 mod driver;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 mod host;
-#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+#[cfg(feature = "ui")]
 pub mod ui;
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub(crate) struct Feature;
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 impl vmux_feature::manifest::FeatureManifestSource for Feature {
     const SOURCE: &'static str = include_str!("feature.ron");
 }

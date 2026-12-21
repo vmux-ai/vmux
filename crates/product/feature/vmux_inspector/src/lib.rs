@@ -1,4 +1,4 @@
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use host::InspectorPlugin;
 use vmux_api::inspect::{
     AgentPromptKind, EcsSection, EntityDetail, InspectorEffect, InspectorView, MutationActor,
@@ -6,11 +6,11 @@ use vmux_api::inspect::{
     SnapshotSummary, TraceBoundary, TracePage, WorldPage,
 };
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub(crate) mod driver;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 mod host;
-#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+#[cfg(feature = "ui")]
 pub mod ui;
 
 #[cfg(feature = "host")]

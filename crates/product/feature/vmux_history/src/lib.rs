@@ -1,23 +1,19 @@
-#[cfg(not(target_os = "ios"))]
 pub use host::{HistoryCorePlugin, HistoryPrunePlugin, HistorySpawnPlugin};
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use host::{HistoryOpenIntent, HistoryPlugin};
-#[cfg(not(target_os = "ios"))]
 pub use vmux_ecs::event::RecordVisitRequest;
-#[cfg(not(target_os = "ios"))]
 pub use vmux_ecs::{
     CreatedAt, LastActivatedAt, LastVisitedAt, TransitionType, UnixMillis, Url, Visit, VisitCount,
     VisitedUrl,
 };
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 #[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
 
 pub mod event;
 pub mod state;
-#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+#[cfg(feature = "ui")]
 pub mod ui;
 
-#[cfg(not(target_os = "ios"))]
 mod host;

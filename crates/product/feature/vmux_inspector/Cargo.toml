@@ -26,6 +26,9 @@ host = [
 ]
 
 [dependencies]
+bevy_app = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
+dioxus = { workspace = true, optional = true }
 rkyv.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -35,17 +38,12 @@ vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", defaul
 vmux_inspect = { version = "=0.0.35", path = "../../../sdk/vmux_inspect" }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job", optional = true }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
-vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
-
-[target.'cfg(not(target_os = "ios"))'.dependencies]
-bevy_app = { workspace = true, optional = true }
-bevy_ecs = { workspace = true, optional = true }
-libc = "0.2"
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile", optional = true }
-
-[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
-dioxus = { workspace = true, optional = true }
+vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 dioxus-ssr = "=0.7.9"
