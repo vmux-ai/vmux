@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use vmux_ecs::time::Clock;
 
 use crate::host::{HidPrimitive, HidRequest};
 
@@ -108,7 +109,7 @@ pub(crate) trait HidBrokerPlatform {
             if Self::try_lock(&lock)? {
                 return Ok(lock);
             }
-            if Instant::now() >= deadline {
+            if Clock::real().now() >= deadline {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "AXe HID broker startup lock timed out",
@@ -315,13 +316,13 @@ impl HidBrokerClient {
         if let Ok(stream) = super::Host::connect_hid_stream(&self.endpoint) {
             return Ok(stream);
         }
-        let deadline = Instant::now() + super::Host::STARTUP_TIMEOUT;
+        let deadline = Clock::real().now() + super::Host::STARTUP_TIMEOUT;
         let _startup_lock = super::Host::acquire_startup_lock(&self.endpoint, deadline)?;
         if let Ok(stream) = super::Host::connect_hid_stream(&self.endpoint) {
             return Ok(stream);
         }
         let mut spawned = false;
-        while Instant::now() < deadline {
+        while Clock::real().now() < deadline {
             if !spawned && !super::Host::broker_is_alive(&self.endpoint)? {
                 super::Host::remove_stale_endpoint(&self.endpoint)?;
                 super::Host::spawn_broker(&self.axe, &self.udid);

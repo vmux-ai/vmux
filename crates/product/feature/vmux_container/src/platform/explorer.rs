@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
+use vmux_ecs::time::Clock;
 use vmux_job::process::{BoundedProcess, ProcessError};
 
 use crate::explorer::SqlTableSchema;
@@ -70,7 +71,7 @@ pub(crate) trait ExplorerPlatform {
         if !(url.starts_with("http://") || url.starts_with("https://")) {
             return Err("URL must start with http:// or https://".to_string());
         }
-        let started = Instant::now();
+        let started = Clock::real().now();
         let mut command = Command::new("curl");
         command.args(["-sS", "-i", "-g", "--max-time", "15", "-X", &method]);
         for line in headers_text.lines() {
@@ -114,7 +115,10 @@ pub(crate) trait ExplorerPlatform {
         }
         command.arg("--").arg(url);
         let (stdout, stderr, ok, status_str) = Self::run_bounded(command, "curl")?;
-        let elapsed_ms = started.elapsed().as_millis() as u64;
+        let elapsed_ms = Clock::real()
+            .now()
+            .saturating_duration_since(started)
+            .as_millis() as u64;
         if !ok {
             let stderr = String::from_utf8_lossy(&stderr).trim().to_string();
             return Err(if stderr.is_empty() {
@@ -144,7 +148,10 @@ pub(crate) trait ExplorerPlatform {
         let mut command = Command::new("psql");
         command.args(["-X", target, "--csv", "-v", "ON_ERROR_STOP=1", "-c", query]);
         let (stdout, stderr, ok, _) = Self::run_bounded(command, "psql")?;
-        let elapsed_ms = started.elapsed().as_millis() as u64;
+        let elapsed_ms = Clock::real()
+            .now()
+            .saturating_duration_since(started)
+            .as_millis() as u64;
         if !ok {
             return Err(String::from_utf8_lossy(&stderr).trim().to_string());
         }
@@ -194,7 +201,7 @@ pub(crate) trait ExplorerPlatform {
             return Err("Enter a SQL query to run".to_string());
         }
         let target = conn.trim();
-        let started = Instant::now();
+        let started = Clock::real().now();
         if target.starts_with("postgres://") || target.starts_with("postgresql://") {
             if ro {
                 return Err("auto-run is disabled for remote Postgres URLs".to_string());
@@ -224,7 +231,10 @@ pub(crate) trait ExplorerPlatform {
                 return Ok(SqlExplorerOutput {
                     columns: vec!["rows_affected".to_string()],
                     rows: vec![vec![changed.to_string()]],
-                    elapsed_ms: started.elapsed().as_millis() as u64,
+                    elapsed_ms: Clock::real()
+                        .now()
+                        .saturating_duration_since(started)
+                        .as_millis() as u64,
                     tables: Vec::new(),
                 });
             }
@@ -254,7 +264,10 @@ pub(crate) trait ExplorerPlatform {
         Ok(SqlExplorerOutput {
             columns,
             rows,
-            elapsed_ms: started.elapsed().as_millis() as u64,
+            elapsed_ms: Clock::real()
+                .now()
+                .saturating_duration_since(started)
+                .as_millis() as u64,
             tables,
         })
     }

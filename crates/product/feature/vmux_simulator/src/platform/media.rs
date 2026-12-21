@@ -2,7 +2,9 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use vmux_ecs::time::Clock;
 
 use crate::host::{AccessibilityTree, Axe, PngHeader, SimulatorDevice};
 
@@ -111,8 +113,8 @@ pub(crate) trait SimulatorMediaPlatform: SimulatorPlatform {
 
     fn stop_recording(child: &mut Child) -> Result<(), String> {
         Self::interrupt_child(child);
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline {
+        let deadline = Clock::real().now() + Duration::from_secs(5);
+        while Clock::real().now() < deadline {
             match child.try_wait() {
                 Ok(Some(status)) => {
                     if status.success() || Self::was_interrupted(status) {
@@ -186,11 +188,11 @@ pub(crate) trait SimulatorMediaPlatform: SimulatorPlatform {
                 }
                 buf
             });
-            let deadline = Instant::now() + timeout;
+            let deadline = Clock::real().now() + timeout;
             let status = loop {
                 match child.try_wait() {
                     Ok(Some(status)) => break status,
-                    Ok(None) if Instant::now() >= deadline => {
+                    Ok(None) if Clock::real().now() >= deadline => {
                         Self::kill_process_group_child(&mut child);
                         let _ = stdout_reader.join();
                         let _ = stderr_reader.join();
@@ -361,10 +363,10 @@ mod tests {
     fn bounded_output_times_out_and_caps_stdout() {
         let mut slow = Command::new("sh");
         slow.args(["-c", "sleep 30"]);
-        let started = Instant::now();
+        let started = Clock::real().now();
         let err = Host::run_bounded_output(slow, Duration::from_millis(150), 1024).unwrap_err();
         assert!(err.contains("timed out"));
-        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(Clock::real().now().saturating_duration_since(started) < Duration::from_secs(5));
 
         let mut noisy = Command::new("sh");
         noisy.args(["-c", "head -c 4096 /dev/zero | tr '\\0' 'a'"]);
