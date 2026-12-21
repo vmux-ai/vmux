@@ -11,10 +11,10 @@ use crate::host::highlight::Highlighter;
 pub struct HighlightCache {
     syntax: &'static SyntaxReference,
     theme: &'static Theme,
-    dark: bool,
+    pub dark: bool,
     befores: Vec<(ParseState, HighlightState)>,
     spans: Vec<Vec<StyledSpan>>,
-    semantic: crate::lsp::semantic::SemanticHighlight,
+    pub(crate) semantic: crate::lsp::semantic::SemanticHighlight,
     plain: bool,
     pub language: String,
 }
@@ -59,119 +59,97 @@ impl HighlightCache {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct HighlightCacheOps<'a>(pub &'a HighlightCache);
+pub struct HighlightSchemeUpdated(pub bool);
 
-impl HighlightCacheOps<'_> {
-    pub fn is_plain(self) -> bool {
-        self.0.plain
-    }
-
-    pub fn is_dark(self) -> bool {
-        self.0.dark
-    }
-
-    fn initial(self) -> (ParseState, HighlightState) {
-        let hl = SyntectHighlighter::new(self.0.theme);
-        (
-            ParseState::new(self.0.syntax),
-            HighlightState::new(&hl, ScopeStack::new()),
-        )
-    }
-
-    fn plain_window(self, rope: &Rope, start: usize, end: usize) -> Vec<FileLine> {
-        let fg = Highlighter::foreground(self.0.theme, self.0.dark);
-        let mut out = Vec::with_capacity(end - start);
-        for i in start..end {
-            let text: String = rope
-                .line(i)
-                .chars()
-                .filter(|c| !matches!(c, '\n' | '\r'))
-                .collect();
-            let spans = match text.is_empty() {
-                true => Vec::new(),
-                false => vec![StyledSpan {
-                    text,
-                    fg,
-                    bold: false,
-                    italic: false,
-                }],
-            };
-            out.push(FileLine {
-                line_no: i as u32,
-                fold: vmux_ecs::event::FoldGutter::None,
-                indent_levels: 0,
-                spans: self.0.semantic.apply(i as u32, spans, self.0.dark),
-            });
+impl From<(&mut HighlightCache, bool)> for HighlightSchemeUpdated {
+    fn from((cache, dark): (&mut HighlightCache, bool)) -> Self {
+        if cache.dark == dark {
+            return Self(false);
         }
-        out
+        cache.dark = dark;
+        cache.theme = Highlighter::theme(dark);
+        cache.befores.clear();
+        cache.spans.clear();
+        Self(true)
     }
 }
 
-pub struct HighlightCacheMut<'a>(pub &'a mut HighlightCache);
+pub struct HighlightInvalidated;
 
-impl HighlightCacheMut<'_> {
-    pub fn set_dark(self, dark: bool) -> bool {
-        if self.0.dark == dark {
-            return false;
-        }
-        self.0.dark = dark;
-        self.0.theme = Highlighter::theme(dark);
-        self.0.befores.clear();
-        self.0.spans.clear();
-        true
+impl From<(&mut HighlightCache, usize)> for HighlightInvalidated {
+    fn from((cache, line): (&mut HighlightCache, usize)) -> Self {
+        cache.befores.truncate(line + 1);
+        cache.spans.truncate(line);
+        Self
     }
+}
 
-    pub fn set_semantic(self, semantic: crate::lsp::semantic::SemanticHighlight) {
-        self.0.semantic = semantic;
-    }
+pub struct HighlightedLines(pub Vec<FileLine>);
 
-    pub fn invalidate_from(self, line: usize) {
-        self.0.befores.truncate(line + 1);
-        self.0.spans.truncate(line);
-    }
-
-    fn ensure_rendered(&mut self, rope: &Rope, line: usize) {
-        if self.0.befores.is_empty() {
-            self.0.befores.push(HighlightCacheOps(self.0).initial());
-        }
-        let total = rope.len_lines();
-        if self.0.befores.len() > line || self.0.befores.len() > total {
-            return;
-        }
-        let ss = Highlighter::syntax_set();
-        let hl = SyntectHighlighter::new(self.0.theme);
-        while self.0.befores.len() <= line && self.0.befores.len() - 1 < total {
-            let i = self.0.befores.len() - 1;
-            let (mut ps, mut hs) = self.0.befores[i].clone();
-            let text: String = rope.line(i).chars().collect();
-            let ops = ps.parse_line(&text, ss).unwrap_or_default();
-            let spans = HighlightIterator::new(&mut hs, &ops, &text, &hl)
-                .map(|(style, text)| Highlighter::span(style, text))
-                .filter(|span| !span.text.is_empty())
-                .collect();
-            if self.0.spans.len() <= i {
-                self.0.spans.resize(i + 1, Vec::new());
-            }
-            self.0.spans[i] = spans;
-            self.0.befores.push((ps, hs));
-        }
-    }
-
-    pub fn line_window(mut self, rope: &Rope, start: usize, end: usize) -> Vec<FileLine> {
+impl From<(&mut HighlightCache, &Rope, usize, usize)> for HighlightedLines {
+    fn from((cache, rope, start, end): (&mut HighlightCache, &Rope, usize, usize)) -> Self {
         let total = rope.len_lines();
         let end = end.min(total);
         if start >= end {
-            return Vec::new();
+            return Self(Vec::new());
         }
-        if self.0.plain {
-            return HighlightCacheOps(self.0).plain_window(rope, start, end);
+        if cache.plain {
+            let fg = Highlighter::foreground(cache.theme, cache.dark);
+            let mut out = Vec::with_capacity(end - start);
+            for i in start..end {
+                let text: String = rope
+                    .line(i)
+                    .chars()
+                    .filter(|c| !matches!(c, '\n' | '\r'))
+                    .collect();
+                let spans = match text.is_empty() {
+                    true => Vec::new(),
+                    false => vec![StyledSpan {
+                        text,
+                        fg,
+                        bold: false,
+                        italic: false,
+                    }],
+                };
+                out.push(FileLine {
+                    line_no: i as u32,
+                    fold: vmux_ecs::event::FoldGutter::None,
+                    indent_levels: 0,
+                    spans: cache.semantic.apply(i as u32, spans, cache.dark),
+                });
+            }
+            return Self(out);
         }
-        self.ensure_rendered(rope, end);
+        if cache.befores.is_empty() {
+            let hl = SyntectHighlighter::new(cache.theme);
+            cache.befores.push((
+                ParseState::new(cache.syntax),
+                HighlightState::new(&hl, ScopeStack::new()),
+            ));
+        }
+        if cache.befores.len() <= end && cache.befores.len() <= total {
+            let ss = Highlighter::syntax_set();
+            let hl = SyntectHighlighter::new(cache.theme);
+            while cache.befores.len() <= end && cache.befores.len() - 1 < total {
+                let i = cache.befores.len() - 1;
+                let (mut ps, mut hs) = cache.befores[i].clone();
+                let text: String = rope.line(i).chars().collect();
+                let ops = ps.parse_line(&text, ss).unwrap_or_default();
+                let spans = HighlightIterator::new(&mut hs, &ops, &text, &hl)
+                    .map(|(style, text)| Highlighter::span(style, text))
+                    .filter(|span| !span.text.is_empty())
+                    .collect();
+                if cache.spans.len() <= i {
+                    cache.spans.resize(i + 1, Vec::new());
+                }
+                cache.spans[i] = spans;
+                cache.befores.push((ps, hs));
+            }
+        }
         let mut out = Vec::with_capacity(end - start);
         for i in start..end {
-            let spans = self.0.spans.get(i).cloned().unwrap_or_default();
-            let spans = self.0.semantic.apply(i as u32, spans, self.0.dark);
+            let spans = cache.spans.get(i).cloned().unwrap_or_default();
+            let spans = cache.semantic.apply(i as u32, spans, cache.dark);
             out.push(FileLine {
                 line_no: i as u32,
                 fold: vmux_ecs::event::FoldGutter::None,
@@ -179,7 +157,7 @@ impl HighlightCacheMut<'_> {
                 spans,
             });
         }
-        out
+        Self(out)
     }
 }
 
@@ -191,7 +169,7 @@ mod tests {
     fn window_line_numbers_and_text() {
         let mut c = HighlightCache::new(std::path::Path::new("a.rs"));
         let r = Rope::from_str("fn a() {}\nlet x = 1;\nstruct S;\n");
-        let w = HighlightCacheMut(&mut c).line_window(&r, 1, 3);
+        let w = HighlightedLines::from((&mut c, &r, 1, 3)).0;
         assert_eq!(w.len(), 2);
         assert_eq!(w[0].line_no, 1);
         let joined: String = w[0].spans.iter().map(|s| s.text.as_str()).collect();
@@ -202,10 +180,10 @@ mod tests {
     fn invalidate_recomputes_tail() {
         let mut c = HighlightCache::new(std::path::Path::new("a.rs"));
         let mut r = Rope::from_str("let a = 1;\nlet b = 2;\nlet c = 3;\n");
-        let _ = HighlightCacheMut(&mut c).line_window(&r, 0, 3);
+        let _ = HighlightedLines::from((&mut c, &r, 0, 3));
         r.insert(0, "// ");
-        HighlightCacheMut(&mut c).invalidate_from(0);
-        let w = HighlightCacheMut(&mut c).line_window(&r, 2, 3);
+        let _ = HighlightInvalidated::from((&mut c, 0));
+        let w = HighlightedLines::from((&mut c, &r, 2, 3)).0;
         let joined: String = w[0].spans.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(joined.trim_end(), "let c = 3;");
     }
@@ -214,17 +192,17 @@ mod tests {
     fn invalidating_a_later_line_keeps_the_lines_above_it() {
         let mut c = HighlightCache::new(std::path::Path::new("a.rs"));
         let mut r = Rope::from_str("let a = 1;\nlet b = 2;\nlet c = 3;\n");
-        let _ = HighlightCacheMut(&mut c).line_window(&r, 0, 3);
+        let _ = HighlightedLines::from((&mut c, &r, 0, 3));
         let first = c.spans[0].clone();
         let start = r.line_to_char(1);
         r.insert(start, "// ");
-        HighlightCacheMut(&mut c).invalidate_from(1);
+        let _ = HighlightInvalidated::from((&mut c, 1));
         assert_eq!(
             c.spans.len(),
             1,
             "only the edited line and below are dropped"
         );
-        let w = HighlightCacheMut(&mut c).line_window(&r, 1, 2);
+        let w = HighlightedLines::from((&mut c, &r, 1, 2)).0;
         let joined: String = w[0].spans.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(joined.trim_end(), "// let b = 2;");
         assert_eq!(c.spans[0], first, "the line above was not re-rendered");
@@ -234,8 +212,8 @@ mod tests {
     fn a_window_below_what_was_rendered_still_resolves() {
         let mut c = HighlightCache::new(std::path::Path::new("a.rs"));
         let r = Rope::from_str(&"let x = 1;\n".repeat(200));
-        let _ = HighlightCacheMut(&mut c).line_window(&r, 0, 5);
-        let w = HighlightCacheMut(&mut c).line_window(&r, 150, 155);
+        let _ = HighlightedLines::from((&mut c, &r, 0, 5));
+        let w = HighlightedLines::from((&mut c, &r, 150, 155)).0;
         assert_eq!(w.len(), 5);
         assert_eq!(w[0].line_no, 150);
         let joined: String = w[0].spans.iter().map(|s| s.text.as_str()).collect();
@@ -246,7 +224,7 @@ mod tests {
     fn a_plain_cache_still_serves_the_text() {
         let mut c = HighlightCache::plain(std::path::Path::new("a.rs"));
         let r = Rope::from_str("fn main() {}\nlet x = 1;\n");
-        let w = HighlightCacheMut(&mut c).line_window(&r, 0, 2);
+        let w = HighlightedLines::from((&mut c, &r, 0, 2)).0;
         assert_eq!(w.len(), 2);
         assert_eq!(w[0].spans[0].text, "fn main() {}");
         assert_eq!(w[1].spans[0].text, "let x = 1;");
@@ -256,7 +234,7 @@ mod tests {
     fn a_plain_cache_keeps_no_parser_state() {
         let mut c = HighlightCache::plain(std::path::Path::new("a.rs"));
         let r = Rope::from_str(&"let x = 1;\n".repeat(500));
-        let _ = HighlightCacheMut(&mut c).line_window(&r, 0, 500);
+        let _ = HighlightedLines::from((&mut c, &r, 0, 500));
         assert!(c.befores.is_empty());
     }
 
@@ -264,7 +242,7 @@ mod tests {
     fn a_plain_cache_drops_the_line_ending_whichever_it_is() {
         let mut c = HighlightCache::plain(std::path::Path::new("a.rs"));
         let r = Rope::from_str("fn main() {}\r\nlet x = 1;\r\n");
-        let w = HighlightCacheMut(&mut c).line_window(&r, 0, 2);
+        let w = HighlightedLines::from((&mut c, &r, 0, 2)).0;
         assert_eq!(w[0].spans[0].text, "fn main() {}");
         assert_eq!(w[1].spans[0].text, "let x = 1;");
     }
@@ -273,7 +251,7 @@ mod tests {
     fn a_plain_cache_uses_one_colour() {
         let mut c = HighlightCache::plain(std::path::Path::new("a.rs"));
         let r = Rope::from_str("fn main() {}\n");
-        let w = HighlightCacheMut(&mut c).line_window(&r, 0, 1);
+        let w = HighlightedLines::from((&mut c, &r, 0, 1)).0;
         assert_eq!(w[0].spans.len(), 1, "no colour means no splitting");
     }
 
@@ -281,7 +259,7 @@ mod tests {
     fn multicolor_for_code() {
         let mut c = HighlightCache::new(std::path::Path::new("a.rs"));
         let r = Rope::from_str("fn main() {}\n");
-        let w = HighlightCacheMut(&mut c).line_window(&r, 0, 1);
+        let w = HighlightedLines::from((&mut c, &r, 0, 1)).0;
         let colors: std::collections::HashSet<_> = w[0].spans.iter().map(|s| s.fg).collect();
         assert!(colors.len() > 1);
     }
@@ -291,11 +269,11 @@ mod tests {
         let mut dark = HighlightCache::new_with_scheme(std::path::Path::new("a.rs"), true);
         let mut light = HighlightCache::new_with_scheme(std::path::Path::new("a.rs"), false);
         let r = Rope::from_str("fn main() {}\n");
-        let dark_before = HighlightCacheMut(&mut dark).line_window(&r, 0, 1);
-        let light_before = HighlightCacheMut(&mut light).line_window(&r, 0, 1);
+        let dark_before = HighlightedLines::from((&mut dark, &r, 0, 1)).0;
+        let light_before = HighlightedLines::from((&mut light, &r, 0, 1)).0;
         assert_ne!(dark_before[0].spans, light_before[0].spans);
-        assert!(HighlightCacheMut(&mut dark).set_dark(false));
-        let dark_after = HighlightCacheMut(&mut dark).line_window(&r, 0, 1);
+        assert!(HighlightSchemeUpdated::from((&mut dark, false)).0);
+        let dark_after = HighlightedLines::from((&mut dark, &r, 0, 1)).0;
         assert_eq!(dark_after[0].spans, light_before[0].spans);
     }
 }

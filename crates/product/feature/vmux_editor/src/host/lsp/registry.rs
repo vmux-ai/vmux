@@ -50,38 +50,57 @@ fn load(manifests: AddedEditorManifests, mut commands: Commands) {
     }
 }
 
-pub(crate) struct LspRegistryOps<'a>(pub(crate) &'a LspRegistry);
+pub(crate) struct ResolvedServer(pub(crate) Option<ServerSpec>);
 
-impl<'a> LspRegistryOps<'a> {
-    pub(crate) fn server(
-        &self,
-        extension: &str,
-        overrides: &std::collections::BTreeMap<String, ServerSpec>,
-    ) -> Option<ServerSpec> {
-        overrides.get(extension).cloned().or_else(|| {
-            self.0
+impl
+    From<(
+        &LspRegistry,
+        &str,
+        &std::collections::BTreeMap<String, ServerSpec>,
+    )> for ResolvedServer
+{
+    fn from(
+        (registry, extension, overrides): (
+            &LspRegistry,
+            &str,
+            &std::collections::BTreeMap<String, ServerSpec>,
+        ),
+    ) -> Self {
+        Self(overrides.get(extension).cloned().or_else(|| {
+            registry
                 .servers
                 .iter()
                 .find(|server| server.supports(extension))
                 .cloned()
-        })
+        }))
     }
+}
 
-    pub(crate) fn package(&self, extension: &str) -> Option<&'a str> {
-        self.0
-            .servers
-            .iter()
-            .find(|server| server.supports(extension))?
-            .package
-            .as_deref()
+pub(crate) struct ResolvedPackage<'a>(pub(crate) Option<&'a str>);
+
+impl<'a> From<(&'a LspRegistry, &str)> for ResolvedPackage<'a> {
+    fn from((registry, extension): (&'a LspRegistry, &str)) -> Self {
+        Self(
+            registry
+                .servers
+                .iter()
+                .find(|server| server.supports(extension))
+                .and_then(|server| server.package.as_deref()),
+        )
     }
+}
 
-    pub(crate) fn linter(&self, extension: &str) -> Option<LinterSpec> {
-        self.0
-            .linters
-            .iter()
-            .find(|linter| linter.supports(extension))
-            .cloned()
+pub(crate) struct ResolvedLinter(pub(crate) Option<LinterSpec>);
+
+impl From<(&LspRegistry, &str)> for ResolvedLinter {
+    fn from((registry, extension): (&LspRegistry, &str)) -> Self {
+        Self(
+            registry
+                .linters
+                .iter()
+                .find(|linter| linter.supports(extension))
+                .cloned(),
+        )
     }
 }
 
@@ -202,25 +221,45 @@ mod tests {
     #[test]
     fn known_extensions_map_to_servers() {
         let registry = LspRegistry::sample();
-        let ops = LspRegistryOps(&registry);
         let overrides = Default::default();
         assert_eq!(
-            ops.server("rs", &overrides).unwrap().command,
+            ResolvedServer::from((&registry, "rs", &overrides))
+                .0
+                .unwrap()
+                .command,
             "rust-analyzer"
         );
-        assert_eq!(ops.server("rs", &overrides).unwrap().language_id, "rust");
         assert_eq!(
-            ops.server("tsx", &overrides).unwrap().language_id,
+            ResolvedServer::from((&registry, "rs", &overrides))
+                .0
+                .unwrap()
+                .language_id,
+            "rust"
+        );
+        assert_eq!(
+            ResolvedServer::from((&registry, "tsx", &overrides))
+                .0
+                .unwrap()
+                .language_id,
             "typescriptreact"
         );
-        assert_eq!(ops.server("cpp", &overrides).unwrap().language_id, "cpp");
-        assert!(ops.server("xyzzy", &overrides).is_none());
+        assert_eq!(
+            ResolvedServer::from((&registry, "cpp", &overrides))
+                .0
+                .unwrap()
+                .language_id,
+            "cpp"
+        );
+        assert!(
+            ResolvedServer::from((&registry, "xyzzy", &overrides))
+                .0
+                .is_none()
+        );
     }
 
     #[test]
     fn known_extensions_map_to_preferred_packages() {
         let registry = LspRegistry::sample();
-        let ops = LspRegistryOps(&registry);
         for (extension, package) in [
             ("rs", "rust-analyzer"),
             ("py", "pyright"),
@@ -237,9 +276,12 @@ mod tests {
             ("md", "marksman"),
             ("java", "jdtls"),
         ] {
-            assert_eq!(ops.package(extension), Some(package));
+            assert_eq!(
+                ResolvedPackage::from((&registry, extension)).0,
+                Some(package)
+            );
         }
-        assert_eq!(ops.package("xyzzy"), None);
+        assert_eq!(ResolvedPackage::from((&registry, "xyzzy")).0, None);
     }
 
     #[test]
@@ -289,17 +331,24 @@ mod tests {
     #[test]
     fn linters_map_by_extension() {
         let registry = LspRegistry::sample();
-        let ops = LspRegistryOps(&registry);
-        assert_eq!(ops.linter("py").unwrap().command, "ruff");
-        assert_eq!(ops.linter("ts").unwrap().format, LintFormat::Eslint);
-        assert_eq!(ops.linter("sh").unwrap().command, "shellcheck");
-        assert!(ops.linter("rs").is_none());
+        assert_eq!(
+            ResolvedLinter::from((&registry, "py")).0.unwrap().command,
+            "ruff"
+        );
+        assert_eq!(
+            ResolvedLinter::from((&registry, "ts")).0.unwrap().format,
+            LintFormat::Eslint
+        );
+        assert_eq!(
+            ResolvedLinter::from((&registry, "sh")).0.unwrap().command,
+            "shellcheck"
+        );
+        assert!(ResolvedLinter::from((&registry, "rs")).0.is_none());
     }
 
     #[test]
     fn override_takes_precedence_over_builtin() {
         let registry = LspRegistry::sample();
-        let ops = LspRegistryOps(&registry);
         let mut ov = std::collections::BTreeMap::new();
         ov.insert(
             "rs".to_string(),
@@ -312,8 +361,20 @@ mod tests {
                 package: None,
             },
         );
-        assert_eq!(ops.server("rs", &ov).unwrap().command, "my-ra");
-        assert_eq!(ops.server("go", &ov).unwrap().command, "gopls");
-        assert!(ops.server("zzz", &ov).is_none());
+        assert_eq!(
+            ResolvedServer::from((&registry, "rs", &ov))
+                .0
+                .unwrap()
+                .command,
+            "my-ra"
+        );
+        assert_eq!(
+            ResolvedServer::from((&registry, "go", &ov))
+                .0
+                .unwrap()
+                .command,
+            "gopls"
+        );
+        assert!(ResolvedServer::from((&registry, "zzz", &ov)).0.is_none());
     }
 }

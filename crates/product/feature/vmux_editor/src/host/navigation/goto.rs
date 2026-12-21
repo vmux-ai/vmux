@@ -58,17 +58,21 @@ fn apply_file(
     else {
         return;
     };
-    let previous = crate::host::editor::FileViewMut(&mut view)
-        .replace_path(request.path.clone(), &mut revision);
+    let previous = crate::host::editor::FilePathReplaced::from((
+        &mut *view,
+        &mut *revision,
+        request.path.clone(),
+    ))
+    .0;
     if let Some(lsp_closes) = lsp_closes.as_mut() {
         lsp_closes.write(crate::lsp::manager::LspDocumentCloseRequest {
             path: previous.clone(),
             owner: request.entity,
         });
     }
-    metadata.title = crate::host::editor::FileViewOps(&view).page_title();
-    metadata.icon = crate::host::editor::FileViewOps(&view).page_icon();
-    metadata.url = crate::host::editor::FileViewOps(&view).url();
+    metadata.title = crate::host::editor::FileViewPath(&view.path).page_title();
+    metadata.icon = crate::host::editor::FileViewPath(&view.path).page_icon();
+    metadata.url = crate::host::editor::FileViewPath(&view.path).url();
     if let Some(page_url) = &request.page_url {
         metadata.title.clone_from(page_url);
         metadata.url.clone_from(page_url);

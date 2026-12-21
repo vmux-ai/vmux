@@ -100,27 +100,13 @@ impl FoldIndent<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct FoldStateOps<'a>(pub &'a FoldState);
+pub struct StickyFoldHeaders(pub Vec<u32>);
 
-impl FoldStateOps<'_> {
-    fn region_at_start(self, start: u32) -> Option<FoldRegion> {
-        self.0.regions.iter().copied().find(|r| r.start == start)
-    }
-
-    pub fn enclosing(self, line: u32) -> Option<FoldRegion> {
-        self.0
-            .regions
-            .iter()
-            .copied()
-            .filter(|r| r.contains(line))
-            .min_by_key(|r| r.end - r.start)
-    }
-
-    pub fn sticky(self, line: u32, depth: usize) -> Vec<u32> {
+impl From<(&FoldState, u32, usize)> for StickyFoldHeaders {
+    fn from((state, line, depth): (&FoldState, u32, usize)) -> Self {
         let mut headers = Vec::new();
-        for region in &self.0.regions {
-            if region.contains_body(line) && !self.0.collapsed.contains(&region.start) {
+        for region in &state.regions {
+            if region.contains_body(line) && !state.collapsed.contains(&region.start) {
                 headers.push(region.start);
             }
         }
@@ -129,32 +115,43 @@ impl FoldStateOps<'_> {
         if headers.len() > depth {
             headers.drain(..headers.len() - depth);
         }
-        headers
+        Self(headers)
     }
+}
 
-    pub fn gutter(self, line: u32) -> FoldGutter {
-        match self.region_at_start(line) {
-            Some(_) if self.0.collapsed.contains(&line) => FoldGutter::Collapsed,
-            Some(_) => FoldGutter::Open,
-            None => FoldGutter::None,
-        }
+pub struct LineFoldGutter(pub FoldGutter);
+
+impl From<(&FoldState, u32)> for LineFoldGutter {
+    fn from((state, line): (&FoldState, u32)) -> Self {
+        Self(match state.regions.iter().any(|r| r.start == line) {
+            true if state.collapsed.contains(&line) => FoldGutter::Collapsed,
+            true => FoldGutter::Open,
+            false => FoldGutter::None,
+        })
     }
+}
 
-    pub fn hiding_header(self, line: u32) -> Option<u32> {
-        self.0
-            .regions
-            .iter()
-            .filter(|r| self.0.collapsed.contains(&r.start) && r.contains_body(line))
-            .min_by_key(|r| r.end - r.start)
-            .map(|r| r.start)
+pub struct HidingFoldHeader(pub Option<u32>);
+
+impl From<(&FoldState, u32)> for HidingFoldHeader {
+    fn from((state, line): (&FoldState, u32)) -> Self {
+        Self(
+            state
+                .regions
+                .iter()
+                .filter(|r| state.collapsed.contains(&r.start) && r.contains_body(line))
+                .min_by_key(|r| r.end - r.start)
+                .map(|r| r.start),
+        )
     }
+}
 
-    pub fn view(self, total: u32) -> FoldView {
-        let mut spans: Vec<(u32, u32)> = self
-            .0
+impl From<(&FoldState, u32)> for FoldView {
+    fn from((state, total): (&FoldState, u32)) -> Self {
+        let mut spans: Vec<(u32, u32)> = state
             .collapsed
             .iter()
-            .filter_map(|s| self.region_at_start(*s))
+            .filter_map(|s| state.regions.iter().copied().find(|r| r.start == *s))
             .map(|r| (r.start + 1, r.end.min(total.saturating_sub(1))))
             .filter(|(a, b)| a <= b)
             .collect();
@@ -166,58 +163,114 @@ impl FoldStateOps<'_> {
                 _ => hidden.push((a, b)),
             }
         }
-        FoldView { hidden, total }
+        Self { hidden, total }
     }
 }
 
-pub struct FoldStateMut<'a>(pub &'a mut FoldState);
+pub struct FoldReconciled;
 
-impl FoldStateMut<'_> {
-    pub fn set_regions(&mut self, regions: Vec<FoldRegion>) {
-        self.0.regions = regions;
-        self.reconcile();
+impl From<&mut FoldState> for FoldReconciled {
+    fn from(state: &mut FoldState) -> Self {
+        let starts: HashSet<u32> = state.regions.iter().map(|r| r.start).collect();
+        state.collapsed.retain(|s| starts.contains(s));
+        Self
     }
+}
 
-    pub(crate) fn set_indented(&mut self, rope: &Rope) {
-        self.set_regions(FoldIndent(rope).regions());
+pub struct FoldRegionsUpdated;
+
+impl From<(&mut FoldState, Vec<FoldRegion>)> for FoldRegionsUpdated {
+    fn from((state, regions): (&mut FoldState, Vec<FoldRegion>)) -> Self {
+        state.regions = regions;
+        let _ = FoldReconciled::from(state);
+        Self
     }
+}
 
-    pub fn toggle(&mut self, line: u32) {
-        if let Some(r) = FoldStateOps(self.0).enclosing(line)
-            && !self.0.collapsed.remove(&r.start)
+impl From<(&mut FoldState, &Rope)> for FoldRegionsUpdated {
+    fn from((state, rope): (&mut FoldState, &Rope)) -> Self {
+        Self::from((state, FoldIndent(rope).regions()))
+    }
+}
+
+pub struct FoldToggled;
+
+impl From<(&mut FoldState, u32)> for FoldToggled {
+    fn from((state, line): (&mut FoldState, u32)) -> Self {
+        if let Some(r) = state
+            .regions
+            .iter()
+            .copied()
+            .filter(|r| r.contains(line))
+            .min_by_key(|r| r.end - r.start)
+            && !state.collapsed.remove(&r.start)
         {
-            self.0.collapsed.insert(r.start);
+            state.collapsed.insert(r.start);
         }
+        Self
     }
+}
 
-    pub fn toggle_header(&mut self, start: u32) {
-        if FoldStateOps(self.0).region_at_start(start).is_none() {
-            return;
+pub struct FoldHeaderToggled;
+
+impl From<(&mut FoldState, u32)> for FoldHeaderToggled {
+    fn from((state, start): (&mut FoldState, u32)) -> Self {
+        if state.regions.iter().any(|r| r.start == start) && !state.collapsed.remove(&start) {
+            state.collapsed.insert(start);
         }
-        if !self.0.collapsed.remove(&start) {
-            self.0.collapsed.insert(start);
-        }
+        Self
     }
+}
 
-    pub fn open(&mut self, line: u32) {
-        if let Some(r) = FoldStateOps(self.0).enclosing(line) {
-            self.0.collapsed.remove(&r.start);
+pub struct FoldOpened;
+
+impl From<(&mut FoldState, u32)> for FoldOpened {
+    fn from((state, line): (&mut FoldState, u32)) -> Self {
+        if let Some(r) = state
+            .regions
+            .iter()
+            .copied()
+            .filter(|r| r.contains(line))
+            .min_by_key(|r| r.end - r.start)
+        {
+            state.collapsed.remove(&r.start);
         }
+        Self
     }
+}
 
-    pub fn close(&mut self, line: u32) {
-        if let Some(r) = FoldStateOps(self.0).enclosing(line) {
-            self.0.collapsed.insert(r.start);
+pub struct FoldClosed;
+
+impl From<(&mut FoldState, u32)> for FoldClosed {
+    fn from((state, line): (&mut FoldState, u32)) -> Self {
+        if let Some(r) = state
+            .regions
+            .iter()
+            .copied()
+            .filter(|r| r.contains(line))
+            .min_by_key(|r| r.end - r.start)
+        {
+            state.collapsed.insert(r.start);
         }
+        Self
     }
+}
 
-    pub fn toggle_recursive(&mut self, line: u32) {
-        let Some(top) = FoldStateOps(self.0).enclosing(line) else {
-            return;
+pub struct FoldRecursiveToggled;
+
+impl From<(&mut FoldState, u32)> for FoldRecursiveToggled {
+    fn from((state, line): (&mut FoldState, u32)) -> Self {
+        let Some(top) = state
+            .regions
+            .iter()
+            .copied()
+            .filter(|r| r.contains(line))
+            .min_by_key(|r| r.end - r.start)
+        else {
+            return Self;
         };
-        let want_collapse = !self.0.collapsed.contains(&top.start);
-        let inner: Vec<u32> = self
-            .0
+        let want_collapse = !state.collapsed.contains(&top.start);
+        let inner: Vec<u32> = state
             .regions
             .iter()
             .filter(|r| top.contains(r.start) && top.contains(r.end))
@@ -225,44 +278,46 @@ impl FoldStateMut<'_> {
             .collect();
         for s in inner {
             if want_collapse {
-                self.0.collapsed.insert(s);
+                state.collapsed.insert(s);
             } else {
-                self.0.collapsed.remove(&s);
+                state.collapsed.remove(&s);
             }
         }
+        Self
     }
+}
 
-    pub fn fold_all(&mut self) {
-        self.0.collapsed = self.0.regions.iter().map(|r| r.start).collect();
-    }
+pub struct FoldRevealed;
 
-    pub fn unfold_all(&mut self) {
-        self.0.collapsed.clear();
-    }
-
-    pub fn reveal(&mut self, line: u32) {
-        let open: Vec<u32> = self
-            .0
+impl From<(&mut FoldState, u32)> for FoldRevealed {
+    fn from((state, line): (&mut FoldState, u32)) -> Self {
+        let open: Vec<u32> = state
             .collapsed
             .iter()
             .copied()
             .filter(|s| {
-                FoldStateOps(self.0)
-                    .region_at_start(*s)
+                state
+                    .regions
+                    .iter()
+                    .find(|r| r.start == *s)
                     .is_some_and(|r| r.contains_body(line))
             })
             .collect();
         for s in open {
-            self.0.collapsed.remove(&s);
+            state.collapsed.remove(&s);
         }
+        Self
     }
+}
 
-    pub fn shift(&mut self, at_line: u32, delta: i64) {
+pub struct FoldShifted;
+
+impl From<(&mut FoldState, u32, i64)> for FoldShifted {
+    fn from((state, at_line, delta): (&mut FoldState, u32, i64)) -> Self {
         if delta == 0 {
-            return;
+            return Self;
         }
-        self.0.collapsed = self
-            .0
+        state.collapsed = state
             .collapsed
             .iter()
             .map(|&s| {
@@ -273,11 +328,7 @@ impl FoldStateMut<'_> {
                 }
             })
             .collect();
-    }
-
-    pub fn reconcile(&mut self) {
-        let starts: HashSet<u32> = self.0.regions.iter().map(|r| r.start).collect();
-        self.0.collapsed.retain(|s| starts.contains(s));
+        Self
     }
 }
 
@@ -416,33 +467,39 @@ mod tests {
     #[test]
     fn sticky_names_the_enclosing_headers_outermost_first() {
         let mut s = FoldState::default();
-        FoldStateMut(&mut s).set_regions(vec![
-            FoldRegion { start: 0, end: 20 },
-            FoldRegion { start: 4, end: 12 },
-            FoldRegion { start: 6, end: 8 },
-            FoldRegion { start: 30, end: 40 },
-        ]);
+        let _ = FoldRegionsUpdated::from((
+            &mut s,
+            vec![
+                FoldRegion { start: 0, end: 20 },
+                FoldRegion { start: 4, end: 12 },
+                FoldRegion { start: 6, end: 8 },
+                FoldRegion { start: 30, end: 40 },
+            ],
+        ));
 
-        assert_eq!(FoldStateOps(&s).sticky(7, 5), vec![0, 4, 6]);
+        assert_eq!(StickyFoldHeaders::from((&s, 7, 5)).0, vec![0, 4, 6]);
         assert_eq!(
-            FoldStateOps(&s).sticky(4, 5),
+            StickyFoldHeaders::from((&s, 4, 5)).0,
             vec![0],
             "a header is not pinned above itself, it is already the top line"
         );
-        assert_eq!(FoldStateOps(&s).sticky(25, 5), Vec::<u32>::new());
+        assert_eq!(StickyFoldHeaders::from((&s, 25, 5)).0, Vec::<u32>::new());
     }
 
     #[test]
     fn sticky_keeps_the_innermost_headers_when_nesting_runs_deep() {
         let mut s = FoldState::default();
-        FoldStateMut(&mut s).set_regions(vec![
-            FoldRegion { start: 0, end: 50 },
-            FoldRegion { start: 1, end: 40 },
-            FoldRegion { start: 2, end: 30 },
-        ]);
+        let _ = FoldRegionsUpdated::from((
+            &mut s,
+            vec![
+                FoldRegion { start: 0, end: 50 },
+                FoldRegion { start: 1, end: 40 },
+                FoldRegion { start: 2, end: 30 },
+            ],
+        ));
 
         assert_eq!(
-            FoldStateOps(&s).sticky(10, 2),
+            StickyFoldHeaders::from((&s, 10, 2)).0,
             vec![1, 2],
             "the closest scopes are the ones worth the space"
         );
@@ -451,10 +508,10 @@ mod tests {
     #[test]
     fn a_collapsed_scope_is_not_pinned() {
         let mut s = FoldState::default();
-        FoldStateMut(&mut s).set_regions(vec![FoldRegion { start: 0, end: 20 }]);
-        FoldStateMut(&mut s).toggle(0);
+        let _ = FoldRegionsUpdated::from((&mut s, vec![FoldRegion { start: 0, end: 20 }]));
+        let _ = FoldToggled::from((&mut s, 0));
 
-        assert_eq!(FoldStateOps(&s).sticky(5, 5), Vec::<u32>::new());
+        assert_eq!(StickyFoldHeaders::from((&s, 5, 5)).0, Vec::<u32>::new());
     }
 
     #[test]
@@ -499,10 +556,13 @@ mod tests {
     impl FoldState {
         fn sample() -> Self {
             let mut s = Self::default();
-            FoldStateMut(&mut s).set_regions(vec![
-                FoldRegion { start: 1, end: 4 },
-                FoldRegion { start: 6, end: 8 },
-            ]);
+            let _ = FoldRegionsUpdated::from((
+                &mut s,
+                vec![
+                    FoldRegion { start: 1, end: 4 },
+                    FoldRegion { start: 6, end: 8 },
+                ],
+            ));
             s
         }
     }
@@ -510,39 +570,42 @@ mod tests {
     #[test]
     fn gutter_marks_headers() {
         let mut s = FoldState::sample();
-        assert_eq!(FoldStateOps(&s).gutter(1), FoldGutter::Open);
-        assert_eq!(FoldStateOps(&s).gutter(2), FoldGutter::None);
-        FoldStateMut(&mut s).close(1);
-        assert_eq!(FoldStateOps(&s).gutter(1), FoldGutter::Collapsed);
+        assert_eq!(LineFoldGutter::from((&s, 1)).0, FoldGutter::Open);
+        assert_eq!(LineFoldGutter::from((&s, 2)).0, FoldGutter::None);
+        let _ = FoldClosed::from((&mut s, 1));
+        assert_eq!(LineFoldGutter::from((&s, 1)).0, FoldGutter::Collapsed);
     }
 
     #[test]
     fn clicking_a_header_toggles_that_header_not_an_overlapping_region() {
         let mut s = FoldState::default();
-        FoldStateMut(&mut s).set_regions(vec![
-            FoldRegion { start: 3, end: 9 },
-            FoldRegion { start: 4, end: 5 },
-        ]);
+        let _ = FoldRegionsUpdated::from((
+            &mut s,
+            vec![
+                FoldRegion { start: 3, end: 9 },
+                FoldRegion { start: 4, end: 5 },
+            ],
+        ));
 
-        FoldStateMut(&mut s).toggle_header(4);
+        let _ = FoldHeaderToggled::from((&mut s, 4));
 
         assert!(s.collapsed.contains(&4));
         assert!(!s.collapsed.contains(&3));
-        assert_eq!(FoldStateOps(&s).gutter(4), FoldGutter::Collapsed);
+        assert_eq!(LineFoldGutter::from((&s, 4)).0, FoldGutter::Collapsed);
     }
 
     #[test]
     fn clicking_a_line_that_starts_no_region_folds_nothing() {
         let mut s = FoldState::sample();
-        FoldStateMut(&mut s).toggle_header(2);
+        let _ = FoldHeaderToggled::from((&mut s, 2));
         assert!(s.collapsed.is_empty());
     }
 
     #[test]
     fn view_hides_body_only() {
         let mut s = FoldState::sample();
-        FoldStateMut(&mut s).close(1);
-        let v = FoldStateOps(&s).view(10);
+        let _ = FoldClosed::from((&mut s, 1));
+        let v = FoldView::from((&s, 10));
         assert!(!v.is_hidden(1));
         assert!(v.is_hidden(2) && v.is_hidden(4));
         assert!(!v.is_hidden(5));
@@ -553,8 +616,8 @@ mod tests {
     #[test]
     fn step_rows_skips_hidden() {
         let mut s = FoldState::sample();
-        FoldStateMut(&mut s).close(1);
-        let v = FoldStateOps(&s).view(10);
+        let _ = FoldClosed::from((&mut s, 1));
+        let v = FoldView::from((&s, 10));
         assert_eq!(v.step_rows(1, 1), 5);
         assert_eq!(v.step_rows(5, -1), 1);
     }
@@ -562,59 +625,65 @@ mod tests {
     #[test]
     fn window_returns_visible_lines() {
         let mut s = FoldState::sample();
-        FoldStateMut(&mut s).close(1);
-        let v = FoldStateOps(&s).view(10);
+        let _ = FoldClosed::from((&mut s, 1));
+        let v = FoldView::from((&s, 10));
         assert_eq!(v.lines_for_window(0, 4), vec![0, 1, 5, 6]);
     }
 
     #[test]
     fn toggle_recursive_folds_nested() {
         let mut s = FoldState::default();
-        FoldStateMut(&mut s).set_regions(vec![
-            FoldRegion { start: 0, end: 9 },
-            FoldRegion { start: 2, end: 4 },
-        ]);
-        FoldStateMut(&mut s).toggle_recursive(0);
+        let _ = FoldRegionsUpdated::from((
+            &mut s,
+            vec![
+                FoldRegion { start: 0, end: 9 },
+                FoldRegion { start: 2, end: 4 },
+            ],
+        ));
+        let _ = FoldRecursiveToggled::from((&mut s, 0));
         assert!(s.collapsed.contains(&0) && s.collapsed.contains(&2));
-        FoldStateMut(&mut s).toggle_recursive(0);
+        let _ = FoldRecursiveToggled::from((&mut s, 0));
         assert!(s.collapsed.is_empty());
     }
 
     #[test]
     fn reveal_opens_enclosing() {
         let mut s = FoldState::sample();
-        FoldStateMut(&mut s).close(1);
-        FoldStateMut(&mut s).reveal(3);
+        let _ = FoldClosed::from((&mut s, 1));
+        let _ = FoldRevealed::from((&mut s, 3));
         assert!(!s.collapsed.contains(&1));
     }
 
     #[test]
     fn hiding_header_returns_innermost() {
         let mut s = FoldState::default();
-        FoldStateMut(&mut s).set_regions(vec![
-            FoldRegion { start: 0, end: 9 },
-            FoldRegion { start: 2, end: 5 },
-        ]);
-        FoldStateMut(&mut s).close(0);
-        FoldStateMut(&mut s).close(2);
-        assert_eq!(FoldStateOps(&s).hiding_header(3), Some(2));
-        assert_eq!(FoldStateOps(&s).hiding_header(7), Some(0));
-        assert_eq!(FoldStateOps(&s).hiding_header(0), None);
+        let _ = FoldRegionsUpdated::from((
+            &mut s,
+            vec![
+                FoldRegion { start: 0, end: 9 },
+                FoldRegion { start: 2, end: 5 },
+            ],
+        ));
+        let _ = FoldClosed::from((&mut s, 0));
+        let _ = FoldClosed::from((&mut s, 2));
+        assert_eq!(HidingFoldHeader::from((&s, 3)).0, Some(2));
+        assert_eq!(HidingFoldHeader::from((&s, 7)).0, Some(0));
+        assert_eq!(HidingFoldHeader::from((&s, 0)).0, None);
     }
 
     #[test]
     fn shift_moves_collapsed_starts() {
         let mut s = FoldState::sample();
-        FoldStateMut(&mut s).close(6);
-        FoldStateMut(&mut s).shift(2, 3);
+        let _ = FoldClosed::from((&mut s, 6));
+        let _ = FoldShifted::from((&mut s, 2, 3));
         assert!(s.collapsed.contains(&9));
     }
 
     #[test]
     fn reconcile_drops_stale() {
         let mut s = FoldState::sample();
-        FoldStateMut(&mut s).close(6);
-        FoldStateMut(&mut s).set_regions(vec![FoldRegion { start: 1, end: 4 }]);
+        let _ = FoldClosed::from((&mut s, 6));
+        let _ = FoldRegionsUpdated::from((&mut s, vec![FoldRegion { start: 1, end: 4 }]));
         assert!(!s.collapsed.contains(&6));
     }
 }

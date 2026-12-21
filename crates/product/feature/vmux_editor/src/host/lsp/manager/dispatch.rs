@@ -480,9 +480,7 @@ fn apply_semantic_tokens(
         if PathIdentity::resolve(&view.path) != PathIdentity::resolve(&message.path) {
             continue;
         }
-        crate::host::edit::highlight_cache::HighlightCacheMut(&mut edit.hl).set_semantic(
-            crate::lsp::semantic::SemanticHighlight::from(message.tokens.clone()),
-        );
+        edit.hl.semantic = crate::lsp::semantic::SemanticHighlight::from(message.tokens.clone());
         commands.trigger(ViewportRenderRequest::new(message.entity));
     }
 }

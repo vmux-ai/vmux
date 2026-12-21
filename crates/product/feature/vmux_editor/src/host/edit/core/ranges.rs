@@ -1,4 +1,5 @@
 use super::*;
+use crate::edit::register::{RegisterDelete, RegisterYank};
 use crate::host::edit::buffer::TextBufferOps;
 
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
@@ -103,8 +104,8 @@ impl EditCoreItem<'_, '_> {
         let span = self.ex_range(range);
         if span.start < span.end {
             let text: String = self.buffer.rope.slice(span.clone()).chars().collect();
-            crate::edit::register::RegistersMut(&mut self.registers)
-                .write_delete(None, RegisterValue::linewise(text));
+            let _ =
+                RegisterDelete::from((&mut *self.registers, None, RegisterValue::linewise(text)));
             self.checkpoint(Group::Other);
             self.buf_remove(span.clone());
             let at = span.start.min(TextBufferOps(&self.buffer).len_chars());
@@ -120,8 +121,7 @@ impl EditCoreItem<'_, '_> {
         if span.start < span.end {
             let text: String = self.buffer.rope.slice(span).chars().collect();
             let value = RegisterValue::linewise(text);
-            crate::edit::register::RegistersMut(&mut self.registers)
-                .write_yank(None, value.clone());
+            let _ = RegisterYank::from((&mut *self.registers, None, value.clone()));
             yank = Some(value);
         }
         (false, yank)

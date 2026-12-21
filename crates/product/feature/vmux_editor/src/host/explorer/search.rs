@@ -71,54 +71,6 @@ pub(crate) struct ExplorerSearchQuery {
     pub(crate) generation: u64,
 }
 
-struct ExplorerSearchQueryOps<'a>(&'a ExplorerSearchQuery);
-
-impl ExplorerSearchQueryOps<'_> {
-    fn matches_form(
-        &self,
-        query: &str,
-        regex: bool,
-        case_sensitive: bool,
-        whole_word: bool,
-    ) -> bool {
-        self.0.query == query
-            && self.0.regex == regex
-            && self.0.case_sensitive == case_sensitive
-            && self.0.whole_word == whole_word
-    }
-}
-
-struct ExplorerSearchQueryMut<'a>(&'a mut ExplorerSearchQuery);
-
-impl ExplorerSearchQueryMut<'_> {
-    fn set_form(
-        &mut self,
-        query: String,
-        regex: bool,
-        case_sensitive: bool,
-        whole_word: bool,
-    ) -> u64 {
-        self.0.query = query;
-        self.0.regex = regex;
-        self.0.case_sensitive = case_sensitive;
-        self.0.whole_word = whole_word;
-        self.advance()
-    }
-
-    fn clear(&mut self) -> u64 {
-        self.0.query.clear();
-        self.0.regex = false;
-        self.0.case_sensitive = false;
-        self.0.whole_word = false;
-        self.advance()
-    }
-
-    fn advance(&mut self) -> u64 {
-        self.0.generation = self.0.generation.wrapping_add(1).max(1);
-        self.0.generation
-    }
-}
-
 #[derive(Component, Default, Clone)]
 struct ExplorerSearchResults {
     root: String,
@@ -145,15 +97,6 @@ impl PendingGlobalSearch {
             request,
             retries_left: Self::RETRY_LIMIT,
         }
-    }
-}
-
-struct PendingGlobalSearchMut<'a>(&'a mut PendingGlobalSearch);
-
-impl PendingGlobalSearchMut<'_> {
-    fn retry(&mut self) -> bool {
-        self.0.retries_left = self.0.retries_left.saturating_sub(1);
-        self.0.retries_left > 0
     }
 }
 

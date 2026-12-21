@@ -156,9 +156,9 @@ fn render_document(
     let shape = crate::shape::BufferShape::detect(&edit.core.buffer.rope);
     let meta = FileMetaEvent {
         revision: revision.0,
-        path: crate::host::editor::FileViewOps(file).display_path(),
+        path: crate::host::editor::FileViewPath(&file.path).display_path(),
         abs_path: file.path.to_string_lossy().into_owned(),
-        kind: crate::host::editor::FileViewOps(file).document_kind(),
+        kind: crate::host::editor::FileViewPath(&file.path).document_kind(),
         language: edit.core.buffer.language.clone(),
         total_lines: crate::host::edit::buffer::TextBufferOps(&edit.core.buffer).len_lines() as u32,
         indent: shape.indent,
@@ -166,7 +166,7 @@ fn render_document(
         encoding: edit.core.buffer.encoding,
     };
     let content = if viewport.rows > 0 {
-        Some(super::viewport::FileViewportPatcher(viewport).patch(&mut edit))
+        Some(super::viewport::ViewportPatch::from((viewport, &mut edit)).0)
     } else {
         None
     };
@@ -422,8 +422,9 @@ mod tests {
             "one\ntwo\nthree\n",
             crate::host::edit::EditMode::Normal,
         );
-        crate::host::edit::document::CaretsMut(&mut core.carets)
-            .place(crate::host::edit::buffer::TextBufferOps(&core.buffer).line_to_char(2));
+        core.carets = crate::host::edit::document::Carets::at(
+            crate::host::edit::buffer::TextBufferOps(&core.buffer).line_to_char(2),
+        );
         let entity = app
             .world_mut()
             .spawn((

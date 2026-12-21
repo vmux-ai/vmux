@@ -128,7 +128,7 @@ fn loaded_editor_projects_fold_preferences_from_the_same_native_runtime() {
     host.app.update();
     host.ready();
     loop {
-        let editor = crate::host::editor::EditorOps::read(host.app.world(), host.view).unwrap();
+        let editor = crate::host::editor::Edit::read(host.app.world(), host.view).unwrap();
         if editor.folds.collapsed.contains(&0) {
             break;
         }
@@ -136,7 +136,7 @@ fn loaded_editor_projects_fold_preferences_from_the_same_native_runtime() {
     }
     assert_eq!(
         crate::host::edit::buffer::TextBufferOps(
-            crate::host::editor::EditorOps::read(host.app.world(), host.view)
+            crate::host::editor::Edit::read(host.app.world(), host.view)
                 .unwrap()
                 .core
                 .buffer
@@ -153,7 +153,7 @@ fn real_file_publication_finishes_using_only_native_woken_frames() {
     host.ready();
     assert_eq!(
         crate::host::edit::buffer::TextBufferOps(
-            crate::host::editor::EditorOps::read(host.app.world(), host.view)
+            crate::host::editor::Edit::read(host.app.world(), host.view)
                 .unwrap()
                 .core
                 .buffer
@@ -181,7 +181,7 @@ fn path_replacement_refuses_a_submitted_read_for_the_previous_file() {
     host.ready();
     assert_eq!(
         crate::host::edit::buffer::TextBufferOps(
-            crate::host::editor::EditorOps::read(host.app.world(), host.view)
+            crate::host::editor::Edit::read(host.app.world(), host.view)
                 .unwrap()
                 .core
                 .buffer
@@ -211,7 +211,7 @@ fn canceling_the_accepted_operation_stops_its_page_load_without_retry() {
     worker.release();
     host.ready();
     host.frame();
-    assert!(crate::host::editor::EditorOps::read(host.app.world(), host.view).is_none());
+    assert!(crate::host::editor::Edit::read(host.app.world(), host.view).is_none());
     assert!(
         LoadFailure::parse(
             &host

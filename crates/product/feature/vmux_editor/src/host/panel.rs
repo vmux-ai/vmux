@@ -89,52 +89,83 @@ pub(super) struct FilePanel {
     state: FilePanelState,
 }
 
-struct FilePanelMut<'a>(&'a mut FilePanel);
+struct PanelFocus;
 
-impl FilePanelMut<'_> {
-    fn show_references(&mut self, items: Vec<RefItem>) {
-        let returning_focus =
-            matches!(&self.0.source, FilePanelSource::References) && self.0.state.content.is_some();
-        self.0.source = FilePanelSource::References;
-        self.0.completion = None;
-        self.0.state.content =
-            (!items.is_empty()).then_some(FilePanelContent::References { items });
-        self.0.state.selected = 0;
-        if self.0.state.content.is_some() {
-            self.focus(FilePanelFocusTarget::References);
-        } else if returning_focus {
-            self.focus(FilePanelFocusTarget::Editor);
-        }
+impl From<(&mut FilePanel, FilePanelFocusTarget)> for PanelFocus {
+    fn from((panel, target): (&mut FilePanel, FilePanelFocusTarget)) -> Self {
+        panel.state.focus = FilePanelFocus {
+            revision: panel.state.focus.revision.wrapping_add(1).max(1),
+            target,
+        };
+        Self
     }
+}
 
-    fn show_completion(
-        &mut self,
-        items: Vec<CompletionItem>,
-        replace_from_col: u32,
-        line: u32,
-        edit: &EditReadOnlyItem<'_, '_>,
-    ) {
+struct PanelShowReferences;
+
+impl From<(&mut FilePanel, Vec<RefItem>)> for PanelShowReferences {
+    fn from((panel, items): (&mut FilePanel, Vec<RefItem>)) -> Self {
         let returning_focus =
-            matches!(&self.0.source, FilePanelSource::References) && self.0.state.content.is_some();
-        self.0.source = FilePanelSource::Completion;
-        self.0.completion = Some(CompletionSource {
+            matches!(&panel.source, FilePanelSource::References) && panel.state.content.is_some();
+        panel.source = FilePanelSource::References;
+        panel.completion = None;
+        panel.state.content = (!items.is_empty()).then_some(FilePanelContent::References { items });
+        panel.state.selected = 0;
+        if panel.state.content.is_some() {
+            let _ = PanelFocus::from((panel, FilePanelFocusTarget::References));
+        } else if returning_focus {
+            let _ = PanelFocus::from((panel, FilePanelFocusTarget::Editor));
+        }
+        Self
+    }
+}
+
+struct PanelShowCompletion;
+
+impl
+    From<(
+        &mut FilePanel,
+        Vec<CompletionItem>,
+        u32,
+        u32,
+        &EditReadOnlyItem<'_, '_>,
+    )> for PanelShowCompletion
+{
+    fn from(
+        (panel, items, replace_from_col, line, edit): (
+            &mut FilePanel,
+            Vec<CompletionItem>,
+            u32,
+            u32,
+            &EditReadOnlyItem<'_, '_>,
+        ),
+    ) -> Self {
+        let returning_focus =
+            matches!(&panel.source, FilePanelSource::References) && panel.state.content.is_some();
+        panel.source = FilePanelSource::Completion;
+        panel.completion = Some(CompletionSource {
             items,
             replace_from_col,
             line,
         });
-        self.0.state.selected = 0;
-        self.refresh(edit);
+        panel.state.selected = 0;
+        let _ = PanelRefresh::from((&mut *panel, edit));
         if returning_focus {
-            self.focus(FilePanelFocusTarget::Editor);
+            let _ = PanelFocus::from((panel, FilePanelFocusTarget::Editor));
         }
+        Self
     }
+}
 
-    fn refresh(&mut self, edit: &EditReadOnlyItem<'_, '_>) -> bool {
-        let FilePanelSource::Completion = &self.0.source else {
-            return false;
+struct PanelRefresh(bool);
+
+impl From<(&mut FilePanel, &EditReadOnlyItem<'_, '_>)> for PanelRefresh {
+    fn from((panel, edit): (&mut FilePanel, &EditReadOnlyItem<'_, '_>)) -> Self {
+        let FilePanelSource::Completion = &panel.source else {
+            return Self(false);
         };
-        let Some(source) = self.0.completion.as_ref() else {
-            return false;
+        let Some(source) = panel.completion.as_ref() else {
+            return Self(false);
         };
         let content = source.content(edit);
         let last_index = match content.as_ref() {
@@ -144,116 +175,111 @@ impl FilePanelMut<'_> {
             }
             None => 0,
         };
-        let selected = self.0.state.selected.min(last_index);
-        if self.0.state.content == content && self.0.state.selected == selected {
-            return false;
+        let selected = panel.state.selected.min(last_index);
+        if panel.state.content == content && panel.state.selected == selected {
+            return Self(false);
         }
-        self.0.state.content = content;
-        self.0.state.selected = selected;
-        true
-    }
-
-    fn dismiss(&mut self) -> bool {
-        self.0.origin = None;
-        if self.0.state.content.is_none() && matches!(&self.0.source, FilePanelSource::None) {
-            return false;
-        }
-        let focused_references = matches!(self.0.source, FilePanelSource::References);
-        self.0.source = FilePanelSource::None;
-        self.0.completion = None;
-        self.0.state.content = None;
-        self.0.state.selected = 0;
-        if focused_references {
-            self.focus(FilePanelFocusTarget::Editor);
-        }
-        true
-    }
-
-    fn reset(&mut self) -> bool {
-        self.0.origin = None;
-        if self.0.state.content.is_none() && matches!(&self.0.source, FilePanelSource::None) {
-            return false;
-        }
-        self.0.source = FilePanelSource::None;
-        self.0.completion = None;
-        self.0.state.content = None;
-        self.0.state.selected = 0;
-        true
-    }
-
-    fn focus(&mut self, target: FilePanelFocusTarget) {
-        self.0.state.focus = FilePanelFocus {
-            revision: self.0.state.focus.revision.wrapping_add(1).max(1),
-            target,
-        };
+        panel.state.content = content;
+        panel.state.selected = selected;
+        Self(true)
     }
 }
 
-struct FilePanelPicker<'a>(&'a mut FilePanel);
+struct PanelDismiss(bool);
 
-impl FilePanelPicker<'_> {
-    fn select_next(&mut self) -> bool {
-        let Some(content) = self.0.state.content.as_ref() else {
-            return false;
+impl From<&mut FilePanel> for PanelDismiss {
+    fn from(panel: &mut FilePanel) -> Self {
+        panel.origin = None;
+        if panel.state.content.is_none() && matches!(&panel.source, FilePanelSource::None) {
+            return Self(false);
+        }
+        let focused_references = matches!(panel.source, FilePanelSource::References);
+        panel.source = FilePanelSource::None;
+        panel.completion = None;
+        panel.state.content = None;
+        panel.state.selected = 0;
+        if focused_references {
+            let _ = PanelFocus::from((panel, FilePanelFocusTarget::Editor));
+        }
+        Self(true)
+    }
+}
+
+struct PanelReset(bool);
+
+impl From<&mut FilePanel> for PanelReset {
+    fn from(panel: &mut FilePanel) -> Self {
+        panel.origin = None;
+        if panel.state.content.is_none() && matches!(&panel.source, FilePanelSource::None) {
+            return Self(false);
+        }
+        panel.source = FilePanelSource::None;
+        panel.completion = None;
+        panel.state.content = None;
+        panel.state.selected = 0;
+        Self(true)
+    }
+}
+
+struct PanelStep(bool);
+
+impl From<(&mut FilePanel, bool)> for PanelStep {
+    fn from((panel, forward): (&mut FilePanel, bool)) -> Self {
+        let Some(content) = panel.state.content.as_ref() else {
+            return Self(false);
         };
         let len = match content {
             FilePanelContent::References { items } => items.len(),
             FilePanelContent::Completion { items, .. } => items.len(),
         };
         if len == 0 {
-            return false;
+            return Self(false);
         }
-        let selected = ((self.0.state.selected as usize + 1) % len) as u32;
-        if selected == self.0.state.selected {
-            return false;
+        let offset = if forward { 1 } else { len - 1 };
+        let selected = ((panel.state.selected as usize + offset) % len) as u32;
+        if selected == panel.state.selected {
+            return Self(false);
         }
-        self.0.state.selected = selected;
-        true
+        panel.state.selected = selected;
+        Self(true)
     }
+}
 
-    fn select_previous(&mut self) -> bool {
-        let Some(content) = self.0.state.content.as_ref() else {
-            return false;
+struct PanelChosenReference(Option<RefItem>);
+
+impl From<(&mut FilePanel, Option<u32>)> for PanelChosenReference {
+    fn from((panel, index): (&mut FilePanel, Option<u32>)) -> Self {
+        let Some(FilePanelContent::References { items }) = panel.state.content.as_ref() else {
+            return Self(None);
         };
-        let len = match content {
-            FilePanelContent::References { items } => items.len(),
-            FilePanelContent::Completion { items, .. } => items.len(),
+        let selected = index.unwrap_or(panel.state.selected) as usize;
+        let Some(item) = items.get(selected).cloned() else {
+            return Self(None);
         };
-        if len == 0 {
-            return false;
-        }
-        let selected = ((self.0.state.selected as usize + len - 1) % len) as u32;
-        if selected == self.0.state.selected {
-            return false;
-        }
-        self.0.state.selected = selected;
-        true
+        let _ = PanelDismiss::from(panel);
+        Self(Some(item))
     }
+}
 
-    fn choose_reference(&mut self, index: Option<u32>) -> Option<RefItem> {
-        let FilePanelContent::References { items } = self.0.state.content.as_ref()? else {
-            return None;
-        };
-        let selected = index.unwrap_or(self.0.state.selected) as usize;
-        let item = items.get(selected)?.clone();
-        FilePanelMut(self.0).dismiss();
-        Some(item)
-    }
+struct PanelChosenCompletion(Option<(CompletionItem, u32, u32)>);
 
-    fn choose_completion(&mut self, index: Option<u32>) -> Option<(CompletionItem, u32, u32)> {
-        let FilePanelContent::Completion {
+impl From<(&mut FilePanel, Option<u32>)> for PanelChosenCompletion {
+    fn from((panel, index): (&mut FilePanel, Option<u32>)) -> Self {
+        let Some(FilePanelContent::Completion {
             items,
             replace_from_col,
             line,
-        } = self.0.state.content.as_ref()?
+        }) = panel.state.content.as_ref()
         else {
-            return None;
+            return Self(None);
         };
-        let selected = index.unwrap_or(self.0.state.selected) as usize;
-        let item = items.get(selected)?.clone();
+        let selected = index.unwrap_or(panel.state.selected) as usize;
+        let Some(item) = items.get(selected).cloned() else {
+            return Self(None);
+        };
         let (replace_from_col, line) = (*replace_from_col, *line);
-        FilePanelMut(self.0).dismiss();
-        Some((item, replace_from_col, line))
+        let _ = PanelDismiss::from(panel);
+        Self(Some((item, replace_from_col, line)))
     }
 }
 
@@ -373,7 +399,7 @@ mod tests {
             let path = PathBuf::from("completion.rs");
             let mut core =
                 crate::edit::Document::new(path.clone(), "Rust".into(), text, EditMode::Insert);
-            crate::host::edit::document::CaretsMut(&mut core.carets).place(caret);
+            core.carets = crate::host::edit::document::Carets::at(caret);
             let mut world = World::new();
             let entity = world
                 .spawn((
@@ -394,7 +420,8 @@ mod tests {
                 .entity_mut(self.entity)
                 .into_components_mut::<(EditReadOnly, &mut FilePanel)>()
                 .unwrap();
-            FilePanelMut(&mut panel).show_completion(
+            let _ = PanelShowCompletion::from((
+                &mut *panel,
                 vec![
                     CompletionItem {
                         label: "print".into(),
@@ -418,7 +445,7 @@ mod tests {
                 0,
                 0,
                 &edit,
-            );
+            ));
         }
 
         fn panel(&self) -> &FilePanel {
@@ -435,7 +462,7 @@ mod tests {
                 .entity_mut(self.entity)
                 .into_components_mut::<(EditReadOnly, &mut FilePanel)>()
                 .unwrap();
-            FilePanelMut(&mut panel).refresh(&edit)
+            PanelRefresh::from((&mut *panel, &edit)).0
         }
     }
 
@@ -456,7 +483,7 @@ mod tests {
             ["print", "println"]
         );
 
-        crate::host::editor::EditorOps::get_mut(&mut fixture.world, fixture.entity)
+        crate::host::editor::Edit::get_mut(&mut fixture.world, fixture.entity)
             .unwrap()
             .core
             .set_caret(1);
@@ -473,10 +500,10 @@ mod tests {
         let mut fixture = CompletionFixture::new("p", 1);
         fixture.show();
 
-        assert!(FilePanelPicker(&mut fixture.panel_mut()).select_previous());
+        assert!(PanelStep::from((&mut *fixture.panel_mut(), false)).0);
         assert_eq!(fixture.panel().state.selected, 2);
         assert!(matches!(
-            FilePanelPicker(&mut fixture.panel_mut()).choose_completion(None),
+            PanelChosenCompletion::from((&mut *fixture.panel_mut(), None)).0,
             Some((item, _, _)) if item.label == "panic"
         ));
         assert!(fixture.panel().state.content.is_none());

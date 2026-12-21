@@ -10,8 +10,8 @@ use vmux_ecs::event::{
 };
 
 use super::{
-    ExplorerSearchCancelRequest, ExplorerSearchQuery, ExplorerSearchQueryMut,
-    ExplorerSearchQueryOps, ExplorerSearchResults, ExplorerSearchRunRequest, GlobalSearchDirty,
+    ExplorerSearchCancelRequest, ExplorerSearchQuery, ExplorerSearchResults,
+    ExplorerSearchRunRequest, GlobalSearchDirty,
 };
 use crate::host::editor::FileNavigateRequest;
 use crate::host::navigation::PendingGoto;
@@ -38,20 +38,18 @@ fn draft(
     let entity = trigger.event().page;
     let request = &trigger.event().payload;
     if let Ok(mut query) = queries.get_mut(entity) {
-        if ExplorerSearchQueryOps(&query).matches_form(
-            &request.query,
-            request.regex,
-            request.case_sensitive,
-            request.whole_word,
-        ) {
+        if query.query == request.query
+            && query.regex == request.regex
+            && query.case_sensitive == request.case_sensitive
+            && query.whole_word == request.whole_word
+        {
             return;
         }
-        ExplorerSearchQueryMut(&mut query).set_form(
-            request.query.clone(),
-            request.regex,
-            request.case_sensitive,
-            request.whole_word,
-        );
+        query.query = request.query.clone();
+        query.regex = request.regex;
+        query.case_sensitive = request.case_sensitive;
+        query.whole_word = request.whole_word;
+        query.generation = query.generation.wrapping_add(1).max(1);
     } else {
         commands.entity(entity).insert(ExplorerSearchQuery {
             query: request.query.clone(),
@@ -76,12 +74,12 @@ fn begin(
     let entity = trigger.event().page;
     let request = &trigger.event().payload;
     let generation = if let Ok(mut query) = queries.get_mut(entity) {
-        ExplorerSearchQueryMut(&mut query).set_form(
-            request.query.clone(),
-            request.regex,
-            request.case_sensitive,
-            request.whole_word,
-        )
+        query.query = request.query.clone();
+        query.regex = request.regex;
+        query.case_sensitive = request.case_sensitive;
+        query.whole_word = request.whole_word;
+        query.generation = query.generation.wrapping_add(1).max(1);
+        query.generation
     } else {
         commands.entity(entity).insert(ExplorerSearchQuery {
             query: request.query.clone(),
@@ -173,7 +171,11 @@ fn clear(
 ) {
     let entity = trigger.event().page;
     if let Ok(mut query) = queries.get_mut(entity) {
-        ExplorerSearchQueryMut(&mut query).clear();
+        query.query.clear();
+        query.regex = false;
+        query.case_sensitive = false;
+        query.whole_word = false;
+        query.generation = query.generation.wrapping_add(1).max(1);
     } else {
         commands.entity(entity).insert(ExplorerSearchQuery {
             generation: 1,

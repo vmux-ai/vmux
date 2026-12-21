@@ -1,30 +1,34 @@
+use super::super::document::RevisionChanged;
 use super::*;
+use crate::edit::undo::{HistoryPush, HistoryRedo, HistoryTimeStep, HistoryUndo};
 
 impl EditCoreItem<'_, '_> {
     pub(crate) fn undo(&mut self) -> (bool, Option<RegisterValue>) {
-        let mut text_changed = false;
-        if let Some(state) = crate::edit::undo::HistoryMut(&mut self.history).undo(
+        let args = (
+            &mut *self.history,
             &self.buffer.rope,
-            &self.carets.selections,
+            &self.carets.selections[..],
             self.revision.current,
-        ) {
-            self.restore(state);
-            text_changed = true;
-        }
-        (text_changed, None)
+        );
+        let Some(state) = HistoryUndo::from(args).0 else {
+            return (false, None);
+        };
+        self.restore(state);
+        (true, None)
     }
 
     pub(crate) fn redo(&mut self) -> (bool, Option<RegisterValue>) {
-        let mut text_changed = false;
-        if let Some(state) = crate::edit::undo::HistoryMut(&mut self.history).redo(
+        let args = (
+            &mut *self.history,
             &self.buffer.rope,
-            &self.carets.selections,
+            &self.carets.selections[..],
             self.revision.current,
-        ) {
-            self.restore(state);
-            text_changed = true;
-        }
-        (text_changed, None)
+        );
+        let Some(state) = HistoryRedo::from(args).0 else {
+            return (false, None);
+        };
+        self.restore(state);
+        (true, None)
     }
 
     pub(crate) fn undo_time(
@@ -32,26 +36,28 @@ impl EditCoreItem<'_, '_> {
         forward: bool,
         count: usize,
     ) -> (bool, Option<RegisterValue>) {
-        let mut text_changed = false;
-        if let Some(state) = crate::edit::undo::HistoryMut(&mut self.history).step_time(
+        let args = (
+            &mut *self.history,
             &self.buffer.rope,
-            &self.carets.selections,
+            &self.carets.selections[..],
             self.revision.current,
             forward,
             count,
-        ) {
-            self.restore(state);
-            text_changed = true;
-        }
-        (text_changed, None)
+        );
+        let Some(state) = HistoryTimeStep::from(args).0 else {
+            return (false, None);
+        };
+        self.restore(state);
+        (true, None)
     }
 
     pub(super) fn snapshot(&mut self) {
-        crate::edit::undo::HistoryMut(&mut self.history).push(
+        let _ = HistoryPush::from((
+            &mut *self.history,
             &self.buffer.rope,
-            &self.carets.selections,
+            &self.carets.selections[..],
             self.revision.current,
-        );
+        ));
     }
 
     pub(super) fn restore(&mut self, state: crate::edit::undo::Restored) {
@@ -77,7 +83,7 @@ impl EditCoreItem<'_, '_> {
             self.transaction.sweep_snapshotted = true;
         }
         self.transaction.last_group = Some(group);
-        super::super::document::RevisionMut(&mut self.revision).change();
+        let _ = RevisionChanged::from(&mut *self.revision);
         let at = self.primary().head;
         if self.navigation.changes.last() != Some(&at) {
             self.navigation.changes.push(at);

@@ -22,7 +22,7 @@ use super::{
     LspStatusSent, OfferedCodeActions, ReqKind,
 };
 use crate::host::editor::{EditReadOnly, FileView};
-use crate::lsp::registry::LspRegistry;
+use crate::lsp::registry::{LspRegistry, ResolvedLinter, ResolvedPackage, ResolvedServer};
 use crate::lsp::{LintDiagnosticsInbox, LintDiagnosticsSender};
 
 pub(super) struct DiagnosticsPlugin;
@@ -323,7 +323,7 @@ fn lint_on_open(
         let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {
             continue;
         };
-        let Some(spec) = crate::lsp::registry::LspRegistryOps(&registry).linter(ext) else {
+        let Some(spec) = ResolvedLinter::from((*registry, ext)).0 else {
             continue;
         };
         let program = match store.resolve_command(&spec.command) {
@@ -361,8 +361,7 @@ fn publish_status(
         let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {
             continue;
         };
-        let Some(spec) = crate::lsp::registry::LspRegistryOps(&registry).server(ext, &overrides)
-        else {
+        let Some(spec) = ResolvedServer::from((*registry, ext, &overrides)).0 else {
             continue;
         };
         let desired = match store.resolve_command(&spec.command) {
@@ -377,7 +376,7 @@ fn publish_status(
             continue;
         }
         let package = (!overrides.contains_key(ext))
-            .then(|| crate::lsp::registry::LspRegistryOps(&registry).package(ext))
+            .then(|| ResolvedPackage::from((*registry, ext)).0)
             .flatten()
             .map(str::to_string);
         commands.trigger(FileUiStateWrite::from_event(

@@ -176,8 +176,9 @@ impl GotoActions<'_, '_> {
         let caret = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
             .coords_to_char(line, character_column as usize);
         edit.core.set_caret(caret);
-        if let Some(top) = super::viewport::FileViewportScroll(viewport).autoscroll(edit)
-            && let Some(scroll) = super::viewport::FileViewportMut(viewport).set_top(top)
+        if let Some(top) = super::viewport::AutoscrollTarget::from((&*viewport, &mut *edit)).0
+            && let Some(scroll) =
+                super::viewport::ViewportScrollDelta::from((&mut *viewport, top)).0
             && self.browsers.can_emit_to(&entity)
         {
             self.commands
@@ -384,7 +385,7 @@ mod tests {
             match change {
                 0 => {}
                 1 => {
-                    crate::host::editor::EditorOps::get_mut(fixture.app.world_mut(), fixture.view)
+                    crate::host::editor::Edit::get_mut(fixture.app.world_mut(), fixture.view)
                         .unwrap()
                         .core
                         .apply(crate::edit::EditCommand::InsertText("mine".into()));
@@ -400,13 +401,13 @@ mod tests {
                 }
                 _ => unreachable!(),
             }
-            let before = crate::host::editor::EditorOps::read(fixture.app.world(), fixture.view)
+            let before = crate::host::editor::Edit::read(fixture.app.world(), fixture.view)
                 .unwrap()
                 .core
                 .primary();
             fixture.app.update();
             let editor =
-                crate::host::editor::EditorOps::read(fixture.app.world(), fixture.view).unwrap();
+                crate::host::editor::Edit::read(fixture.app.world(), fixture.view).unwrap();
             if change == 0 {
                 assert_eq!(editor.core.cursor_pos().line, 5);
             } else {

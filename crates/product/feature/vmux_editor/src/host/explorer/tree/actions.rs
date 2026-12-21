@@ -54,7 +54,7 @@ fn toggle(
     let existing = actions.find_directory(tree_of.0, &path);
     if let Some((dir_entity, true, _, _)) = existing {
         if let Ok((_, mut tree)) = actions.trees.get_mut(tree_of.0) {
-            super::super::ExplorerTreeMut(&mut tree).use_now();
+            tree.used = std::time::Instant::now();
         }
         actions
             .commands
@@ -66,7 +66,7 @@ fn toggle(
     let allowed = actions
         .trees
         .get(tree_of.0)
-        .is_ok_and(|(_, tree)| super::super::ExplorerTreeOps(tree).allows(&path));
+        .is_ok_and(|(_, tree)| vmux_path::ScopedPath::resolve(&tree.root, &path).is_ok());
     if !allowed {
         return;
     }
@@ -87,7 +87,7 @@ fn prefetch(
     let allowed = actions
         .trees
         .get(tree_of.0)
-        .is_ok_and(|(_, tree)| super::super::ExplorerTreeOps(tree).allows(&path));
+        .is_ok_and(|(_, tree)| vmux_path::ScopedPath::resolve(&tree.root, &path).is_ok());
     if allowed && actions.ensure_and_load(tree_of.0, &path, false, false) {
         actions.commands.trigger(ExplorerTreeChanged(tree_of.0));
     }
@@ -106,7 +106,7 @@ fn refresh(
     let allowed = actions
         .trees
         .get(tree_of.0)
-        .is_ok_and(|(_, tree)| super::super::ExplorerTreeOps(tree).allows(&path));
+        .is_ok_and(|(_, tree)| vmux_path::ScopedPath::resolve(&tree.root, &path).is_ok());
     if !allowed {
         return;
     }
@@ -135,7 +135,7 @@ fn evict_subtree(trigger: On<ExplorerTreeSubtreeEvict>, mut actions: ExplorerTre
     let Ok((_, mut tree)) = actions.trees.get_mut(tree_entity) else {
         return;
     };
-    super::super::ExplorerTreeMut(&mut tree).use_now();
+    tree.used = std::time::Instant::now();
     let mut to_remove = Vec::new();
     for (dir_entity, parent, dir, _, _, _) in &actions.directories {
         if parent.parent() == tree_entity && dir.path.starts_with(path) {
@@ -186,8 +186,8 @@ fn collapse_all(
     };
     let root = match actions.trees.get_mut(tree_of.0) {
         Ok((_, mut tree)) => {
-            super::super::ExplorerTreeMut(&mut tree).use_now();
-            super::super::ExplorerTreeOps(&tree).root().to_path_buf()
+            tree.used = std::time::Instant::now();
+            tree.root.clone()
         }
         Err(_) => return,
     };

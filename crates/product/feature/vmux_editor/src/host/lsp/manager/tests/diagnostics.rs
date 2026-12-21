@@ -28,7 +28,7 @@ fn replacing_a_transport_clears_only_its_retained_diagnostics() {
         .path
         .clone();
     let text = crate::host::edit::buffer::TextBufferOps(
-        crate::host::editor::EditorOps::read(fixture.app.world(), owner)
+        crate::host::editor::Edit::read(fixture.app.world(), owner)
             .unwrap()
             .core
             .buffer,
@@ -316,7 +316,7 @@ fn request_results_only_reach_the_current_document_server_and_view_binding() {
                 fixture.app.world_mut().spawn((Server, fixture.key.clone()));
             }
             5 => {
-                crate::host::editor::EditorOps::get_mut(fixture.app.world_mut(), fixture.view)
+                crate::host::editor::Edit::get_mut(fixture.app.world_mut(), fixture.view)
                     .unwrap()
                     .core
                     .apply(crate::edit::EditCommand::InsertText("unsent".into()));

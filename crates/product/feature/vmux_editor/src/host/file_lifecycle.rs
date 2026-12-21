@@ -227,7 +227,7 @@ fn reload_changed_files(
                     .unwrap_or(0);
                 let url = format!(
                     "{}&v={nonce}",
-                    crate::host::editor::FileViewOps(file).raw_media_url()
+                    crate::host::editor::FileViewPath(&file.path).raw_media_url()
                 );
                 commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
                     entity,
@@ -327,7 +327,7 @@ mod tests {
 
         assert_eq!(
             crate::host::edit::buffer::TextBufferOps(
-                crate::host::editor::EditorOps::read(app.world(), entity)
+                crate::host::editor::Edit::read(app.world(), entity)
                     .unwrap()
                     .core
                     .buffer

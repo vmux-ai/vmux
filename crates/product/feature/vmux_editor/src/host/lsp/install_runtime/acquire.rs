@@ -12,8 +12,8 @@ use vmux_job::{JobRequest, JobResult};
 use vmux_tool::io::Execute;
 
 use super::{
-    Downloading, ExecutableFor, Executing, Extracting, Files, InstallStage, Outcome, SelectedAsset,
-    Source, Toolchain, Venv,
+    Downloading, ExecutableFor, Executing, Extracting, Files, InstallStage, Outcome, Progress,
+    SelectedAsset, Source, Toolchain, Venv,
 };
 use crate::host::lsp::archive::ArchiveKind;
 use crate::host::lsp::install_io::{Download, Extract, MakeExecutable};
@@ -147,7 +147,7 @@ fn toolchain(requests: ToolchainRequests<'_, '_>, mut commands: Commands) {
         }
         .command();
         commands.entity(entity).insert((
-            super::SourceOps(source).progress(InstallPhase::Downloading, None, &program),
+            Progress::for_source(source, InstallPhase::Downloading, None, &program),
             Executing,
             JobRequest(Execute {
                 program,
@@ -227,7 +227,7 @@ fn downloaded(requests: DownloadedRequests<'_, '_>, mut commands: Commands) {
         match &result.0 {
             Ok(Ok(())) => {
                 commands.entity(entity).insert((
-                    super::SourceOps(source).progress(InstallPhase::Extracting, None, "extracting"),
+                    Progress::for_source(source, InstallPhase::Extracting, None, "extracting"),
                     Extracting,
                     JobRequest(Extract {
                         staging: staging.clone(),
@@ -354,7 +354,7 @@ fn executable(requests: ExecutableRequests<'_, '_>, mut commands: Commands) {
             ));
         }
         commands.entity(entity).insert((
-            super::SourceOps(source).progress(InstallPhase::Linking, None, "linking"),
+            Progress::for_source(source, InstallPhase::Linking, None, "linking"),
             Receipt {
                 name: source.name.clone(),
                 version: source.purl.version.clone(),

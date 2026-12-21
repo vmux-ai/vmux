@@ -15,8 +15,14 @@ use vmux_ecs::scroll::{
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use crate::host::edit::Selection;
+use crate::host::edit::buffer::TextBufferOps;
+use crate::host::edit::highlight_cache::{HighlightSchemeUpdated, HighlightedLines};
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::EditorFileLoadedSet;
+use crate::host::fold::{
+    FoldHeaderToggled, FoldIndent, FoldRegionsUpdated, FoldView, HidingFoldHeader, LineFoldGutter,
+    StickyFoldHeaders,
+};
 use crate::host::highlight::HighlightScheme;
 use crate::host::keymap::EditorKeymap;
 
@@ -56,57 +62,57 @@ pub(crate) struct FileViewport {
     pub(crate) scroll_revision: u64,
 }
 
-pub(crate) struct FileViewportMut<'a>(pub(crate) &'a mut FileViewport);
+pub(crate) struct ViewportScrollDelta(pub(crate) Option<FileScrollByEvent>);
 
-impl FileViewportMut<'_> {
-    pub(crate) fn set_top(&mut self, top: u32) -> Option<FileScrollByEvent> {
-        let previous = self.0.top_row;
+impl From<(&mut FileViewport, u32)> for ViewportScrollDelta {
+    fn from((viewport, top): (&mut FileViewport, u32)) -> Self {
+        let previous = viewport.top_row;
         if top == previous {
-            return None;
+            return Self(None);
         }
-        self.0.top_row = top;
-        self.0.scroll_revision = self.0.scroll_revision.wrapping_add(1).max(1);
-        Some(FileScrollByEvent {
-            revision: self.0.scroll_revision,
+        viewport.top_row = top;
+        viewport.scroll_revision = viewport.scroll_revision.wrapping_add(1).max(1);
+        Self(Some(FileScrollByEvent {
+            revision: viewport.scroll_revision,
             lines: top as i32 - previous as i32,
-        })
+        }))
     }
 }
 
-pub(crate) struct FileViewportScroll<'a>(pub(crate) &'a FileViewport);
+pub(crate) struct AutoscrollTarget(pub(crate) Option<u32>);
 
-impl FileViewportScroll<'_> {
-    pub(crate) fn visible_rows(&self, edit: &mut EditItem<'_, '_>) -> u32 {
-        edit.wrapped_view(self.0).total_rows()
-    }
-
-    pub(crate) fn autoscroll(&self, edit: &mut EditItem<'_, '_>) -> Option<u32> {
-        if self.0.rows == 0 {
-            return None;
+impl From<(&FileViewport, &mut EditItem<'_, '_>)> for AutoscrollTarget {
+    fn from((viewport, edit): (&FileViewport, &mut EditItem<'_, '_>)) -> Self {
+        if viewport.rows == 0 {
+            return Self(None);
         }
         let cursor = edit.core.cursor_pos();
         let row = edit
-            .wrapped_view(self.0)
+            .wrapped_view(viewport)
             .position(cursor.line, cursor.col)
             .0;
-        if row < self.0.top_row {
-            return Some(row);
+        if row < viewport.top_row {
+            return Self(Some(row));
         }
-        if row >= self.0.top_row + self.0.rows as u32 {
-            return Some(row + 1 - self.0.rows as u32);
+        if row >= viewport.top_row + viewport.rows as u32 {
+            return Self(Some(row + 1 - viewport.rows as u32));
         }
-        None
+        Self(None)
     }
+}
 
-    pub(crate) fn follow_scrolled_cursor(&self, edit: &mut EditItem<'_, '_>) -> bool {
-        if self.0.rows == 0 {
-            return false;
+pub(crate) struct ScrolledCursorMoved(pub(crate) bool);
+
+impl From<(&FileViewport, &mut EditItem<'_, '_>)> for ScrolledCursorMoved {
+    fn from((viewport, edit): (&FileViewport, &mut EditItem<'_, '_>)) -> Self {
+        if viewport.rows == 0 {
+            return Self(false);
         }
         let cursor = edit.core.cursor_pos();
-        let top = self.0.top_row;
-        let bottom = top + self.0.rows as u32 - 1;
+        let top = viewport.top_row;
+        let bottom = top + viewport.rows as u32 - 1;
         let row = edit
-            .wrapped_view(self.0)
+            .wrapped_view(viewport)
             .position(cursor.line, cursor.col)
             .0;
         let wanted = if row < top {
@@ -114,62 +120,45 @@ impl FileViewportScroll<'_> {
         } else if row > bottom {
             bottom
         } else {
-            return false;
+            return Self(false);
         };
-        let Some(line) = edit.wrapped_view(self.0).line_at(wanted) else {
-            return false;
+        let Some(line) = edit.wrapped_view(viewport).line_at(wanted) else {
+            return Self(false);
         };
         if line == cursor.line {
-            return false;
+            return Self(false);
         }
         let col = edit.core.char_at_cell(line as usize, cursor.col);
-        let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
-            .coords_to_char(line as usize, col);
+        let at = TextBufferOps(&edit.core.buffer).coords_to_char(line as usize, col);
         if edit.core.mode.value.is_visual() {
             let anchor = edit.core.primary().anchor;
             edit.core.carets.selections = vec![Selection { anchor, head: at }];
-            return true;
+            return Self(true);
         }
         edit.core.collapse_carets();
         edit.core.set_caret(at);
-        true
-    }
-
-    pub(crate) fn left_render_band(&self, previous_top: u32) -> bool {
-        let rows = self.0.top_row.abs_diff(previous_top);
-        let overscan =
-            Overscan::new(self.0.rows, EDITOR_OVERSCAN_K, OVERSCAN_FLOOR, OVERSCAN_CAP).rows();
-        rows > overscan / 2
+        Self(true)
     }
 }
 
-pub(crate) struct FileViewportPatcher<'a>(pub(crate) &'a FileViewport);
+const STICKY_SCROLL_DEPTH: usize = 5;
 
-impl FileViewportPatcher<'_> {
-    const STICKY_SCROLL_DEPTH: usize = 5;
+pub(crate) struct ViewportPatch(pub(crate) FileViewportPatch);
 
-    fn highlight_window(&self, edit: &mut EditItem<'_, '_>) -> (u32, u16) {
-        let wrap = edit.wrapped_view(self.0);
-        let visible = wrap.total_rows();
-        let (first_row, end_row) = ScrollWindow::new(visible, self.0.top_row, self.0.rows).range();
-        let overscan =
-            Overscan::new(self.0.rows, EDITOR_OVERSCAN_K, OVERSCAN_FLOOR, OVERSCAN_CAP).rows();
-        let from = first_row.saturating_sub(overscan);
-        let to = end_row.saturating_add(overscan).min(visible);
-        let first_line = wrap.line_at(from).unwrap_or(0);
-        let last_line = wrap.line_at(to.saturating_sub(1)).unwrap_or(first_line);
-        let rows = last_line.saturating_sub(first_line).saturating_add(1);
-        (first_line, rows.min(u16::MAX as u32) as u16)
-    }
-
-    pub(crate) fn patch(&self, edit: &mut EditItem<'_, '_>) -> FileViewportPatch {
-        let total = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer).len_lines() as u32;
-        let wrap = edit.wrapped_view(self.0);
+impl From<(&FileViewport, &mut EditItem<'_, '_>)> for ViewportPatch {
+    fn from((viewport, edit): (&FileViewport, &mut EditItem<'_, '_>)) -> Self {
+        let total = TextBufferOps(&edit.core.buffer).len_lines() as u32;
+        let wrap = edit.wrapped_view(viewport);
         let (visible, wrap_columns) = (wrap.total_rows(), wrap.columns());
         let (visible_first, visible_end) =
-            ScrollWindow::new(visible, self.0.top_row, self.0.rows).range();
-        let overscan =
-            Overscan::new(self.0.rows, EDITOR_OVERSCAN_K, OVERSCAN_FLOOR, OVERSCAN_CAP).rows();
+            ScrollWindow::new(visible, viewport.top_row, viewport.rows).range();
+        let overscan = Overscan::new(
+            viewport.rows,
+            EDITOR_OVERSCAN_K,
+            OVERSCAN_FLOOR,
+            OVERSCAN_CAP,
+        )
+        .rows();
         let first_row = visible_first.saturating_sub(overscan);
         let end_row = (visible_end + overscan).min(visible);
         let visible_top = wrap.line_at(visible_first);
@@ -180,21 +169,21 @@ impl FileViewportPatcher<'_> {
             layouts.first().map(|layout| layout.line_no),
             layouts.last().map(|layout| layout.line_no),
         ) {
-            let mut window = crate::host::edit::highlight_cache::HighlightCacheMut(&mut edit.hl)
-                .line_window(
-                    &edit.core.buffer.rope,
-                    first_line as usize,
-                    last_line as usize + 1,
-                );
+            let mut window = HighlightedLines::from((
+                &mut *edit.hl,
+                &edit.core.buffer.rope,
+                first_line as usize,
+                last_line as usize + 1,
+            ))
+            .0;
             let indent_width = edit.indent_width();
             for layout in &layouts {
-                let index = (layout.line_no - first_line) as usize;
-                let Some(line) = window.get_mut(index) else {
+                let Some(line) = window.get_mut((layout.line_no - first_line) as usize) else {
                     continue;
                 };
                 let mut line = std::mem::take(line);
-                line.fold = crate::host::fold::FoldStateOps(&edit.folds).gutter(layout.line_no);
-                line.indent_levels = crate::host::fold::FoldIndent(&edit.core.buffer.rope)
+                line.fold = LineFoldGutter::from((&*edit.folds, layout.line_no)).0;
+                line.indent_levels = FoldIndent(&edit.core.buffer.rope)
                     .levels(indent_width, layout.line_no as usize);
                 lines.push(line);
             }
@@ -202,24 +191,20 @@ impl FileViewportPatcher<'_> {
         let mut sticky = Vec::new();
         if let Some(top) = visible_top {
             let indent_width = edit.indent_width();
-            for header in
-                crate::host::fold::FoldStateOps(&edit.folds).sticky(top, Self::STICKY_SCROLL_DEPTH)
-            {
+            for header in StickyFoldHeaders::from((&*edit.folds, top, STICKY_SCROLL_DEPTH)).0 {
                 let at = header as usize;
                 let mut window =
-                    crate::host::edit::highlight_cache::HighlightCacheMut(&mut edit.hl)
-                        .line_window(&edit.core.buffer.rope, at, at + 1);
+                    HighlightedLines::from((&mut *edit.hl, &edit.core.buffer.rope, at, at + 1)).0;
                 if window.is_empty() {
                     continue;
                 }
                 let mut line = window.remove(0);
-                line.fold = crate::host::fold::FoldStateOps(&edit.folds).gutter(header);
-                line.indent_levels =
-                    crate::host::fold::FoldIndent(&edit.core.buffer.rope).levels(indent_width, at);
+                line.fold = LineFoldGutter::from((&*edit.folds, header)).0;
+                line.indent_levels = FoldIndent(&edit.core.buffer.rope).levels(indent_width, at);
                 sticky.push(line);
             }
         }
-        FileViewportPatch {
+        Self(FileViewportPatch {
             first_row,
             total_rows: visible,
             total_lines: total,
@@ -227,7 +212,7 @@ impl FileViewportPatcher<'_> {
             layouts,
             lines,
             sticky,
-        }
+        })
     }
 }
 
@@ -261,7 +246,7 @@ fn render(
     };
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
         entity,
-        &FileViewportPatcher(viewport).patch(&mut edit),
+        &ViewportPatch::from((viewport, &mut edit)).0,
     ));
 }
 
@@ -290,11 +275,29 @@ fn render_cursor(
     let Ok((mut edit, keymap, viewport)) = views.get_mut(entity) else {
         return;
     };
-    let total = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer).len_lines() as u32;
-    let view = crate::host::fold::FoldStateOps(&edit.folds).view(total);
+    let total = TextBufferOps(&edit.core.buffer).len_lines() as u32;
+    let view = FoldView::from((&*edit.folds, total));
     let source_primary = edit.core.cursor_pos();
     let mut primary = source_primary;
-    let (span_first, span_rows) = FileViewportPatcher(viewport).highlight_window(&mut edit);
+    let (span_first, span_rows) = {
+        let wrap = edit.wrapped_view(viewport);
+        let visible = wrap.total_rows();
+        let (first_row, end_row) =
+            ScrollWindow::new(visible, viewport.top_row, viewport.rows).range();
+        let overscan = Overscan::new(
+            viewport.rows,
+            EDITOR_OVERSCAN_K,
+            OVERSCAN_FLOOR,
+            OVERSCAN_CAP,
+        )
+        .rows();
+        let from = first_row.saturating_sub(overscan);
+        let to = end_row.saturating_add(overscan).min(visible);
+        let first_line = wrap.line_at(from).unwrap_or(0);
+        let last_line = wrap.line_at(to.saturating_sub(1)).unwrap_or(first_line);
+        let rows = last_line.saturating_sub(first_line).saturating_add(1);
+        (first_line, rows.min(u16::MAX as u32) as u16)
+    };
     let raw_selections = edit
         .core
         .sel_spans(span_first, span_rows)
@@ -373,7 +376,7 @@ fn rehighlight_on_color_scheme(
     let dark = matches!(change.0, vmux_setting::ResolvedScheme::Dark);
     scheme.dark = dark;
     for (entity, mut edit) in &mut views {
-        crate::host::edit::highlight_cache::HighlightCacheMut(&mut edit.hl).set_dark(dark);
+        let _ = HighlightSchemeUpdated::from((&mut *edit.hl, dark));
         if edit.is_note() {
             edit.refresh_parsed_note();
             commands.trigger(super::note::RenderRequest::new(entity));
@@ -398,10 +401,11 @@ fn sync_wrap_settings(
         viewport.word_wrap_column = wanted_column;
         viewport.top_row = 0;
         if let Some(mut edit) = edit {
-            let wanted = FileViewportScroll(&viewport).autoscroll(&mut edit);
+            let wanted = AutoscrollTarget::from((&*viewport, &mut edit)).0;
             viewport.top_row = showing;
             if viewport.rows > 0 {
-                if let Some(scroll) = FileViewportMut(&mut viewport).set_top(wanted.unwrap_or(0))
+                if let Some(scroll) =
+                    ViewportScrollDelta::from((&mut *viewport, wanted.unwrap_or(0))).0
                     && browsers.can_emit_to(&entity)
                 {
                     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &scroll));
@@ -452,7 +456,7 @@ fn file_scroll(
     let Ok((mut edit, mut viewport)) = views.get_mut(entity) else {
         return;
     };
-    let visible = FileViewportScroll(&viewport).visible_rows(&mut edit);
+    let visible = edit.wrapped_view(&viewport).total_rows();
     viewport.top_row = ScrollWindow::new(visible, event.top_row, viewport.rows).top();
     edit.core.viewport.top_row = viewport.top_row;
     if !event.needs_rows {
@@ -473,11 +477,10 @@ fn file_fold_toggle(
         return;
     };
     let caret_line = edit.core.cursor_pos().line;
-    crate::host::fold::FoldStateMut(&mut edit.folds).toggle_header(line);
+    let _ = FoldHeaderToggled::from((&mut *edit.folds, line));
     edit.sync_fold_view();
-    if let Some(header) = crate::host::fold::FoldStateOps(&edit.folds).hiding_header(caret_line) {
-        let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
-            .line_to_char(header as usize);
+    if let Some(header) = HidingFoldHeader::from((&*edit.folds, caret_line)).0 {
+        let at = TextBufferOps(&edit.core.buffer).line_to_char(header as usize);
         edit.core.set_caret(at);
     }
     commands.trigger(ViewportRenderRequest::new(entity));
@@ -510,10 +513,10 @@ fn apply_lsp_folds(
             continue;
         }
         if fold.regions.is_empty() {
-            let regions = crate::host::fold::FoldIndent(&edit.core.buffer.rope).regions();
-            crate::host::fold::FoldStateMut(&mut edit.folds).set_regions(regions);
+            let regions = FoldIndent(&edit.core.buffer.rope).regions();
+            let _ = FoldRegionsUpdated::from((&mut *edit.folds, regions));
         } else {
-            crate::host::fold::FoldStateMut(&mut edit.folds).set_regions(fold.regions.clone());
+            let _ = FoldRegionsUpdated::from((&mut *edit.folds, fold.regions.clone()));
         }
         edit.sync_fold_view();
         commands.trigger(ViewportRenderRequest::new(fold.entity));
@@ -552,9 +555,8 @@ mod tests {
                 &text,
                 crate::host::edit::EditMode::Normal,
             );
-            crate::host::edit::document::CaretsMut(&mut core.carets).place(
-                crate::host::edit::buffer::TextBufferOps(&core.buffer)
-                    .coords_to_char(cursor_line, 3),
+            core.carets = crate::host::edit::document::Carets::at(
+                TextBufferOps(&core.buffer).coords_to_char(cursor_line, 3),
             );
             Self::new(
                 crate::host::editor::EditorBundle::new(
@@ -590,7 +592,7 @@ mod tests {
                 crate::host::edit::EditMode::Normal,
             );
             let mut folds = crate::host::fold::FoldState::default();
-            crate::host::fold::FoldStateMut(&mut folds).set_indented(&core.buffer.rope);
+            let _ = FoldRegionsUpdated::from((&mut folds, &core.buffer.rope));
             let mut fixture = Self::new(
                 crate::host::editor::EditorBundle::new(core, HighlightCache::new(&path), folds),
                 FileViewport {
@@ -645,7 +647,7 @@ mod tests {
         }
 
         fn edit(&mut self) -> EditItem<'_, 'static> {
-            crate::host::editor::EditorOps::get_mut(&mut self.world, self.entity).unwrap()
+            crate::host::editor::Edit::get_mut(&mut self.world, self.entity).unwrap()
         }
 
         fn viewport(&self) -> FileViewport {
@@ -661,7 +663,7 @@ mod tests {
         fn follow_scrolled_cursor(&mut self) -> bool {
             let viewport = self.viewport();
             let mut edit = self.edit();
-            FileViewportScroll(&viewport).follow_scrolled_cursor(&mut edit)
+            ScrolledCursorMoved::from((&viewport, &mut edit)).0
         }
 
         fn cursor_line(&mut self) -> u32 {
@@ -671,7 +673,7 @@ mod tests {
         fn patch(&mut self) -> FileViewportPatch {
             let viewport = self.viewport();
             let mut edit = self.edit();
-            FileViewportPatcher(&viewport).patch(&mut edit)
+            ViewportPatch::from((&viewport, &mut edit)).0
         }
 
         fn paired(patch: &FileViewportPatch) -> bool {
@@ -685,9 +687,9 @@ mod tests {
     fn collapsed_region_is_hidden_from_the_window() {
         let rope = Rope::from_str("fn a() {\n    x;\n    y;\n}\nz;\n");
         let mut folds = crate::host::fold::FoldState::default();
-        crate::host::fold::FoldStateMut(&mut folds).set_indented(&rope);
-        crate::host::fold::FoldStateMut(&mut folds).close(0);
-        let view = crate::host::fold::FoldStateOps(&folds).view(rope.len_lines() as u32);
+        let _ = FoldRegionsUpdated::from((&mut folds, &rope));
+        let _ = crate::host::fold::FoldClosed::from((&mut folds, 0));
+        let view = FoldView::from((&folds, rope.len_lines() as u32));
         let visible = view.lines_for_window(0, view.visible_count());
 
         assert!(visible.contains(&0));
@@ -739,7 +741,7 @@ mod tests {
             120
         );
         assert_eq!(
-            crate::host::editor::EditorOps::read(app.world(), entity)
+            crate::host::editor::Edit::read(app.world(), entity)
                 .unwrap()
                 .core
                 .viewport
@@ -774,7 +776,8 @@ mod tests {
                 if collapsed {
                     let mut edit = fixture.edit();
                     for header in (0..400).step_by(8) {
-                        crate::host::fold::FoldStateMut(&mut edit.folds).close(header as u32);
+                        let _ =
+                            crate::host::fold::FoldClosed::from((&mut *edit.folds, header as u32));
                     }
                     edit.sync_fold_view();
                 }
@@ -799,7 +802,7 @@ mod tests {
         let mut fixture = Fixture::nested_file(400);
         fixture.scrolled(300, 100);
         let mut edit = fixture.edit();
-        let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer).coords_to_char(316, 0);
+        let at = TextBufferOps(&edit.core.buffer).coords_to_char(316, 0);
         edit.core.set_caret(at);
 
         for command in [
@@ -808,11 +811,13 @@ mod tests {
         ] {
             let mut edit = fixture.edit();
             edit.core.apply(command);
-            let (line, _) = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
-                .char_to_coords(edit.core.primary().head);
-            crate::host::edit::highlight_cache::HighlightCacheMut(&mut edit.hl)
-                .invalidate_from(line.saturating_sub(1));
-            crate::host::fold::FoldStateMut(&mut edit.folds).set_indented(&edit.core.buffer.rope);
+            let (line, _) =
+                TextBufferOps(&edit.core.buffer).char_to_coords(edit.core.primary().head);
+            let _ = crate::host::edit::highlight_cache::HighlightInvalidated::from((
+                &mut *edit.hl,
+                line.saturating_sub(1),
+            ));
+            let _ = FoldRegionsUpdated::from((&mut *edit.folds, &edit.core.buffer.rope));
             edit.sync_fold_view();
             assert!(Fixture::paired(&fixture.patch()));
         }

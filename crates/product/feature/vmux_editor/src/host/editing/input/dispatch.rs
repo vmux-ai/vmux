@@ -127,7 +127,8 @@ fn decode<T: SyntaxInput>(
         && modes
             .single()
             .is_ok_and(|mode| mode.0 == FileViewMode::Note)
-        && let Some(blocks) = cache.and_then(|c| crate::host::editor::EditorOps(c).note_blocks())
+        && let Some(blocks) =
+            cache.and_then(|c| c.parsed_note.as_ref().map(|note| note.blocks.as_slice()))
     {
         decoded = input.remapped(decoded, blocks, core.cursor_pos().line);
     }

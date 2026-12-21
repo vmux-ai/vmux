@@ -144,8 +144,10 @@ fn putting_in_normal_mode_lands_on_the_last_pasted_character() {
     let mut c_fixture = Fixture::new("ab\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    crate::edit::register::RegistersMut(&mut c.registers)
-        .set_unnamed(RegisterValue::charwise("XY"));
+    c.registers.slots.insert(
+        crate::edit::register::Registers::UNNAMED,
+        RegisterValue::charwise("XY"),
+    );
     c.set_caret(0);
     c.apply(Fixture::put(false));
 

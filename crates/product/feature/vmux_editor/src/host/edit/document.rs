@@ -29,8 +29,10 @@ pub struct Document {
 impl Document {
     pub fn new(path: PathBuf, language: String, text: &str, mode: EditMode) -> Self {
         let buffer = TextBuffer::from_text(path, language, text);
-        let fold_view = crate::host::fold::FoldStateOps(&crate::fold::FoldState::default())
-            .view(crate::host::edit::buffer::TextBufferOps(&buffer).len_lines() as u32);
+        let fold_view = crate::fold::FoldView::from((
+            &crate::fold::FoldState::default(),
+            crate::host::edit::buffer::TextBufferOps(&buffer).len_lines() as u32,
+        ));
         let tree = History::new(buffer.rope.clone(), vec![Selection::caret(0)], 0);
         Self {
             buffer,
@@ -82,13 +84,14 @@ impl Default for Carets {
     }
 }
 
-pub struct CaretsMut<'a>(pub &'a mut Carets);
-
-impl CaretsMut<'_> {
-    pub fn place(self, at: usize) {
-        self.0.selections = vec![Selection::caret(at)];
-        self.0.active = 0;
-        self.0.memory = vec![CaretMemory::default()];
+impl Carets {
+    pub fn at(at: usize) -> Self {
+        Self {
+            selections: vec![Selection::caret(at)],
+            active: 0,
+            memory: vec![CaretMemory::default()],
+            block_insert: None,
+        }
     }
 }
 
@@ -104,15 +107,6 @@ pub struct Viewport {
     pub fold_view: crate::fold::FoldView,
 }
 
-pub(crate) struct ViewportMut<'a>(pub(crate) &'a mut Viewport);
-
-impl ViewportMut<'_> {
-    pub(crate) fn sync(self, viewport: &crate::host::viewport::FileViewport) {
-        self.0.rows = viewport.rows;
-        self.0.top_row = viewport.top_row;
-    }
-}
-
 #[derive(Component)]
 pub struct Revision {
     pub identity: uuid::Uuid,
@@ -123,14 +117,15 @@ pub struct Revision {
     pub dirty: bool,
 }
 
-pub(super) struct RevisionMut<'a>(pub(super) &'a mut Revision);
+pub(super) struct RevisionChanged;
 
-impl RevisionMut<'_> {
-    pub(super) fn change(self) {
-        self.0.content = uuid::Uuid::new_v4();
-        self.0.current = self.0.next;
-        self.0.next = self.0.next.wrapping_add(1).max(1);
-        self.0.dirty = self.0.saved != Some(self.0.current);
+impl From<&mut Revision> for RevisionChanged {
+    fn from(revision: &mut Revision) -> Self {
+        revision.content = uuid::Uuid::new_v4();
+        revision.current = revision.next;
+        revision.next = revision.next.wrapping_add(1).max(1);
+        revision.dirty = revision.saved != Some(revision.current);
+        Self
     }
 }
 

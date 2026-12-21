@@ -2,44 +2,40 @@ use crate::edit::buffer::TextBuffer;
 use crate::edit::command::Motion;
 use crate::edit::text_object::TextObjectKind;
 use crate::fold::FoldView;
-use crate::host::edit::buffer::{BufferOps, TextBufferOps};
+use crate::host::edit::buffer::{NextGrapheme, PrevGrapheme, TextBufferOps};
 
-struct CharFinder<'a>(&'a TextBuffer);
+struct CharMatch(Option<usize>);
 
-impl CharFinder<'_> {
-    fn find(
-        &self,
-        from: usize,
-        ch: char,
-        forward: bool,
-        till: bool,
-        count: usize,
-    ) -> Option<usize> {
-        let (line, _) = TextBufferOps(self.0).char_to_coords(from);
-        let base = TextBufferOps(self.0).line_to_char(line);
-        let len = TextBufferOps(self.0).line_len_chars(line);
+impl From<(&TextBuffer, usize, char, bool, bool, usize)> for CharMatch {
+    fn from(
+        (buffer, from, ch, forward, till, count): (&TextBuffer, usize, char, bool, bool, usize),
+    ) -> Self {
+        let ops = TextBufferOps(buffer);
+        let (line, _) = ops.char_to_coords(from);
+        let base = ops.line_to_char(line);
+        let len = ops.line_len_chars(line);
         let column = from - base;
         let mut remaining = count.max(1);
         if forward {
             for index in (column + 1)..len {
-                if self.0.rope.char(base + index) == ch {
+                if buffer.rope.char(base + index) == ch {
                     remaining -= 1;
                     if remaining == 0 {
-                        return Some(base + if till { index - 1 } else { index });
+                        return Self(Some(base + if till { index - 1 } else { index }));
                     }
                 }
             }
         } else {
             for index in (0..column).rev() {
-                if self.0.rope.char(base + index) == ch {
+                if buffer.rope.char(base + index) == ch {
                     remaining -= 1;
                     if remaining == 0 {
-                        return Some(base + if till { index + 1 } else { index });
+                        return Self(Some(base + if till { index + 1 } else { index }));
                     }
                 }
             }
         }
-        None
+        Self(None)
     }
 }
 
@@ -69,8 +65,8 @@ impl<'a> MotionResolver<'a> {
         let ops = TextBufferOps(self.buffer);
         let len = ops.len_chars();
         Some(match motion {
-            Motion::Left => BufferOps(self.buffer).prev_grapheme(from),
-            Motion::Right => BufferOps(self.buffer).next_grapheme(from).min(len),
+            Motion::Left => PrevGrapheme::from((self.buffer, from)).0,
+            Motion::Right => NextGrapheme::from((self.buffer, from)).0.min(len),
             Motion::LeftBounded => self.line_left(from),
             Motion::RightBounded => self.line_right(from),
             Motion::Up => self.vertical(from, -1),
@@ -98,10 +94,9 @@ impl<'a> MotionResolver<'a> {
             Motion::BigWordEndPrev => self.word_end_prev(from, true),
             Motion::LastNonBlank => self.last_non_blank(from),
             Motion::Column(column) => {
-                let (line, _) = TextBufferOps(self.buffer).char_to_coords(from);
-                let start = TextBufferOps(self.buffer).line_to_char(line);
-                (start + column.saturating_sub(1))
-                    .min(start + TextBufferOps(self.buffer).line_len_chars(line))
+                let line = ops.char_to_coords(from).0;
+                let start = ops.line_to_char(line);
+                (start + column.saturating_sub(1)).min(start + ops.line_len_chars(line))
             }
             Motion::HalfPageUp => self.vertical(from, -((self.rows.max(2) / 2) as i64)),
             Motion::HalfPageDown => self.vertical(from, (self.rows.max(2) / 2) as i64),
@@ -124,7 +119,7 @@ impl<'a> MotionResolver<'a> {
         if start == end {
             start
         } else {
-            at.clamp(start, BufferOps(self.buffer).prev_grapheme(end))
+            at.clamp(start, PrevGrapheme::from((self.buffer, end)).0)
         }
     }
 
@@ -221,7 +216,7 @@ impl<'a> MotionResolver<'a> {
         till: bool,
         count: usize,
     ) -> Option<usize> {
-        CharFinder(self.buffer).find(from, ch, forward, till, count)
+        CharMatch::from((self.buffer, from, ch, forward, till, count)).0
     }
 
     fn vertical(&self, from: usize, delta: i64) -> usize {
@@ -236,7 +231,7 @@ impl<'a> MotionResolver<'a> {
         if column == 0 {
             start
         } else {
-            BufferOps(self.buffer).prev_grapheme(from).max(start)
+            PrevGrapheme::from((self.buffer, from)).0.max(start)
         }
     }
 
@@ -247,11 +242,11 @@ impl<'a> MotionResolver<'a> {
         if end == start {
             return start;
         }
-        let last = BufferOps(self.buffer).prev_grapheme(end);
+        let last = PrevGrapheme::from((self.buffer, end)).0;
         if from >= last {
             last
         } else {
-            BufferOps(self.buffer).next_grapheme(from).min(last)
+            NextGrapheme::from((self.buffer, from)).0.min(last)
         }
     }
 

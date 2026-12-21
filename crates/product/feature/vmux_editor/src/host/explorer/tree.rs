@@ -87,7 +87,7 @@ pub(super) struct ExplorerTreeLookup<'w, 's> {
 impl ExplorerTreeLookup<'_, '_> {
     pub(super) fn create_parent(&self, tree: Entity, selected: &Path) -> Option<PathBuf> {
         let tree_state = self.trees.get(tree).ok()?;
-        let root = super::ExplorerTreeOps(tree_state).root();
+        let root = tree_state.root.as_path();
         if selected.as_os_str().is_empty() {
             return Some(root.to_path_buf());
         }
@@ -152,7 +152,7 @@ impl ExplorerTreeActions<'_, '_> {
         let Ok((_, mut tree)) = self.trees.get_mut(tree_entity) else {
             return false;
         };
-        super::ExplorerTreeMut(&mut tree).use_now();
+        tree.used = std::time::Instant::now();
         let mut changed = false;
         match existing {
             Some((dir_entity, expanded, has_entries, is_loading)) => {
@@ -163,7 +163,7 @@ impl ExplorerTreeActions<'_, '_> {
                     changed = true;
                 }
                 if force || (!is_loading && !has_entries) {
-                    let generation = super::ExplorerTreeMut(&mut tree).next_generation();
+                    let generation = super::ExplorerTreeGeneration::from(&mut *tree).0;
                     self.commands
                         .entity(dir_entity)
                         .insert(ExplorerDirectoryLoading { generation });
@@ -177,7 +177,7 @@ impl ExplorerTreeActions<'_, '_> {
                 }
             }
             None => {
-                let generation = super::ExplorerTreeMut(&mut tree).next_generation();
+                let generation = super::ExplorerTreeGeneration::from(&mut *tree).0;
                 let mut spawned = self.commands.spawn((
                     ChildOf(tree_entity),
                     ExplorerDirectory {
@@ -232,10 +232,9 @@ impl ExplorerTreeActions<'_, '_> {
         };
         for entry in *entries {
             let path = Path::new(&entry.path);
-            let (expanded, loading) = match index.get(path) {
-                Some((expanded, loading, _)) => (entry.is_dir && *expanded, *loading),
-                None => (false, false),
-            };
+            let (expanded, loading) = index
+                .get(path)
+                .map_or((false, false), |(e, l, _)| (entry.is_dir && *e, *l));
             rows.push(TreeRow {
                 name: entry.name.clone(),
                 path: entry.path.clone(),
@@ -257,14 +256,13 @@ impl ExplorerTreeActions<'_, '_> {
         state: &mut ExplorerState,
         tree_entity: Entity,
     ) {
-        let root = match self.trees.get(tree_entity) {
-            Ok((_, tree)) => super::ExplorerTreeOps(tree).root().to_path_buf(),
-            Err(_) => return,
+        let Ok((_, tree)) = self.trees.get(tree_entity) else {
+            return;
         };
-        let current_dir = if current.is_dir() {
-            current
-        } else {
-            current.parent().unwrap_or(current)
+        let root = tree.root.clone();
+        let current_dir = match current.is_dir() {
+            true => current,
+            false => current.parent().unwrap_or(current),
         };
         let Ok(relative) = current_dir.strip_prefix(&root) else {
             return;
@@ -275,11 +273,12 @@ impl ExplorerTreeActions<'_, '_> {
             dir.push(component);
             tree_changed |= self.ensure_and_load(tree_entity, &dir, true, false);
         }
-        if tree_changed {
-            self.commands.trigger(ExplorerTreeChanged(tree_entity));
-            state.focus_path = Some(current.to_path_buf());
-            self.commands.entity(entity).insert(ExplorerTreeDirty);
+        if !tree_changed {
+            return;
         }
+        self.commands.trigger(ExplorerTreeChanged(tree_entity));
+        state.focus_path = Some(current.to_path_buf());
+        self.commands.entity(entity).insert(ExplorerTreeDirty);
     }
 
     fn focus(
@@ -292,7 +291,7 @@ impl ExplorerTreeActions<'_, '_> {
         if !self.browsers.can_emit_to(&entity) {
             return;
         }
-        let effect = super::ExplorerStateMut(state).focus_effect(current, reveal);
+        let effect = super::ExplorerFocusEffect::from((state, current, reveal)).0;
         self.commands
             .trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &effect));
     }

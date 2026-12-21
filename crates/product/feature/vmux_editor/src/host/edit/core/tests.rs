@@ -213,9 +213,7 @@ impl EditCoreItem<'_, '_> {
                     caret,
                 );
                 self.checkpoint(Group::Other);
-                let len = crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars();
-                crate::host::edit::buffer::TextBufferMut(&mut self.buffer).remove(0..len);
-                crate::host::edit::buffer::TextBufferMut(&mut self.buffer).insert(0, &t);
+                self.buffer.rope = ropey::Rope::from_str(&t);
                 self.navigation.marks.clear();
                 self.set_caret(next_caret);
                 text_changed = true;
@@ -242,7 +240,7 @@ impl EditCoreItem<'_, '_> {
                     if head > 0 {
                         self.checkpoint(Group::Delete);
                         let prev =
-                            crate::host::edit::buffer::BufferOps(&self.buffer).prev_grapheme(head);
+                            crate::host::edit::buffer::PrevGrapheme::from((&*self.buffer, head)).0;
                         self.buf_remove(prev..head);
                         self.set_caret(prev);
                         text_changed = true;
@@ -259,7 +257,7 @@ impl EditCoreItem<'_, '_> {
                     if head < crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars() {
                         self.checkpoint(Group::Delete);
                         let next =
-                            crate::host::edit::buffer::BufferOps(&self.buffer).next_grapheme(head);
+                            crate::host::edit::buffer::NextGrapheme::from((&*self.buffer, head)).0;
                         self.buf_remove(head..next);
                         text_changed = true;
                     }
@@ -366,33 +364,42 @@ impl EditCoreItem<'_, '_> {
                 }
             }
             EditCommand::Undo => {
-                if let Some(state) = crate::edit::undo::HistoryMut(&mut self.history).undo(
+                if let Some(state) = crate::edit::undo::HistoryUndo::from((
+                    &mut *self.history,
                     &self.buffer.rope,
-                    &self.carets.selections,
+                    self.carets.selections.as_slice(),
                     self.revision.current,
-                ) {
+                ))
+                .0
+                {
                     self.restore(state);
                     text_changed = true;
                 }
             }
             EditCommand::Redo => {
-                if let Some(state) = crate::edit::undo::HistoryMut(&mut self.history).redo(
+                if let Some(state) = crate::edit::undo::HistoryRedo::from((
+                    &mut *self.history,
                     &self.buffer.rope,
-                    &self.carets.selections,
+                    self.carets.selections.as_slice(),
                     self.revision.current,
-                ) {
+                ))
+                .0
+                {
                     self.restore(state);
                     text_changed = true;
                 }
             }
             EditCommand::UndoTime { forward, count } => {
-                if let Some(state) = crate::edit::undo::HistoryMut(&mut self.history).step_time(
+                if let Some(state) = crate::edit::undo::HistoryTimeStep::from((
+                    &mut *self.history,
                     &self.buffer.rope,
-                    &self.carets.selections,
+                    self.carets.selections.as_slice(),
                     self.revision.current,
                     forward,
                     count,
-                ) {
+                ))
+                .0
+                {
                     self.restore(state);
                     text_changed = true;
                 }
@@ -434,8 +441,11 @@ impl EditCoreItem<'_, '_> {
                 let span = self.ex_range(range);
                 if span.start < span.end {
                     let text: String = self.buffer.rope.slice(span.clone()).chars().collect();
-                    crate::edit::register::RegistersMut(&mut self.registers)
-                        .write_delete(None, RegisterValue::linewise(text));
+                    let _ = crate::edit::register::RegisterDelete::from((
+                        &mut *self.registers,
+                        None,
+                        RegisterValue::linewise(text),
+                    ));
                     self.checkpoint(Group::Other);
                     self.buf_remove(span.clone());
                     let at = span
@@ -450,8 +460,11 @@ impl EditCoreItem<'_, '_> {
                 if span.start < span.end {
                     let text: String = self.buffer.rope.slice(span).chars().collect();
                     let value = RegisterValue::linewise(text);
-                    crate::edit::register::RegistersMut(&mut self.registers)
-                        .write_yank(None, value.clone());
+                    let _ = crate::edit::register::RegisterYank::from((
+                        &mut *self.registers,
+                        None,
+                        value.clone(),
+                    ));
                     yank = Some(value);
                 }
             }
@@ -572,8 +585,8 @@ impl EditCoreItem<'_, '_> {
                 {
                     self.set_active(Selection {
                         anchor: r.start,
-                        head: crate::host::edit::buffer::BufferOps(&self.buffer)
-                            .prev_grapheme(r.end),
+                        head: crate::host::edit::buffer::PrevGrapheme::from((&*self.buffer, r.end))
+                            .0,
                     });
                 }
             }

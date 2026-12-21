@@ -44,7 +44,7 @@ fn deferred_folds_refuse_edits_reopen_and_server_replacement_after_response_deli
         match change {
             0 => {}
             1 => {
-                crate::host::editor::EditorOps::get_mut(fixture.app.world_mut(), fixture.view)
+                crate::host::editor::Edit::get_mut(fixture.app.world_mut(), fixture.view)
                     .unwrap()
                     .core
                     .apply(crate::edit::EditCommand::InsertText("mine".into()));
@@ -86,7 +86,7 @@ fn deferred_folds_refuse_edits_reopen_and_server_replacement_after_response_deli
             Vec::new()
         };
         assert_eq!(
-            crate::host::editor::EditorOps::read(fixture.app.world(), fixture.view)
+            crate::host::editor::Edit::read(fixture.app.world(), fixture.view)
                 .unwrap()
                 .folds
                 .regions,
@@ -148,7 +148,7 @@ fn queued_completion_guards_recheck_buffer_and_transport_before_delivery() {
         });
         match changed {
             1 => {
-                crate::host::editor::EditorOps::get_mut(fixture.app.world_mut(), fixture.view)
+                crate::host::editor::Edit::get_mut(fixture.app.world_mut(), fixture.view)
                     .unwrap()
                     .core
                     .apply(crate::edit::EditCommand::InsertText("mine".into()));
@@ -168,7 +168,7 @@ fn queued_completion_guards_recheck_buffer_and_transport_before_delivery() {
         }
         fixture.app.world_mut().flush();
         let text = crate::host::edit::buffer::TextBufferOps(
-            crate::host::editor::EditorOps::read(fixture.app.world(), fixture.view)
+            crate::host::editor::Edit::read(fixture.app.world(), fixture.view)
                 .unwrap()
                 .core
                 .buffer,
@@ -222,7 +222,7 @@ fn offered_commands_are_not_sent_after_edit_reopen_or_restart() {
         match change {
             0 => {}
             1 => {
-                crate::host::editor::EditorOps::get_mut(fixture.app.world_mut(), owner)
+                crate::host::editor::Edit::get_mut(fixture.app.world_mut(), owner)
                     .unwrap()
                     .core
                     .apply(crate::edit::EditCommand::InsertText("mine".into()));
@@ -283,7 +283,7 @@ fn offered_edits_keep_their_origin_until_the_action_is_picked() {
         match change {
             0 => {}
             1 => {
-                crate::host::editor::EditorOps::get_mut(fixture.app.world_mut(), fixture.view)
+                crate::host::editor::Edit::get_mut(fixture.app.world_mut(), fixture.view)
                     .unwrap()
                     .core
                     .apply(crate::edit::EditCommand::InsertText("mine".into()));

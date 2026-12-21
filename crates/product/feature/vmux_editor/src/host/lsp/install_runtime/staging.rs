@@ -13,8 +13,8 @@ use vmux_ecs::{OperationState, OperationTarget};
 use vmux_job::{JobRequest, JobResult};
 
 use super::{
-    Creating, InstallStage, Lease, Outcome, Preparing, ReleaseMetadata, Request, Resolving,
-    SelectedAsset, Source, Toolchain,
+    Creating, InstallStage, Lease, Outcome, Preparing, Progress, ReleaseMetadata, ReleaseUrl,
+    Request, Resolving, SelectedAsset, Source, Toolchain,
 };
 use crate::host::lsp::catalog::Package;
 use crate::host::lsp::package_path::PackagePath;
@@ -173,7 +173,7 @@ fn begin(
         let mut owner = commands.entity(entity);
         owner.insert((
             Lease(request.store.path().to_path_buf()),
-            super::SourceOps(&source).progress(InstallPhase::Resolving, None, "selecting source"),
+            Progress::for_source(&source, InstallPhase::Resolving, None, "selecting source"),
         ));
         if source.purl.kind == "github" {
             let Some(asset) = PlatformTarget::current().select(&source.assets).cloned() else {
@@ -283,8 +283,8 @@ fn prepared(requests: PreparedRequests<'_, '_>, mut commands: Commands) {
         if toolchain {
             continue;
         }
-        let url = match super::SourceOps(source).release_url() {
-            Ok(url) => url,
+        let url = match ReleaseUrl::try_from(source) {
+            Ok(url) => url.0,
             Err(error) => {
                 commands
                     .entity(entity)
@@ -407,7 +407,7 @@ fn release(
         }
         let (progress, updates) = crossbeam_channel::bounded(16);
         commands.entity(entity).insert((
-            super::SourceOps(source).progress(InstallPhase::Downloading, Some(0), &artifact.url),
+            Progress::for_source(source, InstallPhase::Downloading, Some(0), &artifact.url),
             Downloading(updates),
             JobRequest(Download {
                 artifact,

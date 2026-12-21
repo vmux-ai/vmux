@@ -68,7 +68,7 @@ impl FileLoadTask {
                 && (world.get::<FileBuffer>(entity).is_some()
                     || world.get::<FileDir>(entity).is_some()
                     || world.get::<FileMedia>(entity).is_some()
-                    || crate::host::editor::EditorOps::read(world, entity).is_some());
+                    || crate::host::editor::Edit::read(world, entity).is_some());
             if loaded {
                 return;
             }
@@ -462,7 +462,7 @@ fn loaded(
             continue;
         };
         if let Ok(mut revision) = revisions.get_mut(view) {
-            super::editor::FileDocumentRevisionMut(&mut revision).advance();
+            revision.0 = revision.0.wrapping_add(1).max(1);
         }
         let highlight = match heavy {
             true => HighlightCache::plain_with_scheme(path, dark),
@@ -478,10 +478,12 @@ fn loaded(
         core.buffer.encoding = text.0.encoding;
         let mut folds = crate::fold::FoldState::default();
         if !heavy {
-            crate::host::fold::FoldStateMut(&mut folds).set_indented(&core.buffer.rope);
+            let _ = crate::host::fold::FoldRegionsUpdated::from((&mut folds, &core.buffer.rope));
         }
-        core.viewport.fold_view = crate::host::fold::FoldStateOps(&folds)
-            .view(crate::host::edit::buffer::TextBufferOps(&core.buffer).len_lines() as u32);
+        core.viewport.fold_view = crate::host::fold::FoldView::from((
+            &folds,
+            crate::host::edit::buffer::TextBufferOps(&core.buffer).len_lines() as u32,
+        ));
         let editor_keymap: EditorKeymap = keymap.keymap();
         commands
             .entity(view)

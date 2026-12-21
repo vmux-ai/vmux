@@ -330,7 +330,7 @@ mod tests {
         ));
         app.update();
         assert!(app.world().get::<FileLoadTask>(view).is_none());
-        assert!(crate::host::editor::EditorOps::read(app.world(), view).is_some());
+        assert!(crate::host::editor::Edit::read(app.world(), view).is_some());
         let receipts: Vec<_> = app
             .world_mut()
             .query_filtered::<Entity, With<WrittenAt>>()
@@ -349,7 +349,7 @@ mod tests {
         FileLoadTask::settle(&mut app, view);
         assert_eq!(
             crate::host::edit::buffer::TextBufferOps(
-                crate::host::editor::EditorOps::read(app.world(), view)
+                crate::host::editor::Edit::read(app.world(), view)
                     .unwrap()
                     .core
                     .buffer

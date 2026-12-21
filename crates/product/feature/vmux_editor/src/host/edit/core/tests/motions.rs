@@ -92,14 +92,19 @@ fn screen_motions_account_for_collapsed_folds_above_top_row() {
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
     let mut folds = crate::fold::FoldState::default();
-    crate::host::fold::FoldStateMut(&mut folds).set_regions(vec![
-        crate::fold::FoldRegion { start: 1, end: 4 },
-        crate::fold::FoldRegion { start: 6, end: 8 },
-    ]);
-    crate::host::fold::FoldStateMut(&mut folds).close(1);
-    crate::host::fold::FoldStateMut(&mut folds).close(6);
-    c.viewport.fold_view = crate::host::fold::FoldStateOps(&folds)
-        .view(crate::host::edit::buffer::TextBufferOps(&c.buffer).len_lines() as u32);
+    let _ = crate::host::fold::FoldRegionsUpdated::from((
+        &mut folds,
+        vec![
+            crate::fold::FoldRegion { start: 1, end: 4 },
+            crate::fold::FoldRegion { start: 6, end: 8 },
+        ],
+    ));
+    let _ = crate::host::fold::FoldClosed::from((&mut folds, 1));
+    let _ = crate::host::fold::FoldClosed::from((&mut folds, 6));
+    c.viewport.fold_view = crate::host::fold::FoldView::from((
+        &folds,
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).len_lines() as u32,
+    ));
     c.viewport.rows = 4;
     c.viewport.top_row = 2;
 
@@ -258,10 +263,13 @@ fn block_put_inserts_a_column_on_each_line() {
     let mut c_fixture = Fixture::new("ab\ncd\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    crate::edit::register::RegistersMut(&mut c.registers).set_unnamed(RegisterValue {
-        text: "X\nY".into(),
-        kind: RegisterKind::Blockwise,
-    });
+    c.registers.slots.insert(
+        crate::edit::register::Registers::UNNAMED,
+        RegisterValue {
+            text: "X\nY".into(),
+            kind: RegisterKind::Blockwise,
+        },
+    );
     c.set_caret(0);
     c.apply(Fixture::put(true));
     assert_eq!(Fixture::text_of(&c), "Xab\nYcd\n");
@@ -272,10 +280,13 @@ fn block_put_pads_short_lines_out_to_the_column() {
     let mut c_fixture = Fixture::new("abcd\nx\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    crate::edit::register::RegistersMut(&mut c.registers).set_unnamed(RegisterValue {
-        text: "1\n2".into(),
-        kind: RegisterKind::Blockwise,
-    });
+    c.registers.slots.insert(
+        crate::edit::register::Registers::UNNAMED,
+        RegisterValue {
+            text: "1\n2".into(),
+            kind: RegisterKind::Blockwise,
+        },
+    );
     c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(0, 3));
     c.apply(Fixture::put(true));
     assert_eq!(Fixture::text_of(&c), "abc1d\nx  2\n");
@@ -445,7 +456,7 @@ fn ex_delete_removes_lines_and_yanks_them_linewise() {
     c.apply(EditCommand::ExDelete(ExRange::Lines(0, 1)));
     assert_eq!(Fixture::text_of(&c), "three\n");
     assert_eq!(
-        crate::edit::register::RegistersOps(&c.registers).read(None),
+        crate::edit::register::RegisterLookup::from((&*c.registers, None)).0,
         Some(&RegisterValue::linewise("one\ntwo\n"))
     );
 }

@@ -1,7 +1,10 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
-use super::{CompletionResult, FilePanel, FilePanelMut, ReferencesResult};
+use super::{
+    CompletionResult, FilePanel, PanelRefresh, PanelReset, PanelShowCompletion,
+    PanelShowReferences, ReferencesResult,
+};
 use crate::host::editor::{EditReadOnly, Editor, FileView};
 
 pub(super) struct UpdatesPlugin;
@@ -23,12 +26,13 @@ fn receive_completion(
     let Ok((edit, mut panel)) = panels.get_mut(trigger.event_target()) else {
         return;
     };
-    FilePanelMut(&mut panel).show_completion(
+    let _ = PanelShowCompletion::from((
+        &mut *panel,
         event.items.clone(),
         event.replace_from_col,
         event.line,
         &edit,
-    );
+    ));
     panel.origin = event.origin;
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
         trigger.event_target(),
@@ -44,7 +48,7 @@ fn receive_references(
     let Ok(mut panel) = panels.get_mut(trigger.event_target()) else {
         return;
     };
-    FilePanelMut(&mut panel).show_references(trigger.event().items.clone());
+    let _ = PanelShowReferences::from((&mut *panel, trigger.event().items.clone()));
     panel.origin = trigger.event().origin;
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
         trigger.event_target(),
@@ -63,7 +67,7 @@ fn refresh_changed(
     mut commands: Commands,
 ) {
     for (entity, edit, mut panel) in &mut panels {
-        if !FilePanelMut(&mut panel).refresh(&edit) {
+        if !PanelRefresh::from((&mut *panel, &edit)).0 {
             continue;
         }
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
@@ -75,7 +79,7 @@ fn clear_navigated(
     mut commands: Commands,
 ) {
     for (entity, mut panel) in &mut panels {
-        if !FilePanelMut(&mut panel).reset() {
+        if !PanelReset::from(&mut *panel).0 {
             continue;
         }
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));

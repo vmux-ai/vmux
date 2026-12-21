@@ -4,6 +4,7 @@ use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Commands, Entity, MessageReader, On, Query, With};
 
+use super::edit::buffer::LspEditedText;
 use super::editor::FileView;
 use super::file_lifecycle::SelfWrites;
 use crate::lsp::workspace_edit::WorkspaceEditPlan;
@@ -211,9 +212,9 @@ impl DocumentApplier<'_, '_, '_> {
             String::new(),
             &existing.updated,
         );
-        existing.updated = crate::host::edit::buffer::BufferOps(&buffer)
-            .with_lsp_edits(&document.edits)
-            .map_err(|error| format!("{}: {error}", document.path.as_path().display()))?;
+        existing.updated = LspEditedText::try_from((&buffer, document.edits.as_slice()))
+            .map_err(|error| format!("{}: {error}", document.path.as_path().display()))?
+            .0;
         Ok(())
     }
 }
@@ -278,9 +279,9 @@ impl WorkspaceEdits<'_, '_> {
         };
         let buffer =
             crate::edit::buffer::TextBuffer::from_text(path.to_path_buf(), String::new(), &source);
-        let updated = crate::host::edit::buffer::BufferOps(&buffer)
-            .with_lsp_edits(&document.edits)
-            .map_err(|error| format!("{display}: {error}"))?;
+        let updated = LspEditedText::try_from((&buffer, document.edits.as_slice()))
+            .map_err(|error| format!("{display}: {error}"))?
+            .0;
         Ok(PreparedDocument {
             identity: wanted,
             path: document.path,

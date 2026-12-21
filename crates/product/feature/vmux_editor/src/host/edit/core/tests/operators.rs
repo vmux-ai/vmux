@@ -131,7 +131,7 @@ fn delete_line_yanks_linewise_and_put_opens_a_new_line() {
     c.apply(Fixture::op(Operator::Delete, Target::Line(1)));
     assert_eq!(Fixture::text_of(&c), "one\nthree\n");
     assert_eq!(
-        crate::edit::register::RegistersOps(&c.registers).read(None),
+        crate::edit::register::RegisterLookup::from((&*c.registers, None)).0,
         Some(&RegisterValue::linewise("two\n"))
     );
     c.apply(Fixture::put(false));
@@ -312,8 +312,10 @@ fn linewise_put_before_inserts_above_the_current_line() {
     let mut c_fixture = Fixture::new("one\ntwo\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    crate::edit::register::RegistersMut(&mut c.registers)
-        .set_unnamed(RegisterValue::linewise("new\n"));
+    c.registers.slots.insert(
+        crate::edit::register::Registers::UNNAMED,
+        RegisterValue::linewise("new\n"),
+    );
     c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(1, 0));
     c.apply(Fixture::put(true));
     assert_eq!(Fixture::text_of(&c), "one\nnew\ntwo\n");
@@ -324,7 +326,10 @@ fn put_repeats_with_a_count() {
     let mut c_fixture = Fixture::new("a");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    crate::edit::register::RegistersMut(&mut c.registers).set_unnamed(RegisterValue::charwise("X"));
+    c.registers.slots.insert(
+        crate::edit::register::Registers::UNNAMED,
+        RegisterValue::charwise("X"),
+    );
     c.set_caret(0);
     c.apply(EditCommand::Put {
         before: false,
@@ -490,15 +495,20 @@ fn delete_back_is_grapheme_aware() {
 fn paste_after_vs_before_in_normal() {
     let mut c_fixture = Fixture::new("ac");
     let mut c = c_fixture.core();
-    crate::edit::register::RegistersMut(&mut c.registers).set_unnamed(RegisterValue::charwise("X"));
+    c.registers.slots.insert(
+        crate::edit::register::Registers::UNNAMED,
+        RegisterValue::charwise("X"),
+    );
     c.mode.value = EditMode::Normal;
     c.set_caret(0);
     c.apply(Fixture::put(false));
     assert_eq!(Fixture::text_of(&c), "aXc");
     let mut c2_fixture = Fixture::new("ac");
     let mut c2 = c2_fixture.core();
-    crate::edit::register::RegistersMut(&mut c2.registers)
-        .set_unnamed(RegisterValue::charwise("X"));
+    c2.registers.slots.insert(
+        crate::edit::register::Registers::UNNAMED,
+        RegisterValue::charwise("X"),
+    );
     c2.mode.value = EditMode::Normal;
     c2.set_caret(0);
     c2.apply(Fixture::put(true));
@@ -509,7 +519,10 @@ fn paste_after_vs_before_in_normal() {
 fn repeated_pastes_undo_one_at_a_time() {
     let mut c_fixture = Fixture::new("a");
     let mut c = c_fixture.core();
-    crate::edit::register::RegistersMut(&mut c.registers).set_unnamed(RegisterValue::charwise("X"));
+    c.registers.slots.insert(
+        crate::edit::register::Registers::UNNAMED,
+        RegisterValue::charwise("X"),
+    );
     c.mode.value = EditMode::Normal;
     c.set_caret(0);
     c.apply(Fixture::put(false));
@@ -535,11 +548,15 @@ fn down_skips_collapsed_body() {
     let mut c_fixture = Fixture::new("a\nb\nc\nd\ne\n");
     let mut c = c_fixture.core();
     let mut fs = crate::fold::FoldState::default();
-    crate::host::fold::FoldStateMut(&mut fs)
-        .set_regions(vec![crate::fold::FoldRegion { start: 0, end: 2 }]);
-    crate::host::fold::FoldStateMut(&mut fs).close(0);
-    c.viewport.fold_view = crate::host::fold::FoldStateOps(&fs)
-        .view(crate::host::edit::buffer::TextBufferOps(&c.buffer).len_lines() as u32);
+    let _ = crate::host::fold::FoldRegionsUpdated::from((
+        &mut fs,
+        vec![crate::fold::FoldRegion { start: 0, end: 2 }],
+    ));
+    let _ = crate::host::fold::FoldClosed::from((&mut fs, 0));
+    c.viewport.fold_view = crate::host::fold::FoldView::from((
+        &fs,
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).len_lines() as u32,
+    ));
     c.set_caret(0);
     c.apply(EditCommand::Move(Motion::Down));
     let (line, _) =
@@ -568,8 +585,10 @@ fn vertical_motion_preserves_column_across_empty_lines() {
     for mode in [EditMode::Insert, EditMode::Normal] {
         let mut c_fixture = Fixture::new("abcdefghij\n\nabcdefghij\n");
         let mut c = c_fixture.core();
-        c.viewport.fold_view = crate::host::fold::FoldStateOps(&crate::fold::FoldState::default())
-            .view(crate::host::edit::buffer::TextBufferOps(&c.buffer).len_lines() as u32);
+        c.viewport.fold_view = crate::host::fold::FoldView::from((
+            &crate::fold::FoldState::default(),
+            crate::host::edit::buffer::TextBufferOps(&c.buffer).len_lines() as u32,
+        ));
         c.mode.value = mode;
         c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(0, 5));
 

@@ -81,7 +81,7 @@ impl Fixture {
                 EditMode::Normal,
             );
             let mut folds = FoldState::default();
-            crate::host::fold::FoldStateMut(&mut folds).set_indented(&core.buffer.rope);
+            let _ = crate::host::fold::FoldRegionsUpdated::from((&mut folds, &core.buffer.rope));
             views.push(
                 app.world_mut()
                     .spawn((
@@ -155,7 +155,7 @@ impl Fixture {
     }
 
     fn regions(&mut self, index: usize, headers: &[u32]) {
-        let regions = headers
+        let regions: Vec<FoldRegion> = headers
             .iter()
             .map(|start| FoldRegion {
                 start: *start,
@@ -163,16 +163,14 @@ impl Fixture {
             })
             .collect();
         let mut editor =
-            crate::host::editor::EditorOps::get_mut(self.app.world_mut(), self.views[index])
-                .unwrap();
-        crate::host::fold::FoldStateMut(&mut editor.folds).set_regions(regions);
+            crate::host::editor::Edit::get_mut(self.app.world_mut(), self.views[index]).unwrap();
+        let _ = crate::host::fold::FoldRegionsUpdated::from((&mut *editor.folds, regions));
     }
 
     fn toggle(&mut self, index: usize, line: u32) {
         let mut editor =
-            crate::host::editor::EditorOps::get_mut(self.app.world_mut(), self.views[index])
-                .unwrap();
-        crate::host::fold::FoldStateMut(&mut editor.folds).toggle_header(line);
+            crate::host::editor::Edit::get_mut(self.app.world_mut(), self.views[index]).unwrap();
+        let _ = crate::host::fold::FoldHeaderToggled::from((&mut *editor.folds, line));
         self.app
             .world_mut()
             .entity_mut(self.views[index])
@@ -180,7 +178,7 @@ impl Fixture {
     }
 
     fn collapsed(&self, index: usize) -> std::collections::HashSet<u32> {
-        crate::host::editor::EditorOps::read(self.app.world(), self.views[index])
+        crate::host::editor::Edit::read(self.app.world(), self.views[index])
             .unwrap()
             .folds
             .collapsed
@@ -307,7 +305,7 @@ fn reloading_the_same_file_projects_its_durable_folds_into_the_new_editor() {
         EditMode::Normal,
     );
     let mut folds = FoldState::default();
-    crate::host::fold::FoldStateMut(&mut folds).set_indented(&core.buffer.rope);
+    let _ = crate::host::fold::FoldRegionsUpdated::from((&mut folds, &core.buffer.rope));
     let source = fixture
         .app
         .world_mut()

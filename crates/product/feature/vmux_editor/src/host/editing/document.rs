@@ -127,15 +127,18 @@ fn apply<T: Intent>(
         return;
     }
     if let Some(viewport) = viewport {
-        crate::host::edit::document::ViewportMut(&mut core.viewport).sync(viewport);
+        core.viewport.rows = viewport.rows;
+        core.viewport.top_row = viewport.top_row;
     }
     if T::CLIPBOARD_REGISTER
         && let Some(text) = clipboard.read(entity)
         && text != core.registers.clipboard_shadow
     {
         core.registers.clipboard_shadow.clone_from(&text);
-        crate::edit::register::RegistersMut(&mut core.registers)
-            .set_unnamed(crate::edit::RegisterValue::charwise(text));
+        core.registers.slots.insert(
+            crate::edit::register::Registers::UNNAMED,
+            crate::edit::RegisterValue::charwise(text),
+        );
     }
     if let Some(text) = request.accepted_text()
         && (text.is_empty() || !core.mode.value.accepts_text())

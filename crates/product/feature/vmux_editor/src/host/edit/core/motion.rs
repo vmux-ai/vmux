@@ -92,9 +92,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         let total = crate::host::edit::buffer::TextBufferOps(self.buffer).len_lines() as u32;
         let (line, _) = crate::host::edit::buffer::TextBufferOps(self.buffer)
             .char_to_coords(self.primary().head);
-        let row = crate::host::fold::FoldStateOps(folds)
-            .view(total)
-            .buffer_to_row(line as u32);
+        let row = crate::host::fold::FoldView::from((folds, total)).buffer_to_row(line as u32);
         if row < top {
             Some(row)
         } else if row >= top + rows as u32 {

@@ -61,45 +61,62 @@ impl Default for FileDirectoryNavigation {
     }
 }
 
-pub(crate) struct FileDirectoryNavigationOps<'a>(pub(crate) &'a FileDirectoryNavigation);
+pub(crate) struct VisibleDirEntries(pub(crate) Vec<FileDirEntry>);
 
-impl FileDirectoryNavigationOps<'_> {
-    pub(crate) fn state(&self, file: &FileView, directory: &FileDir) -> FileDirectoryState {
-        FileDirectoryState {
-            path: crate::host::editor::FileViewOps(file).directory_title(),
-            abs_path: file.path.to_string_lossy().into_owned(),
-            entries: Self::visible(&directory.entries, self.0.show_hidden),
-            parent_entries: Self::visible(&self.0.parent_entries, self.0.show_hidden),
-            selected: u32::try_from(self.0.selected).unwrap_or(u32::MAX),
-            show_hidden: self.0.show_hidden,
-        }
-    }
-
-    pub(crate) fn selected_entry<'a>(&self, directory: &'a FileDir) -> Option<&'a FileDirEntry> {
-        if self.0.show_hidden {
-            return directory.entries.get(self.0.selected);
-        }
-        directory
-            .entries
-            .iter()
-            .filter(|entry| !entry.name.starts_with('.'))
-            .nth(self.0.selected)
-    }
-
-    pub(crate) fn selects(&self, directory: &FileDir, path: &str) -> bool {
-        self.selected_entry(directory)
-            .is_some_and(|entry| entry.path == path)
-    }
-
-    pub(crate) fn visible(entries: &[FileDirEntry], show_hidden: bool) -> Vec<FileDirEntry> {
+impl From<(&[FileDirEntry], bool)> for VisibleDirEntries {
+    fn from((entries, show_hidden): (&[FileDirEntry], bool)) -> Self {
         if show_hidden {
-            return entries.to_vec();
+            return Self(entries.to_vec());
         }
-        entries
-            .iter()
-            .filter(|entry| !entry.name.starts_with('.'))
-            .cloned()
-            .collect()
+        Self(
+            entries
+                .iter()
+                .filter(|entry| !entry.name.starts_with('.'))
+                .cloned()
+                .collect(),
+        )
+    }
+}
+
+pub(crate) struct SelectedDirEntry<'a>(pub(crate) Option<&'a FileDirEntry>);
+
+impl<'a> From<(&FileDirectoryNavigation, &'a FileDir)> for SelectedDirEntry<'a> {
+    fn from((navigation, directory): (&FileDirectoryNavigation, &'a FileDir)) -> Self {
+        if navigation.show_hidden {
+            return Self(directory.entries.get(navigation.selected));
+        }
+        Self(
+            directory
+                .entries
+                .iter()
+                .filter(|entry| !entry.name.starts_with('.'))
+                .nth(navigation.selected),
+        )
+    }
+}
+
+pub(crate) struct DirectoryStateSnapshot(pub(crate) FileDirectoryState);
+
+impl From<(&FileDirectoryNavigation, &FileView, &FileDir)> for DirectoryStateSnapshot {
+    fn from(
+        (navigation, file, directory): (&FileDirectoryNavigation, &FileView, &FileDir),
+    ) -> Self {
+        Self(FileDirectoryState {
+            path: crate::host::editor::FileViewPath(&file.path).directory_title(),
+            abs_path: file.path.to_string_lossy().into_owned(),
+            entries: VisibleDirEntries::from((
+                directory.entries.as_slice(),
+                navigation.show_hidden,
+            ))
+            .0,
+            parent_entries: VisibleDirEntries::from((
+                navigation.parent_entries.as_slice(),
+                navigation.show_hidden,
+            ))
+            .0,
+            selected: u32::try_from(navigation.selected).unwrap_or(u32::MAX),
+            show_hidden: navigation.show_hidden,
+        })
     }
 }
 
@@ -441,7 +458,7 @@ mod tests {
             show_hidden: false,
         };
 
-        let state = FileDirectoryNavigationOps(&navigation).state(&file, &directory);
+        let state = DirectoryStateSnapshot::from((&navigation, &file, &directory)).0;
 
         assert_eq!(
             state.entries,
@@ -452,7 +469,7 @@ mod tests {
             vec![BreadcrumbFixture::entry("sibling", true)]
         );
         assert_eq!(
-            FileDirectoryNavigationOps(&navigation).selected_entry(&directory),
+            SelectedDirEntry::from((&navigation, &directory)).0,
             Some(&BreadcrumbFixture::entry("visible", false))
         );
     }

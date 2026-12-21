@@ -71,9 +71,7 @@ impl EditCoreItem<'_, '_> {
             caret,
         );
         self.checkpoint(Group::Other);
-        let len = crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars();
-        crate::host::edit::buffer::TextBufferMut(&mut self.buffer).remove(0..len);
-        crate::host::edit::buffer::TextBufferMut(&mut self.buffer).insert(0, &t);
+        self.buffer.rope = ropey::Rope::from_str(&t);
         self.navigation.marks.clear();
         self.carets.selections.truncate(1);
         self.carets.active = 0;

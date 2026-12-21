@@ -56,63 +56,54 @@ impl Default for FileDocumentRevision {
     }
 }
 
-pub(crate) struct FileDocumentRevisionMut<'a>(pub(crate) &'a mut FileDocumentRevision);
-
-impl FileDocumentRevisionMut<'_> {
-    pub(crate) fn advance(self) {
-        self.0.0 = self.0.0.wrapping_add(1).max(1);
-    }
-}
-
 #[derive(Clone, Copy)]
-pub(crate) struct FileViewOps<'a>(pub(crate) &'a FileView);
+pub(crate) struct FileViewPath<'a>(pub(crate) &'a Path);
 
-impl FileViewOps<'_> {
+impl FileViewPath<'_> {
     pub(super) fn url(self) -> String {
-        url::Url::from_file_path(&self.0.path)
+        url::Url::from_file_path(self.0)
             .map(|url| url.to_string())
-            .unwrap_or_else(|_| format!("file://{}", self.0.path.to_string_lossy()))
+            .unwrap_or_else(|_| format!("file://{}", self.0.to_string_lossy()))
     }
 
     pub(crate) fn display_path(self) -> String {
         if let Ok(cwd) = std::env::current_dir()
-            && let Ok(relative) = self.0.path.strip_prefix(&cwd)
+            && let Ok(relative) = self.0.strip_prefix(&cwd)
         {
             return relative.to_string_lossy().to_string();
         }
         if let Some(home) = std::env::home_dir()
-            && let Ok(relative) = self.0.path.strip_prefix(&home)
+            && let Ok(relative) = self.0.strip_prefix(&home)
         {
             return format!("~/{}", relative.to_string_lossy());
         }
-        self.0.path.to_string_lossy().to_string()
+        self.0.to_string_lossy().to_string()
     }
 
     pub(crate) fn directory_title(self) -> String {
         if let Some(home) = std::env::home_dir()
-            && let Ok(relative) = self.0.path.strip_prefix(&home)
+            && let Ok(relative) = self.0.strip_prefix(&home)
         {
             return Path::new("~").join(relative).to_string_lossy().into_owned();
         }
-        self.0.path.to_string_lossy().into_owned()
+        self.0.to_string_lossy().into_owned()
     }
 
     pub(crate) fn page_title(self) -> String {
-        if self.0.path.is_dir() {
+        if self.0.is_dir() {
             return self.directory_title();
         }
         self.0
-            .path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.0.path.to_string_lossy().into_owned())
+            .unwrap_or_else(|| self.0.to_string_lossy().into_owned())
     }
 
     pub(crate) fn page_icon(self) -> vmux_api::PageIcon {
-        let path = self.0.path.to_string_lossy();
+        let path = self.0.to_string_lossy();
         vmux_api::PageIcon::favicon(
             vmux_ui::file_icon::FilePath(&path)
-                .icon(self.0.path.is_dir())
+                .icon(self.0.is_dir())
                 .favicon(),
         )
     }
@@ -124,9 +115,9 @@ impl FileViewOps<'_> {
     }
 
     pub(crate) fn document_kind(self) -> vmux_ecs::event::FileDocumentKind {
-        if ParsedNote::supports(&self.0.path) {
+        if ParsedNote::supports(self.0) {
             vmux_ecs::event::FileDocumentKind::Markdown
-        } else if crate::host::config_form::ConfigPath(&self.0.path)
+        } else if crate::host::config_form::ConfigPath(self.0)
             .format()
             .is_some()
         {
@@ -137,57 +128,23 @@ impl FileViewOps<'_> {
     }
 }
 
-pub(crate) struct FileViewMut<'a>(pub(crate) &'a mut FileView);
+pub(crate) struct FilePathReplaced(pub(crate) PathBuf);
 
-impl FileViewMut<'_> {
-    pub(crate) fn replace_path(
-        &mut self,
-        path: PathBuf,
-        revision: &mut FileDocumentRevision,
-    ) -> PathBuf {
-        if self.0.path != path {
-            FileDocumentRevisionMut(revision).advance();
+impl From<(&mut FileView, &mut FileDocumentRevision, PathBuf)> for FilePathReplaced {
+    fn from((view, revision, path): (&mut FileView, &mut FileDocumentRevision, PathBuf)) -> Self {
+        if view.path != path {
+            revision.0 = revision.0.wrapping_add(1).max(1);
         }
-        std::mem::replace(&mut self.0.path, path)
+        Self(std::mem::replace(&mut view.path, path))
     }
 }
 
 #[derive(Component)]
 pub struct Editor {
     indent_width: u16,
-    parsed_note: Option<ParsedNote>,
+    pub(super) parsed_note: Option<ParsedNote>,
     wrap_generation: u64,
     wrap_cache: Option<CachedWrapView>,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct EditorOps<'a>(pub(crate) &'a Editor);
-
-impl<'a> EditorOps<'a> {
-    pub(super) fn note_blocks(self) -> Option<&'a [vmux_ecs::event::NoteBlock]> {
-        self.0
-            .parsed_note
-            .as_ref()
-            .map(|note| note.blocks.as_slice())
-    }
-
-    #[cfg(test)]
-    pub(crate) fn read(world: &World, entity: Entity) -> Option<EditReadOnlyItem<'_, 'static>> {
-        world
-            .get_entity(entity)
-            .ok()?
-            .get_components::<EditReadOnly>()
-            .ok()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn get_mut(world: &mut World, entity: Entity) -> Option<EditItem<'_, 'static>> {
-        world
-            .get_entity_mut(entity)
-            .ok()?
-            .into_components_mut::<Edit>()
-            .ok()
-    }
 }
 
 #[derive(Bundle)]
@@ -207,7 +164,7 @@ impl EditorBundle {
         let parsed_note = ParsedNote::supports(&core.buffer.path).then(|| {
             ParsedNote::parse_with_scheme(
                 &crate::host::edit::buffer::TextBufferOps(&core.buffer).text(),
-                crate::host::edit::highlight_cache::HighlightCacheOps(&hl).is_dark(),
+                hl.dark,
             )
         });
         let indent_width = crate::shape::BufferShape::detect(&core.buffer.rope)
@@ -236,6 +193,25 @@ pub(crate) struct Edit {
     pub cache: &'static mut Editor,
 }
 
+#[cfg(test)]
+impl Edit {
+    pub(crate) fn read(world: &World, entity: Entity) -> Option<EditReadOnlyItem<'_, 'static>> {
+        world
+            .get_entity(entity)
+            .ok()?
+            .get_components::<EditReadOnly>()
+            .ok()
+    }
+
+    pub(crate) fn get_mut(world: &mut World, entity: Entity) -> Option<EditItem<'_, 'static>> {
+        world
+            .get_entity_mut(entity)
+            .ok()?
+            .into_components_mut::<Edit>()
+            .ok()
+    }
+}
+
 impl EditItem<'_, '_> {
     pub(crate) fn is_changed(&self) -> bool {
         self.core.buffer.is_changed()
@@ -262,7 +238,7 @@ impl EditItem<'_, '_> {
         if stale {
             let total =
                 crate::host::edit::buffer::TextBufferOps(&self.core.buffer).len_lines() as u32;
-            let folds = crate::host::fold::FoldStateOps(&self.folds).view(total);
+            let folds = crate::host::fold::FoldView::from((&*self.folds, total));
             self.cache.wrap_cache = Some(CachedWrapView {
                 generation: self.cache.wrap_generation,
                 mode: viewport.word_wrap,
@@ -282,7 +258,7 @@ impl EditItem<'_, '_> {
 
     pub(crate) fn sync_fold_view(&mut self) {
         let total = crate::host::edit::buffer::TextBufferOps(&self.core.buffer).len_lines() as u32;
-        self.core.viewport.fold_view = crate::host::fold::FoldStateOps(&self.folds).view(total);
+        self.core.viewport.fold_view = crate::host::fold::FoldView::from((&*self.folds, total));
         self.cache.wrap_generation = self.cache.wrap_generation.wrapping_add(1);
     }
 
@@ -294,7 +270,7 @@ impl EditItem<'_, '_> {
         self.cache.parsed_note = ParsedNote::supports(&self.core.buffer.path).then(|| {
             ParsedNote::parse_with_scheme(
                 &crate::host::edit::buffer::TextBufferOps(&self.core.buffer).text(),
-                crate::host::edit::highlight_cache::HighlightCacheOps(&self.hl).is_dark(),
+                self.hl.dark,
             )
         });
     }

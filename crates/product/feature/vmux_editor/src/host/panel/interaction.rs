@@ -6,8 +6,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::event::FilePanelPick;
 
 use super::{
-    FilePanel, FilePanelChooseRequest, FilePanelDismissRequest, FilePanelMut, FilePanelNextRequest,
-    FilePanelPicker, FilePanelPreviousRequest,
+    FilePanel, FilePanelChooseRequest, FilePanelDismissRequest, FilePanelNextRequest,
+    FilePanelPreviousRequest, PanelChosenCompletion, PanelChosenReference, PanelDismiss,
+    PanelReset, PanelStep,
 };
 use crate::host::editor::Edit;
 use crate::lsp::manager::LspLine;
@@ -40,7 +41,7 @@ fn select_next_item(
     let Ok(mut panel) = panels.get_mut(entity) else {
         return;
     };
-    if !FilePanelPicker(&mut panel).select_next() {
+    if !PanelStep::from((&mut *panel, true)).0 {
         return;
     }
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
@@ -55,7 +56,7 @@ fn select_previous_item(
     let Ok(mut panel) = panels.get_mut(entity) else {
         return;
     };
-    if !FilePanelPicker(&mut panel).select_previous() {
+    if !PanelStep::from((&mut *panel, false)).0 {
         return;
     }
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
@@ -93,12 +94,12 @@ fn choose_item(
         return;
     };
     if stale {
-        FilePanelMut(&mut panel).reset();
+        let _ = PanelReset::from(&mut *panel);
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
         return;
     }
     let mut chosen = false;
-    if let Some(item) = FilePanelPicker(&mut panel).choose_reference(trigger.event().index) {
+    if let Some(item) = PanelChosenReference::from((&mut *panel, trigger.event().index)).0 {
         chosen = true;
         let path = PathBuf::from(item.path);
         let line_text = LspLine::read(&path, item.line);
@@ -111,7 +112,7 @@ fn choose_item(
             origin,
         });
     } else if let Some((item, replace_from_col, line)) =
-        FilePanelPicker(&mut panel).choose_completion(trigger.event().index)
+        PanelChosenCompletion::from((&mut *panel, trigger.event().index)).0
     {
         chosen = true;
         let request = crate::host::editing::document::CompletionInsertRequest {
@@ -137,7 +138,7 @@ fn dismiss(
     let Ok(mut panel) = panels.get_mut(entity) else {
         return;
     };
-    if !FilePanelMut(&mut panel).dismiss() {
+    if !PanelDismiss::from(&mut *panel).0 {
         return;
     }
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));

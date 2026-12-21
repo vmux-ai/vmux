@@ -183,7 +183,7 @@ fn project(
             continue;
         }
         editor.folds.collapsed = projected.iter().copied().collect();
-        crate::host::fold::FoldStateMut(&mut editor.folds).reconcile();
+        let _ = crate::host::fold::FoldReconciled::from(&mut *editor.folds);
         editor.sync_fold_view();
         binding.projected = projected;
         binding.revision = revision;
