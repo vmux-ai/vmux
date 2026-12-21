@@ -162,11 +162,7 @@ impl MousePress<'_> {
                     && (previous.row as i32 - event.row as i32).abs()
                         <= Self::MULTI_CLICK_CELL_TOLERANCE =>
             {
-                if previous.count >= 3 {
-                    1
-                } else {
-                    previous.count + 1
-                }
+                (previous.count % 3) + 1
             }
             _ => 1,
         };
@@ -180,37 +176,26 @@ impl MousePress<'_> {
         self.0.drag_visual_active = false;
         self.0.last_extend_cell = Some((event.col, event.row));
 
+        self.0.pending_anchor = (count == 1 && !shift).then_some((event.col, event.row));
         match count {
-            1 if shift => {
-                self.0.pending_anchor = None;
-                ClientMessage::ExtendSelectionTo {
-                    process_id,
-                    col: event.col,
-                    row: event.row,
-                }
-            }
-            1 => {
-                self.0.pending_anchor = Some((event.col, event.row));
-                ClientMessage::SetSelection {
-                    process_id,
-                    range: None,
-                }
-            }
-            2 => {
-                self.0.pending_anchor = None;
-                ClientMessage::SelectWordAt {
-                    process_id,
-                    col: event.col,
-                    row: event.row,
-                }
-            }
-            _ => {
-                self.0.pending_anchor = None;
-                ClientMessage::SelectLineAt {
-                    process_id,
-                    row: event.row,
-                }
-            }
+            1 if shift => ClientMessage::ExtendSelectionTo {
+                process_id,
+                col: event.col,
+                row: event.row,
+            },
+            1 => ClientMessage::SetSelection {
+                process_id,
+                range: None,
+            },
+            2 => ClientMessage::SelectWordAt {
+                process_id,
+                col: event.col,
+                row: event.row,
+            },
+            _ => ClientMessage::SelectLineAt {
+                process_id,
+                row: event.row,
+            },
         }
     }
 }

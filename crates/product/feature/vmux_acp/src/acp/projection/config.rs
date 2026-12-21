@@ -140,9 +140,9 @@ impl AcpSessionConfigs {
         config_options: &[SessionConfigOption],
         legacy: Option<&SessionModeState>,
     ) -> Self {
-        let mut configs = Vec::new();
+        let mut configs: Vec<AcpSessionConfig> = Vec::new();
         for config in config_options {
-            if let Some(encoded) = Option::from(AcpOptionEncoder(config)) {
+            if let Some(encoded) = Option::<AcpSessionConfig>::from(AcpOptionEncoder(config)) {
                 configs.push(encoded);
             }
         }

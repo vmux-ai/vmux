@@ -143,14 +143,11 @@ pub(super) struct AcpLaunch {
 
 impl AcpLaunch {
     fn catalog_command_allowed(command: &str) -> bool {
-        let command = std::path::Path::new(command)
+        let name = std::path::Path::new(command)
             .file_name()
-            .and_then(|name| name.to_str())
+            .and_then(std::ffi::OsStr::to_str)
             .unwrap_or(command);
-        !matches!(
-            command,
-            "npx" | "npm" | "pnpm" | "yarn" | "bunx" | "uvx" | "pipx"
-        )
+        !["npx", "npm", "pnpm", "yarn", "bunx", "uvx", "pipx"].contains(&name)
     }
 
     pub(super) fn configured_catalog(config: &AcpAgentConfig, shell: &str) -> Result<Self, String> {
