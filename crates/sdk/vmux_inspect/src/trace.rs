@@ -2,11 +2,12 @@ use std::collections::VecDeque;
 
 use bevy_app::{App, Last, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::inspect::{TraceBoundary, TraceEntry, TracePage, TraceQuery};
 use vmux_ecs::{Operation, UnixMillis};
 
 use crate::detail::TypeName;
-use crate::redaction::{RedactionPolicy, RedactionRegistry};
+use crate::redaction::{RedactedField, RedactedType, RedactionRegistry};
 use crate::{InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription};
 
 pub const MAX_TRACE_ENTRIES: usize = 2_048;
@@ -59,34 +60,34 @@ pub struct TraceRing {
     pub dropped_count: u64,
 }
 
-pub(crate) struct TraceRingQuery<'a> {
-    pub(crate) ring: &'a TraceRing,
-    pub(crate) session: &'a TraceSession,
-    pub(crate) filter: &'a TraceQuery,
+#[derive(SystemParam)]
+struct TraceReader<'w> {
+    ring: Res<'w, TraceRing>,
+    session: Res<'w, TraceSession>,
 }
 
-impl TraceRingQuery<'_> {
-    pub(crate) fn run(&self) -> TracePage {
-        let needle = self.filter.search.trim().to_ascii_lowercase();
-        let limit = self.filter.effective_limit();
+impl TraceReader<'_> {
+    fn query(&self, filter: &TraceQuery) -> TracePage {
+        let needle = filter.search.trim().to_ascii_lowercase();
+        let limit = filter.effective_limit();
         let mut matched = Vec::new();
         for entry in self.ring.entries.iter().rev() {
-            if let Some(boundary) = self.filter.boundary
+            if let Some(boundary) = filter.boundary
                 && entry.boundary != boundary
             {
                 continue;
             }
-            if let Some(entity) = self.filter.entity
+            if let Some(entity) = filter.entity
                 && entry.entity != Some(entity)
             {
                 continue;
             }
-            if let Some(from_seq) = self.filter.from_seq
+            if let Some(from_seq) = filter.from_seq
                 && entry.sequence < from_seq
             {
                 continue;
             }
-            if let Some(to_seq) = self.filter.to_seq
+            if let Some(to_seq) = filter.to_seq
                 && entry.sequence > to_seq
             {
                 continue;
@@ -115,13 +116,14 @@ impl TraceRingQuery<'_> {
     }
 }
 
-struct TraceRingWriter<'a> {
-    session: &'a mut TraceSession,
-    ring: &'a mut TraceRing,
-    redaction: &'a RedactionRegistry,
+#[derive(SystemParam)]
+struct TraceWriter<'w> {
+    session: ResMut<'w, TraceSession>,
+    ring: ResMut<'w, TraceRing>,
+    redaction: Res<'w, RedactionRegistry>,
 }
 
-impl TraceRingWriter<'_> {
+impl TraceWriter<'_> {
     fn estimate_bytes(entry: &TraceEntry) -> u64 {
         (entry.type_name.len()
             + entry.short_name.len()
@@ -150,8 +152,15 @@ impl TraceRingWriter<'_> {
     }
 
     fn record(&mut self, timestamp_ms: i64, req: &TraceRecordRequest) {
-        let type_redacted = RedactionPolicy(self.redaction).is_type_redacted(None, &req.type_name);
-        let field_redacted = RedactionPolicy(self.redaction).is_field_redacted(&req.summary);
+        let type_redacted = bool::from(RedactedType {
+            registry: &self.redaction,
+            type_id: None,
+            type_name: &req.type_name,
+        });
+        let field_redacted = bool::from(RedactedField {
+            registry: &self.redaction,
+            field_name: &req.summary,
+        });
         let redacted = type_redacted || field_redacted;
         let summary = if redacted {
             "[REDACTED]".to_string()
@@ -241,39 +250,19 @@ fn handle_control(
     }
 }
 
-fn ingest_records(
-    mut requests: MessageReader<TraceRecordRequest>,
-    mut session: ResMut<TraceSession>,
-    mut ring: ResMut<TraceRing>,
-    redaction: Res<RedactionRegistry>,
-) {
-    if !session.recording {
+fn ingest_records(mut requests: MessageReader<TraceRecordRequest>, mut writer: TraceWriter) {
+    if !writer.session.recording {
         requests.clear();
         return;
     }
     let now = UnixMillis::now().0;
-    let mut writer = TraceRingWriter {
-        session: &mut session,
-        ring: &mut ring,
-        redaction: &redaction,
-    };
     for req in requests.read() {
         writer.record(now, req);
     }
 }
 
-fn ingest_audits(
-    mut requests: MessageReader<TraceAuditRequest>,
-    mut session: ResMut<TraceSession>,
-    mut ring: ResMut<TraceRing>,
-    redaction: Res<RedactionRegistry>,
-) {
+fn ingest_audits(mut requests: MessageReader<TraceAuditRequest>, mut writer: TraceWriter) {
     let now = UnixMillis::now().0;
-    let mut writer = TraceRingWriter {
-        session: &mut session,
-        ring: &mut ring,
-        redaction: &redaction,
-    };
     for req in requests.read() {
         writer.record(now, &req.0);
     }
@@ -281,19 +270,12 @@ fn ingest_audits(
 
 fn tap_operations(
     changed: Query<(Entity, &Operation, Option<&Name>), Changed<Operation>>,
-    mut session: ResMut<TraceSession>,
-    mut ring: ResMut<TraceRing>,
-    redaction: Res<RedactionRegistry>,
+    mut writer: TraceWriter,
 ) {
-    if !session.recording {
+    if !writer.session.recording {
         return;
     }
     let now = UnixMillis::now().0;
-    let mut writer = TraceRingWriter {
-        session: &mut session,
-        ring: &mut ring,
-        redaction: &redaction,
-    };
     for (entity, operation, name) in &changed {
         let label = name.map(|n| n.as_str()).unwrap_or("Operation").to_string();
         let req = TraceRecordRequest {
@@ -312,38 +294,26 @@ fn tap_operations(
 
 fn handle_queries(
     mut requests: MessageReader<InspectTraceQueryRequest>,
-    session: Res<TraceSession>,
-    ring: Res<TraceRing>,
+    reader: TraceReader,
     mut responses: MessageWriter<InspectTraceQueryResponse>,
 ) {
     for req in requests.read() {
         responses.write(InspectTraceQueryResponse {
             correlation_id: req.correlation_id,
-            page: TraceRingQuery {
-                ring: &ring,
-                session: &session,
-                filter: &req.query,
-            }
-            .run(),
+            page: reader.query(&req.query),
         });
     }
 }
 
 fn project_traces(
-    session: Res<TraceSession>,
-    ring: Res<TraceRing>,
+    reader: TraceReader,
     mut subs: Query<(&InspectSubscription, &mut InspectProjection)>,
 ) {
     for (sub, mut projection) in &mut subs {
-        if !sub.dirty && !session.recording {
+        if !sub.dirty && !reader.session.recording {
             continue;
         }
-        let page = TraceRingQuery {
-            ring: &ring,
-            session: &session,
-            filter: &sub.trace_query,
-        }
-        .run();
+        let page = reader.query(&sub.trace_query);
         if projection.trace != page {
             projection.trace = page;
             projection.revision = projection.revision.wrapping_add(1);

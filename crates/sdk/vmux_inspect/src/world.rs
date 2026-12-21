@@ -1,18 +1,20 @@
 use std::collections::{HashMap, HashSet};
 
 use bevy_app::{App, Last, Plugin, Update};
-use bevy_ecs::component::StorageType;
-use bevy_ecs::observer::Observer;
-use bevy_ecs::prelude::*;
-use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent};
-use bevy_ecs::schedule::Schedules;
+use bevy_ecs::{
+    component::StorageType,
+    observer::Observer,
+    prelude::*,
+    reflect::{AppTypeRegistry, ReflectComponent},
+    schedule::Schedules,
+};
 use vmux_api::inspect::{
     ComponentCountRow, EntitySummaryRow, ObserverSummaryRow, ResourceSummaryRow,
     ScheduleSummaryRow, WorldInspectQuery, WorldPage, WorldSummary,
 };
 
 use crate::detail::TypeName;
-use crate::redaction::{RedactionPolicy, RedactionRegistry};
+use crate::redaction::{RedactedType, RedactionRegistry};
 use crate::{
     InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription, InspectWatchers,
 };
@@ -61,142 +63,128 @@ impl Command for WorldProbe {
         let active_watchers = self.0
             && world
                 .get_resource::<InspectWatchers>()
-                .is_some_and(|watchers| watchers.count > 0);
-        let dirty_subs: Vec<(Entity, WorldInspectQuery)> = if active_watchers {
-            let mut query = world.query::<(Entity, &InspectSubscription)>();
-            query
+                .is_some_and(|w| w.count > 0);
+        let dirty_subs: Vec<_> = if active_watchers {
+            world
+                .query::<(Entity, &InspectSubscription)>()
                 .iter(world)
-                .filter(|(_, sub)| sub.dirty)
-                .map(|(entity, sub)| (entity, sub.query.clone()))
+                .filter(|(_, s)| s.dirty)
+                .map(|(e, s)| (e, s.query.clone()))
                 .collect()
         } else {
             Vec::new()
         };
-
         if reqs.is_empty() && dirty_subs.is_empty() {
             return;
         }
-
         let redaction = world
             .get_resource::<RedactionRegistry>()
             .cloned()
             .unwrap_or_default();
-
-        let mut work: Vec<(Option<u64>, Option<Entity>, WorldInspectQuery)> = Vec::new();
         for req in reqs {
-            work.push((Some(req.correlation_id), None, req.query));
-        }
-        for (page, query) in dirty_subs {
-            work.push((None, Some(page), query));
-        }
-
-        for (corr, page_entity, query) in work {
-            let page = WorldPageReader {
-                world,
-                redaction: &redaction,
+            let page = ReadWorldPage {
+                query: req.query,
+                redaction: redaction.clone(),
             }
-            .read(&query);
-            if let Some(correlation_id) = corr {
-                world.write_message(InspectWorldResponse {
-                    correlation_id,
-                    page,
-                });
-            } else if let Some(entity) = page_entity
-                && let Some(mut proj) = world.get_mut::<InspectProjection>(entity)
-            {
+            .apply(world)
+            .unwrap();
+            world.write_message(InspectWorldResponse {
+                correlation_id: req.correlation_id,
+                page,
+            });
+        }
+        for (entity, query) in dirty_subs {
+            let page = ReadWorldPage {
+                query,
+                redaction: redaction.clone(),
+            }
+            .apply(world)
+            .unwrap();
+            if let Some(mut proj) = world.get_mut::<InspectProjection>(entity) {
                 proj.world = page;
             }
         }
     }
 }
 
-struct WorldPageReader<'a> {
-    world: &'a World,
-    redaction: &'a RedactionRegistry,
+struct ReadWorldPage {
+    query: WorldInspectQuery,
+    redaction: RedactionRegistry,
 }
 
-impl WorldPageReader<'_> {
-    fn read(&self, query: &WorldInspectQuery) -> WorldPage {
-        let registry = self.world.get_resource::<AppTypeRegistry>().cloned();
-        let search = query.search.trim().to_ascii_lowercase();
-        let component_filter = query
+impl Command for ReadWorldPage {
+    type Out = Result<WorldPage, std::convert::Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let registry = world.get_resource::<AppTypeRegistry>().cloned();
+        let search = self.query.search.trim().to_ascii_lowercase();
+        let component_filter = self
+            .query
             .component_filter
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_ascii_lowercase);
-        let plugin_owner = query
+        let plugin_owner = self
+            .query
             .plugin_owner
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_ascii_lowercase);
+        let (total_entities, archetype_count, observer_count, component_counts, mut matched) =
+            ArchetypeScanner {
+                world,
+                search: &search,
+                component_filter: component_filter.as_deref(),
+                plugin_owner: plugin_owner.as_deref(),
+            }
+            .scan();
 
-        let (
-            total_entities,
-            archetype_count,
-            observer_count,
-            component_counts,
-            mut matched_entities,
-        ) = ArchetypeScanner {
-            world: self.world,
-            search: &search,
-            component_filter: component_filter.as_deref(),
-            plugin_owner: plugin_owner.as_deref(),
-        }
-        .scan();
-
-        matched_entities.sort_by_cached_key(|&entity| {
-            let name = self
-                .world
+        matched.sort_by_cached_key(|&entity| {
+            let name = world
                 .get::<Name>(entity)
-                .map(|name| name.as_str())
+                .map(Name::as_str)
                 .filter(|name| !name.is_empty());
             (name.is_none(), name.unwrap_or(""), entity.to_bits())
         });
-        let total_matching = matched_entities.len() as u64;
-        let offset = query.offset as usize;
-        let limit = query.effective_limit();
-        let entity_reader = EntityReader(self.world);
-        let entities = matched_entities
+        let total_matching = matched.len() as u64;
+        let limit = self.query.effective_limit();
+        let entities = matched
             .into_iter()
-            .skip(offset)
+            .skip(self.query.offset as usize)
             .take(limit)
-            .map(|entity| entity_reader.summarize(entity))
+            .map(|entity| EntityReader(world).summarize(entity))
             .collect();
 
         let catalog = WorldCatalogReader {
-            world: self.world,
+            world,
             registry: registry.as_ref(),
-            redaction: self.redaction,
+            redaction: &self.redaction,
         };
         let top_components = catalog.top_components(&component_counts);
         let resources = catalog.resources(&search);
-        let introspection = WorldIntrospectionReader(self.world);
-        let schedules = introspection.schedules(&search);
-        let observers = introspection.observers(&search);
-
-        let summary = WorldSummary {
-            entity_count: total_entities,
-            archetype_count,
-            component_type_count: component_counts.len() as u64,
-            resource_count: resources.len() as u64,
-            schedule_count: schedules.len() as u32,
-            observer_count: observer_count.max(observers.len() as u32),
-            change_tick: self.world.read_change_tick().get(),
-            top_components,
-        };
-
-        WorldPage {
-            summary,
+        let schedules = WorldIntrospectionReader(world).schedules(&search);
+        let observers = WorldIntrospectionReader(world).observers(&search);
+        Ok(WorldPage {
+            summary: WorldSummary {
+                entity_count: total_entities,
+                archetype_count,
+                component_type_count: component_counts.len() as u64,
+                resource_count: resources.len() as u64,
+                schedule_count: schedules.len() as u32,
+                observer_count: observer_count.max(observers.len() as u32),
+                change_tick: world.read_change_tick().get(),
+                top_components,
+            },
             entities,
             total_matching,
-            offset: query.offset,
+            offset: self.query.offset,
             limit: limit as u32,
             resources,
             schedules,
             observers,
-        }
+        })
     }
 }
 
@@ -431,8 +419,11 @@ impl WorldCatalogReader<'_> {
             if !search.is_empty() && !full_name.to_ascii_lowercase().contains(search) {
                 continue;
             }
-            let redacted =
-                RedactionPolicy(self.redaction).is_type_redacted(info.type_id(), &full_name);
+            let redacted = bool::from(RedactedType {
+                registry: self.redaction,
+                type_id: info.type_id(),
+                type_name: &full_name,
+            });
             let reflected = !redacted
                 && info
                     .type_id()

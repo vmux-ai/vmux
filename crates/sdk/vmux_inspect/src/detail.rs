@@ -5,8 +5,8 @@ use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent};
 use vmux_api::inspect::{ComponentValueRow, EntityDetail, RelationshipLink, ResourceDetail};
 
 use crate::graph::SourcePath;
-use crate::redaction::{RedactionPolicy, RedactionRegistry};
-use crate::reflect;
+use crate::redaction::{RedactedType, RedactedTypePlaceholder, RedactionRegistry};
+use crate::reflect::ReflectedJson;
 use crate::{
     InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription, InspectWatchers,
 };
@@ -334,11 +334,15 @@ impl Command for ReflectedValueRead {
             return Ok((false, false, String::new()));
         };
         let full_name = info.name().to_string();
-        if RedactionPolicy(&self.redaction).is_type_redacted(info.type_id(), &full_name) {
+        if bool::from(RedactedType {
+            registry: &self.redaction,
+            type_id: info.type_id(),
+            type_name: &full_name,
+        }) {
             return Ok((
                 false,
                 true,
-                RedactionPolicy::redacted_type_placeholder(&full_name),
+                RedactedTypePlaceholder::from(full_name.as_str()).0,
             ));
         }
         let registry = world.get_resource::<AppTypeRegistry>().cloned();
@@ -353,9 +357,8 @@ impl Command for ReflectedValueRead {
         let Some(reflected) = reflect_component.reflect(entity_ref) else {
             return Ok((false, false, String::new()));
         };
-        let (json, had_redaction) = reflect::ReflectEncoder::new(&self.redaction)
-            .encode_json(reflected.as_partial_reflect());
-        Ok((true, had_redaction, json))
+        let encoded = ReflectedJson::from((&self.redaction, reflected.as_partial_reflect()));
+        Ok((true, encoded.redacted, encoded.text))
     }
 }
 

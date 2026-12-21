@@ -14,9 +14,9 @@ use crate::{
     InspectResourceResponse, InspectRollbackMutationRequest, InspectRollbackMutationResponse,
     InspectSnapshotCaptureRequest, InspectSnapshotCaptured, InspectSnapshotPinRequest,
     InspectSnapshotsListRequest, InspectSnapshotsListed, InspectSubscription,
-    InspectTraceControlRequest, InspectWatchers, InspectWorldRequest, InspectWorldResponse,
-    MAX_SNAPSHOTS, MAX_TRACE_ENTRIES, MutationPolicy, PluginGraphCatalog, SnapshotRecord,
-    TraceRecordRequest, TraceRing, TraceSession, diff,
+    InspectTraceControlRequest, InspectTraceQueryRequest, InspectTraceQueryResponse,
+    InspectWatchers, InspectWorldRequest, InspectWorldResponse, MAX_SNAPSHOTS, MAX_TRACE_ENTRIES,
+    MutationPolicy, PluginGraphCatalog, SnapshotRecord, TraceRecordRequest, TraceRing, diff,
 };
 
 #[derive(Component, Reflect)]
@@ -468,14 +468,19 @@ fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
     });
     app.update();
 
-    let ring = app.world().resource::<TraceRing>();
-    let session = app.world().resource::<TraceSession>();
-    let page = crate::trace::TraceRingQuery {
-        ring,
-        session,
-        filter: &vmux_api::inspect::TraceQuery::default(),
-    }
-    .run();
+    app.world_mut().write_message(InspectTraceQueryRequest {
+        correlation_id: 2,
+        query: vmux_api::inspect::TraceQuery::default(),
+    });
+    app.update();
+
+    let page = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectTraceQueryResponse>>()
+        .drain()
+        .next()
+        .unwrap()
+        .page;
     assert!(page.recording);
     assert_eq!(page.entries.len(), 2);
     let redacted = page
@@ -498,16 +503,22 @@ fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
             byte_size: 4,
         });
     }
+    app.world_mut().write_message(InspectTraceQueryRequest {
+        correlation_id: 3,
+        query: vmux_api::inspect::TraceQuery::default(),
+    });
     app.update();
-    let ring = app.world().resource::<TraceRing>();
-    let session = app.world().resource::<TraceSession>();
-    let bounded = crate::trace::TraceRingQuery {
-        ring,
-        session,
-        filter: &vmux_api::inspect::TraceQuery::default(),
-    }
-    .run();
-    assert_eq!(ring.entries.len(), MAX_TRACE_ENTRIES);
+    let bounded = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectTraceQueryResponse>>()
+        .drain()
+        .next()
+        .unwrap()
+        .page;
+    assert_eq!(
+        app.world().resource::<TraceRing>().entries.len(),
+        MAX_TRACE_ENTRIES
+    );
     assert!(bounded.dropped_count >= 50);
 }
 

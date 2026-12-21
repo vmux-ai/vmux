@@ -74,7 +74,7 @@ pub fn Page() -> Element {
                 if event.is_auto_repeating() {
                     return;
                 }
-                let Some(stroke) = KeyboardStroke::decode(&event) else {
+                let Ok(stroke) = ShortcutStroke::try_from(&event) else {
                     return;
                 };
                 let _ = send(&ShortcutProbePressRequest { stroke });
@@ -152,31 +152,20 @@ pub fn Page() -> Element {
     }
 }
 
-struct KeyboardStroke;
+impl TryFrom<&KeyboardEvent> for ShortcutStroke {
+    type Error = ();
 
-impl KeyboardStroke {
-    fn decode(event: &KeyboardEvent) -> Option<ShortcutStroke> {
+    fn try_from(event: &KeyboardEvent) -> Result<Self, Self::Error> {
         let key = event.key().to_string();
         if matches!(
             key.as_str(),
             "Shift" | "Control" | "Alt" | "Meta" | "OS" | "Fn" | "CapsLock"
         ) {
-            return None;
+            return Err(());
         }
         let code = event.code().to_string();
         let modifiers = event.modifiers();
-        Some(ShortcutStroke {
-            label: Self::label_for(&code, &key),
-            code,
-            ctrl: modifiers.ctrl(),
-            shift: modifiers.shift(),
-            alt: modifiers.alt(),
-            super_key: modifiers.meta(),
-        })
-    }
-
-    fn label_for(code: &str, key: &str) -> String {
-        match code {
+        let label = match code.as_str() {
             "ArrowDown" => "↓".to_string(),
             "ArrowLeft" => "←".to_string(),
             "ArrowRight" => "→".to_string(),
@@ -192,7 +181,15 @@ impl KeyboardStroke {
                 .or_else(|| code.strip_prefix("Digit"))
                 .map(str::to_string)
                 .unwrap_or_else(|| key.to_uppercase()),
-        }
+        };
+        Ok(Self {
+            label,
+            code,
+            ctrl: modifiers.ctrl(),
+            shift: modifiers.shift(),
+            alt: modifiers.alt(),
+            super_key: modifiers.meta(),
+        })
     }
 }
 

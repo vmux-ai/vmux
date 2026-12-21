@@ -12,7 +12,7 @@ use vmux_ecs::{DomainSet, PipelinePlugin};
 use vmux_input::NativeKeyCapture;
 use vmux_setting::SettingsSectionPlugin;
 
-use crate::settings::{ShortcutDef, ShortcutSettings};
+use crate::settings::{ResolvedKeyCombo, ResolvedShortcut, ShortcutDef, ShortcutSettings};
 
 struct ChordPrefixTimeout;
 struct ChordRepeatTimeout;
@@ -63,7 +63,9 @@ fn sync(
         .collect::<Vec<_>>();
     let mut next = Keymap::defaults_with(&definitions);
     if let Some(settings) = settings {
-        let leader = settings.leader.to_key_combo();
+        let leader = ResolvedKeyCombo::try_from(&settings.leader)
+            .ok()
+            .map(|combo| combo.0);
         next.leader = leader;
         next.chord_timeout_ms = settings.chord_timeout_ms;
         next.repeat_timeout_ms = settings.repeat_timeout_ms;
@@ -103,11 +105,11 @@ fn sync(
                 });
                 continue;
             }
-            let shortcut = match leader.as_ref() {
-                Some(leader) => entry.binding.to_shortcut_with_leader(leader),
-                None => entry.binding.to_shortcut(),
+            let Ok(ResolvedShortcut(shortcut)) =
+                ResolvedShortcut::try_from((&entry.binding, leader.as_ref()))
+            else {
+                continue;
             };
-            let Some(shortcut) = shortcut else { continue };
             configured.push(Binding {
                 shortcut,
                 command: entry.command.clone(),

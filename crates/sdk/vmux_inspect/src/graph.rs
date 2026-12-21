@@ -215,7 +215,7 @@ impl Command for ReadGraph {
             {
                 continue;
             }
-            let row = ManifestRowBuilder { owner, manifest }.build(id);
+            let row = ManifestDescriptorRow::from((owner.as_str(), manifest, id)).0;
             rows.insert(row.id.clone(), row);
         }
 
@@ -384,17 +384,13 @@ impl DeclaredRowBuilder<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
-struct ManifestRowBuilder<'a> {
-    owner: &'a str,
-    manifest: &'a FeatureManifest,
-}
+struct ManifestDescriptorRow(PluginDescriptorRow);
 
-impl ManifestRowBuilder<'_> {
-    fn build(self, id: String) -> PluginDescriptorRow {
-        let crate_name = SourcePath(self.owner).crate_name();
+impl From<(&str, &FeatureManifest, String)> for ManifestDescriptorRow {
+    fn from((owner, manifest, id): (&str, &FeatureManifest, String)) -> Self {
+        let crate_name = SourcePath(owner).crate_name();
         let (dependencies, provides, capabilities, permissions, targets) =
-            if let Some(meta) = &self.manifest.metadata {
+            if let Some(meta) = &manifest.metadata {
                 (
                     meta.dependencies.iter().map(|dep| dep.id.clone()).collect(),
                     meta.provides.clone(),
@@ -410,11 +406,11 @@ impl ManifestRowBuilder<'_> {
             crate_name: &crate_name,
             option: &id,
         };
-        PluginDescriptorRow {
+        Self(PluginDescriptorRow {
             name: label.display_name(),
             adapter_role: label.role(&provides),
             id,
-            type_name: self.owner.to_string(),
+            type_name: owner.to_string(),
             crate_name,
             feature_flag: String::new(),
             enabled: true,
@@ -423,27 +419,20 @@ impl ManifestRowBuilder<'_> {
             capabilities,
             permissions,
             targets,
-            pages: self
-                .manifest
-                .pages
-                .iter()
-                .map(|page| page.url.clone())
-                .collect(),
-            commands: self
-                .manifest
+            pages: manifest.pages.iter().map(|page| page.url.clone()).collect(),
+            commands: manifest
                 .commands
                 .iter()
                 .map(|command| command.id.clone())
                 .collect(),
-            tools: self
-                .manifest
+            tools: manifest
                 .tools
                 .iter()
                 .map(|tool| tool.name.clone())
                 .collect(),
             source_file,
             source_line: 1,
-        }
+        })
     }
 }
 

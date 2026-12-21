@@ -105,14 +105,14 @@ fn native_root_payload_preserves_the_existing_versioned_format() {
     let payload = NativeRoot::payload(7);
     let fixture = Fixture::new(Some(payload.clone()));
     let key = fixture.context.root_key(false).unwrap();
-    assert_eq!(RootKeyStore::encode(&key).as_slice(), payload);
+    assert_eq!(RootKeyPayload::from(&key).0.as_slice(), payload);
     assert_eq!(key.as_bytes(), &[7; 32]);
     assert_eq!(
         std::fs::read(fixture.context.directory().join("version")).unwrap(),
         b"1\n"
     );
-    assert!(RootKeyStore::decode(key.as_bytes()).is_err());
-    assert!(RootKeyStore::decode(b"vmux-safe-storage-root-v1\0").is_err());
+    assert!(RootKey::try_from(key.as_bytes().as_slice()).is_err());
+    assert!(RootKey::try_from(b"vmux-safe-storage-root-v1\0".as_slice()).is_err());
 }
 
 #[test]
