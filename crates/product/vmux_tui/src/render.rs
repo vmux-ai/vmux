@@ -220,7 +220,10 @@ fn compose(
     else {
         return;
     };
-    if !display.full_clear && display.last_render.elapsed() < Duration::from_millis(16) {
+    let now = Instant::now();
+    if !display.full_clear
+        && now.saturating_duration_since(display.last_render) < Duration::from_millis(16)
+    {
         return;
     }
     let mut ui = projection.layout_ui().unwrap_or_default();
@@ -300,7 +303,7 @@ fn compose(
         overlays,
     );
     *hit_map = hits;
-    display.last_render = Instant::now();
+    display.last_render = now;
     if !display.full_clear && frame == rendered.content {
         rendered.pending_flush = false;
     } else {

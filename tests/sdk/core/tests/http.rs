@@ -10,7 +10,7 @@ use tokio::sync::oneshot;
 use vmux_app::VmuxPlugin;
 use vmux_app::ecs::{ShutdownPlugin, ShutdownRequest};
 use vmux_app::http::{
-    HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpRuntime, HttpServer, HttpServerBound,
+    HttpReply, HttpRequest, HttpResponse, HttpRuntime, HttpServer, HttpServerBound,
     HttpServerPlugin, HttpServerSet, Method, StatusCode,
 };
 use vmux_app::runner::{AppRunner, HeadlessTokioRunner};
@@ -35,10 +35,11 @@ fn notify_bound(
 }
 
 fn serve_routes(
-    mut requests: Query<(&HttpRequest, &mut HttpResponder)>,
+    requests: Query<(Entity, &HttpRequest)>,
+    mut reply: HttpReply,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
-    for (request, mut responder) in &mut requests {
+    for (entity, request) in &requests {
         match (&request.method, request.uri.path()) {
             (&Method::GET, "/health") => {
                 let response = HttpResponse::json(
@@ -48,17 +49,17 @@ fn serve_routes(
                     },
                 )
                 .unwrap();
-                HttpReply(&mut responder).respond(response);
+                reply.respond(entity, response);
             }
             (&Method::POST, "/stop") => {
                 let body = std::str::from_utf8(&request.body).unwrap_or("").to_string();
                 let response = HttpResponse::text(StatusCode::OK, format!("bye:{body}"))
                     .with_header("x-consumer", "vmux");
-                HttpReply(&mut responder).respond(response);
+                reply.respond(entity, response);
                 shutdown.write(ShutdownRequest::success());
             }
             _ => {
-                HttpReply(&mut responder).respond(HttpResponse::not_found());
+                reply.respond(entity, HttpResponse::not_found());
             }
         }
     }

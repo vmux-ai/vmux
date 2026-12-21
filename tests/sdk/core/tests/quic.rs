@@ -7,9 +7,9 @@ use tokio::sync::oneshot;
 use vmux_app::VmuxPlugin;
 use vmux_app::ecs::{ShutdownPlugin, ShutdownRequest};
 use vmux_app::quic::{
-    Bytes, LengthPrefixed, QuicFrameReceived, QuicPeer, QuicPeerConnected, QuicPeerDisconnected,
-    QuicPeerIo, QuicRuntime, QuicServer, QuicServerBound, QuicServerPlugin, QuicServerSet,
-    RateLimitPolicy, SelfSignedIdentity, Trust,
+    Bytes, LengthPrefixed, QuicFrameReceived, QuicPeerConnected, QuicPeerDisconnected, QuicPeerIo,
+    QuicRuntime, QuicServer, QuicServerBound, QuicServerPlugin, QuicServerSet, RateLimitPolicy,
+    SelfSignedIdentity, Trust,
 };
 use vmux_app::runner::{AppRunner, HeadlessTokioRunner};
 
@@ -37,7 +37,7 @@ fn serve_frames(
     mut connected: MessageReader<QuicPeerConnected>,
     mut frames: MessageReader<QuicFrameReceived>,
     mut disconnected: MessageReader<QuicPeerDisconnected>,
-    peers: Query<&QuicPeer>,
+    peers: QuicPeerIo,
     mut log: ResMut<PeerLog>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
@@ -45,16 +45,17 @@ fn serve_frames(
         log.connected += 1;
     }
     for frame in frames.read() {
-        let Ok(peer) = peers.get(frame.peer) else {
-            continue;
-        };
         if frame.payload.as_ref() == b"stop" {
-            assert!(QuicPeerIo(peer).send_frame_on(frame.stream_id, Bytes::from_static(b"bye")));
+            assert!(peers.send_frame_on(
+                frame.peer,
+                frame.stream_id,
+                Bytes::from_static(b"bye"),
+            ));
             shutdown.write(ShutdownRequest::success());
         } else {
             let mut body = b"ok:".to_vec();
             body.extend_from_slice(&frame.payload);
-            assert!(QuicPeerIo(peer).send_frame(Bytes::from(body)));
+            assert!(peers.send_frame(frame.peer, Bytes::from(body)));
         }
     }
     for _ in disconnected.read() {

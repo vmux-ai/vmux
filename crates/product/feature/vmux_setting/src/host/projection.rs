@@ -94,10 +94,11 @@ fn project_schema(
         }
     }
     for field in &mut schema.fields {
-        for text in [&mut field.label, &mut field.description, &mut field.hint] {
-            if let Some(value) = text {
-                *value = locale.translate(value);
-            }
+        for value in [&mut field.label, &mut field.description, &mut field.hint]
+            .into_iter()
+            .flatten()
+        {
+            *value = locale.translate(value);
         }
         for option in &mut field.options {
             option.label = locale.translate(&option.label);
