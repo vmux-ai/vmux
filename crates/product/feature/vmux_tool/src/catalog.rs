@@ -9,11 +9,9 @@ use bevy::prelude::{
 use vmux_ecs::RegistrationOrder;
 
 use crate::ToolProviderId;
-#[cfg(target_os = "macos")]
-use crate::state::ToolsView;
 use crate::state::{
     ToolCategory, ToolItem, ToolOperationKind, ToolProvider, ToolProviderMetadata, ToolStatus,
-    ToolsSnapshot,
+    ToolsSnapshot, ToolsView,
 };
 
 pub struct CatalogPlugin;
@@ -97,14 +95,12 @@ pub struct Inventory<'w, 's> {
     items: Items<'w, 's>,
 }
 
-#[cfg(target_os = "macos")]
 #[derive(SystemParam)]
 pub struct InventoryView<'w, 's> {
     catalogs: Query<'w, 's, &'static Catalog>,
     items: Items<'w, 's>,
 }
 
-#[cfg(target_os = "macos")]
 impl InventoryView<'_, '_> {
     pub fn view(&self, entity: Entity, route: &str, query: &str) -> Option<ToolsView> {
         let catalog = self.catalogs.get(entity).ok()?;

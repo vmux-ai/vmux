@@ -1,11 +1,5 @@
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-use std::ffi::CString;
 use std::fs::{Metadata, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-use std::os::unix::ffi::OsStrExt;
-#[cfg(unix)]
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::PathBuf;
 use std::time::SystemTime;
 
@@ -13,6 +7,7 @@ use bevy_ecs::prelude::Component;
 use vmux_job::{BlockingCancellation, Job};
 
 use super::links::{PathChanged, PathReceipt, PathReceiptOps};
+use crate::platform::{Host, ToolPlatform};
 
 #[derive(Clone)]
 pub struct ObservePath {
@@ -61,8 +56,8 @@ pub struct FileIdentity {
 }
 
 impl FileIdentity {
-    #[cfg(unix)]
     pub fn from_metadata(metadata: &Metadata) -> Result<Self, String> {
+        let (device, inode) = Host::file_device_and_inode(metadata)?;
         let revision = if metadata.is_file() {
             Some((
                 metadata.len(),
@@ -72,15 +67,10 @@ impl FileIdentity {
             None
         };
         Ok(Self {
-            device: metadata.dev(),
-            inode: metadata.ino(),
+            device,
+            inode,
             revision,
         })
-    }
-
-    #[cfg(not(unix))]
-    pub fn from_metadata(_metadata: &Metadata) -> Result<Self, String> {
-        Err("native file identity is unsupported on this platform".into())
     }
 }
 
@@ -122,41 +112,9 @@ impl Job for MovePath {
         if BlockingCancellation::canceled() {
             return Err("path move canceled".into());
         }
-        self.exclusive()?;
+        Host::move_exclusive(&self.source, &self.target)?;
         PathReceiptOps(&self.receipt).record();
         Ok(PathChanged(true))
-    }
-}
-
-impl MovePath {
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-    fn exclusive(&self) -> Result<(), String> {
-        let source =
-            CString::new(self.source.as_os_str().as_bytes()).map_err(|error| error.to_string())?;
-        let target =
-            CString::new(self.target.as_os_str().as_bytes()).map_err(|error| error.to_string())?;
-        #[cfg(any(target_os = "macos", target_os = "ios"))]
-        let result =
-            unsafe { libc::renamex_np(source.as_ptr(), target.as_ptr(), libc::RENAME_EXCL) };
-        #[cfg(target_os = "linux")]
-        let result = unsafe {
-            libc::renameat2(
-                libc::AT_FDCWD,
-                source.as_ptr(),
-                libc::AT_FDCWD,
-                target.as_ptr(),
-                libc::RENAME_NOREPLACE,
-            )
-        };
-        if result != 0 {
-            return Err(std::io::Error::last_os_error().to_string());
-        }
-        Ok(())
-    }
-
-    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
-    fn exclusive(&self) -> Result<(), String> {
-        Err("exclusive native moves are unsupported on this platform".into())
     }
 }
 
@@ -183,10 +141,7 @@ impl Job for CopyFile {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        {
-            options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
-        }
+        Host::apply_nofollow_nonblock(&mut options);
         let mut source = options
             .open(&self.source)
             .map_err(|error| error.to_string())?;

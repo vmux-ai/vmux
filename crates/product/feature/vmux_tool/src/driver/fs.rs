@@ -1,12 +1,12 @@
 use std::ffi::OsString;
 use std::fs::{FileType, OpenOptions};
 use std::io::{ErrorKind, Read};
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 
 use bevy_ecs::prelude::Component;
 use vmux_job::{BlockingCancellation, Job};
+
+use crate::platform::{Host, ToolPlatform};
 
 #[derive(Clone)]
 pub struct ReadFile {
@@ -23,10 +23,7 @@ impl Job for ReadFile {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        {
-            options.custom_flags(libc::O_NONBLOCK);
-        }
+        Host::apply_nonblock(&mut options);
         let mut file = match options.open(&self.path) {
             Ok(file) => file,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(FileBytes(None)),
@@ -92,8 +89,7 @@ impl LocalFs {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Host::apply_nofollow_nonblock(&mut options);
         let file = options.open(path)?;
         let opened = file.metadata()?;
         if !opened.file_type().is_file() {
@@ -126,8 +122,7 @@ impl LocalFs {
     ) -> std::io::Result<String> {
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NONBLOCK);
+        Host::apply_nonblock(&mut options);
         let file = options.open(path)?;
         let opened = file.metadata()?;
         if !opened.file_type().is_file() {

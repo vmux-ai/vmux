@@ -2,6 +2,7 @@ pub use demo::{DemoOptions, DemoPlugin, DemoRunCompleted, DemoRunRequest};
 pub use screenshot::{ScreenshotOptions, ScreenshotRequest, StudioScreenshotPlan};
 
 pub mod demo;
+pub(crate) mod platform;
 pub mod screenshot;
 pub(crate) mod storage;
 

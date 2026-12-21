@@ -37,7 +37,7 @@ pub enum ToolStatus {
     Failed,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(target_os = "ios"))]
 impl ToolStatus {
     pub(crate) fn display_order(self) -> u8 {
         match self {

@@ -5,7 +5,6 @@ pub(crate) mod preset;
 pub(crate) mod process;
 pub(crate) mod publish;
 pub(crate) mod runner;
-#[cfg(target_os = "macos")]
 pub(crate) mod screenshot_mcp;
 pub(crate) mod screenshots;
 pub(crate) mod seed;

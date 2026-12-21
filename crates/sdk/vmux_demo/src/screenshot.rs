@@ -1,14 +1,11 @@
 use std::path::{Path, PathBuf};
-#[cfg(target_os = "macos")]
 use std::thread;
-#[cfg(target_os = "macos")]
 use std::time::Duration;
 
 use vmux_ecs::cli::{CliInvocation, CliInvocationOps};
 
-#[cfg(target_os = "macos")]
-use self::macos::MacosCapture;
 use crate::Result;
+use crate::platform::{DemoPlatform, Host};
 
 pub use self::preset::{
     AgentChoice, BackdropKind, BackdropTheme, CaptureFrame, CaptureTrigger, ConversationStage,
@@ -18,10 +15,7 @@ pub use self::preset::{
 };
 pub use self::stage::{STAGED_TAB_NAME, StagedLayout};
 
-#[cfg(target_os = "macos")]
-mod macos;
 mod preset;
-#[cfg(target_os = "macos")]
 mod session;
 mod stage;
 
@@ -376,8 +370,8 @@ impl StudioScreenshotPlan {
 struct ScreenshotBatchCapture<'a>(&'a [ScreenshotRequest]);
 
 impl ScreenshotBatchCapture<'_> {
-    #[cfg(target_os = "macos")]
     fn run(self) -> Result<Vec<CaptureFrame>> {
+        Host::ensure_studio_screenshot_supported()?;
         let shots = self.0;
         let needs_staging = shots
             .iter()
@@ -428,18 +422,12 @@ impl ScreenshotBatchCapture<'_> {
                     thread::sleep(Duration::from_millis(shot.settle_ms));
                 }
             }
-            frames.push(MacosCapture::run(shot)?);
+            frames.push(Host::capture_screenshot(shot)?);
         }
         if let Some(mut mcp) = session {
             mcp.restore()?;
         }
         Ok(frames)
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    fn run(self) -> Result<Vec<CaptureFrame>> {
-        let _ = self.0;
-        Err("vmux dx screenshot requires macOS with Screen Recording permission".into())
     }
 }
 
