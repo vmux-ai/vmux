@@ -4,7 +4,7 @@ use vmux_api::open_target::PaneDirection;
 use vmux_flex::prelude::*;
 
 use super::super::{PaneSplit, PaneSplitDirection, ResizeRequest};
-use super::{PaneDragOps, PaneSize};
+use super::{PanePairResize, PanePairSizes, PaneSize, RESIZE_STEP};
 use crate::{
     host::command::LayoutRequestSet,
     stack::{ActiveTabParam, LayoutFocus},
@@ -130,12 +130,13 @@ impl PaneSizer<'_, '_> {
             )
         };
         let total_grow = pane_grow + sibling_grow;
-        let (pane_grow, sibling_grow) = PaneDragOps::resized_pair(
+        let resized = PanePairSizes::from(PanePairResize {
             pane_grow,
             sibling_grow,
-            PaneDragOps::RESIZE_STEP * total_grow,
+            delta: RESIZE_STEP * total_grow,
             parent_length,
-        );
+        });
+        let (pane_grow, sibling_grow) = (resized.pane, resized.sibling);
         {
             let mut nodes = self.sizes.p0();
             if let Ok(mut node) = nodes.get_mut(child) {

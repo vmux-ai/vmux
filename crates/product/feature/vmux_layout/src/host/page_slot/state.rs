@@ -30,11 +30,11 @@ impl<'a> CurrentOps<'a> {
 
 #[derive(Component, Clone, Debug)]
 pub struct Transition {
-    request: PageOpenId,
-    incoming: Entity,
+    pub request: PageOpenId,
+    pub incoming: Entity,
     pub(super) deadline: Option<Instant>,
-    pub(super) phase: Phase,
-    readiness: Readiness,
+    pub phase: Phase,
+    pub(super) readiness: Readiness,
     pub(super) previous: Vec<Entity>,
 }
 
@@ -52,89 +52,48 @@ impl Transition {
     }
 }
 
-pub struct TransitionOps<'a>(pub &'a Transition);
-
-impl TransitionOps<'_> {
-    pub fn request(self) -> PageOpenId {
-        self.0.request
-    }
-
-    pub fn incoming(self) -> Entity {
-        self.0.incoming
-    }
-
-    pub fn phase(self) -> Phase {
-        self.0.phase
-    }
-
-    pub(super) fn surface_presented(hosted: bool, native_presented: bool, presented: bool) -> bool {
-        native_presented || (!hosted && presented)
-    }
-
-    pub fn matches(self, surface: Entity, request: PageOpenId) -> bool {
-        self.0.incoming == surface && self.0.request == request
-    }
-
-    #[cfg(test)]
-    pub(super) fn timed_out(self) -> bool {
-        self.timed_out_at(Instant::now())
-    }
-
-    pub(super) fn timed_out_at(self, now: Instant) -> bool {
-        !self.0.phase.is_terminal() && self.0.deadline.is_some_and(|deadline| now >= deadline)
-    }
-}
-
-pub(super) struct TransitionMut<'a>(pub(super) &'a mut Transition);
-
-impl TransitionMut<'_> {
-    pub(super) fn acknowledge(self, kind: AckKind) {
-        if self.0.phase.is_terminal() {
-            return;
-        }
-        match kind {
-            AckKind::Loaded => self.0.readiness.loaded = true,
-            AckKind::Painted => self.0.readiness.painted = true,
-            AckKind::Presented => self.0.readiness.presented = true,
-            AckKind::Failed => {
-                TransitionMut(self.0).fail();
-                return;
-            }
-        }
-        if self.0.readiness.loaded {
-            self.0.phase.advance_to(Phase::Loaded);
-        }
-        if self.0.readiness.loaded && self.0.readiness.painted {
-            self.0.phase.advance_to(Phase::Painted);
-        }
-        if self.0.readiness.loaded && self.0.readiness.painted && self.0.readiness.presented {
-            self.0.phase.advance_to(Phase::Presented);
-        }
-        if self.0.phase != Phase::Presented {
-            return;
-        }
-        self.0.phase = Phase::Committed;
-        self.0.deadline = None;
-    }
-
-    pub(super) fn wait_for_explicit_failure(self) {
-        self.0.deadline = None;
-    }
-
-    pub(super) fn fail(self) {
-        if self.0.phase.is_terminal() {
-            return;
-        }
-        self.0.phase = Phase::Failed;
-        self.0.deadline = None;
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default)]
-struct Readiness {
+pub(super) struct Readiness {
     loaded: bool,
     painted: bool,
     presented: bool,
+}
+
+impl Readiness {
+    pub(super) fn advance(
+        &mut self,
+        phase: &mut Phase,
+        deadline: &mut Option<Instant>,
+        kind: AckKind,
+    ) {
+        if phase.is_terminal() {
+            return;
+        }
+        match kind {
+            AckKind::Loaded => self.loaded = true,
+            AckKind::Painted => self.painted = true,
+            AckKind::Presented => self.presented = true,
+            AckKind::Failed => {
+                *phase = Phase::Failed;
+                *deadline = None;
+                return;
+            }
+        }
+        if self.loaded {
+            phase.advance_to(Phase::Loaded);
+        }
+        if self.loaded && self.painted {
+            phase.advance_to(Phase::Painted);
+        }
+        if self.loaded && self.painted && self.presented {
+            phase.advance_to(Phase::Presented);
+        }
+        if *phase != Phase::Presented {
+            return;
+        }
+        *phase = Phase::Committed;
+        *deadline = None;
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

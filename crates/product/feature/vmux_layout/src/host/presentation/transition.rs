@@ -12,8 +12,8 @@ use crate::worktree::TabWorktreeReady;
 
 #[derive(Component, Clone, Debug)]
 pub struct Transition {
-    outgoing: Entity,
-    retire: Vec<Entity>,
+    pub outgoing: Entity,
+    pub retire: Vec<Entity>,
     pub(super) reset_tab: Option<Entity>,
     pub(super) timeout: TimeoutDisposition,
     pub(super) deadline: Instant,
@@ -52,7 +52,18 @@ impl Transition {
         transition.retire = vec![retire];
         transition.timeout = TimeoutDisposition::Commit;
         if let Some(pending) = pending {
-            TransitionMut(&mut transition).absorb(pending);
+            let mut retained = transition.retire.iter().copied().collect::<EntityHashSet>();
+            for entity in &pending.retire {
+                if retained.insert(*entity) {
+                    transition.retire.push(*entity);
+                }
+            }
+            if transition.reset_tab.is_none() {
+                transition.reset_tab = pending.reset_tab;
+            }
+            if pending.timeout == TimeoutDisposition::Commit {
+                transition.timeout = TimeoutDisposition::Commit;
+            }
         }
         transition
     }
@@ -61,58 +72,13 @@ impl Transition {
         self.reset_tab = Some(tab);
         self
     }
-}
 
-#[derive(Clone, Copy)]
-pub struct TransitionOps<'a>(pub &'a Transition);
-
-impl<'a> TransitionOps<'a> {
-    pub fn outgoing(self) -> Entity {
-        self.0.outgoing
-    }
-
-    pub fn retired(self) -> &'a [Entity] {
-        &self.0.retire
-    }
-
-    pub(crate) fn cancelable(self) -> bool {
-        self.0.retire.is_empty()
-            && self.0.reset_tab.is_none()
-            && self.0.timeout == TimeoutDisposition::Rollback
-    }
-
-    pub(super) fn timed_out(self) -> bool {
-        self.timed_out_at(Instant::now())
-    }
-
-    pub(super) fn timed_out_at(self, now: Instant) -> bool {
-        now >= self.0.deadline
-    }
-}
-
-pub struct TransitionMut<'a>(pub &'a mut Transition);
-
-impl TransitionMut<'_> {
-    pub(super) fn absorb(&mut self, superseded: &Transition) {
-        let mut retained = self.0.retire.iter().copied().collect::<EntityHashSet>();
-        for entity in &superseded.retire {
-            if retained.insert(*entity) {
-                self.0.retire.push(*entity);
-            }
+    pub fn with_retired(mut self, entity: Entity) -> Self {
+        if !self.retire.contains(&entity) {
+            self.retire.push(entity);
         }
-        if self.0.reset_tab.is_none() {
-            self.0.reset_tab = superseded.reset_tab;
-        }
-        if superseded.timeout == TimeoutDisposition::Commit {
-            self.0.timeout = TimeoutDisposition::Commit;
-        }
-    }
-
-    pub(crate) fn retire(&mut self, entity: Entity) {
-        if !self.0.retire.contains(&entity) {
-            self.0.retire.push(entity);
-        }
-        self.0.timeout = TimeoutDisposition::Commit;
+        self.timeout = TimeoutDisposition::Commit;
+        self
     }
 }
 
@@ -205,7 +171,17 @@ impl Projection<'_, '_> {
         self.transitions
             .get(incoming)
             .ok()
-            .map(|(_, transition, _)| TransitionOps(transition).outgoing())
+            .map(|(_, transition, _)| transition.outgoing)
+    }
+
+    pub(crate) fn cancelable(&self, incoming: Entity) -> bool {
+        self.transitions
+            .get(incoming)
+            .is_ok_and(|(_, transition, _)| {
+                transition.retire.is_empty()
+                    && transition.reset_tab.is_none()
+                    && transition.timeout == TimeoutDisposition::Rollback
+            })
     }
 
     pub fn visible(&self, selected: Entity, candidate: Entity) -> bool {
@@ -270,11 +246,14 @@ impl Projection<'_, '_> {
                 return Some(owners);
             }
             let (_, transition, _) = self.transitions.get(current).ok()?;
-            if !TransitionOps(transition).cancelable() || owners.contains(&current) {
+            let cancelable = transition.retire.is_empty()
+                && transition.reset_tab.is_none()
+                && transition.timeout == TimeoutDisposition::Rollback;
+            if !cancelable || owners.contains(&current) {
                 return None;
             }
             owners.push(current);
-            current = TransitionOps(transition).outgoing();
+            current = transition.outgoing;
         }
         None
     }

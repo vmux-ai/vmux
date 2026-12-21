@@ -138,14 +138,6 @@ impl StateRevisionMut<'_> {
     }
 }
 
-pub struct LayoutGeometryRevisionMut<'a>(pub &'a mut LayoutGeometryRevision);
-
-impl LayoutGeometryRevisionMut<'_> {
-    pub fn advance(&mut self) {
-        self.0.0 = self.0.0.wrapping_add(1);
-    }
-}
-
 #[derive(Component)]
 pub struct ProjectionReceipt<T: Send + Sync + 'static> {
     revision: u64,

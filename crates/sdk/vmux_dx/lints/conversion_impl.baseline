@@ -67,7 +67,6 @@ conversion_impl|vmux_feature::snapshot::WireFlag::decode
 conversion_impl|vmux_flex::computed::ComputedNode::to_logical
 conversion_impl|vmux_inspect::post_mortem::PostMortemArchive::decode
 conversion_impl|vmux_inspect::post_mortem::PostMortemArchive::encode
-conversion_impl|vmux_layout::host::agent::AgentPaneDirection::into_pane_direction
 conversion_impl|vmux_path::PathIdentity::into_path_buf
 conversion_impl|vmux_path::ScopedPath::into_path_buf
 conversion_impl|vmux_process::browser_command::BrowserCommand::into_string

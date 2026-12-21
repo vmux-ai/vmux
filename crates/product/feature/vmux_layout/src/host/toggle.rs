@@ -74,24 +74,24 @@ pub(super) struct LayoutTransition {
     gap_end: f32,
 }
 
-struct LayoutTransitionMut<'a>(&'a mut LayoutTransition);
+struct LayoutTransitionStep {
+    elapsed: f32,
+    progress: f32,
+    complete: bool,
+}
 
-impl LayoutTransitionMut<'_> {
-    fn progress(&mut self, now: std::time::Duration) -> f32 {
-        self.0.elapsed = now
-            .saturating_sub(self.0.started)
+impl From<(&LayoutTransition, std::time::Duration)> for LayoutTransitionStep {
+    fn from((transition, now): (&LayoutTransition, std::time::Duration)) -> Self {
+        let elapsed = now
+            .saturating_sub(transition.started)
             .as_secs_f32()
             .min(LayoutTransition::DURATION);
-        let linear = self.0.elapsed / LayoutTransition::DURATION;
-        1.0 - (1.0 - linear).powi(3)
-    }
-
-    fn complete(&self) -> bool {
-        self.0.elapsed >= LayoutTransition::DURATION
-    }
-
-    fn value(start: f32, end: f32, progress: f32) -> f32 {
-        start + (end - start) * progress
+        let linear = elapsed / LayoutTransition::DURATION;
+        Self {
+            elapsed,
+            progress: 1.0 - (1.0 - linear).powi(3),
+            complete: elapsed >= LayoutTransition::DURATION,
+        }
     }
 }
 
@@ -322,7 +322,9 @@ fn animate(
     mut commands: Commands,
 ) {
     for (window, mut transition) in &mut transitions {
-        let progress = LayoutTransitionMut(&mut transition).progress(time.elapsed());
+        let step = LayoutTransitionStep::from((&*transition, time.elapsed()));
+        transition.elapsed = step.elapsed;
+        let progress = step.progress;
         let header_end = transition.header_end;
         let side_sheet_end = transition.side_sheet_end;
         let pad_top_end = transition.pad_top_end;
@@ -331,11 +333,9 @@ fn animate(
             let mut headers = layout.p0();
             for (entity, mut node) in &mut headers {
                 if hierarchy.get(entity) == Some(window) {
-                    node.height = Val::Px(LayoutTransitionMut::value(
-                        transition.header_start,
-                        header_end,
-                        progress,
-                    ));
+                    node.height = Val::Px(
+                        transition.header_start + (header_end - transition.header_start) * progress,
+                    );
                 }
             }
         }
@@ -343,11 +343,10 @@ fn animate(
             let mut side_sheets = layout.p1();
             for (entity, position, mut node) in &mut side_sheets {
                 if *position == SideSheetPosition::Left && hierarchy.get(entity) == Some(window) {
-                    node.width = Val::Px(LayoutTransitionMut::value(
-                        transition.side_sheet_start,
-                        side_sheet_end,
-                        progress,
-                    ));
+                    node.width = Val::Px(
+                        transition.side_sheet_start
+                            + (side_sheet_end - transition.side_sheet_start) * progress,
+                    );
                 }
             }
         }
@@ -355,25 +354,22 @@ fn animate(
             let mut roots = layout.p2();
             for (host, mut node) in &mut roots {
                 if host.0 == window {
-                    node.column_gap = Val::Px(LayoutTransitionMut::value(
-                        transition.gap_start,
-                        transition.gap_end,
-                        progress,
-                    ));
-                    node.padding.top = Val::Px(LayoutTransitionMut::value(
-                        transition.pad_top_start,
-                        pad_top_end,
-                        progress,
-                    ));
-                    node.padding.left = Val::Px(LayoutTransitionMut::value(
-                        transition.pad_left_start,
-                        pad_left_end,
-                        progress,
-                    ));
+                    node.column_gap = Val::Px(
+                        transition.gap_start
+                            + (transition.gap_end - transition.gap_start) * progress,
+                    );
+                    node.padding.top = Val::Px(
+                        transition.pad_top_start
+                            + (pad_top_end - transition.pad_top_start) * progress,
+                    );
+                    node.padding.left = Val::Px(
+                        transition.pad_left_start
+                            + (pad_left_end - transition.pad_left_start) * progress,
+                    );
                 }
             }
         }
-        if LayoutTransitionMut(&mut transition).complete() {
+        if step.complete {
             if header_end <= 0.0 {
                 let mut headers = layout.p0();
                 for (entity, _) in &mut headers {

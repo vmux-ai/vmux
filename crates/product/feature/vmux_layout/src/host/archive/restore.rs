@@ -315,13 +315,6 @@ impl Topology<'_, '_> {
         }
     }
 
-    fn direction(axis: vmux_ecs::SplitAxis) -> crate::pane::PaneSplitDirection {
-        match axis {
-            vmux_ecs::SplitAxis::Row => crate::pane::PaneSplitDirection::Row,
-            vmux_ecs::SplitAxis::Column => crate::pane::PaneSplitDirection::Column,
-        }
-    }
-
     fn refuse(world: &mut World, operation: Entity, error: String) {
         let op_error = vmux_ecs::OperationError::new(error)
             .unwrap_or_else(|_| vmux_ecs::OperationError::new("archive restore failed").unwrap());

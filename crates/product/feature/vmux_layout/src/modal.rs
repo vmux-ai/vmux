@@ -184,17 +184,6 @@ pub struct OverlayBounds {
     pub height: f32,
 }
 
-pub struct OverlayBoundsOps<'a>(pub &'a OverlayBounds);
-
-impl OverlayBoundsOps<'_> {
-    pub fn contains(&self, point: Vec2) -> bool {
-        point.x >= self.0.x
-            && point.x <= self.0.x + self.0.width
-            && point.y >= self.0.y
-            && point.y <= self.0.y + self.0.height
-    }
-}
-
 #[derive(Component, Reflect, Clone, Copy, Debug, PartialEq, Eq)]
 #[reflect(Component)]
 pub struct OverlayPreviousFocus(pub Entity);

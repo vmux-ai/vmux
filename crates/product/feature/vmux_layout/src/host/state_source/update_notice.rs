@@ -36,17 +36,6 @@ impl UpdateNoticeReceipt {
     }
 }
 
-struct UpdateNoticeReceiptOps<'a>(&'a UpdateNoticeReceipt);
-
-impl UpdateNoticeReceiptOps<'_> {
-    fn matches(&self, state: &UpdateState) -> bool {
-        self.0.stage == state.stage
-            && self.0.version == state.version
-            && self.0.downloaded == state.downloaded
-            && self.0.total == state.total
-    }
-}
-
 fn retire(removed: On<Remove<LayoutCef>>, mut commands: Commands) {
     commands
         .entity(removed.event_target())
@@ -69,9 +58,12 @@ fn push(
     if !delivery.available(cef_e) {
         return;
     }
-    let unchanged = receipts
-        .get(cef_e)
-        .is_ok_and(|previous| UpdateNoticeReceiptOps(previous).matches(&state));
+    let unchanged = receipts.get(cef_e).is_ok_and(|previous| {
+        previous.stage == state.stage
+            && previous.version == state.version
+            && previous.downloaded == state.downloaded
+            && previous.total == state.total
+    });
     if unchanged && (!page_ready_changed || state.stage == UpdateStage::Idle) {
         return;
     }

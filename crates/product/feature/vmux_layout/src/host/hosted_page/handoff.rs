@@ -438,13 +438,12 @@ fn finish(
     let mut retained_by_current = HashSet::new();
     for (stack, transition) in &page_transitions {
         let current = navigations.get(stack).is_ok_and(|navigation| {
-            vmux_ecs::PageNavigationOps(*navigation)
-                .matches(crate::page_slot::TransitionOps(transition).request())
+            vmux_ecs::PageNavigationOps(*navigation).matches(transition.request)
         });
         if !current {
             continue;
         }
-        let incoming = crate::page_slot::TransitionOps(transition).incoming();
+        let incoming = transition.incoming;
         retained_by_current.insert(incoming);
         if let Ok((_, handoff, _)) = handoffs.get(incoming) {
             retained_by_current.extend(handoff.previous.iter().copied());
@@ -458,7 +457,7 @@ fn finish(
             .map(|(_, transition)| transition);
         let handoff_ops = super::SurfaceHandoffOps(handoff);
         let slot_matches = transition.is_some_and(|transition| {
-            crate::page_slot::TransitionOps(transition).matches(entity, handoff_ops.navigation())
+            transition.incoming == entity && transition.request == handoff_ops.navigation()
         });
         let navigation_matches = navigations
             .get(stack)
@@ -488,7 +487,7 @@ fn finish(
         };
         let current = currents.get(stack).ok();
         let intent = failure.metadata.get(stack).ok();
-        if crate::page_slot::TransitionOps(transition).phase() == Phase::Failed {
+        if transition.phase == Phase::Failed {
             failure.handle(
                 entity,
                 stack,
@@ -500,7 +499,7 @@ fn finish(
             );
             continue;
         }
-        if crate::page_slot::TransitionOps(transition).phase() != Phase::Committed {
+        if transition.phase != Phase::Committed {
             continue;
         }
         commit.commit(entity, stack, handoff, current, intent, &mut commands);

@@ -111,8 +111,7 @@ impl PresetBuilder<'_, '_> {
         flex_grow: f32,
         gap: f32,
     ) -> Entity {
-        let mut node =
-            crate::geometry::PaneSplitOps(&PaneSplit { direction }).split_node(flex_grow, gap);
+        let mut node = direction.split_node(flex_grow, gap);
         node.min_height = Val::Px(0.0);
         self.commands
             .spawn((

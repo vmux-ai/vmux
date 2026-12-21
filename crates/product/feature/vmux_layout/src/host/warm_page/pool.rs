@@ -103,37 +103,6 @@ struct PoolRetry {
     after: Option<Duration>,
 }
 
-struct PoolRetryOps<'a>(&'a PoolRetry);
-
-impl PoolRetryOps<'_> {
-    fn waiting(&self, now: Duration) -> Option<Duration> {
-        let after = self.0.after?;
-        (now < after).then_some(after)
-    }
-
-    fn due(&self, now: Duration) -> bool {
-        self.0.after.is_some_and(|after| now >= after)
-    }
-}
-
-struct PoolRetryMut<'a>(&'a mut PoolRetry);
-
-impl PoolRetryMut<'_> {
-    fn failed(&mut self, now: Duration) {
-        self.0.failures = self.0.failures.saturating_add(1);
-        let shift = self.0.failures.saturating_sub(1).min(4);
-        self.0.after = Some(now + Duration::from_millis(100 * (1_u64 << shift)));
-    }
-
-    fn succeeded(&mut self) {
-        *self.0 = PoolRetry::default();
-    }
-
-    fn dispatched(&mut self) {
-        self.0.after = None;
-    }
-}
-
 #[derive(SystemParam)]
 struct PoolWake<'w> {
     time: Res<'w, Time<Real>>,
@@ -265,12 +234,14 @@ impl PagePoolReconciler<'_, '_> {
                 continue;
             }
             if failure {
-                PoolRetryMut(retry).failed(now);
+                retry.failures = retry.failures.saturating_add(1);
+                let shift = retry.failures.saturating_sub(1).min(4);
+                retry.after = Some(now + Duration::from_millis(100 * (1_u64 << shift)));
                 self.commands.entity(entity).try_despawn();
                 continue;
             }
             if ready && !failed {
-                PoolRetryMut(retry).succeeded();
+                *retry = PoolRetry::default();
                 self.wake.cancel(&mut self.commands, node);
             }
             if retained >= limit {
@@ -279,11 +250,11 @@ impl PagePoolReconciler<'_, '_> {
                 retained += 1;
             }
         }
-        if let Some(after) = PoolRetryOps(retry).waiting(now) {
+        if let Some(after) = retry.after.filter(|after| now < *after) {
             self.wake.schedule(&mut self.commands, node, after, now);
         } else if retained < limit && *remaining > 0 {
             *remaining -= 1;
-            PoolRetryMut(retry).dispatched();
+            retry.after = None;
             self.wake.cancel(&mut self.commands, node);
             let page_metadata = self.metadata.metadata_for(page.url, &page.title);
             let webview = self
@@ -323,7 +294,7 @@ fn reconcile(
     let retry_due = pool
         .pool_nodes
         .iter()
-        .any(|(_, _, retry)| PoolRetryOps(retry).due(now));
+        .any(|(_, _, retry)| retry.after.is_some_and(|after| now >= after));
     if !changes.dirty(retry_due) || layout_ready.is_empty() {
         return;
     }

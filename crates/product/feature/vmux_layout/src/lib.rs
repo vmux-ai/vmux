@@ -9,9 +9,9 @@ pub use geometry::PaneSplitGaps;
 pub use hierarchy::Hierarchy;
 pub use modal::{
     CloseOverlay, DismissOutsideOverlay, DismissTopOverlay, MoveOverlay, OpenOverlay, Overlay,
-    OverlayAlign, OverlayBehavior, OverlayBounds, OverlayBoundsOps, OverlayClosed, OverlayEdge,
-    OverlayId, OverlayInset, OverlayLayer, OverlayOpen, OverlayPlacement, OverlayPlugin,
-    OverlayPreviousFocus, OverlaySet, OverlaySize, OverlayViewport, ResizeOverlay, ViewportAnchor,
+    OverlayAlign, OverlayBehavior, OverlayBounds, OverlayClosed, OverlayEdge, OverlayId,
+    OverlayInset, OverlayLayer, OverlayOpen, OverlayPlacement, OverlayPlugin, OverlayPreviousFocus,
+    OverlaySet, OverlaySize, OverlayViewport, ResizeOverlay, ViewportAnchor,
 };
 #[cfg(feature = "store")]
 pub use pane_store::{Schema as PaneStore, StorePlugin};

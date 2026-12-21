@@ -4,7 +4,6 @@ use super::{
 };
 use crate::driver;
 use bevy::prelude::*;
-use std::fs::Metadata;
 use std::path::PathBuf;
 use std::sync::Arc;
 use vmux_ecs::Cwd;
@@ -55,9 +54,9 @@ pub(super) struct Locations {
     pub(super) source: PathBuf,
     pub(super) target: PathBuf,
     pub(super) candidates: Vec<PathBuf>,
-    next: usize,
-    found: Option<PathBuf>,
-    error: Option<String>,
+    pub(super) next: usize,
+    pub(super) found: Option<PathBuf>,
+    pub(super) error: Option<String>,
 }
 
 impl Locations {
@@ -86,45 +85,20 @@ impl Locations {
     }
 }
 
-pub(super) struct LocationsOps<'a>(pub(super) &'a Locations);
+pub(super) struct ResolvedLocation(pub(super) PathBuf);
 
-impl<'a> LocationsOps<'a> {
-    pub(super) fn current(self) -> Option<&'a PathBuf> {
-        self.0.candidates.get(self.0.next)
-    }
+impl TryFrom<&Locations> for ResolvedLocation {
+    type Error = String;
 
-    pub(super) fn resolved(self) -> Result<&'a PathBuf, String> {
-        if let Some(error) = &self.0.error {
+    fn try_from(locations: &Locations) -> Result<Self, Self::Error> {
+        if let Some(error) = &locations.error {
             return Err(error.clone());
         }
-        self.0
+        locations
             .found
-            .as_ref()
+            .clone()
+            .map(Self)
             .ok_or_else(|| "checkout move identity was not found at its recorded locations".into())
-    }
-}
-
-pub(super) struct LocationsMut<'a>(pub(super) &'a mut Locations);
-
-impl LocationsMut<'_> {
-    pub(super) fn observe(
-        self,
-        result: &Result<Result<Option<Metadata>, String>, String>,
-        identity: &lease::Identity,
-    ) {
-        match result {
-            Ok(Ok(Some(metadata))) if lease::IdentityOps(*identity).matches(metadata) => {
-                if self.0.found.is_some() {
-                    self.0.error =
-                        Some("checkout move identity exists at multiple locations".into());
-                } else {
-                    self.0.found = LocationsOps(self.0).current().cloned();
-                }
-            }
-            Ok(Ok(_)) => {}
-            Ok(Err(error)) | Err(error) => self.0.error = Some(error.clone()),
-        }
-        self.0.next += 1;
     }
 }
 
@@ -384,7 +358,7 @@ fn observe_move(
             continue;
         }
         let Some(job) = job else {
-            let Some(path) = LocationsOps(&locations).current() else {
+            let Some(path) = locations.candidates.get(locations.next) else {
                 continue;
             };
             let task = effects.request(operation, driver::checkout::Inspect(path.clone()));
@@ -405,13 +379,25 @@ fn observe_move(
             );
             continue;
         };
-        LocationsMut(&mut locations).observe(&result.0, identity);
-        if LocationsOps(&locations).current().is_some() {
+        match &result.0 {
+            Ok(Ok(Some(metadata))) if lease::IdentityOps(*identity).matches(metadata) => {
+                if locations.found.is_some() {
+                    locations.error =
+                        Some("checkout move identity exists at multiple locations".into());
+                } else {
+                    locations.found = locations.candidates.get(locations.next).cloned();
+                }
+            }
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) | Err(error) => locations.error = Some(error.clone()),
+        }
+        locations.next += 1;
+        if locations.candidates.get(locations.next).is_some() {
             effects.finish(operation, job.0, Phase::CleanupCustodyInspect);
             continue;
         }
-        let actual = match LocationsOps(&locations).resolved() {
-            Ok(path) => path.clone(),
+        let actual = match ResolvedLocation::try_from(&*locations) {
+            Ok(path) => path.0,
             Err(error) => {
                 effects.commands.entity(operation).insert(Returned);
                 effects.retain(operation, Some(job.0), error);

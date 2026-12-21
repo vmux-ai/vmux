@@ -123,8 +123,8 @@ fn prepare_seeds_readiness_already_held_by_a_reused_surface() {
     app.update();
 
     let transition = app.world().get::<Transition>(stack).unwrap();
-    assert_eq!(TransitionOps(transition).incoming(), incoming);
-    assert_eq!(TransitionOps(transition).phase(), Phase::Committed);
+    assert_eq!(transition.incoming, incoming);
+    assert_eq!(transition.phase, Phase::Committed);
 }
 
 #[test]
@@ -153,7 +153,7 @@ fn prepare_prefers_failure_over_success_markers() {
     app.update();
 
     assert_eq!(
-        TransitionOps(app.world().get::<Transition>(stack).unwrap()).phase(),
+        app.world().get::<Transition>(stack).unwrap().phase,
         Phase::Failed
     );
 }
@@ -227,7 +227,7 @@ fn hosted_surface_waits_for_native_presentation_settle() {
     app.update();
 
     assert_eq!(
-        TransitionOps(app.world().get::<Transition>(stack).unwrap()).phase(),
+        app.world().get::<Transition>(stack).unwrap().phase,
         Phase::Painted
     );
 }
@@ -237,11 +237,13 @@ fn a_ready_page_commits_in_the_same_frame() {
     let incoming = Entity::from_bits(2);
     let mut transition = Transition::new(PageOpenId::new(), incoming, Duration::MAX);
 
-    TransitionMut(&mut transition).acknowledge(AckKind::Loaded);
-    TransitionMut(&mut transition).acknowledge(AckKind::Painted);
-    TransitionMut(&mut transition).acknowledge(AckKind::Presented);
+    for kind in [AckKind::Loaded, AckKind::Painted, AckKind::Presented] {
+        transition
+            .readiness
+            .advance(&mut transition.phase, &mut transition.deadline, kind);
+    }
 
-    assert_eq!(TransitionOps(&transition).phase(), Phase::Committed);
+    assert_eq!(transition.phase, Phase::Committed);
 }
 
 #[test]
@@ -249,12 +251,18 @@ fn committed_transition_ignores_a_late_failure() {
     let incoming = Entity::from_bits(2);
     let mut transition = Transition::new(PageOpenId::new(), incoming, Duration::MAX);
 
-    TransitionMut(&mut transition).acknowledge(AckKind::Loaded);
-    TransitionMut(&mut transition).acknowledge(AckKind::Painted);
-    TransitionMut(&mut transition).acknowledge(AckKind::Presented);
-    TransitionMut(&mut transition).acknowledge(AckKind::Failed);
+    for kind in [
+        AckKind::Loaded,
+        AckKind::Painted,
+        AckKind::Presented,
+        AckKind::Failed,
+    ] {
+        transition
+            .readiness
+            .advance(&mut transition.phase, &mut transition.deadline, kind);
+    }
 
-    assert_eq!(TransitionOps(&transition).phase(), Phase::Committed);
+    assert_eq!(transition.phase, Phase::Committed);
 }
 
 #[test]
@@ -262,10 +270,13 @@ fn failed_transition_never_commits() {
     let incoming = Entity::from_bits(2);
     let mut transition = Transition::new(PageOpenId::new(), incoming, Duration::MAX);
 
-    TransitionMut(&mut transition).acknowledge(AckKind::Loaded);
-    TransitionMut(&mut transition).acknowledge(AckKind::Failed);
+    for kind in [AckKind::Loaded, AckKind::Failed] {
+        transition
+            .readiness
+            .advance(&mut transition.phase, &mut transition.deadline, kind);
+    }
 
-    assert_eq!(TransitionOps(&transition).phase(), Phase::Failed);
+    assert_eq!(transition.phase, Phase::Failed);
 }
 
 #[test]
@@ -284,9 +295,8 @@ fn first_surface_survives_a_slow_renderer_start() {
     app.update();
 
     let transition = app.world().get::<Transition>(stack).unwrap();
-    assert_eq!(TransitionOps(transition).phase(), Phase::Loading);
+    assert_eq!(transition.phase, Phase::Loading);
     assert!(transition.deadline.is_none());
-    assert!(!TransitionOps(transition).timed_out());
 }
 
 #[test]
@@ -304,11 +314,14 @@ fn first_surface_commits_when_the_renderer_becomes_ready_after_timeout() {
 
     app.update();
     let mut transition = app.world_mut().get_mut::<Transition>(stack).unwrap();
-    TransitionMut(&mut transition).acknowledge(AckKind::Loaded);
-    TransitionMut(&mut transition).acknowledge(AckKind::Painted);
-    TransitionMut(&mut transition).acknowledge(AckKind::Presented);
+    let transition = &mut *transition;
+    for kind in [AckKind::Loaded, AckKind::Painted, AckKind::Presented] {
+        transition
+            .readiness
+            .advance(&mut transition.phase, &mut transition.deadline, kind);
+    }
 
-    assert_eq!(TransitionOps(&transition).phase(), Phase::Committed);
+    assert_eq!(transition.phase, Phase::Committed);
 }
 
 #[test]
@@ -328,7 +341,7 @@ fn replacement_surface_still_fails_after_its_deadline() {
     app.update();
 
     assert_eq!(
-        TransitionOps(app.world().get::<Transition>(stack).unwrap()).phase(),
+        app.world().get::<Transition>(stack).unwrap().phase,
         Phase::Failed
     );
 }
@@ -448,7 +461,7 @@ fn stale_ack_cannot_advance_a_superseded_navigation() {
     app.update();
 
     assert_eq!(
-        TransitionOps(app.world().get::<Transition>(stack).unwrap()).phase(),
+        app.world().get::<Transition>(stack).unwrap().phase,
         Phase::Loading
     );
 }
@@ -472,7 +485,7 @@ fn ack_without_navigation_cannot_advance_a_transition() {
     app.update();
 
     assert_eq!(
-        TransitionOps(app.world().get::<Transition>(stack).unwrap()).phase(),
+        app.world().get::<Transition>(stack).unwrap().phase,
         Phase::Loading
     );
 }

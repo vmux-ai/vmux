@@ -7,7 +7,7 @@ use bevy::window::{Monitor, MonitorSelection, PrimaryWindow, WindowMode};
 #[test]
 fn layout_animation_starts_at_input_time_after_an_idle_gap() {
     let started = std::time::Duration::from_secs(10);
-    let mut transition = LayoutTransition {
+    let transition = LayoutTransition {
         hide: true,
         elapsed: 0.0,
         started,
@@ -22,14 +22,15 @@ fn layout_animation_starts_at_input_time_after_an_idle_gap() {
         pad_left_end: 0.0,
         gap_end: 0.0,
     };
-    let first = LayoutTransitionMut(&mut transition).progress(started);
-    assert_eq!(LayoutTransitionMut::value(80.0, 0.0, first), 80.0);
-    let middle = LayoutTransitionMut(&mut transition)
-        .progress(started + std::time::Duration::from_millis(60));
-    assert_eq!(LayoutTransitionMut::value(80.0, 0.0, middle), 10.0);
-    assert!(!LayoutTransitionMut(&mut transition).complete());
-    LayoutTransitionMut(&mut transition).progress(started + std::time::Duration::from_millis(120));
-    assert!(LayoutTransitionMut(&mut transition).complete());
+    let first = LayoutTransitionStep::from((&transition, started));
+    assert_eq!(80.0 + (0.0 - 80.0) * first.progress, 80.0);
+    let middle =
+        LayoutTransitionStep::from((&transition, started + std::time::Duration::from_millis(60)));
+    assert_eq!(80.0 + (0.0 - 80.0) * middle.progress, 10.0);
+    assert!(!middle.complete);
+    let done =
+        LayoutTransitionStep::from((&transition, started + std::time::Duration::from_millis(120)));
+    assert!(done.complete);
 }
 
 #[test]

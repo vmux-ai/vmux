@@ -1,4 +1,4 @@
-use bevy::ecs::system::Commands;
+use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
 use bevy::window::Window;
 use std::time::Instant;
@@ -54,14 +54,6 @@ impl PaneHoverCooldown {
     }
 }
 
-struct PaneHoverCooldownOps<'a>(&'a PaneHoverCooldown);
-
-impl PaneHoverCooldownOps<'_> {
-    fn active(&self) -> bool {
-        self.0.0.elapsed().as_millis() < HOVER_COOLDOWN_MS as u128
-    }
-}
-
 #[derive(Component)]
 pub struct PendingCursorWarp;
 
@@ -103,7 +95,7 @@ fn track_last(
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(SystemParam)]
 struct DirectionalFocus<'w, 's> {
     pane_hierarchy: crate::pane::PaneHierarchy<'w, 's>,
     pane_activity: Query<'w, 's, (Entity, &'static LastActivatedAt), With<Pane>>,
@@ -224,50 +216,73 @@ pub(super) struct PointerFocus {
     modifiers: Option<KeyModifiers>,
 }
 
-struct PointerFocusMut<'a>(&'a mut PointerFocus);
-
-impl PointerFocusMut<'_> {
-    fn sample(&mut self, pointer: &vmux_input::PointerState) -> Option<(Vec2, bool, bool)> {
-        if pointer.sequence == self.0.sequence {
-            return None;
-        }
-        let clicked = pointer.press_sequence > self.0.sequence;
-        let moved = pointer.motion_sequence == pointer.sequence;
-        self.0.sequence = pointer.sequence;
-        let position = if clicked {
-            pointer.press_position_px
-        } else {
-            pointer.position_px
-        }?;
-        let buttons = u8::from(pointer.buttons.left)
-            | (u8::from(pointer.buttons.right) << 1)
-            | (u8::from(pointer.buttons.middle) << 2);
-        self.0.position = Some(position);
-        self.0.buttons = buttons;
-        self.0.modifiers = if clicked {
-            pointer.press_modifiers
-        } else {
-            pointer.modifiers
-        };
-        Some((position, clicked, moved && buttons == 0))
-    }
+#[derive(SystemParam)]
+struct PointerFocusInput<'w, 's> {
+    windows: Query<
+        'w,
+        's,
+        (
+            &'static Window,
+            &'static vmux_input::PointerState,
+            &'static mut PointerFocus,
+        ),
+    >,
+    focused_window: crate::window::FocusedWindow<'w, 's>,
+    overlays: super::OverlayInput<'w, 's>,
+    keys: Res<'w, ButtonInput<KeyCode>>,
+    active_drags: Query<'w, 's, (), With<PaneDrag>>,
 }
 
-struct PointerFocusOps<'a>(&'a PointerFocus);
-
-impl PointerFocusOps<'_> {
-    fn held(&self, keys: &ButtonInput<KeyCode>) -> bool {
-        if let Some(modifiers) = self.0.modifiers {
-            return modifiers.shift;
+impl PointerFocusInput<'_, '_> {
+    fn sample(&mut self) -> Option<(Entity, Vec2, bool)> {
+        let window_entity = self.focused_window.entity()?;
+        let (window, input, mut pointer) = self.windows.get_mut(window_entity).ok()?;
+        if input.sequence == pointer.sequence {
+            return None;
         }
-        keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight)
-    }
-
-    fn active(&self, keys: &ButtonInput<KeyCode>) -> bool {
-        if let Some(modifiers) = self.0.modifiers {
-            return modifiers.ctrl || modifiers.shift;
+        let clicked = input.press_sequence > pointer.sequence;
+        let moved = input.motion_sequence == input.sequence;
+        pointer.sequence = input.sequence;
+        let position = if clicked {
+            input.press_position_px
+        } else {
+            input.position_px
+        }?;
+        let buttons = u8::from(input.buttons.left)
+            | (u8::from(input.buttons.right) << 1)
+            | (u8::from(input.buttons.middle) << 2);
+        pointer.position = Some(position);
+        pointer.buttons = buttons;
+        pointer.modifiers = if clicked {
+            input.press_modifiers
+        } else {
+            input.modifiers
+        };
+        let moved = moved && buttons == 0;
+        let shift_held = match pointer.modifiers {
+            Some(modifiers) => modifiers.shift,
+            None => self.keys.pressed(KeyCode::ShiftLeft) || self.keys.pressed(KeyCode::ShiftRight),
+        };
+        let modifier_active = match pointer.modifiers {
+            Some(modifiers) => modifiers.ctrl || modifiers.shift,
+            None => {
+                self.keys.pressed(KeyCode::ControlLeft)
+                    || self.keys.pressed(KeyCode::ControlRight)
+                    || shift_held
+            }
+        };
+        if input.cancelled
+            || !window.focused
+            || self.overlays.owns(window_entity)
+            || !self.active_drags.is_empty()
+            || shift_held
+        {
+            return None;
         }
-        keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight) || self.held(keys)
+        if !clicked && (!moved || modifier_active) {
+            return None;
+        }
+        Some((window_entity, position, clicked))
     }
 }
 
@@ -281,39 +296,18 @@ fn initialize_pointer(
 }
 
 fn from_pointer(
-    mut windows: Query<(&Window, &vmux_input::PointerState, &mut PointerFocus)>,
-    focused_window: crate::window::FocusedWindow,
-    overlays: super::OverlayInput,
+    mut input: PointerFocusInput,
     hierarchy: crate::window::WindowHierarchy,
     leaf_panes: Query<&ComputedNode, (With<Pane>, Without<PaneSplit>)>,
     pane_cooldowns: Query<&PaneHoverCooldown>,
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
-    keys: Res<ButtonInput<KeyCode>>,
-    active_drags: Query<(), With<PaneDrag>>,
     mut selections: MessageWriter<crate::SelectRequest>,
     mut commands: Commands,
 ) {
-    let Some(window_entity) = focused_window.entity() else {
+    let Some((window_entity, position, clicked)) = input.sample() else {
         return;
     };
-    let Ok((window, input, mut pointer)) = windows.get_mut(window_entity) else {
-        return;
-    };
-    let Some((position, clicked, moved)) = PointerFocusMut(&mut pointer).sample(input) else {
-        return;
-    };
-    if input.cancelled
-        || !window.focused
-        || overlays.owns(window_entity)
-        || !active_drags.is_empty()
-        || PointerFocusOps(&pointer).held(&keys)
-    {
-        return;
-    }
-    if !clicked && (!moved || PointerFocusOps(&pointer).active(&keys)) {
-        return;
-    }
     let Some(tab) = active_tab.get() else {
         return;
     };
@@ -337,7 +331,7 @@ fn from_pointer(
     if let Some(current) = current
         && let Ok(cooldown) = pane_cooldowns.get(current)
     {
-        if !clicked && PaneHoverCooldownOps(cooldown).active() {
+        if !clicked && cooldown.0.elapsed().as_millis() < HOVER_COOLDOWN_MS as u128 {
             return;
         }
         commands.entity(current).remove::<PaneHoverCooldown>();

@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use bevy::prelude::Entity;
 use vmux_ecs::OperationTargetRevision;
 
-use crate::protocol::{Focus, LayoutNode, NodeKind};
+use crate::protocol::{LayoutNode, NodeKind};
 
 use super::{Reconcile, current::CurrentLayout};
 
@@ -80,16 +80,18 @@ impl LayoutNodeValidator<'_> {
     }
 }
 
-pub(super) struct ReconcileOps<'a>(pub(super) &'a Reconcile);
+pub(super) struct ValidatedReconcile(pub(super) HashSet<Entity>);
 
-impl ReconcileOps<'_> {
-    pub(super) fn validate(&self) -> Result<HashSet<Entity>, String> {
-        if self.0.snapshot.tabs.is_empty() {
+impl TryFrom<&Reconcile> for ValidatedReconcile {
+    type Error = String;
+
+    fn try_from(reconcile: &Reconcile) -> Result<Self, Self::Error> {
+        if reconcile.snapshot.tabs.is_empty() {
             return Err("update_layout: snapshot must contain at least one tab".into());
         }
         let mut seen = HashSet::new();
         let mut active = 0;
-        for tab in &self.0.snapshot.tabs {
+        for tab in &reconcile.snapshot.tabs {
             NodeValidator(&mut seen).validate_id(tab.id.as_deref(), NodeKind::Tab)?;
             if tab.id.is_none() && tab.name.is_empty() {
                 return Err("update_layout: NewTabMissingName".into());
@@ -103,11 +105,7 @@ impl ReconcileOps<'_> {
         if active > 1 {
             return Err("update_layout: multiple active tabs".into());
         }
-        self.validate_focus(&self.0.snapshot.focused, &seen)?;
-        Ok(seen)
-    }
-
-    fn validate_focus(&self, focus: &Focus, seen: &HashSet<Entity>) -> Result<(), String> {
+        let focus = &reconcile.snapshot.focused;
         for (id, expected) in [
             (focus.tab.as_deref(), NodeKind::Tab),
             (focus.pane.as_deref(), NodeKind::Pane),
@@ -120,7 +118,7 @@ impl ReconcileOps<'_> {
                 }
             }
         }
-        for tab in &self.0.snapshot.tabs {
+        for tab in &reconcile.snapshot.tabs {
             if let Some(tab_id) = focus.tab.as_deref()
                 && tab.id.as_deref() != Some(tab_id)
             {
@@ -135,10 +133,10 @@ impl ReconcileOps<'_> {
             {
                 continue;
             }
-            return Ok(());
+            return Ok(Self(seen));
         }
         if focus.tab.is_none() && focus.pane.is_none() && focus.stack.is_none() {
-            return Ok(());
+            return Ok(Self(seen));
         }
         Err("update_layout: inconsistent focus ancestry".into())
     }
@@ -187,7 +185,7 @@ impl CurrentLayout<'_, '_> {
         {
             return Err("update_layout: layout revision or scope changed".into());
         }
-        let mut retained = ReconcileOps(intent).validate()?;
+        let mut retained = ValidatedReconcile::try_from(intent)?.0;
         let current = self.entities(scope);
         for &entity in &retained {
             if !current.contains(&entity) || self.retiring(entity) {
@@ -200,9 +198,7 @@ impl CurrentLayout<'_, '_> {
                 && let Some(id) = tab.id.as_deref()
             {
                 let tab = NodeIdParser(id).parse()?.1;
-                if let Some(root) = self.root_split(tab)
-                    && retained.insert(root)
-                {
+                if let Some(root) = self.root_split(tab).filter(|root| retained.insert(*root)) {
                     roots.insert(tab, root);
                 }
             }

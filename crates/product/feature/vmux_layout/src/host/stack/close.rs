@@ -157,7 +157,7 @@ impl StackSuccessor<'_, '_> {
         let visible = self.presentation.retained(stack).unwrap_or(stack);
         if successor == visible {
             if let Some(pending) = pending {
-                for entity in crate::presentation::TransitionOps(pending).retired() {
+                for entity in &pending.retire {
                     commands.entity(*entity).try_remove::<Retiring>();
                 }
             }
@@ -305,7 +305,7 @@ impl LastStackCloser<'_, '_> {
                 for sibling in children.iter() {
                     if sibling != stack && closer.stacks.contains(sibling) {
                         commands.entity(sibling).insert(Retiring);
-                        crate::presentation::TransitionMut(&mut transition).retire(sibling);
+                        transition = transition.with_retired(sibling);
                     }
                 }
             }
@@ -382,11 +382,12 @@ impl StackCloseRunner<'_, '_> {
         if closer.retiring.contains(request.stack) {
             return;
         }
-        if let Some((incoming, mut transition)) = closer.presentation.retaining(request.stack) {
+        if let Some((incoming, transition)) = closer.presentation.retaining(request.stack) {
             self.commands.entity(request.stack).insert(Retiring);
             if !requested.contains(&incoming) {
-                crate::presentation::TransitionMut(&mut transition).retire(request.stack);
-                self.commands.entity(incoming).insert(transition);
+                self.commands
+                    .entity(incoming)
+                    .insert(transition.with_retired(request.stack));
             }
             return;
         }
@@ -406,13 +407,10 @@ impl StackCloseRunner<'_, '_> {
             && visible != request.stack
             && !requested.contains(&visible)
             && !batch.closed.contains(&visible)
-            && closer
-                .transitions
-                .get(request.stack)
-                .is_ok_and(|transition| crate::presentation::TransitionOps(transition).cancelable())
+            && closer.presentation.cancelable(request.stack)
         {
             if let Ok(transition) = closer.transitions.get(request.stack) {
-                for entity in crate::presentation::TransitionOps(transition).retired() {
+                for entity in &transition.retire {
                     self.commands.entity(*entity).try_remove::<Retiring>();
                 }
             }

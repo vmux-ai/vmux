@@ -155,16 +155,7 @@ impl ResolutionEffects<'_, '_> {
 
 #[derive(Resource, Default)]
 pub(super) struct ProjectActivations {
-    next_revision: u64,
-}
-
-pub(super) struct ProjectActivationsMut<'a>(pub(super) &'a mut ProjectActivations);
-
-impl ProjectActivationsMut<'_> {
-    pub(super) fn next_revision(&mut self, after: u64) -> u64 {
-        self.0.next_revision = self.0.next_revision.max(after).wrapping_add(1).max(1);
-        self.0.next_revision
-    }
+    pub(super) next_revision: u64,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]

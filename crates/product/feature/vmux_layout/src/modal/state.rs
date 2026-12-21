@@ -171,7 +171,12 @@ fn dismiss_outside(
             continue;
         };
         if !behavior.dismiss_on_outside
-            || bounds.is_some_and(|rect| super::OverlayBoundsOps(&rect).contains(request.point))
+            || bounds.is_some_and(|rect| {
+                request.point.x >= rect.x
+                    && request.point.x <= rect.x + rect.width
+                    && request.point.y >= rect.y
+                    && request.point.y <= rect.y + rect.height
+            })
         {
             continue;
         }

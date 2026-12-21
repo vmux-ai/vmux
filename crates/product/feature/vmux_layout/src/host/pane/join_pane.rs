@@ -152,8 +152,7 @@ impl PaneJoiner<'_, '_> {
             .settings
             .as_deref()
             .map_or(crate::event::PANE_GAP_PX, |s| s.pane.gap);
-        let mut split_node =
-            crate::geometry::PaneSplitOps(&PaneSplit { direction }).split_node(preserved_grow, gap);
+        let mut split_node = direction.split_node(preserved_grow, gap);
         split_node.min_height = Val::Px(0.0);
         let new_split = self
             .detacher

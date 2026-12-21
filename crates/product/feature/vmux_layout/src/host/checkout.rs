@@ -158,10 +158,8 @@ struct RecoveryRegistration(PathBuf);
 #[derive(Component)]
 struct StorageRoot(PathBuf);
 
-struct StorageRootOps<'a>(&'a StorageRoot);
-
-impl StorageRootOps<'_> {
-    fn repository(self, repository: &CheckoutInfo) -> PathBuf {
+impl From<(&StorageRoot, &CheckoutInfo)> for StorageDirectory {
+    fn from((storage, repository): (&StorageRoot, &CheckoutInfo)) -> Self {
         let name = repository
             .common_dir
             .parent()
@@ -171,11 +169,11 @@ impl StorageRootOps<'_> {
             .unwrap_or("repository");
         let digest = Sha256::digest(repository.common_dir.as_os_str().as_bytes());
         let hash = format!("{digest:x}");
-        self.0.0.join(format!(
+        Self(storage.0.join(format!(
             "{}-{}",
             crate::worktree::WorktreeNameOps::sanitize(name),
             hash.get(..12).unwrap_or(&hash)
-        ))
+        )))
     }
 }
 
