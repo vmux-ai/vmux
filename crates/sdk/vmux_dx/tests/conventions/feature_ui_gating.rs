@@ -10,10 +10,6 @@ use super::Workspace;
 const UI_GATED_DEPS: &[&str] = &["dioxus", "vmux_layout", "vmux_page", "vmux_ui"];
 
 const ALLOWED_UNCONDITIONAL_FEATURE_UI_DEPS: &[(&str, &str)] = &[
-    ("vmux_space", "dioxus"),
-    ("vmux_space", "vmux_layout"),
-    ("vmux_space", "vmux_page"),
-    ("vmux_space", "vmux_ui"),
     ("vmux_terminal", "dioxus"),
     ("vmux_terminal", "vmux_layout"),
     ("vmux_terminal", "vmux_page"),
@@ -25,7 +21,6 @@ const ALLOWED_HOST_UI_CFG_BUILD_SCRIPTS: &[&str] = &[
     "crates/product/feature/vmux_acp/build.rs",
     "crates/product/feature/vmux_layout/build.rs",
     "crates/product/feature/vmux_session/build.rs",
-    "crates/product/feature/vmux_space/build.rs",
     "crates/product/feature/vmux_terminal/build.rs",
     "crates/sdk/vmux_ecs/build.rs",
     "crates/sdk/vmux_ui/build.rs",
