@@ -1,12 +1,12 @@
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_command::{CommandBarOpenRequest, ReadCommandRequests, WriteCommandRequests};
+use vmux_command::CommandBarOpenRequest;
 use vmux_ecs::clipboard::Clipboard;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{
     CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged, CreatedAt,
-    KeyboardOwner, Order,
+    DomainSet, KeyboardOwner, Order,
 };
 use vmux_layout::stack::FocusedStack;
 
@@ -38,10 +38,8 @@ impl Plugin for PasteBufferPlugin {
                 (
                     (push, ApplyDeferred, apply_selected, remove, open_picker)
                         .chain()
-                        .in_set(ReadCommandRequests),
-                    apply_osc52_clipboard
-                        .after(ServiceMessageSet)
-                        .in_set(WriteCommandRequests),
+                        .in_set(DomainSet::Mutate),
+                    apply_osc52_clipboard.after(ServiceMessageSet),
                 ),
             )
             .add_observer(contribute)
