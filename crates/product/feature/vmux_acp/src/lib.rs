@@ -23,6 +23,8 @@ pub mod approval;
 mod driver;
 #[cfg(all(feature = "app", not(target_os = "ios")))]
 mod host;
+#[cfg(all(any(feature = "app", feature = "service"), not(target_os = "ios")))]
+mod platform;
 #[cfg(all(feature = "app", not(target_os = "ios")))]
 mod policy;
 #[cfg(all(feature = "service", not(target_os = "ios")))]

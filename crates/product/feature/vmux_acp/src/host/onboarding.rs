@@ -5,6 +5,7 @@ use vmux_session::onboarding::AgentOption;
 use vmux_setting::DefaultShell;
 
 use crate::AgentSettings;
+use crate::platform::{AcpPlatform, Host};
 
 use super::acp::registry::RegistryAgent;
 use vmux_api::protocol::ClientMessage;
@@ -270,23 +271,13 @@ impl AgentKey<'_> {
     pub(super) fn environment(
         &self,
         inherited: &[(String, String)],
-        _application_data: &std::path::Path,
+        application_data: &std::path::Path,
     ) -> Vec<(String, String)> {
         let mut environment = Vec::new();
         environment.extend(inherited.iter().cloned());
-        #[cfg(target_os = "macos")]
         if let Some(variable) = self.variable() {
-            let store = vmux_ecs::profile::CredentialStore::at(
-                vmux_ecs::profile::Profile::current(),
-                _application_data.to_path_buf(),
-                "acp",
-            );
-            match store.read(variable) {
-                Ok(Some(value)) => {
-                    if let Ok(value) = std::str::from_utf8(&value) {
-                        environment.push((variable.into(), value.into()));
-                    }
-                }
+            match Host::read_credential(application_data, variable) {
+                Ok(Some(value)) => environment.push((variable.into(), value)),
                 Ok(None) => {}
                 Err(error) => tracing::warn!("ACP credential could not be read: {error}"),
             }
@@ -304,14 +295,13 @@ impl AgentKey<'_> {
     }
 
     pub(super) fn input_variable(&self) -> String {
-        if cfg!(target_os = "macos") {
+        if Host::supports_credential_storage() {
             self.variable().unwrap_or_default().into()
         } else {
             String::new()
         }
     }
 
-    #[cfg(target_os = "macos")]
     pub(super) fn mark_saved(&self, keys: &mut AgentCredential) {
         match self.variable() {
             Some("ANTHROPIC_API_KEY") => keys.anthropic = true,
@@ -335,14 +325,10 @@ impl AgentKey<'_> {
                 _ => {}
             }
         }
-        #[cfg(target_os = "macos")]
-        {
-            let store = vmux_ecs::profile::CredentialStore::current("acp");
+        if Host::supports_credential_storage() {
             for agent in ["claude-acp", "codex-acp", "mistral-vibe"] {
                 let key_lookup = AgentKey(agent);
-                if let Ok(Some(key)) = store.read(key_lookup.variable().unwrap_or_default())
-                    && !key.is_empty()
-                {
+                if Host::has_credential(key_lookup.variable().unwrap_or_default()) {
                     key_lookup.mark_saved(&mut keys);
                 }
             }

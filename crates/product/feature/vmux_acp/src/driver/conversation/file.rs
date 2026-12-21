@@ -1,10 +1,7 @@
 use std::collections::VecDeque;
 use std::fs::{File, Metadata};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
-#[cfg(unix)]
-use std::os::unix::fs::MetadataExt;
 use std::path::Path;
-use std::time::UNIX_EPOCH;
 
 use vmux_api::session::Message;
 use vmux_session::history::{Boundary as HistoryBoundary, FileFacts, Received};
@@ -12,6 +9,7 @@ use vmux_session::history::{Boundary as HistoryBoundary, FileFacts, Received};
 use super::{Decoder, ReadResult};
 use crate::driver::fs::ExternalFsIo;
 use crate::host::external::{BoundedLines, PROVIDER_LINE_LIMIT};
+use crate::platform::{AcpPlatform, Host};
 
 pub(crate) struct FileConversation;
 
@@ -332,26 +330,7 @@ impl FileConversation {
     }
 
     fn identity(path: &Path, metadata: &Metadata) -> Result<String, String> {
-        let created = metadata
-            .created()
-            .ok()
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map(|time| time.as_nanos());
-        #[cfg(unix)]
-        {
-            let _ = path;
-            Ok(format!(
-                "unix:{}:{}:{created:?}",
-                metadata.dev(),
-                metadata.ino()
-            ))
-        }
-        #[cfg(not(unix))]
-        {
-            let created = created.ok_or("native file creation identity is unavailable")?;
-            let path = path.canonicalize().map_err(|error| error.to_string())?;
-            Ok(format!("file:{}:{created}", path.display()))
-        }
+        Host::file_identity(path, metadata)
     }
 
     fn complete_length(file: &mut File, length: u64) -> Result<u64, String> {

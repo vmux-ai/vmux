@@ -19,6 +19,7 @@ pub use process::Usage;
 use super::process_sampler::ProcessSampler;
 #[cfg(test)]
 use super::process_sampler::{LocalProcess, ProcSample};
+use crate::platform::{Host, TerminalPlatform};
 use formatting::{ProcessMemory, Sparkline};
 use interaction::MonitorInteractionPlugin;
 use polling::MonitorPollingPlugin;
@@ -41,8 +42,7 @@ pub struct ProcessMonitorPlugin;
 
 impl Plugin for ProcessMonitorPlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
-        app.add_plugins(crate::ui::monitor::ProcessMonitorPage::plugin());
+        Host::register_process_monitor_page(app);
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
         app.add_message::<ServiceProcessSnapshot>()

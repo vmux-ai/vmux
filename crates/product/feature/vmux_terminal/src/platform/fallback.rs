@@ -1,18 +1,71 @@
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 
-use super::ProcessSampler;
-use super::discovery::{LocalProcess, ProcSample, ProcessSnapshot};
+use bevy::prelude::App;
 
-pub(super) struct MonitoredProcesses {
-    pub(super) pids: Vec<sysinfo::Pid>,
+use super::TerminalPlatform;
+use crate::host::process_sampler::{LocalProcess, ProcSample, ProcessSnapshot};
+
+pub(crate) struct Host;
+
+pub(crate) struct FallbackProcessSamplerBackend {
+    system: sysinfo::System,
+}
+
+impl Default for FallbackProcessSamplerBackend {
+    fn default() -> Self {
+        Self {
+            system: sysinfo::System::new(),
+        }
+    }
+}
+
+impl TerminalPlatform for Host {
+    type ProcessSamplerBackend = FallbackProcessSamplerBackend;
+
+    fn register_terminal_page(_app: &mut App) {}
+
+    fn register_process_monitor_page(_app: &mut App) {}
+
+    fn needs_initial_discovery(backend: &Self::ProcessSamplerBackend) -> bool {
+        backend.system.processes().is_empty()
+    }
+
+    fn discover(backend: &mut Self::ProcessSamplerBackend) {
+        backend.system.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::All,
+            true,
+            sysinfo::ProcessRefreshKind::nothing(),
+        );
+    }
+
+    fn snapshot(
+        backend: &mut Self::ProcessSamplerBackend,
+        service_roots: Vec<u32>,
+        tree_limit: usize,
+        _now: Instant,
+    ) -> ProcessSnapshot {
+        let monitored = MonitoredProcesses::new(&backend.system, service_roots, tree_limit);
+        backend.system.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::Some(&monitored.pids),
+            true,
+            sysinfo::ProcessRefreshKind::nothing()
+                .with_memory()
+                .with_cpu()
+                .with_exe(sysinfo::UpdateKind::OnlyIfNotSet)
+                .with_cwd(sysinfo::UpdateKind::OnlyIfNotSet),
+        );
+        monitored.snapshot(&backend.system)
+    }
+}
+
+struct MonitoredProcesses {
+    pids: Vec<sysinfo::Pid>,
     local: HashSet<u32>,
 }
 
 impl MonitoredProcesses {
-    pub(super) fn new(
-        system: &sysinfo::System,
-        service_roots: impl IntoIterator<Item = u32>,
-    ) -> Self {
+    fn new(system: &sysinfo::System, service_roots: Vec<u32>, tree_limit: usize) -> Self {
         let mut roots = service_roots.into_iter().collect::<HashSet<_>>();
         let mut local = HashSet::new();
         let mut children = HashMap::<u32, Vec<u32>>::new();
@@ -38,7 +91,7 @@ impl MonitoredProcesses {
                 continue;
             };
             for child in descendants {
-                if selected.len() >= ProcessSampler::PROCESS_TREE_LIMIT {
+                if selected.len() >= tree_limit {
                     pending.clear();
                     break;
                 }
@@ -55,7 +108,7 @@ impl MonitoredProcesses {
         Self { pids, local }
     }
 
-    pub(super) fn snapshot(&self, system: &sysinfo::System) -> ProcessSnapshot {
+    fn snapshot(&self, system: &sysinfo::System) -> ProcessSnapshot {
         let mut samples = HashMap::new();
         let mut local = Vec::new();
         for pid in &self.pids {

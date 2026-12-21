@@ -3,6 +3,8 @@ use std::io;
 use tokio::process::{Child, Command};
 use vmux_job::process::{Descriptors, ProcessGroup};
 
+use crate::platform::{AcpPlatform, Host};
+
 pub(crate) struct AgentProcess {
     pub(crate) child: Child,
     group: ProcessGroup,
@@ -11,7 +13,7 @@ pub(crate) struct AgentProcess {
 impl AgentProcess {
     pub(crate) fn spawn(command: &mut Command) -> io::Result<Self> {
         command.kill_on_drop(true);
-        std::os::unix::process::CommandExt::process_group(command.as_std_mut(), 0);
+        Host::configure_agent_process_group(command.as_std_mut());
         Descriptors::isolate(command.as_std_mut())?;
         let child = command.spawn()?;
         let group = ProcessGroup::of(

@@ -12,7 +12,6 @@ mod attention_context;
 mod command;
 mod command_bar;
 mod continuation;
-#[cfg(target_os = "macos")]
 mod credentials;
 mod event;
 pub(crate) mod external;
