@@ -5,6 +5,8 @@ use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_layout::window::ToggleFullscreenRequest;
 use vmux_window::macos_glass::{NativeWindowGlass, WindowGlassHandles};
 
+use crate::platform::{DesktopPlatform, Host};
+
 pub(crate) struct GlassPlugin;
 
 impl Plugin for GlassPlugin {
@@ -118,7 +120,7 @@ fn reveal_window(
     status: Single<&crate::boot_status::SplashStatus>,
     clock: Option<Res<Clock>>,
 ) {
-    let background = crate::driver::macos_window::BackgroundWindow::enabled();
+    let background = Host::background_enabled();
     if !background && !status.reveal_ready {
         return;
     }
@@ -183,7 +185,7 @@ fn activate_revealed_window(
         if !GlassStateView(&state).should_attempt_activation(now) {
             continue;
         }
-        if crate::macos::MacWindow::ensure_key(entity) {
+        if Host::focus_window(entity) {
             state.active_confirmed = true;
         } else if let Some(clock) = clock.as_deref() {
             commands
@@ -278,7 +280,7 @@ fn sync_window_visibility(
     }
 
     let [r, g, b] = GlassStateView::fullscreen_background(appearance.0);
-    let solid = focused_fullscreen || crate::driver::macos_window::BackgroundWindow::enabled();
+    let solid = focused_fullscreen || Host::background_enabled();
     let want_clear = if solid {
         Color::srgb(r, g, b)
     } else {
@@ -297,7 +299,7 @@ fn keep_surface_background(
     appearance: Single<&vmux_setting::ResolvedColorScheme>,
 ) {
     let background = GlassStateView::fullscreen_background(appearance.0);
-    let background_mode = crate::driver::macos_window::BackgroundWindow::enabled();
+    let background_mode = Host::background_enabled();
     let wallpaper = background_mode
         .then(|| std::env::var("VMUX_BACKGROUND_WALLPAPER").ok())
         .flatten()

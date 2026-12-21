@@ -3,6 +3,7 @@ use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use bevy::prelude::*;
+use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSEvent, NSEventType, NSWindowStyleMask};
 use objc2_foundation::{NSString, NSUserDefaults};
@@ -36,13 +37,99 @@ struct QueuedWindowInput {
     live_resize: Option<bool>,
 }
 
-impl WindowInputInbox {
-    pub(crate) fn mailbox_mut(&self) -> RefMut<'_, WindowInputMailbox> {
+pub(crate) trait WindowInputInboxOps {
+    fn mailbox_mut(&self) -> RefMut<'_, WindowInputMailbox>;
+
+    fn physical_position(event: &NSEvent) -> Option<(f32, f32)>;
+
+    fn was_windowed(&self, window: Entity) -> bool;
+
+    fn layout_inside(&self, window: Entity) -> bool;
+
+    fn grip_inside(&self, window: Entity, position: Vec2) -> bool;
+
+    fn cancel_captured(&self);
+
+    fn deactivate(&self);
+
+    fn queue(&self, window: Entity, event: &NSEvent) -> u64;
+
+    fn queue_resize(&self, window: Entity, active: bool);
+
+    fn suppress(&self, window: Entity, event: &NSEvent, position: Option<Vec2>) -> bool;
+
+    fn drain(&self, windows: &[Entity]) -> (Vec<WindowInput>, bool);
+}
+
+trait QueuedWindowInputOps {
+    fn decode(self, handles: &mut HashMap<u64, Retained<NSEvent>>) -> Option<WindowInput>;
+}
+
+impl QueuedWindowInputOps for QueuedWindowInput {
+    fn decode(self, handles: &mut HashMap<u64, Retained<NSEvent>>) -> Option<WindowInput> {
+        let mut input = WindowInput {
+            window: self.window,
+            token: self.token,
+            kind: WindowInputKind::Cancel,
+            frame: default(),
+            screen: default(),
+            cursor: Vec2::ZERO,
+            position: Vec2::ZERO,
+            minimum: Vec2::ONE,
+            timestamp: 0.0,
+            interval: 0.0,
+            fullscreen: false,
+            preference: None,
+        };
+        if let Some(active) = self.live_resize {
+            input.kind = if active {
+                WindowInputKind::LiveResizeStart
+            } else {
+                WindowInputKind::LiveResizeEnd
+            };
+            return Some(input);
+        }
+        let event = self.event?;
+        let mtm = MainThreadMarker::new()?;
+        let window = event.window(mtm)?;
+        input.kind = match event.r#type() {
+            NSEventType::LeftMouseDown => WindowInputKind::Down,
+            NSEventType::LeftMouseDragged => WindowInputKind::Drag,
+            NSEventType::LeftMouseUp => WindowInputKind::Up,
+            _ => return None,
+        };
+        input.frame = window.frame().into();
+        input.screen = window
+            .screen()
+            .map(|screen| screen.visibleFrame().into())
+            .unwrap_or(input.frame);
+        let cursor = window.convertPointToScreen(event.locationInWindow());
+        input.cursor = Vec2::new(cursor.x as f32, cursor.y as f32);
+        let position = WindowInputInbox::physical_position(&event)?;
+        input.position = Vec2::new(position.0, position.1);
+        let minimum = window.minSize();
+        input.minimum = Vec2::new(
+            minimum.width.max(1.0) as f32,
+            minimum.height.max(1.0) as f32,
+        );
+        input.timestamp = event.timestamp();
+        input.interval = NSEvent::doubleClickInterval();
+        input.fullscreen = window.styleMask().contains(NSWindowStyleMask::FullScreen);
+        input.preference = NSUserDefaults::standardUserDefaults()
+            .stringForKey(&NSString::from_str("AppleActionOnDoubleClick"))
+            .map(|value| value.to_string());
+        handles.insert(self.token, event);
+        Some(input)
+    }
+}
+
+impl WindowInputInboxOps for WindowInputInbox {
+    fn mailbox_mut(&self) -> RefMut<'_, WindowInputMailbox> {
         self.0.borrow_mut()
     }
 
-    pub(crate) fn physical_position(event: &NSEvent) -> Option<(f32, f32)> {
-        let mtm = objc2::MainThreadMarker::new()?;
+    fn physical_position(event: &NSEvent) -> Option<(f32, f32)> {
+        let mtm = MainThreadMarker::new()?;
         let mut window = event.window(mtm)?;
         let screen = window.convertPointToScreen(event.locationInWindow());
         for _ in 0..8 {
@@ -67,15 +154,15 @@ impl WindowInputInbox {
         }
     }
 
-    pub(crate) fn was_windowed(&self, window: Entity) -> bool {
+    fn was_windowed(&self, window: Entity) -> bool {
         self.0.borrow().windowed.contains(&window)
     }
 
-    pub(crate) fn layout_inside(&self, window: Entity) -> bool {
+    fn layout_inside(&self, window: Entity) -> bool {
         self.0.borrow().layout.contains(&window)
     }
 
-    pub(crate) fn grip_inside(&self, window: Entity, position: Vec2) -> bool {
+    fn grip_inside(&self, window: Entity, position: Vec2) -> bool {
         self.0
             .borrow()
             .pane_grips
@@ -83,14 +170,14 @@ impl WindowInputInbox {
             .any(|(owner, grip)| *owner == window && ComputedNodeOps(grip).contains(position))
     }
 
-    pub(crate) fn cancel_captured(&self) {
+    fn cancel_captured(&self) {
         let mut mailbox = self.0.borrow_mut();
         mailbox.pending.clear();
         mailbox.suppressed.clear();
         mailbox.reset = true;
     }
 
-    pub(crate) fn deactivate(&self) {
+    fn deactivate(&self) {
         let mut mailbox = self.0.borrow_mut();
         mailbox.pending.clear();
         mailbox.handles.clear();
@@ -99,7 +186,7 @@ impl WindowInputInbox {
         mailbox.deactivated = true;
     }
 
-    pub(crate) fn queue(&self, window: Entity, event: &NSEvent) -> u64 {
+    fn queue(&self, window: Entity, event: &NSEvent) -> u64 {
         if !matches!(
             event.r#type(),
             NSEventType::LeftMouseDown | NSEventType::LeftMouseDragged | NSEventType::LeftMouseUp
@@ -126,7 +213,7 @@ impl WindowInputInbox {
         token
     }
 
-    pub(crate) fn queue_resize(&self, window: Entity, active: bool) {
+    fn queue_resize(&self, window: Entity, active: bool) {
         let mut mailbox = self.0.borrow_mut();
         if mailbox.pending.len() == 256 {
             mailbox.pending.clear();
@@ -140,7 +227,7 @@ impl WindowInputInbox {
         });
     }
 
-    pub(crate) fn suppress(&self, window: Entity, event: &NSEvent, position: Option<Vec2>) -> bool {
+    fn suppress(&self, window: Entity, event: &NSEvent, position: Option<Vec2>) -> bool {
         let mut mailbox = self.0.borrow_mut();
         match event.r#type() {
             NSEventType::LeftMouseDown => {
@@ -182,7 +269,7 @@ impl WindowInputInbox {
         }
     }
 
-    pub(crate) fn drain(&self, windows: &[Entity]) -> (Vec<WindowInput>, bool) {
+    fn drain(&self, windows: &[Entity]) -> (Vec<WindowInput>, bool) {
         let mut mailbox = self.0.borrow_mut();
         let mut output = Vec::new();
         let deactivated = std::mem::take(&mut mailbox.deactivated);
@@ -209,69 +296,9 @@ impl WindowInputInbox {
             if !windows.contains(&queued.window) {
                 continue;
             }
-            let mut input = WindowInput {
-                window: queued.window,
-                token: queued.token,
-                kind: WindowInputKind::Cancel,
-                frame: default(),
-                screen: default(),
-                cursor: Vec2::ZERO,
-                position: Vec2::ZERO,
-                minimum: Vec2::ONE,
-                timestamp: 0.0,
-                interval: 0.0,
-                fullscreen: false,
-                preference: None,
-            };
-            if let Some(active) = queued.live_resize {
-                input.kind = if active {
-                    WindowInputKind::LiveResizeStart
-                } else {
-                    WindowInputKind::LiveResizeEnd
-                };
+            if let Some(input) = queued.decode(&mut mailbox.handles) {
                 output.push(input);
-                continue;
             }
-            let Some(event) = queued.event else {
-                continue;
-            };
-            let Some(mtm) = objc2::MainThreadMarker::new() else {
-                continue;
-            };
-            let Some(window) = event.window(mtm) else {
-                continue;
-            };
-            input.kind = match event.r#type() {
-                NSEventType::LeftMouseDown => WindowInputKind::Down,
-                NSEventType::LeftMouseDragged => WindowInputKind::Drag,
-                NSEventType::LeftMouseUp => WindowInputKind::Up,
-                _ => continue,
-            };
-            input.frame = window.frame().into();
-            input.screen = window
-                .screen()
-                .map(|screen| screen.visibleFrame().into())
-                .unwrap_or(input.frame);
-            let cursor = window.convertPointToScreen(event.locationInWindow());
-            input.cursor = Vec2::new(cursor.x as f32, cursor.y as f32);
-            let Some(position) = Self::physical_position(&event) else {
-                continue;
-            };
-            input.position = Vec2::new(position.0, position.1);
-            let minimum = window.minSize();
-            input.minimum = Vec2::new(
-                minimum.width.max(1.0) as f32,
-                minimum.height.max(1.0) as f32,
-            );
-            input.timestamp = event.timestamp();
-            input.interval = NSEvent::doubleClickInterval();
-            input.fullscreen = window.styleMask().contains(NSWindowStyleMask::FullScreen);
-            let preference = NSUserDefaults::standardUserDefaults()
-                .stringForKey(&NSString::from_str("AppleActionOnDoubleClick"))
-                .map(|value| value.to_string());
-            input.preference = preference;
-            mailbox.handles.insert(queued.token, event);
-            output.push(input);
         }
         (output, deactivated)
     }

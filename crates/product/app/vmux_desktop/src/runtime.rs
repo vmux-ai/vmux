@@ -20,6 +20,8 @@ use vmux_window::dialog::{
 pub use vmux_window::{HideAllWindowsRequest, ShowAllWindowsRequest};
 use vmux_window::{ReactiveWakePolicy, WakeSettings};
 
+use crate::platform::{DesktopPlatform, Host, RuntimePlatformPlugin};
+
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ShowAllWindowsSet;
 
@@ -27,10 +29,8 @@ pub struct RuntimePlugin;
 
 impl Plugin for RuntimePlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(target_os = "macos")]
-        app.add_plugins(crate::macos::RuntimePlatformPlugin);
-
         app.add_plugins((
+            RuntimePlatformPlugin,
             DeadlinePlugin::<RevealWakeTick>::default(),
             vmux_window::ShutdownSignalPlugin,
         ))
@@ -146,11 +146,7 @@ impl WakePolicyControl<'_> {
         background_cef_wake_interval: Duration::from_secs(1),
         min_foreground_cef_wake_interval: Self::MIN_FOREGROUND_CEF_WAKE_INTERVAL,
     };
-    const MIN_FOREGROUND_CEF_WAKE_INTERVAL: Duration = if cfg!(target_os = "macos") {
-        Duration::from_millis(250)
-    } else {
-        Duration::from_nanos(33_333_333)
-    };
+    const MIN_FOREGROUND_CEF_WAKE_INTERVAL: Duration = Host::MIN_FOREGROUND_CEF_WAKE_INTERVAL;
 
     pub fn foreground(live_resize: bool, pointer_inside_windowed_page: bool) -> WinitSettings {
         WakePolicyControl(&Self::DEFAULT)
@@ -320,17 +316,7 @@ fn show_all_windows(
     }
     for (entity, mut window) in &mut windows {
         window.visible = true;
-        #[cfg(target_os = "macos")]
-        {
-            let _ = crate::macos::MacWindow::ensure_key(entity);
-        }
-        #[cfg(not(target_os = "macos"))]
-        bevy::winit::WINIT_WINDOWS.with_borrow(|native| {
-            if let Some(winit_window) = native.get_window(entity) {
-                winit_window.set_minimized(false);
-                winit_window.focus_window();
-            }
-        });
+        let _ = Host::focus_window(entity);
     }
 }
 
@@ -538,7 +524,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     fn platform_systems(label: impl bevy::ecs::schedule::ScheduleLabel) -> Vec<String> {
         let mut app = App::new();
-        app.add_plugins(crate::macos::RuntimePlatformPlugin);
+        app.add_plugins(RuntimePlatformPlugin);
         let mut schedules = app.world_mut().remove_resource::<Schedules>().unwrap();
         let Some(mut schedule) = schedules.remove(label) else {
             return Vec::new();

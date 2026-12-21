@@ -5,11 +5,12 @@ use bevy::winit::WINIT_WINDOWS;
 use objc2_app_kit::{
     NSAnimatablePropertyContainer, NSAnimationContext, NSEvent, NSWindowStyleMask,
 };
+use objc2_foundation::NSRect;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_input::{PointerCapture, PointerSet};
 
 use super::{WindowEffect, WindowGestureFinished, WindowInputPhase, WindowNativeDrag};
-use crate::driver::window_input::WindowInputInbox;
+use crate::platform::{WindowInputInbox, WindowInputInboxOps};
 use crate::window_interaction::{WindowFrame, WindowResizeDragControl, WindowTitlebarGesture};
 
 pub(super) struct WindowInputEffectsPlugin;
@@ -63,7 +64,7 @@ fn effects(
             continue;
         }
         if let Some(frame) = request.frame {
-            let target = frame.to_ns_rect();
+            let target = NSRect::from(frame);
             if request.gesture == WindowTitlebarGesture::Zoom {
                 let duration = window.animationResizeTime(target);
                 let changes = block2::RcBlock::new(move |context: NonNull<NSAnimationContext>| {

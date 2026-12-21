@@ -1,4 +1,4 @@
-use crate::driver::window_input::WindowInputInbox;
+use crate::platform::{WindowInputInbox, WindowInputInboxOps};
 use crate::window_interaction::{
     TitlebarClicks, TitlebarClicksControl, WindowFrame, WindowResizeDrag, WindowTitlebarGesture,
     WindowZoom,

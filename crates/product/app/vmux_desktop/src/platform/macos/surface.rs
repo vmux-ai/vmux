@@ -1,0 +1,11 @@
+use bevy::prelude::*;
+
+pub(crate) struct MacosSurfacePlugin;
+
+impl Plugin for MacosSurfacePlugin {
+    #[cfg_attr(not(feature = "native-glass"), allow(unused_variables))]
+    fn build(&self, app: &mut App) {
+        #[cfg(feature = "native-glass")]
+        app.add_plugins((crate::glass::GlassPlugin, crate::splash::SplashPlugin));
+    }
+}

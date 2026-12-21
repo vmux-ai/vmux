@@ -1,33 +1,88 @@
-use bevy::window::Window;
 use std::ptr::NonNull;
 use std::time::{Duration, Instant};
 
+use bevy::ecs::system::{NonSendMarker, SystemParam};
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS, WinitUserEvent};
 use bevy_cef::core::prelude::MessageLoopWakePolicy;
+use objc2::MainThreadMarker;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2_app_kit::{
     NSApp, NSApplicationDidResignActiveNotification, NSEvent, NSEventMask, NSEventType, NSView,
     NSWindowDidEndLiveResizeNotification, NSWindowWillStartLiveResizeNotification,
 };
-use objc2_foundation::{NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSNotification, NSNotificationCenter, NSObjectProtocol};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::time::{Clock, ClockOps, Deadline, DeadlinePlugin};
+use vmux_flex::ComputedNodeOps;
 use vmux_flex::prelude::*;
+use vmux_input::{PointerInbox, PointerInboxHandle, PointerUpdated, WheelInbox};
 use vmux_setting::{ResolvedScheme, SystemAppearance};
 
-use crate::driver::macos_input::{HistoryScroll, InputMonitor};
-use crate::driver::window_input::WindowInputInbox;
-use crate::window_interaction::WindowFrame;
+use crate::boot_status::SplashStatus;
+use crate::platform::{DesktopEntry, DesktopPlatform};
 
-pub(super) struct RuntimePlatformPlugin;
+use input::{HistoryScroll, HistoryScrollOps, InputMonitor, InputMonitorOps};
+pub(crate) use menu::MacosMenuPlugin;
+#[cfg(test)]
+pub(crate) use menu::{EditMenuControl, EditMenuHandles};
+pub(crate) use surface::MacosSurfacePlugin;
+pub(crate) use url::MacosDeepLinkPlugin;
+use window::{BackgroundWindow, BackgroundWindowOps, MacWindow, MacWindowOps};
+pub(crate) use window_input::{WindowInputInbox, WindowInputInboxOps};
 
-impl Plugin for RuntimePlatformPlugin {
+mod input;
+mod menu;
+mod surface;
+mod url;
+mod window;
+mod window_input;
+
+pub struct Host;
+
+impl DesktopEntry for Host {
+    fn before_panic_hook() {
+        vmux_simulator::SimulatorPlugin::exit_helper_if_requested();
+    }
+
+    fn after_panic_hook() {}
+}
+
+impl DesktopPlatform for Host {
+    const MIN_FOREGROUND_CEF_WAKE_INTERVAL: Duration = Duration::from_millis(250);
+    const STARTS_HIDDEN_FOR_NATIVE_GLASS: bool = cfg!(feature = "native-glass");
+
+    fn background_enabled() -> bool {
+        BackgroundWindow::enabled()
+    }
+
+    fn focus_window(window_entity: Entity) -> bool {
+        MacWindow::ensure_key(window_entity)
+    }
+
+    fn prompt_media_permission(
+        title: &str,
+        description: &str,
+        allow_label: &str,
+        block_label: &str,
+        symbol: &str,
+    ) -> Option<bool> {
+        MacWindow::prompt_media_permission(title, description, allow_label, block_label, symbol)
+    }
+}
+
+pub(crate) struct MacosRuntimePlugin;
+
+impl Plugin for MacosRuntimePlugin {
     fn build(&self, app: &mut App) {
         app.init_non_send::<NativeInputHandles>()
             .add_plugins((
                 DeadlinePlugin::<ActivationRetry>::default(),
                 crate::window_input::WindowInputPlugin,
             ))
+            .add_observer(attach_activation)
             .add_systems(PostStartup, seed)
             .add_message::<vmux_ecs::overlay::PopupDismissRequest>()
             .add_message::<KeyWindowRequest>()
@@ -54,12 +109,18 @@ impl Plugin for RuntimePlatformPlugin {
     }
 }
 
-fn seed(_non_send: bevy::ecs::system::NonSendMarker, mut system: Single<&mut SystemAppearance>) {
-    crate::driver::macos_window::BackgroundWindow::configure_app();
+fn attach_activation(trigger: On<Add<SplashStatus>>, mut commands: Commands) {
+    commands
+        .entity(trigger.entity)
+        .insert(Activation::default());
+}
+
+fn seed(_non_send: NonSendMarker, mut system: Single<&mut SystemAppearance>) {
+    BackgroundWindow::configure_app();
     if system.0.is_some() {
         return;
     }
-    let Some(mtm) = objc2::MainThreadMarker::new() else {
+    let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
     let appearance = NSApp(mtm).effectiveAppearance().name();
@@ -72,25 +133,20 @@ fn seed(_non_send: bevy::ecs::system::NonSendMarker, mut system: Single<&mut Sys
 
 #[derive(Default)]
 struct NativeInputHandles {
-    pointers: Option<vmux_input::PointerInbox>,
-    monitors: Vec<objc2::rc::Retained<objc2::runtime::AnyObject>>,
-    observers: Vec<objc2::rc::Retained<objc2::runtime::AnyObject>>,
+    pointers: Option<PointerInbox>,
+    monitors: Vec<Retained<AnyObject>>,
+    observers: Vec<Retained<AnyObject>>,
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(SystemParam)]
 struct NativeInputObservers<'w> {
     handles: NonSendMut<'w, NativeInputHandles>,
 }
 
 impl NativeInputObservers<'_> {
-    fn observe(
-        &mut self,
-        token: objc2::rc::Retained<
-            objc2::runtime::ProtocolObject<dyn objc2_foundation::NSObjectProtocol>,
-        >,
-    ) {
-        let token = objc2::rc::Retained::into_raw(token) as *mut objc2::runtime::AnyObject;
-        if let Some(token) = unsafe { objc2::rc::Retained::from_raw(token) } {
+    fn observe(&mut self, token: Retained<ProtocolObject<dyn NSObjectProtocol>>) {
+        let token = Retained::into_raw(token) as *mut AnyObject;
+        if let Some(token) = unsafe { Retained::from_raw(token) } {
             self.handles.observers.push(token);
         }
     }
@@ -99,7 +155,7 @@ impl NativeInputObservers<'_> {
 impl Drop for NativeInputHandles {
     fn drop(&mut self) {
         if let Some(pointers) = &self.pointers {
-            vmux_input::PointerInboxHandle(pointers).set_native_enabled(false);
+            PointerInboxHandle(pointers).set_native_enabled(false);
         }
         for token in &self.monitors {
             unsafe {
@@ -122,9 +178,9 @@ fn detach_native_input_handles(mut handles: NonSendMut<NativeInputHandles>) {
 fn install_activation_monitor(
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut handles: NativeInputObservers,
-    pointers: Res<vmux_input::PointerInbox>,
+    pointers: Res<PointerInbox>,
     windows: NonSend<WindowInputInbox>,
-    wheel: Res<vmux_input::WheelInbox>,
+    wheel: Res<WheelInbox>,
 ) {
     let Some(proxy) = proxy else {
         return;
@@ -134,7 +190,7 @@ fn install_activation_monitor(
     let windows = windows.clone();
     let wheel = wheel.clone();
     let block = block2::RcBlock::new(move |_notification: NonNull<NSNotification>| {
-        vmux_input::PointerInboxHandle(&pointers).cancel();
+        PointerInboxHandle(&pointers).cancel();
         windows.deactivate();
         HistoryScroll::cancel(None, &wheel);
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
@@ -150,20 +206,18 @@ fn install_activation_monitor(
     handles.observe(token);
 }
 
-fn activate_primary_window(
-    primary_window: Query<(Entity, &Window), With<bevy::window::PrimaryWindow>>,
-) {
+fn activate_primary_window(primary_window: Query<(Entity, &Window), With<PrimaryWindow>>) {
     let Ok((window_entity, window)) = primary_window.single() else {
         return;
     };
     if !window.visible {
         return;
     }
-    if crate::driver::macos_window::BackgroundWindow::enabled() {
-        crate::driver::macos_window::BackgroundWindow::order_behind_normal(window_entity);
+    if BackgroundWindow::enabled() {
+        BackgroundWindow::order_behind_normal(window_entity);
         return;
     }
-    let Some(mtm) = objc2::MainThreadMarker::new() else {
+    let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
     WINIT_WINDOWS.with_borrow(|winit_windows| {
@@ -188,7 +242,7 @@ fn activate_primary_window(
 }
 
 fn grab_key_window_on_pane_hover(
-    mut events: MessageReader<vmux_input::PointerUpdated>,
+    mut events: MessageReader<PointerUpdated>,
     windows: Query<&Window>,
     hierarchy: vmux_layout::window::WindowHierarchy,
     popup_windows: Query<
@@ -207,7 +261,7 @@ fn grab_key_window_on_pane_hover(
     >,
     mut requests: MessageWriter<KeyWindowRequest>,
 ) {
-    if crate::driver::macos_window::BackgroundWindow::enabled() || !MacWindow::app_is_frontmost() {
+    if BackgroundWindow::enabled() || !MacWindow::app_is_frontmost() {
         return;
     }
     for event in events.read() {
@@ -227,8 +281,7 @@ fn grab_key_window_on_pane_hover(
             continue;
         }
         if panes.iter().any(|(pane, node)| {
-            hierarchy.get(pane) == Some(event.window)
-                && vmux_flex::ComputedNodeOps(node).contains(position)
+            hierarchy.get(pane) == Some(event.window) && ComputedNodeOps(node).contains(position)
         }) {
             requests.write(KeyWindowRequest(event.window));
         }
@@ -244,55 +297,10 @@ fn key(mut requests: MessageReader<KeyWindowRequest>) {
     }
 }
 
-pub(crate) struct MacWindow;
-
-impl MacWindow {
-    fn app_is_frontmost() -> bool {
-        let Some(mtm) = objc2::MainThreadMarker::new() else {
-            return false;
-        };
-        NSApp(mtm).isActive()
-    }
-
-    pub(crate) fn ensure_key(window_entity: Entity) -> bool {
-        if crate::driver::macos_window::BackgroundWindow::enabled() {
-            return crate::driver::macos_window::BackgroundWindow::order_behind_normal(
-                window_entity,
-            );
-        }
-        let Some(mtm) = objc2::MainThreadMarker::new() else {
-            return false;
-        };
-        WINIT_WINDOWS.with_borrow(|winit_windows| {
-            let Some(winit_window) = winit_windows.get_window(window_entity) else {
-                return false;
-            };
-            let Ok(handle) = winit_window.window_handle() else {
-                return false;
-            };
-            let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
-                return false;
-            };
-            let view: &NSView = unsafe { &*appkit.ns_view.as_ptr().cast::<NSView>() };
-            let Some(window) = view.window() else {
-                return false;
-            };
-            let app = NSApp(mtm);
-            if app.isActive() && window.isKeyWindow() {
-                return true;
-            }
-            #[allow(deprecated)]
-            app.activateIgnoringOtherApps(true);
-            window.makeKeyAndOrderFront(None);
-            false
-        })
-    }
-}
-
 struct ActivationRetry;
 
 #[derive(Component, Default)]
-pub(super) struct Activation {
+struct Activation {
     started_at: Option<Instant>,
     confirmed: bool,
 }
@@ -300,16 +308,13 @@ pub(super) struct Activation {
 fn activate(
     mut activations: Query<
         (Entity, &mut Activation),
-        (
-            With<crate::boot_status::SplashStatus>,
-            Without<Deadline<ActivationRetry>>,
-        ),
+        (With<SplashStatus>, Without<Deadline<ActivationRetry>>),
     >,
     clock: Option<Res<Clock>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
-    if crate::driver::macos_window::BackgroundWindow::enabled() {
+    if BackgroundWindow::enabled() {
         for (_, mut activation) in &mut activations {
             activation.confirmed = true;
         }
@@ -317,7 +322,7 @@ fn activate(
     }
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| ClockOps(clock).now());
     for (entity, mut activation) in &mut activations {
         if activation.confirmed {
             continue;
@@ -326,7 +331,7 @@ fn activate(
         let frontmost = if MacWindow::app_is_frontmost() {
             true
         } else {
-            if let Some(mtm) = objc2::MainThreadMarker::new() {
+            if let Some(mtm) = MainThreadMarker::new() {
                 #[allow(deprecated)]
                 NSApp(mtm).activateIgnoringOtherApps(true);
             }
@@ -347,36 +352,16 @@ fn activate(
     }
 }
 
-impl From<NSRect> for WindowFrame {
-    fn from(rect: NSRect) -> Self {
-        Self {
-            x: rect.origin.x,
-            y: rect.origin.y,
-            width: rect.size.width,
-            height: rect.size.height,
-        }
-    }
-}
-
-impl WindowFrame {
-    pub(super) fn to_ns_rect(self) -> NSRect {
-        NSRect::new(
-            NSPoint::new(self.x, self.y),
-            NSSize::new(self.width, self.height),
-        )
-    }
-}
-
 fn install_input_wake_monitor(
     proxy: Option<Res<EventLoopProxyWrapper>>,
     runtime: Option<Res<vmux_ecs::TokioRuntime>>,
     cef_wake_policy: Res<MessageLoopWakePolicy>,
-    pointer_inbox: Res<vmux_input::PointerInbox>,
-    wheel_inbox: Res<vmux_input::WheelInbox>,
+    pointer_inbox: Res<PointerInbox>,
+    wheel_inbox: Res<WheelInbox>,
     window_inputs: NonSend<WindowInputInbox>,
     mut handles: NonSendMut<NativeInputHandles>,
 ) {
-    if crate::driver::macos_window::BackgroundWindow::enabled() {
+    if BackgroundWindow::enabled() {
         return;
     }
     let Some(proxy) = proxy else {
@@ -404,8 +389,7 @@ fn install_input_wake_monitor(
         if event_type == NSEventType::LeftMouseUp {
             global_window_inputs.cancel_captured();
         }
-        vmux_input::PointerInboxHandle(&global_pointer)
-            .release_outside(InputMonitor::mouse_buttons());
+        PointerInboxHandle(&global_pointer).release_outside(InputMonitor::mouse_buttons());
         global_wake(InputMonitor::MOUSE_MOVE_WAKE_INTERVAL);
     });
     let mouse_mask = NSEventMask::MouseMoved
@@ -436,7 +420,7 @@ fn install_input_wake_monitor(
     let global_token =
         NSEvent::addGlobalMonitorForEventsMatchingMask_handler(global_mask, &global_block);
     if let Some(token) = local_token {
-        vmux_input::PointerInboxHandle(&pointer_inbox).set_native_enabled(true);
+        PointerInboxHandle(&pointer_inbox).set_native_enabled(true);
         handles.pointers = Some(pointer_inbox.clone());
         handles.monitors.push(token);
     }
@@ -448,7 +432,7 @@ fn install_input_wake_monitor(
 
 fn install_live_resize_monitor(
     proxy: Option<Res<EventLoopProxyWrapper>>,
-    pointers: Res<vmux_input::PointerInbox>,
+    pointers: Res<PointerInbox>,
     window_inputs: NonSend<WindowInputInbox>,
     mut handles: NativeInputObservers,
 ) {
@@ -467,8 +451,8 @@ fn install_live_resize_monitor(
     let start_inputs = window_inputs.clone();
     let start_block = block2::RcBlock::new(move |notification: NonNull<NSNotification>| {
         if let Some(object) = unsafe { notification.as_ref() }.object()
-            && let Some(window) = vmux_input::PointerInboxHandle(&start_pointers)
-                .source((&*object as *const objc2::runtime::AnyObject) as isize)
+            && let Some(window) =
+                PointerInboxHandle(&start_pointers).source((&*object as *const AnyObject) as isize)
         {
             start_inputs.queue_resize(window, true);
         }
@@ -479,8 +463,8 @@ fn install_live_resize_monitor(
     let end_inputs = window_inputs.clone();
     let end_block = block2::RcBlock::new(move |notification: NonNull<NSNotification>| {
         if let Some(object) = unsafe { notification.as_ref() }.object()
-            && let Some(window) = vmux_input::PointerInboxHandle(&end_pointers)
-                .source((&*object as *const objc2::runtime::AnyObject) as isize)
+            && let Some(window) =
+                PointerInboxHandle(&end_pointers).source((&*object as *const AnyObject) as isize)
         {
             end_inputs.queue_resize(window, false);
         }
