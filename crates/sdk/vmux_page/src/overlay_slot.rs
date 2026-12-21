@@ -20,6 +20,7 @@ pub struct LayoutOverlayActivation(pub EventHandler<bool>);
 #[derive(Component, Clone, Copy)]
 pub struct RegisteredLayoutOverlay {
     pub id: &'static str,
+    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub render: LayoutOverlayRenderer,
 }
 
@@ -32,4 +33,6 @@ impl PartialEq for RegisteredLayoutOverlay {
 impl Eq for RegisteredLayoutOverlay {}
 
 #[derive(Component, Clone, Default, PartialEq, Eq)]
-pub struct LayoutOverlaySlots(pub Vec<RegisteredLayoutOverlay>);
+pub struct LayoutOverlaySlots(
+    #[allow(unknown_lints, vmux_ecs_ownership)] pub Vec<RegisteredLayoutOverlay>,
+);
