@@ -17,9 +17,6 @@ pub(crate) struct StagePlugin;
 
 impl Plugin for StagePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::mutation::MutationPlugin>() {
-            app.add_plugins(crate::mutation::MutationPlugin);
-        }
         app.add_plugins(ExternalIdentityIndexPlugin::<
             ProviderKind,
             ProviderSessionId,

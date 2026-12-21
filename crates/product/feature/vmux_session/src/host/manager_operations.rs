@@ -4,8 +4,8 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 #[cfg(test)]
 use vmux_ecs::OperationRetained;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
-use vmux_ecs::{OperationPlugin, OperationState, OperationTarget};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
+use vmux_ecs::{OperationState, OperationTarget};
 
 use dispatch::DispatchPlugin;
 use finish::FinishPlugin;
@@ -29,12 +29,6 @@ pub(super) struct ManagerOperationsPlugin;
 
 impl Plugin for ManagerOperationsPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.init_resource::<Sequence>()
             .configure_sets(
                 Update,

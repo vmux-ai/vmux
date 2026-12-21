@@ -13,7 +13,7 @@ fn pane_contexts_and_tool_pane_actions_filter_and_dispatch_by_active_url() {
     assert!(PaneContext::Containers.matches_url("vmux://vm/docker/containers"));
 
     let mut app = App::new();
-    app.add_plugins(WorkflowRunPlugin);
+    app.add_plugins((crate::QueuePlugin, WorkflowRunPlugin));
     let manifest = FeatureManifest::parse(
         r#"(
             tools: [
@@ -75,7 +75,7 @@ fn pane_contexts_and_tool_pane_actions_filter_and_dispatch_by_active_url() {
 #[test]
 fn workflow_run_spawns_background_start_request_and_tracks_open_and_cancel() {
     let mut app = App::new();
-    app.add_plugins(WorkflowRunPlugin);
+    app.add_plugins((crate::QueuePlugin, WorkflowRunPlugin));
     let manifest = FeatureManifest::parse(
         r#"(
             workflows: [
@@ -191,7 +191,7 @@ fn workflow_run_spawns_background_start_request_and_tracks_open_and_cancel() {
 #[test]
 fn workflow_run_survives_initial_idle_and_cancel_stops_session_and_clears_queue() {
     let mut app = App::new();
-    app.add_plugins(WorkflowRunPlugin);
+    app.add_plugins((crate::QueuePlugin, WorkflowRunPlugin));
     app.update();
 
     let webview = app.world_mut().spawn_empty().id();
@@ -275,7 +275,7 @@ fn workflow_run_survives_initial_idle_and_cancel_stops_session_and_clears_queue(
 #[test]
 fn workflow_run_despawns_on_idle_after_streaming_or_on_error() {
     let mut app = App::new();
-    app.add_plugins(WorkflowRunPlugin);
+    app.add_plugins((crate::QueuePlugin, WorkflowRunPlugin));
     app.update();
 
     let first_id = SessionId("wf-done".into());
@@ -334,7 +334,7 @@ fn workflow_run_despawns_on_idle_after_streaming_or_on_error() {
 #[test]
 fn workflow_run_despawns_when_started_session_disappears_or_creation_fails() {
     let mut app = App::new();
-    app.add_plugins(WorkflowRunPlugin);
+    app.add_plugins((crate::QueuePlugin, WorkflowRunPlugin));
     app.update();
 
     let gone_id = SessionId("wf-gone".into());

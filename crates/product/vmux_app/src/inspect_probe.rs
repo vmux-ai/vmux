@@ -7,9 +7,7 @@ pub struct VmuxInspectPlugin;
 
 impl Plugin for VmuxInspectPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<InspectProbePlugin>() {
-            app.add_plugins(InspectProbePlugin);
-        }
+        app.add_plugins(InspectProbePlugin);
         let entries = VmuxPlugin::PLUGIN_GRAPH
             .iter()
             .map(|entry| DeclaredPlugin {

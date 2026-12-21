@@ -49,10 +49,8 @@ pub(super) struct TranscriptPlugin;
 
 impl bevy_app::prelude::Plugin for TranscriptPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<DeadlinePlugin<StreamFlush>>() {
-            app.add_plugins(DeadlinePlugin::<StreamFlush>::default());
-        }
         app.add_plugins((
+            DeadlinePlugin::<StreamFlush>::default(),
             UiIpcEventPlugin::<(
                 ChatHistoryMoreRequest,
                 ChatViewportChanged,

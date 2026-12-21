@@ -96,6 +96,7 @@ impl Echo {
         let mut app = App::new();
         app.add_plugins((
             TimePlugin,
+            CommandRuntimePlugin,
             FeaturePlugin::<crate::Feature>::default(),
             ChatKeyPlugin,
         ))

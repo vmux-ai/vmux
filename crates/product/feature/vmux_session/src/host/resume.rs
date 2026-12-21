@@ -28,9 +28,6 @@ pub(super) struct ResumePlugin;
 
 impl BevyPlugin for ResumePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::provider::ProviderPlugin>() {
-            app.add_plugins(crate::provider::ProviderPlugin);
-        }
         app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(
             PromptHistoryRequest,
             ResumeListRequest,
@@ -553,7 +550,7 @@ mod tests {
     fn dismissed_provider_sessions_stay_out_of_resume_results() {
         let mut app = App::new();
         app.init_resource::<Responses>()
-            .add_plugins((crate::DomainPlugin, ResumePlugin))
+            .add_plugins((vmux_ecs::OperationPlugin, crate::DomainPlugin, ResumePlugin))
             .add_observer(Responses::command_bar);
         let source = app
             .world_mut()

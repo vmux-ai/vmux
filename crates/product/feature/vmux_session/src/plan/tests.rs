@@ -20,7 +20,7 @@ struct PlanFixture {
 impl PlanFixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins(DomainPlugin);
+        app.add_plugins((vmux_ecs::OperationPlugin, DomainPlugin));
         let session_id = SessionId("session-plan-1".to_string());
         app.world_mut().write_message(CreateRequest::with_id(
             session_id.clone(),
@@ -179,7 +179,7 @@ fn stale_runtime_generation_updates_are_rejected() {
 #[test]
 fn projection_and_derived_summary_survive_session_plan_entity_restoration() {
     let mut app = App::new();
-    app.add_plugins(DomainPlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, DomainPlugin));
     let session_id = SessionId("restored-session".to_string());
     let session = app
         .world_mut()

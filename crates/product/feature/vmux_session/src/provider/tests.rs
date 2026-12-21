@@ -17,8 +17,16 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_plugins((vmux_ecs::OperationPlugin, ProviderPlugin))
+    }
+
+    fn with_domain() -> Self {
+        Self::with_plugins((vmux_ecs::OperationPlugin, crate::DomainPlugin))
+    }
+
+    fn with_plugins<M>(plugins: impl bevy_app::Plugins<M>) -> Self {
         let mut app = App::new();
-        app.add_plugins(ProviderPlugin);
+        app.add_plugins(plugins);
         let source = app
             .world_mut()
             .spawn((
@@ -94,8 +102,7 @@ fn queued_catalog_receipts_adopt_each_read_once() {
 #[test]
 fn queued_imports_share_one_operation_and_keep_the_last_destination() {
     let cwd = tempfile::tempdir().unwrap();
-    let mut fixture = Fixture::new();
-    fixture.app.add_plugins(crate::DomainPlugin);
+    let mut fixture = Fixture::with_domain();
     let read = fixture.read(1);
     fixture.receive(
         read,
@@ -287,8 +294,7 @@ fn native_import_requires_every_acp_source_to_be_unsupported() {
         Capability::Unsupported,
     ] {
         let cwd = tempfile::tempdir().unwrap();
-        let mut fixture = Fixture::new();
-        fixture.app.add_plugins(crate::DomainPlugin);
+        let mut fixture = Fixture::with_domain();
         let read = fixture.read(1);
         fixture.receive(
             read,
@@ -346,8 +352,7 @@ fn native_import_requires_every_acp_source_to_be_unsupported() {
 fn queued_import_creation_refuses_cancellation_and_invalidated_leases() {
     for interruption in ["cancel", "source", "generation", "destination"] {
         let cwd = tempfile::tempdir().unwrap();
-        let mut fixture = Fixture::new();
-        fixture.app.add_plugins(crate::DomainPlugin);
+        let mut fixture = Fixture::with_domain();
         let read = fixture.read(1);
         fixture.receive(
             read,

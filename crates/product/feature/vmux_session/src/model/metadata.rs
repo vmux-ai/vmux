@@ -9,9 +9,6 @@ pub(crate) struct MetadataPlugin;
 
 impl Plugin for MetadataPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::mutation::MutationPlugin>() {
-            app.add_plugins(crate::mutation::MutationPlugin);
-        }
         app.add_message::<RenameRequest>()
             .add_message::<DescriptionUpdateRequest>()
             .add_systems(

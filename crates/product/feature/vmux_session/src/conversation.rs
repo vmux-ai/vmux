@@ -54,62 +54,60 @@ pub(crate) struct ConversationPlugin;
 
 impl Plugin for ConversationPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<IdentityIndexPlugin<SessionId, Session>>() {
-            app.add_plugins(IdentityIndexPlugin::<SessionId, Session>::default());
-        }
         let index = IdentityIndexSet::of::<SessionId, Session>();
-        app.configure_sets(
-            Update,
-            index
-                .after(crate::model::MutationSet)
-                .after(ServiceMessageSet),
-        )
-        .configure_sets(PostUpdate, index.after(crate::model::CanonicalizeSet))
-        .add_plugins((SnapshotPlugin, NativePlugin))
-        .add_message::<SnapshotReceived>()
-        .add_message::<ConversationAppendReceived>()
-        .add_message::<OperationReceived>()
-        .add_message::<OperationCommitted>()
-        .register_stored::<Document>()
-        .register_stored::<DocumentKind>()
-        .register_stored::<ConversationEvent>()
-        .register_stored::<EventIdentity>()
-        .register_stored::<MessageContent>()
-        .register_stored::<MaterializedEvent>()
-        .register_stored::<SnapshotEvent>()
-        .register_type::<MessageDelivery>()
-        .register_type::<NativeFileAlias>()
-        .register_stored::<NativeAlias>()
-        .register_stored::<FileHistory>()
-        .register_stored::<ReplayAlias>()
-        .register_stored::<SourceBlock>()
-        .register_stored::<TargetBlock>()
-        .register_stored::<ImportedEvent>()
-        .register_stored::<OperationEvent>()
-        .register_stored::<Retired>()
-        .register_stored::<ProviderKind>()
-        .register_stored::<ProviderSessionId>()
-        .register_stored::<Order>()
-        .add_systems(
-            Update,
-            (ensure, sync_agent)
-                .after(index)
-                .before(crate::history::Prepare),
-        )
-        .add_systems(
-            Update,
-            (collect, bevy_ecs::schedule::ApplyDeferred)
-                .chain()
-                .after(ServiceMessageSet)
-                .after(index)
-                .in_set(crate::history::Prepare),
-        )
-        .add_systems(
-            Update,
-            (accept, bevy_ecs::schedule::ApplyDeferred, cache_transcripts)
-                .chain()
-                .in_set(crate::history::Ready),
-        );
+        app.add_plugins(IdentityIndexPlugin::<SessionId, Session>::default())
+            .configure_sets(
+                Update,
+                index
+                    .after(crate::model::MutationSet)
+                    .after(ServiceMessageSet),
+            )
+            .configure_sets(PostUpdate, index.after(crate::model::CanonicalizeSet))
+            .add_plugins((SnapshotPlugin, NativePlugin))
+            .add_message::<SnapshotReceived>()
+            .add_message::<ConversationAppendReceived>()
+            .add_message::<OperationReceived>()
+            .add_message::<OperationCommitted>()
+            .register_stored::<Document>()
+            .register_stored::<DocumentKind>()
+            .register_stored::<ConversationEvent>()
+            .register_stored::<EventIdentity>()
+            .register_stored::<MessageContent>()
+            .register_stored::<MaterializedEvent>()
+            .register_stored::<SnapshotEvent>()
+            .register_type::<MessageDelivery>()
+            .register_type::<NativeFileAlias>()
+            .register_stored::<NativeAlias>()
+            .register_stored::<FileHistory>()
+            .register_stored::<ReplayAlias>()
+            .register_stored::<SourceBlock>()
+            .register_stored::<TargetBlock>()
+            .register_stored::<ImportedEvent>()
+            .register_stored::<OperationEvent>()
+            .register_stored::<Retired>()
+            .register_stored::<ProviderKind>()
+            .register_stored::<ProviderSessionId>()
+            .register_stored::<Order>()
+            .add_systems(
+                Update,
+                (ensure, sync_agent)
+                    .after(index)
+                    .before(crate::history::Prepare),
+            )
+            .add_systems(
+                Update,
+                (collect, bevy_ecs::schedule::ApplyDeferred)
+                    .chain()
+                    .after(ServiceMessageSet)
+                    .after(index)
+                    .in_set(crate::history::Prepare),
+            )
+            .add_systems(
+                Update,
+                (accept, bevy_ecs::schedule::ApplyDeferred, cache_transcripts)
+                    .chain()
+                    .in_set(crate::history::Ready),
+            );
     }
 }
 

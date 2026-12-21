@@ -27,6 +27,10 @@ impl Fixture {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            (
+                vmux_feature::FeaturePlugin,
+                vmux_feature::clock::ClockPlugin,
+            ),
             ServiceDaemonPlugin,
         ));
         let root = app

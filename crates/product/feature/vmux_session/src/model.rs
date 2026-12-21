@@ -65,9 +65,6 @@ pub(crate) struct EntityPlugin;
 #[cfg(host)]
 impl Plugin for EntityPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::mutation::MutationPlugin>() {
-            app.add_plugins(crate::mutation::MutationPlugin);
-        }
         app.add_plugins((
             ExternalIdentityIndexPlugin::<ProviderKind, ProviderSessionId, ProviderArchive>::default(
             ),

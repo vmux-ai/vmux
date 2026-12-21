@@ -16,6 +16,8 @@ impl ManagerFixture {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            (vmux_ecs::time::TimePlugin, vmux_ecs::OperationPlugin),
+            crate::SessionHostPlugin,
             ManagerFixturePlugin,
         ));
         let profile = vmux_ecs::profile::Profile::named("manager-fixture");

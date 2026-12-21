@@ -1,6 +1,5 @@
 use bevy_app::{App, Plugin as BevyPlugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::OperationPlugin;
 
 pub use entries::Entries;
 pub(crate) use import::ImportLeases;
@@ -29,9 +28,6 @@ pub struct ProviderPlugin;
 
 impl BevyPlugin for ProviderPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
         app.configure_sets(
             Update,
             (IngestSet, ImportSet)

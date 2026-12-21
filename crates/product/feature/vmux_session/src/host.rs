@@ -98,14 +98,9 @@ impl Plugin for SessionClientPlugin {
             conversation::ChatConversationPlugin,
         ));
         #[cfg(all(host, not(target_os = "android")))]
-        {
-            if !app.is_plugin_added::<crate::SessionHostPlugin>() {
-                app.add_plugins(crate::SessionHostPlugin);
-            }
-            app.add_plugins(crate::model::MetadataClientPlugin)
-                .add_systems(PreStartup, (spawn_store_validator, prewarm))
-                .add_systems(Startup, register_route);
-        }
+        app.add_plugins((crate::SessionHostPlugin, crate::model::MetadataClientPlugin))
+            .add_systems(PreStartup, (spawn_store_validator, prewarm))
+            .add_systems(Startup, register_route);
         #[cfg(all(host, not(target_os = "android"), feature = "preferences"))]
         app.add_plugins(crate::preferences::PreferencesPlugin);
         #[cfg(host)]

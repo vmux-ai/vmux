@@ -24,9 +24,6 @@ pub(super) struct WorkflowRunPlugin;
 
 impl Plugin for WorkflowRunPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::QueuePlugin>() {
-            app.add_plugins(crate::QueuePlugin);
-        }
         app.add_message::<StartRequest>()
             .add_message::<ServiceRequest>()
             .add_message::<PageOpenRequest>()

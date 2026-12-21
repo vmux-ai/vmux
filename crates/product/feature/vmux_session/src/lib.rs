@@ -68,6 +68,7 @@ pub struct SessionDomainPlugin;
 impl Plugin for SessionDomainPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            mutation::MutationPlugin,
             model::EntityPlugin,
             model::MetadataPlugin,
             model::StagePlugin,
