@@ -33,10 +33,8 @@ pub struct InputPlugin;
 
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<WheelPlugin>() {
-            app.add_plugins(WheelPlugin);
-        }
         app.add_plugins((
+            WheelPlugin,
             PointerPlugin,
             capture::CapturePlugin,
             vmux_feature::settings::SettingsSectionPlugin::<RecordingSettings>::default(),

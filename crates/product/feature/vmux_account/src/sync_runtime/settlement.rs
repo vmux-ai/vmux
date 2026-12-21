@@ -368,6 +368,8 @@ mod tests {
         let clock = Clock::fake(0);
         app.insert_resource(clock.clone()).add_plugins((
             TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_feature::FeaturePlugin,
             crate::AccountPlugin,
             crate::local::LocalPlugin,
             crate::sync_runtime::ProfileSyncPlugin,
@@ -430,6 +432,8 @@ mod tests {
         let clock = Clock::fake(0);
         app.insert_resource(clock.clone()).add_plugins((
             TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_feature::FeaturePlugin,
             crate::AccountPlugin,
             crate::local::LocalPlugin,
             crate::sync_runtime::ProfileSyncPlugin,

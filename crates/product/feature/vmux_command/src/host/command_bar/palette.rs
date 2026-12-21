@@ -10,7 +10,7 @@ use self::pipeline::{
 use self::request::{OpenVersion, RequestDelay, RequestGeneration};
 pub(super) use self::rows::PaletteOpenMode;
 use self::rows::PaletteRowsSnapshot;
-use crate::{CommandPaletteSurface, CommandRuntimePlugin};
+use crate::CommandPaletteSurface;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::time::{Duration, Instant};
@@ -24,7 +24,7 @@ use vmux_api::prompt_media::{
 };
 use vmux_api::space::ProjectBranch;
 use vmux_ecs::launcher::{HostsLauncher, RendersLauncherPanel};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -51,12 +51,6 @@ impl Plugin for PalettePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        if !app.is_plugin_added::<CommandRuntimePlugin>() {
-            app.add_plugins(CommandRuntimePlugin);
-        }
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(
             CommandPaletteRemoveAttachmentRequest,
         )>::default())

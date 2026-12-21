@@ -30,9 +30,6 @@ pub(crate) struct ProfileSyncPlugin;
 
 impl bevy_app::Plugin for ProfileSyncPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_feature::FeaturePlugin>() {
-            app.add_plugins(vmux_feature::FeaturePlugin);
-        }
         app.add_message::<ImportRequest>()
             .add_message::<KeepLocalRequest>()
             .add_message::<UseRemoteRequest>()

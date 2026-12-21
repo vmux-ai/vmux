@@ -5,8 +5,8 @@ use dioxus::prelude::*;
 use vmux_app::api::remote::Live;
 use vmux_app::feature::flag::{Configuration, Context, Decision, Source, Value};
 use vmux_app::feature::{
-    DevelopmentOverride, Generation, InstallationScope, OverridePolicy, Provider, Receive,
-    ReleaseProvider, Tick,
+    DevelopmentOverride, FeaturePlugin, Generation, InstallationScope, OverridePolicy, Provider,
+    Receive, ReleaseProvider, Tick,
 };
 use vmux_app::prelude::*;
 use vmux_app::remote::RemoteDomainPlugin;
@@ -51,6 +51,7 @@ impl Plugin for RemoteDemoPlugin {
         .insert_resource(OverridePolicy::development())
         .init_resource::<PendingSnapshot>()
         .add_plugins((
+            FeaturePlugin,
             RemoteDomainPlugin,
             UiPlugin::<RemoteDemoUiState, (PushCloudFlagEvent, SetDevOverrideEvent)>::default(),
         ))

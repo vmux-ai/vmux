@@ -3,7 +3,6 @@ use serde::Deserialize;
 
 use crate::protocol::ExtensionApiError;
 
-use super::method::ExtensionMethodPlugin;
 use super::model::{ExtensionWindowSnapshot, VirtualWindowModelEvent};
 pub(super) use popup_windows::PopupWindows;
 use snapshot::{VirtualWindowSnapshot, VirtualWindowView};
@@ -31,9 +30,6 @@ pub(crate) struct ExtensionWindowsPlugin;
 
 impl Plugin for ExtensionWindowsPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<ExtensionMethodPlugin>() {
-            app.add_plugins(ExtensionMethodPlugin);
-        }
         app.add_message::<OpenExtensionWindowRequest>()
             .add_message::<CloseExtensionWindowRequest>()
             .add_message::<UpdateHostWindowRequest>()

@@ -122,7 +122,11 @@ impl Fixture {
     }
     fn at(data: &std::path::Path) -> Self {
         let mut app = App::new();
-        app.add_plugins((AccountPlugin, crate::local::LocalPlugin));
+        app.add_plugins((
+            vmux_ecs::OperationPlugin,
+            AccountPlugin,
+            crate::local::LocalPlugin,
+        ));
         let root = app.world_mut().spawn(Root::at(data, "personal")).id();
         let mut fixture = Self { app, root };
         fixture.ready();
@@ -131,7 +135,10 @@ impl Fixture {
 
     #[cfg(feature = "profile-sync")]
     fn transfer(&mut self) {
-        self.app.add_plugins(crate::sync_runtime::ProfileSyncPlugin);
+        self.app.add_plugins((
+            vmux_feature::FeaturePlugin,
+            crate::sync_runtime::ProfileSyncPlugin,
+        ));
         let provider = self
             .app
             .world_mut()

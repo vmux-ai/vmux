@@ -453,12 +453,16 @@ mod scheduling_tests {
 
     impl Plugin for UiFixturePlugin {
         fn build(&self, app: &mut App) {
-            app.add_plugins((crate::CorePlugin, ExtensionCatalogPlugin))
-                .insert_resource(PendingPin(false))
-                .add_message::<vmux_layout::stack::OpenRequest>()
-                .add_message::<crate::filesystem::MaterializeRequest>()
-                .add_message::<crate::filesystem::MaterializeCompleted>()
-                .add_systems(Update, emit.in_set(UiIpcSet::Dispatch));
+            app.add_plugins((
+                vmux_ecs::OperationPlugin,
+                crate::CorePlugin,
+                ExtensionCatalogPlugin,
+            ))
+            .insert_resource(PendingPin(false))
+            .add_message::<vmux_layout::stack::OpenRequest>()
+            .add_message::<crate::filesystem::MaterializeRequest>()
+            .add_message::<crate::filesystem::MaterializeCompleted>()
+            .add_systems(Update, emit.in_set(UiIpcSet::Dispatch));
         }
     }
 

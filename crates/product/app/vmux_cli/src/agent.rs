@@ -8,7 +8,7 @@ use vmux_mcp::protocol::McpExecution;
 use vmux_tool::{
     CliEnvAnchor, CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CliToolSet,
     ToolCall, ToolCommand, ToolDispatchError, ToolDispatchFlush, ToolInvocation, ToolQuery,
-    ToolRegistryPlugin, ToolResolveSet,
+    ToolResolveSet,
 };
 
 use crate::driver::{CliIo, CliOutcome};
@@ -20,9 +20,6 @@ pub(crate) struct AgentCliPlugin;
 
 impl Plugin for AgentCliPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<ToolRegistryPlugin>() {
-            app.add_plugins(ToolRegistryPlugin);
-        }
         app.configure_sets(
             Update,
             (

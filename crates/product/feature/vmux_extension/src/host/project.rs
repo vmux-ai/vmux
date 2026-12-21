@@ -451,6 +451,7 @@ mod tests {
             format!("chrome-extension://{id}/popup/index.html?singleActionPopout=fido#/fido2");
         let mut app = App::new();
         app.add_plugins((
+            crate::host::method::ExtensionMethodPlugin,
             ExtensionProjectPlugin,
             ExtensionTabsPlugin,
             ExtensionWindowsPlugin,

@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::extension::{ExtPinRequest, ExtToggleRequest, ExtUninstallRequest};
 use vmux_ecs::store::AutoSavePlugin;
-use vmux_ecs::{Operation, OperationPlugin, OperationTarget, Revision};
+use vmux_ecs::{Operation, OperationTarget, Revision};
 
 use crate::snapshot::{ExtEntry, ExtensionGrants, Index};
 
@@ -25,13 +25,8 @@ pub struct CorePlugin;
 
 impl Plugin for CorePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
-        if !app.is_plugin_added::<AutoSavePlugin<CatalogStore>>() {
-            app.add_plugins(AutoSavePlugin::<CatalogStore>::default());
-        }
-        app.init_resource::<Clock>()
+        app.add_plugins(AutoSavePlugin::<CatalogStore>::default())
+            .init_resource::<Clock>()
             .add_message::<LoadRequest>()
             .add_message::<LoadCompleted>()
             .add_message::<WriteTaskRequest>()

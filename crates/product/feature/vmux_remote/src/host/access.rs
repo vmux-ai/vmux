@@ -9,7 +9,7 @@ use vmux_api::remote::{
     Live, RemoteCopyEvent, RemoteDevice, RemotePairingDismissRequest, RemotePairingShowRequest,
     RemotePhase, RemoteProjectionSet, RemoteRevokeRequest, UiRemote,
 };
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{CreatedAt, Order, UiEvent};
 use vmux_feature::flag::Decision;
 use vmux_service::{DeviceId, RemoteAuthorizationStore, RemoteAuthorizationStoreIo};
@@ -22,9 +22,6 @@ pub(super) struct RemoteAccessPlugin;
 
 impl Plugin for RemoteAccessPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins((
             DeadlinePlugin::<PairingExpiryDeadline>::default(),
             DeadlinePlugin::<AuthorizationPollDeadline>::default(),

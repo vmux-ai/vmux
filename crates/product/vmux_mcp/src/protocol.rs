@@ -8,7 +8,7 @@ use vmux_ecs::ProcessAnchor;
 use vmux_tool::{
     AsyncToolExecution, ToolCall, ToolCatalog, ToolCatalogRequest, ToolCommand, ToolCommandOutput,
     ToolDispatchError, ToolDispatchFlush, ToolDispatchSet, ToolExecutionContext, ToolInvocation,
-    ToolQuery, ToolRegistryPlugin, ToolRequestSet, ToolResolveSet, UnclaimedToolInvocation,
+    ToolQuery, ToolRequestSet, ToolResolveSet, UnclaimedToolInvocation,
 };
 
 use crate::bridge::AgentBridge;
@@ -69,9 +69,6 @@ pub struct McpPlugin;
 
 impl Plugin for McpPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<ToolRegistryPlugin>() {
-            app.add_plugins(ToolRegistryPlugin);
-        }
         app.add_plugins(DisclosurePlugin)
             .add_message::<McpInput>()
             .add_message::<McpOutput>()

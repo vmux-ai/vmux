@@ -9,13 +9,8 @@ impl bevy_app::Plugin for AccountPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(feature = "cloud")]
         app.add_plugins(vmux_feature::manifest::FeaturePlugin::<crate::Feature>::default());
-        if !app.is_plugin_added::<vmux_ecs::record::RecordPlugin>() {
-            app.add_plugins(vmux_ecs::record::RecordPlugin);
-        }
-        if !app.is_plugin_added::<vmux_ecs::OperationPlugin>() {
-            app.add_plugins(vmux_ecs::OperationPlugin);
-        }
         app.add_plugins((
+            vmux_ecs::record::RecordPlugin,
             PipelinePlugin,
             crate::catalog::CatalogPlugin,
             crate::mutations::MutationsPlugin,
