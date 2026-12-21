@@ -359,6 +359,32 @@ impl Fixture {
         self.verify(name, output, expected, code);
     }
 
+    fn write_src(&self, relative: &str, contents: &str) {
+        let path = self.directory.path().join("src").join(relative);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(path, contents).unwrap();
+    }
+
+    fn check_lib(&self, name: &str, code: &str, rustflags: &str, expected: &[&str]) {
+        let output = Command::new("cargo")
+            .env("DYLINT_RUSTFLAGS", rustflags)
+            .current_dir(self.directory.path())
+            .args([
+                "dylint",
+                "--path",
+                self.library.to_str().unwrap(),
+                "--",
+                "--locked",
+                "--lib",
+                "--message-format=json",
+            ])
+            .output()
+            .expect("run the prepared Dylint compiler");
+        self.verify(name, output, expected, code);
+    }
+
     fn verify(&self, name: &str, output: std::process::Output, expected: &[&str], code: &str) {
         let stdout = String::from_utf8(output.stdout).unwrap();
         let stderr = String::from_utf8(output.stderr).unwrap();
@@ -755,8 +781,8 @@ fn compiler_proves_registered_ownership_and_rejects_hidden_or_unused_models() {
             "state_io",
             include_str!("../ui/state_io.rs"),
             &[
-                "canonical ECS state performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/ @ 12:5-12:50",
-                "canonical ECS state performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/ @ 25:5-25:50",
+                "canonical ECS state performs direct filesystem, process, or network IO; move direct IO into a registered Bevy system, SystemParam, Job::run, or src/platform/ @ 12:5-12:50",
+                "canonical ECS state performs direct filesystem, process, or network IO; move direct IO into a registered Bevy system, SystemParam, Job::run, or src/platform/ @ 25:5-25:50",
             ][..],
         ),
     ] {
@@ -772,46 +798,213 @@ fn driver_io_isolates_direct_io_from_components_and_domain_modules() {
             "driver_isolation",
             include_str!("../ui/driver_isolation.rs"),
             &[
-                "canonical ECS component performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/ @ 10:5-10:50",
-                "direct filesystem, process, or network IO impl must live in src/driver.rs or src/driver/ @ 20:5-20:50",
+                "canonical ECS component performs direct filesystem, process, or network IO; move direct IO into a registered Bevy system, SystemParam, Job::run, or src/platform/ @ 10:5-10:50",
+                "direct filesystem, process, or network IO impl must be a SystemParam, Job::run, or live in src/platform/ @ 20:5-20:50",
             ][..],
         ),
         (
             "asset_driver",
             include_str!("../ui/asset_driver.rs"),
             &[
-                "canonical ECS component performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/ @ 10:5-10:50",
-                "direct filesystem, process, or network IO impl must live in src/driver.rs or src/driver/ @ 20:5-20:50",
+                "canonical ECS component performs direct filesystem, process, or network IO; move direct IO into a registered Bevy system, SystemParam, Job::run, or src/platform/ @ 10:5-10:50",
+                "direct filesystem, process, or network IO impl must be a SystemParam, Job::run, or live in src/platform/ @ 20:5-20:50",
             ][..],
         ),
         (
             "driver",
             include_str!("../ui/driver.rs"),
             &[
-                "canonical ECS component performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/ @ 10:5-10:50",
+                "canonical ECS component performs direct filesystem, process, or network IO; move direct IO into a registered Bevy system, SystemParam, Job::run, or src/platform/ @ 10:5-10:50",
             ][..],
         ),
         (
             "driver_free_io",
             include_str!("../ui/driver_free_io.rs"),
             &[
-                "direct filesystem, process, or network IO impl must live in src/driver.rs or src/driver/ @ 6:5-6:17",
-                "direct filesystem, process, or network IO function must live in src/driver.rs or src/driver/ @ 11:1-11:21",
-                "direct filesystem, process, or network IO function must live in src/driver.rs or src/driver/ @ 15:1-15:19",
+                "direct filesystem, process, or network IO impl must be a SystemParam, Job::run, or live in src/platform/ @ 6:5-6:17",
+                "direct filesystem, process, or network IO function must be a registered Bevy system/observer or live in src/platform/ @ 11:1-11:21",
+                "direct filesystem, process, or network IO function must be a registered Bevy system/observer or live in src/platform/ @ 15:1-15:19",
             ][..],
         ),
         (
             "driver_socket_io",
             include_str!("../ui/driver_socket_io.rs"),
             &[
-                "canonical ECS component performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/ @ 10:5-10:44",
-                "direct filesystem, process, or network IO impl must live in src/driver.rs or src/driver/ @ 18:5-18:38",
-                "direct filesystem, process, or network IO impl must live in src/driver.rs or src/driver/ @ 22:5-22:39",
+                "canonical ECS component performs direct filesystem, process, or network IO; move direct IO into a registered Bevy system, SystemParam, Job::run, or src/platform/ @ 10:5-10:44",
+                "direct filesystem, process, or network IO impl must be a SystemParam, Job::run, or live in src/platform/ @ 18:5-18:38",
+                "direct filesystem, process, or network IO impl must be a SystemParam, Job::run, or live in src/platform/ @ 22:5-22:39",
             ][..],
         ),
     ] {
         fixture.check_driver_io(name, source, expected);
     }
+}
+
+#[test]
+fn direct_io_allows_systems_observers_system_params_and_platform_and_rejects_ecs_data_and_domain_helpers()
+ {
+    let fixture = Fixture::new();
+    let allowed = r#"use std::net::TcpListener;
+use std::path::PathBuf;
+
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+
+#[derive(Resource)]
+struct AssetRoot(PathBuf);
+
+#[derive(EntityEvent)]
+struct LoadAsset {
+    #[event_target]
+    entity: Entity,
+    name: String,
+}
+
+#[derive(SystemParam)]
+struct DiskReader<'w> {
+    root: Res<'w, AssetRoot>,
+}
+
+impl DiskReader<'_> {
+    fn read(&self, name: &str) -> Option<Vec<u8>> {
+        std::fs::metadata(self.root.0.join(name)).ok().map(|_| Vec::new())
+    }
+}
+
+fn sync_assets(reader: DiskReader, root: Res<AssetRoot>) {
+    let _ = reader.read("index.css");
+    let _ = std::fs::metadata(root.0.join("app.css"));
+    let _ = TcpListener::bind("127.0.0.1:0");
+}
+
+fn on_load(trigger: On<LoadAsset>, root: Res<AssetRoot>) {
+    let _ = std::fs::metadata(root.0.join(&trigger.event().name));
+}
+
+struct DemoPlugin;
+
+impl Plugin for DemoPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(AssetRoot(PathBuf::new()))
+            .add_observer(on_load)
+            .add_systems(Update, sync_assets);
+    }
+}
+
+fn main() {
+    let mut app = App::new();
+    app.add_plugins(DemoPlugin);
+}
+"#;
+    fixture.check_driver_io("direct_io_allowed", allowed, &[]);
+    fixture.check_ownership("direct_io_allowed", allowed, &[]);
+
+    let rejected = r#"use std::path::PathBuf;
+
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+
+#[derive(Resource)]
+struct AssetConfig(PathBuf);
+
+impl AssetConfig {
+    fn read(&self, name: &str) -> Option<Vec<u8>> {
+        std::fs::metadata(self.0.join(name)).ok().map(|_| Vec::new())
+    }
+}
+
+#[derive(Component)]
+struct AssetPath(PathBuf);
+
+impl AssetPath {
+    fn read(&self, name: &str) -> Option<Vec<u8>> {
+        std::fs::metadata(self.0.join(name)).ok().map(|_| Vec::new())
+    }
+}
+
+struct DomainHelper {
+    root: PathBuf,
+}
+
+impl DomainHelper {
+    fn read(&self, name: &str) -> Option<Vec<u8>> {
+        std::fs::metadata(self.root.join(name)).ok().map(|_| Vec::new())
+    }
+}
+
+fn unregistered_free_read(path: &std::path::Path) -> Option<Vec<u8>> {
+    std::fs::metadata(path).ok().map(|_| Vec::new())
+}
+
+fn use_assets(config: Res<AssetConfig>, paths: Query<&AssetPath>) {
+    let _ = config.read("index.css");
+    let _ = unregistered_free_read(&config.0);
+    for path in &paths {
+        let _ = path.read("index.css");
+        let helper = DomainHelper {
+            root: path.0.clone(),
+        };
+        let _ = helper.read("index.css");
+    }
+}
+
+pub struct DemoPlugin;
+
+impl Plugin for DemoPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(AssetConfig(PathBuf::new()))
+            .add_systems(Update, use_assets);
+    }
+}
+
+fn main() {
+    let mut app = App::new();
+    app.add_plugins(DemoPlugin);
+}
+"#;
+    fixture.check_ownership(
+        "direct_io_rejected",
+        rejected,
+        &[
+            "canonical ECS state performs direct filesystem, process, or network IO; move direct IO into a registered Bevy system, SystemParam, Job::run, or src/platform/ @ 10:5-10:50",
+        ],
+    );
+    fixture.check_driver_io(
+        "direct_io_rejected",
+        rejected,
+        &[
+            "canonical ECS component performs direct filesystem, process, or network IO; move direct IO into a registered Bevy system, SystemParam, Job::run, or src/platform/ @ 19:5-19:50",
+            "direct filesystem, process, or network IO impl must be a SystemParam, Job::run, or live in src/platform/ @ 29:5-29:50",
+            "direct filesystem, process, or network IO function must be a registered Bevy system/observer or live in src/platform/ @ 34:1-34:69",
+        ],
+    );
+
+    fixture.write_src("lib.rs", "mod platform;\n");
+    fixture.write_src("platform.rs", "pub mod fallback;\n");
+    fixture.write_src(
+        "platform/fallback.rs",
+        r#"use std::path::Path;
+
+pub struct PlatformBridge;
+
+impl PlatformBridge {
+    pub fn read(path: &Path) -> Option<Vec<u8>> {
+        std::fs::metadata(path).ok().map(|_| Vec::new())
+    }
+}
+
+pub fn read_fallback(path: &Path) -> Option<Vec<u8>> {
+    std::fs::metadata(path).ok().map(|_| Vec::new())
+}
+"#,
+    );
+    fixture.check_lib(
+        "fallback",
+        "vmux_ecs_driver_io",
+        "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_pure_data -A vmux_ecs_free_fn -A vmux_ecs_conversion_impl",
+        &[],
+    );
 }
 
 #[test]
@@ -831,8 +1024,8 @@ fn retired_dedicated_io_crates_enforce_driver_io_isolation() {
             "driver_isolation",
             include_str!("../ui/driver_isolation.rs"),
             &[
-                "canonical ECS component performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/ @ 10:5-10:50",
-                "direct filesystem, process, or network IO impl must live in src/driver.rs or src/driver/ @ 20:5-20:50",
+                "canonical ECS component performs direct filesystem, process, or network IO; move direct IO into a registered Bevy system, SystemParam, Job::run, or src/platform/ @ 10:5-10:50",
+                "direct filesystem, process, or network IO impl must be a SystemParam, Job::run, or live in src/platform/ @ 20:5-20:50",
             ],
         );
     }

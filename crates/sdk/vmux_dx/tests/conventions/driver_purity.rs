@@ -53,6 +53,7 @@ fn driver_file_ratchet_rejects_new_driver_files_and_allows_deletions() {
         .into_iter()
         .collect();
     assert!(evaluate_driver_file_ratchet(&shrunk, &base).is_empty());
+    assert!(evaluate_driver_file_ratchet(&BTreeSet::new(), &base).is_empty());
 
     let grown: BTreeSet<String> = [
         "crates/sdk/demo/src/driver.rs".to_string(),
@@ -64,6 +65,25 @@ fn driver_file_ratchet_rejects_new_driver_files_and_allows_deletions() {
     assert_eq!(
         evaluate_driver_file_ratchet(&grown, &base),
         vec!["crates/sdk/demo/src/driver/new_wrapper.rs".to_string()]
+    );
+
+    let replaced: BTreeSet<String> = [
+        "crates/sdk/demo/src/driver.rs".to_string(),
+        "crates/sdk/demo/src/driver/renamed.rs".to_string(),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(
+        evaluate_driver_file_ratchet(&replaced, &base),
+        vec!["crates/sdk/demo/src/driver/renamed.rs".to_string()]
+    );
+
+    let revived: BTreeSet<String> = ["crates/sdk/demo/src/driver.rs".to_string()]
+        .into_iter()
+        .collect();
+    assert_eq!(
+        evaluate_driver_file_ratchet(&revived, &BTreeSet::new()),
+        vec!["crates/sdk/demo/src/driver.rs".to_string()]
     );
 }
 
