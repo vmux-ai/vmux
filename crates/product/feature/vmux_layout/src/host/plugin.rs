@@ -182,7 +182,7 @@ mod tests {
     #[test]
     fn sync_layout_overlays_tracks_registered_overlays_on_layout_cef() {
         let mut app = App::new();
-        app.add_systems(PreUpdate, sync_layout_overlays);
+        app.add_systems(PreUpdate, sync_overlays);
         let registered = app
             .world_mut()
             .spawn(vmux_page::RegisteredLayoutOverlay {
