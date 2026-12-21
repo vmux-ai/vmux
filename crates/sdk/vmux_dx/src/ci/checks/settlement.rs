@@ -56,7 +56,7 @@ impl RecordOps<'_> {
             return false;
         };
         number.parse::<u64>().is_ok_and(|value| value > 0)
-            && super::ChecksOps::sha(base)
+            && super::CheckSha::from(base).0
             && matches!(
                 key,
                 "lint"
@@ -112,7 +112,7 @@ fn record_start(mut requests: RecordStartRequests<'_, '_>, mut io: Io) {
             }
         };
         if !RecordOps(&name).valid_name()
-            || !super::ChecksOps::sha(&tree)
+            || !super::CheckSha::from(tree.as_str()).0
             || !run.bytes().all(|byte| byte.is_ascii_digit())
             || attempt
                 .parse::<u64>()
@@ -208,8 +208,8 @@ fn gate(requests: GateRequests<'_, '_>, mut io: Io) {
 }
 fn verify(requests: VerifyRequests<'_, '_>, mut io: Io) {
     for (entity, verification) in &requests {
-        match VerificationOps(verification).check() {
-            Ok(()) => {
+        match VerificationCheck::try_from(verification) {
+            Ok(_) => {
                 io.commands.entity(entity).insert(Completed(Ok(0)));
             }
             Err(error) => io.fail(entity, error),
@@ -221,10 +221,14 @@ struct Verification {
     results: Value,
     distribution: bool,
 }
-struct VerificationOps<'a>(&'a Verification);
+struct ExpectedResult;
 
-impl VerificationOps<'_> {
-    fn result(results: &Value, name: &str, required: bool, reused: bool) -> Result<(), String> {
+impl TryFrom<(&Value, &str, bool, bool)> for ExpectedResult {
+    type Error = String;
+
+    fn try_from(
+        (results, name, required, reused): (&Value, &str, bool, bool),
+    ) -> Result<Self, String> {
         let expected = if required && !reused {
             "success"
         } else {
@@ -233,32 +237,46 @@ impl VerificationOps<'_> {
         if results[name]["result"].as_str() != Some(expected) {
             return Err(format!("CI {name}: expected {expected}"));
         }
-        Ok(())
+        Ok(Self)
     }
-    fn boolean(outputs: &Value, name: &str) -> Result<bool, String> {
+}
+
+struct OutputFlag(bool);
+
+impl TryFrom<(&Value, &str)> for OutputFlag {
+    type Error = String;
+
+    fn try_from((outputs, name): (&Value, &str)) -> Result<Self, String> {
         match outputs[name].as_str() {
-            Some("true") => Ok(true),
-            Some("false") => Ok(false),
+            Some("true") => Ok(Self(true)),
+            Some("false") => Ok(Self(false)),
             _ => Err(format!("Invalid CI selection: {name}")),
         }
     }
-    fn check(&self) -> Result<(), String> {
-        let results = &self.0.results;
-        let distribution = self.0.distribution;
-        Self::result(results, "plan", true, false)?;
-        Self::result(results, "changes", true, false)?;
+}
+
+struct VerificationCheck;
+
+impl TryFrom<&Verification> for VerificationCheck {
+    type Error = String;
+
+    fn try_from(verification: &Verification) -> Result<Self, String> {
+        let results = &verification.results;
+        let distribution = verification.distribution;
+        ExpectedResult::try_from((results, "plan", true, false))?;
+        ExpectedResult::try_from((results, "changes", true, false))?;
         let outputs = &results["changes"]["outputs"];
-        let code = Self::boolean(outputs, "code")?;
-        let rust = Self::boolean(outputs, "rust")?;
-        let sdk = Self::boolean(outputs, "contracts")?;
-        let desktop = Self::boolean(outputs, "desktop")?;
-        let headless = Self::boolean(outputs, "headless")?;
-        let legacy = Self::boolean(outputs, "legacy_desktop")?;
-        let website = Self::boolean(outputs, "website")?;
-        let macos = Self::boolean(outputs, "macos")?;
-        let ios = Self::boolean(outputs, "ios")?;
-        let tooling = Self::boolean(outputs, "macos_tooling")?;
-        let rust_tooling = Self::boolean(outputs, "tooling")?;
+        let code = OutputFlag::try_from((outputs, "code"))?.0;
+        let rust = OutputFlag::try_from((outputs, "rust"))?.0;
+        let sdk = OutputFlag::try_from((outputs, "contracts"))?.0;
+        let desktop = OutputFlag::try_from((outputs, "desktop"))?.0;
+        let headless = OutputFlag::try_from((outputs, "headless"))?.0;
+        let legacy = OutputFlag::try_from((outputs, "legacy_desktop"))?.0;
+        let website = OutputFlag::try_from((outputs, "website"))?.0;
+        let macos = OutputFlag::try_from((outputs, "macos"))?.0;
+        let ios = OutputFlag::try_from((outputs, "ios"))?.0;
+        let tooling = OutputFlag::try_from((outputs, "macos_tooling"))?.0;
+        let rust_tooling = OutputFlag::try_from((outputs, "tooling"))?.0;
         let matrix: Matrix =
             serde_json::from_str(outputs["tests"].as_str().ok_or("Missing CI matrix")?)
                 .map_err(|error| error.to_string())?;
@@ -289,32 +307,33 @@ impl VerificationOps<'_> {
         if !selected.is_empty() {
             return Err("Unknown CI matrix suite".into());
         }
-        Self::result(results, "tests", !matrix.include.is_empty(), false)?;
-        Self::result(results, "lint", true, false)?;
-        let compiler = Self::boolean(outputs, "compiler_lints")?;
+        ExpectedResult::try_from((results, "tests", !matrix.include.is_empty(), false))?;
+        ExpectedResult::try_from((results, "lint", true, false))?;
+        let compiler = OutputFlag::try_from((outputs, "compiler_lints"))?.0;
         let reused = match outputs.get("reuse_lint") {
             None => "",
             Some(Value::String(value)) => value.as_str(),
             _ => return Err("Invalid lint reuse identity".into()),
         };
-        Self::result(results, "lint-rust", code, !reused.is_empty())?;
-        Self::result(results, "lint-ecs", code && compiler, !reused.is_empty())?;
-        Self::result(
+        ExpectedResult::try_from((results, "lint-rust", code, !reused.is_empty()))?;
+        ExpectedResult::try_from((results, "lint-ecs", code && compiler, !reused.is_empty()))?;
+        ExpectedResult::try_from((
             results,
             "website",
             website,
             outputs["reuse_website"]
                 .as_str()
                 .is_some_and(|value| !value.is_empty()),
-        )?;
-        Self::result(
+        ))?;
+        ExpectedResult::try_from((
             results,
             "dx-macos",
             distribution && (macos || ios || tooling),
             false,
-        )?;
-        Self::result(results, "build-mac", distribution && macos, false)?;
-        Self::result(results, "ios-build", ios, false)
+        ))?;
+        ExpectedResult::try_from((results, "build-mac", distribution && macos, false))?;
+        ExpectedResult::try_from((results, "ios-build", ios, false))?;
+        Ok(Self)
     }
 }
 

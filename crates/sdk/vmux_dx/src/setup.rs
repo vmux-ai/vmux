@@ -37,17 +37,17 @@ pub(crate) struct SetupOnboarding {
     pub switched_worktree: bool,
 }
 
-pub(crate) struct SetupOnboardingOps<'a>(#[allow(dead_code)] pub(crate) &'a SetupOnboarding);
+pub(crate) struct RequiredSetupTool(pub(crate) bool);
 
-impl SetupOnboardingOps<'_> {
-    pub(crate) fn is_required_tool(platform: &str, name: &str) -> bool {
+impl From<(&str, &str)> for RequiredSetupTool {
+    fn from((platform, name): (&str, &str)) -> Self {
         if matches!(name, "cargo" | "rustup") {
-            return true;
+            return Self(true);
         }
         if platform == "desktop" {
-            matches!(name, "cargo-packager" | "CEF") || name.ends_with("_bundle_app")
+            Self(matches!(name, "cargo-packager" | "CEF") || name.ends_with("_bundle_app"))
         } else {
-            name == "dx"
+            Self(name == "dx")
         }
     }
 }
@@ -120,14 +120,21 @@ fn onboard(mut requests: SetupCandidates, mode: Option<Res<TerminalMode>>, mut c
                     .insert(CliResult(Err(error.to_string())));
                 continue;
             }
-            if let Err(error) = crate::repository::CheckoutMut(&mut checkout).configure(
+            match crate::repository::ConfiguredTarget::try_from((
+                checkout.root.as_path(),
                 std::env::var_os("CARGO_TARGET_DIR").as_deref(),
                 std::env::var_os("CARGO_BUILD_TARGET").as_deref(),
-            ) {
-                commands
-                    .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
-                continue;
+            )) {
+                Ok(configured) => {
+                    checkout.target = configured.target;
+                    checkout.build_target = configured.build_target;
+                }
+                Err(error) => {
+                    commands
+                        .entity(entity)
+                        .insert(CliResult(Err(error.to_string())));
+                    continue;
+                }
             }
             settings
                 .0

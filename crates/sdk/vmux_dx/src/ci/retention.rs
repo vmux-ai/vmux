@@ -42,26 +42,32 @@ struct Entry {
     size_in_bytes: u64,
 }
 
-struct EntryOps<'a>(&'a Entry);
+struct CacheGroup(Option<String>);
 
-impl EntryOps<'_> {
-    fn group(&self) -> Option<String> {
-        if !self.0.key.starts_with("vmux-source-v4-") {
-            return None;
+impl From<&Entry> for CacheGroup {
+    fn from(entry: &Entry) -> Self {
+        if !entry.key.starts_with("vmux-source-v4-") {
+            return Self(None);
         }
-        let (prefix, sha) = self.0.key.rsplit_once('-')?;
-        let (prefix, inputs) = prefix.rsplit_once('-')?;
-        let (_, compiler) = prefix.rsplit_once('-')?;
+        let Some((prefix, sha)) = entry.key.rsplit_once('-') else {
+            return Self(None);
+        };
+        let Some((prefix, inputs)) = prefix.rsplit_once('-') else {
+            return Self(None);
+        };
+        let Some((_, compiler)) = prefix.rsplit_once('-') else {
+            return Self(None);
+        };
         for (value, length) in [(sha, 40), (inputs, 64), (compiler, 64)] {
             if value.len() != length
                 || !value
                     .bytes()
                     .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
             {
-                return None;
+                return Self(None);
             }
         }
-        Some(prefix.into())
+        Self(Some(prefix.into()))
     }
 }
 
@@ -292,7 +298,7 @@ fn plan(mut requests: PlanRequests<'_, '_>, entries: EntriesWithIds<'_, '_>, mut
             if entry.reference != "refs/heads/main" && !entry.reference.starts_with("refs/pull/") {
                 continue;
             }
-            if let Some(group) = EntryOps(entry).group() {
+            if let Some(group) = CacheGroup::from(entry).0 {
                 groups
                     .entry((entry.reference.clone(), group))
                     .or_default()

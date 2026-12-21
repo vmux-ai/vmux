@@ -29,11 +29,7 @@ fn generate(requests: Query<(Entity, &CliInvocation), Without<CliResult>>, mut c
             .map(PathBuf::from)
             .map_or_else(std::env::current_dir, Ok);
         let result = match root {
-            Ok(root) => TsCodegenRun {
-                invocation,
-                root: &root,
-            }
-            .execute(),
+            Ok(root) => TsCodegenPlan::from((invocation, root.as_path())).execute(),
             Err(error) => Err(error.into()),
         };
         let outcome = match result {
@@ -129,55 +125,57 @@ impl TsRustSync<'_> {
     }
 }
 
-pub(crate) struct TsCodegenRun<'a> {
-    pub(crate) invocation: &'a CliInvocation,
-    pub(crate) root: &'a Path,
+struct TsCodegenPlan {
+    from_rust: Option<PathBuf>,
+    input: Option<PathBuf>,
+    out: Option<PathBuf>,
+    check: bool,
+    watch: bool,
 }
 
-impl TsCodegenRun<'_> {
-    fn load_contracts(&self) -> Result<Vec<TsContractSpec>> {
-        let ops = CliInvocationOps(self.invocation);
-        if let Some(rust_path) = ops.value("from-rust") {
-            let full = PathBuf::from(rust_path);
-            let target = if full.is_absolute() {
+impl From<(&CliInvocation, &Path)> for TsCodegenPlan {
+    fn from((invocation, root): (&CliInvocation, &Path)) -> Self {
+        let ops = CliInvocationOps(invocation);
+        let resolve = |value: &str| {
+            let full = PathBuf::from(value);
+            if full.is_absolute() {
                 full
             } else {
-                self.root.join(full)
-            };
-            return RustContractScanner(&target).scan();
+                root.join(full)
+            }
+        };
+        Self {
+            from_rust: ops.value("from-rust").map(resolve),
+            input: ops.value("input").map(resolve),
+            out: ops.value("out").map(resolve),
+            check: ops.flag("check"),
+            watch: ops.flag("watch"),
         }
-        if let Some(input_path) = ops.value("input") {
-            let full = PathBuf::from(input_path);
-            let target = if full.is_absolute() {
-                full
-            } else {
-                self.root.join(full)
-            };
-            let raw = DxFsIo::read_to_string(&target)?;
+    }
+}
+
+impl TsCodegenPlan {
+    fn load_contracts(&self) -> Result<Vec<TsContractSpec>> {
+        if let Some(target) = &self.from_rust {
+            return RustContractScanner(target).scan();
+        }
+        if let Some(target) = &self.input {
+            let raw = DxFsIo::read_to_string(target)?;
             return serde_json::from_str(&raw)
                 .map_err(|err| format!("Invalid contract catalog: {err}").into());
         }
         Ok(Self::default_sample_contracts())
     }
 
-    pub(crate) fn execute(&self) -> Result<()> {
-        let ops = CliInvocationOps(self.invocation);
-        let check = ops.flag("check");
-        let watch = ops.flag("watch");
-        if watch {
+    fn execute(&self) -> Result<()> {
+        if self.watch {
             return TsCodegenWatcher(self).run();
         }
         let contracts = self.load_contracts()?;
         let rendered = TsCodegen(&contracts).render_module();
-        if let Some(out_path) = ops.value("out") {
-            let full = PathBuf::from(out_path);
-            let target = if full.is_absolute() {
-                full
-            } else {
-                self.root.join(full)
-            };
-            if check {
-                let existing = DxFsIo::read_to_string(&target).unwrap_or_default();
+        if let Some(target) = &self.out {
+            if self.check {
+                let existing = DxFsIo::read_to_string(target).unwrap_or_default();
                 if existing != rendered {
                     return Err(format!(
                         "TypeScript contracts at {} are out of date; re-run `vmux dx codegen`",
@@ -194,7 +192,7 @@ impl TsCodegenRun<'_> {
             if let Some(parent) = target.parent() {
                 DxFsIo::create_dir_all(parent)?;
             }
-            DxFsIo::write(&target, &rendered)?;
+            DxFsIo::write(target, &rendered)?;
             println!(
                 "Generated {} TypeScript contract(s) to {}",
                 contracts.len(),
@@ -234,21 +232,14 @@ impl TsCodegenRun<'_> {
     }
 }
 
-struct TsCodegenWatcher<'a>(&'a TsCodegenRun<'a>);
+struct TsCodegenWatcher<'a>(&'a TsCodegenPlan);
 
 impl TsCodegenWatcher<'_> {
     fn run(&self) -> Result<()> {
-        let ops = CliInvocationOps(self.0.invocation);
-        let Some(out_path) = ops.value("out") else {
+        let Some(target) = self.0.out.as_deref() else {
             return Err("`--watch` requires `--out <PATH>`".into());
         };
-        let full = PathBuf::from(out_path);
-        let target = if full.is_absolute() {
-            full
-        } else {
-            self.0.root.join(full)
-        };
-        let mut last = DxFsIo::read_to_string(&target).unwrap_or_default();
+        let mut last = DxFsIo::read_to_string(target).unwrap_or_default();
         let mut last_error = String::new();
         loop {
             match self.0.load_contracts() {
@@ -259,7 +250,7 @@ impl TsCodegenWatcher<'_> {
                         if let Some(parent) = target.parent() {
                             DxFsIo::create_dir_all(parent)?;
                         }
-                        DxFsIo::write(&target, &rendered)?;
+                        DxFsIo::write(target, &rendered)?;
                         println!(
                             "Regenerated {} TypeScript contract(s) to {}",
                             contracts.len(),

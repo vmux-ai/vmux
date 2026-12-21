@@ -216,7 +216,7 @@ fn emit(mut roots: EmitRoots<'_, '_>, profiles: EmitProfiles<'_, '_>, mut io: Io
             .collect();
         values.sort_by_key(|(_, _, _, order)| order.0);
         let mut output = String::new();
-        let matrix = super::ChecksOps::matrix(&values);
+        let matrix = super::Matrix::from(values.as_slice());
         for (profile, _, evidence, _) in values {
             let key = profile.key.replace('-', "_");
             output.push_str(&format!(

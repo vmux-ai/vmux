@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 use crate::Result;
 use crate::driver::fs::DxFsIo;
 use crate::ts_codegen::{TsContractKind, TsContractSpec};
-use crate::ts_codegen_types::{RustEnumParser, RustTypeMapper};
+use crate::ts_codegen_types::{MappedRustType, RustEnumParser, WireId};
 
 type ParsedStruct = (String, usize, Vec<(String, String)>);
 
@@ -307,19 +307,19 @@ impl RustStructParser<'_> {
     ) -> TsContractSpec {
         let (mut props, mut required, mut initial) = (Map::new(), Vec::new(), Map::new());
         for (fname, ftype) in fields {
-            let (schema, is_opt, default_val) = RustTypeMapper(ftype, known_types).to_schema();
-            props.insert(fname.clone(), schema);
-            if !is_opt {
+            let mapped = MappedRustType::from((ftype.as_str(), known_types));
+            props.insert(fname.clone(), mapped.schema);
+            if !mapped.optional {
                 required.push(Value::String(fname.clone()));
             }
-            initial.insert(fname.clone(), default_val);
+            initial.insert(fname.clone(), mapped.default);
         }
         let schema = serde_json::json!({
             "type": "object",
             "required": required,
             "properties": props,
         });
-        let wire_id = RustTypeMapper(&name, known_types).wire_id(version);
+        let wire_id = WireId::from((name.as_str(), version)).0;
         TsContractSpec {
             name,
             id: wire_id,

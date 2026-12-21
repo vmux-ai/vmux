@@ -245,8 +245,7 @@ pub(crate) struct HudSession {
 
 impl HudSession {
     pub(super) fn from_invocation(invocation: &CliInvocation, has_dispatch: bool) -> Self {
-        let silent = HudCommandMeta(invocation).is_silent(has_dispatch);
-        let command = HudCommandMeta(invocation).display_command();
+        let meta = HudCommandMeta::from((invocation, has_dispatch));
         let branch = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("branch")
             .or_else(|| vmux_ecs::cli::CliInvocationOps(invocation).value("name"))
@@ -256,7 +255,7 @@ impl HudSession {
             .map(str::to_owned);
         let header_shown = std::env::var_os("VMUX_DX_HUD_HEADER").is_some_and(|v| v == "1");
         Self {
-            command,
+            command: meta.display,
             branch,
             commit: None,
             profile,
@@ -266,52 +265,38 @@ impl HudSession {
             preflight_storage_reported: false,
             clean_applied: false,
             last_step_detail: None,
-            started: Instant::now(),
+            started: meta.started,
             header_shown,
-            silent,
+            silent: meta.silent,
         }
     }
 }
 
-pub(super) struct HudSessionMut<'a>(pub(super) &'a mut HudSession);
-
-impl HudSessionMut<'_> {
-    pub(super) fn retarget(&mut self, invocation: &CliInvocation) {
-        self.0.command = HudCommandMeta(invocation).display_command();
-        self.0.branch = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("branch")
-            .map(str::to_owned);
-        self.0.profile = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("build-profile")
-            .map(str::to_owned);
-        self.0.silent = HudCommandMeta(invocation).is_silent(false);
-        self.0.started = Instant::now();
-    }
+pub(super) struct HudCommandMeta {
+    pub(super) display: String,
+    pub(super) silent: bool,
+    pub(super) started: Instant,
 }
 
-struct HudCommandMeta<'a>(&'a CliInvocation);
-
-impl HudCommandMeta<'_> {
-    fn is_silent(&self, has_dispatch: bool) -> bool {
-        has_dispatch
-            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.internal")
-            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.ci-scope")
-            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.ci-native")
-            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.example")
-            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.new")
-            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.init")
-            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.bundle")
-            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.release")
-            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.checks.release")
-            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.help")
-            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.update")
-            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.tui")
-            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.workflow.list")
-            || self.0.command.starts_with("dx.ci.")
-    }
-
-    fn display_command(&self) -> String {
-        match self.0.command.as_str() {
+impl From<(&CliInvocation, bool)> for HudCommandMeta {
+    fn from((invocation, has_dispatch): (&CliInvocation, bool)) -> Self {
+        let ops = vmux_ecs::cli::CliInvocationOps(invocation);
+        let silent = has_dispatch
+            || ops.is("dx.internal")
+            || ops.is("dx.ci-scope")
+            || ops.is("dx.ci-native")
+            || ops.is("dx.example")
+            || ops.is("dx.new")
+            || ops.is("dx.init")
+            || ops.is("dx.bundle")
+            || ops.is("dx.release")
+            || ops.is("dx.checks.release")
+            || ops.is("dx.help")
+            || ops.is("dx.update")
+            || ops.is("dx.tui")
+            || ops.is("dx.workflow.list")
+            || invocation.command.starts_with("dx.ci.");
+        let display = match invocation.command.as_str() {
             "dx.desktop" => "desktop".into(),
             "dx.run" => "run".into(),
             "dx.build" => "build".into(),
@@ -331,6 +316,11 @@ impl HudCommandMeta<'_> {
             "dx.cache.clean" => "cache clean".into(),
             "dx.workflow.run" => "workflow".into(),
             other => other.trim_start_matches("dx.").replace('.', " "),
+        };
+        Self {
+            display,
+            silent,
+            started: Instant::now(),
         }
     }
 }

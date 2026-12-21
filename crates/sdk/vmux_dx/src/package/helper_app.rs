@@ -207,7 +207,11 @@ fn configure_service(
         let result = (|| -> crate::Result<()> {
             let product = settings.0.product(&checkout.root)?;
             let (profile, label) = ServicePlistTemplate::service_identity(&settings.0, &product)?;
-            let service = super::BundleOps(bundle).service_contents(&product);
+            let service = bundle
+                .0
+                .join("Contents/Library/LoginItems")
+                .join(product.value("VMUX_HOST_SERVICE_BUNDLE"))
+                .join("Contents");
             if removal.contains(entity) {
                 io.remove(
                     entity,

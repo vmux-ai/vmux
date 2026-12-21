@@ -48,38 +48,39 @@ pub(super) struct Plan {
     pub(super) release: bool,
     pub(super) presentation_only: bool,
 }
-pub(super) struct PlanCheck<'a>(#[allow(dead_code)] pub(super) &'a Plan);
+pub(super) struct GitSha;
 
-impl PlanCheck<'_> {
-    pub(super) fn equivalent(before: &str, after: &str) -> bool {
-        let before = match super::workflow::Syntax::parse(before)
-            .and_then(|node| Self::normalized(&node, &[]))
+impl TryFrom<&str> for GitSha {
+    type Error = String;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        if value.len() != 40
+            || !value
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
         {
-            Ok(value) => value,
-            Err(_) => return false,
-        };
-        let after = match super::workflow::Syntax::parse(after)
-            .and_then(|node| Self::normalized(&node, &[]))
-        {
-            Ok(value) => value,
-            Err(_) => return false,
-        };
-        before == after
+            return Err("Invalid CI Git object identifier".into());
+        }
+        Ok(Self)
     }
-    fn normalized(
-        node: &super::workflow::Node,
-        path: &[String],
-    ) -> Result<super::workflow::Node, String> {
+}
+
+struct NormalizedWorkflow(super::workflow::Node);
+
+impl TryFrom<(&super::workflow::Node, &[String])> for NormalizedWorkflow {
+    type Error = String;
+
+    fn try_from((node, path): (&super::workflow::Node, &[String])) -> Result<Self, Self::Error> {
         match node {
-            super::workflow::Node::Scalar { .. } => Ok(node.clone()),
+            super::workflow::Node::Scalar { .. } => Ok(Self(node.clone())),
             super::workflow::Node::Sequence(children) => {
                 let mut result = Vec::new();
                 for (index, child) in children.iter().enumerate() {
                     let mut path = path.to_vec();
                     path.push(index.to_string());
-                    result.push(Self::normalized(child, &path)?);
+                    result.push(Self::try_from((child, path.as_slice()))?.0);
                 }
-                Ok(super::workflow::Node::Sequence(result))
+                Ok(Self(super::workflow::Node::Sequence(result)))
             }
             super::workflow::Node::Mapping(children) => {
                 if children.len() % 2 != 0 {
@@ -109,28 +110,44 @@ impl PlanCheck<'_> {
                     let mut child_path = path.to_vec();
                     child_path.push(name.into());
                     result.push(pair[0].clone());
-                    result.push(Self::normalized(&pair[1], &child_path)?);
+                    result.push(Self::try_from((&pair[1], child_path.as_slice()))?.0);
                 }
-                Ok(super::workflow::Node::Mapping(result))
+                Ok(Self(super::workflow::Node::Mapping(result)))
             }
         }
     }
-    pub(super) fn sha(value: &str) -> Result<(), String> {
-        if value.len() != 40
-            || !value
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+pub(super) struct EquivalentWorkflow(pub(super) bool);
+
+impl From<(&str, &str)> for EquivalentWorkflow {
+    fn from((before, after): (&str, &str)) -> Self {
+        let before = match super::workflow::Syntax::parse(before)
+            .and_then(|node| NormalizedWorkflow::try_from((&node, [].as_slice())))
         {
-            return Err("Invalid CI Git object identifier".into());
-        }
-        Ok(())
+            Ok(value) => value.0,
+            Err(_) => return Self(false),
+        };
+        let after = match super::workflow::Syntax::parse(after)
+            .and_then(|node| NormalizedWorkflow::try_from((&node, [].as_slice())))
+        {
+            Ok(value) => value.0,
+            Err(_) => return Self(false),
+        };
+        Self(before == after)
     }
 }
 
-pub(super) struct PlanMut<'a>(pub(super) &'a mut Plan);
+pub(super) struct PullRequestSpec {
+    pub(super) head: String,
+    pub(super) supplied_base: String,
+    pub(super) base_branch: String,
+}
 
-impl PlanMut<'_> {
-    pub(super) fn pull(&mut self, payload: &Value) -> Result<(), String> {
+impl TryFrom<&Value> for PullRequestSpec {
+    type Error = String;
+
+    fn try_from(payload: &Value) -> Result<Self, Self::Error> {
         let pull = payload.get("pull_request").ok_or("Missing PR event")?;
         let head = pull
             .pointer("/head/sha")
@@ -144,17 +161,25 @@ impl PlanMut<'_> {
             .pointer("/base/ref")
             .and_then(Value::as_str)
             .ok_or("Missing PR target")?;
-        PlanCheck::sha(head)?;
-        PlanCheck::sha(base)?;
+        GitSha::try_from(head)?;
+        GitSha::try_from(base)?;
         if branch.is_empty() || branch.bytes().any(|byte| byte.is_ascii_control()) {
             return Err("Invalid PR target".into());
         }
-        self.0.head = head.into();
-        self.0.supplied_base = base.into();
-        self.0.base_branch = branch.into();
-        Ok(())
+        Ok(Self {
+            head: head.into(),
+            supplied_base: base.into(),
+            base_branch: branch.into(),
+        })
     }
-    fn version(source: &str) -> Result<String, String> {
+}
+
+struct WorkspaceVersion(String);
+
+impl TryFrom<&str> for WorkspaceVersion {
+    type Error = String;
+
+    fn try_from(source: &str) -> Result<Self, Self::Error> {
         let manifest: toml::Value = toml::from_str(source).map_err(|error| error.to_string())?;
         let value = manifest
             .get("workspace")
@@ -162,33 +187,37 @@ impl PlanMut<'_> {
             .and_then(|value| value.get("version"))
             .and_then(toml::Value::as_str)
             .ok_or("Missing CI workspace version")?;
-        Ok(value.into())
-    }
-    pub(super) fn verify_merge(
-        &mut self,
-        tree: &str,
-        actual: &str,
-        base: &str,
-        head: &str,
-    ) -> Result<(), String> {
-        let tree = tree.lines().next().ok_or("Missing CI merge tree")?.trim();
-        PlanCheck::sha(tree)?;
-        if actual.trim() != tree {
-            return Err("PR checkout differs from expected base/head merge tree".into());
-        }
-        self.0.tree = tree.into();
-        self.0.release = Self::version(base)? != Self::version(head)?;
-        Ok(())
+        Ok(Self(value.into()))
     }
 }
 
-pub(super) struct PlanOps<'a>(pub(super) &'a Plan);
+pub(super) struct VerifiedMerge {
+    pub(super) tree: String,
+    pub(super) release: bool,
+}
 
-impl PlanOps<'_> {
-    pub(super) fn output(&self) -> String {
-        format!(
+impl TryFrom<(&str, &str, &str, &str)> for VerifiedMerge {
+    type Error = String;
+
+    fn try_from((tree, actual, base, head): (&str, &str, &str, &str)) -> Result<Self, Self::Error> {
+        let tree = tree.lines().next().ok_or("Missing CI merge tree")?.trim();
+        GitSha::try_from(tree)?;
+        if actual.trim() != tree {
+            return Err("PR checkout differs from expected base/head merge tree".into());
+        }
+        Ok(Self {
+            tree: tree.into(),
+            release: WorkspaceVersion::try_from(base)?.0 != WorkspaceVersion::try_from(head)?.0,
+        })
+    }
+}
+
+impl std::fmt::Display for Plan {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
             "head={}\nbase={}\ntree={}\nrelease={}\npresentation_only={}\n",
-            self.0.head, self.0.base, self.0.tree, self.0.release, self.0.presentation_only
+            self.head, self.base, self.tree, self.release, self.presentation_only
         )
     }
 }

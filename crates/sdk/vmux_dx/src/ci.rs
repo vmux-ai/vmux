@@ -375,10 +375,9 @@ fn failures(
 }
 fn finish(roots: FinishRoots<'_, '_>, flights: FinishFlights<'_, '_>, mut commands: Commands) {
     for (root, complete) in &roots {
-        if flights
-            .iter()
-            .any(|(owner, flight)| owner.0 == root && io::FlightOps(flight).pending())
-        {
+        if flights.iter().any(|(owner, flight)| {
+            owner.0 == root && flight.0.load(std::sync::atomic::Ordering::Acquire)
+        }) {
             continue;
         }
         let state = if complete.0.is_ok() {

@@ -168,7 +168,7 @@ fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, resul
             continue;
         };
         let mut paths = match listed {
-            Ok(value) => crate::ci::sources::NullSeparatedPaths(value).into_vec(),
+            Ok(value) => crate::ci::sources::NullSeparatedPaths::from(value).0,
             Err(error) => {
                 io.fail(entity, error);
                 continue;
@@ -248,8 +248,8 @@ fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results
         else {
             continue;
         };
-        let (prefix, restore_prefix) = match compiler
-            .and_then(|compiler| super::InputsOps(inputs).digest(settings, facts, compiler))
+        let digest = match compiler
+            .and_then(|compiler| super::InputsDigest::try_from((inputs, settings, facts, compiler)))
         {
             Ok(value) => value,
             Err(error) => {
@@ -257,13 +257,13 @@ fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results
                 continue;
             }
         };
-        let configuration = match super::InputsConfig(inputs).configuration(
+        let configuration = match super::Configuration::try_from((
+            inputs,
             settings,
-            prefix,
-            restore_prefix,
+            digest,
             &metadata,
-            &manifest.0,
-        ) {
+            manifest.0.as_slice(),
+        )) {
             Ok(value) => value,
             Err(error) => {
                 io.fail(entity, error);
@@ -457,14 +457,13 @@ impl<'a> ArtifactPlan<'a> {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct ArtifactOrder<'a>(pub(super) &'a BTreeSet<String>);
+pub(super) struct ArtifactOrder(pub(super) Vec<String>);
 
-impl ArtifactOrder<'_> {
-    pub(super) fn into_lines(self) -> Vec<String> {
+impl From<&BTreeSet<String>> for ArtifactOrder {
+    fn from(paths: &BTreeSet<String>) -> Self {
         let mut positives = Vec::new();
         let mut exclusions = Vec::new();
-        for path in self.0 {
+        for path in paths {
             if path.starts_with('!') {
                 exclusions.push(path.clone());
             } else {
@@ -472,6 +471,6 @@ impl ArtifactOrder<'_> {
             }
         }
         positives.extend(exclusions);
-        positives
+        Self(positives)
     }
 }

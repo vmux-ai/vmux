@@ -1,76 +1,21 @@
 use std::ffi::OsString;
 
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::CliInvocation;
+use bevy_ecs::system::SystemParam;
+use vmux_ecs::cli::{CliInvocation, CliInvocationOps};
 
 use super::Plans;
 use crate::cargo;
 use crate::debug;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::{DxProjectConfig, DxProjectConfigOps};
 use crate::steps::{AutoTailwindStep, HelperStep, NativeToolsStep};
 
-struct DesktopBundleArgs<'a>(&'a DxProjectConfig);
-
-impl DesktopBundleArgs<'_> {
-    fn helper_args(&self) -> Option<Vec<OsString>> {
-        let helpers = &self.0.targets.desktop.as_ref()?.helpers;
-        if helpers.is_empty() {
-            return None;
-        }
-        let mut args = vec![OsString::from("build")];
-        for helper in helpers {
-            args.extend(["-p".into(), OsString::from(&helper.package)]);
-        }
-        Some(args)
-    }
-
-    fn service_args(&self) -> Option<Vec<OsString>> {
-        let service = self.0.targets.desktop.as_ref()?.service_daemon.as_ref()?;
-        let mut args = vec![
-            OsString::from("build"),
-            "-p".into(),
-            OsString::from(&service.package),
-            "--bin".into(),
-            OsString::from(&service.bin),
-        ];
-        if let Some(features) = &service.features {
-            args.extend(["--features".into(), OsString::from(features)]);
-        }
-        Some(args)
-    }
-
-    fn app_args(&self, invocation: &CliInvocation, forwarded: &mut Vec<OsString>) -> Vec<OsString> {
-        let desktop = self.0.targets.desktop.as_ref();
-        let pkg = crate::project_config::DxProjectConfigOps(self.0).desktop_package();
-        let bin = crate::project_config::DxProjectConfigOps(self.0).desktop_bin();
-        let mut args: Vec<OsString> = if cfg!(target_os = "macos") {
-            vec![
-                "rustc".into(),
-                "-p".into(),
-                pkg.into(),
-                "--bin".into(),
-                bin.into(),
-            ]
-        } else {
-            vec!["build".into(), "-p".into(), pkg.into()]
-        };
-        if desktop.is_some_and(|d| d.no_default_features_in_dev) {
-            args.push("--no-default-features".into());
-        }
-        if let Some(features) = vmux_ecs::cli::CliInvocationOps(invocation).value_os("features") {
-            args.extend(["--features".into(), features.to_owned()]);
-        } else if let Some(default_features) = desktop.and_then(|d| d.dev_features.as_deref()) {
-            args.extend(["--features".into(), OsString::from(default_features)]);
-        }
-        args.append(forwarded);
-        if cfg!(target_os = "macos") && desktop.is_some_and(|d| d.macos_headerpad) {
-            args.extend(["--", "-C", "link-arg=-Wl,-headerpad,1000"].map(OsString::from));
-        }
-        args
-    }
+#[derive(SystemParam)]
+pub(super) struct DesktopBundlePlans<'w, 's> {
+    pub(super) plans: Plans<'w, 's>,
 }
 
-impl Plans<'_, '_> {
+impl DesktopBundlePlans<'_, '_> {
     pub(super) fn desktop_bundle_dev(
         &mut self,
         entity: Entity,
@@ -79,53 +24,73 @@ impl Plans<'_, '_> {
         forwarded: &mut Vec<OsString>,
         tail: &mut crate::Tail,
     ) {
-        let builder = DesktopBundleArgs(config);
-        self.step(entity, tail, "Prepare native tools", NativeToolsStep);
-        self.step(
-            entity,
-            tail,
-            "Build Tailwind stylesheet",
-            AutoTailwindStep {
-                platform: "desktop".into(),
-                minify: false,
-            },
-        );
-        self.request(
-            entity,
-            tail,
-            "Prepare signing identity",
-            debug::IdentityRequest { print: false },
-        );
-        if crate::project_config::DxProjectConfigOps(config)
-            .cef()
-            .is_some()
-        {
-            self.step(entity, tail, "Prepare CEF helper", HelperStep);
+        let desktop = config.targets.desktop.as_ref();
+        let helper_args = desktop.and_then(|d| {
+            (!d.helpers.is_empty()).then(|| {
+                let mut args = vec![OsString::from("build")];
+                for h in &d.helpers {
+                    args.extend(["-p".into(), OsString::from(&h.package)]);
+                }
+                args
+            })
+        });
+        let service_args = desktop.and_then(|d| d.service_daemon.as_ref()).map(|s| {
+            let mut args = ["build", "-p", &s.package, "--bin", &s.bin]
+                .map(OsString::from)
+                .to_vec();
+            if let Some(features) = &s.features {
+                args.extend(["--features".into(), OsString::from(features)]);
+            }
+            args
+        });
+        let ops = DxProjectConfigOps(config);
+        let (pkg, bin) = (ops.desktop_package(), ops.desktop_bin());
+        let mut app_args = if cfg!(target_os = "macos") {
+            ["rustc", "-p", pkg, "--bin", bin]
+                .map(OsString::from)
+                .to_vec()
+        } else {
+            ["build", "-p", pkg].map(OsString::from).to_vec()
+        };
+        if desktop.is_some_and(|d| d.no_default_features_in_dev) {
+            app_args.push("--no-default-features".into());
         }
-        self.request(entity, tail, "Invalidate old artifact", debug::Clear);
-        if let Some(arguments) = builder.helper_args() {
-            self.request(
-                entity,
-                tail,
-                "Build helper binaries",
-                cargo::Run { arguments },
-            );
+        if let Some(features) = CliInvocationOps(invocation).value_os("features") {
+            app_args.extend(["--features".into(), features.to_owned()]);
+        } else if let Some(default_features) = desktop.and_then(|d| d.dev_features.as_deref()) {
+            app_args.extend(["--features".into(), OsString::from(default_features)]);
         }
-        if let Some(arguments) = builder.service_args() {
-            self.request(
-                entity,
-                tail,
-                "Build service daemon",
-                cargo::Run { arguments },
-            );
+        app_args.append(forwarded);
+        if cfg!(target_os = "macos") && desktop.is_some_and(|d| d.macos_headerpad) {
+            app_args.extend(["--", "-C", "link-arg=-Wl,-headerpad,1000"].map(OsString::from));
         }
-        let arguments = builder.app_args(invocation, forwarded);
-        self.request(entity, tail, "Build desktop app", cargo::Run { arguments });
+        let p = &mut self.plans;
+        p.step(entity, tail, "Prepare native tools", NativeToolsStep);
+        let tailwind = AutoTailwindStep {
+            platform: "desktop".into(),
+            minify: false,
+        };
+        p.step(entity, tail, "Build Tailwind stylesheet", tailwind);
+        let identity = debug::IdentityRequest { print: false };
+        p.request(entity, tail, "Prepare signing identity", identity);
+        if ops.cef().is_some() {
+            p.step(entity, tail, "Prepare CEF helper", HelperStep);
+        }
+        p.request(entity, tail, "Invalidate old artifact", debug::Clear);
+        for (label, arguments) in [
+            ("Build helper binaries", helper_args),
+            ("Build service daemon", service_args),
+            ("Build desktop app", Some(app_args)),
+        ] {
+            if let Some(arguments) = arguments {
+                p.request(entity, tail, label, cargo::Run { arguments });
+            }
+        }
         if cfg!(target_os = "macos") {
-            self.request(entity, tail, "Sign debug binaries", debug::Sign);
-            self.request(entity, tail, "Bundle debug app", debug::Bundle);
+            p.request(entity, tail, "Sign debug binaries", debug::Sign);
+            p.request(entity, tail, "Bundle debug app", debug::Bundle);
         }
-        self.request(
+        p.request(
             entity,
             tail,
             "Verify and publish debug artifact",

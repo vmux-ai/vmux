@@ -82,6 +82,35 @@ impl FrontendInitPlan {
         }
         Ok(())
     }
+
+    pub(crate) fn execute_invocation(invocation: &CliInvocation) -> Result<()> {
+        let ops = CliInvocationOps(invocation);
+        if !ops.flag("js") {
+            return Err("Specify --js to initialize [targets.frontend] in vmux.toml".into());
+        }
+        let root = ops
+            .value_os("path")
+            .map(PathBuf::from)
+            .map_or_else(std::env::current_dir, Ok)?;
+        let dir = ops.value("dir");
+        let force = ops.flag("force");
+        let plan = Self::build(&root, dir, force)?;
+        plan.write()?;
+        println!(
+            "Initialized [targets.frontend] ({}, dir '{}') in {}",
+            plan.package_manager.label(),
+            plan.frontend_rel_dir,
+            plan.root.join("vmux.toml").display()
+        );
+        if plan.updated_package_json.is_some() {
+            println!(
+                "Wired @vmux/sdk into {}/package.json",
+                plan.frontend_rel_dir
+            );
+        }
+        println!("Next: run `vmux serve` to launch the Rust ECS host and frontend together.");
+        Ok(())
+    }
 }
 
 struct FrontendDirLocator<'a>(&'a Path);
@@ -311,38 +340,5 @@ impl VmuxTomlUpdater<'_> {
             "[project]\nname = {:?}\nkind = \"app\"\n\n{service_section}{block}",
             self.project_name
         ))
-    }
-}
-
-pub(crate) struct FrontendInitInvocation<'a>(pub(crate) &'a CliInvocation);
-
-impl FrontendInitInvocation<'_> {
-    pub(crate) fn execute(&self) -> Result<()> {
-        let ops = CliInvocationOps(self.0);
-        if !ops.flag("js") {
-            return Err("Specify --js to initialize [targets.frontend] in vmux.toml".into());
-        }
-        let root = ops
-            .value_os("path")
-            .map(PathBuf::from)
-            .map_or_else(std::env::current_dir, Ok)?;
-        let dir = ops.value("dir");
-        let force = ops.flag("force");
-        let plan = FrontendInitPlan::build(&root, dir, force)?;
-        plan.write()?;
-        println!(
-            "Initialized [targets.frontend] ({}, dir '{}') in {}",
-            plan.package_manager.label(),
-            plan.frontend_rel_dir,
-            plan.root.join("vmux.toml").display()
-        );
-        if plan.updated_package_json.is_some() {
-            println!(
-                "Wired @vmux/sdk into {}/package.json",
-                plan.frontend_rel_dir
-            );
-        }
-        println!("Next: run `vmux serve` to launch the Rust ECS host and frontend together.");
-        Ok(())
     }
 }

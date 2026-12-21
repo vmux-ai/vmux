@@ -28,7 +28,7 @@ impl SideSheetPane<'_> {
                 let state = if wt.dirty { "modified" } else { "clean" };
                 (
                     *display,
-                    format!("{state} · {}", super::CockpitWorktreeOps(wt).folder()),
+                    format!("{state} · {}", super::WorktreeFolder::from(*wt).0),
                 )
             })
             .unwrap_or(("workspace", "current checkout".into()));
@@ -158,7 +158,7 @@ impl SpacesPane<'_> {
             let suffix = if wt.current {
                 format!(" {}", theme.muted("· current"))
             } else {
-                format!(" {}", theme.muted(super::CockpitWorktreeOps(wt).folder()))
+                format!(" {}", theme.muted(super::WorktreeFolder::from(*wt).0))
             };
             let name = if selected {
                 theme.bold(display)
@@ -308,7 +308,7 @@ impl InspectorPane<'_> {
             rows.push(format!(
                 "  {}  {}",
                 theme.muted("dir  "),
-                theme.muted(super::CockpitWorktreeOps(wt).folder())
+                theme.muted(super::WorktreeFolder::from(*wt).0)
             ));
         }
         rows.push(String::new());

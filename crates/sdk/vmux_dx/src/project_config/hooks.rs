@@ -37,11 +37,3 @@ impl PackagingHookOutcomeMut<'_> {
         self.0.errors.push(message.into());
     }
 }
-
-pub struct PackagingHookOutcomeOps<'a>(pub &'a PackagingHookOutcome);
-
-impl PackagingHookOutcomeOps<'_> {
-    pub fn is_ok(&self) -> bool {
-        self.0.errors.is_empty()
-    }
-}

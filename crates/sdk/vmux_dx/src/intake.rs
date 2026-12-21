@@ -1,17 +1,14 @@
 use crate::environment::Environment;
-use crate::policy;
+use crate::frontend_init::FrontendInitPlan;
 use crate::project_config::{DxConfiguredProject, DxProjectConfig, ProjectConfigLoader};
-use crate::repository::Checkout;
+use crate::repository::{Checkout, ConfiguredTarget};
 use crate::scaffold::ScaffoldPlan;
 use crate::serve::ServePlan;
-use crate::signals;
 use crate::storage::Storage;
-use crate::storage_runtime;
-use crate::tooling;
-use crate::workspace;
 use crate::{
     Accepted, Admission, Admitting, Attempt, Completion, ExecuteStep, Incoming, Result, Running,
-    Settings, Stage, Started, Step, Validated,
+    Settings, Stage, Started, Step, Validated, policy, signals, storage_runtime, tooling,
+    workspace,
 };
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -209,7 +206,7 @@ fn resolve(requests: Incoming, providers: Query<&workspace::Provider>, mut comma
         }
         let direct = match invocation.command.as_str() {
             "dx.new" => Some(ScaffoldPlan::execute_invocation(invocation)),
-            "dx.init" => Some(crate::frontend_init::FrontendInitInvocation(invocation).execute()),
+            "dx.init" => Some(FrontendInitPlan::execute_invocation(invocation)),
             _ => None,
         };
         if let Some(outcome) = direct {
@@ -351,16 +348,20 @@ fn configure_target(
                 checkout.root.join("website/target").as_os_str(),
             );
         }
-        if dispatch.is_none()
-            && let Err(error) = crate::repository::CheckoutMut(&mut checkout).configure(
+        if dispatch.is_none() {
+            match ConfiguredTarget::try_from((
+                checkout.root.as_path(),
                 environment.get("CARGO_TARGET_DIR"),
                 environment.get("CARGO_BUILD_TARGET"),
-            )
-        {
-            commands
-                .entity(entity)
-                .insert(CliResult(Err(error.to_string())));
-            continue;
+            )) {
+                Ok(t) => (checkout.target, checkout.build_target) = (t.target, t.build_target),
+                Err(e) => {
+                    commands
+                        .entity(entity)
+                        .insert(CliResult(Err(e.to_string())));
+                    continue;
+                }
+            }
         }
         commands.entity(entity).insert(TargetConfigured);
     }

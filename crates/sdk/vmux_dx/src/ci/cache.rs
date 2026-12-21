@@ -30,13 +30,15 @@ struct Transfer {
     configuration: Option<Configuration>,
 }
 
-struct TransferOps<'a>(&'a Transfer);
+struct TransferFiles(Vec<PathBuf>);
 
-impl TransferOps<'_> {
-    fn files(&self, facts: &CapturedSources) -> Result<Vec<PathBuf>, String> {
-        let configuration = self.0.configuration.as_ref().unwrap();
+impl TryFrom<(&Transfer, &CapturedSources)> for TransferFiles {
+    type Error = String;
+
+    fn try_from((transfer, facts): (&Transfer, &CapturedSources)) -> Result<Self, Self::Error> {
+        let configuration = transfer.configuration.as_ref().unwrap();
         let mut files = Vec::new();
-        if self.0.restore {
+        if transfer.restore {
             for entry in &facts.entries {
                 if entry.directory {
                     continue;
@@ -52,7 +54,7 @@ impl TransferOps<'_> {
                 }
                 files.push(relative.to_owned());
             }
-            return Ok(files);
+            return Ok(Self(files));
         }
         let mut patterns = Vec::new();
         for pattern in &configuration.artifacts {
@@ -85,7 +87,7 @@ impl TransferOps<'_> {
             }
         }
         files.push(PathBuf::from(&configuration.snapshot));
-        Ok(files)
+        Ok(Self(files))
     }
 }
 
@@ -242,8 +244,8 @@ fn transfer(
         let Some(facts) = facts.get(entity) else {
             continue;
         };
-        let files = match TransferOps(transfer).files(facts) {
-            Ok(files) => files,
+        let files = match TransferFiles::try_from((transfer, facts)) {
+            Ok(TransferFiles(files)) => files,
             Err(error) => {
                 io.fail(entity, error);
                 continue;

@@ -84,15 +84,7 @@ impl Drop for Guard {
 }
 
 #[derive(Component)]
-pub(crate) struct Flight(Arc<AtomicBool>);
-
-pub(crate) struct FlightOps<'a>(pub(crate) &'a Flight);
-
-impl FlightOps<'_> {
-    pub(crate) fn pending(&self) -> bool {
-        self.0.0.load(Ordering::Acquire)
-    }
-}
+pub(crate) struct Flight(pub(crate) Arc<AtomicBool>);
 
 #[derive(Component)]
 pub(crate) struct Owner(pub Entity);

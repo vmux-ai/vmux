@@ -44,21 +44,6 @@ impl Sdk {
     ];
 }
 
-struct SdkOps<'a>(&'a Sdk);
-
-impl SdkOps<'_> {
-    fn validate(&self, root: &std::path::Path, tree: &str) -> crate::Result<()> {
-        for (position, host) in &self.0.graphs {
-            if *position != self.0.next {
-                continue;
-            }
-            let profile = if *host { "host" } else { "core" };
-            return Graph::check_named(root, profile, tree);
-        }
-        Ok(())
-    }
-}
-
 #[derive(Component)]
 struct ExecutionSlot;
 
@@ -267,8 +252,19 @@ fn advance(
                     continue;
                 }
             };
-            if let Err(error) = SdkOps(&sdk).validate(&context.root, text) {
-                io.fail(entity, error.to_string());
+            let mut invalid = None;
+            for &(position, host) in &sdk.graphs {
+                if position != sdk.next {
+                    continue;
+                }
+                let profile = if host { "host" } else { "core" };
+                if let Err(error) = Graph::check_named(&context.root, profile, text) {
+                    invalid = Some(error.to_string());
+                }
+                break;
+            }
+            if let Some(error) = invalid {
+                io.fail(entity, error);
                 continue;
             }
             let mut output = captured.0.stdout.clone();

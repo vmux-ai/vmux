@@ -97,7 +97,7 @@ fn acquire(
         match *phase {
             AcquirePhase::Start => {
                 if request.inherit
-                    && super::requests::InheritanceMatch(&inheritance).matches(checkout)
+                    && super::requests::InheritedLockMatch::from((inheritance.as_ref(), checkout)).0
                 {
                     io.commands.entity(entity).insert(Complete);
                     continue;

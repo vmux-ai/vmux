@@ -435,18 +435,28 @@ pub(crate) struct CockpitLayout {
     pub leader_active: bool,
 }
 
-pub(super) struct CockpitLayoutMut<'a>(pub(super) &'a mut CockpitLayout);
+pub(super) struct ToggledSidebar {
+    pub(super) layout: CockpitLayout,
+    pub(super) focus: CockpitFocus,
+}
 
-impl CockpitLayoutMut<'_> {
-    pub(super) fn toggle_sidebar(&mut self, focus: &mut CockpitFocus) {
-        self.0.sidebar_open = !self.0.sidebar_open;
-        if !self.0.sidebar_open && focus.0 == CockpitPanel::Spaces {
+impl From<(CockpitLayout, CockpitFocus)> for ToggledSidebar {
+    fn from((mut layout, mut focus): (CockpitLayout, CockpitFocus)) -> Self {
+        layout.sidebar_open = !layout.sidebar_open;
+        if !layout.sidebar_open && focus.0 == CockpitPanel::Spaces {
             focus.0 = CockpitPanel::Actions;
         }
+        Self { layout, focus }
     }
+}
 
-    pub(super) fn cycle_pane(&self, focus: &mut CockpitFocus, has_worktrees: bool, delta: isize) {
-        let panes: &[CockpitPanel] = if !self.0.sidebar_open || !has_worktrees {
+pub(super) struct CycledPane(pub(super) CockpitFocus);
+
+impl From<(CockpitLayout, CockpitFocus, bool, isize)> for CycledPane {
+    fn from(
+        (layout, focus, has_worktrees, delta): (CockpitLayout, CockpitFocus, bool, isize),
+    ) -> Self {
+        let panes: &[CockpitPanel] = if !layout.sidebar_open || !has_worktrees {
             &[CockpitPanel::Actions, CockpitPanel::Themes]
         } else {
             &[
@@ -457,7 +467,7 @@ impl CockpitLayoutMut<'_> {
         };
         let current = panes.iter().position(|p| *p == focus.0).unwrap_or(0) as isize;
         let next = (current + delta).rem_euclid(panes.len() as isize) as usize;
-        focus.0 = panes[next];
+        Self(CockpitFocus(panes[next]))
     }
 }
 
@@ -484,15 +494,17 @@ pub(crate) struct CockpitWorktree {
     pub dirty: bool,
 }
 
-pub(super) struct CockpitWorktreeOps<'a>(pub(super) &'a CockpitWorktree);
+pub(super) struct WorktreeFolder<'a>(pub(super) &'a str);
 
-impl<'a> CockpitWorktreeOps<'a> {
-    pub(super) fn folder(self) -> &'a str {
-        self.0
-            .path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("worktree")
+impl<'a> From<&'a CockpitWorktree> for WorktreeFolder<'a> {
+    fn from(worktree: &'a CockpitWorktree) -> Self {
+        Self(
+            worktree
+                .path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("worktree"),
+        )
     }
 }
 

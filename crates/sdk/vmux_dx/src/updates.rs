@@ -272,18 +272,19 @@ impl<T: Send + 'static> Running<T> {
     }
 }
 
-pub(super) struct RunningPoll<'a, T: Send + 'static>(pub(super) &'a Running<T>);
+pub(super) struct RunningOutcome<T>(pub(super) Option<std::result::Result<T, Failure>>);
 
-impl<T: Send + 'static> RunningPoll<'_, T> {
-    pub(super) fn poll(self) -> Option<std::result::Result<T, Failure>> {
-        let receiver = self.0.receiver.lock().unwrap();
-        match receiver.try_recv() {
+impl<T: Send + 'static> From<&Running<T>> for RunningOutcome<T> {
+    fn from(running: &Running<T>) -> Self {
+        let receiver = running.receiver.lock().unwrap();
+        let outcome = match receiver.try_recv() {
             Ok(result) => Some(result),
             Err(mpsc::TryRecvError::Disconnected) => {
                 Some(Err(Failure::message("CLI update worker disconnected")))
             }
             Err(mpsc::TryRecvError::Empty) => None,
-        }
+        };
+        Self(outcome)
     }
 }
 

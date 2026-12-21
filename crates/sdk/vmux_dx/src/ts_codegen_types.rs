@@ -39,7 +39,7 @@ impl RustEnumParser<'_> {
         } else {
             serde_json::json!({ "oneOf": branches })
         };
-        let wire_id = RustTypeMapper(&name, known_types).wire_id(version);
+        let wire_id = WireId::from((name.as_str(), version)).0;
         Some((
             TsContractSpec {
                 name,
@@ -124,7 +124,7 @@ impl RustVariantParser<'_> {
         if let Some((vname, rest)) = variant.split_once('(') {
             let vname = vname.trim();
             let inner = rest.rsplit_once(')').map_or(rest, |(a, _)| a).trim();
-            let (inner_schema, _, _) = RustTypeMapper(inner, known_types).to_schema();
+            let inner_schema = MappedRustType::from((inner, known_types)).schema;
             return Some(serde_json::json!({
                 "type": "object",
                 "required": [vname],
@@ -136,9 +136,9 @@ impl RustVariantParser<'_> {
             let body = rest.rsplit_once('}').map_or(rest, |(a, _)| a).trim();
             let (mut props, mut req) = (Map::new(), Vec::new());
             for (fname, ftype) in RustFieldParser(body).parse_inline() {
-                let (fschema, is_opt, _) = RustTypeMapper(&ftype, known_types).to_schema();
-                props.insert(fname.clone(), fschema);
-                if !is_opt {
+                let mapped = MappedRustType::from((ftype.as_str(), known_types));
+                props.insert(fname.clone(), mapped.schema);
+                if !mapped.optional {
                     req.push(Value::String(fname));
                 }
             }
@@ -158,73 +158,67 @@ impl RustVariantParser<'_> {
     }
 }
 
-pub(crate) struct RustTypeMapper<'a>(pub(crate) &'a str, pub(crate) &'a BTreeSet<String>);
+pub(crate) struct MappedRustType {
+    pub(crate) schema: Value,
+    pub(crate) optional: bool,
+    pub(crate) default: Value,
+}
 
-impl RustTypeMapper<'_> {
-    pub(crate) fn to_schema(&self) -> (Value, bool, Value) {
-        let ty = self.0.trim();
+impl From<(&str, &BTreeSet<String>)> for MappedRustType {
+    fn from((raw, known_types): (&str, &BTreeSet<String>)) -> Self {
+        let ty = raw.trim();
         if let Some(inner) = ty.strip_prefix("Option<").and_then(|s| s.strip_suffix('>')) {
-            let (inner_schema, _, _) = RustTypeMapper(inner, self.1).to_schema();
-            return (
-                serde_json::json!({ "anyOf": [inner_schema, { "type": "null" }] }),
-                true,
-                Value::Null,
-            );
+            let inner_schema = Self::from((inner, known_types)).schema;
+            return Self {
+                schema: serde_json::json!({ "anyOf": [inner_schema, { "type": "null" }] }),
+                optional: true,
+                default: Value::Null,
+            };
         }
         if let Some(inner) = ty.strip_prefix("Vec<").and_then(|s| s.strip_suffix('>')) {
-            let (inner_schema, _, _) = RustTypeMapper(inner, self.1).to_schema();
-            return (
-                serde_json::json!({ "type": "array", "items": inner_schema }),
-                false,
-                serde_json::json!([]),
-            );
+            let inner_schema = Self::from((inner, known_types)).schema;
+            return Self {
+                schema: serde_json::json!({ "type": "array", "items": inner_schema }),
+                optional: false,
+                default: serde_json::json!([]),
+            };
         }
-        match ty {
+        let (schema, default) = match ty {
             "String" | "&str" => (
                 serde_json::json!({ "type": "string" }),
-                false,
                 Value::String(String::new()),
             ),
-            "bool" => (
-                serde_json::json!({ "type": "boolean" }),
-                false,
-                Value::Bool(false),
-            ),
+            "bool" => (serde_json::json!({ "type": "boolean" }), Value::Bool(false)),
             "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64" | "usize" => (
                 serde_json::json!({ "type": "integer" }),
-                false,
                 serde_json::json!(0),
             ),
             "f32" | "f64" => (
                 serde_json::json!({ "type": "number" }),
-                false,
                 serde_json::json!(0),
             ),
-            other if self.1.contains(other) => (
-                serde_json::json!({ "$ref": other }),
-                false,
-                serde_json::json!({}),
-            ),
+            other if known_types.contains(other) => {
+                (serde_json::json!({ "$ref": other }), serde_json::json!({}))
+            }
             _ => (
                 serde_json::json!({ "type": "object" }),
-                false,
                 serde_json::json!({}),
             ),
+        };
+        Self {
+            schema,
+            optional: false,
+            default,
         }
     }
+}
 
-    pub(crate) fn wire_id(&self, version: u16) -> String {
-        let snake = self.to_snake_case();
-        let stem = snake
-            .strip_suffix("_request")
-            .or_else(|| snake.strip_suffix("_event"))
-            .unwrap_or(&snake);
-        format!("{stem}@{version}")
-    }
+pub(crate) struct WireId(pub(crate) String);
 
-    fn to_snake_case(&self) -> String {
-        let chars: Vec<char> = self.0.chars().collect();
-        let mut out = String::new();
+impl From<(&str, u16)> for WireId {
+    fn from((name, version): (&str, u16)) -> Self {
+        let chars: Vec<char> = name.chars().collect();
+        let mut snake = String::new();
         for (idx, &ch) in chars.iter().enumerate() {
             if ch.is_ascii_uppercase() {
                 let prev = idx.checked_sub(1).and_then(|i| chars.get(i)).copied();
@@ -238,13 +232,17 @@ impl RustTypeMapper<'_> {
                     _ => false,
                 };
                 if boundary {
-                    out.push('_');
+                    snake.push('_');
                 }
-                out.push(ch.to_ascii_lowercase());
+                snake.push(ch.to_ascii_lowercase());
             } else {
-                out.push(ch);
+                snake.push(ch);
             }
         }
-        out
+        let stem = snake
+            .strip_suffix("_request")
+            .or_else(|| snake.strip_suffix("_event"))
+            .unwrap_or(&snake);
+        Self(format!("{stem}@{version}"))
     }
 }

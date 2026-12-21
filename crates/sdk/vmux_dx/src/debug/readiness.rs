@@ -124,14 +124,17 @@ impl ReadinessTarget {
     }
 }
 
-struct StampParser<'a>(&'a ReadinessTarget);
+struct ParsedStamp {
+    recorded_head: Option<String>,
+    rows: Vec<StampRow>,
+}
 
-impl StampParser<'_> {
-    fn parse(
-        &self,
-        stamp: &str,
-        checkout_root: &Path,
-    ) -> Result<(Option<String>, Vec<StampRow>), Failure> {
+impl TryFrom<(&ReadinessTarget, &str, &Path)> for ParsedStamp {
+    type Error = Failure;
+
+    fn try_from(
+        (target, stamp, checkout_root): (&ReadinessTarget, &str, &Path),
+    ) -> Result<Self, Self::Error> {
         let mut lines = stamp.lines().peekable();
         if lines.next() != checkout_root.to_str() {
             return Err(Failure::message("Artifact belongs to another checkout"));
@@ -143,14 +146,13 @@ impl StampParser<'_> {
         if recorded_head.is_some() {
             lines.next();
         }
-        let mut remaining: BTreeMap<&str, &Path> = self
-            .0
+        let mut remaining: BTreeMap<&str, &Path> = target
             .executables
             .iter()
             .map(|path| (path.to_str().unwrap(), path.as_path()))
             .collect();
         let expected: BTreeSet<&str> = remaining.keys().copied().collect();
-        let mut rows = Vec::with_capacity(self.0.executables.len());
+        let mut rows = Vec::with_capacity(target.executables.len());
         for line in lines {
             let Some((checksum, raw_path)) = line.split_once("  ") else {
                 return Err(Failure::message("Invalid readiness stamp"));
@@ -175,7 +177,10 @@ impl StampParser<'_> {
         if !remaining.is_empty() {
             return Err(Failure::message("Incomplete readiness stamp"));
         }
-        Ok((recorded_head, rows))
+        Ok(Self {
+            recorded_head,
+            rows,
+        })
     }
 }
 
@@ -287,7 +292,10 @@ fn read(
                 continue;
             }
         };
-        let (recorded_head, rows) = match StampParser(&target).parse(&stamp, &checkout.root) {
+        let ParsedStamp {
+            recorded_head,
+            rows,
+        } = match ParsedStamp::try_from((&target, stamp.as_str(), checkout.root.as_path())) {
             Ok(parsed) => parsed,
             Err(error) => {
                 io.commands.entity(entity).insert(Failed(error));

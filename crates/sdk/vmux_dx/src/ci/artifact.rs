@@ -170,21 +170,15 @@ pub(super) struct Key {
     pub(super) identity: Option<CacheIdentity>,
 }
 
-struct DependencyGraph<'a>(&'a Context);
+struct DependencyDirectories {
+    directories: BTreeSet<String>,
+    lints_prefix: Option<String>,
+}
 
-impl DependencyGraph<'_> {
-    fn lints_prefix(&self) -> Option<String> {
-        crate::project_config::DxProjectConfig::load(&self.0.root)
-            .ok()
-            .and_then(|config| config.lint.dylint_path)
-            .map(|dir| format!("{}/", dir.trim_end_matches('/')))
-    }
+impl TryFrom<(&Context, &str)> for DependencyDirectories {
+    type Error = String;
 
-    fn excluded(name: &str, lints_prefix: Option<&str>) -> bool {
-        lints_prefix.is_some_and(|prefix| name.starts_with(prefix))
-    }
-
-    fn directories(&self, graph: &str) -> Result<BTreeSet<String>, String> {
+    fn try_from((context, graph): (&Context, &str)) -> Result<Self, Self::Error> {
         let mut directories = BTreeSet::new();
         for line in graph.lines() {
             let line = line.strip_suffix(" (*)").unwrap_or(line);
@@ -201,7 +195,7 @@ impl DependencyGraph<'_> {
                 .canonicalize()
                 .map_err(|error| error.to_string())?;
             let relative = path
-                .strip_prefix(&self.0.root)
+                .strip_prefix(&context.root)
                 .map_err(|_| "CLI dependency escapes its checkout")?;
             if relative.as_os_str().is_empty() {
                 return Err("CLI dependency escapes its checkout".into());
@@ -211,9 +205,10 @@ impl DependencyGraph<'_> {
                 relative.to_str().ok_or("CLI path must be UTF-8")?
             ));
         }
-        let expected_cli = crate::project_config::DxProjectConfig::load(&self.0.root)
-            .ok()
-            .and_then(|config| config.workspace.cli_dir)
+        let config = crate::project_config::DxProjectConfig::load(&context.root).ok();
+        let expected_cli = config
+            .as_ref()
+            .and_then(|cfg| cfg.workspace.cli_dir.as_deref())
             .map(|dir| format!("{}/", dir.trim_end_matches('/')));
         if let Some(expected_cli) = expected_cli
             && !directories.contains(&expected_cli)
@@ -222,24 +217,31 @@ impl DependencyGraph<'_> {
         } else if directories.is_empty() {
             return Err("CLI dependency graph lacks its root".into());
         }
-        Ok(directories)
+        let lints_prefix = config
+            .and_then(|cfg| cfg.lint.dylint_path)
+            .map(|dir| format!("{}/", dir.trim_end_matches('/')));
+        Ok(Self {
+            directories,
+            lints_prefix,
+        })
     }
 }
 
-pub(super) struct KeyOps<'a>(#[allow(dead_code)] pub(super) &'a Key);
+pub(super) struct KeyPaths(pub(super) Vec<PathBuf>);
 
-impl KeyOps<'_> {
-    pub(super) fn paths(
-        listed: &str,
-        graph: &str,
-        context: &Context,
-    ) -> Result<Vec<PathBuf>, String> {
-        let deps = DependencyGraph(context);
-        let directories = deps.directories(graph)?;
-        let lints_prefix = deps.lints_prefix();
+impl TryFrom<(&str, &str, &Context)> for KeyPaths {
+    type Error = String;
+
+    fn try_from((listed, graph, context): (&str, &str, &Context)) -> Result<Self, Self::Error> {
+        let deps = DependencyDirectories::try_from((context, graph))?;
         let mut paths = Vec::new();
         for name in listed.split('\0') {
-            if name.is_empty() || DependencyGraph::excluded(name, lints_prefix.as_deref()) {
+            if name.is_empty()
+                || deps
+                    .lints_prefix
+                    .as_deref()
+                    .is_some_and(|prefix| name.starts_with(prefix))
+            {
                 continue;
             }
             if matches!(
@@ -252,29 +254,44 @@ impl KeyOps<'_> {
                     | ".github/actions/setup-rust/action.yml"
             ) || name.starts_with(".cargo/")
                 || name.starts_with("crates/build") && name.ends_with(".rs")
-                || directories
+                || deps
+                    .directories
                     .iter()
                     .any(|directory| name.starts_with(directory))
             {
                 paths.push(PathBuf::from(name));
             }
         }
-        Ok(paths)
+        Ok(Self(paths))
     }
+}
 
-    pub(super) fn digest(
-        current: Identity,
-        settings: &Settings,
-        facts: &crate::driver::ci::fs::CapturedSources,
-        compiler: &str,
-        cargo: &str,
-        graph: &str,
-        context: &Context,
-    ) -> Result<CacheIdentity, String> {
-        let deps = DependencyGraph(context);
-        let directories = deps.directories(graph)?;
-        let lints_prefix = deps.lints_prefix();
-        let mut identity = CacheIdentity {
+impl
+    TryFrom<(
+        Identity,
+        &Settings,
+        &crate::driver::ci::fs::CapturedSources,
+        &str,
+        &str,
+        &str,
+        &Context,
+    )> for CacheIdentity
+{
+    type Error = String;
+
+    fn try_from(
+        (current, settings, facts, compiler, cargo, graph, context): (
+            Identity,
+            &Settings,
+            &crate::driver::ci::fs::CapturedSources,
+            &str,
+            &str,
+            &str,
+            &Context,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let deps = DependencyDirectories::try_from((context, graph))?;
+        let mut identity = Self {
             version: 2,
             repository: current.repository,
             toolchain: current.toolchain,
@@ -293,7 +310,7 @@ impl KeyOps<'_> {
             context.root.to_str().ok_or("CI checkout must be UTF-8")?,
             "<checkout>",
         ));
-        digest::SettingsHasher(settings).update(&mut hash);
+        hash.update(&digest::SettingsHashInput::from(settings).0);
         let mut required = BTreeSet::from([
             "Cargo.toml",
             "Cargo.lock",
@@ -304,7 +321,11 @@ impl KeyOps<'_> {
             return Err("CLI compile inputs contain links".into());
         }
         for file in &facts.files {
-            if DependencyGraph::excluded(&file.name, lints_prefix.as_deref()) {
+            if deps
+                .lints_prefix
+                .as_deref()
+                .is_some_and(|prefix| file.name.starts_with(prefix))
+            {
                 continue;
             }
             let shared = required.contains(file.name.as_str())
@@ -313,7 +334,8 @@ impl KeyOps<'_> {
                 || file.name.starts_with("crates/build") && file.name.ends_with(".rs")
                 || file.name == ".github/actions/setup-rust/action.yml";
             if !shared
-                && !directories
+                && !deps
+                    .directories
                     .iter()
                     .any(|directory| file.name.starts_with(directory))
             {

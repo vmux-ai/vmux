@@ -155,15 +155,15 @@ pub(super) struct Fast(pub(super) bool);
 #[derive(Component)]
 pub(super) struct Manifest(pub(super) toml::Table);
 
-pub(super) struct ManifestOps<'a>(pub(super) &'a Manifest);
+pub(super) struct PackagerConfig(pub(super) serde_json::Value);
 
-impl ManifestOps<'_> {
-    pub(super) fn configuration(
-        &self,
-        product: &crate::product::ProductMetadata,
-    ) -> crate::Result<serde_json::Value> {
-        let metadata = self
-            .0
+impl TryFrom<(&Manifest, &crate::product::ProductMetadata)> for PackagerConfig {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn try_from(
+        (manifest, product): (&Manifest, &crate::product::ProductMetadata),
+    ) -> crate::Result<Self> {
+        let metadata = manifest
             .0
             .get("package")
             .and_then(|value| value.get("metadata"))
@@ -184,7 +184,7 @@ impl ManifestOps<'_> {
         }
         config["before-packaging-command"] = "\"$VMUX_DX_BIN\" internal package-binaries".into();
         config["before-each-package-command"] = "\"$VMUX_DX_BIN\" internal before-package".into();
-        Ok(config)
+        Ok(Self(config))
     }
 }
 
@@ -292,21 +292,20 @@ pub(super) struct CertificateDirectory(pub(super) std::sync::Arc<crate::temporar
 #[derive(Component)]
 pub(super) struct Bundle(pub(super) PathBuf);
 
-pub(super) struct BundleOps<'a>(pub(super) &'a Bundle);
+pub(super) struct RequiredBundlePaths(pub(super) Vec<String>);
 
-impl BundleOps<'_> {
-    pub(super) fn service_contents(&self, product: &crate::product::ProductMetadata) -> PathBuf {
-        self.0
-            .0
-            .join("Contents/Library/LoginItems")
-            .join(product.value("VMUX_HOST_SERVICE_BUNDLE"))
-            .join("Contents")
-    }
-
-    pub(super) fn required_paths(
-        project: &crate::project_config::DxProjectConfig,
-        product: &crate::product::ProductMetadata,
-    ) -> Vec<String> {
+impl
+    From<(
+        &crate::project_config::DxProjectConfig,
+        &crate::product::ProductMetadata,
+    )> for RequiredBundlePaths
+{
+    fn from(
+        (project, product): (
+            &crate::project_config::DxProjectConfig,
+            &crate::product::ProductMetadata,
+        ),
+    ) -> Self {
         let app_icon = project
             .packaging
             .as_ref()
@@ -344,7 +343,7 @@ impl BundleOps<'_> {
                 product.value("VMUX_HOST_AGENT_PLIST")
             ),
         ]);
-        required
+        Self(required)
     }
 }
 

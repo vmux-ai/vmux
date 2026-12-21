@@ -139,7 +139,7 @@ fn presentation_compare(mut plans: Plans, results: Results) {
             && after_mode.is_ok_and(|value| value.starts_with("100644 blob "));
         if plan.presentation_only {
             plan.presentation_only = match (before, after) {
-                (Ok(before), Ok(after)) => super::PlanCheck::equivalent(before, after),
+                (Ok(before), Ok(after)) => super::EquivalentWorkflow::from((before, after)).0,
                 _ => false,
             };
         }
@@ -152,7 +152,7 @@ fn emit(mut plans: Plans, mut io: Io, results: Results) {
             io.emit(
                 entity,
                 &mut sequence,
-                Print(super::PlanOps(&plan).output().into_bytes()),
+                Print(plan.to_string().into_bytes()),
                 PrintSlot,
             );
             *phase = Phase::Printed;

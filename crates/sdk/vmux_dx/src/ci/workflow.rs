@@ -217,16 +217,19 @@ mod tests {
     #[test]
     fn orchestration_names_preserve_execution_and_all_other_inputs_are_checked() {
         let source = "name: CI\non: pull_request\njobs:\n  ci:\n    name: CI\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n";
-        assert!(crate::ci::plan::PlanCheck::equivalent(
-            source,
-            &source.replace("    name: CI", "    name: Results")
-        ));
+        assert!(
+            crate::ci::plan::EquivalentWorkflow::from((
+                source,
+                source.replace("    name: CI", "    name: Results").as_str()
+            ))
+            .0
+        );
         for changed in [
             source.replace("run: true", "run: yes"),
             source.replace("ubuntu-latest", "macos-latest"),
             source.replace("name: CI\non:", "name: Other\non:"),
         ] {
-            assert!(!crate::ci::plan::PlanCheck::equivalent(source, &changed));
+            assert!(!crate::ci::plan::EquivalentWorkflow::from((source, changed.as_str())).0);
         }
     }
 
@@ -240,11 +243,14 @@ mod tests {
             "---\n---\n",
             "jobs: !!map {ci: {name: Results}}",
         ] {
-            assert!(!crate::ci::plan::PlanCheck::equivalent(source, changed));
+            assert!(!crate::ci::plan::EquivalentWorkflow::from((source, changed)).0);
         }
-        assert!(!crate::ci::plan::PlanCheck::equivalent(
-            source,
-            &source.replace("run: yes", "run: 'yes'")
-        ));
+        assert!(
+            !crate::ci::plan::EquivalentWorkflow::from((
+                source,
+                source.replace("run: yes", "run: 'yes'").as_str()
+            ))
+            .0
+        );
     }
 }

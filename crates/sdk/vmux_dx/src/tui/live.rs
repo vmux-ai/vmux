@@ -209,28 +209,27 @@ fn render(
     prompts: Query<(), With<CleanPrompt>>,
     sessions: Query<(Entity, &HudSession)>,
     mode: Res<TerminalMode>,
-    mut hud: ResMut<Hud>,
+    mut target: LiveTarget,
     mut session: ResMut<TerminalSession>,
-    wake: Res<JobWake>,
 ) {
-    if !mode.interactive || hud.active_passthrough || !cockpits.is_empty() || !prompts.is_empty() {
+    if !mode.interactive
+        || target.hud.active_passthrough
+        || !cockpits.is_empty()
+        || !prompts.is_empty()
+    {
         return;
     }
-    if hud.last_tick.elapsed() >= Duration::from_millis(150) {
-        hud.frame = hud.frame.wrapping_add(1);
-        hud.last_tick = Instant::now();
+    if target.hud.last_tick.elapsed() >= Duration::from_millis(150) {
+        target.hud.frame = target.hud.frame.wrapping_add(1);
+        target.hud.last_tick = Instant::now();
     }
     let first_session = sessions.iter().next().map(|(entity, _)| entity);
     let first_active_root = active_steps
         .iter()
         .next()
         .map(|(_, _, parent, _)| parent.parent());
-    let (root_opt, active_banner) = LiveTargetResolver(&wake).resolve(
-        first_active_root,
-        pending_locks.is_empty(),
-        first_session,
-        &mut hud,
-    );
+    let (root_opt, active_banner) =
+        target.resolve(first_active_root, pending_locks.is_empty(), first_session);
     if root_opt.is_none() && active_banner.is_none() {
         return;
     }
@@ -255,12 +254,12 @@ fn render(
         .as_ref()
         .map(|(n, d, dur)| (*n, d.as_deref(), *dur));
     let logs = LiveProgress::recent_logs();
-    if hud.live_session_active && hud.expanded {
+    if target.hud.live_session_active && target.hud.expanded {
         let frame = ExpandedLiveView {
             mode: rmode,
             cols,
             rows,
-            frame: hud.frame,
+            frame: target.hud.frame,
             command: cmd,
             branch,
             profile,
@@ -272,13 +271,13 @@ fn render(
             active_banner: banner,
             steps: &steps_vec,
             logs: &logs,
-            log_state: (hud.log_scroll, hud.follow_logs),
+            log_state: (target.hud.log_scroll, target.hud.follow_logs),
             layout_state: (
-                hud.sidebar_open,
-                hud.zoomed,
-                hud.focus_logs,
-                hud.step_scroll,
-                hud.embedded_page,
+                target.hud.sidebar_open,
+                target.hud.zoomed,
+                target.hud.focus_logs,
+                target.hud.step_scroll,
+                target.hud.embedded_page,
             ),
         }
         .render();
@@ -287,7 +286,7 @@ fn render(
     }
     let block = LiveBoxRenderer {
         mode: rmode,
-        frame: hud.frame,
+        frame: target.hud.frame,
         command: cmd,
         branch,
         profile,
@@ -301,32 +300,36 @@ fn render(
         recent_logs: &logs,
     }
     .render();
-    if hud.live_session_active {
+    if target.hud.live_session_active {
         TerminalSessionMut(&mut session).flush_inline(&format!("{block}\n"));
     } else {
-        LiveWriterMut(&mut hud.writer).draw_transient(&block);
+        LiveWriterMut(&mut target.hud.writer).draw_transient(&block);
     }
 }
 
 type LiveBanner = (&'static str, Option<String>, Duration);
 
-struct LiveTargetResolver<'a>(&'a JobWake);
+#[derive(SystemParam)]
+struct LiveTarget<'w> {
+    hud: ResMut<'w, Hud>,
+    wake: Res<'w, JobWake>,
+}
 
-impl LiveTargetResolver<'_> {
+impl LiveTarget<'_> {
     fn resolve(
-        &self,
+        &mut self,
         first_active_root: Option<Entity>,
         pending_locks_empty: bool,
         first_session: Option<Entity>,
-        hud: &mut Hud,
     ) -> (Option<Entity>, Option<LiveBanner>) {
-        let lock_info = hud
+        let lock_info = self
+            .hud
             .active_lock
             .as_ref()
             .map(|(_, target, started)| (CompactPath(target).fit(32), started.elapsed()));
         if let Some((compact, elapsed)) = lock_info {
-            if !hud.live_session_active {
-                LiveWriterMut(&mut hud.writer).start_ticker(self.0.0.clone());
+            if !self.hud.live_session_active {
+                LiveWriterMut(&mut self.hud.writer).start_ticker(self.wake.0.clone());
             }
             let detail = LiveProgress::lock_holder().unwrap_or(compact);
             return (
@@ -334,9 +337,9 @@ impl LiveTargetResolver<'_> {
                 Some(("Waiting for target lock", Some(detail), elapsed)),
             );
         }
-        if let Some((_, started)) = hud.bootstrap_compile {
-            if !hud.live_session_active {
-                LiveWriterMut(&mut hud.writer).start_ticker(self.0.0.clone());
+        if let Some((_, started)) = self.hud.bootstrap_compile {
+            if !self.hud.live_session_active {
+                LiveWriterMut(&mut self.hud.writer).start_ticker(self.wake.0.clone());
             }
             return (
                 first_session,
@@ -348,14 +351,14 @@ impl LiveTargetResolver<'_> {
             );
         }
         let Some(root) = first_active_root else {
-            if hud.expanded && first_session.is_some() {
+            if self.hud.expanded && first_session.is_some() {
                 return (first_session, None);
             }
-            if !hud.live_session_active {
+            if !self.hud.live_session_active {
                 if pending_locks_empty {
-                    LiveWriterMut(&mut hud.writer).stop_ticker();
+                    LiveWriterMut(&mut self.hud.writer).stop_ticker();
                 }
-                LiveWriterMut(&mut hud.writer).clear_transient();
+                LiveWriterMut(&mut self.hud.writer).clear_transient();
             }
             return (None, None);
         };
@@ -454,7 +457,17 @@ fn present_results(
             .filter_map(|child| artifacts.get(child).ok().map(|a| a.0.clone()))
             .collect();
         if !mode.interactive || hud_session.is_some_and(|s| s.silent) {
-            PlainResultWriter(&mut hud).write(hud_session, diagnostic, &ready_artifacts, &result.0);
+            if let Some(line) = hud_session.and_then(|s| s.pending_check_storage.as_deref()) {
+                LiveWriterMut(&mut hud.writer).write_stdout(line);
+            }
+            if matches!(&result.0, Ok(0)) {
+                for path in &ready_artifacts {
+                    let line = format!("Ready artifact: {}\n", path.display());
+                    LiveWriterMut(&mut hud.writer).write_stdout(&line);
+                }
+            } else if let (Ok(_), Some(d)) = (&result.0, diagnostic) {
+                LiveWriterMut(&mut hud.writer).write_stderr(&format!("vmux: {}\n", d.0));
+            }
             continue;
         }
         match &result.0 {
@@ -491,30 +504,6 @@ fn present_results(
                 LiveWriterMut(&mut hud.writer).write_block(&card);
                 result.0 = Ok(1);
             }
-        }
-    }
-}
-
-struct PlainResultWriter<'a>(&'a mut Hud);
-
-impl PlainResultWriter<'_> {
-    fn write(
-        self,
-        hud_session: Option<&HudSession>,
-        diagnostic: Option<&super::FailedDiagnostic>,
-        ready_artifacts: &[PathBuf],
-        outcome: &Result<u8, String>,
-    ) {
-        if let Some(line) = hud_session.and_then(|s| s.pending_check_storage.as_deref()) {
-            LiveWriterMut(&mut self.0.writer).write_stdout(line);
-        }
-        if matches!(outcome, Ok(0)) {
-            for path in ready_artifacts {
-                let line = format!("Ready artifact: {}\n", path.display());
-                LiveWriterMut(&mut self.0.writer).write_stdout(&line);
-            }
-        } else if let (Ok(_), Some(d)) = (outcome, diagnostic) {
-            LiveWriterMut(&mut self.0.writer).write_stderr(&format!("vmux: {}\n", d.0));
         }
     }
 }
