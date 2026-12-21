@@ -51,7 +51,7 @@ struct BundleExecutable<'a>(&'a Path);
 
 impl BundleExecutable<'_> {
     fn resolve(&self) -> PathBuf {
-        let executable = crate::driver::file::RemoteFs::read_bundle_to_string(
+        let executable = crate::storage::file::RemoteFs::read_bundle_to_string(
             &self.0.join("Contents/Info.plist"),
         )
         .ok()

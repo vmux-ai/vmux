@@ -11,7 +11,7 @@ use vmux_tui_dom::prelude::*;
 use vmux_tui_dom::theme::ThemeStore;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 
-use crate::driver::io::TuiFs;
+use crate::platform::{Host, WorkspacePlatform};
 
 use super::contract::{
     EDITOR_PAGE_URL, EditorMode, EditorTuiInitRequest, EditorTuiKeyRequest,
@@ -55,7 +55,7 @@ fn on_init(
     let page = trigger.event().page;
     let req = &trigger.event().payload;
     let root = PathBuf::from(&req.workspace);
-    let files = TuiFs::list_workspace_files(&root, None);
+    let files = Host::list_workspace_files(&root, None);
     let active_file = req
         .file
         .as_deref()

@@ -11,9 +11,9 @@ use std::task::Waker;
 use vmux_ecs::channel::AsyncChannel;
 
 #[cfg(feature = "dom")]
-use crate::driver::terminal::{TerminalError, TerminalOptions};
-#[cfg(feature = "dom")]
 use crate::input::TuiTerminalInput;
+#[cfg(feature = "dom")]
+use crate::terminal::{TerminalError, TerminalOptions};
 
 #[cfg(not(unix))]
 pub(crate) use other::Host;

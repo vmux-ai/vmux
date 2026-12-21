@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use crate::driver::io::TuiFs;
 use crate::grid::TuiGrid;
+use crate::platform::{Host, WorkspacePlatform};
 use crate::render::RenderedFrame;
 use crate::session::{TuiDisplay, TuiInputQueue, TuiSessionPlugin};
 use crate::theme::{Rgb, Theme, ThemePreset, ThemeStore};
@@ -29,7 +29,7 @@ impl TuiWindowHost {
         let rows = rows.max(6);
         let id = NEXT_WINDOW_HOST_ID.fetch_add(1, Ordering::Relaxed);
         let store_dir = env::temp_dir().join(format!("vmux-tui-win-{}-{id}", std::process::id()));
-        TuiFs::ensure_dir(&store_dir);
+        Host::ensure_dir(&store_dir);
         let saved_theme = ThemeStore::load_explicit();
         let is_explicit = explicit_theme.is_some() || saved_theme.is_some();
         let theme = explicit_theme.or(saved_theme).unwrap_or_default();
@@ -166,7 +166,7 @@ impl TuiWindowHostMut<'_> {
 
 impl Drop for TuiWindowHost {
     fn drop(&mut self) {
-        TuiFs::remove_dir(&self.store_dir);
+        Host::remove_dir(&self.store_dir);
     }
 }
 
@@ -186,7 +186,7 @@ mod tests {
         let rows = 24;
         let theme = ThemePreset::Nord;
         let store_dir = dir.path().join("store");
-        TuiFs::ensure_dir(&store_dir);
+        Host::ensure_dir(&store_dir);
         let mut app = App::new();
         app.add_plugins((
             TuiRuntimePlugin {

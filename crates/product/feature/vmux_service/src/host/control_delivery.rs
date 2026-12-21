@@ -12,11 +12,12 @@ use vmux_feature::{InstallationScope, ReleaseProvider, Set};
 use vmux_job::{JobPlugin, JobSet};
 use vmux_transport::service_peer::CodeRequirement;
 
-use crate::driver::control_delivery::{Connect, Connection, Hello, Offer, Withdraw};
 use crate::platform::{Host, ServicePlatform};
+use jobs::{Connect, Connection, Hello, Offer, Withdraw};
 use lease::LeasePlugin;
 use session::SessionPlugin;
 
+mod jobs;
 mod lease;
 mod session;
 #[cfg(all(test, target_os = "macos"))]

@@ -1,68 +1,12 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use tokio::net::UnixListener;
 use tokio::sync::{mpsc, watch};
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
+use vmux_ecs::time::Clock;
 use vmux_process::ProcessRuntime;
 use vmux_transport::service::{LocalProtocol, ServiceCodec, ServiceProtocolDriver};
 use vmux_transport::service_peer::LocalPeer;
-
-pub(crate) struct Listener {
-    listener: UnixListener,
-    connections: mpsc::UnboundedSender<tokio::net::UnixStream>,
-    wake: mpsc::UnboundedSender<()>,
-    shutdown: mpsc::Receiver<()>,
-    exit: mpsc::Sender<()>,
-}
-
-impl Listener {
-    pub(crate) fn new(
-        listener: UnixListener,
-        connections: mpsc::UnboundedSender<tokio::net::UnixStream>,
-        wake: mpsc::UnboundedSender<()>,
-        shutdown: mpsc::Receiver<()>,
-        exit: mpsc::Sender<()>,
-    ) -> Self {
-        Self {
-            listener,
-            connections,
-            wake,
-            shutdown,
-            exit,
-        }
-    }
-
-    pub(crate) async fn run(mut self) {
-        loop {
-            tokio::select! {
-                accepted = self.listener.accept() => {
-                    let (stream, _) = match accepted {
-                        Ok(connection) => connection,
-                        Err(error) => {
-                            tracing::error!(%error, "accept error");
-                            tokio::select! {
-                                _ = tokio::time::sleep(std::time::Duration::from_millis(50)) => continue,
-                                _ = self.shutdown.recv() => break,
-                            }
-                        }
-                    };
-                    if self.connections.send(stream).is_err() {
-                        break;
-                    }
-                    let _ = self.wake.send(());
-                }
-                _ = self.shutdown.recv() => {
-                    tracing::info!("server: drain signaled, closing listener");
-                    break;
-                }
-            }
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        tracing::info!("server: drain complete, exiting");
-        let _ = self.exit.send(()).await;
-    }
-}
 
 #[derive(Clone)]
 pub(crate) struct ConnectionRuntime {
@@ -143,26 +87,19 @@ impl Connection {
         let writer = Arc::new(tokio::sync::Mutex::new(writer));
 
         let (outbound, inbound) = mpsc::unbounded_channel();
-        let mut protocols = protocols
-            .iter()
-            .map(|protocol| protocol.connect(outbound.clone()))
-            .collect::<Vec<_>>();
-        let writer_task = Self::writer(writer.clone(), inbound);
+        let mut protocols = ProtocolRouter::connect(&protocols, &outbound);
+        let writer_task = ConnectionWriter::spawn(writer.clone(), inbound);
         let mut observation_task: Option<tokio::task::JoinHandle<()>> = None;
 
         let outcome = loop {
-            let message: Option<ClientMessage> = match ServiceCodec::read_client(&mut reader).await
-            {
-                Ok(message) => message,
+            let message = match ServiceCodec::read_client(&mut reader).await {
+                Ok(Some(message)) => message,
+                Ok(None) => break Ok(()),
                 Err(error) => {
                     tracing::warn!(%error, "client stream ended mid-frame");
                     break Err(error);
                 }
             };
-            let Some(message) = message else {
-                break Ok(());
-            };
-
             match message {
                 ClientMessage::SubscribeRemoteObservations if !admitted => {
                     tracing::warn!("rejected remote observation subscription from unadmitted peer");
@@ -191,8 +128,12 @@ impl Connection {
                     break response;
                 }
                 ClientMessage::Status => {
+                    let uptime_secs = Clock::real()
+                        .now()
+                        .saturating_duration_since(started_at)
+                        .as_secs();
                     let response = ServiceMessage::StatusResponse {
-                        uptime_secs: started_at.elapsed().as_secs(),
+                        uptime_secs,
                         process_count: processes.count().await.unwrap_or_default(),
                     };
                     let mut writer = writer.lock().await;
@@ -200,53 +141,61 @@ impl Connection {
                         break Err(error);
                     }
                 }
-                message => {
-                    let mut pending = message;
-                    let mut handled = false;
-                    for protocol in &mut protocols {
-                        match protocol.dispatch(pending).await {
-                            Ok(()) => {
-                                handled = true;
-                                break;
-                            }
-                            Err(message) => pending = message,
-                        }
-                    }
-                    if !handled {
-                        tracing::warn!("unsupported local service request");
-                    }
-                }
+                message => protocols.dispatch(message).await,
             }
         };
 
-        for protocol in &mut protocols {
-            protocol.disconnect().await;
-        }
-        drop(protocols);
+        protocols.disconnect().await;
         if let Some(task) = observation_task {
             task.abort();
             let _ = task.await;
         }
         drop(outbound);
-        Self::drain_writer(writer_task).await;
+        writer_task.drain().await;
         outcome
     }
+}
 
-    async fn drain_writer(mut task: tokio::task::JoinHandle<()>) {
-        if tokio::time::timeout(std::time::Duration::from_millis(250), &mut task)
-            .await
-            .is_err()
-        {
-            task.abort();
-            let _ = task.await;
-        }
+struct ProtocolRouter(Vec<Box<dyn vmux_transport::service::ServiceProtocolConnection>>);
+
+impl ProtocolRouter {
+    fn connect(
+        drivers: &[Arc<dyn ServiceProtocolDriver>],
+        outbound: &mpsc::UnboundedSender<ServiceMessage>,
+    ) -> Self {
+        Self(
+            drivers
+                .iter()
+                .map(|protocol| protocol.connect(outbound.clone()))
+                .collect(),
+        )
     }
 
-    fn writer(
+    async fn dispatch(&mut self, mut pending: ClientMessage) {
+        for protocol in &mut self.0 {
+            match protocol.dispatch(pending).await {
+                Ok(()) => return,
+                Err(message) => pending = message,
+            }
+        }
+        tracing::warn!("unsupported local service request");
+    }
+
+    async fn disconnect(mut self) {
+        for protocol in &mut self.0 {
+            protocol.disconnect().await;
+        }
+    }
+}
+
+struct ConnectionWriter(tokio::task::JoinHandle<()>);
+
+impl ConnectionWriter {
+    fn spawn(
         writer: Arc<tokio::sync::Mutex<tokio::net::unix::OwnedWriteHalf>>,
         mut inbound: mpsc::UnboundedReceiver<ServiceMessage>,
-    ) -> tokio::task::JoinHandle<()> {
-        tokio::spawn(async move {
+    ) -> Self {
+        Self(tokio::spawn(async move {
             while let Some(message) = inbound.recv().await {
                 let mut writer = writer.lock().await;
                 if ServiceCodec::write_service(&mut *writer, &message)
@@ -256,7 +205,17 @@ impl Connection {
                     break;
                 }
             }
-        })
+        }))
+    }
+
+    async fn drain(mut self) {
+        if tokio::time::timeout(std::time::Duration::from_millis(250), &mut self.0)
+            .await
+            .is_err()
+        {
+            self.0.abort();
+            let _ = self.0.await;
+        }
     }
 }
 

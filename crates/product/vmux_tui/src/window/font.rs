@@ -1,15 +1,13 @@
-use std::fs;
+use std::path::Path;
 
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
-use bevy::prelude::Entity;
 
-use crate::Rgb;
-use crate::platform::{Host, TuiPlatform};
+const MAX_FONT_BYTES: u64 = 32 * 1024 * 1024;
 
-pub(crate) struct TuiMonoFont(Option<FontVec>);
+pub(super) struct TuiMonoFont(Option<FontVec>);
 
 impl TuiMonoFont {
-    pub(crate) fn load_system() -> Self {
+    pub(super) fn load_system() -> Self {
         const CANDIDATES: &[&str] = &[
             "/System/Library/Fonts/SFNSMono.ttf",
             "/System/Library/Fonts/Monaco.ttf",
@@ -19,7 +17,8 @@ impl TuiMonoFont {
             "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
         ];
         for path in CANDIDATES {
-            if let Ok(bytes) = fs::read(path)
+            if let Ok(bytes) =
+                vmux_path::BoundedFile::read_following_symlinks(Path::new(path), MAX_FONT_BYTES)
                 && let Ok(font) = FontVec::try_from_vec(bytes)
             {
                 return Self(Some(font));
@@ -28,7 +27,7 @@ impl TuiMonoFont {
         Self(None)
     }
 
-    pub(crate) fn cell_metrics(&self, scale: f32, px: f32) -> (usize, usize, i32) {
+    pub(super) fn cell_metrics(&self, scale: f32, px: f32) -> (usize, usize, i32) {
         if let Some(font) = &self.0 {
             let scaled = font.as_scaled(PxScale::from(px));
             let advance = scaled.h_advance(font.glyph_id('M')).ceil().max(6.0);
@@ -48,7 +47,7 @@ impl TuiMonoFont {
         }
     }
 
-    pub(crate) fn outline(&self, ch: char, px: f32) -> Option<(i32, i32, usize, usize, Vec<u8>)> {
+    pub(super) fn outline(&self, ch: char, px: f32) -> Option<(i32, i32, usize, usize, Vec<u8>)> {
         let font = self.0.as_ref()?;
         let glyph = font.glyph_id(ch).with_scale(PxScale::from(px));
         let outlined = font.outline_glyph(glyph)?;
@@ -70,21 +69,5 @@ impl TuiMonoFont {
             h,
             alpha,
         ))
-    }
-}
-
-pub(crate) struct TuiWindowPresenter;
-
-impl TuiWindowPresenter {
-    pub(crate) fn present(
-        &self,
-        entity: Entity,
-        width: usize,
-        height: usize,
-        scale: f64,
-        bg: Rgb,
-        pixels: &mut [u8],
-    ) -> bool {
-        Host::present_window(entity, width, height, scale, bg, pixels)
     }
 }

@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use vmux_api::control::CredentialOutcome;
 use vmux_ecs::Revision;
 
+use super::bridge::{HelloInput, OfferInput, WithdrawInput};
 use super::{ControlSource, HelloReply, Installed, LeaseReply, ReplySet, Session};
-use crate::driver::control::{HelloInput, OfferInput, WithdrawInput};
 
 pub(super) struct ReplyPlugin;
 

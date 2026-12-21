@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use vmux_command::{CommandDefinition, CommandInvocation, Keymap};
 use vmux_terminal::ProcessExited;
 
-use crate::driver::io::TuiFs;
+use crate::platform::{Host, WorkspacePlatform};
 use crate::session::TuiPasteBuffers;
 use crate::world::{BootConfig, LayoutProjection};
 
@@ -32,7 +32,7 @@ impl PromptPaneExec<'_, '_> {
         };
         let active_dir = projection.active_project_dir(&boot.cwd);
         let resolved = PromptPathResolver(&active_dir).expand(&raw);
-        TuiFs::validate_pipe_target(&resolved)?;
+        Host::validate_pipe_target(&resolved)?;
         let resolved_str = resolved.to_string_lossy().into_owned();
         invocations.write(
             CommandInvocation::new(Entity::PLACEHOLDER, "pipe_pane")

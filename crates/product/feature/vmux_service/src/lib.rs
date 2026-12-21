@@ -17,8 +17,10 @@ pub(crate) struct Feature;
 pub mod remote;
 
 #[cfg(feature = "host")]
-mod driver;
-#[cfg(feature = "host")]
 mod host;
 #[cfg(feature = "host")]
 mod platform;
+#[cfg(feature = "host")]
+mod storage;
+#[cfg(feature = "host")]
+mod wake;

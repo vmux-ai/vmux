@@ -3,8 +3,6 @@ pub use vmux_tui_dom::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset, The
 
 #[cfg(feature = "runtime")]
 pub use cli::TuiPlugin;
-#[cfg(feature = "runtime")]
-pub use driver::window_host::{TuiWindowHost, TuiWindowHostMut};
 #[cfg(feature = "framework")]
 pub use frame::{TuiFrameMut, TuiFrameSnapshot};
 #[cfg(feature = "framework")]
@@ -17,6 +15,8 @@ pub use grid::{TuiCell, TuiGrid};
 pub use vmux_api::protocol::AgentTuiWindowOpen;
 #[cfg(feature = "window")]
 pub use window::{OpenTuiWindowRequest, TuiWindowPlugin};
+#[cfg(feature = "runtime")]
+pub use window_host::{TuiWindowHost, TuiWindowHostMut};
 
 #[cfg(feature = "framework")]
 pub mod prelude {
@@ -36,7 +36,6 @@ pub mod workspace_tui;
 
 #[cfg(feature = "runtime")]
 mod cli;
-mod driver;
 #[cfg(feature = "framework")]
 mod frame;
 #[cfg(feature = "framework")]
@@ -47,6 +46,8 @@ mod input;
 #[cfg(feature = "runtime")]
 mod navigator;
 #[cfg(feature = "runtime")]
+mod page_host;
+#[cfg(feature = "framework")]
 mod platform;
 #[cfg(feature = "runtime")]
 mod render;
@@ -56,7 +57,11 @@ mod service;
 mod session;
 #[cfg(feature = "runtime")]
 mod settings;
+#[cfg(feature = "framework")]
+mod terminal;
 #[cfg(feature = "window")]
 mod window;
+#[cfg(feature = "runtime")]
+mod window_host;
 #[cfg(feature = "runtime")]
 mod world;

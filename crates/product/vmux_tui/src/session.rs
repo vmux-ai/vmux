@@ -9,9 +9,10 @@ use vmux_layout::settings::LayoutSettings;
 use vmux_setting::{ResolvedColorScheme, ResolvedScheme};
 use vmux_terminal::{TerminalSettings, TerminalTheme};
 
-use crate::driver::terminal::{TerminalDriver, TerminalDriverMut, TerminalIo};
 use crate::input::TuiCopyModeState;
+use crate::platform::{Host, TuiPlatform};
 use crate::render::{HitMap, RenderedFrame, TuiRenderPlugin};
+use crate::terminal::TerminalDriver;
 use crate::theme::{BarPosition, ThemePreset};
 #[cfg(test)]
 use crate::world::{LayoutProjection, Rect, SplitAxis};
@@ -144,7 +145,7 @@ fn sync_terminal_size(
     if driver.is_none() {
         return;
     }
-    let (new_cols, new_rows) = TerminalIo::size();
+    let (new_cols, new_rows) = Host::terminal_size();
     for (mut window, mut display) in &mut windows {
         if (new_cols, new_rows) != (display.cols, display.rows) {
             display.cols = new_cols;
@@ -177,7 +178,8 @@ fn poll_terminal(
     } else {
         16
     };
-    let Some((bytes, flush)) = TerminalDriverMut(driver).poll_chunk(timeout_ms) else {
+    let Some((bytes, flush)) = Host::poll_terminal_chunk(&mut driver.pending_input, timeout_ms)
+    else {
         display.exit = Some(Ok(()));
         return;
     };

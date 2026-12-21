@@ -1,0 +1,182 @@
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::Waker;
+use std::time::Duration;
+
+use bevy::prelude::App;
+use tokio::sync::mpsc as tokio_mpsc;
+use tokio::task::JoinHandle;
+use vmux_acp::AcpServicePlugin;
+use vmux_api::protocol::{ClientMessage, ServiceMessage};
+use vmux_api::session::ClientOpId;
+use vmux_ecs::TokioRuntime;
+use vmux_ecs::service::{Executor, Operations, Protocols, Remote, Wake};
+use vmux_process::{ProcessPlugin, ProcessRuntime, ProcessRuntimeHandle, ProcessService};
+use vmux_transport::service::{
+    RemoteFuture, RemoteOperationStore, ServiceProtocolConnection, ServiceProtocolDriver,
+};
+
+use super::bridge::ServiceDriver;
+
+type ProtocolList = Vec<Arc<dyn ServiceProtocolDriver>>;
+
+#[derive(Default)]
+struct EmbeddedOperations(Mutex<HashSet<ClientOpId>>);
+
+impl RemoteOperationStore for EmbeddedOperations {
+    fn claim(&self, id: ClientOpId) -> RemoteFuture<'_, bool> {
+        let claimed = self
+            .0
+            .lock()
+            .map(|mut seen| seen.insert(id))
+            .unwrap_or(false);
+        Box::pin(async move { claimed })
+    }
+
+    fn release(&self, id: ClientOpId) -> RemoteFuture<'_, ()> {
+        if let Ok(mut seen) = self.0.lock() {
+            seen.remove(&id);
+        }
+        Box::pin(async {})
+    }
+}
+
+pub(super) struct EmbeddedService(pub(super) TokioRuntime);
+
+impl EmbeddedService {
+    pub(super) fn start(self) -> Result<ServiceDriver, String> {
+        let runtime = self.0;
+        let (wake_tx, wake_rx) = tokio_mpsc::unbounded_channel::<()>();
+        let (process_runtime, bundle) = ProcessRuntime::new(wake_tx.clone());
+        let (cmd_tx, cmd_rx) = tokio_mpsc::unbounded_channel::<ClientMessage>();
+        let (raw_tx, mut raw_rx) = tokio_mpsc::unbounded_channel::<ServiceMessage>();
+        let (msg_tx, msg_rx) = tokio_mpsc::unbounded_channel::<ServiceMessage>();
+        let waker = Arc::new(Mutex::new(None::<Waker>));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (worker, registered_protocols) = EmbeddedWorker(runtime.clone()).spawn(
+            Arc::clone(&stop),
+            wake_tx,
+            wake_rx,
+            process_runtime.clone(),
+            bundle,
+        )?;
+        let forward_waker = Arc::clone(&waker);
+        runtime.handle.spawn(async move {
+            while let Some(message) = raw_rx.recv().await {
+                if msg_tx.send(message).is_err() {
+                    break;
+                }
+                ServiceDriver::notify(&forward_waker);
+            }
+        });
+        let driver = Self::spawn_bridge(
+            runtime.clone(),
+            Arc::clone(&stop),
+            process_runtime,
+            registered_protocols,
+            cmd_rx,
+            raw_tx,
+        );
+        Ok(ServiceDriver {
+            is_daemon: false,
+            cmd_tx: Mutex::new(Some(cmd_tx)),
+            msg_rx: Mutex::new(msg_rx),
+            waker,
+            stop,
+            disconnected: Arc::new(AtomicBool::new(false)),
+            reader: Mutex::new(None),
+            driver: Mutex::new(Some(driver)),
+            worker: Mutex::new(Some(worker)),
+            runtime,
+        })
+    }
+
+    fn spawn_bridge(
+        runtime: TokioRuntime,
+        stop: Arc<AtomicBool>,
+        process_runtime: ProcessRuntime,
+        registered_protocols: ProtocolList,
+        mut cmd_rx: tokio_mpsc::UnboundedReceiver<ClientMessage>,
+        raw_tx: tokio_mpsc::UnboundedSender<ServiceMessage>,
+    ) -> JoinHandle<()> {
+        runtime.handle.spawn(async move {
+            let process_service = ProcessService::new(process_runtime.clone());
+            let mut connections: Vec<Box<dyn ServiceProtocolConnection>> = registered_protocols
+                .iter()
+                .map(|driver| driver.connect(raw_tx.clone()))
+                .collect();
+            connections.push(process_service.connect(raw_tx));
+            while let Some(command) = cmd_rx.recv().await {
+                let mut pending = Some(command);
+                for connection in &mut connections {
+                    let Some(message) = pending.take() else {
+                        break;
+                    };
+                    if let Err(unhandled) = connection.dispatch(message).await {
+                        pending = Some(unhandled);
+                    }
+                }
+            }
+            for connection in &mut connections {
+                connection.disconnect().await;
+            }
+            let _ = process_runtime.shutdown().await;
+            stop.store(true, Ordering::Release);
+        })
+    }
+}
+
+struct EmbeddedWorker(TokioRuntime);
+
+impl EmbeddedWorker {
+    fn spawn(
+        self,
+        stop: Arc<AtomicBool>,
+        wake_tx: tokio_mpsc::UnboundedSender<()>,
+        mut wake_rx: tokio_mpsc::UnboundedReceiver<()>,
+        process_runtime: ProcessRuntime,
+        bundle: impl bevy::prelude::Bundle,
+    ) -> Result<(JoinHandle<()>, ProtocolList), String> {
+        let runtime = self.0;
+        let (proto_tx, proto_rx) = tokio::sync::oneshot::channel::<ProtocolList>();
+        let handle = runtime.handle.clone();
+        let worker = runtime.handle.spawn_blocking(move || {
+            let mut app = App::new();
+            app.add_plugins((ProcessPlugin, AcpServicePlugin));
+            let server = app
+                .world_mut()
+                .spawn((
+                    Executor(handle.clone()),
+                    Wake(wake_tx),
+                    ProcessRuntimeHandle(process_runtime),
+                    Operations(Arc::new(EmbeddedOperations::default())),
+                    Protocols::default(),
+                    Remote::default(),
+                    bundle,
+                ))
+                .id();
+            app.finish();
+            app.cleanup();
+            app.update();
+            let protocols = app
+                .world()
+                .get::<Protocols>(server)
+                .map(|registered| registered.0.clone())
+                .unwrap_or_default();
+            let _ = proto_tx.send(protocols);
+            while !stop.load(Ordering::Acquire) {
+                app.update();
+                match handle.block_on(async {
+                    tokio::time::timeout(Duration::from_millis(16), wake_rx.recv()).await
+                }) {
+                    Ok(Some(())) => while wake_rx.try_recv().is_ok() {},
+                    Ok(None) => break,
+                    Err(_) => {}
+                }
+            }
+        });
+        let protocols = runtime.handle.block_on(proto_rx).unwrap_or_default();
+        Ok((worker, protocols))
+    }
+}

@@ -8,13 +8,13 @@ use dioxus_core::ElementId;
 use vmux_ecs::{JobWake, KeyboardOwner, UiStateFlushSet};
 use vmux_flex::{FlexDirection, FlexViewport, LayoutSystems, Node, Val};
 
-use crate::driver::dom::{TuiDomMut, TuiDomNode, TuiDomTree};
-use crate::driver::terminal::TerminalDriver;
+use crate::dom::{TuiDomMut, TuiDomNode, TuiDomTree};
 use crate::elements::NodeKind;
 use crate::encoder::FrameDiffEncoder;
 use crate::grid::{Cell, CellGrid, CellGridOps, TextCells, TuiHitMap};
 use crate::style::{CellStyle, TextWrap};
 use crate::surface::{TuiDomStore, TuiPage};
+use crate::terminal::TerminalDriver;
 use crate::terminal_plugin::{TuiAnimationActive, TuiSession};
 
 mod effects;

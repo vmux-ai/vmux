@@ -5,7 +5,10 @@ use vmux_ecs::service::{
     ServiceUnavailable,
 };
 
-use crate::driver::service::ServiceDriver;
+use bridge::ServiceDriver;
+
+pub(crate) mod bridge;
+mod embedded;
 
 pub struct ServiceBridgePlugin {
     pub prefer_daemon: bool,

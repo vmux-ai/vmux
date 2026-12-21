@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use vmux_ecs::UiEvent;
 use vmux_setting::event::{SettingsEditRequest, SettingsFilterRequest, SettingsRequest};
 
-use crate::driver::io::TuiFs;
 use crate::navigator::{FileNavigator, NavigatorMode};
+use crate::platform::{Host, WorkspacePlatform};
 use crate::session::{TuiDisplay, TuiModals};
 use crate::settings::SettingsMutation;
 use crate::theme::{ThemePreset, ThemeStore};
@@ -38,25 +38,19 @@ impl TuiModals<'_, '_> {
                     },
                 });
             }
-            SettingsMutation::Edit { path, draft } => {
-                self.commands.trigger(UiEvent {
-                    page: webview,
-                    payload: SettingsEditRequest { path, draft },
-                });
-            }
-            SettingsMutation::Filter { query } => {
-                self.commands.trigger(UiEvent {
-                    page: webview,
-                    payload: SettingsFilterRequest { query },
-                });
-            }
+            SettingsMutation::Edit { path, draft } => self.commands.trigger(UiEvent {
+                page: webview,
+                payload: SettingsEditRequest { path, draft },
+            }),
+            SettingsMutation::Filter { query } => self.commands.trigger(UiEvent {
+                page: webview,
+                payload: SettingsFilterRequest { query },
+            }),
             SettingsMutation::OpenPathPicker { path, current } => {
-                let start = if current.is_empty() {
-                    projection.active_project_dir(&boot.cwd)
-                } else if let Some(rest) = current.strip_prefix("~/") {
-                    TuiFs::home_dir().join(rest)
-                } else {
-                    PathBuf::from(current)
+                let start = match current.strip_prefix("~/") {
+                    _ if current.is_empty() => projection.active_project_dir(&boot.cwd),
+                    Some(rest) => Host::home_dir().join(rest),
+                    None => PathBuf::from(current),
                 };
                 self.commands.spawn(FileNavigator::open(
                     start,

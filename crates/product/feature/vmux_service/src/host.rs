@@ -1,13 +1,13 @@
-pub use crate::driver::file::RemoteExposureIo;
 pub use crate::remote::RemoteExposure;
 pub use crate::remote::authorization::{
     AccountRelayCredential, AccountRelayCredentialIo, AuthorizationOutcome, AuthorizedDevice,
     RemoteAuthorizationStore, RemoteAuthorizationStoreIo,
 };
 pub use crate::remote::pairing;
+pub use crate::storage::file::RemoteExposureIo;
 pub use vmux_transport::DeviceId;
 
-pub use crate::driver::handoff::RuntimeHandoff;
+pub use crate::storage::handoff::RuntimeHandoff;
 pub use cli::ServiceCliPlugin;
 pub use daemon::{DaemonBinary, DaemonIdentity};
 pub use launch_agent::LaunchAgent;

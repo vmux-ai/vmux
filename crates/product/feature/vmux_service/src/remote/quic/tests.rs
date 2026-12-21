@@ -150,7 +150,7 @@ pub(crate) mod live {
                     if authorization_app
                         .world()
                         .get::<vmux_ecs::channel::SpawnReceiver<
-                            crate::driver::authorization::AuthenticateDevice,
+                            crate::storage::authorization::AuthenticateDevice,
                         >>(entity)
                         .is_none_or(|receiver| receiver.is_disconnected())
                     {

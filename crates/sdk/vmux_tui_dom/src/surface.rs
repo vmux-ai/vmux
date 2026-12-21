@@ -8,7 +8,7 @@ use vmux_ecs::{
     UiIpcNavigationRevision, UiIpcPlugin, UiIpcSet, UiPageReady, UiReceiveRaw, UiWireFormat,
 };
 
-use crate::driver::dom::{TuiDom, TuiDomMut, TuiPageComponent};
+use crate::dom::{TuiDom, TuiDomMut, TuiDomQuery, TuiPageComponent};
 use crate::elements::ScrollWheelEvent;
 use crate::grid::{HitTest, TuiHitMap};
 use crate::input::{TuiMouseKind, TuiTerminalInput};

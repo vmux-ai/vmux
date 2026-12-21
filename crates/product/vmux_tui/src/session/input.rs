@@ -14,13 +14,13 @@ use vmux_terminal::{
     BufferPickerOpenRequested, DeletePasteBufferEntityRequest, PasteBufferEntityRequest,
 };
 
-use crate::driver::terminal::{TerminalDriver, TerminalDriverMut};
 use crate::input::{
     CsiInput, DecodedKey, MouseEvent, PowerModalInput, PromptExecContext, RawKeyInput,
     TuiBufferPicker, TuiCopyModeState, TuiMouseRouter,
 };
 use crate::navigator::NavigatorMode;
 use crate::render::HitMap;
+use crate::terminal::TerminalDriver;
 use crate::theme::ThemeStore;
 use crate::world::{BootConfig, CommandTracker, LayoutProjection, PowerOverlayState};
 
@@ -70,7 +70,7 @@ impl TuiModalWriters<'_, '_> {
         let incomplete = !flush
             && (CsiInput(rest).is_incomplete_escape() || RawKeyInput(rest).is_incomplete_utf8());
         if incomplete && let Some(driver) = self.driver.as_mut() {
-            TerminalDriverMut(driver).retain_tail(rest);
+            driver.pending_input.extend_from_slice(rest);
         }
         incomplete
     }

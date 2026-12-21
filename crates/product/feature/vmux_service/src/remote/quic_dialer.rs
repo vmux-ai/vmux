@@ -10,8 +10,8 @@ use vmux_transport::{DeviceId, PeerRole};
 
 use super::quic::RemoteState;
 use crate::RemotePaths;
-use crate::driver::file::{PrivateFile, RemoteFs};
 use crate::pairing::Relay;
+use crate::storage::file::{PrivateFile, RemoteFs};
 
 pub(crate) struct RemoteDialer(pub(crate) RemoteState);
 

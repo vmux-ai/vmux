@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Entity, Query};
 
-use crate::driver::io::TuiFs;
 use crate::input::CsiInput;
+use crate::platform::{Host, WorkspacePlatform};
 use crate::render::HitMap;
 
 use super::actions::NavigatorNavigation;
@@ -13,12 +13,12 @@ use super::{FileNavigator, NavigatorAction, NavigatorMode};
 
 impl FileNavigator {
     pub fn open(start_dir: PathBuf, mode: NavigatorMode) -> Self {
-        let dir = if TuiFs::is_dir(&start_dir) {
+        let dir = if Host::is_dir(&start_dir) {
             start_dir
-        } else if let Some(parent) = start_dir.parent().filter(|p| TuiFs::is_dir(p)) {
+        } else if let Some(parent) = start_dir.parent().filter(|p| Host::is_dir(p)) {
             parent.to_path_buf()
         } else {
-            TuiFs::home_dir()
+            Host::home_dir()
         };
         let snap = NavigatorSnapshot::load(&dir, false, "", None);
         Self {

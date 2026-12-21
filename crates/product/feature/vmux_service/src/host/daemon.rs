@@ -68,7 +68,7 @@ impl DaemonIdentity {
     }
 
     pub fn record(binary: &DaemonBinary) -> std::io::Result<()> {
-        crate::driver::service::ServiceFsIo::write(
+        crate::storage::service::ServiceFsIo::write(
             &ServicePaths::current().identity(),
             Self::try_from(binary.0.as_path())?.as_str(),
         )

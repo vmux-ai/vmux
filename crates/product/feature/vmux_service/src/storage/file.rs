@@ -85,8 +85,8 @@ impl RemoteExposureIo {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::driver::authorization::AuthorizationFile;
-    use crate::driver::service::ServiceFsIo;
+    use crate::storage::authorization::AuthorizationFile;
+    use crate::storage::service::ServiceFsIo;
 
     #[test]
     fn service_file_reads_and_auth_lock_reject_fifo_symlink_and_oversized_files() {

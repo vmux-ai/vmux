@@ -5,6 +5,7 @@ use vmux_api::protocol::ClientMessage;
 use vmux_profile::{DataLease, ProfilePaths};
 use vmux_transport::service::ServiceCodec;
 
+use super::service::ServiceFsIo;
 use crate::platform::{Host, ServicePlatform};
 
 pub struct RuntimeHandoff;
@@ -16,15 +17,15 @@ impl RuntimeHandoff {
         timeout: Duration,
     ) -> std::io::Result<()> {
         let deadline = Instant::now() + timeout;
-        let Some(lock) = crate::driver::service::ServiceFsIo::open_nonblocking_lock(lock)? else {
+        let Some(lock) = ServiceFsIo::open_nonblocking_lock(lock)? else {
             return Self::shutdown(socket, deadline);
         };
-        if !crate::driver::service::ServiceFsIo::lock_is_file(&lock)? {
+        if !ServiceFsIo::lock_is_file(&lock)? {
             return Err(std::io::Error::other("invalid service lock"));
         }
         Self::shutdown(socket, deadline)?;
         loop {
-            if crate::driver::service::ServiceFsIo::try_lock_and_unlock(&lock)? {
+            if ServiceFsIo::try_lock_and_unlock(&lock)? {
                 return Ok(());
             }
             if Instant::now() >= deadline {
@@ -71,7 +72,7 @@ impl RuntimeHandoff {
             return Ok(());
         }
         let prefix = format!("vmux-{build}");
-        for path in crate::driver::service::ServiceFsIo::read_dir_paths(directory)? {
+        for path in ServiceFsIo::read_dir_paths(directory)? {
             if path.extension().and_then(|extension| extension.to_str()) != Some("sock") {
                 continue;
             }

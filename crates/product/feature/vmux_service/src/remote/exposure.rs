@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::Component;
 
 use crate::RemotePaths;
-use crate::driver::file::RemoteFs;
+use crate::storage::file::RemoteFs;
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub struct RemoteExposure(pub bool);

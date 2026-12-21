@@ -1,12 +1,13 @@
 use std::path::Path;
 
+use super::file::RemoteFs;
 use crate::platform::{Host, ServicePlatform};
 
 pub(crate) struct ServiceFsIo;
 
 impl ServiceFsIo {
     pub(crate) fn read_to_string(path: &Path) -> std::io::Result<String> {
-        super::file::RemoteFs::read_to_string(path)
+        RemoteFs::read_to_string(path)
     }
 
     pub(crate) fn write(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {

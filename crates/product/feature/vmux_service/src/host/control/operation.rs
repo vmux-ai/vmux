@@ -5,11 +5,11 @@ use vmux_api::control::{ControlReady, CredentialOutcome, CredentialReply};
 use vmux_ecs::Revision;
 use vmux_feature::http::Credential;
 
+use super::bridge::{HelloInput, OfferInput, WithdrawInput};
 use super::{
     ControlSource, ControlTime, Current, Epoch, HelloReply, Installed, LeaseReply, OperationSet,
     Session,
 };
-use crate::driver::control::{HelloInput, OfferInput, WithdrawInput};
 
 pub(super) struct OperationPlugin;
 

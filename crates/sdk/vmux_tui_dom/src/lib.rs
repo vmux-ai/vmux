@@ -1,7 +1,5 @@
 #[cfg(feature = "dom")]
-pub use driver::dom::{TuiDom, TuiDomMut, TuiEffect, TuiPageComponent, TuiPageHost};
-#[cfg(feature = "dom")]
-pub use driver::terminal::{InputParser, TerminalDriver, TerminalError, TerminalOptions};
+pub use dom::{TuiDom, TuiDomMut, TuiEffect, TuiPageComponent, TuiPageHost};
 #[cfg(feature = "dom")]
 pub use elements::{NodeKind, NodeSpec, ScrollWheelEvent, TextChangeEvent};
 #[cfg(feature = "dom")]
@@ -31,6 +29,8 @@ pub use surface::{TuiDomStore, TuiPage, TuiPageRegistration, TuiSurfacePlugin};
 #[cfg(feature = "dom")]
 pub use svg::CellGridSvg;
 #[cfg(feature = "dom")]
+pub use terminal::{InputParser, TerminalDriver, TerminalError, TerminalOptions};
+#[cfg(feature = "dom")]
 pub use terminal_plugin::{
     TuiAnimationActive, TuiConfig, TuiExitSet, TuiInputSet, TuiSession, TuiTerminalPlugin,
     TuiViewport,
@@ -40,7 +40,8 @@ pub use theme::{BarPosition, Palette, Rgb, Theme, ThemePreset, ThemeStore};
 
 #[cfg(feature = "dom")]
 pub mod components;
-pub mod driver;
+#[cfg(feature = "dom")]
+pub mod dom;
 #[cfg(feature = "dom")]
 pub mod elements;
 #[cfg(feature = "dom")]
@@ -61,12 +62,16 @@ pub mod primitives;
 pub mod render;
 #[cfg(feature = "dom")]
 pub mod runner;
+#[cfg(feature = "theme")]
+mod storage;
 #[cfg(feature = "dom")]
 pub mod style;
 #[cfg(feature = "dom")]
 pub mod surface;
 #[cfg(feature = "dom")]
 pub mod svg;
+#[cfg(feature = "dom")]
+pub mod terminal;
 #[cfg(feature = "dom")]
 pub mod terminal_plugin;
 #[cfg(feature = "theme")]

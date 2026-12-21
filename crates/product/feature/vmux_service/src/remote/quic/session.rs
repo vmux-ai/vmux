@@ -6,7 +6,7 @@ use tokio::sync::mpsc;
 use vmux_ecs::channel::ChannelSender;
 use vmux_transport::DeviceId;
 
-use crate::driver::ServiceWake;
+use crate::wake::ServiceWake;
 
 #[vmux_ecs::channels]
 #[derive(Clone)]

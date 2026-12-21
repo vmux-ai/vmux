@@ -18,11 +18,11 @@ use vmux_ecs::channel::ChannelSender;
 use super::OpenedTerminal;
 use super::TuiDomPlatform;
 #[cfg(feature = "dom")]
-use crate::driver::terminal::{TerminalError, TerminalOptions};
-#[cfg(feature = "dom")]
 use crate::input::TuiTerminalInput;
 #[cfg(feature = "dom")]
 use crate::parser::InputParser;
+#[cfg(feature = "dom")]
+use crate::terminal::{TerminalError, TerminalOptions};
 
 #[cfg(feature = "dom")]
 static SAVED_STATE: Mutex<Option<(libc::termios, bool, bool)>> = Mutex::new(None);
