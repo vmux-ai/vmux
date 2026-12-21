@@ -254,10 +254,8 @@ fn adopt_jobs(
             commands.entity(entity).insert(KeyResult(reply));
         }
         commands.entity(job).despawn();
-        if has_pending {
-            if let Some(wake) = &io.wake {
-                wake.wake_by_ref();
-            }
+        if has_pending && let Some(wake) = &io.wake {
+            wake.wake_by_ref();
         }
     }
 }
