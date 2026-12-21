@@ -104,12 +104,6 @@ pub mod bevy {
     pub use vmux_ecs::bevy_ecs as ecs;
 }
 
-#[cfg(feature = "release-flags")]
-mod feature_flag_identity;
-#[cfg(feature = "release-flags")]
-mod feature_flags;
-#[cfg(feature = "feature-flags")]
-mod feature_flags_admin;
 mod groups;
 #[cfg(feature = "daemon")]
 mod host_runtime;
