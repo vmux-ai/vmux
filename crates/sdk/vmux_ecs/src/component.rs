@@ -2,7 +2,6 @@ use bevy_ecs::prelude::*;
 use bevy_reflect::{Reflect, std_traits::ReflectDefault};
 use std::path::PathBuf;
 
-#[cfg(feature = "product")]
 #[derive(Component, Clone, Debug)]
 pub struct PendingPrompt(pub String);
 
@@ -195,3 +194,27 @@ pub struct EffectiveStartupUrl(pub String);
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct GlobalStartupUrl(pub String);
+
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HandlesPaneFontZoom;
+
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HandlesPaneRestart;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaneFontZoomChange {
+    Increase,
+    Decrease,
+    Reset,
+}
+
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaneFontZoomRequest {
+    pub entity: Entity,
+    pub change: PaneFontZoomChange,
+}
+
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaneRestartRequest {
+    pub entity: Entity,
+}

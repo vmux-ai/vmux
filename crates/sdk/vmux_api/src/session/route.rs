@@ -1,13 +1,6 @@
-use super::SessionId;
+pub use crate::page_metadata::ActiveTask;
 
-#[vmux_api::contract(Default, Eq)]
-pub struct ActiveTask {
-    pub name: String,
-    pub description: String,
-    pub stage: String,
-    pub stage_name: String,
-    pub runtime: String,
-}
+use super::SessionId;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SessionRoute {

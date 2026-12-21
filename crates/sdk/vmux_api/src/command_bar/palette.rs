@@ -1,3 +1,5 @@
+pub use crate::composer::{CommandPaletteAgent, ProviderHealth};
+
 use super::CommandBarPicker;
 use crate::PageIcon;
 use crate::protocol::AcpModeOption;
@@ -22,27 +24,6 @@ pub enum PaletteGlyph {
     Path,
     Url,
     Search,
-}
-
-#[vmux_api::contract(Copy, Default, Eq)]
-pub enum ProviderHealth {
-    #[default]
-    Unknown,
-    Healthy,
-    Offline,
-}
-
-#[vmux_api::contract(Default, Eq)]
-pub struct CommandPaletteAgent {
-    pub url: String,
-    pub title: String,
-    pub icon: PageIcon,
-    #[serde(default)]
-    pub is_local: bool,
-    #[serde(default)]
-    pub health: ProviderHealth,
-    #[serde(default)]
-    pub detail: String,
 }
 
 #[vmux_api::contract(Default)]

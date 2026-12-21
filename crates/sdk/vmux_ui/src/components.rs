@@ -1,13 +1,11 @@
 pub mod accordion;
 pub mod address;
-#[cfg(feature = "product")]
 pub mod agent_menu;
 pub mod alert_dialog;
 pub mod api_key;
 pub mod avatar;
 pub mod badge;
 pub mod breadcrumb;
-#[cfg(feature = "product")]
 pub mod browser;
 pub mod button;
 pub mod card;
@@ -17,7 +15,6 @@ pub mod code;
 pub mod combobox;
 pub mod command_palette;
 pub mod composer;
-#[cfg(feature = "product")]
 pub mod composer_bar;
 pub mod connector_icon;
 pub mod context_menu;
@@ -49,7 +46,6 @@ pub mod mcp_menu;
 pub mod menu_items;
 pub mod message;
 pub mod meter;
-#[cfg(feature = "product")]
 pub mod model_menu;
 pub mod motion;
 pub mod notice;
@@ -58,7 +54,6 @@ pub mod otp_input;
 pub mod page;
 pub mod page_address;
 pub mod pagination;
-#[cfg(feature = "product")]
 pub mod permission_menu;
 pub mod popover;
 pub mod popup;

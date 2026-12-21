@@ -1,6 +1,5 @@
 use dioxus::prelude::*;
-use vmux_api::protocol::AcpModeOption;
-use vmux_api::session::ModelOptionEntry;
+use vmux_api::composer::{AcpModeOption, ModelOptionEntry};
 
 use super::types::{
     AgentMenuData, BranchMenuData, ComposerMenuKind, EffortMenuData, LiveViewMenuData,

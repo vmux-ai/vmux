@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use vmux_api::protocol::AcpModeOption;
+use vmux_api::composer::AcpModeOption;
 
 use crate::cn::cn;
 use crate::components::prompt_box::{PromptMenuRow, PromptPopup, PromptPopupPlacement};

@@ -1,3 +1,5 @@
+pub use crate::composer::ModelOptionEntry;
+
 use serde::{Deserialize, Serialize};
 
 use super::{ClientOpId, ConversationEvent, SessionId};
@@ -153,14 +155,6 @@ impl CreatedChatReceipt {
         }
         Some(receipt.session_id)
     }
-}
-
-#[vmux_api::contract(Default, Eq)]
-pub struct ModelOptionEntry {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub description: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]

@@ -1,9 +1,7 @@
-crates/sdk/vmux_api/src/lib.rs|23
-crates/sdk/vmux_ecs/src/component.rs|2
-crates/sdk/vmux_ecs/src/driver.rs|1
-crates/sdk/vmux_ecs/src/lib.rs|24
+crates/sdk/vmux_api/src/lib.rs|20
+crates/sdk/vmux_ecs/src/component.rs|1
+crates/sdk/vmux_ecs/src/lib.rs|11
 crates/sdk/vmux_ecs/src/service.rs|17
 crates/sdk/vmux_i18n/src/catalog.rs|2
 crates/sdk/vmux_macro/src/lib.rs|11
-crates/sdk/vmux_ui/src/components.rs|6
-crates/sdk/vmux_ui/src/navigation.rs|4
+crates/sdk/vmux_ui/src/components.rs|1

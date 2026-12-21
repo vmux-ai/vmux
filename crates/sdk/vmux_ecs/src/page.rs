@@ -13,7 +13,7 @@ pub use vmux_api::PageReady;
 
 use crate::ui::{UiIpcEventPlugin, UiPageReady};
 
-pub use crate::event::{
+pub use crate::component::{
     HandlesPaneFontZoom, HandlesPaneRestart, PaneFontZoomChange, PaneFontZoomRequest,
     PaneRestartRequest,
 };
@@ -45,7 +45,7 @@ mod tests;
 pub struct AddressContribution(pub vmux_api::address::PageAddress);
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct ActiveTaskProjection(pub vmux_api::session::ActiveTask);
+pub struct ActiveTaskProjection(pub vmux_api::page_metadata::ActiveTask);
 
 #[derive(EntityEvent, Clone)]
 pub struct AddressIntentRequest {

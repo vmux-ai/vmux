@@ -1,11 +1,7 @@
-#[cfg(feature = "product")]
 use crate::hooks::send;
 use dioxus::prelude::{Key, ModifiersInteraction, MouseEvent};
-#[cfg(feature = "product")]
-use vmux_api::command_bar::OpenRequest;
-use vmux_api::open_target::OpenTarget;
+use vmux_api::open_target::{OpenRequest, OpenTarget};
 
-#[cfg(feature = "product")]
 pub struct PageNavigation;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -38,7 +34,6 @@ impl NavigationGesture {
     }
 }
 
-#[cfg(feature = "product")]
 impl PageNavigation {
     pub fn click(url: impl Into<String>, event: &MouseEvent) {
         Self::gesture(url, NavigationGesture::from_mouse(event));
