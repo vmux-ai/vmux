@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 use std::ffi::OsString;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Update};
@@ -13,6 +12,7 @@ use crate::driver::debug::{
     WriteFile,
 };
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 use crate::repository::Checkout;
 use crate::steps::ProducedArtifacts;
 
@@ -102,7 +102,7 @@ fn start(mut requests: PublishRequests, facts: Facts, wake: Res<JobWake>, mut io
                 continue;
             }
         };
-        if cfg!(target_os = "macos")
+        if Host::is_macos()
             && let Some(product) = &product
         {
             let name = format!("{} Dev.app", product.value("VMUX_HOST_NAME"));
@@ -204,7 +204,7 @@ fn check(
             }
             let valid = matches!(
                 facts.related::<PathMetadata, ForLibrary>(entity, source),
-                Some(PathMetadata(Some(metadata))) if metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+                Some(PathMetadata(Some(metadata))) if metadata.is_file() && Host::is_executable(metadata)
             );
             if !valid {
                 io.commands
@@ -257,7 +257,7 @@ fn write(
             crate::project_config::DxProjectConfig::load(&checkout.root).is_ok_and(|config| {
                 crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle()
             });
-        if cfg!(target_os = "macos") && macos_bundle {
+        if Host::is_macos() && macos_bundle {
             if !matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(None))) {
                 io.commands.entity(entity).insert(Failed(Failure::message(
                     "Cannot publish debug app over existing artifact",

@@ -1,6 +1,5 @@
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -14,6 +13,7 @@ use super::{
     TemporaryValue,
 };
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 use crate::temporary::Temporary;
 
 #[derive(Component, Clone)]
@@ -23,17 +23,16 @@ pub struct ReadFile(pub PathBuf);
 
 impl ReadFile {
     fn open(path: &Path) -> Result<fs::File, Failure> {
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
-            .open(path)
-            .map_err(|error| {
-                if error.raw_os_error() == Some(libc::ELOOP) {
-                    Failure::message("Debug input must be a regular file")
-                } else {
-                    Failure::message(error.to_string())
-                }
-            })?;
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        Host::apply_nofollow_nonblock(&mut options);
+        let file = options.open(path).map_err(|error| {
+            if Host::is_symlink_loop_error(&error) {
+                Failure::message("Debug input must be a regular file")
+            } else {
+                Failure::message(error.to_string())
+            }
+        })?;
         let metadata = file
             .metadata()
             .map_err(|error| Failure::message(error.to_string()))?;
@@ -220,9 +219,10 @@ impl Job for CloneExecutable {
         if vmux_job::blocking::BlockingCancellation::canceled() {
             return Err(Failure::message("Executable snapshot canceled"));
         }
-        let mut source = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK)
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        Host::apply_nonblock(&mut options);
+        let mut source = options
             .open(self.0)
             .map_err(|error| Failure::message(error.to_string()))?;
         let metadata = source
@@ -230,7 +230,7 @@ impl Job for CloneExecutable {
             .map_err(|error| Failure::message(error.to_string()))?;
         if !metadata.is_file()
             || metadata.len() > 64 * 1024 * 1024
-            || metadata.permissions().mode() & 0o111 == 0
+            || !Host::is_executable(&metadata)
         {
             return Err(Failure::message(
                 "Workspace snapshot source must be a bounded regular executable",
@@ -243,10 +243,10 @@ impl Job for CloneExecutable {
         let temporary =
             Temporary::create(parent, "vmux-executable-snapshot").map_err(Failure::from_error)?;
         let staging = temporary.path().join("executable");
-        let mut destination = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
+        let mut dest_options = fs::OpenOptions::new();
+        dest_options.write(true).create_new(true);
+        Host::apply_create_mode(&mut dest_options, 0o600);
+        let mut destination = dest_options
             .open(&staging)
             .map_err(|error| Failure::message(error.to_string()))?;
         Self::copy(&mut source, &mut destination)?;
@@ -404,7 +404,8 @@ impl Job for LinkPath {
         if vmux_job::blocking::BlockingCancellation::canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        symlink(self.0, self.1).map_err(|error| Failure::message(error.to_string()))?;
+        Host::create_symlink(&self.0, &self.1)
+            .map_err(|error| Failure::message(error.to_string()))?;
         Ok(Done)
     }
 

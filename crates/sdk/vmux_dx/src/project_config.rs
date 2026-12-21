@@ -4,6 +4,7 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::Result;
+use crate::platform::{DxPlatform, Host};
 
 pub use hooks::{
     BeforeBundleHook, PackagingContext, PackagingHookOutcome, PackagingHookOutcomeMut,
@@ -116,17 +117,14 @@ impl<'a> DxProjectConfigOps<'a> {
     }
 
     pub fn uses_macos_app_bundle(&self) -> bool {
-        self.uses_macos_app_bundle_for_host(cfg!(target_os = "macos"))
+        self.uses_macos_app_bundle_for_host(Host::is_macos())
     }
 
     pub(crate) fn uses_macos_app_bundle_for_host(&self, is_macos: bool) -> bool {
-        is_macos
-            && self
-                .0
-                .targets
-                .desktop
-                .as_ref()
-                .is_some_and(|desktop| desktop.bundle_mode == BundleMode::MacosApp)
+        let Some(desktop) = &self.0.targets.desktop else {
+            return false;
+        };
+        is_macos && desktop.bundle_mode == BundleMode::MacosApp
     }
 
     pub fn cef(&self) -> Option<&'a CefConfig> {

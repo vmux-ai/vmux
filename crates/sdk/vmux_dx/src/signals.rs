@@ -1,12 +1,11 @@
 use std::io;
 use std::process::{Child, ExitStatus};
-use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
 
 use crate::Result;
-use crate::driver::signals::CHILD_GROUPS;
 pub use crate::driver::signals::SignalDriver;
+use crate::platform::{DxPlatform, Host};
 
 #[derive(bevy_ecs::prelude::Resource)]
 pub struct Signals {
@@ -39,11 +38,8 @@ pub struct Group {
 impl Group {
     pub fn disarm(&mut self) {
         self.armed = false;
-        if let Some(index) = self.slot.take()
-            && let Ok(pgid) = i32::try_from(self.pid)
-        {
-            let _ =
-                CHILD_GROUPS[index].compare_exchange(pgid, 0, Ordering::AcqRel, Ordering::Acquire);
+        if let Some(index) = self.slot.take() {
+            SignalDriver::disarm_slot(index, self.pid);
         }
     }
 
@@ -60,7 +56,7 @@ impl Group {
         kill_stragglers: bool,
     ) -> io::Result<ExitStatus> {
         loop {
-            if Self::child_exited(child.id())? {
+            if Host::child_exited(child.id())? {
                 if kill_stragglers {
                     self.terminate_and_disarm();
                 } else {
@@ -76,26 +72,6 @@ impl Group {
             }
             thread::sleep(Duration::from_millis(20));
         }
-    }
-
-    fn child_exited(pid: u32) -> io::Result<bool> {
-        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-        let result = unsafe {
-            libc::waitid(
-                libc::P_PID,
-                pid as libc::id_t,
-                &mut info,
-                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
-            )
-        };
-        if result != 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                return Ok(false);
-            }
-            return Err(error);
-        }
-        Ok(unsafe { info.si_pid() } != 0)
     }
 }
 
@@ -129,31 +105,15 @@ mod tests {
         let mut first_group = SignalDriver::track(first_pid);
         let mut second_group = SignalDriver::track(second_pid);
 
-        assert!(
-            CHILD_GROUPS
-                .iter()
-                .any(|slot| slot.load(Ordering::Acquire) == first_pid as i32)
-        );
-        assert!(
-            CHILD_GROUPS
-                .iter()
-                .any(|slot| slot.load(Ordering::Acquire) == second_pid as i32)
-        );
+        assert!(SignalDriver::is_tracked(first_pid));
+        assert!(SignalDriver::is_tracked(second_pid));
         assert!(SignalDriver::active());
 
         first_group.disarm();
         drop(first_group);
 
-        assert!(
-            !CHILD_GROUPS
-                .iter()
-                .any(|slot| slot.load(Ordering::Acquire) == first_pid as i32)
-        );
-        assert!(
-            CHILD_GROUPS
-                .iter()
-                .any(|slot| slot.load(Ordering::Acquire) == second_pid as i32)
-        );
+        assert!(!SignalDriver::is_tracked(first_pid));
+        assert!(SignalDriver::is_tracked(second_pid));
         assert!(SignalDriver::alive(first_pid));
         assert!(SignalDriver::alive(second_pid));
 
@@ -161,11 +121,7 @@ mod tests {
         let _ = first.wait();
         second_group.terminate_and_disarm();
         let _ = second.wait();
-        assert!(
-            !CHILD_GROUPS
-                .iter()
-                .any(|slot| slot.load(Ordering::Acquire) == second_pid as i32)
-        );
+        assert!(!SignalDriver::is_tracked(second_pid));
     }
 
     #[test]
@@ -182,10 +138,6 @@ mod tests {
         assert!(status.success());
         assert!(!group.armed);
         assert!(group.slot.is_none());
-        assert!(
-            !CHILD_GROUPS
-                .iter()
-                .any(|slot| slot.load(Ordering::Acquire) == pid as i32)
-        );
+        assert!(!SignalDriver::is_tracked(pid));
     }
 }

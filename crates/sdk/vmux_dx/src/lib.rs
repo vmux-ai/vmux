@@ -83,6 +83,7 @@ mod local;
 mod manifest;
 #[cfg(feature = "development")]
 mod package;
+mod platform;
 #[cfg(feature = "development")]
 mod policy;
 #[cfg(feature = "development")]

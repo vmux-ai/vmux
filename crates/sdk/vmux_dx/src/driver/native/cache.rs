@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::Result;
 use crate::execution::Execution;
+use crate::platform::{DxPlatform, Host};
 use crate::signals::SignalDriver;
 use crate::target_lock::TargetLock;
 use crate::temporary::Temporary;
@@ -176,11 +177,7 @@ impl Native {
         )?;
         let clone = staging.path().join("target");
         let mut command = self.command("cp");
-        if cfg!(target_os = "macos") {
-            command.arg("-cR");
-        } else {
-            command.args(["--reflink=always", "-a"]);
-        }
+        command.args(Host::clone_dir_flags());
         command.arg(&source).arg(&clone);
         Execution::new(command).run()?;
         self.relocate(&clone, &source, &self.checkout.target)?;

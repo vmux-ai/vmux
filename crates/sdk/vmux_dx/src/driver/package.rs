@@ -1,7 +1,5 @@
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write as _};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Stdio;
 
@@ -13,6 +11,7 @@ use vmux_job::blocking::{BlockingCancellation, Lane};
 use crate::driver::storage::{Done, StorageJob, ToolOutput};
 use crate::environment::Environment;
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 use crate::temporary::Temporary;
 
 #[derive(Component, Clone)]
@@ -31,9 +30,10 @@ impl Job for Hash {
     }
 
     fn run(self) -> Self::Output {
-        let mut file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        let mut options = OpenOptions::new();
+        options.read(true);
+        Host::apply_nofollow_nonblock(&mut options);
+        let mut file = options
             .open(self.0)
             .map_err(|error| Failure::message(error.to_string()))?;
         if !file
@@ -95,9 +95,10 @@ impl Job for Copy {
         fs::create_dir_all(parent).map_err(|error| Failure::message(error.to_string()))?;
         let temporary = Temporary::create(parent, ".vmux-copy").map_err(Failure::from_error)?;
         let staging = temporary.path().join("file");
-        let mut source = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        let mut source_options = OpenOptions::new();
+        source_options.read(true);
+        Host::apply_nofollow_nonblock(&mut source_options);
+        let mut source = source_options
             .open(self.source)
             .map_err(|error| Failure::message(error.to_string()))?;
         let metadata = source
@@ -108,10 +109,10 @@ impl Job for Copy {
                 "Package copy source must be a bounded regular file",
             ));
         };
-        let mut destination = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(metadata.permissions().mode())
+        let mut dest_options = OpenOptions::new();
+        dest_options.create_new(true).write(true);
+        Host::apply_create_mode(&mut dest_options, Host::permissions_mode(&metadata));
+        let mut destination = dest_options
             .open(&staging)
             .map_err(|error| Failure::message(error.to_string()))?;
         let mut bytes = [0; 65536];
@@ -201,14 +202,14 @@ impl Job for CleanupCapture {
     }
 
     fn run(self) -> Self::Output {
-        let mut child = self
-            .environment
-            .command("security", &self.directory)
+        let mut command = self.environment.command("security", &self.directory);
+        command
             .args(self.arguments)
-            .process_group(0)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::null());
+        Host::configure_process_group(&mut command);
+        let mut child = command
             .spawn()
             .map_err(|error| Failure::message(error.to_string()))?;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
@@ -261,6 +262,7 @@ impl<J: StorageJob> Job for Scoped<J> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn copying_a_fifo_or_symlink_refuses_without_replacing_the_destination() {

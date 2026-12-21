@@ -1,7 +1,5 @@
-use std::fs::{self, File, OpenOptions, Permissions, TryLockError};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{Read, Write};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, atomic::Ordering};
 use std::thread;
@@ -14,6 +12,7 @@ use flate2::read::GzDecoder;
 use crate::Result;
 use crate::environment::Environment;
 use crate::execution::{Execution, Failure};
+use crate::platform::{DxPlatform, Host};
 use crate::signals::SignalDriver;
 use crate::temporary::Temporary;
 use crate::updates::{Channel, Download, Manifest, Preferences};
@@ -40,7 +39,7 @@ impl InstallationIo {
             return Err("CLI update storage must not be a symlink".into());
         }
         fs::create_dir_all(root)?;
-        fs::set_permissions(root, Permissions::from_mode(0o700))?;
+        Host::set_permissions_mode(root, 0o700)?;
         Ok(())
     }
 
@@ -52,11 +51,7 @@ impl InstallationIo {
         }
         let mut options = OpenOptions::new();
         options.create(true).write(true).truncate(false);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::custom_flags(
-            &mut options,
-            libc::O_NOFOLLOW | libc::O_NONBLOCK,
-        );
+        Host::apply_nofollow_nonblock(&mut options);
         let file = options.open(&path)?;
         if !file.metadata()?.file_type().is_file() {
             return Err("CLI update lock must be a regular file".into());
@@ -84,11 +79,7 @@ impl InstallationIo {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::custom_flags(
-            &mut options,
-            libc::O_NOFOLLOW | libc::O_NONBLOCK,
-        );
+        Host::apply_nofollow_nonblock(&mut options);
         match options.open(&path) {
             Ok(file) => {
                 if !file.metadata()?.file_type().is_file() {
@@ -167,24 +158,7 @@ impl InstallationIo {
             ])
             .arg(&archive)
             .args(["--", &download.url]);
-        unsafe {
-            command.pre_exec(|| {
-                let size = libc::rlimit {
-                    rlim_cur: 64 * 1024 * 1024,
-                    rlim_max: 64 * 1024 * 1024,
-                };
-                let core = libc::rlimit {
-                    rlim_cur: 0,
-                    rlim_max: 0,
-                };
-                if libc::setrlimit(libc::RLIMIT_FSIZE, &size) != 0
-                    || libc::setrlimit(libc::RLIMIT_CORE, &core) != 0
-                {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
+        Host::apply_download_rlimits(&mut command);
         Execution::new(command).run()?;
         let mut bytes = Vec::new();
         File::open(&archive)?
@@ -201,7 +175,7 @@ impl InstallationIo {
         key.verify(&bytes, &signature, false)?;
         let path = temporary.path().join("vmux");
         Self::extract(&bytes, &path)?;
-        fs::set_permissions(&path, Permissions::from_mode(0o755))?;
+        Host::set_permissions_mode(&path, 0o755)?;
         let mut probe = installation.environment.command(&path, temporary.path());
         probe.arg("--version").env("VMUX_CLI_UPDATE_HANDOFF", "1");
         let output = Execution::new(probe).output(None)?;

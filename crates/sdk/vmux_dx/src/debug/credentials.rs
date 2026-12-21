@@ -19,6 +19,7 @@ use crate::driver::debug::TemporaryValue;
 use crate::driver::debug::ToolOutput;
 use crate::driver::debug::WriteFile;
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 use crate::steps::ResolvedIdentity;
 use bevy_app::App;
 use bevy_app::Update;
@@ -60,7 +61,7 @@ fn identity_start(mut requests: IdentityRequests, facts: Facts, mut io: IoWriter
         let environment = &settings.0;
         let mut previous = None;
 
-        if environment.present("APPLE_SIGNING_IDENTITY") || !cfg!(target_os = "macos") {
+        if environment.present("APPLE_SIGNING_IDENTITY") || !Host::is_macos() {
             let identity = match environment.get("APPLE_SIGNING_IDENTITY") {
                 Some(value) => match value.to_str() {
                     Some(value) => value.to_owned(),

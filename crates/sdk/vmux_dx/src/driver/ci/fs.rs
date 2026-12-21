@@ -1,6 +1,5 @@
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Component as PathComponent, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -11,6 +10,7 @@ pub(crate) use sources::{CapturedSources, SourceFacts};
 use vmux_job::Job;
 
 use crate::ci::io::IoJob;
+use crate::platform::{DxPlatform, Host};
 
 mod directory;
 mod sources;
@@ -68,11 +68,10 @@ impl Job for ReadFile {
 
     fn run(self) -> Self::Output {
         let path = self.location.resolve()?;
-        let mut file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)
-            .map_err(|error| error.to_string())?;
+        let mut options = OpenOptions::new();
+        options.read(true);
+        Host::apply_nofollow_nonblock(&mut options);
+        let mut file = options.open(path).map_err(|error| error.to_string())?;
         let metadata = file.metadata().map_err(|error| error.to_string())?;
         if !metadata.is_file() {
             return Err(format!(
@@ -129,12 +128,10 @@ impl Job for Publish {
             let seq = STAGING_SEQ.fetch_add(1, Ordering::Relaxed);
             let candidate =
                 parent.join(format!(".vmux-ci-{}-{seq}-{fragment}", std::process::id()));
-            match OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(&candidate)
-            {
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            Host::apply_nofollow_nonblock(&mut options);
+            match options.open(&candidate) {
                 Ok(file) => {
                     opened = Some((candidate, file));
                     break;
@@ -149,8 +146,7 @@ impl Job for Publish {
         file.write_all(&self.bytes)
             .map_err(|error| error.to_string())?;
         let mode = if self.executable { 0o755 } else { 0o600 };
-        file.set_permissions(std::fs::Permissions::from_mode(mode))
-            .map_err(|error| error.to_string())?;
+        Host::set_file_permissions_mode(&file, mode).map_err(|error| error.to_string())?;
         file.sync_all().map_err(|error| error.to_string())?;
         drop(file);
         self.location.resolve()?;

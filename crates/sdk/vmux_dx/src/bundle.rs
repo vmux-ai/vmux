@@ -5,6 +5,7 @@ use crate::Result;
 use crate::driver::native::Native;
 use crate::environment::Environment;
 use crate::frontend::{FrontendBuildPlan, FrontendPlanner};
+use crate::platform::{DxPlatform, Host};
 use crate::project_config::DxProjectConfig;
 use crate::project_kind::{ProjectKind, ProjectManifest};
 use crate::repository::Checkout;
@@ -41,15 +42,7 @@ impl BundlePlatform {
     }
 
     pub fn host_default() -> Self {
-        if cfg!(target_os = "macos") {
-            Self::Macos
-        } else if cfg!(target_os = "linux") {
-            Self::Linux
-        } else if cfg!(target_os = "windows") {
-            Self::Windows
-        } else {
-            Self::Desktop
-        }
+        Host::bundle_default()
     }
 
     pub fn label(self) -> &'static str {

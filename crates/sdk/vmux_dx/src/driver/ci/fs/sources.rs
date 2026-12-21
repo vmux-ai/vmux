@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::OpenOptions;
 use std::io::Read;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::PathBuf;
 
 use bevy_ecs::prelude::Component;
@@ -10,6 +9,7 @@ use vmux_job::Job;
 
 use super::Location;
 use crate::ci::io::IoJob;
+use crate::platform::{DxPlatform, Host};
 
 #[derive(Clone)]
 pub(crate) struct SourceFacts {
@@ -120,11 +120,10 @@ impl SourceFacts {
         if metadata.len() > 256 * 1024 * 1024 {
             return Err("CI tracked file exceeds 256 MiB".into());
         }
-        let mut file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&path)
-            .map_err(|error| error.to_string())?;
+        let mut options = OpenOptions::new();
+        options.read(true);
+        Host::apply_nofollow_nonblock(&mut options);
+        let mut file = options.open(&path).map_err(|error| error.to_string())?;
         if !file
             .metadata()
             .map_err(|error| error.to_string())?
@@ -147,15 +146,16 @@ impl SourceFacts {
             }
             hash.update(&buffer[..count]);
         }
+        let (mode, accessed, modified) = Host::file_source_stats(&metadata);
         Ok(Some(SourceFile {
             name: relative
                 .to_str()
                 .ok_or("CI source path must be UTF-8")?
                 .into(),
             hash: format!("{:x}", hash.finalize()),
-            mode: metadata.mode(),
-            accessed: metadata.atime() as i128 * 1_000_000_000 + metadata.atime_nsec() as i128,
-            modified: metadata.mtime() as i128 * 1_000_000_000 + metadata.mtime_nsec() as i128,
+            mode,
+            accessed,
+            modified,
         }))
     }
 
@@ -187,9 +187,10 @@ impl SourceFacts {
                 directory: kind.is_dir(),
             });
         }
+        let (_, accessed, modified) = Host::file_source_stats(&metadata);
         Ok(SourceDirectory {
-            accessed: metadata.atime() as i128 * 1_000_000_000 + metadata.atime_nsec() as i128,
-            modified: metadata.mtime() as i128 * 1_000_000_000 + metadata.mtime_nsec() as i128,
+            accessed,
+            modified,
             children,
         })
     }
@@ -229,6 +230,7 @@ impl SourceFacts {
                     .path()
                     .symlink_metadata()
                     .map_err(|error| error.to_string())?;
+                let (_, _, modified) = Host::file_source_stats(&metadata);
                 entries.push(SourceEntry {
                     name: entry
                         .path()
@@ -236,8 +238,7 @@ impl SourceFacts {
                         .map_err(|error| error.to_string())?
                         .into(),
                     directory: kind.is_dir(),
-                    modified: metadata.mtime() as i128 * 1_000_000_000
-                        + metadata.mtime_nsec() as i128,
+                    modified,
                 });
                 if kind.is_dir() {
                     queue.push(entry.path());
@@ -279,11 +280,10 @@ impl SourceFacts {
         if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() > 4096 {
             return None;
         }
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)
-            .ok()?;
+        let mut options = OpenOptions::new();
+        options.read(true);
+        Host::apply_nofollow_nonblock(&mut options);
+        let file = options.open(path).ok()?;
         let opened = file.metadata().ok()?;
         if !opened.is_file() || opened.len() > 4096 {
             return None;

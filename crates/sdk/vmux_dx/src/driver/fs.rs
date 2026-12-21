@@ -1,14 +1,13 @@
-use std::fs::{self, Permissions};
+use std::fs;
 #[cfg(feature = "development")]
 use std::io::{Seek, SeekFrom, Write};
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 #[cfg(feature = "development")]
 use std::process::{Command, Stdio};
 
 #[cfg(feature = "development")]
 use crate::Result;
+use crate::platform::{DxPlatform, Host};
 
 pub(crate) struct DxFsIo;
 
@@ -48,8 +47,7 @@ impl DxFsIo {
 
     pub(crate) fn create_private_dir(path: &Path) -> std::io::Result<()> {
         fs::create_dir(path)?;
-        #[cfg(unix)]
-        fs::set_permissions(path, Permissions::from_mode(0o700))?;
+        Host::set_permissions_mode(path, 0o700)?;
         Ok(())
     }
 
@@ -59,8 +57,7 @@ impl DxFsIo {
             return Err("Unsafe target lock root".into());
         }
         fs::create_dir_all(path)?;
-        #[cfg(unix)]
-        fs::set_permissions(path, Permissions::from_mode(0o700))?;
+        Host::set_permissions_mode(path, 0o700)?;
         Ok(())
     }
 
@@ -105,11 +102,7 @@ impl DxFsIo {
     pub(crate) fn lock_holder_pid(path: &Path) -> Option<u32> {
         let mut options = fs::OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::custom_flags(
-            &mut options,
-            libc::O_NOFOLLOW | libc::O_NONBLOCK,
-        );
+        Host::apply_nofollow_nonblock(&mut options);
         let file = options.open(path).ok()?;
         if !file.metadata().ok()?.file_type().is_file() {
             return None;
@@ -156,11 +149,7 @@ impl DxFsIo {
     pub(crate) fn open_lock(path: &Path) -> std::io::Result<fs::File> {
         let mut options = fs::OpenOptions::new();
         options.create(true).write(true).truncate(false);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::custom_flags(
-            &mut options,
-            libc::O_NOFOLLOW | libc::O_NONBLOCK,
-        );
+        Host::apply_nofollow_nonblock(&mut options);
         let file = options.open(path)?;
         if !file.metadata()?.file_type().is_file() {
             return Err(std::io::Error::new(

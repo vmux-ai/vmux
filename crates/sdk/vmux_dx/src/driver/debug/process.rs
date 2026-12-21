@@ -1,5 +1,4 @@
 use std::ffi::OsString;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -14,6 +13,7 @@ use super::{
 };
 use crate::environment::Environment;
 use crate::execution::{Execution, Failure};
+use crate::platform::{DxPlatform, Host};
 use crate::signals::SignalDriver;
 use crate::target_lock::TargetLock;
 
@@ -267,7 +267,8 @@ impl Job for SpawnProcess {
             return Err(Failure::message("Debug IO canceled"));
         }
         let mut command = self.environment.command(self.program, &self.cwd);
-        command.args(self.arguments).process_group(0);
+        command.args(self.arguments);
+        Host::configure_process_group(&mut command);
         let child = command
             .spawn()
             .map_err(|error| Failure::message(error.to_string()))?;

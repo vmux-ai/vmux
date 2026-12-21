@@ -14,6 +14,7 @@ use crate::driver::storage::{
     StorageJob,
 };
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 use crate::process_observation;
 use crate::signals::SignalDriver;
 use crate::{Attempt, Completion, Settings};
@@ -284,19 +285,14 @@ fn initialize(incoming: Incoming, contexts: Query<&Settings>, mut commands: Comm
             .get("VMUX_BUILD_PROFILE")
             .unwrap_or(OsStr::new("dev"))
             == "dev";
-        let base = if cfg!(target_os = "macos") {
-            let home = match settings.0.required("HOME") {
-                Ok(home) => PathBuf::from(home),
-                Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert(Failed(Failure::from_error(error)));
-                    continue;
-                }
-            };
-            home.join("Library/Application Support/Vmux")
-        } else {
-            std::env::temp_dir().join("Vmux")
+        let base = match Host::reset_data_base(&settings.0) {
+            Ok(base) => base,
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert(Failed(Failure::from_error(error)));
+                continue;
+            }
         };
         let path = settings
             .0

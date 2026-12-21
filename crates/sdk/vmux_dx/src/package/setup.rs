@@ -18,6 +18,7 @@ use crate::Settings;
 use crate::driver::storage::ReadFile;
 use crate::driver::tooling::CreateDirectory;
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 use crate::repository::Checkout;
 use bevy_app::App;
 use bevy_app::Update;
@@ -60,7 +61,7 @@ fn prepare_desktop(
         let Ok((checkout, settings)) = contexts.get(scope.context) else {
             continue;
         };
-        if !cfg!(target_os = "macos") {
+        if !Host::is_macos() {
             io.fail(entity, Failure::message("Desktop packaging requires macOS"));
             continue;
         };

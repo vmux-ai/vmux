@@ -1,7 +1,6 @@
 use std::ffi::OsString;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::process::Output;
 use std::sync::{Arc, Mutex};
@@ -12,6 +11,7 @@ use vmux_job::blocking::Lane;
 
 use crate::environment::Environment;
 use crate::execution::{Execution, Failure};
+use crate::platform::{DxPlatform, Host};
 
 #[derive(Component, Default)]
 pub(crate) struct Io;
@@ -229,9 +229,10 @@ impl Job for ReadFile {
         if vmux_job::blocking::BlockingCancellation::canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK)
+        let mut options = OpenOptions::new();
+        options.read(true);
+        Host::apply_nonblock(&mut options);
+        let file = options
             .open(self.0)
             .map_err(|error| Failure::message(error.to_string()))?;
         if !file

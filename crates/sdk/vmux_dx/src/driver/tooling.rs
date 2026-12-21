@@ -1,7 +1,6 @@
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, IsTerminal, Write};
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
@@ -12,6 +11,7 @@ use vmux_job::blocking::Lane;
 
 use crate::driver::storage::{Done, StorageJob};
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 use crate::source::Source;
 use crate::target_lock::TargetLock;
 
@@ -120,7 +120,7 @@ impl Job for Handoff {
         if self.expanded {
             command.env("VMUX_DX_TUI_EXPANDED", "1");
         }
-        let error = command.exec();
+        let error = Host::exec_replace(&mut command);
         Err(Failure::message(error.to_string()))
     }
 }

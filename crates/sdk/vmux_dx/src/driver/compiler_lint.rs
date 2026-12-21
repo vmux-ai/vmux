@@ -1,6 +1,5 @@
 use std::fs;
 use std::io::Read as _;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
@@ -9,6 +8,7 @@ use vmux_job::blocking::{BlockingCancellation, Lane};
 
 use crate::driver::debug::{Done, FileBytes, IoJob};
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 
 #[derive(Component, Clone)]
 #[component(immutable)]
@@ -96,9 +96,10 @@ impl Job for Read {
         if BlockingCancellation::canceled() {
             return Err(Failure::message("Compiler metadata read canceled"));
         }
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK)
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        Host::apply_nonblock(&mut options);
+        let file = options
             .open(self.0)
             .map_err(|error| Failure::message(error.to_string()))?;
         if !file
