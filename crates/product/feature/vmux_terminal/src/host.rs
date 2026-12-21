@@ -46,7 +46,7 @@ mod pipe_pane;
 pub(crate) mod plugin;
 mod process_control;
 pub(crate) mod process_monitor;
-mod process_sampler;
+pub(crate) mod process_sampler;
 mod request;
 mod service;
 pub(crate) mod snapshot;

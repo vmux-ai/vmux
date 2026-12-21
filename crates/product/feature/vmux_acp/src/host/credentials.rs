@@ -2,17 +2,21 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::{TaskPoll, UiEvent, UiIpcEventPlugin, UiStateWriter, profile::CredentialStore};
+use vmux_ecs::{TaskPoll, UiEvent, UiIpcEventPlugin, UiStateWriter};
 use vmux_session::host::{SessionManagerView, SessionViews};
 use vmux_session::onboarding::{ChatSaveKey, KeyEntryUiState, KeyPending, OnboardingSaveKey};
 use vmux_session::{AgentId, Session, SessionId};
 
 use super::onboarding::{AgentCredential, AgentKey};
+use crate::platform::{AcpPlatform, Host};
 
 pub(super) struct CredentialsPlugin;
 
 impl bevy_app::Plugin for CredentialsPlugin {
     fn build(&self, app: &mut App) {
+        if !Host::supports_credential_storage() {
+            return;
+        }
         app.add_plugins(UiIpcEventPlugin::<(OnboardingSaveKey, ChatSaveKey)>::default())
             .add_message::<vmux_session::host::RecoverPrompt>()
             .add_observer(save)
@@ -73,8 +77,7 @@ impl Save {
             return None;
         }
         let task = bevy_tasks::IoTaskPool::get().spawn(async move {
-            let result =
-                CredentialStore::current("acp").write(variable, key.expose().trim().as_bytes());
+            let result = Host::write_credential(variable, key.expose().trim().as_bytes());
             drop(key);
             if let Some(wake) = wake {
                 wake.wake();

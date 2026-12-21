@@ -33,6 +33,7 @@ impl Plugin for AcpPlugin {
                 super::plan::PlanPlugin,
                 super::onboarding::OnboardingPlugin,
                 super::local_models::LocalModelsPlugin,
+                super::credentials::CredentialsPlugin,
             ))
             .register_stored::<AcpSessionId>()
             .add_message::<AgentRequestInput>()
@@ -42,7 +43,5 @@ impl Plugin for AcpPlugin {
             .add_message::<AgentAttention>()
             .add_message::<OsNotify>()
             .init_resource::<bevy_ecs::message::Messages<PageOpenRequest>>();
-        #[cfg(target_os = "macos")]
-        app.add_plugins(super::credentials::CredentialsPlugin);
     }
 }

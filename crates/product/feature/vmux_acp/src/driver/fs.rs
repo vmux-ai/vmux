@@ -1,7 +1,7 @@
 use std::fs::{File, Metadata, OpenOptions, ReadDir};
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
+
+use crate::platform::{AcpPlatform, Host};
 
 pub(crate) struct ExternalFsIo;
 
@@ -13,8 +13,7 @@ impl ExternalFsIo {
     pub(crate) fn open_regular_readonly(path: &Path) -> std::io::Result<File> {
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Host::apply_regular_readonly_flags(&mut options);
         let file = options.open(path)?;
         if !file.metadata()?.file_type().is_file() {
             return Err(std::io::Error::new(

@@ -31,7 +31,7 @@ use crate::acp::projection::ApprovalDetailsQuery;
 mod mcp;
 mod prompt;
 mod protocol;
-mod sandbox;
+pub(crate) mod sandbox;
 mod session;
 mod shared;
 mod terminal;

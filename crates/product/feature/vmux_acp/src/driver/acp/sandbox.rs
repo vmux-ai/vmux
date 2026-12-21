@@ -1,13 +1,15 @@
 use std::path::{Path, PathBuf};
 
+use crate::platform::{AcpPlatform, Host};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct SandboxWrapped {
-    pub(super) command: String,
-    pub(super) args: Vec<String>,
+pub(crate) struct SandboxWrapped {
+    pub(crate) command: String,
+    pub(crate) args: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum SandboxFailure {
+pub(crate) enum SandboxFailure {
     ApplyFailed(String),
     PolicyDenied(String),
 }
@@ -46,14 +48,14 @@ impl SandboxFailure {
 }
 
 #[derive(Debug, Clone)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(super) struct TerminalSandbox {
+#[allow(dead_code)]
+pub(crate) struct TerminalSandbox {
     writable_roots: Vec<PathBuf>,
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[allow(dead_code)]
 impl TerminalSandbox {
-    pub(super) const BINARY: &'static str = "/usr/bin/sandbox-exec";
+    pub(crate) const BINARY: &'static str = "/usr/bin/sandbox-exec";
 
     pub(super) fn from_env(session_cwd: &Path) -> Self {
         let tmpdir = std::env::var_os("TMPDIR")
@@ -102,7 +104,7 @@ impl TerminalSandbox {
         policy
     }
 
-    pub(super) fn seatbelt_args(&self, command: String, args: Vec<String>) -> Vec<String> {
+    pub(crate) fn seatbelt_args(&self, command: String, args: Vec<String>) -> Vec<String> {
         let mut wrapped = Vec::with_capacity(self.writable_roots.len() * 2 + args.len() + 4);
         wrapped.push("-p".to_string());
         wrapped.push(self.policy());
@@ -116,30 +118,11 @@ impl TerminalSandbox {
         wrapped
     }
 
-    #[cfg(target_os = "macos")]
     pub(super) fn wrap(
         &self,
         command: String,
         args: Vec<String>,
     ) -> Result<SandboxWrapped, SandboxFailure> {
-        if !Path::new(Self::BINARY).is_file() {
-            return Err(SandboxFailure::ApplyFailed(format!(
-                "{} not found",
-                Self::BINARY
-            )));
-        }
-        Ok(SandboxWrapped {
-            command: Self::BINARY.to_string(),
-            args: self.seatbelt_args(command, args),
-        })
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    pub(super) fn wrap(
-        &self,
-        command: String,
-        args: Vec<String>,
-    ) -> Result<SandboxWrapped, SandboxFailure> {
-        Ok(SandboxWrapped { command, args })
+        Host::wrap_terminal_sandbox(self, command, args)
     }
 }

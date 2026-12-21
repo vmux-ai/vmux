@@ -23,6 +23,7 @@ use super::state::{
 };
 use crate::launch::TerminalLaunch;
 use crate::pid;
+use crate::platform::{Host, TerminalPlatform};
 use CopyModeKey as K;
 use attach::PresentationPlugin;
 use command_bar::TerminalCommandBarPlugin;
@@ -46,8 +47,7 @@ pub struct TerminalPlugin;
 
 impl Plugin for TerminalPlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
-        app.add_plugins(crate::ui::TerminalPage::plugin());
+        Host::register_terminal_page(app);
         app.add_plugins(
             vmux_ecs::page::PageManifestOps(&Self::manifest())
                 .plugin()
