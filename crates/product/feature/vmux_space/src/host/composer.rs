@@ -102,9 +102,7 @@ impl ComposerProjection<'_, '_> {
             .and_then(|page| Route::parse(&page.url));
         let session = match route {
             Some(Route::Session(id)) => {
-                let Some(identities) = self.identities.as_deref() else {
-                    return None;
-                };
+                let identities = self.identities.as_deref()?;
                 let Ok(Some(session)) = vmux_ecs::IdentityIndexOps(identities).entity(&id) else {
                     return None;
                 };
