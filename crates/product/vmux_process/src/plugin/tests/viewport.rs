@@ -176,6 +176,7 @@ fn terminal_mode_broadcasts_alt_screen_toggle() {
             cols: 12,
             rows: 8,
             keep_after_exit: false,
+            history_limit: None,
         })
         .expect("process should spawn")
         .updates;
@@ -219,6 +220,7 @@ fn create_process_returns_real_pid() {
             cols: 80,
             rows: 24,
             keep_after_exit: false,
+            history_limit: None,
         })
         .expect("spawn");
     assert!(created.pid > 0, "expected real pid, got {}", created.pid);
@@ -273,6 +275,7 @@ fn keep_after_exit_retains_process_and_exit_code() {
             cols: 80,
             rows: 24,
             keep_after_exit: true,
+            history_limit: None,
         })
         .expect("spawn")
         .updates;
@@ -331,6 +334,7 @@ fn process_exit_drains_all_queued_pty_output() {
             cols: 80,
             rows: 24,
             keep_after_exit: true,
+            history_limit: None,
         })
         .expect("spawn");
     std::thread::sleep(Duration::from_millis(500));
@@ -376,6 +380,7 @@ fn process_exit_is_reported_after_queued_pty_output_is_drained() {
             cols: 80,
             rows: 24,
             keep_after_exit: true,
+            history_limit: None,
         })
         .expect("spawn")
         .updates;
@@ -421,6 +426,7 @@ fn process_exit_waits_for_pty_reader_catch_up() {
             cols: 80,
             rows: 24,
             keep_after_exit: true,
+            history_limit: None,
         })
         .expect("spawn")
         .updates;
@@ -465,6 +471,7 @@ fn process_exit_is_reported_before_background_descendant_closes_pty() {
             cols: 80,
             rows: 24,
             keep_after_exit: true,
+            history_limit: None,
         })
         .expect("spawn")
         .updates;

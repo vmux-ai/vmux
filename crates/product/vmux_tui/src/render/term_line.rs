@@ -1,8 +1,9 @@
 use std::fmt::Write as _;
 
 use vmux_api::terminal::{
-    FLAG_BOLD, FLAG_DIM, FLAG_INVERSE, FLAG_ITALIC, FLAG_STRIKETHROUGH, FLAG_UNDERLINE, TermColor,
-    TermLine,
+    FLAG_BLINK, FLAG_BOLD, FLAG_DASHED_UNDERLINE, FLAG_DIM, FLAG_DOTTED_UNDERLINE,
+    FLAG_DOUBLE_UNDERLINE, FLAG_HIDDEN, FLAG_INVERSE, FLAG_ITALIC, FLAG_STRIKETHROUGH,
+    FLAG_UNDERCURL, FLAG_UNDERLINE, LinkRange, TermColor, TermLine,
 };
 
 use crate::theme::{Palette, Rgb, Theme};
@@ -39,6 +40,36 @@ impl FrameRenderer<'_> {
     }
 }
 
+struct Osc8LinkTracker<'a> {
+    links: &'a [LinkRange],
+    active: Option<&'a str>,
+}
+
+impl<'a> Osc8LinkTracker<'a> {
+    fn sync(&mut self, out: &mut String, col: usize) {
+        let next = self
+            .links
+            .iter()
+            .find(|l| col >= usize::from(l.start_col) && col <= usize::from(l.end_col))
+            .map(|l| l.url.as_str());
+        if next != self.active {
+            if self.active.is_some() {
+                out.push_str("\x1b]8;;\x1b\\");
+            }
+            if let Some(url) = next {
+                let _ = write!(out, "\x1b]8;;{url}\x1b\\");
+            }
+            self.active = next;
+        }
+    }
+
+    fn close(&mut self, out: &mut String) {
+        if self.active.take().is_some() {
+            out.push_str("\x1b]8;;\x1b\\");
+        }
+    }
+}
+
 struct TermLinePainter {
     palette: Palette,
     color: bool,
@@ -66,6 +97,10 @@ impl TermLinePainter {
             out.push_str(&bg_code);
         }
         let mut col = 0usize;
+        let mut links = Osc8LinkTracker {
+            links: &line.links,
+            active: None,
+        };
         for span in &line.spans {
             self.write_spaces(
                 &mut out,
@@ -89,6 +124,7 @@ impl TermLinePainter {
                     &span.fg,
                     &span.bg,
                     span.flags,
+                    span.underline_color.as_ref(),
                     &span.text,
                 );
                 out.push_str(&span_style);
@@ -99,6 +135,7 @@ impl TermLinePainter {
                 if col + w > max_cols {
                     break;
                 }
+                links.sync(&mut out, col);
                 let selected = self.selection.is_some_and(|(lo, hi)| col >= lo && col < hi);
                 if selected != in_sel {
                     out.push_str(if selected {
@@ -113,6 +150,7 @@ impl TermLinePainter {
                 out.push(ch);
                 col += w;
             }
+            links.close(&mut out);
             if self.color || in_sel {
                 out.push_str("\x1b[0m");
                 if self.paint_bg {
@@ -135,6 +173,43 @@ impl TermLinePainter {
                 out.push(' ');
             }
             *col += 1;
+        }
+    }
+}
+
+struct SgrFlags(u16);
+
+impl SgrFlags {
+    fn write_attrs(self, out: &mut String, paint_bg: bool) {
+        let flags = self.0;
+        if flags & FLAG_BOLD != 0 {
+            out.push_str(";1");
+        }
+        if flags & FLAG_DIM != 0 && !paint_bg {
+            out.push_str(";2");
+        }
+        if flags & FLAG_ITALIC != 0 {
+            out.push_str(";3");
+        }
+        let ul = [
+            (FLAG_UNDERCURL, ";4:3"),
+            (FLAG_DOUBLE_UNDERLINE, ";4:2"),
+            (FLAG_DOTTED_UNDERLINE, ";4:4"),
+            (FLAG_DASHED_UNDERLINE, ";4:5"),
+            (FLAG_UNDERLINE, ";4"),
+        ];
+        if let Some((_, seq)) = ul.iter().find(|(bit, _)| flags & *bit != 0) {
+            out.push_str(seq);
+        }
+        for (bit, seq) in [
+            (FLAG_BLINK, ";5"),
+            (FLAG_INVERSE, ";7"),
+            (FLAG_HIDDEN, ";8"),
+            (FLAG_STRIKETHROUGH, ";9"),
+        ] {
+            if flags & bit != 0 {
+                out.push_str(seq);
+            }
         }
     }
 }
@@ -174,28 +249,17 @@ impl TermSpanStyle {
         fg: &TermColor,
         bg: &TermColor,
         flags: u16,
+        underline_color: Option<&TermColor>,
         text: &str,
     ) {
         let is_dim = flags & FLAG_DIM != 0;
         let preserve_exact = !matches!(bg, TermColor::Default) || Self::is_block_graphic(text);
         out.push_str("\x1b[0");
-        if flags & FLAG_BOLD != 0 {
-            out.push_str(";1");
-        }
-        if is_dim && !self.paint_bg {
-            out.push_str(";2");
-        }
-        if flags & FLAG_ITALIC != 0 {
-            out.push_str(";3");
-        }
-        if flags & FLAG_UNDERLINE != 0 {
-            out.push_str(";4");
-        }
-        if flags & FLAG_INVERSE != 0 {
-            out.push_str(";7");
-        }
-        if flags & FLAG_STRIKETHROUGH != 0 {
-            out.push_str(";9");
+        SgrFlags(flags).write_attrs(out, self.paint_bg);
+        if let Some(ul) = underline_color
+            && let Some(Rgb(r, g, b)) = self.resolve_term_color(ul)
+        {
+            let _ = write!(out, ";58:2::{r}:{g}:{b}");
         }
         let resolved_bg = self
             .resolve_term_color(bg)
@@ -246,7 +310,7 @@ mod tests {
         };
         let dark_green = TermColor::Rgb(28, 92, 68);
         let mut out = String::new();
-        style.write_span_style(&mut out, &dark_green, &TermColor::Default, 0, "hello");
+        style.write_span_style(&mut out, &dark_green, &TermColor::Default, 0, None, "hello");
         let fg_part = out.split(";38;2;").nth(1).unwrap();
         let nums: Vec<u8> = fg_part
             .split([';', 'm'])
@@ -266,6 +330,7 @@ mod tests {
             &dark_green,
             &TermColor::Default,
             FLAG_DIM,
+            None,
             "hello",
         );
         assert!(
@@ -296,16 +361,51 @@ mod tests {
         let top = TermColor::Rgb(56, 189, 248);
         let bottom = TermColor::Rgb(52, 180, 242);
         let mut half_block = String::new();
-        style.write_span_style(&mut half_block, &top, &bottom, 0, "▀");
+        style.write_span_style(&mut half_block, &top, &bottom, 0, None, "▀");
         assert!(half_block.contains(";38;2;56;189;248;48;2;52;180;242m"));
 
         let dark_pixel = TermColor::Rgb(37, 99, 235);
         let mut edge_block = String::new();
-        style.write_span_style(&mut edge_block, &dark_pixel, &TermColor::Default, 0, "▄");
+        style.write_span_style(
+            &mut edge_block,
+            &dark_pixel,
+            &TermColor::Default,
+            0,
+            None,
+            "▄",
+        );
         assert!(edge_block.contains(";38;2;37;99;235;"));
 
         let mut explicit_bg_text = String::new();
-        style.write_span_style(&mut explicit_bg_text, &top, &bottom, 0, "badge");
+        style.write_span_style(&mut explicit_bg_text, &top, &bottom, 0, None, "badge");
         assert!(explicit_bg_text.contains(";38;2;56;189;248;48;2;52;180;242m"));
+    }
+
+    #[test]
+    fn renders_sgr_undercurl_colored_underline_blink_hidden_and_osc8_links() {
+        let palette = ThemePreset::Nord.palette();
+        let line = TermLine {
+            spans: vec![vmux_api::terminal::TermSpan {
+                text: "docs".into(),
+                fg: TermColor::Default,
+                bg: TermColor::Default,
+                flags: FLAG_UNDERCURL | FLAG_BLINK | FLAG_HIDDEN,
+                col: 0,
+                grid_cols: 4,
+                underline_color: Some(TermColor::Rgb(200, 50, 80)),
+            }],
+            links: vec![vmux_api::terminal::LinkRange {
+                start_col: 0,
+                end_col: 3,
+                url: "https://vmux.ai".into(),
+            }],
+        };
+        let rendered = FrameRenderer::render_term_line(&line, 10, palette, true, true, false, None);
+        assert!(rendered.contains(";4:3"));
+        assert!(rendered.contains(";5"));
+        assert!(rendered.contains(";8"));
+        assert!(rendered.contains(";58:2::200:50:80"));
+        assert!(rendered.contains("\x1b]8;;https://vmux.ai\x1b\\"));
+        assert!(rendered.contains("\x1b]8;;\x1b\\"));
     }
 }

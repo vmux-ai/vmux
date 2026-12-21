@@ -499,6 +499,13 @@ schema-confirm-close = 關閉前確認
 schema-confirm-close-detail = 關閉仍有程序執行的終端機前先提示。
 schema-remain-on-exit = 結束後保留窗格
 schema-remain-on-exit-detail = 程序結束後保持終端機窗格開啟。
+schema-history-limit = 回捲歷史行數上限
+schema-osc52-clipboard = 允許 OSC 52 剪貼簿寫入
+schema-osc52-clipboard-detail = 允許終端應用透過 OSC 52 寫入剪貼簿（始終禁止靜默讀取）。
+schema-monitor-activity = 監控分頁活動
+schema-monitor-activity-detail = 背景分頁收到終端輸出時顯示提示標記。
+schema-monitor-silence-secs = 靜默監控逾時
+schema-monitor-silence-secs-detail = 背景分頁無輸出多少秒後標記提醒（0 為停用）。
 schema-default-theme = 預設主題
 schema-default-theme-detail = 主題清單中作用中主題的名稱。
 

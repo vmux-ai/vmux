@@ -259,6 +259,9 @@ fn tab_strip_projection_resolves_render_state_before_ui_delivery() {
             url: "vmux://terminal/".into(),
             icon: Default::default(),
             is_done_unseen: false,
+            has_activity_unseen: false,
+            has_silence_unseen: false,
+            has_bell_unseen: false,
         }],
     };
     let header = HeaderState {

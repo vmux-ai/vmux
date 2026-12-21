@@ -10,6 +10,7 @@ pub use viewport::{ProcessCommandLifecycle, ProcessMode, ProcessSnapshot, Proces
 
 mod browser_command;
 mod capture;
+mod cell_format;
 mod driver;
 mod login_shell;
 mod plugin;

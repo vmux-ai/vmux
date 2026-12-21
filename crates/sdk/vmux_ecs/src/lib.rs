@@ -102,7 +102,7 @@ pub use menu_state::{
     MenuToggleCheckRequest, MenuTreeEntry,
 };
 #[cfg(feature = "contracts")]
-pub use notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify};
+pub use notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify, TerminalAlertUnseen};
 pub use number_field::{
     NumberFieldBoundsRequest, NumberFieldEntry, NumberFieldPlugin, NumberFieldSet,
     NumberFieldSetRequest, NumberFieldStepRequest,

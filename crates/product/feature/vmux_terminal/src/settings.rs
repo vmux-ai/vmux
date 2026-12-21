@@ -120,6 +120,9 @@ fn sync_close_confirmation(
     }
 }
 
+pub const DEFAULT_HISTORY_LIMIT: usize = 10_000;
+pub const MAX_HISTORY_LIMIT: usize = 100_000;
+
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Resource)]
 #[serde(default)]
 pub struct TerminalSettings {
@@ -140,6 +143,10 @@ pub struct TerminalSettings {
     pub confirm_close: bool,
     pub remain_on_exit: bool,
     pub startup_dir: Option<String>,
+    pub history_limit: usize,
+    pub osc52_clipboard: bool,
+    pub monitor_activity: bool,
+    pub monitor_silence_secs: u64,
 }
 
 impl Default for TerminalSettings {
@@ -158,6 +165,10 @@ impl Default for TerminalSettings {
             confirm_close: true,
             remain_on_exit: false,
             startup_dir: None,
+            history_limit: DEFAULT_HISTORY_LIMIT,
+            osc52_clipboard: true,
+            monitor_activity: false,
+            monitor_silence_secs: 0,
         }
     }
 }
@@ -165,7 +176,12 @@ impl Default for TerminalSettings {
 impl SettingsSection for TerminalSettings {
     const KEY: Option<&'static str> = Some("terminal");
 
+    fn normalize(&mut self) {
+        self.history_limit = self.history_limit.min(MAX_HISTORY_LIMIT);
+    }
+
     fn validate_update(&mut self, path: &str) -> Result<(), String> {
+        self.normalize();
         let default_name = self.default_theme.clone();
         if let Some(theme) = self.themes.iter_mut().find(|t| t.name == default_name) {
             match path {
@@ -187,7 +203,7 @@ impl SettingsSection for TerminalSettings {
             return Ok(Vec::new());
         }
         let mut fields = Vec::new();
-        let pairs: [(&str, Result<String, ron::Error>); 12] = [
+        let pairs: [(&str, Result<String, ron::Error>); 16] = [
             ("shell", ron::ser::to_string(&self.shell)),
             ("font_family", ron::ser::to_string(&self.font_family)),
             ("font_size", ron::ser::to_string(&self.font_size)),
@@ -203,6 +219,19 @@ impl SettingsSection for TerminalSettings {
             ("confirm_close", ron::ser::to_string(&self.confirm_close)),
             ("remain_on_exit", ron::ser::to_string(&self.remain_on_exit)),
             ("startup_dir", ron::ser::to_string(&self.startup_dir)),
+            ("history_limit", ron::ser::to_string(&self.history_limit)),
+            (
+                "osc52_clipboard",
+                ron::ser::to_string(&self.osc52_clipboard),
+            ),
+            (
+                "monitor_activity",
+                ron::ser::to_string(&self.monitor_activity),
+            ),
+            (
+                "monitor_silence_secs",
+                ron::ser::to_string(&self.monitor_silence_secs),
+            ),
         ];
         for (key, encoded) in pairs {
             if cur_json.get(key) != def_json.get(key) {

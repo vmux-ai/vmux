@@ -5,11 +5,13 @@ use vmux_api::input::KeyStroke;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_command::{ChordLookup, CommandInvocation, Keymap, KeymapOps};
 use vmux_ecs::service::ServiceRequest;
+use vmux_ecs::time::{Clock, ClockOps};
 use vmux_ecs::{JobWake, PageMetadata};
 use vmux_layout::pane::SynchronizePanes;
 use vmux_layout::tab::TabHierarchy;
 
-use super::{CopyModeKeyMapper, TerminalInput, TerminalPlugin};
+use super::input_codec::{BracketedPaste, KeyCodeParser, KeyStrokeCodec};
+use super::{CopyModeKeyMapper, TerminalPlugin};
 use crate::host::link::LinkPlugin;
 use crate::host::mouse::{MousePlugin, TerminalMouseState};
 use crate::host::process_control::ProcessControlPlugin;
@@ -118,28 +120,42 @@ struct ShortcutResolution {
     command: Option<String>,
 }
 
-impl From<(&mut TerminalShortcutState, &KeyStroke, &Keymap)> for ShortcutResolution {
-    fn from((state, event, map): (&mut TerminalShortcutState, &KeyStroke, &Keymap)) -> Self {
-        let Some(combo) = TerminalInput::shortcut(event) else {
+impl
+    From<(
+        &mut TerminalShortcutState,
+        &KeyStroke,
+        &Keymap,
+        Option<Instant>,
+    )> for ShortcutResolution
+{
+    fn from(
+        (state, event, map, now): (
+            &mut TerminalShortcutState,
+            &KeyStroke,
+            &Keymap,
+            Option<Instant>,
+        ),
+    ) -> Self {
+        let Some(combo) = KeyStrokeCodec(event).shortcut() else {
             return Self {
                 consumed: false,
                 command: None,
             };
         };
-        let now = Instant::now();
         let timeout_ms = if state.repeating {
             map.repeat_timeout_ms
         } else {
             map.chord_timeout_ms
         };
-        if let Some((_, started)) = state.pending_prefix.as_ref()
-            && now.duration_since(*started) > Duration::from_millis(timeout_ms)
+        if let Some(now) = now
+            && state.pending_prefix.is_some_and(|(_, started)| {
+                now.duration_since(started) > Duration::from_millis(timeout_ms)
+            })
         {
             state.pending_prefix = None;
             state.repeating = false;
         }
-
-        if let Some((prefix, _)) = state.pending_prefix {
+        if let Some((prefix, started)) = state.pending_prefix {
             if combo.is_bare_escape() {
                 state.pending_prefix = None;
                 state.repeating = false;
@@ -148,9 +164,10 @@ impl From<(&mut TerminalShortcutState, &KeyStroke, &Keymap)> for ShortcutResolut
                     command: None,
                 };
             }
+            let stamp = now.unwrap_or(started);
             if state.repeating {
                 if combo == prefix {
-                    state.pending_prefix = Some((prefix, now));
+                    state.pending_prefix = Some((prefix, stamp));
                     state.repeating = false;
                     return Self {
                         consumed: true,
@@ -161,7 +178,7 @@ impl From<(&mut TerminalShortcutState, &KeyStroke, &Keymap)> for ShortcutResolut
                     && matched.repeatable
                     && map.repeat_timeout_ms > 0
                 {
-                    state.pending_prefix = Some((prefix, now));
+                    state.pending_prefix = Some((prefix, stamp));
                     state.repeating = true;
                     return Self {
                         consumed: true,
@@ -172,7 +189,7 @@ impl From<(&mut TerminalShortcutState, &KeyStroke, &Keymap)> for ShortcutResolut
                 state.repeating = false;
             } else if let Some(matched) = ChordLookup::from((map, prefix, combo)).0 {
                 if matched.repeatable && map.repeat_timeout_ms > 0 {
-                    state.pending_prefix = Some((prefix, now));
+                    state.pending_prefix = Some((prefix, stamp));
                     state.repeating = true;
                 } else {
                     state.pending_prefix = None;
@@ -187,25 +204,24 @@ impl From<(&mut TerminalShortcutState, &KeyStroke, &Keymap)> for ShortcutResolut
                 state.repeating = false;
             }
         }
-
-        if let Some(cmd) = KeymapOps(map).direct(&combo)
-            && (combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key)
+        if (combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key)
+            && let Some(cmd) = KeymapOps(map).direct(&combo)
         {
             return Self {
                 consumed: true,
                 command: Some(cmd),
             };
         }
-
         if KeymapOps(map).has_chord_prefix(&combo) {
-            state.pending_prefix = Some((combo, now));
+            if let Some(now) = now {
+                state.pending_prefix = Some((combo, now));
+            }
             state.repeating = false;
             return Self {
                 consumed: true,
                 command: None,
             };
         }
-
         Self {
             consumed: false,
             command: None,
@@ -260,6 +276,7 @@ impl SynchronizedInput<'_, '_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn term_key(
     trigger: On<vmux_ecs::UiEvent<KeyStroke>>,
     mut terminals: Query<
@@ -274,6 +291,7 @@ fn term_key(
         With<Terminal>,
     >,
     keymap: Single<&Keymap>,
+    clock: Option<Res<Clock>>,
     mut command_invocations: MessageWriter<CommandInvocation>,
     user_q: Query<Entity, With<vmux_ecs::team::User>>,
     wake: Option<Res<JobWake>>,
@@ -284,8 +302,9 @@ fn term_key(
     let Ok((_, pid, mut mode, mut copy_mode, mut shortcuts, _)) = terminals.get_mut(entity) else {
         return;
     };
+    let now = clock.as_deref().map(|clock| ClockOps(clock).now());
     let ShortcutResolution { consumed, command } =
-        ShortcutResolution::from((&mut *shortcuts, event, *keymap));
+        ShortcutResolution::from((&mut *shortcuts, event, *keymap, now));
     if let Some(id) = command {
         let caller = user_q.single().unwrap_or(Entity::PLACEHOLDER);
         command_invocations.write(CommandInvocation::new(caller, id));
@@ -304,7 +323,7 @@ fn term_key(
         match event.code.as_str() {
             "KeyV" => {
                 let can_paste = !CopyModeKeyMapper(&mut copy_mode).is_active_with(&mode);
-                if can_paste && let Some(data) = TerminalInput::paste() {
+                if can_paste && let Some(data) = BracketedPaste::from_clipboard() {
                     input.write_bytes(entity, process_id, data, &terminals);
                 }
                 return;
@@ -322,15 +341,15 @@ fn term_key(
     }
 
     if CopyModeKeyMapper(&mut copy_mode).is_active_with(&mode) {
-        let key = TerminalInput::key(event);
+        let key = KeyStrokeCodec(event).key();
         let mapped = CopyModeKeyMapper(&mut copy_mode).map_keys(CopyModeKeyInput {
             key: &key,
-            key_code: TerminalInput::key_code(&event.code),
+            key_code: KeyCodeParser(&event.code).parse(),
             ctrl: event.mods.ctrl,
             shift: event.mods.shift,
         });
         for k in mapped {
-            if CopyModeKeyMapper::key_exits(k) {
+            if CopyModeKeyMapper::key_exits(&k) {
                 CopyModeState(&mut copy_mode).set(false);
                 mode.copy_mode = false;
             }
@@ -344,7 +363,7 @@ fn term_key(
         return;
     }
 
-    let data = TerminalInput::bytes(event);
+    let data = KeyStrokeCodec(event).bytes();
     if !data.is_empty() {
         input.write_bytes(entity, process_id, data, &terminals);
     }
@@ -377,7 +396,7 @@ mod tests {
         let keymap = Keymap::defaults_with(&definitions);
 
         assert_eq!(
-            ShortcutResolution::from((&mut state, &event, &keymap)),
+            ShortcutResolution::from((&mut state, &event, &keymap, Some(Instant::now()))),
             ShortcutResolution {
                 consumed: true,
                 command: Some("command_bar_edit_page".to_string()),
@@ -407,7 +426,7 @@ mod tests {
         let keymap = Keymap::defaults_with(&definitions);
 
         assert_eq!(
-            ShortcutResolution::from((&mut state, &event, &keymap)),
+            ShortcutResolution::from((&mut state, &event, &keymap, Some(Instant::now()))),
             ShortcutResolution {
                 consumed: true,
                 command: Some("toggle_layout".to_string()),
@@ -463,16 +482,17 @@ mod tests {
             ..Default::default()
         };
 
+        let now = Some(Instant::now());
         let mut state = TerminalShortcutState::default();
         assert_eq!(
-            ShortcutResolution::from((&mut state, &ctrl_b, &keymap)),
+            ShortcutResolution::from((&mut state, &ctrl_b, &keymap, now)),
             ShortcutResolution {
                 consumed: true,
                 command: None,
             }
         );
         assert_eq!(
-            ShortcutResolution::from((&mut state, &key_h, &keymap)),
+            ShortcutResolution::from((&mut state, &key_h, &keymap, now)),
             ShortcutResolution {
                 consumed: true,
                 command: Some("select_pane_left".into()),
@@ -480,14 +500,14 @@ mod tests {
         );
         assert!(state.repeating);
         assert_eq!(
-            ShortcutResolution::from((&mut state, &key_h, &keymap)),
+            ShortcutResolution::from((&mut state, &key_h, &keymap, now)),
             ShortcutResolution {
                 consumed: true,
                 command: Some("select_pane_left".into()),
             }
         );
         assert_eq!(
-            ShortcutResolution::from((&mut state, &key_esc, &keymap)),
+            ShortcutResolution::from((&mut state, &key_esc, &keymap, now)),
             ShortcutResolution {
                 consumed: true,
                 command: None,
@@ -495,7 +515,7 @@ mod tests {
         );
         assert!(!state.repeating);
         assert_eq!(
-            ShortcutResolution::from((&mut state, &key_h, &keymap)),
+            ShortcutResolution::from((&mut state, &key_h, &keymap, now)),
             ShortcutResolution {
                 consumed: false,
                 command: None,
@@ -518,7 +538,7 @@ mod tests {
                 TerminalShortcutState {
                     pending_prefix: Some((
                         vmux_command::KeyCombo::parse("Ctrl+b").unwrap(),
-                        Instant::now(),
+                        std::time::Instant::now(),
                     )),
                     repeating: true,
                 },

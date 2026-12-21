@@ -21,13 +21,13 @@ impl TuiModals<'_, '_> {
         boot: &BootConfig,
         projection: &LayoutProjection,
         select_requests: &mut MessageWriter<SelectRequest>,
-    ) {
+    ) -> bool {
         if hits.sidebar_x_end > 0 && mouse.col == hits.sidebar_x_end {
             let width = FrameRenderer::clamp_sidebar_width(display.cols, hits.sidebar_x_end);
             sidebar_drag.active = Some(width);
             display.sidebar_width = Some(width);
             display.full_clear = true;
-            return;
+            return true;
         }
         if Some(mouse.row) == hits.tab_row {
             for (start, end, id) in &hits.tab_ranges {
@@ -39,7 +39,7 @@ impl TuiModals<'_, '_> {
                         });
                     }
                     display.full_clear = true;
-                    return;
+                    return true;
                 }
             }
             if let Some((start, end)) = hits.new_tab_range
@@ -53,21 +53,22 @@ impl TuiModals<'_, '_> {
                     });
                 }
                 display.full_clear = true;
-                return;
+                return true;
             }
         }
         if hits.sidebar_x_end > 0 && mouse.col < hits.sidebar_x_end {
             self.handle_sidebar_click(mouse.row, display, hits, boot, projection, select_requests);
-            return;
+            return true;
         }
         if Self::start_pane_drag(mouse, hits, projection, pane_drag) {
             display.full_clear = true;
-            return;
+            return true;
         }
         if let Some((entity, pane)) = self.pane_at(mouse.col, mouse.row)
             && !pane.focused
         {
             self.select_pane(entity, None, projection, select_requests);
         }
+        false
     }
 }

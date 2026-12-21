@@ -23,6 +23,13 @@ pub struct OsNotify {
 #[derive(Component)]
 pub struct AgentDoneUnseen;
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TerminalAlertUnseen {
+    pub activity: bool,
+    pub silence: bool,
+    pub bell: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

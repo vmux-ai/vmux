@@ -6,6 +6,12 @@ pub use component::{
     TerminalUiStateUpdates,
 };
 pub use contract::TerminalContractPlugin;
+pub use paste_buffer::{
+    BufferPickerOpenRequested, ChooseBufferRequest, DeleteBufferRequest,
+    DeletePasteBufferEntityRequest, ListBuffersRequest, MAX_PASTE_BUFFERS, PasteBuffer,
+    PasteBufferContent, PasteBufferEntityRequest, PasteBufferPreview, PasteBufferRequest,
+    PasteBufferStack, PushPasteBuffer,
+};
 pub use pipe_pane::PipePaneState;
 pub use plugin::{
     AwaitingProcessCreated, CommandLifecycleEvent, DetachOnRemove, OscTitleChanged,
@@ -26,12 +32,15 @@ pub(crate) mod component;
 pub(crate) mod contract;
 mod daemon_send;
 mod directory;
+mod focus;
 mod highlight;
 pub(crate) mod host_quote;
 mod input_queue;
 pub(crate) mod launch;
 mod loading;
+mod monitor;
 mod mouse;
+pub(crate) mod paste_buffer;
 pub(crate) mod pid;
 mod pipe_pane;
 pub(crate) mod plugin;

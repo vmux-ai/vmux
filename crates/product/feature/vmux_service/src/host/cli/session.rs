@@ -201,6 +201,7 @@ fn create(
                         cols,
                         rows,
                         persistent: true,
+                        history_limit: None,
                     },
                 )
                 .await?;

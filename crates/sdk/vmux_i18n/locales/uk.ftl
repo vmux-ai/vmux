@@ -499,6 +499,13 @@ schema-confirm-close = Підтверджувати закриття
 schema-confirm-close-detail = Запитувати підтвердження перед закриттям термінала із запущеним процесом.
 schema-remain-on-exit = Залишати після завершення
 schema-remain-on-exit-detail = Залишати панелі термінала відкритими після завершення процесу.
+schema-history-limit = Ліміт історії прокручування
+schema-osc52-clipboard = Дозволити запис у буфер OSC 52
+schema-osc52-clipboard-detail = Дозволяє термінальним програмам записувати в буфер обміну через OSC 52 (читання завжди вимкнено).
+schema-monitor-activity = Відстежувати активність вкладок
+schema-monitor-activity-detail = Показувати індикатор на фонових вкладках при появі виводу терміналу.
+schema-monitor-silence-secs = Таймаут тиші
+schema-monitor-silence-secs-detail = Секунд бездіяльності до позначення фонової вкладки (0 — вимкнено).
 schema-default-theme = Типова тема
 schema-default-theme-detail = Назва активної теми зі списку тем.
 

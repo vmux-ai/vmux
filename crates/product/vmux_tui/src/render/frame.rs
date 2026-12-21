@@ -4,12 +4,16 @@ use bevy::prelude::Entity;
 use vmux_layout::state::LayoutUiState;
 use vmux_setting::state::SettingsUiState;
 
+use crate::input::TuiCopyModePrompt;
 use crate::navigator::{FileNavigator, NavigatorRenderer};
-use crate::session::{CommandPromptModal, PaneDragTarget, SpacePickerModal};
+use crate::session::{
+    CommandPromptModal, PaneDragTarget, PasteBufferPickerModal, SpacePickerModal,
+};
 use crate::settings::{SettingsModal, SettingsRenderer};
 use crate::theme::{BarPosition, Palette, Theme, ThemePreset};
 use crate::world::{Divider, FindWindowEntry, PaneView, Rect, TreeEntry};
 
+use super::buffer_picker::{BufferPickerRenderer, CopyModePromptRenderer, PasteBufferRow};
 use super::command_prompt::CommandPromptRenderer;
 use super::tree_picker::{FindWindowCanvas, OverlayFrameCanvas, TreePickerCanvas};
 use super::{FrameRenderer, HitMap};
@@ -28,23 +32,7 @@ impl FramePowerOverlays {
         self.tree_picker.is_some() || self.find_window.is_some() || self.rename_tab.is_some()
     }
 
-    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-    pub(super) fn draw_overlays(
-        &self,
-        out: &mut String,
-        ws: Rect,
-        panes: &[PaneView],
-        dims: (u16, u16),
-        theme: Theme,
-        modals: (
-            Option<(&SettingsModal, &SettingsUiState)>,
-            Option<&FileNavigator>,
-            Option<&CommandPromptModal>,
-        ),
-        hits: &mut HitMap,
-    ) {
-        let (cols, rows) = dims;
-        let (settings_modal, navigator, command_prompt) = modals;
+    pub(super) fn draw(&self, out: &mut String, ws: Rect, panes: &[PaneView], theme: Theme) {
         if let Some(pane_ids) = self.display_panes.as_deref() {
             OverlayFrameCanvas { out, theme }.draw_display_panes(pane_ids, panes);
         }
@@ -57,14 +45,67 @@ impl FramePowerOverlays {
         if let Some(draft) = self.rename_tab.as_deref() {
             OverlayFrameCanvas { out, theme }.draw_rename_tab(ws, draft);
         }
-        if let Some((modal, settings_ui)) = settings_modal {
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct FrameOverlays<'a> {
+    pub(crate) space_picker: Option<&'a SpacePickerModal>,
+    pub(crate) command_prompt: Option<&'a CommandPromptModal>,
+    pub(crate) copy_mode_prompt: Option<&'a TuiCopyModePrompt>,
+    pub(crate) buffer_picker: Option<(&'a PasteBufferPickerModal, &'a [PasteBufferRow])>,
+    pub(crate) settings_modal: Option<(&'a SettingsModal, &'a SettingsUiState)>,
+    pub(crate) navigator: Option<&'a FileNavigator>,
+    pub(crate) power: FramePowerOverlays,
+}
+
+impl FrameOverlays<'_> {
+    fn has_any(&self) -> bool {
+        self.space_picker.is_some()
+            || self.command_prompt.is_some()
+            || self.copy_mode_prompt.is_some()
+            || self.buffer_picker.is_some()
+            || self.settings_modal.is_some()
+            || self.navigator.is_some()
+            || self.power.has_modal()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw(
+        &self,
+        out: &mut String,
+        ws: Rect,
+        panes: &[PaneView],
+        ui: &LayoutUiState,
+        cols: u16,
+        rows: u16,
+        show_leader: bool,
+        theme: Theme,
+        hits: &mut HitMap,
+    ) {
+        if let Some(picker) = self.space_picker {
+            FrameRenderer::draw_space_switcher(out, ws, ui, picker, theme);
+        }
+        self.power.draw(out, ws, panes, theme);
+        if let Some((modal, settings_ui)) = self.settings_modal {
             SettingsRenderer(modal).draw(out, ws, settings_ui, theme, hits);
         }
-        if let Some(nav) = navigator {
+        if let Some(nav) = self.navigator {
             NavigatorRenderer(nav).draw(out, ws, theme, hits);
         }
-        if let Some(prompt) = command_prompt {
+        if let Some((picker, buffers)) = self.buffer_picker {
+            BufferPickerRenderer {
+                selected: picker.selected,
+                buffers,
+            }
+            .draw(out, ws, theme);
+        }
+        if let Some(prompt) = self.command_prompt {
             CommandPromptRenderer(prompt).draw(out, cols, rows, theme);
+        } else if let Some(prompt) = self.copy_mode_prompt {
+            CopyModePromptRenderer(prompt).draw(out, cols, rows, theme);
+        } else if show_leader {
+            FrameRenderer::draw_leader_overlay(out, cols, rows, theme);
         }
     }
 }
@@ -87,11 +128,7 @@ impl FrameRenderer<'_> {
         cols: u16,
         rows: u16,
         leader: bool,
-        space_picker: Option<&SpacePickerModal>,
-        command_prompt: Option<&CommandPromptModal>,
-        settings_modal: Option<(&SettingsModal, &SettingsUiState)>,
-        navigator: Option<&FileNavigator>,
-        power: &FramePowerOverlays,
+        overlays: FrameOverlays<'_>,
     ) -> (String, HitMap) {
         let theme = palette.map_or_else(
             || Theme::new(theme_preset, color),
@@ -121,7 +158,7 @@ impl FrameRenderer<'_> {
             Self::draw_sidebar(&mut out, side, ui, sidebar_dragging, theme, &mut hits);
         }
         if let Some(bar) = bar_r {
-            let sync = power.synchronized;
+            let sync = overlays.power.synchronized;
             Self::draw_tab_bar(&mut out, bar, ui, zoomed, sync, theme, &mut hits);
             let sr = Rect {
                 x: bar.x,
@@ -131,24 +168,22 @@ impl FrameRenderer<'_> {
             };
             Self::draw_status_bar(&mut out, sr, ui, panes, leader, sync, theme);
         }
-        let modals = (settings_modal, navigator, command_prompt);
-        let has_modal = space_picker.is_some()
-            || command_prompt.is_some()
-            || settings_modal.is_some()
-            || navigator.is_some()
-            || power.has_modal();
-        let cursor_pos = Self::draw_panes(&mut out, panes, pane_gap, theme, !has_modal);
+        let cursor_pos = Self::draw_panes(&mut out, panes, pane_gap, theme, !overlays.has_any());
         if !pane_gap {
             let foc = panes.iter().find(|p| p.focused).map(|p| p.rect);
             Self::draw_dividers(&mut out, ws, dividers, foc, dragged_panes, theme);
         }
-        if let Some(picker) = space_picker {
-            Self::draw_space_switcher(&mut out, ws, ui, picker, theme);
-        }
-        power.draw_overlays(&mut out, ws, panes, (cols, rows), theme, modals, &mut hits);
-        if command_prompt.is_none() && bar_r.is_none() && leader {
-            Self::draw_leader_overlay(&mut out, cols, rows, theme);
-        }
+        overlays.draw(
+            &mut out,
+            ws,
+            panes,
+            ui,
+            cols,
+            rows,
+            bar_r.is_none() && leader,
+            theme,
+            &mut hits,
+        );
         if let Some((cy, cx)) = cursor_pos {
             let _ = write!(out, "\x1b[{cy};{cx}H\x1b[?25h");
         }

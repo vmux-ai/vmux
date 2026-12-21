@@ -50,7 +50,9 @@ impl LinkDetector {
     }
 
     pub(super) fn annotate(&self, line: &mut TermLine) {
-        line.links.clear();
+        line.links
+            .retain(|link| LinkResolver::is_allowed_url(&link.url));
+        let osc8_links = line.links.clone();
 
         let mut text = String::with_capacity(line.spans.iter().map(|span| span.text.len()).sum());
         for span in &line.spans {
@@ -78,15 +80,22 @@ impl LinkDetector {
                 }
             }
         }
-        for (start, end, url) in detected.into_iter().take(Self::MAX_LINKS_PER_LINE) {
+        let remaining = Self::MAX_LINKS_PER_LINE.saturating_sub(line.links.len());
+        for (start, end, url) in detected.into_iter().take(remaining) {
             if let (Some(&(start_col, _)), Some(&(last_col, last_w))) =
                 (cols.get(start), cols.get(end - 1))
             {
-                line.links.push(LinkRange {
-                    start_col,
-                    end_col: last_col.saturating_add(last_w.max(1)).saturating_sub(1),
-                    url,
-                });
+                let end_col = last_col.saturating_add(last_w.max(1)).saturating_sub(1);
+                let overlaps = osc8_links
+                    .iter()
+                    .any(|existing| start_col <= existing.end_col && end_col >= existing.start_col);
+                if !overlaps {
+                    line.links.push(LinkRange {
+                        start_col,
+                        end_col,
+                        url,
+                    });
+                }
             }
         }
     }
@@ -139,6 +148,12 @@ struct LinkResolver<'a>(Option<&'a Path>);
 impl LinkResolver<'_> {
     fn is_allowed_url(token: &str) -> bool {
         if NavigationText::new(token).is_data_uri() {
+            return true;
+        }
+        if token
+            .get(..7)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("mailto:"))
+        {
             return true;
         }
         let Some((scheme, _)) = token.split_once("://") else {
@@ -370,5 +385,19 @@ mod tests {
         });
         app.update();
         assert!(app.world().resource::<Captured>().0.is_empty());
+    }
+
+    #[test]
+    fn preserves_osc8_hyperlinks_alongside_detected_links() {
+        let mut line = line_of("click here and https://b.com");
+        line.links.push(LinkRange {
+            start_col: 0,
+            end_col: 9,
+            url: "https://osc8.example".into(),
+        });
+        LinkDetector::new(None).annotate(&mut line);
+        assert_eq!(line.links.len(), 2);
+        assert_eq!(line.links[0].url, "https://osc8.example");
+        assert_eq!(line.links[1].url, "https://b.com");
     }
 }

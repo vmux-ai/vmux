@@ -7,6 +7,7 @@ use vmux_command::KeyCombo;
 pub(crate) struct TerminalMode {
     pub(crate) mouse_capture: bool,
     pub(crate) copy_mode: bool,
+    pub(crate) focus_reporting: bool,
 }
 
 #[derive(Component, Default)]
@@ -26,10 +27,24 @@ impl CopyModeState<'_> {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct CopyModeInputState {
     pub(crate) pending_key: Option<CopyModePendingKey>,
     pub(crate) count: Option<u16>,
+    pub(crate) prompt: Option<CopyModePrompt>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CopyModePromptKind {
+    SearchForward,
+    SearchBackward,
+    GotoLine,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CopyModePrompt {
+    pub(crate) kind: CopyModePromptKind,
+    pub(crate) input: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

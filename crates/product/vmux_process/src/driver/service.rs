@@ -2,9 +2,10 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use tokio::sync::{broadcast, mpsc};
-use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
+use vmux_api::protocol::{ClientMessage, CommandLifecycleKind, ProcessId, ServiceMessage};
 use vmux_transport::service::{RemoteFuture, ServiceProtocolConnection, ServiceProtocolDriver};
 
+use crate::viewport::{ProcessCommandLifecycle, ProcessUpdate};
 use crate::{ProcessLaunch, ProcessRuntime};
 
 pub struct ProcessService {
@@ -102,6 +103,7 @@ impl ProcessConnectionMut<'_> {
                 cols,
                 rows,
                 persistent,
+                history_limit,
             } => {
                 ProcessConnectionMut(self.0)
                     .create_process(
@@ -114,6 +116,7 @@ impl ProcessConnectionMut<'_> {
                             cols: cols.clamp(1, 1000),
                             rows: rows.clamp(1, 500),
                             keep_after_exit: false,
+                            history_limit: history_limit.map(|v| v as usize),
                         },
                         persistent,
                     )
@@ -203,7 +206,13 @@ impl ProcessConnectionMut<'_> {
             }
             ClientMessage::RequestSnapshot { process_id } => {
                 let response = match self.0.processes.snapshot(process_id).await {
-                    Ok(snapshot) => snapshot.into_service_message(process_id),
+                    Ok(snapshot) => ServiceMessage::Snapshot {
+                        process_id,
+                        lines: snapshot.lines,
+                        cursor: snapshot.cursor,
+                        cols: snapshot.cols,
+                        rows: snapshot.rows,
+                    },
                     Err(_) => ServiceMessage::Error {
                         message: format!("process not found: {process_id}"),
                     },
@@ -302,10 +311,62 @@ impl ProcessConnectionMut<'_> {
             loop {
                 match updates.recv().await {
                     Ok(update) => {
-                        if outbound
-                            .send(update.into_service_message(process_id))
-                            .is_err()
-                        {
+                        let message = match update {
+                            ProcessUpdate::Viewport(patch) => ServiceMessage::ViewportPatch {
+                                process_id,
+                                changed_lines: patch.changed_lines,
+                                cursor: patch.cursor,
+                                cols: patch.cols,
+                                rows: patch.rows,
+                                selection: patch.selection,
+                                copy_mode: patch.copy_mode,
+                                full: patch.full,
+                                first_row: patch.first_row,
+                                total_rows: patch.total_rows,
+                                alt: patch.alt,
+                                mouse: patch.mouse,
+                                evicted_total: patch.evicted_total,
+                            },
+                            ProcessUpdate::Exited { exit_code } => ServiceMessage::ProcessExited {
+                                process_id,
+                                exit_code,
+                            },
+                            ProcessUpdate::Title(title) => {
+                                ServiceMessage::ProcessTitle { process_id, title }
+                            }
+                            ProcessUpdate::Directory { cwd, ready } => {
+                                ServiceMessage::ProcessDirectory {
+                                    process_id,
+                                    cwd,
+                                    ready,
+                                }
+                            }
+                            ProcessUpdate::Bell => ServiceMessage::Bell { process_id },
+                            ProcessUpdate::ClipboardWrite(text) => {
+                                ServiceMessage::ClipboardWrite { process_id, text }
+                            }
+                            ProcessUpdate::CommandLifecycle(lifecycle) => {
+                                ServiceMessage::CommandLifecycle {
+                                    process_id,
+                                    kind: match lifecycle {
+                                        ProcessCommandLifecycle::Started => {
+                                            CommandLifecycleKind::Started
+                                        }
+                                        ProcessCommandLifecycle::Ended { exit_code } => {
+                                            CommandLifecycleKind::Ended { exit_code }
+                                        }
+                                    },
+                                }
+                            }
+                            ProcessUpdate::Mode(mode) => ServiceMessage::TerminalMode {
+                                process_id,
+                                mouse_capture: mode.mouse_capture,
+                                copy_mode: mode.copy_mode,
+                                alt_screen: mode.alt_screen,
+                                focus_reporting: mode.focus_reporting,
+                            },
+                        };
+                        if outbound.send(message).is_err() {
                             break;
                         }
                     }

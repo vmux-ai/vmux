@@ -1,9 +1,9 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::notify::AgentDoneUnseen;
+use vmux_ecs::notify::{AgentDoneUnseen, TerminalAlertUnseen};
 use vmux_ecs::{PageIdentity, PageMetadata, UiStateWrite};
 
 use crate::cef::Browser;
@@ -56,6 +56,7 @@ pub struct TabProjectionData<'w, 's> {
         With<Browser>,
     >,
     done_agents: Query<'w, 's, Entity, With<AgentDoneUnseen>>,
+    terminal_alerts: Query<'w, 's, (Entity, &'static TerminalAlertUnseen)>,
 }
 
 impl TabProjectionData<'_, '_> {
@@ -99,6 +100,15 @@ impl TabProjectionData<'_, '_> {
             .iter()
             .filter_map(|agent| self.hierarchy.entity(agent))
             .collect::<HashSet<_>>();
+        let mut alert_tabs: HashMap<Entity, TerminalAlertUnseen> = HashMap::new();
+        for (entity, alert) in &self.terminal_alerts {
+            if let Some(tab_entity) = self.hierarchy.entity(entity) {
+                let entry = alert_tabs.entry(tab_entity).or_default();
+                entry.activity |= alert.activity;
+                entry.silence |= alert.silence;
+                entry.bell |= alert.bell;
+            }
+        }
         let ordered = match active_tab {
             Some(anchor) => self.hierarchy.siblings(anchor),
             None => Vec::new(),
@@ -123,6 +133,7 @@ impl TabProjectionData<'_, '_> {
             } else {
                 page_title
             };
+            let alerts = alert_tabs.get(&entity).copied().unwrap_or_default();
             rows.push(TabRow {
                 id: entity.to_bits().to_string(),
                 name: if tab.name.is_empty() {
@@ -136,6 +147,9 @@ impl TabProjectionData<'_, '_> {
                 url,
                 icon,
                 is_done_unseen: done_tabs.contains(&entity),
+                has_activity_unseen: alerts.activity,
+                has_silence_unseen: alerts.silence,
+                has_bell_unseen: alerts.bell,
             });
         }
         rows

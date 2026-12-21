@@ -33,14 +33,14 @@ impl CopyModeFind {
     }
 
     pub(super) fn resolve_key(
-        key: CopyModeKey,
+        key: &CopyModeKey,
         cur_col: u16,
         cur_row: u16,
         last_find: Option<Self>,
         emulator: &TerminalEmulator,
         cols: u16,
     ) -> Option<((u16, u16), Option<Self>)> {
-        let find = match key {
+        let find = match *key {
             CopyModeKey::FindForward(target) => {
                 Self::new(target, CopyModeFindDirection::Forward, false)
             }
@@ -150,17 +150,17 @@ mod tests {
         let mut emulator = TerminalEmulator::new(20, 2, writer, tx);
         TerminalEmulatorMut(&mut emulator).advance_term_only(b"foo_bar_baz");
         let ((col1, row1), last) =
-            CopyModeFind::resolve_key(CopyModeKey::TillForward('_'), 0, 0, None, &emulator, 20)
+            CopyModeFind::resolve_key(&CopyModeKey::TillForward('_'), 0, 0, None, &emulator, 20)
                 .unwrap();
         assert_eq!((col1, row1), (2, 0));
 
         let ((col2, row2), _) =
-            CopyModeFind::resolve_key(CopyModeKey::RepeatFind, col1, row1, last, &emulator, 20)
+            CopyModeFind::resolve_key(&CopyModeKey::RepeatFind, col1, row1, last, &emulator, 20)
                 .unwrap();
         assert_eq!((col2, row2), (6, 0));
 
         let ((col3, row3), _) = CopyModeFind::resolve_key(
-            CopyModeKey::RepeatFindReverse,
+            &CopyModeKey::RepeatFindReverse,
             col2,
             row2,
             last,

@@ -199,8 +199,16 @@ fn create(
             .map(|spawned| {
                 let (update_tx, _) = broadcast::channel(256);
                 let (raw_output_tx, _) = broadcast::channel(256);
-                let emulator =
-                    TerminalEmulator::new(cols, rows, spawned.writer.clone(), update_tx.clone());
+                let history_limit = launch
+                    .history_limit
+                    .unwrap_or(TerminalEmulator::DEFAULT_HISTORY_LIMIT);
+                let emulator = TerminalEmulator::with_history_limit(
+                    cols,
+                    rows,
+                    history_limit,
+                    spawned.writer.clone(),
+                    update_tx.clone(),
+                );
                 let created = ProcessCreated {
                     id: launch.id,
                     pid: spawned.pid,

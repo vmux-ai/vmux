@@ -410,11 +410,10 @@ mod tests {
             100,
             24,
             false,
-            None,
-            None,
-            None,
-            None,
-            &power,
+            crate::render::frame::FrameOverlays {
+                power,
+                ..Default::default()
+            },
         );
         assert!(frame.contains("SYNC"));
         assert!(frame.contains("[ 0 ]"));

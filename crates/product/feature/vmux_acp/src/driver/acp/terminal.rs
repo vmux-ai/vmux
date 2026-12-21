@@ -216,6 +216,7 @@ impl AcpDriver {
                 cols: AcpDriver::TERMINAL_COLS,
                 rows: AcpDriver::TERMINAL_ROWS,
                 keep_after_exit: true,
+                history_limit: None,
             })
             .await?;
         let id = created.id;

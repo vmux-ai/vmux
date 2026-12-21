@@ -1,4 +1,4 @@
-#[derive(Debug, Clone, Copy, PartialEq, Eq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub enum CopyModeKey {
     Left,
     Right,
@@ -34,6 +34,12 @@ pub enum CopyModeKey {
     PageDown,
     StartSelection,
     StartLineSelection,
+    ToggleBlockSelection,
+    SearchForward(String),
+    SearchBackward(String),
+    SearchNext,
+    SearchPrev,
+    GotoLine(u32),
     Copy,
     Exit,
 }
