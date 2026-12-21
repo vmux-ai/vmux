@@ -10,21 +10,7 @@ use vmux_ecs::{JsonArguments, ProcessAnchor};
 
 use crate::ToolInvocation;
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, SystemSet)]
-pub enum CliToolSet {
-    Decode,
-    DecodeFlush,
-    Route,
-    RouteFlush,
-    Start,
-    Poll,
-    PollFlush,
-    Format,
-    FormatFlush,
-    FormatFallback,
-    FormatFallbackFlush,
-    Finish,
-}
+pub use vmux_ecs::cli::CliToolSet;
 
 #[derive(Resource, Default, Clone, Debug)]
 pub struct CliEnvAnchor(pub Option<String>);
