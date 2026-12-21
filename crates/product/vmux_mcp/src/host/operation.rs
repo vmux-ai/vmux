@@ -86,7 +86,6 @@ fn request<R>(
             crate::presentation::PageStates::bind_state(&mut page, registry, store, operation_id);
             crate::presentation::PageStates::navigate_state(&mut page, &route);
             let generation = page.generation;
-            drop(page);
             pages.begin(target);
             generation
         }

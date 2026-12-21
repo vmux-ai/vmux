@@ -87,8 +87,6 @@ ron = { workspace = true, optional = true }
 rkyv = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 vmux_i18n = { version = "=0.0.35", path = "../../../sdk/vmux_i18n", optional = true, features = ["product"] }
-
-[target.'cfg(not(target_os = "ios"))'.dependencies]
 vmux_command = { version = "=0.0.35", path = "../vmux_command", optional = true }
 agent-client-protocol = { version = "1.0.1", optional = true }
 base64 = { version = "0.22", optional = true }

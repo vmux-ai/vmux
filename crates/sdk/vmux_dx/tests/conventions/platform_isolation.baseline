@@ -35,7 +35,6 @@ crates/product/vmux_browser/src/native_focus.rs|3
 crates/product/vmux_browser/src/page_backend.rs|1
 crates/product/vmux_mcp/src/cli_tools/mcp_finish.rs|2
 crates/product/vmux_mcp/src/connection/links.rs|2
-crates/product/vmux_mcp/src/lib.rs|10
 crates/product/vmux_mcp/src/mcp_oauth_storage.rs|1
 crates/product/vmux_process/src/driver/shell_integration.rs|1
 crates/product/vmux_tui/src/world.rs|1

@@ -1,4 +1,3 @@
-crates/product/feature/vmux_acp/Cargo.toml|not_ios|1
 crates/product/feature/vmux_annotation/Cargo.toml|not_ios|1
 crates/product/feature/vmux_command/Cargo.toml|any_ios_macos|1
 crates/product/feature/vmux_command/Cargo.toml|not_ios|1
@@ -6,10 +5,8 @@ crates/product/feature/vmux_container/Cargo.toml|any_ios_macos|1
 crates/product/feature/vmux_container/Cargo.toml|not_ios|1
 crates/product/feature/vmux_extension/Cargo.toml|not_ios|1
 crates/product/feature/vmux_input/Cargo.toml|not_ios|1
-crates/product/feature/vmux_knowledge/Cargo.toml|not_ios|1
 crates/product/feature/vmux_layout/Cargo.toml|any_ios_macos|1
 crates/product/feature/vmux_layout/Cargo.toml|not_ios|2
-crates/product/feature/vmux_service/Cargo.toml|not_ios|1
 crates/product/feature/vmux_setting/Cargo.toml|any_ios_macos|1
 crates/product/feature/vmux_setting/Cargo.toml|not_ios|1
 crates/product/feature/vmux_simulator/Cargo.toml|any_ios_macos|1
@@ -21,7 +18,5 @@ crates/product/feature/vmux_terminal/Cargo.toml|not_ios|2
 crates/product/feature/vmux_tool/Cargo.toml|not_ios|1
 crates/product/feature/vmux_vault/Cargo.toml|any_ios_macos|1
 crates/product/feature/vmux_vault/Cargo.toml|not_ios|1
-crates/product/vmux_mcp/Cargo.toml|any_ios_macos|1
-crates/product/vmux_mcp/Cargo.toml|not_ios|1
 crates/sdk/vmux_git/Cargo.toml|not_ios|1
 crates/sdk/vmux_window/Cargo.toml|not_ios|1

@@ -60,7 +60,6 @@ fn register(
             crate::presentation::PageStates::bind_state(&mut page, registry, store, operation_id);
             crate::presentation::PageStates::navigate_state(&mut page, &route);
             let generation = page.generation;
-            drop(page);
             pages.clear_mcp_draft(target);
             pages.begin(target);
             generation

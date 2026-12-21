@@ -22,7 +22,7 @@ struct DotfileProvider;
 
 impl Plugin for DotfileToolPlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(not(target_os = "ios"))]
+        #[cfg(feature = "host")]
         app.add_plugins((
             crate::dotfile_inventory::DotfileInventoryPlugin,
             crate::dotfile_ops::DotfileOperationsPlugin,
@@ -63,11 +63,11 @@ fn spawn_provider(mut commands: Commands) {
             DotfileProvider,
         ))
         .id();
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(feature = "host")]
     commands
         .entity(provider)
         .insert(vmux_tool::observation::Handler);
-    #[cfg(target_os = "ios")]
+    #[cfg(not(feature = "host"))]
     let _ = provider;
 }
 
@@ -333,6 +333,7 @@ fn complete_adoption(
 #[derive(EcsComponent, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DiscoverDotfilePackages;
 
+#[cfg(feature = "host")]
 #[derive(EcsComponent, Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct DiscoveredDotfilePackages {
     pub(crate) packages: Vec<String>,
@@ -424,6 +425,7 @@ impl UnlinkDotfilePackage {
     }
 }
 
+#[cfg(feature = "host")]
 #[derive(EcsComponent, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct UnlinkedDotfilePackage {
     pub(crate) files: usize,
@@ -432,6 +434,7 @@ pub(super) struct UnlinkedDotfilePackage {
 #[derive(EcsComponent, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ApplyEnabledDotfiles;
 
+#[cfg(feature = "host")]
 #[derive(EcsComponent, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct AppliedEnabledDotfiles {
     pub(crate) files: usize,
