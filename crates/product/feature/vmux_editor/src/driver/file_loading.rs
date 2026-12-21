@@ -1,11 +1,11 @@
 use std::fs::OpenOptions;
 use std::io::{self, Read};
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use vmux_ecs::event::FileDirEntry;
 use vmux_job::Job;
+
+use crate::platform::{EditorPlatform, Host};
 
 #[derive(Clone)]
 pub(crate) struct Inspect {
@@ -71,8 +71,7 @@ impl Job for Bytes {
     fn run(self) -> Self::Output {
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NONBLOCK);
+        Host::apply_nonblock(&mut options);
         let file = options.open(&self.path)?;
         if !file.metadata()?.file_type().is_file() {
             return Err(io::Error::new(

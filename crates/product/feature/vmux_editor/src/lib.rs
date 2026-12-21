@@ -37,5 +37,7 @@ pub mod ui;
 pub(crate) mod driver;
 #[cfg(all(feature = "host", not(target_os = "ios")))]
 pub mod host;
+#[cfg(all(feature = "host", not(target_os = "ios")))]
+pub(crate) mod platform;
 #[cfg(all(any(feature = "tool", feature = "host"), not(target_os = "ios")))]
 pub mod tool;

@@ -19,6 +19,7 @@ use crate::host::file_lifecycle::{EditorFileLoadedSet, FileDir};
 use crate::host::highlight::HighlightScheme;
 use crate::host::preview::PreviewBuilder;
 use crate::host::status::FileInitialMetaSent;
+use crate::platform::{EditorPlatform, Host};
 
 pub(crate) struct MediaPlugin;
 
@@ -378,19 +379,7 @@ fn file_open_external(
     if file.path != path {
         return;
     }
-    let mut command = if cfg!(target_os = "macos") {
-        let mut cmd = std::process::Command::new("open");
-        cmd.arg(&path);
-        cmd
-    } else if cfg!(target_os = "windows") {
-        let mut cmd = std::process::Command::new("rundll32.exe");
-        cmd.arg("url.dll,FileProtocolHandler").arg(&path);
-        cmd
-    } else {
-        let mut cmd = std::process::Command::new("xdg-open");
-        cmd.arg(&path);
-        cmd
-    };
+    let mut command = Host::open_external_command(&path);
     if let Ok(mut child) = command.spawn() {
         let _ = std::thread::Builder::new()
             .name("vmux-open-external".into())

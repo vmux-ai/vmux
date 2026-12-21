@@ -4,6 +4,7 @@ use serde_json::Value;
 use vmux_ecs::event::{DiagSeverity, FileDiagnostic};
 
 use crate::lsp::registry::{LintFormat, LinterSpec};
+use crate::platform::{EditorPlatform, Host};
 
 impl LintFormat {
     fn diag(
@@ -148,16 +149,9 @@ impl LinterSpec {
             .arg("--")
             .arg(path)
             .env("PATH", path_env);
-        #[cfg(unix)]
-        let Ok(output) = vmux_job::process::BoundedProcess::run_output(
-            command,
-            Self::TIMEOUT,
-            Self::MAX_OUTPUT_BYTES as usize,
-        ) else {
-            return Vec::new();
-        };
-        #[cfg(not(unix))]
-        let Ok(output) = command.stdin(std::process::Stdio::null()).output() else {
+        let Some(output) =
+            Host::run_linter_command(command, Self::TIMEOUT, Self::MAX_OUTPUT_BYTES as usize)
+        else {
             return Vec::new();
         };
         let (status, stdout, stderr) = (output.status, output.stdout, output.stderr);
