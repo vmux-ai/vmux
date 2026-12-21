@@ -1,8 +1,8 @@
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use vmux_path::{AtomicFile, BoundedFile};
+
+use crate::platform::{Platform, ProfilePlatform};
 
 pub(crate) struct ProfileFsDriver;
 
@@ -48,10 +48,7 @@ impl ProfileFsDriver {
             }
         }
         if let Some(source) = source {
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(source.file_name().unwrap(), destination)?;
-            #[cfg(not(unix))]
-            let _ = source;
+            Platform::create_browser_profile_link(&source, destination)?;
         }
         Ok(())
     }
@@ -81,8 +78,7 @@ impl ProfileFsDriver {
             return Err("MCP credential path has no parent".to_string());
         };
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        #[cfg(unix)]
-        Self::restrict_directory(parent).map_err(|error| error.to_string())?;
+        Platform::restrict_directory(parent).map_err(|error| error.to_string())?;
         AtomicFile::write_private(path, bytes).map_err(|error| error.to_string())
     }
 
@@ -94,21 +90,16 @@ impl ProfileFsDriver {
             ));
         };
         std::fs::create_dir_all(parent)?;
-        Self::restrict_directory(root)?;
-        Self::restrict_directory(parent)?;
+        Platform::restrict_directory(root)?;
+        Platform::restrict_directory(parent)?;
         AtomicFile::write_private(path, bytes)
-    }
-
-    #[cfg(unix)]
-    fn restrict_directory(path: &Path) -> std::io::Result<()> {
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
     }
 }
 
 #[cfg(test)]
 mod tests {
     #[cfg(unix)]
-    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     use super::*;
 

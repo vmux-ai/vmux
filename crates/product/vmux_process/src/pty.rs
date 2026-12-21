@@ -1,6 +1,4 @@
 use std::io::Write;
-#[cfg(unix)]
-use std::os::fd::OwnedFd;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -15,8 +13,8 @@ use tokio::task::JoinHandle;
 use vmux_api::protocol::ProcessId;
 use vmux_profile::ServicePaths;
 
-use crate::driver::pty_reader::PtyReader;
 use crate::driver::pty_spawn::PtySpawn;
+use crate::platform::{Platform, PlatformPtyReaderState, ProcessPlatform};
 use crate::shell_integration::{ShellInput, ShellIntegrationIo};
 
 #[derive(Component)]
@@ -129,9 +127,8 @@ impl SpawnedChildGuard {
     }
 
     fn terminate(child: &mut dyn portable_pty::Child) -> Option<i32> {
-        #[cfg(unix)]
         if let Some(pid) = child.process_id() {
-            vmux_job::process::ProcessGroup::kill_pid(pid);
+            Platform::kill_process_group(pid);
         }
         let _ = child.kill();
         loop {
@@ -156,10 +153,7 @@ pub(crate) struct NativePty {
     master: Option<Box<dyn MasterPty + Send>>,
     child: Box<dyn portable_pty::Child + Send + Sync>,
     pty_rx: mpsc::UnboundedReceiver<Vec<u8>>,
-    #[cfg(unix)]
-    pty_reader_in_flight: Arc<AtomicBool>,
-    #[cfg(unix)]
-    stop_tx: Option<OwnedFd>,
+    reader_state: PlatformPtyReaderState,
     reader_thread: Option<JoinHandle<()>>,
     exited: bool,
 }
@@ -190,11 +184,6 @@ impl NativePty {
             .master
             .try_clone_reader()
             .map_err(|e| format!("failed to clone PTY reader: {e}"))?;
-        #[cfg(unix)]
-        let reader_fd = pair
-            .master
-            .as_raw_fd()
-            .ok_or_else(|| "PTY master has no file descriptor".to_string())?;
         let writer = PtyInputWriter::new(Box::new(
             pair.master
                 .take_writer()
@@ -203,12 +192,14 @@ impl NativePty {
         drop(pair.slave);
 
         let (pty_tx, pty_rx) = mpsc::unbounded_channel();
-        #[cfg(unix)]
-        let (pty_reader_in_flight, stop_tx, reader_thread) =
-            PtyReader::spawn_unix(id, reader, reader_fd, pty_tx, wake_tx, reader_send_delay)?;
-        #[cfg(not(unix))]
-        let reader_thread =
-            PtyReader::spawn_fallback(id, reader, pty_tx, wake_tx, reader_send_delay)?;
+        let (reader_state, reader_thread) = Platform::spawn_pty_reader(
+            id,
+            pair.master.as_ref(),
+            reader,
+            pty_tx,
+            wake_tx,
+            reader_send_delay,
+        )?;
 
         Ok(SpawnedPty {
             pid,
@@ -217,10 +208,7 @@ impl NativePty {
                 master: Some(pair.master),
                 child: guard.0.take().unwrap(),
                 pty_rx,
-                #[cfg(unix)]
-                pty_reader_in_flight,
-                #[cfg(unix)]
-                stop_tx: Some(stop_tx),
+                reader_state,
                 reader_thread: Some(reader_thread),
                 exited: false,
             },
@@ -251,24 +239,7 @@ impl NativePty {
     }
 
     pub(crate) fn reader_drained(&self) -> bool {
-        #[cfg(unix)]
-        {
-            if self.pty_reader_in_flight.load(Ordering::Acquire) {
-                return false;
-            }
-            let Some(fd) = self.master.as_ref().and_then(|master| master.as_raw_fd()) else {
-                return true;
-            };
-            let mut available: libc::c_int = 0;
-            if unsafe { libc::ioctl(fd, libc::FIONREAD as _, &mut available) } < 0 {
-                return false;
-            }
-            available == 0 && !self.pty_reader_in_flight.load(Ordering::Acquire)
-        }
-        #[cfg(not(unix))]
-        {
-            true
-        }
+        Platform::is_pty_reader_drained(self.master.as_deref(), &self.reader_state)
     }
 
     pub(crate) fn try_wait(&mut self) -> Option<i32> {
@@ -293,16 +264,12 @@ impl NativePty {
     }
 
     pub(crate) fn drain_reader(&mut self) {
-        #[cfg(unix)]
-        {
-            drop(self.stop_tx.take());
-        }
-        self.pty_rx.close();
-        #[cfg(not(unix))]
-        drop(self.master.take());
-        PtyReader::join(self.reader_thread.take());
-        #[cfg(unix)]
-        drop(self.master.take());
+        Platform::drain_pty_reader(
+            &mut self.reader_state,
+            &mut self.pty_rx,
+            &mut self.master,
+            self.reader_thread.take(),
+        );
     }
 
     #[cfg(test)]

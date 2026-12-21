@@ -1,18 +1,6 @@
-use std::io::Read;
-use std::path::Path;
-use std::process::Command;
-#[cfg(not(unix))]
-use std::process::Stdio;
-#[cfg(not(unix))]
-use std::sync::mpsc;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
 
-use portable_pty::{CommandBuilder, NativePtySystem, PtySize, PtySystem};
-#[cfg(unix)]
-use vmux_job::process::{BoundedProcess, BoundedProcessOptions, ProcessGroup};
-
-const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
-const CAPTURE_MAX_BYTES: usize = 1024 * 1024;
+use crate::platform::{Platform, ProcessPlatform};
 
 pub(crate) struct LoginShellDriver;
 
@@ -27,7 +15,7 @@ impl LoginShellDriver {
         let mut rustup_home = None;
         for (key, value) in inherited {
             if key == "HOME" {
-                original_home = Some(std::path::PathBuf::from(value));
+                original_home = Some(PathBuf::from(value));
                 continue;
             }
             if key == "RUSTUP_HOME" {
@@ -102,190 +90,11 @@ impl LoginShellDriver {
         environment
     }
 
-    #[cfg(unix)]
     pub(crate) fn capture_via_pty(shell: &str, args: &[String]) -> Option<Vec<u8>> {
-        if vmux_job::BlockingCancellation::canceled() {
-            return None;
-        }
-        let pair = NativePtySystem::default()
-            .openpty(PtySize {
-                rows: 24,
-                cols: 80,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .ok()?;
-        let descriptor = pair.master.as_raw_fd()?;
-        let flags = unsafe { libc::fcntl(descriptor, libc::F_GETFL) };
-        if flags < 0
-            || unsafe { libc::fcntl(descriptor, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0
-        {
-            return None;
-        }
-        let mut reader = pair.master.try_clone_reader().ok()?;
-        let mut command = CommandBuilder::new(shell);
-        command.args(args);
-        for (key, value) in std::env::vars() {
-            command.env(key, value);
-        }
-        command.env("TERM", "xterm-256color");
-        if let Some(home) = std::env::var_os("HOME") {
-            command.cwd(home);
-        }
-        let mut child = pair.slave.spawn_command(command).ok()?;
-        drop(pair.slave);
-        let deadline = std::time::Instant::now() + CAPTURE_TIMEOUT;
-        let mut bytes = Vec::new();
-        let mut buffer = [0; 8192];
-        let mut accepted = true;
-        loop {
-            if vmux_job::BlockingCancellation::canceled() || std::time::Instant::now() >= deadline {
-                accepted = false;
-                break;
-            }
-            match reader.read(&mut buffer) {
-                Ok(0) => break,
-                Ok(count) => {
-                    if bytes.len().saturating_add(count) > CAPTURE_MAX_BYTES {
-                        accepted = false;
-                        break;
-                    }
-                    bytes.extend_from_slice(&buffer[..count]);
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                Err(error) if error.raw_os_error() == Some(libc::EIO) => break,
-                Err(_) => {
-                    accepted = false;
-                    break;
-                }
-            }
-        }
-        while accepted && child.try_wait().ok().flatten().is_none() {
-            if vmux_job::BlockingCancellation::canceled() || std::time::Instant::now() >= deadline {
-                accepted = false;
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        if !accepted {
-            drop(reader);
-            drop(pair.master);
-            if let Some(id) = child.process_id() {
-                ProcessGroup::kill_pid(id);
-            }
-            let _ = child.kill();
-            let _ = child.wait();
-            return None;
-        }
-        let _ = child.wait();
-        drop(reader);
-        drop(pair.master);
-        Some(bytes)
+        Platform::capture_via_pty(shell, args)
     }
 
-    #[cfg(not(unix))]
-    pub(crate) fn capture_via_pty(shell: &str, args: &[String]) -> Option<Vec<u8>> {
-        let pty_system = NativePtySystem::default();
-        let pair = pty_system
-            .openpty(PtySize {
-                rows: 24,
-                cols: 80,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .ok()?;
-        let reader = pair.master.try_clone_reader().ok()?;
-        let mut cmd = CommandBuilder::new(shell);
-        cmd.args(args);
-        for (key, value) in std::env::vars() {
-            cmd.env(key, value);
-        }
-        cmd.env("TERM", "xterm-256color");
-        if let Some(home) = std::env::var_os("HOME") {
-            cmd.cwd(home);
-        }
-        let mut child = pair.slave.spawn_command(cmd).ok()?;
-        drop(pair.slave);
-        let (tx, rx) = mpsc::channel();
-        if std::thread::Builder::new()
-            .name("login-shell-env-capture".to_string())
-            .spawn(move || {
-                let mut reader = reader.take(CAPTURE_MAX_BYTES as u64 + 1);
-                let mut buf = Vec::new();
-                let _ = reader.read_to_end(&mut buf);
-                let _ = tx.send(buf);
-            })
-            .is_err()
-        {
-            let _ = child.kill();
-            let _ = child.wait();
-            drop(pair.master);
-            return None;
-        }
-        let deadline = std::time::Instant::now() + CAPTURE_TIMEOUT;
-        let mut exited = false;
-        while std::time::Instant::now() < deadline {
-            if matches!(child.try_wait(), Ok(Some(_))) {
-                exited = true;
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        if !exited {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        drop(pair.master);
-        if !exited {
-            return None;
-        }
-        let remaining = deadline
-            .checked_duration_since(std::time::Instant::now())
-            .unwrap_or(Duration::from_millis(200))
-            .max(Duration::from_millis(200));
-        let bytes = rx.recv_timeout(remaining).ok()?;
-        if bytes.len() > CAPTURE_MAX_BYTES {
-            return None;
-        }
-        Some(bytes)
-    }
-
-    #[cfg(unix)]
     pub(crate) fn nu_config_paths(shell: &str) -> Option<(String, String)> {
-        let mut command = Command::new(shell);
-        command.args(["-c", "[$nu.env-path $nu.config-path] | to text"]);
-        let options = BoundedProcessOptions::new(CAPTURE_TIMEOUT, 16 * 1024)
-            .with_grace(Duration::ZERO)
-            .with_capture_stderr(false)
-            .with_kill_group_on_exit(false);
-        let output =
-            BoundedProcess::run(command, options, vmux_job::BlockingCancellation::canceled).ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        let text = String::from_utf8_lossy(&output.stdout);
-        let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
-        Some((lines.next()?.to_string(), lines.next()?.to_string()))
-    }
-
-    #[cfg(not(unix))]
-    pub(crate) fn nu_config_paths(shell: &str) -> Option<(String, String)> {
-        let output = Command::new(shell)
-            .args(["-c", "[$nu.env-path $nu.config-path] | to text"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        let text = String::from_utf8_lossy(&output.stdout);
-        let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
-        let env_path = lines.next()?.to_string();
-        let config_path = lines.next()?.to_string();
-        Some((env_path, config_path))
+        Platform::nu_config_paths(shell)
     }
 }

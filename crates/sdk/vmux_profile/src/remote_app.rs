@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use crate::Product;
+use crate::platform::{Platform, ProfilePlatform};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemoteAppPaths {
@@ -9,15 +10,7 @@ pub struct RemoteAppPaths {
 
 impl RemoteAppPaths {
     pub fn current() -> Option<Self> {
-        #[cfg(any(target_os = "macos", target_os = "ios"))]
-        let base = PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support");
-        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-        let base = std::env::var_os("XDG_DATA_HOME")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
-            })?;
+        let base = Platform::remote_app_data_base()?;
         Some(Self {
             root: base.join(Product::remote_data_name()),
         })

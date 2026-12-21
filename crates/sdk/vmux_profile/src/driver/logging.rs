@@ -1,7 +1,5 @@
 use std::fs::OpenOptions;
 use std::io::Write;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 
@@ -10,6 +8,7 @@ use tracing_appender::rolling::{Builder, Rotation};
 use tracing_subscriber::EnvFilter;
 
 use crate::ServicePaths;
+use crate::platform::{Platform, ProfilePlatform};
 
 pub struct RollingLog {
     dir: PathBuf,
@@ -146,8 +145,7 @@ impl PanicHook {
         }
         let mut options = OpenOptions::new();
         options.create(true).append(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Platform::apply_nofollow_nonblock(&mut options);
         if let Ok(mut file) = options.open(file_path)
             && file.metadata().is_ok_and(|metadata| metadata.is_file())
         {

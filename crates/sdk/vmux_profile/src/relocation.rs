@@ -1,23 +1,9 @@
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use std::ffi::CString;
 use std::ffi::OsString;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use std::fs::File;
 use std::io;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use std::os::unix::ffi::OsStrExt;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use std::os::unix::io::AsRawFd;
 use std::path::Path;
 
 use crate::driver::relocation::RelocationFsDriver;
-
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "macos")]
-mod macos;
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-mod other;
+use crate::platform::{Platform, ProfilePlatform};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EntryObservation {
@@ -65,12 +51,12 @@ impl NativeRelocation {
     }
 
     pub fn ensure_parent(path: &Path) -> io::Result<()> {
-        let Some(parent) = path.parent() else {
-            return Err(io::Error::new(
+        let parent = path.parent().ok_or_else(|| {
+            io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "relocation target has no parent directory",
-            ));
-        };
+            )
+        })?;
         RelocationFsDriver::create_dir_all(parent)
     }
 
@@ -97,51 +83,8 @@ impl NativeRelocation {
     pub fn read_display_name(path: &Path) -> io::Result<Option<String>> {
         RelocationFsDriver::read_display_name(path)
     }
-}
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-pub(super) struct DirectoryAnchor {
-    directory: File,
-    name: CString,
-}
-
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-impl DirectoryAnchor {
-    pub(super) fn open(path: &Path) -> io::Result<Self> {
-        let parent = path.parent().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "relocation path has no parent directory",
-            )
-        })?;
-        let file_name = path.file_name().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "relocation path has no final component",
-            )
-        })?;
-        let bytes = file_name.as_bytes();
-        if bytes.is_empty() || bytes.contains(&b'/') {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "relocation name must be directory-relative",
-            ));
-        }
-        let name = CString::new(bytes).map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "relocation name contains interior nul",
-            )
-        })?;
-        let directory = RelocationFsDriver::open_directory(parent)?;
-        Ok(Self { directory, name })
-    }
-
-    pub(super) fn raw_fd(&self) -> libc::c_int {
-        self.directory.as_raw_fd()
-    }
-
-    pub(super) fn name_ptr(&self) -> *const libc::c_char {
-        self.name.as_ptr()
+    pub fn relocate_no_replace(source: &Path, target: &Path) -> io::Result<()> {
+        Platform::relocate_no_replace(source, target)
     }
 }

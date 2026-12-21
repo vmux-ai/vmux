@@ -1,11 +1,8 @@
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use std::fs::File;
 use std::fs::OpenOptions;
 use std::io::{self, Read};
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
+use crate::platform::{Platform, ProfilePlatform};
 use crate::relocation::{DirectoryChild, EntryObservation};
 
 pub(crate) struct RelocationFsDriver;
@@ -72,8 +69,7 @@ impl RelocationFsDriver {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Platform::apply_nofollow_nonblock(&mut options);
         let file = match options.open(path) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -104,14 +100,6 @@ impl RelocationFsDriver {
         String::from_utf8(bytes)
             .map(Some)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-    }
-
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    pub(crate) fn open_directory(parent: &Path) -> io::Result<File> {
-        OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC)
-            .open(parent)
     }
 }
 

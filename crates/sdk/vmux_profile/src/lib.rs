@@ -21,6 +21,7 @@ mod isolation;
 mod lease;
 pub mod mcp_credentials;
 mod override_paths;
+mod platform;
 mod product;
 mod relocation;
 mod remote_app;
@@ -155,17 +156,7 @@ pub(crate) struct PlatformDataBase(pub(crate) PathBuf);
 
 impl PlatformDataBase {
     pub(crate) fn resolve(self) -> PathBuf {
-        #[cfg(target_os = "macos")]
-        {
-            self.0.join("Library/Application Support")
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            std::env::var_os("XDG_DATA_HOME")
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-                .unwrap_or_else(|| self.0.join(".local/share"))
-        }
+        <platform::Platform as platform::ProfilePlatform>::data_base(self.0)
     }
 }
 
