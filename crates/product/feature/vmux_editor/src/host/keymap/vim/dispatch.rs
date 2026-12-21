@@ -1,4 +1,5 @@
 use super::*;
+use crate::platform::{EditorPlatform, Host};
 
 impl VimInput<'_> {
     pub(super) fn dispatch(&mut self, k: &KeyInput) -> Vec<EditCommand> {
@@ -17,49 +18,13 @@ impl VimInput<'_> {
         cmds
     }
 
-    #[cfg(target_os = "macos")]
-    pub(super) fn desktop_shortcut(&mut self, k: &KeyInput) -> Option<Vec<EditCommand>> {
-        if !k.mods.meta || k.mods.ctrl || k.mods.alt {
-            return None;
-        }
-
-        let command = match k.key.to_ascii_lowercase().as_str() {
-            "c" => Some(EditCommand::Op {
-                operator: Operator::Yank,
-                target: Target::Selection,
-                register: None,
-            }),
-            "x" => Some(EditCommand::Op {
-                operator: Operator::Delete,
-                target: Target::Selection,
-                register: None,
-            }),
-            "v" => Some(EditCommand::Paste),
-            "a" => Some(EditCommand::Move(Motion::DocStart)),
-            "s" => Some(EditCommand::Save),
-            "z" if k.mods.shift => Some(EditCommand::Redo),
-            "z" => Some(EditCommand::Undo),
-            "y" => Some(EditCommand::Redo),
-            _ => None,
-        };
-        if let Some(command) = command {
-            self.reset();
-            return Some(if k.key.eq_ignore_ascii_case("a") {
-                vec![command, EditCommand::Select(Motion::DocEnd)]
-            } else {
-                vec![command]
-            });
-        }
-        None
-    }
-
     pub(super) fn dispatch_inner(&mut self, k: &KeyInput) -> Vec<EditCommand> {
         if let Some(command) = k.lsp_action() {
             self.reset();
             return vec![command];
         }
-        #[cfg(target_os = "macos")]
-        if let Some(commands) = self.desktop_shortcut(k) {
+        if let Some(commands) = Host::vim_desktop_shortcut(k) {
+            self.reset();
             return commands;
         }
         if let Some(commands) = self.control_shortcut(k) {

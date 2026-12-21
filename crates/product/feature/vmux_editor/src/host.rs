@@ -1,5 +1,6 @@
 use bevy_app::prelude::*;
 
+use crate::platform::{EditorPlatform, Host};
 pub use crate::tool::FileToolPlugin;
 pub use contract::ContractPlugin;
 pub use editor::FileView;
@@ -12,13 +13,7 @@ pub struct EditorPlugin;
 
 impl Plugin for EditorPlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
-        app.add_plugins((
-            crate::ui::FilePage::plugin(),
-            crate::ui::ProjectsPage::plugin(),
-            crate::ui::PdfPage::plugin(),
-            crate::ui::KnowledgePage::plugin(),
-        ));
+        Host::register_ui_pages(app);
         app.add_plugins((
             vmux_feature::settings::SettingsSectionPlugin::<crate::EditorSettings>::default(),
             ContractPlugin,

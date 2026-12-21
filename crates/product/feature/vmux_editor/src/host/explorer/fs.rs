@@ -1,6 +1,6 @@
-#[cfg(unix)]
-use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
+
+use crate::platform::{EditorPlatform, Host};
 
 struct RenameTarget<'a> {
     source: &'a Path,
@@ -22,15 +22,7 @@ impl RenameTarget<'_> {
         if !same_name {
             return false;
         }
-        #[cfg(unix)]
-        {
-            source_meta.dev() == target_meta.dev() && source_meta.ino() == target_meta.ino()
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = (source_meta, target_meta);
-            self.source.canonicalize().ok() == self.target.canonicalize().ok()
-        }
+        Host::same_file_entry(self.source, self.target, source_meta, target_meta)
     }
 }
 

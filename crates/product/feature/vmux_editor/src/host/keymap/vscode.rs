@@ -1,5 +1,6 @@
 use crate::edit::command::{EditCommand, EditMode, Motion, Operator, Target, VerticalDirection};
 use crate::keymap::{KeyInput, Keymap};
+use crate::platform::{EditorPlatform, Host};
 
 use EditCommand::*;
 
@@ -15,15 +16,6 @@ impl VscodeKeymap {
         }
     }
 
-    #[cfg(target_os = "macos")]
-    fn delete_to_line_end() -> EditCommand {
-        EditCommand::Op {
-            operator: Operator::Delete,
-            target: Target::Motion(Motion::LineEnd, 1),
-            register: None,
-        }
-    }
-
     fn move_or_select(motion: Motion, select: bool) -> Vec<EditCommand> {
         if select {
             vec![Select(motion)]
@@ -34,11 +26,7 @@ impl VscodeKeymap {
 
     fn handle_gui_chord(k: &KeyInput) -> Option<Vec<EditCommand>> {
         let m = &k.mods;
-        #[cfg(target_os = "macos")]
-        let gui = m.meta;
-        #[cfg(not(target_os = "macos"))]
-        let gui = m.meta || m.ctrl;
-        if !gui {
+        if !Host::vscode_gui_modifier(m) {
             return None;
         }
         if m.alt && !m.shift {
@@ -67,37 +55,6 @@ impl VscodeKeymap {
                 "z" if m.shift => Some(vec![Redo]),
                 "z" => Some(vec![Undo]),
                 "y" => Some(vec![Redo]),
-                _ => None,
-            };
-        }
-        None
-    }
-
-    #[cfg(target_os = "macos")]
-    fn handle_macos_chord(k: &KeyInput) -> Option<Vec<EditCommand>> {
-        let m = &k.mods;
-        let sel = m.shift;
-        if m.meta && !m.ctrl && !m.alt {
-            return match k.key.as_str() {
-                "ArrowLeft" => Some(Self::move_or_select(Motion::LineStart, sel)),
-                "ArrowRight" => Some(Self::move_or_select(Motion::LineEnd, sel)),
-                "ArrowUp" => Some(Self::move_or_select(Motion::DocStart, sel)),
-                "ArrowDown" => Some(Self::move_or_select(Motion::DocEnd, sel)),
-                _ => None,
-            };
-        }
-        if m.ctrl && !m.meta && !m.alt {
-            return match k.key.as_str() {
-                "a" | "A" => Some(Self::move_or_select(Motion::LineStart, sel)),
-                "e" | "E" => Some(Self::move_or_select(Motion::LineEnd, sel)),
-                "f" | "F" => Some(Self::move_or_select(Motion::Right, sel)),
-                "b" | "B" => Some(Self::move_or_select(Motion::Left, sel)),
-                "n" | "N" => Some(Self::move_or_select(Motion::Down, sel)),
-                "p" | "P" => Some(Self::move_or_select(Motion::Up, sel)),
-                "d" | "D" => Some(vec![DeleteForward]),
-                "h" | "H" => Some(vec![DeleteBack]),
-                "k" | "K" => Some(vec![Self::delete_to_line_end()]),
-                "w" | "W" => Some(vec![DeleteWordBack]),
                 _ => None,
             };
         }
@@ -150,17 +107,8 @@ impl Keymap for VscodeKeymap {
         if let Some(commands) = Self::handle_gui_chord(k) {
             return commands;
         }
-        #[cfg(target_os = "macos")]
-        if let Some(commands) = Self::handle_macos_chord(k) {
+        if let Some(commands) = Host::vscode_platform_chord(k) {
             return commands;
-        }
-        #[cfg(not(target_os = "macos"))]
-        if k.mods.ctrl && !k.mods.alt && !k.mods.meta {
-            match k.key.as_str() {
-                "Home" => return Self::move_or_select(Motion::DocStart, k.mods.shift),
-                "End" => return Self::move_or_select(Motion::DocEnd, k.mods.shift),
-                _ => {}
-            }
         }
         if k.key == "Delete" && k.mods.word() {
             return vec![EditCommand::Op {
@@ -357,7 +305,11 @@ mod tests {
         );
         assert_eq!(
             km.handle(&VscodeKeymap::key("k", ctrl)),
-            vec![VscodeKeymap::delete_to_line_end()]
+            vec![EditCommand::Op {
+                operator: Operator::Delete,
+                target: Target::Motion(Motion::LineEnd, 1),
+                register: None,
+            }]
         );
         assert_eq!(
             km.handle(&VscodeKeymap::key("h", ctrl)),

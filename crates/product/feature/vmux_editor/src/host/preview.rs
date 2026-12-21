@@ -4,6 +4,7 @@ use base64::Engine;
 use vmux_ecs::event::{FileLine, PreviewKind};
 
 use crate::host::highlight::{Highlighter, LoadError};
+use crate::platform::{EditorPlatform, Host};
 
 pub(crate) struct PreviewBuilder;
 
@@ -60,8 +61,7 @@ impl PreviewBuilder {
             return PreviewKind::Video {
                 url,
                 path: path_string.clone().into_owned(),
-                native: cfg!(target_os = "macos")
-                    && vmux_api::media::MediaKind::requires_native_video(&path_string),
+                native: Host::supports_native_video(&path_string),
             };
         }
         match Highlighter::load_file(path, dark) {
