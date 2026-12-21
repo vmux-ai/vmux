@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::path::PathBuf;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -7,17 +6,15 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::{JobWake, OperationBundle, OperationState};
 use vmux_job::{JobPlugin, JobRequest, JobResult};
 
-use crate::driver::demo::{
-    DemoCaptureShotJob, DemoDriver, DemoFinalizeManifestJob, DemoLoadJob, DemoRecordVideoJob,
+use crate::storage::jobs::{
+    DemoCaptureShotJob, DemoFinalizeManifestJob, DemoLoadJob, DemoRecordVideoJob, DemoUtilityJob,
 };
-use crate::execution::Failure;
-use crate::host_steps::{NativeReady, NativeRunner};
-use crate::{Completion, ExecutionSet, Mailbox, NativeSubmitted};
 
 use super::batch::ScreenshotBatch;
-use super::spec::{DemoSpec, ScenarioCatalog};
-use super::sync::RecordedDemo;
-use super::{DemoOptions, DemoRecordStep};
+use super::{
+    DemoRunBound, DemoRunCatalog, DemoRunCompleted, DemoRunPhase, DemoRunRequest, DemoTask,
+    DemoTaskPhase, DemoTaskRecorded, DemoTaskShot, DemoTaskVideo,
+};
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 enum DemoPhase {
@@ -32,80 +29,39 @@ pub(crate) struct DemoSchedulerPlugin;
 
 impl bevy_app::Plugin for DemoSchedulerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            JobPlugin::<DemoLoadJob>::default(),
-            JobPlugin::<DemoCaptureShotJob>::default(),
-            JobPlugin::<DemoRecordVideoJob>::default(),
-            JobPlugin::<DemoFinalizeManifestJob>::default(),
-        ))
-        .configure_sets(
-            Update,
-            (
-                DemoPhase::Intake,
-                DemoPhase::CollectLoad,
-                DemoPhase::CollectTasks,
-                DemoPhase::Dispatch,
-                DemoPhase::Finalize,
+        app.add_message::<DemoRunCompleted>()
+            .add_plugins((
+                JobPlugin::<DemoUtilityJob>::default(),
+                JobPlugin::<DemoLoadJob>::default(),
+                JobPlugin::<DemoCaptureShotJob>::default(),
+                JobPlugin::<DemoRecordVideoJob>::default(),
+                JobPlugin::<DemoFinalizeManifestJob>::default(),
+            ))
+            .configure_sets(
+                Update,
+                (
+                    DemoPhase::Intake,
+                    DemoPhase::CollectLoad,
+                    DemoPhase::CollectTasks,
+                    DemoPhase::Dispatch,
+                    DemoPhase::Finalize,
+                )
+                    .chain(),
             )
-                .chain()
-                .in_set(ExecutionSet::RunNative),
-        )
-        .add_systems(Update, intake.in_set(DemoPhase::Intake))
-        .add_systems(Update, collect_load.in_set(DemoPhase::CollectLoad))
-        .add_systems(
-            Update,
-            (collect_shot_tasks, collect_video_tasks, collect_finalize)
-                .in_set(DemoPhase::CollectTasks),
-        )
-        .add_systems(Update, dispatch.in_set(DemoPhase::Dispatch))
-        .add_systems(Update, finalize.in_set(DemoPhase::Finalize));
+            .add_systems(Update, intake.in_set(DemoPhase::Intake))
+            .add_systems(
+                Update,
+                (collect_utility, collect_load).in_set(DemoPhase::CollectLoad),
+            )
+            .add_systems(
+                Update,
+                (collect_shot_tasks, collect_video_tasks, collect_finalize)
+                    .in_set(DemoPhase::CollectTasks),
+            )
+            .add_systems(Update, dispatch.in_set(DemoPhase::Dispatch))
+            .add_systems(Update, finalize.in_set(DemoPhase::Finalize));
     }
 }
-
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-enum DemoRunPhase {
-    Loading,
-    Executing,
-    Finalizing,
-    Done,
-}
-
-#[derive(Component, Clone, Debug)]
-struct DemoRunBound {
-    root_op: Entity,
-    attempt: u64,
-    root: PathBuf,
-    options: DemoOptions,
-}
-
-#[derive(Component, Clone, Debug)]
-struct DemoRunCatalog {
-    catalog: ScenarioCatalog,
-    wallpaper: PathBuf,
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-enum DemoTaskPhase {
-    Queued,
-    Running,
-    Succeeded,
-    Failed(String),
-}
-
-#[derive(Component, Clone, Debug)]
-struct DemoTask {
-    slug: String,
-    exclusive: bool,
-}
-
-#[derive(Component, Clone, Debug)]
-struct DemoTaskShot(ScreenshotBatch);
-
-#[derive(Component, Clone, Debug)]
-struct DemoTaskVideo(DemoSpec);
-
-#[derive(Component, Clone, Debug)]
-struct DemoTaskRecorded(RecordedDemo);
 
 type DispatchTasks<'w, 's> = Query<
     'w,
@@ -132,82 +88,97 @@ type FinalizeTasks<'w, 's> = Query<
 >;
 
 fn intake(
-    steps: NativeReady<DemoRecordStep>,
-    mut runner: NativeRunner,
+    requests: Query<(Entity, &DemoRunRequest), Without<DemoRunPhase>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
-        let options = step.0.clone();
-        let is_utility = options.validate_only
-            || options.check_stale
-            || options.verify_cdn
-            || options.sync_manifest.is_some()
-            || options.publish_manifest.is_some();
-        if is_utility {
-            if runner.spawn(
-                entity,
-                parent,
-                attempt,
-                captured,
-                checkout,
-                settings,
-                "Run declarative website demo utility",
-                move |checkout, _, _, _, _| DemoDriver::execute_utility(checkout, &options),
-            ) {
-                break;
-            }
-            continue;
-        }
-        let load_job = DemoLoadJob {
-            root: checkout.root.clone(),
-            spec: options.spec.clone(),
-            demos_ron: options.demos_ron.clone(),
-            out_dir: options.out_dir.clone(),
-            wallpaper: options.wallpaper.clone(),
-        };
-        commands.entity(entity).insert((
-            NativeSubmitted,
+    let Some((entity, request)) = requests.iter().next() else {
+        return;
+    };
+    let options = request.options.clone();
+    let bound = DemoRunBound {
+        root_op: request.root_op,
+        attempt: request.attempt,
+        root: request.root.clone(),
+        options: options.clone(),
+    };
+    let is_utility = options.validate_only
+        || options.check_stale
+        || options.verify_cdn
+        || options.sync_manifest.is_some()
+        || options.publish_manifest.is_some();
+    if is_utility {
+        commands.entity(entity).remove::<DemoRunRequest>().insert((
+            OperationBundle::named("demo.utility"),
+            DemoRunPhase::Utility,
+            bound,
+            JobRequest(DemoUtilityJob {
+                root: request.root.clone(),
+                options,
+            }),
+        ));
+    } else {
+        commands.entity(entity).remove::<DemoRunRequest>().insert((
             OperationBundle::named("demo.run"),
             DemoRunPhase::Loading,
-            DemoRunBound {
-                root_op: captured.root,
-                attempt: attempt.0,
-                root: checkout.root.clone(),
-                options,
-            },
-            JobRequest(load_job),
+            bound,
+            JobRequest(DemoLoadJob {
+                root: request.root.clone(),
+                spec: options.spec,
+                demos_ron: options.demos_ron,
+                out_dir: options.out_dir,
+                wallpaper: options.wallpaper,
+            }),
         ));
-        if let Some(wake) = wake.as_ref() {
-            wake.0.wake_by_ref();
-        }
-        break;
+    }
+    if let Some(wake) = wake.as_ref() {
+        wake.0.wake_by_ref();
     }
 }
 
 #[derive(SystemParam)]
 struct DemoRunFinisher<'w, 's> {
-    mailbox: Option<Res<'w, Mailbox>>,
+    completed: MessageWriter<'w, DemoRunCompleted>,
     commands: Commands<'w, 's>,
 }
 
 impl DemoRunFinisher<'_, '_> {
-    fn complete(&mut self, run_entity: Entity, run: &DemoRunBound, result: Result<(), Failure>) {
+    fn complete(&mut self, run_entity: Entity, run: &DemoRunBound, result: Result<(), String>) {
         let op_state = if result.is_ok() {
             OperationState::Succeeded
         } else {
             OperationState::Failed
         };
         self.commands.entity(run_entity).insert(op_state);
-        if let Some(mailbox) = self.mailbox.as_ref() {
-            let _ = mailbox.sender.send(Completion {
-                entity: run_entity,
-                context: run.root_op,
-                attempt: run.attempt,
-                result,
-            });
-            mailbox.wake.unpark();
-        }
+        self.completed.write(DemoRunCompleted {
+            entity: run_entity,
+            context: run.root_op,
+            attempt: run.attempt,
+            result,
+        });
+    }
+}
+
+fn collect_utility(
+    mut runs: Query<(
+        Entity,
+        &DemoRunBound,
+        &mut DemoRunPhase,
+        &JobResult<DemoUtilityJob>,
+    )>,
+    mut finisher: DemoRunFinisher,
+) {
+    for (run_entity, run, mut phase, result) in &mut runs {
+        finisher
+            .commands
+            .entity(run_entity)
+            .remove::<JobResult<DemoUtilityJob>>();
+        *phase = DemoRunPhase::Done;
+        let outcome = match &result.0 {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) | Err(error) => Err(error.clone()),
+        };
+        finisher.complete(run_entity, run, outcome);
     }
 }
 
@@ -229,16 +200,15 @@ fn collect_load(
             Ok(Ok(loaded)) => loaded.clone(),
             Ok(Err(error)) | Err(error) => {
                 *phase = DemoRunPhase::Done;
-                finisher.complete(run_entity, &run, Err(Failure::message(error.clone())));
+                finisher.complete(run_entity, &run, Err(error.clone()));
                 continue;
             }
         };
         let selected: BTreeSet<&str> = run.options.only.iter().map(String::as_str).collect();
         let stale_set: BTreeSet<&str> = loaded.stale_slugs.iter().map(String::as_str).collect();
         let wanted = |slug: &str| {
-            let matches_only = selected.is_empty() || selected.contains(slug);
-            let matches_stale = !run.options.only_stale || stale_set.contains(slug);
-            matches_only && matches_stale
+            (selected.is_empty() || selected.contains(slug))
+                && (!run.options.only_stale || stale_set.contains(slug))
         };
         if run.options.screenshots {
             let selected_shots: Vec<_> = loaded
@@ -476,7 +446,7 @@ fn finalize(
         }
         if let Some(err) = first_error {
             *run_phase = DemoRunPhase::Done;
-            finisher.complete(run_entity, run, Err(Failure::message(err)));
+            finisher.complete(run_entity, run, Err(err));
             continue;
         }
         if !run.options.screenshots && !recorded.is_empty() {
@@ -515,7 +485,7 @@ fn collect_finalize(
         *run_phase = DemoRunPhase::Done;
         let outcome = match &result.0 {
             Ok(Ok(())) => Ok(()),
-            Ok(Err(error)) | Err(error) => Err(Failure::message(error.clone())),
+            Ok(Err(error)) | Err(error) => Err(error.clone()),
         };
         finisher.complete(run_entity, run, outcome);
     }
@@ -523,6 +493,10 @@ fn collect_finalize(
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
+    use super::super::DemoOptions;
+    use super::super::spec::ScenarioCatalog;
     use super::*;
 
     fn test_catalog() -> ScenarioCatalog {
@@ -669,7 +643,7 @@ mod tests {
         )
         .expect("write spec");
         let mut app = App::new();
-        app.insert_resource(Mailbox::new()).add_plugins((
+        app.add_plugins((
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
             DemoSchedulerPlugin,

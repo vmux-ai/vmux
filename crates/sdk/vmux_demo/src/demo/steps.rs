@@ -1,6 +1,6 @@
 use std::path::Path;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 
@@ -49,8 +49,9 @@ impl DemoSplitRunner<'_> {
             let formatted = self.builder.format_tpl(cmd);
             DemoTerminalRunner {
                 session: self.session,
+                command: &formatted,
             }
-            .run(&formatted)?;
+            .run()?;
             thread::sleep(Duration::from_millis(500));
         }
         Ok(())
@@ -116,7 +117,11 @@ impl DemoNavRunner<'_> {
                 .session
                 .call("browser_navigate", json!({ "url": url }))?;
             if err {
-                SinglePaneNav(self.session).open_only(&url)?;
+                SinglePaneNav {
+                    session: self.session,
+                    url: &url,
+                }
+                .open_only()?;
             }
         }
         let _ = self.session.wait_settled(14.0);
@@ -260,8 +265,9 @@ impl DemoStepExecutor<'_> {
             "browser_fill" | "browser_click" | "browser_scroll" | "browser_key" => {
                 DemoBrowserActions {
                     session: self.session,
+                    step,
                 }
-                .run(step, hold)
+                .run(hold)
             }
             "verify_state" => {
                 let _ = self.session.wait_settled(10.0);
@@ -270,8 +276,9 @@ impl DemoStepExecutor<'_> {
             }
             "write_knowledge" | "patch_knowledge" => DemoKnowledgeActions {
                 session: self.session,
+                step,
             }
-            .run(step, hold),
+            .run(hold),
             other => Err(format!("unknown demo step action '{other}'").into()),
         }
     }
@@ -306,8 +313,9 @@ impl DemoSessionStarter<'_> {
         };
         DemoAgentTurn {
             session: self.session,
+            agent,
         }
-        .run(agent, prompt, Some(cwd), max_wait)?;
+        .run(prompt, Some(cwd), max_wait)?;
         thread::sleep(hold);
         Ok(SegmentKind::Thinking)
     }
@@ -330,7 +338,11 @@ impl DemoRecorder<'_> {
             return Err(format!("[{}] desktop never became ready", demo.slug).into());
         }
         let _ = self.session.take_settle_samples();
-        SpaceRenamer(self.session).rename_active(demo.space_name.as_deref());
+        SpaceRenamer {
+            session: self.session,
+            name: demo.space_name.as_deref(),
+        }
+        .rename_active();
         DemoPageActions {
             session: self.session,
         }
@@ -343,8 +355,13 @@ impl DemoRecorder<'_> {
         if rerr {
             return Err(format!("[{}] record_start failed: {rtxt}", demo.slug).into());
         }
-        let t0 = Instant::now();
-        let elapsed = || t0.elapsed().as_secs_f64();
+        let t0 = SystemTime::now();
+        let elapsed = || {
+            SystemTime::now()
+                .duration_since(t0)
+                .unwrap_or_default()
+                .as_secs_f64()
+        };
         let (mut marks, mut segments, mut latencies) = (vec![0.0], Vec::new(), Vec::new());
         SamplePhase::Idle.sleep_sampled(Duration::from_secs(1), sampler);
         for step in &demo.steps {
@@ -434,7 +451,11 @@ impl RecordedStep<'_> {
         });
         if let Some(expect) = &step.expect {
             let label = format!("{}:{}", demo.slug, step.action);
-            super::qa::DemoExpectVerifier(self.session).verify(expect, &label)?;
+            super::qa::DemoExpectVerifier {
+                session: self.session,
+                expect,
+            }
+            .verify(&label)?;
         }
         Ok((recorded_start, kind))
     }

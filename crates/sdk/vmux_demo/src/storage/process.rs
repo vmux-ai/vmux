@@ -10,9 +10,9 @@ use std::time::Duration;
 use crate::Result;
 use crate::demo::telemetry::{ProcessSample, SamplePhase};
 
-pub(crate) struct ProcessDriver;
+pub(crate) struct ProcessControl;
 
-impl ProcessDriver {
+impl ProcessControl {
     pub(crate) fn ensure_display_unlocked() -> Result<()> {
         #[cfg(target_os = "macos")]
         {
@@ -212,7 +212,11 @@ impl ProcessDriver {
                 cdir.display().to_string(),
                 PathBuf::from(&home).display().to_string(),
             );
-            fs::write(cdir.join("settings.ron"), settings)?;
+            vmux_path::AtomicFile::write_with_mode(
+                cdir.join("settings.ron"),
+                settings.as_bytes(),
+                0o644,
+            )?;
         }
 
         let start_status = Command::new(cli_bin)

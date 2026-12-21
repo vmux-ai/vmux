@@ -7,20 +7,20 @@ use std::time::Duration;
 use serde_json::json;
 
 use crate::Result;
-use crate::demo::batch::{DemoSessionConnector, ScreenshotBookmarkSeeder};
+use crate::demo::batch::{DemoSessionConnector, ScreenshotBookmarkSeeder, SplitLayoutStager};
 use crate::demo::browser_actions::DemoBrowserActions;
 use crate::demo::qa::{DemoExpectVerifier, LogAudit, PngDiff};
 use crate::demo::session::{
-    DemoPageActions, DemoSession, ScreenshotStager, SinglePaneNav, SpaceRenamer,
+    DemoPageActions, DemoSession, SettingsApplier, SinglePaneNav, SpaceRenamer,
 };
 use crate::demo::spec::{ScenarioCatalog, ScreenshotSpec, StepSpec};
 use crate::demo::stage::DemoPaths;
 use crate::demo::steps::DemoTerminalRunner;
 
-use super::DemoDriver;
-use super::media::MediaDriver;
-use super::process::ProcessDriver;
-use super::seed::SeedDriver;
+use super::media::MediaStore;
+use super::process::ProcessControl;
+use super::runner::DemoRunner;
+use super::seed::SeedStore;
 
 const MOCK_HTTP_SCRIPT: &str = concat!(
     "import http.server, socketserver, sys\n",
@@ -40,9 +40,9 @@ const MOCK_HTTP_SCRIPT: &str = concat!(
     "srv.serve_forever()\n",
 );
 
-pub(super) struct ScreenshotDriver;
+pub(super) struct ScreenshotRunner;
 
-impl ScreenshotDriver {
+impl ScreenshotRunner {
     fn spawn_mock_http() -> Result<(Child, String)> {
         let mut child = Command::new("python3")
             .args(["-u", "-c", MOCK_HTTP_SCRIPT])
@@ -75,7 +75,7 @@ impl ScreenshotDriver {
         let Some(first) = shots.first() else {
             return Ok(());
         };
-        ProcessDriver::ensure_display_unlocked()?;
+        ProcessControl::ensure_display_unlocked()?;
         let paths = DemoPaths(root);
         let cli_bin = demo_app
             .join("Contents/MacOS")
@@ -96,7 +96,7 @@ impl ScreenshotDriver {
             .is_some_and(|name| name == "frosted_wallpaper_light.png");
         let shot_wallpaper = if is_dark && is_synthetic_light {
             let dark_path = wallpaper.with_file_name("frosted_wallpaper_dark.png");
-            MediaDriver::ensure_dark_wallpaper(&dark_path)?;
+            MediaStore::ensure_dark_wallpaper(&dark_path)?;
             dark_path
         } else {
             wallpaper.to_path_buf()
@@ -108,10 +108,14 @@ impl ScreenshotDriver {
             (None, String::new())
         };
         let env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, &shot_wallpaper);
-        let app = ProcessDriver::spawn_app_in(&app_bin, &env_map, app_cwd)?;
+        let app = ProcessControl::spawn_app_in(&app_bin, &env_map, app_cwd)?;
         let outcome = (|| -> Result<()> {
-            let mut session =
-                DemoSessionConnector(catalog).connect_until_ready(&cli_bin, &env_map, 96)?;
+            let mut session = DemoSessionConnector {
+                catalog,
+                cli_bin: &cli_bin,
+                env_map: &env_map,
+            }
+            .connect_until_ready(96)?;
             let mut prev_had_settings = false;
             let mut prev_had_command_bar = false;
             for shot in shots {
@@ -142,7 +146,7 @@ impl ScreenshotDriver {
             let _ = child.kill();
             let _ = child.wait();
         }
-        ProcessDriver::stop_app(app, demo_app, &data_dir);
+        ProcessControl::stop_app(app, demo_app, &data_dir);
         let _ = fs::remove_dir_all(&data_dir);
         outcome
     }
@@ -172,7 +176,11 @@ impl ScreenshotDriver {
                     catalog.defaults.locale.clone(),
                 ),
             ];
-            ScreenshotStager(session).apply_settings(&defaults);
+            SettingsApplier {
+                session,
+                pairs: &defaults,
+            }
+            .apply();
             std::thread::sleep(Duration::from_millis(400));
         }
     }
@@ -184,12 +192,12 @@ impl ScreenshotDriver {
     ) -> Result<PathBuf> {
         let _ = fs::remove_dir_all(data_dir);
         fs::create_dir_all(data_dir)?;
-        DemoDriver::seed_config(data_dir, catalog, None)?;
+        DemoRunner::seed_config(data_dir, catalog, None)?;
         if shot.seed_extensions {
-            SeedDriver::seed_extensions(data_dir, &catalog.defaults.profile)?;
+            SeedStore::seed_extensions(data_dir, &catalog.defaults.profile)?;
         }
         if shot.seed_vault {
-            SeedDriver::seed_vault(data_dir)?;
+            SeedStore::seed_vault(data_dir)?;
         }
         if !shot.seed_notes.is_empty() {
             let kdir = data_dir.join("test/config/knowledge/projects");
@@ -215,7 +223,7 @@ impl ScreenshotDriver {
         if shot.seed_git_repo || !shot.seed_tasks.is_empty() {
             fs::create_dir_all(&workspace_dir)?;
             if shot.seed_git_repo {
-                SeedDriver::seed_git_workspace(&workspace_dir)?;
+                SeedStore::seed_git_workspace(&workspace_dir)?;
             }
             if !shot.seed_tasks.is_empty() {
                 let tasks_dir = workspace_dir.join(".vmux/tasks");
@@ -250,31 +258,58 @@ impl ScreenshotDriver {
                 .replace("{mock_http}", mock_http_url)
                 .replace("{data_dir}", &data_dir.display().to_string())
         };
-        SpaceRenamer(session).rename_active(shot.space_name.as_deref());
+        SpaceRenamer {
+            session,
+            name: shot.space_name.as_deref(),
+        }
+        .rename_active();
         if !shot.settings.is_empty() {
-            ScreenshotStager(session).apply_settings(&shot.settings);
+            SettingsApplier {
+                session,
+                pairs: &shot.settings,
+            }
+            .apply();
             std::thread::sleep(Duration::from_millis(500));
         }
         if !shot.bookmark_folders.is_empty() || !shot.bookmarks.is_empty() {
-            ScreenshotBookmarkSeeder(session).seed(&shot.bookmark_folders, &shot.bookmarks);
+            ScreenshotBookmarkSeeder {
+                session,
+                folders: &shot.bookmark_folders,
+            }
+            .seed(&shot.bookmarks);
             std::thread::sleep(Duration::from_millis(350));
         }
         for pre in &shot.pre_urls {
-            SinglePaneNav(session).open_only(&resolve(pre))?;
+            let pre_url = resolve(pre);
+            SinglePaneNav {
+                session,
+                url: &pre_url,
+            }
+            .open_only()?;
             let _ = session.wait_settled(8.0);
             std::thread::sleep(Duration::from_millis(500));
         }
         let url = resolve(&shot.url);
         println!("=== Capturing screenshot {} ({}) ===", shot.slug, url);
-        SinglePaneNav(session).open_only(&url)?;
+        SinglePaneNav { session, url: &url }.open_only()?;
         let _ = session.wait_settled(14.0);
         if let Some(split) = shot.split_url.as_deref() {
             let split_kind = shot.split_kind.as_deref().unwrap_or("editor");
-            ScreenshotStager(session).split_beside_url(&resolve(split), split_kind, None, &[]);
+            let split_url = resolve(split);
+            SplitLayoutStager {
+                session,
+                url: &split_url,
+            }
+            .split_beside(split_kind, None, &[]);
             let _ = session.wait_settled(10.0);
         }
         if let Some(cmd) = shot.terminal_command.as_deref() {
-            DemoTerminalRunner { session }.run(&resolve(cmd))?;
+            let resolved_cmd = resolve(cmd);
+            DemoTerminalRunner {
+                session,
+                command: &resolved_cmd,
+            }
+            .run()?;
         }
         for raw_step in &shot.steps {
             Self::run_step(session, raw_step, &shot.slug, paths, &resolve)?;
@@ -290,7 +325,7 @@ impl ScreenshotDriver {
             Self::open_command_bar(session, mode)?;
         }
         if let Some(expect) = &shot.expect {
-            DemoExpectVerifier(session).verify(expect, &shot.slug)?;
+            DemoExpectVerifier { session, expect }.verify(&shot.slug)?;
             if expect.zero_errors {
                 Self::audit_logs_since(data_dir, profile, log_offset, &shot.slug)?;
             }
@@ -364,10 +399,15 @@ impl ScreenshotDriver {
             }
             "navigate" => {
                 let url = step.url.as_deref().ok_or("navigate step requires url")?;
-                SinglePaneNav(session).open_only(url)?;
+                SinglePaneNav { session, url }.open_only()?;
                 let _ = session.wait_settled(12.0);
                 if let Some(cmd) = step.terminal_command.as_deref() {
-                    DemoTerminalRunner { session }.run(&resolve(cmd))?;
+                    let resolved_cmd = resolve(cmd);
+                    DemoTerminalRunner {
+                        session,
+                        command: &resolved_cmd,
+                    }
+                    .run()?;
                 }
                 std::thread::sleep(hold);
             }
@@ -377,20 +417,28 @@ impl ScreenshotDriver {
                     .as_deref()
                     .ok_or("split_beside step requires url")?;
                 let kind = step.kind.as_deref().unwrap_or("editor");
-                ScreenshotStager(session).split_beside_url(
-                    url,
+                SplitLayoutStager { session, url }.split_beside(
                     kind,
                     step.direction.as_deref(),
                     &step.weights,
                 );
                 let _ = session.wait_settled(10.0);
                 if let Some(cmd) = step.terminal_command.as_deref() {
-                    DemoTerminalRunner { session }.run(&resolve(cmd))?;
+                    let resolved_cmd = resolve(cmd);
+                    DemoTerminalRunner {
+                        session,
+                        command: &resolved_cmd,
+                    }
+                    .run()?;
                 }
                 std::thread::sleep(hold);
             }
             _ => {
-                DemoBrowserActions { session }.run(&step, hold)?;
+                DemoBrowserActions {
+                    session,
+                    step: &step,
+                }
+                .run(hold)?;
             }
         }
         let step_label = step
@@ -399,7 +447,7 @@ impl ScreenshotDriver {
             .map(str::to_owned)
             .unwrap_or_else(|| format!("{slug}:{}", step.action));
         if let Some(expect) = &step.expect {
-            DemoExpectVerifier(session).verify(expect, &step_label)?;
+            DemoExpectVerifier { session, expect }.verify(&step_label)?;
         }
         if let Some(output) = step.capture_output.as_deref() {
             let limit = step.expect.as_ref().and_then(|e| e.max_visual_diff);

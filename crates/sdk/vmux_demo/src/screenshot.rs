@@ -4,15 +4,11 @@ use std::thread;
 #[cfg(target_os = "macos")]
 use std::time::Duration;
 
-use bevy_app::{App, Update};
-use bevy_ecs::prelude::*;
-use vmux_ecs::cli::CliInvocation;
+use vmux_ecs::cli::{CliInvocation, CliInvocationOps};
 
 #[cfg(target_os = "macos")]
-use crate::driver::screenshot::MacosCapture;
-use crate::host_steps::{NativeReady, NativeRunner};
-use crate::repository::Checkout;
-use crate::{ExecutionSet, Result, Step};
+use self::macos::MacosCapture;
+use crate::Result;
 
 pub use self::preset::{
     AgentChoice, BackdropKind, BackdropTheme, CaptureFrame, CaptureTrigger, ConversationStage,
@@ -22,36 +18,12 @@ pub use self::preset::{
 };
 pub use self::stage::{STAGED_TAB_NAME, StagedLayout};
 
+#[cfg(target_os = "macos")]
+mod macos;
 mod preset;
 #[cfg(target_os = "macos")]
 mod session;
 mod stage;
-
-pub(crate) struct ScreenshotPlugin;
-
-impl bevy_app::Plugin for ScreenshotPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(Update, run.in_set(ExecutionSet::RunNative));
-    }
-}
-
-fn run(steps: NativeReady<StudioScreenshotStep>, mut runner: NativeRunner) {
-    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
-        let step = step.clone();
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Capture studio screenshot",
-            move |checkout, _, _, _, _| StudioScreenshotStepOps(&step).run(checkout),
-        ) {
-            break;
-        }
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScreenshotRequest {
@@ -143,11 +115,105 @@ impl Default for ScreenshotOptions {
     }
 }
 
-impl ScreenshotOptions {
-    pub fn from_invocation(invocation: &CliInvocation) -> Result<Self> {
-        ScreenshotOptionParser(invocation).parse()
-    }
+impl TryFrom<&CliInvocation> for ScreenshotOptions {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
 
+    fn try_from(invocation: &CliInvocation) -> Result<Self> {
+        let ops = CliInvocationOps(invocation);
+        let non_empty = |key: &str, label: &str| -> Result<Option<String>> {
+            match ops.value(key) {
+                Some(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
+                Some(_) => Err(format!("{label} must not be empty").into()),
+                None => Ok(None),
+            }
+        };
+        let out = non_empty("out", "Output path")?
+            .map(|value| -> Result<PathBuf> {
+                let path = PathBuf::from(value);
+                let _ = ImageFormat::from_path(&path)?;
+                Ok(path)
+            })
+            .transpose()?;
+        let preset = non_empty("preset", "Preset name")?;
+        let presets_file = non_empty("presets", "Presets catalog path")?.map(PathBuf::from);
+        let theme = ops.value("theme").map(BackdropTheme::parse).transpose()?;
+        let (backdrop, wallpaper) = BackdropKind::parse(ops.value("wallpaper"))?;
+        let padding = match ops.value("padding") {
+            Some(value) => value
+                .trim()
+                .parse::<u32>()
+                .map_err(|_| {
+                    format!("Invalid --padding value '{value}'; expected integer 0..={MAX_PADDING}")
+                })?
+                .min(MAX_PADDING),
+            None => DEFAULT_PADDING,
+        };
+        let app = non_empty("app", "App filter")?.unwrap_or_else(|| DEFAULT_APP.to_owned());
+        let pid = match ops.value("pid") {
+            Some(value) => {
+                let parsed = value
+                    .trim()
+                    .parse::<i32>()
+                    .ok()
+                    .filter(|&pid| pid > 0)
+                    .ok_or_else(|| {
+                        format!(
+                            "Invalid --pid value '{value}'; expected positive PID in 1..={}",
+                            i32::MAX
+                        )
+                    })?;
+                Some(parsed as u32)
+            }
+            None => None,
+        };
+        let profile = non_empty("profile", "Profile name")?;
+        let agent = non_empty("agent", "ACP agent id")?;
+        let seed = ops
+            .value("seed")
+            .map(|raw| {
+                raw.trim().parse::<u64>().map_err(|_| {
+                    format!("Invalid --seed value '{raw}'; expected non-negative integer")
+                })
+            })
+            .transpose()?;
+        let no_stage = ops.flag("no-stage");
+        let stage_pages = if no_stage {
+            None
+        } else {
+            StagedLayout::parse_explicit_pages(invocation)?
+        };
+        let settle_ms = ops
+            .value("settle-ms")
+            .map(|raw| {
+                raw.trim()
+                    .parse::<u64>()
+                    .map(|ms| ms.min(MAX_SETTLE_MS))
+                    .map_err(|_| {
+                        format!("Invalid --settle-ms value '{raw}'; expected non-negative integer")
+                    })
+            })
+            .transpose()?;
+        Ok(Self {
+            out,
+            preset,
+            presets_file,
+            backdrop,
+            theme,
+            wallpaper,
+            padding,
+            app,
+            pid,
+            profile,
+            agent,
+            seed,
+            settle_ms,
+            stage_pages,
+            no_stage,
+        })
+    }
+}
+
+impl ScreenshotOptions {
     pub fn build_request(&self, preset: Option<&ScreenshotPreset>) -> Result<ScreenshotRequest> {
         let output = self
             .out
@@ -213,148 +279,29 @@ impl ScreenshotOptions {
     }
 }
 
-struct ScreenshotOptionParser<'a>(&'a CliInvocation);
-
-impl ScreenshotOptionParser<'_> {
-    fn parse(&self) -> Result<ScreenshotOptions> {
-        let out = self
-            .non_empty("out", "Output path")?
-            .map(|value| -> Result<PathBuf> {
-                let path = PathBuf::from(value);
-                let _ = ImageFormat::from_path(&path)?;
-                Ok(path)
-            })
-            .transpose()?;
-        let preset = self.non_empty("preset", "Preset name")?;
-        let presets_file = self
-            .non_empty("presets", "Presets catalog path")?
-            .map(PathBuf::from);
-        let theme = vmux_ecs::cli::CliInvocationOps(self.0)
-            .value("theme")
-            .map(BackdropTheme::parse)
-            .transpose()?;
-        let (backdrop, wallpaper) =
-            BackdropKind::parse(vmux_ecs::cli::CliInvocationOps(self.0).value("wallpaper"))?;
-        let numbers = NumericFlagParser(self.0);
-        let padding = numbers.clamped_u32("padding", DEFAULT_PADDING, MAX_PADDING, "--padding")?;
-        let app = self
-            .non_empty("app", "App filter")?
-            .unwrap_or_else(|| DEFAULT_APP.to_owned());
-        let pid = numbers.pid()?;
-        let profile = self.non_empty("profile", "Profile name")?;
-        let agent = self.non_empty("agent", "ACP agent id")?;
-        let seed = vmux_ecs::cli::CliInvocationOps(self.0)
-            .value("seed")
-            .map(|raw| NumericFlagParser::parse_u64(raw, u64::MAX, "--seed"))
-            .transpose()?;
-        let no_stage = vmux_ecs::cli::CliInvocationOps(self.0).flag("no-stage");
-        let stage_pages = if no_stage {
-            None
-        } else {
-            StagedLayout::parse_explicit_pages(self.0)?
-        };
-        let settle_ms = vmux_ecs::cli::CliInvocationOps(self.0)
-            .value("settle-ms")
-            .map(|raw| NumericFlagParser::parse_u64(raw, MAX_SETTLE_MS, "--settle-ms"))
-            .transpose()?;
-        Ok(ScreenshotOptions {
-            out,
-            preset,
-            presets_file,
-            backdrop,
-            theme,
-            wallpaper,
-            padding,
-            app,
-            pid,
-            profile,
-            agent,
-            seed,
-            settle_ms,
-            stage_pages,
-            no_stage,
-        })
-    }
-
-    fn non_empty(&self, key: &str, label: &str) -> Result<Option<String>> {
-        match vmux_ecs::cli::CliInvocationOps(self.0).value(key) {
-            Some(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
-            Some(_) => Err(format!("{label} must not be empty").into()),
-            None => Ok(None),
-        }
-    }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StudioScreenshotPlan {
+    pub list_presets: bool,
+    pub all: bool,
+    pub options: ScreenshotOptions,
 }
 
-struct NumericFlagParser<'a>(&'a CliInvocation);
+impl TryFrom<&CliInvocation> for StudioScreenshotPlan {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
 
-impl NumericFlagParser<'_> {
-    fn pid(&self) -> Result<Option<u32>> {
-        let Some(value) = vmux_ecs::cli::CliInvocationOps(self.0).value("pid") else {
-            return Ok(None);
-        };
-        let pid = value
-            .trim()
-            .parse::<i32>()
-            .ok()
-            .filter(|&pid| pid > 0)
-            .ok_or_else(|| {
-                format!(
-                    "Invalid --pid value '{value}'; expected positive PID in 1..={}",
-                    i32::MAX
-                )
-            })?;
-        Ok(Some(pid as u32))
-    }
-
-    fn clamped_u32(&self, key: &str, default: u32, max: u32, flag: &str) -> Result<u32> {
-        match vmux_ecs::cli::CliInvocationOps(self.0).value(key) {
-            Some(value) => Ok(value
-                .trim()
-                .parse::<u32>()
-                .map_err(|_| format!("Invalid {flag} value '{value}'; expected integer 0..={max}"))?
-                .min(max)),
-            None => Ok(default),
-        }
-    }
-
-    fn parse_u64(value: &str, max: u64, flag: &str) -> Result<u64> {
-        Ok(value
-            .trim()
-            .parse::<u64>()
-            .map_err(|_| format!("Invalid {flag} value '{value}'; expected non-negative integer"))?
-            .min(max))
-    }
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-#[require(Step)]
-pub(crate) struct StudioScreenshotStep {
-    pub(crate) list_presets: bool,
-    pub(crate) all: bool,
-    pub(crate) options: ScreenshotOptions,
-}
-
-impl StudioScreenshotStep {
-    pub(crate) fn from_invocation(invocation: &CliInvocation) -> Result<Self> {
-        let list_presets = vmux_ecs::cli::CliInvocationOps(invocation).flag("list-presets");
-        let all = vmux_ecs::cli::CliInvocationOps(invocation).flag("all");
-        if all
-            && vmux_ecs::cli::CliInvocationOps(invocation)
-                .value("out")
-                .is_some()
-        {
+    fn try_from(invocation: &CliInvocation) -> Result<Self> {
+        let ops = CliInvocationOps(invocation);
+        let list_presets = ops.flag("list-presets");
+        let all = ops.flag("all");
+        if all && ops.value("out").is_some() {
             return Err("Cannot combine --all with --out".into());
         }
-        if all
-            && vmux_ecs::cli::CliInvocationOps(invocation)
-                .value("page")
-                .is_some()
-        {
+        if all && ops.value("page").is_some() {
             return Err("Cannot combine --all with --page".into());
         }
         let options = if list_presets {
             ScreenshotOptions {
-                presets_file: vmux_ecs::cli::CliInvocationOps(invocation)
+                presets_file: ops
                     .value("presets")
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
@@ -362,7 +309,7 @@ impl StudioScreenshotStep {
                 ..ScreenshotOptions::default()
             }
         } else {
-            ScreenshotOptions::from_invocation(invocation)?
+            ScreenshotOptions::try_from(invocation)?
         };
         Ok(Self {
             list_presets,
@@ -372,17 +319,13 @@ impl StudioScreenshotStep {
     }
 }
 
-pub(crate) struct StudioScreenshotStepOps<'a>(pub(crate) &'a StudioScreenshotStep);
-
-impl StudioScreenshotStepOps<'_> {
-    pub(crate) fn expand_shots(&self, root: &Path) -> Result<Vec<ScreenshotRequest>> {
-        if !self.0.all && self.0.options.preset.is_none() && self.0.options.out.is_some() {
-            return Ok(vec![
-                self.0.options.build_request(None)?.resolve_paths(root),
-            ]);
+impl StudioScreenshotPlan {
+    pub fn expand_shots(&self, root: &Path) -> Result<Vec<ScreenshotRequest>> {
+        if !self.all && self.options.preset.is_none() && self.options.out.is_some() {
+            return Ok(vec![self.options.build_request(None)?.resolve_paths(root)]);
         }
-        let catalog = ScreenshotCatalog::load(&self.0.options.catalog_path(root))?;
-        if self.0.all {
+        let catalog = ScreenshotCatalog::load(&self.options.catalog_path(root))?;
+        if self.all {
             let presets = catalog.batch_presets();
             if presets.is_empty() {
                 return Err("Screenshot preset catalog contains no batch presets".into());
@@ -390,33 +333,31 @@ impl StudioScreenshotStepOps<'_> {
             let mut shots = Vec::with_capacity(presets.len());
             for preset in presets {
                 shots.push(
-                    self.0
-                        .options
+                    self.options
                         .build_request(Some(preset))?
                         .resolve_paths(root),
                 );
             }
             return Ok(shots);
         }
-        let preset = match self.0.options.preset.as_deref() {
+        let preset = match self.options.preset.as_deref() {
             Some(name) => catalog.find(name)?,
             None => catalog.first()?,
         };
         Ok(vec![
-            self.0
-                .options
+            self.options
                 .build_request(Some(preset))?
                 .resolve_paths(root),
         ])
     }
 
-    pub(crate) fn run(&self, checkout: &Checkout) -> Result<()> {
-        if self.0.list_presets {
-            let catalog = ScreenshotCatalog::load(&self.0.options.catalog_path(&checkout.root))?;
+    pub fn run(&self, root: &Path) -> Result<()> {
+        if self.list_presets {
+            let catalog = ScreenshotCatalog::load(&self.options.catalog_path(root))?;
             print!("{}", catalog.format_catalog());
             return Ok(());
         }
-        let shots = self.expand_shots(&checkout.root)?;
+        let shots = self.expand_shots(root)?;
         let results = ScreenshotBatchCapture(&shots).run()?;
         for (shot, frame) in shots.iter().zip(results) {
             println!(

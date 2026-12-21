@@ -10,10 +10,12 @@ use super::stage::StageLayout;
 
 pub(crate) struct DemoTerminalRunner<'a> {
     pub session: &'a mut DemoSession,
+    pub command: &'a str,
 }
 
 impl DemoTerminalRunner<'_> {
-    pub(crate) fn run(&mut self, command: &str) -> Result<()> {
+    pub(crate) fn run(&mut self) -> Result<()> {
+        let command = self.command;
         let mut found_term: Option<(Value, Option<String>, Value)> = None;
         for _ in 0..16 {
             if let Ok((false, txt)) = self.session.call("read_layout", json!({}))

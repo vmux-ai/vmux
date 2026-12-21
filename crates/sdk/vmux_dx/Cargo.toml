@@ -14,6 +14,7 @@ exclude = ["lints/"]
 [features]
 default = ["development"]
 development = ["ci-runtime", "dep:vmux_tui_dom"]
+demo = ["development", "dep:vmux_demo"]
 ci-runtime = []
 runtime-cli = []
 ci-syntax = ["dep:proc-macro2", "dep:syn"]
@@ -26,6 +27,7 @@ plist = "1"
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_tasks = { workspace = true }
+vmux_demo = { version = "=0.0.35", path = "../vmux_demo", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli"] }
 vmux_job = { version = "=0.0.35", path = "../vmux_job" }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }

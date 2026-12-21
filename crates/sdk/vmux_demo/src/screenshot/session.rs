@@ -1,13 +1,13 @@
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 
 use crate::Result;
-use crate::driver::screenshot::{McpClient, McpTransport};
 use crate::screenshot::StagedLayout;
 use crate::screenshot::preset::{CaptureTrigger, ConversationStage, DEFAULT_PROFILE};
 use crate::screenshot::stage::LayoutSnapshot;
+use crate::storage::screenshot_mcp::{McpClient, McpTransport};
 
 pub(super) struct ScreenshotSession {
     mcp: McpClient,
@@ -47,8 +47,8 @@ impl ScreenshotSession {
             "start_session",
             wire.args(agent),
         )?)?;
-        let deadline = Instant::now().checked_add(Duration::from_millis(stage.timeout_ms));
-        while deadline.is_none_or(|deadline| Instant::now() < deadline) {
+        let deadline = SystemTime::now().checked_add(Duration::from_millis(stage.timeout_ms));
+        while deadline.is_none_or(|deadline| SystemTime::now() < deadline) {
             let status_raw =
                 McpTransport.call_tool(&mut self.mcp, "session_status", json!({ "sid": sid }))?;
             if wire.is_ready(&sid, &status_raw)?
@@ -72,8 +72,8 @@ impl ScreenshotSession {
                 McpTransport.call_tool(&mut self.mcp, "browser_navigate", json!({ "url": url }))?;
         }
         LayoutStageRetry(self).run(layout)?;
-        let deadline = Instant::now().checked_add(Duration::from_millis(timeout_ms));
-        while deadline.is_none_or(|deadline| Instant::now() < deadline) {
+        let deadline = SystemTime::now().checked_add(Duration::from_millis(timeout_ms));
+        while deadline.is_none_or(|deadline| SystemTime::now() < deadline) {
             if !LayoutSnapshot(&self.read_layout()?).is_loading() {
                 return Ok(true);
             }

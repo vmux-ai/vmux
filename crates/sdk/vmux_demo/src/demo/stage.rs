@@ -85,7 +85,7 @@ impl WallpaperSpec {
                 raw.extend_from_slice(&[r, g, b]);
             }
         }
-        self.encode_png(&raw)
+        self.write_png_bytes(&raw)
     }
 
     pub(crate) fn render_dark_png(&self) -> Result<Vec<u8>> {
@@ -102,10 +102,10 @@ impl WallpaperSpec {
                 raw.extend_from_slice(&[r, g, b]);
             }
         }
-        self.encode_png(&raw)
+        self.write_png_bytes(&raw)
     }
 
-    fn encode_png(&self, raw: &[u8]) -> Result<Vec<u8>> {
+    fn write_png_bytes(&self, raw: &[u8]) -> Result<Vec<u8>> {
         let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
         encoder.write_all(raw)?;
         let idat = encoder.finish()?;

@@ -83,21 +83,27 @@ impl SnapshotNodePicker<'_> {
 
 pub(crate) struct DemoBrowserActions<'a> {
     pub session: &'a mut DemoSession,
+    pub step: &'a StepSpec,
 }
 
 impl DemoBrowserActions<'_> {
-    pub(crate) fn run(&mut self, step: &StepSpec, hold: Duration) -> Result<SegmentKind> {
-        match step.action.as_str() {
-            "browser_fill" => self.run_fill(step, hold),
-            "browser_click" => self.run_click(step, hold),
-            "browser_scroll" => self.run_scroll(step, hold),
-            "browser_key" => DemoKeyAction(self.session).run(step, hold),
+    pub(crate) fn run(&mut self, hold: Duration) -> Result<SegmentKind> {
+        match self.step.action.as_str() {
+            "browser_fill" => self.run_fill(hold),
+            "browser_click" => self.run_click(hold),
+            "browser_scroll" => self.run_scroll(hold),
+            "browser_key" => DemoKeyAction {
+                session: self.session,
+                step: self.step,
+            }
+            .run(hold),
             other => Err(format!("unknown browser step action '{other}'").into()),
         }
     }
 
-    fn run_fill(&mut self, step: &StepSpec, hold: Duration) -> Result<SegmentKind> {
-        let value = step
+    fn run_fill(&mut self, hold: Duration) -> Result<SegmentKind> {
+        let value = self
+            .step
             .value
             .as_deref()
             .filter(|v| !v.trim().is_empty())
@@ -107,7 +113,7 @@ impl DemoBrowserActions<'_> {
             if let Ok((false, txt)) = self.session.call("browser_snapshot", json!({}))
                 && let Ok(snap) = serde_json::from_str::<Value>(&txt)
                 && let Some(found) =
-                    SnapshotNodePicker(&snap).find_input(step.match_text.as_deref())
+                    SnapshotNodePicker(&snap).find_input(self.step.match_text.as_deref())
             {
                 target_ref = Some(found);
                 break;
@@ -117,7 +123,7 @@ impl DemoBrowserActions<'_> {
         let node_ref = target_ref.ok_or("browser_fill could not find an input in snapshot")?;
         let (err, txt) = self.session.call(
             "browser_fill",
-            json!({ "ref": node_ref, "value": value, "submit": step.submit }),
+            json!({ "ref": node_ref, "value": value, "submit": self.step.submit }),
         )?;
         if err {
             return Err(format!("browser_fill failed: {txt}").into());
@@ -127,8 +133,9 @@ impl DemoBrowserActions<'_> {
         Ok(SegmentKind::Action)
     }
 
-    fn run_click(&mut self, step: &StepSpec, hold: Duration) -> Result<SegmentKind> {
-        let match_text = step
+    fn run_click(&mut self, hold: Duration) -> Result<SegmentKind> {
+        let match_text = self
+            .step
             .match_text
             .as_deref()
             .filter(|v| !v.trim().is_empty())
@@ -138,7 +145,7 @@ impl DemoBrowserActions<'_> {
             if let Ok((false, txt)) = self.session.call("browser_snapshot", json!({}))
                 && let Ok(snap) = serde_json::from_str::<Value>(&txt)
                 && let Some((found, in_viewport)) =
-                    SnapshotNodePicker(&snap).find_clickable(match_text, step.role.as_deref())
+                    SnapshotNodePicker(&snap).find_clickable(match_text, self.step.role.as_deref())
             {
                 if in_viewport {
                     target_ref = Some(found);
@@ -167,10 +174,10 @@ impl DemoBrowserActions<'_> {
         Ok(SegmentKind::Action)
     }
 
-    fn run_scroll(&mut self, step: &StepSpec, hold: Duration) -> Result<SegmentKind> {
-        let args = if let Some(to) = step.scroll_to.as_deref() {
+    fn run_scroll(&mut self, hold: Duration) -> Result<SegmentKind> {
+        let args = if let Some(to) = self.step.scroll_to.as_deref() {
             json!({ "to": to })
-        } else if let Some(delta) = step.scroll_delta {
+        } else if let Some(delta) = self.step.scroll_delta {
             json!({ "delta": delta })
         } else {
             return Err("browser_scroll step requires scroll_delta or scroll_to".into());
@@ -184,30 +191,38 @@ impl DemoBrowserActions<'_> {
     }
 }
 
-pub(crate) struct DemoKeyAction<'a>(pub &'a mut DemoSession);
+pub(crate) struct DemoKeyAction<'a> {
+    pub session: &'a mut DemoSession,
+    pub step: &'a StepSpec,
+}
 
 impl DemoKeyAction<'_> {
-    pub(crate) fn run(&mut self, step: &StepSpec, hold: Duration) -> Result<SegmentKind> {
-        let key = step
+    pub(crate) fn run(&mut self, hold: Duration) -> Result<SegmentKind> {
+        let key = self
+            .step
             .key
             .as_deref()
             .filter(|v| !v.trim().is_empty())
             .ok_or("browser_key step requires non-empty key")?;
-        let (err, txt) = self.0.call("browser_key", json!({ "key": key }))?;
+        let (err, txt) = self.session.call("browser_key", json!({ "key": key }))?;
         if err {
             return Err(format!("browser_key failed: {txt}").into());
         }
-        let _ = self.0.wait_settled(8.0);
+        let _ = self.session.wait_settled(8.0);
         thread::sleep(hold);
         Ok(SegmentKind::Action)
     }
 }
 
-pub(crate) struct BrowserStepValidator<'a>(pub &'a StepSpec);
+pub(crate) struct BrowserStepValidator<'a> {
+    pub step: &'a StepSpec,
+    pub slug: &'a str,
+}
 
 impl BrowserStepValidator<'_> {
-    pub(crate) fn validate(self, slug: &str, step_num: usize, errors: &mut Vec<String>) {
-        let step = self.0;
+    pub(crate) fn validate(self, step_num: usize, errors: &mut Vec<String>) {
+        let step = self.step;
+        let slug = self.slug;
         match step.action.as_str() {
             "browser_fill" if step.value.as_deref().is_none_or(|v| v.trim().is_empty()) => {
                 errors.push(format!(
@@ -237,16 +252,15 @@ impl BrowserStepValidator<'_> {
     }
 }
 
-pub(crate) struct DemoScenarioRules<'a>(pub &'a DemoSpec);
+pub(crate) struct DemoScenarioRules<'a> {
+    pub demo: &'a DemoSpec,
+    pub urls: &'a [&'a str],
+}
 
 impl DemoScenarioRules<'_> {
-    pub(crate) fn validate(
-        self,
-        urls: &[&str],
-        actions: &BTreeSet<&str>,
-        errors: &mut Vec<String>,
-    ) {
-        let demo = self.0;
+    pub(crate) fn validate(self, actions: &BTreeSet<&str>, errors: &mut Vec<String>) {
+        let demo = self.demo;
+        let urls = self.urls;
         let slug = demo.slug.as_str();
         if slug == "containers"
             && (!demo.boot_vm || !urls.iter().any(|u| u.contains("127.0.0.1:8080")))

@@ -1,13 +1,13 @@
 use std::io::{BufRead, Write};
 use std::path::Path;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use base64::Engine;
 use serde_json::{Value, json};
 
 use crate::Result;
-use crate::driver::demo::mcp::{DemoMcp, McpWire};
+use crate::storage::mcp::{DemoMcp, McpWire};
 
 use super::quality::PngSurface;
 use super::spec::BookmarkSeed;
@@ -85,13 +85,13 @@ impl DemoSession {
     pub(crate) fn wait_settled(&mut self, timeout_sec: f64) -> Option<Value> {
         let timeout = Duration::try_from_secs_f64(timeout_sec.clamp(0.0, 3600.0))
             .unwrap_or(Duration::from_secs(60));
-        let started = std::time::Instant::now();
+        let started = SystemTime::now();
         let deadline = started.checked_add(timeout);
         loop {
-            let now = std::time::Instant::now();
+            let now = SystemTime::now();
             if deadline.is_some_and(|deadline| now >= deadline) {
                 self.settle_ms
-                    .push(now.saturating_duration_since(started).as_millis() as u64);
+                    .push(now.duration_since(started).unwrap_or_default().as_millis() as u64);
                 return None;
             }
             if let Ok((false, text)) = self.call("read_layout", json!({}))
@@ -106,7 +106,7 @@ impl DemoSession {
                     && !StageLayout(root).is_loading()
                 {
                     self.settle_ms
-                        .push(now.saturating_duration_since(started).as_millis() as u64);
+                        .push(now.duration_since(started).unwrap_or_default().as_millis() as u64);
                     return Some(snap);
                 }
             }
@@ -175,11 +175,11 @@ impl DemoPageActions<'_> {
     ) -> Result<(Vec<u8>, PngSurface)> {
         let timeout = Duration::try_from_secs_f64(timeout_sec.clamp(0.0, 3600.0))
             .unwrap_or(Duration::from_secs(60));
-        let deadline = std::time::Instant::now().checked_add(timeout);
+        let deadline = SystemTime::now().checked_add(timeout);
         let mut last_ratio = 1.0f32;
-        while deadline.is_none_or(|deadline| std::time::Instant::now() < deadline) {
+        while deadline.is_none_or(|deadline| SystemTime::now() < deadline) {
             if let Ok(bytes) = self.screenshot_bytes()
-                && let Ok(surface) = PngSurface::decode(&bytes)
+                && let Ok(surface) = PngSurface::try_from(bytes.as_slice())
             {
                 last_ratio = surface.blank_ratio(region);
                 if !surface.is_blank_pane(region) {
@@ -218,18 +218,26 @@ impl DemoPageActions<'_> {
     }
 }
 
-pub(crate) struct SinglePaneNav<'a>(pub &'a mut DemoSession);
+pub(crate) struct SinglePaneNav<'a> {
+    pub session: &'a mut DemoSession,
+    pub url: &'a str,
+}
 
 impl SinglePaneNav<'_> {
-    pub(crate) fn open_only(&mut self, url: &str) -> Result<()> {
+    pub(crate) fn open_only(&mut self) -> Result<()> {
+        let url = self.url;
         let navigated = if url.starts_with("file://") {
             false
         } else {
-            let (nav_err, _) = self.0.call("browser_navigate", json!({ "url": url }))?;
+            let (nav_err, _) = self
+                .session
+                .call("browser_navigate", json!({ "url": url }))?;
             !nav_err
         };
         if !navigated {
-            let (err, _) = self.0.call("open_in_new_stack", json!({ "url": url }))?;
+            let (err, _) = self
+                .session
+                .call("open_in_new_stack", json!({ "url": url }))?;
             if err {
                 return Ok(());
             }
@@ -237,7 +245,7 @@ impl SinglePaneNav<'_> {
         } else {
             thread::sleep(Duration::from_millis(250));
         }
-        let Ok((false, txt)) = self.0.call("read_layout", json!({})) else {
+        let Ok((false, txt)) = self.session.call("read_layout", json!({})) else {
             return Ok(());
         };
         let Ok(snap) = serde_json::from_str::<Value>(&txt) else {
@@ -278,7 +286,7 @@ impl SinglePaneNav<'_> {
             }
             if changed {
                 let _ = self
-                    .0
+                    .session
                     .call("update_layout", json!({ "tabs": tabs, "focused": focused }));
                 thread::sleep(Duration::from_millis(250));
             }
@@ -287,36 +295,32 @@ impl SinglePaneNav<'_> {
     }
 }
 
-pub(crate) struct ScreenshotStager<'a>(pub &'a mut DemoSession);
+pub(crate) struct SettingsApplier<'a> {
+    pub session: &'a mut DemoSession,
+    pub pairs: &'a [(String, String)],
+}
 
-impl ScreenshotStager<'_> {
-    pub(crate) fn apply_settings(&mut self, pairs: &[(String, String)]) {
-        for (path, value) in pairs {
+impl SettingsApplier<'_> {
+    pub(crate) fn apply(&mut self) {
+        for (path, value) in self.pairs {
             let _ = self
-                .0
+                .session
                 .call("update_settings", json!({ "path": path, "value": value }));
         }
     }
-
-    pub(crate) fn split_beside_url(
-        &mut self,
-        url: &str,
-        kind: &str,
-        direction: Option<&str>,
-        weights: &[f64],
-    ) {
-        super::batch::SplitLayoutStager(self.0).split_beside(url, kind, direction, weights);
-    }
 }
 
-pub(crate) struct SpaceRenamer<'a>(pub &'a mut DemoSession);
+pub(crate) struct SpaceRenamer<'a> {
+    pub session: &'a mut DemoSession,
+    pub name: Option<&'a str>,
+}
 
 impl SpaceRenamer<'_> {
-    pub(crate) fn rename_active(&mut self, name: Option<&str>) {
-        let Some(name) = name.map(str::trim).filter(|value| !value.is_empty()) else {
+    pub(crate) fn rename_active(&mut self) {
+        let Some(name) = self.name.map(str::trim).filter(|value| !value.is_empty()) else {
             return;
         };
-        let Ok((false, txt)) = self.0.call("list_spaces", json!({})) else {
+        let Ok((false, txt)) = self.session.call("list_spaces", json!({})) else {
             return;
         };
         let Ok(spaces) = serde_json::from_str::<Value>(&txt) else {
@@ -333,7 +337,7 @@ impl SpaceRenamer<'_> {
         else {
             return;
         };
-        let _ = self.0.call(
+        let _ = self.session.call(
             "rename_space",
             json!({ "space_id": space_id, "name": name }),
         );
@@ -342,16 +346,17 @@ impl SpaceRenamer<'_> {
 
 pub(crate) struct DemoAgentTurn<'a> {
     pub session: &'a mut DemoSession,
+    pub agent: &'a str,
 }
 
 impl DemoAgentTurn<'_> {
     pub(crate) fn run(
         &mut self,
-        agent: &str,
         prompt: &str,
         cwd: Option<&Path>,
         max_wait_sec: f64,
     ) -> Result<()> {
+        let agent = self.agent;
         let mut args = json!({ "agent": agent, "prompt": prompt });
         if let Some(dir) = cwd {
             args["cwd"] = json!(dir.display().to_string());
@@ -367,10 +372,10 @@ impl DemoAgentTurn<'_> {
             .ok_or("start_session missing sid")?;
         let timeout = Duration::try_from_secs_f64(max_wait_sec.clamp(0.0, 3600.0))
             .unwrap_or(Duration::from_secs(35));
-        let now = std::time::Instant::now();
+        let now = SystemTime::now();
         let deadline = now.checked_add(timeout).unwrap_or(now);
         let mut last_status = String::new();
-        while std::time::Instant::now() < deadline {
+        while SystemTime::now() < deadline {
             if let Ok((false, stxt)) = self.session.call("session_status", json!({ "sid": sid }))
                 && let Ok(status) = serde_json::from_str::<Value>(&stxt)
             {

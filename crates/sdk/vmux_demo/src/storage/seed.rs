@@ -55,9 +55,9 @@ const DIFF_FILES: &[(&str, &str)] = &[
     ),
 ];
 
-pub(super) struct SeedDriver;
+pub(super) struct SeedStore;
 
-impl SeedDriver {
+impl SeedStore {
     pub(super) fn seed_git_workspace(repo_dir: &Path) -> Result<()> {
         let _ = fs::remove_dir_all(repo_dir);
         fs::create_dir_all(repo_dir.join("src"))?;
@@ -199,9 +199,15 @@ impl SeedDriver {
                 "public_key_b64": null
             }));
         }
+        let index_rel = vmux_profile::storage::STORAGE_CATALOG
+            .iter()
+            .find(|entry| entry.id == "extensions_index")
+            .map(|entry| entry.relative_path)
+            .ok_or("missing extensions_index storage catalog entry")?;
+        let index_path = data_dir.join("test").join(index_rel);
         let index = serde_json::json!({ "version": 3, "entries": entries });
         vmux_path::AtomicFile::write_with_mode(
-            ext_dir.join("index.json"),
+            index_path,
             serde_json::to_string_pretty(&index)?.as_bytes(),
             0o644,
         )?;
@@ -232,6 +238,75 @@ impl SeedDriver {
         )?;
         Self::git(&vault_dir, &["add", "vault.ron"])?;
         Self::git(&vault_dir, &["commit", "-m", "chore: initialize vault"])?;
+        Ok(())
+    }
+
+    pub(super) fn seed_demo_agent_home(home_dir: &Path, agent_home: &Path) -> Result<()> {
+        let claude_dst = agent_home.join(".claude");
+        let codex_dst = agent_home.join(".codex");
+        let vibe_dst = agent_home.join(".vibe");
+        fs::create_dir_all(&claude_dst)?;
+        fs::create_dir_all(&codex_dst)?;
+        fs::create_dir_all(&vibe_dst)?;
+        let english_rules = b"Respond concisely in clear English.\n";
+        let _ = vmux_path::AtomicFile::write_with_mode(
+            claude_dst.join("CLAUDE.md"),
+            english_rules,
+            0o644,
+        );
+        let _ = vmux_path::AtomicFile::write_with_mode(
+            codex_dst.join("AGENTS.md"),
+            english_rules,
+            0o644,
+        );
+        let _ = vmux_path::AtomicFile::write_with_mode(
+            vibe_dst.join("AGENTS.md"),
+            english_rules,
+            0o644,
+        );
+        let claude_creds = home_dir.join(".claude/.credentials.json");
+        if claude_creds.is_file() {
+            let _ = fs::copy(&claude_creds, claude_dst.join(".credentials.json"));
+        }
+        let claude_settings = home_dir.join(".claude/settings.json");
+        if let Ok(raw) =
+            vmux_path::BoundedFile::read_regular_to_string(&claude_settings, 1024 * 1024)
+            && let Some(cleaned) = crate::demo::stage::DemoAgentConfig(&raw).clean_claude_settings()
+        {
+            let _ = vmux_path::AtomicFile::write_with_mode(
+                claude_dst.join("settings.json"),
+                cleaned.as_bytes(),
+                0o644,
+            );
+        }
+        let codex_auth = home_dir.join(".codex/auth.json");
+        if codex_auth.is_file() {
+            let _ = fs::copy(&codex_auth, codex_dst.join("auth.json"));
+        }
+        let codex_cfg = home_dir.join(".codex/config.toml");
+        if let Ok(raw) = vmux_path::BoundedFile::read_regular_to_string(&codex_cfg, 1024 * 1024) {
+            let _ = vmux_path::AtomicFile::write_with_mode(
+                codex_dst.join("config.toml"),
+                crate::demo::stage::DemoAgentConfig(&raw)
+                    .prepare_codex_config()
+                    .as_bytes(),
+                0o644,
+            );
+        }
+        let vibe_env = home_dir.join(".vibe/.env");
+        if vibe_env.is_file() {
+            let _ = fs::copy(&vibe_env, vibe_dst.join(".env"));
+        }
+        let vibe_cfg = home_dir.join(".vibe/config.toml");
+        if let Ok(raw) = vmux_path::BoundedFile::read_regular_to_string(&vibe_cfg, 1024 * 1024) {
+            vmux_path::AtomicFile::write_with_mode(
+                vibe_dst.join("config.toml"),
+                crate::demo::stage::DemoAgentConfig(&raw)
+                    .prepare_vibe_config()
+                    .as_bytes(),
+                0o644,
+            )?;
+        }
         Ok(())
     }
 

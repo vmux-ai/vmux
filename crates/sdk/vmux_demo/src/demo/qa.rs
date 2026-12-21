@@ -6,15 +6,18 @@ use crate::Result;
 use super::quality::{PngSurface, StepExpect};
 use super::session::DemoSession;
 
-pub(crate) struct DemoExpectVerifier<'a>(pub &'a mut DemoSession);
+pub(crate) struct DemoExpectVerifier<'a> {
+    pub session: &'a mut DemoSession,
+    pub expect: &'a StepExpect,
+}
 
 impl DemoExpectVerifier<'_> {
-    pub(crate) fn verify(&mut self, expect: &StepExpect, label: &str) -> Result<()> {
-        let layout_txt = self.0.call_checked("read_layout", json!({}))?;
+    pub(crate) fn verify(&mut self, label: &str) -> Result<()> {
+        let layout_txt = self.session.call_checked("read_layout", json!({}))?;
         let snap: Value = serde_json::from_str(&layout_txt)?;
-        expect.verify_layout(&snap, label)?;
-        if expect.needs_snapshot() {
-            let (is_err, dom_txt) = self.0.call("browser_snapshot", json!({}))?;
+        self.expect.verify_layout(&snap, label)?;
+        if self.expect.needs_snapshot() {
+            let (is_err, dom_txt) = self.session.call("browser_snapshot", json!({}))?;
             if is_err && dom_txt.contains("no browser page to snapshot") {
                 eprintln!(
                     "  [note] [{label}] skipping browser_snapshot check on native vmux_page surface"
@@ -24,7 +27,7 @@ impl DemoExpectVerifier<'_> {
                 return Err(format!("demo MCP tool 'browser_snapshot' failed: {preview}").into());
             } else {
                 let dom_snap: Value = serde_json::from_str(&dom_txt)?;
-                expect.verify_snapshot(&dom_snap, label)?;
+                self.expect.verify_snapshot(&dom_snap, label)?;
             }
         }
         Ok(())
@@ -191,7 +194,7 @@ impl PngDiff<'_> {
         max_diff_ratio: Option<f32>,
         label: &str,
     ) -> Result<()> {
-        let Ok(baseline) = PngSurface::decode(existing_bytes) else {
+        let Ok(baseline) = PngSurface::try_from(existing_bytes) else {
             return Ok(());
         };
         let diff = PngDiff {

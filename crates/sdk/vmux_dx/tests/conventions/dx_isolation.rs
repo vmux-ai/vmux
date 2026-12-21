@@ -73,6 +73,180 @@ fn dx_isolation_rejects_new_product_routes_and_website_paths_while_allowing_test
     assert!(collect_forbidden_literals(&clean).is_empty());
 }
 
+#[test]
+fn dx_bootstrap_features_do_not_depend_on_vmux_demo() {
+    let root = Workspace::current().0;
+    let dx_manifest =
+        std::fs::read_to_string(root.join("crates/sdk/vmux_dx/Cargo.toml")).expect("read vmux_dx");
+    let cli_manifest = std::fs::read_to_string(root.join("crates/product/app/vmux_cli/Cargo.toml"))
+        .expect("read vmux_cli");
+    let project_config = std::fs::read_to_string(root.join("vmux.toml")).expect("read vmux.toml");
+
+    let mut violations = audit_demo_isolation(&dx_manifest, &cli_manifest, &project_config);
+    for forbidden_path in [
+        "crates/sdk/vmux_dx/src/demo",
+        "crates/sdk/vmux_dx/src/driver/demo",
+        "crates/sdk/vmux_dx/src/driver/demo.rs",
+        "crates/sdk/vmux_dx/src/screenshot",
+        "crates/sdk/vmux_dx/src/screenshot.rs",
+        "crates/sdk/vmux_dx/src/driver/screenshot",
+        "crates/sdk/vmux_dx/src/driver/screenshot.rs",
+    ] {
+        if root.join(forbidden_path).exists() {
+            violations.push(format!(
+                "{forbidden_path} must remain extracted in crates/sdk/vmux_demo"
+            ));
+        }
+    }
+
+    assert!(
+        violations.is_empty(),
+        "demo recording and screenshot tooling must stay isolated from the default dx bootstrap:\n{}",
+        violations.join("\n")
+    );
+}
+
+#[test]
+fn demo_isolation_guard_rejects_demo_in_bootstrap_features_and_accepts_optional_wiring() {
+    let clean_dx = r#"
+[features]
+default = ["development"]
+development = ["ci-runtime"]
+demo = ["development", "dep:vmux_demo"]
+ci-syntax = ["dep:syn"]
+
+[dependencies]
+vmux_demo = { path = "../vmux_demo", optional = true }
+"#;
+    let clean_cli = r#"
+[features]
+default = ["runtime", "dx"]
+dx = ["dep:vmux_dx"]
+demo = ["dx", "vmux_dx/demo"]
+ci-syntax = ["dx", "vmux_dx/ci-syntax"]
+"#;
+    let clean_vmux = r#"
+[targets.cli]
+bootstrap_features = "dx,ci-syntax"
+[workspace]
+bootstrap_crates = ["crates/sdk/vmux_dx", "crates/product/app/vmux_cli"]
+"#;
+    assert!(audit_demo_isolation(clean_dx, clean_cli, clean_vmux).is_empty());
+
+    let bad_dx = r#"
+[features]
+default = ["development", "demo"]
+development = ["dep:vmux_demo"]
+[dependencies]
+vmux_demo = { path = "../vmux_demo" }
+"#;
+    let bad_cli = r#"
+[features]
+dx = ["dep:vmux_dx", "vmux_dx/demo"]
+ci-syntax = ["dx", "demo"]
+"#;
+    let bad_vmux = r#"
+[targets.cli]
+bootstrap_features = "dx,ci-syntax,demo"
+[workspace]
+bootstrap_crates = ["crates/sdk/vmux_dx", "crates/sdk/vmux_demo"]
+"#;
+    let violations = audit_demo_isolation(bad_dx, bad_cli, bad_vmux);
+    assert!(
+        violations.len() >= 6,
+        "expected violations for every leaky edge, got: {violations:?}"
+    );
+}
+
+fn audit_demo_isolation(dx_toml: &str, cli_toml: &str, vmux_toml: &str) -> Vec<String> {
+    let mut violations = Vec::new();
+    if let Ok(dx) = toml::from_str::<toml::Table>(dx_toml) {
+        if let Some(dep) = dx
+            .get("dependencies")
+            .and_then(toml::Value::as_table)
+            .and_then(|deps| deps.get("vmux_demo"))
+            && dep
+                .as_table()
+                .and_then(|spec| spec.get("optional"))
+                .and_then(toml::Value::as_bool)
+                != Some(true)
+        {
+            violations.push(
+                "crates/sdk/vmux_dx/Cargo.toml: vmux_demo dependency must be optional".into(),
+            );
+        }
+        if let Some(features) = dx.get("features").and_then(toml::Value::as_table) {
+            for name in ["default", "development", "ci-runtime", "ci-syntax"] {
+                if feature_mentions_demo(features, name) {
+                    violations.push(format!(
+                        "crates/sdk/vmux_dx/Cargo.toml: feature `{name}` must not enable demo or vmux_demo"
+                    ));
+                }
+            }
+        }
+    }
+    if let Ok(cli) = toml::from_str::<toml::Table>(cli_toml)
+        && let Some(features) = cli.get("features").and_then(toml::Value::as_table)
+    {
+        for name in ["default", "dx", "ci-syntax", "runtime"] {
+            if feature_mentions_demo(features, name) {
+                violations.push(format!(
+                    "crates/product/app/vmux_cli/Cargo.toml: feature `{name}` must not enable demo or vmux_demo"
+                ));
+            }
+        }
+    }
+    if let Ok(vmux) = toml::from_str::<toml::Table>(vmux_toml) {
+        if let Some(features) = vmux
+            .get("targets")
+            .and_then(toml::Value::as_table)
+            .and_then(|targets| targets.get("cli"))
+            .and_then(toml::Value::as_table)
+            .and_then(|cli| cli.get("bootstrap_features"))
+            .and_then(toml::Value::as_str)
+            && features
+                .split(',')
+                .any(|item| matches!(item.trim(), "demo" | "vmux_demo"))
+        {
+            violations
+                .push("vmux.toml: [targets.cli].bootstrap_features must not include demo".into());
+        }
+        if let Some(crates) = vmux
+            .get("workspace")
+            .and_then(toml::Value::as_table)
+            .and_then(|ws| ws.get("bootstrap_crates"))
+            .and_then(toml::Value::as_array)
+            && crates.iter().any(|entry| {
+                entry
+                    .as_str()
+                    .is_some_and(|path| path.contains("vmux_demo"))
+            })
+        {
+            violations.push(
+                "vmux.toml: [workspace].bootstrap_crates must not include crates/sdk/vmux_demo"
+                    .into(),
+            );
+        }
+    }
+    violations
+}
+
+fn feature_mentions_demo(features: &toml::Table, name: &str) -> bool {
+    features
+        .get(name)
+        .and_then(toml::Value::as_array)
+        .is_some_and(|entries| {
+            entries.iter().any(|entry| {
+                entry.as_str().is_some_and(|value| {
+                    value == "demo"
+                        || value == "dep:vmux_demo"
+                        || value.starts_with("vmux_demo/")
+                        || value.ends_with("/demo")
+                })
+            })
+        })
+}
+
 fn evaluate_dx_literals(rel: &str, found: &[String], base_count: usize) -> Option<String> {
     if found.len() <= base_count {
         return None;
