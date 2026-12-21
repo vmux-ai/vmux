@@ -1,0 +1,688 @@
+use std::collections::BTreeSet;
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use vmux_ecs::{JobWake, OperationBundle, OperationState};
+use vmux_job::{JobPlugin, JobRequest, JobResult};
+
+use crate::storage::jobs::{
+    DemoCaptureShotJob, DemoFinalizeManifestJob, DemoLoadJob, DemoRecordVideoJob, DemoUtilityJob,
+};
+
+use super::batch::ScreenshotBatch;
+use super::{
+    DemoRunBound, DemoRunCatalog, DemoRunCompleted, DemoRunPhase, DemoRunRequest, DemoTask,
+    DemoTaskPhase, DemoTaskRecorded, DemoTaskShot, DemoTaskVideo,
+};
+
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+enum DemoPhase {
+    Intake,
+    CollectLoad,
+    CollectTasks,
+    Dispatch,
+    Finalize,
+}
+
+pub(crate) struct DemoSchedulerPlugin;
+
+impl bevy_app::Plugin for DemoSchedulerPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<DemoRunCompleted>()
+            .add_plugins((
+                JobPlugin::<DemoUtilityJob>::default(),
+                JobPlugin::<DemoLoadJob>::default(),
+                JobPlugin::<DemoCaptureShotJob>::default(),
+                JobPlugin::<DemoRecordVideoJob>::default(),
+                JobPlugin::<DemoFinalizeManifestJob>::default(),
+            ))
+            .configure_sets(
+                Update,
+                (
+                    DemoPhase::Intake,
+                    DemoPhase::CollectLoad,
+                    DemoPhase::CollectTasks,
+                    DemoPhase::Dispatch,
+                    DemoPhase::Finalize,
+                )
+                    .chain(),
+            )
+            .add_systems(Update, intake.in_set(DemoPhase::Intake))
+            .add_systems(
+                Update,
+                (collect_utility, collect_load).in_set(DemoPhase::CollectLoad),
+            )
+            .add_systems(
+                Update,
+                (collect_shot_tasks, collect_video_tasks, collect_finalize)
+                    .in_set(DemoPhase::CollectTasks),
+            )
+            .add_systems(Update, dispatch.in_set(DemoPhase::Dispatch))
+            .add_systems(Update, finalize.in_set(DemoPhase::Finalize));
+    }
+}
+
+type DispatchTasks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static DemoTask,
+        &'static mut DemoTaskPhase,
+        Option<&'static DemoTaskShot>,
+        Option<&'static DemoTaskVideo>,
+    ),
+>;
+
+type FinalizeTasks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static DemoTaskPhase,
+        Option<&'static DemoTaskRecorded>,
+    ),
+>;
+
+fn intake(
+    requests: Query<(Entity, &DemoRunRequest), Without<DemoRunPhase>>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let Some((entity, request)) = requests.iter().next() else {
+        return;
+    };
+    let options = request.options.clone();
+    let bound = DemoRunBound {
+        root_op: request.root_op,
+        attempt: request.attempt,
+        root: request.root.clone(),
+        options: options.clone(),
+    };
+    let is_utility = options.validate_only
+        || options.check_stale
+        || options.verify_cdn
+        || options.sync_manifest.is_some()
+        || options.publish_manifest.is_some();
+    if is_utility {
+        commands.entity(entity).remove::<DemoRunRequest>().insert((
+            OperationBundle::named("demo.utility"),
+            DemoRunPhase::Utility,
+            bound,
+            JobRequest(DemoUtilityJob {
+                root: request.root.clone(),
+                options,
+            }),
+        ));
+    } else {
+        commands.entity(entity).remove::<DemoRunRequest>().insert((
+            OperationBundle::named("demo.run"),
+            DemoRunPhase::Loading,
+            bound,
+            JobRequest(DemoLoadJob {
+                root: request.root.clone(),
+                spec: options.spec,
+                demos_ron: options.demos_ron,
+                out_dir: options.out_dir,
+                wallpaper: options.wallpaper,
+            }),
+        ));
+    }
+    if let Some(wake) = wake.as_ref() {
+        wake.0.wake_by_ref();
+    }
+}
+
+#[derive(SystemParam)]
+struct DemoRunFinisher<'w, 's> {
+    completed: MessageWriter<'w, DemoRunCompleted>,
+    commands: Commands<'w, 's>,
+}
+
+impl DemoRunFinisher<'_, '_> {
+    fn complete(&mut self, run_entity: Entity, run: &DemoRunBound, result: Result<(), String>) {
+        let op_state = if result.is_ok() {
+            OperationState::Succeeded
+        } else {
+            OperationState::Failed
+        };
+        self.commands.entity(run_entity).insert(op_state);
+        self.completed.write(DemoRunCompleted {
+            entity: run_entity,
+            context: run.root_op,
+            attempt: run.attempt,
+            result,
+        });
+    }
+}
+
+fn collect_utility(
+    mut runs: Query<(
+        Entity,
+        &DemoRunBound,
+        &mut DemoRunPhase,
+        &JobResult<DemoUtilityJob>,
+    )>,
+    mut finisher: DemoRunFinisher,
+) {
+    for (run_entity, run, mut phase, result) in &mut runs {
+        finisher
+            .commands
+            .entity(run_entity)
+            .remove::<JobResult<DemoUtilityJob>>();
+        *phase = DemoRunPhase::Done;
+        let outcome = match &result.0 {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) | Err(error) => Err(error.clone()),
+        };
+        finisher.complete(run_entity, run, outcome);
+    }
+}
+
+fn collect_load(
+    mut runs: Query<(
+        Entity,
+        &mut DemoRunBound,
+        &mut DemoRunPhase,
+        &JobResult<DemoLoadJob>,
+    )>,
+    mut finisher: DemoRunFinisher,
+) {
+    for (run_entity, mut run, mut phase, result) in &mut runs {
+        finisher
+            .commands
+            .entity(run_entity)
+            .remove::<JobResult<DemoLoadJob>>();
+        let loaded = match &result.0 {
+            Ok(Ok(loaded)) => loaded.clone(),
+            Ok(Err(error)) | Err(error) => {
+                *phase = DemoRunPhase::Done;
+                finisher.complete(run_entity, &run, Err(error.clone()));
+                continue;
+            }
+        };
+        let selected: BTreeSet<&str> = run.options.only.iter().map(String::as_str).collect();
+        let stale_set: BTreeSet<&str> = loaded.stale_slugs.iter().map(String::as_str).collect();
+        let wanted = |slug: &str| {
+            (selected.is_empty() || selected.contains(slug))
+                && (!run.options.only_stale || stale_set.contains(slug))
+        };
+        if run.options.screenshots {
+            let selected_shots: Vec<_> = loaded
+                .catalog
+                .screenshots
+                .iter()
+                .filter(|s| wanted(&s.slug))
+                .cloned()
+                .collect();
+            for batch in ScreenshotBatch::group_all(&selected_shots) {
+                finisher.commands.spawn((
+                    OperationBundle::named("demo.shot").retained(),
+                    Name::new(format!("demo-batch-{}", batch.id)),
+                    ChildOf(run_entity),
+                    DemoTask {
+                        slug: batch.id.clone(),
+                        exclusive: batch.exclusive,
+                    },
+                    DemoTaskPhase::Queued,
+                    DemoTaskShot(batch),
+                ));
+            }
+        } else {
+            for demo in loaded.catalog.demos.iter().filter(|d| wanted(&d.slug)) {
+                finisher.commands.spawn((
+                    OperationBundle::named("demo.video").retained(),
+                    Name::new(format!("demo-video-{}", demo.slug)),
+                    ChildOf(run_entity),
+                    DemoTask {
+                        slug: demo.slug.clone(),
+                        exclusive: demo.boot_vm,
+                    },
+                    DemoTaskPhase::Queued,
+                    DemoTaskVideo(demo.clone()),
+                ));
+            }
+        }
+        run.options.out_dir = loaded.out_dir;
+        *phase = DemoRunPhase::Executing;
+        finisher.commands.entity(run_entity).insert(DemoRunCatalog {
+            catalog: loaded.catalog,
+            wallpaper: loaded.wallpaper,
+        });
+    }
+}
+
+fn collect_shot_tasks(
+    mut tasks: Query<(
+        Entity,
+        &DemoTask,
+        &mut DemoTaskPhase,
+        &JobResult<DemoCaptureShotJob>,
+    )>,
+    mut commands: Commands,
+) {
+    for (entity, task, mut phase, result) in &mut tasks {
+        commands
+            .entity(entity)
+            .remove::<JobResult<DemoCaptureShotJob>>();
+        *phase = match &result.0 {
+            Ok(Ok(_)) => {
+                commands.entity(entity).insert(OperationState::Succeeded);
+                DemoTaskPhase::Succeeded
+            }
+            Ok(Err(error)) | Err(error) => {
+                commands.entity(entity).insert(OperationState::Failed);
+                DemoTaskPhase::Failed(format!("[{}] {error}", task.slug))
+            }
+        };
+    }
+}
+
+fn collect_video_tasks(
+    mut tasks: Query<(
+        Entity,
+        &DemoTask,
+        &mut DemoTaskPhase,
+        &JobResult<DemoRecordVideoJob>,
+    )>,
+    mut commands: Commands,
+) {
+    for (entity, task, mut phase, result) in &mut tasks {
+        commands
+            .entity(entity)
+            .remove::<JobResult<DemoRecordVideoJob>>();
+        match &result.0 {
+            Ok(Ok(recorded)) => {
+                *phase = DemoTaskPhase::Succeeded;
+                commands.entity(entity).insert((
+                    OperationState::Succeeded,
+                    DemoTaskRecorded(recorded.clone()),
+                ));
+            }
+            Ok(Err(error)) | Err(error) => {
+                commands.entity(entity).insert(OperationState::Failed);
+                *phase = DemoTaskPhase::Failed(format!("[{}] {error}", task.slug));
+            }
+        }
+    }
+}
+
+fn dispatch(
+    runs: Query<(Entity, &DemoRunBound, &DemoRunPhase, &DemoRunCatalog)>,
+    root_states: Query<&OperationState>,
+    mut tasks: DispatchTasks,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    for (run_entity, run, run_phase, catalog_res) in &runs {
+        if *run_phase != DemoRunPhase::Executing {
+            continue;
+        }
+        if root_states
+            .get(run.root_op)
+            .is_ok_and(|s| matches!(s, OperationState::Canceled))
+        {
+            for (e, parent, _, phase, _, _) in &tasks {
+                if parent.parent() == run_entity && *phase == DemoTaskPhase::Running {
+                    commands.entity(e).insert(OperationState::Canceled);
+                }
+            }
+            continue;
+        }
+        let (mut running, mut exclusive_running, mut has_failed) = (0usize, false, false);
+        for (_, parent, task, phase, _, _) in &tasks {
+            if parent.parent() != run_entity {
+                continue;
+            }
+            match *phase {
+                DemoTaskPhase::Running => {
+                    running += 1;
+                    exclusive_running |= task.exclusive;
+                }
+                DemoTaskPhase::Failed(_) => has_failed = true,
+                DemoTaskPhase::Queued | DemoTaskPhase::Succeeded => {}
+            }
+        }
+        if exclusive_running || has_failed {
+            continue;
+        }
+        let limit = run.options.jobs.max(1);
+        for (task_entity, parent, task, mut phase, shot, video) in &mut tasks {
+            if parent.parent() != run_entity || *phase != DemoTaskPhase::Queued {
+                continue;
+            }
+            if task.exclusive && running > 0 {
+                continue;
+            }
+            if !task.exclusive && running >= limit {
+                break;
+            }
+            running += 1;
+            exclusive_running = task.exclusive;
+            *phase = DemoTaskPhase::Running;
+            if let Some(batch) = shot {
+                commands.entity(task_entity).insert((
+                    OperationState::Running,
+                    JobRequest(DemoCaptureShotJob {
+                        batch_id: batch.0.id.clone(),
+                        shots: batch.0.shots.clone(),
+                        catalog: catalog_res.catalog.clone(),
+                        root: run.root.clone(),
+                        wallpaper: catalog_res.wallpaper.clone(),
+                        app_bundle: run.options.app_bundle.clone(),
+                        web_dist: run.options.web_dist.clone(),
+                    }),
+                ));
+            } else if let Some(video) = video {
+                commands.entity(task_entity).insert((
+                    OperationState::Running,
+                    JobRequest(DemoRecordVideoJob {
+                        demo: video.0.clone(),
+                        catalog: catalog_res.catalog.clone(),
+                        root: run.root.clone(),
+                        wallpaper: catalog_res.wallpaper.clone(),
+                        out_dir: run.options.out_dir.clone(),
+                        app_bundle: run.options.app_bundle.clone(),
+                        web_dist: run.options.web_dist.clone(),
+                    }),
+                ));
+            }
+            if let Some(wake) = wake.as_ref() {
+                wake.0.wake_by_ref();
+            }
+            if exclusive_running {
+                break;
+            }
+        }
+    }
+}
+
+fn finalize(
+    mut runs: Query<(Entity, &DemoRunBound, &mut DemoRunPhase)>,
+    root_states: Query<&OperationState>,
+    tasks: FinalizeTasks,
+    wake: Option<Res<JobWake>>,
+    mut finisher: DemoRunFinisher,
+) {
+    for (run_entity, run, mut run_phase) in &mut runs {
+        if *run_phase != DemoRunPhase::Executing {
+            continue;
+        }
+        let canceled = root_states
+            .get(run.root_op)
+            .is_ok_and(|s| matches!(s, OperationState::Canceled));
+        let (mut active, mut still_running) = (false, false);
+        let mut first_error = canceled.then(|| "canceled".to_string());
+        let (mut recorded, mut child_entities) = (Vec::new(), Vec::new());
+        for (task_entity, parent, phase, meta) in &tasks {
+            if parent.parent() != run_entity {
+                continue;
+            }
+            child_entities.push(task_entity);
+            match phase {
+                DemoTaskPhase::Queued => active = true,
+                DemoTaskPhase::Running => {
+                    active = true;
+                    still_running = true;
+                }
+                DemoTaskPhase::Succeeded => {
+                    if let Some(meta) = meta {
+                        recorded.push(meta.0.clone());
+                    }
+                }
+                DemoTaskPhase::Failed(err) => {
+                    first_error.get_or_insert_with(|| err.clone());
+                }
+            }
+        }
+        if active && (first_error.is_none() || still_running) {
+            continue;
+        }
+        for child in child_entities {
+            finisher.commands.entity(child).try_despawn();
+        }
+        if let Some(err) = first_error {
+            *run_phase = DemoRunPhase::Done;
+            finisher.complete(run_entity, run, Err(err));
+            continue;
+        }
+        if !run.options.screenshots && !recorded.is_empty() {
+            *run_phase = DemoRunPhase::Finalizing;
+            finisher.commands.entity(run_entity).insert((
+                OperationState::Running,
+                JobRequest(DemoFinalizeManifestJob {
+                    out_dir: run.options.out_dir.clone(),
+                    recorded,
+                }),
+            ));
+            if let Some(wake) = wake.as_ref() {
+                wake.0.wake_by_ref();
+            }
+            continue;
+        }
+        *run_phase = DemoRunPhase::Done;
+        finisher.complete(run_entity, run, Ok(()));
+    }
+}
+
+fn collect_finalize(
+    mut runs: Query<(
+        Entity,
+        &DemoRunBound,
+        &mut DemoRunPhase,
+        &JobResult<DemoFinalizeManifestJob>,
+    )>,
+    mut finisher: DemoRunFinisher,
+) {
+    for (run_entity, run, mut run_phase, result) in &mut runs {
+        finisher
+            .commands
+            .entity(run_entity)
+            .remove::<JobResult<DemoFinalizeManifestJob>>();
+        *run_phase = DemoRunPhase::Done;
+        let outcome = match &result.0 {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) | Err(error) => Err(error.clone()),
+        };
+        finisher.complete(run_entity, run, outcome);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::super::DemoOptions;
+    use super::super::spec::ScenarioCatalog;
+    use super::*;
+
+    fn test_catalog() -> ScenarioCatalog {
+        ron::from_str(
+            r#"(
+                defaults: (
+                    target_duration_sec: 20.0,
+                    max_width: 1440,
+                    profile: "gregor",
+                    appearance_mode: "light",
+                    appearance_preset: "default",
+                    locale: "en-US",
+                    desktop_binary: "vmux_desktop",
+                    cli_binary: "vmux",
+                    internal_scheme: "vmux://",
+                ),
+                agents: [],
+                demos: [],
+                screenshots: [],
+            )"#,
+        )
+        .expect("parse empty catalog")
+    }
+
+    #[test]
+    fn scheduler_respects_concurrency_cap_and_exclusive_tasks() {
+        let mut app = App::new();
+        app.add_systems(Update, dispatch);
+        let run = app
+            .world_mut()
+            .spawn((
+                DemoRunPhase::Executing,
+                DemoRunBound {
+                    root_op: Entity::PLACEHOLDER,
+                    attempt: 1,
+                    root: PathBuf::from("/tmp"),
+                    options: DemoOptions {
+                        jobs: 2,
+                        screenshots: true,
+                        ..Default::default()
+                    },
+                },
+                DemoRunCatalog {
+                    catalog: test_catalog(),
+                    wallpaper: PathBuf::from("/tmp/wall.png"),
+                },
+            ))
+            .id();
+
+        let sim = app
+            .world_mut()
+            .spawn((
+                ChildOf(run),
+                DemoTask {
+                    slug: "sim".into(),
+                    exclusive: true,
+                },
+                DemoTaskPhase::Queued,
+            ))
+            .id();
+        let a = app
+            .world_mut()
+            .spawn((
+                ChildOf(run),
+                DemoTask {
+                    slug: "a".into(),
+                    exclusive: false,
+                },
+                DemoTaskPhase::Queued,
+            ))
+            .id();
+        let b = app
+            .world_mut()
+            .spawn((
+                ChildOf(run),
+                DemoTask {
+                    slug: "b".into(),
+                    exclusive: false,
+                },
+                DemoTaskPhase::Queued,
+            ))
+            .id();
+        let c = app
+            .world_mut()
+            .spawn((
+                ChildOf(run),
+                DemoTask {
+                    slug: "c".into(),
+                    exclusive: false,
+                },
+                DemoTaskPhase::Queued,
+            ))
+            .id();
+
+        app.update();
+        assert_eq!(
+            *app.world().get::<DemoTaskPhase>(sim).unwrap(),
+            DemoTaskPhase::Running
+        );
+        assert_eq!(
+            *app.world().get::<DemoTaskPhase>(a).unwrap(),
+            DemoTaskPhase::Queued
+        );
+        assert_eq!(
+            *app.world().get::<DemoTaskPhase>(b).unwrap(),
+            DemoTaskPhase::Queued
+        );
+
+        *app.world_mut().get_mut::<DemoTaskPhase>(sim).unwrap() = DemoTaskPhase::Succeeded;
+        app.update();
+        let running: Vec<&str> = [a, b, c]
+            .into_iter()
+            .filter_map(|e| {
+                let t = app.world().get::<DemoTask>(e)?;
+                let p = app.world().get::<DemoTaskPhase>(e)?;
+                (*p == DemoTaskPhase::Running).then_some(t.slug.as_str())
+            })
+            .collect();
+        assert_eq!(running.len(), 2);
+    }
+
+    #[test]
+    fn demo_load_job_executes_through_job_plugin_with_operation_bundle() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let spec_path = dir.path().join("scenarios.ron");
+        std::fs::write(
+            &spec_path,
+            r#"(
+                defaults: (
+                    target_duration_sec: 20.0,
+                    max_width: 1440,
+                    profile: "gregor",
+                    appearance_mode: "light",
+                    appearance_preset: "default",
+                    locale: "en-US",
+                    desktop_binary: "vmux_desktop",
+                    cli_binary: "vmux",
+                    internal_scheme: "app://",
+                ),
+                agents: [],
+                demos: [],
+                screenshots: [],
+            )"#,
+        )
+        .expect("write spec");
+        let mut app = App::new();
+        app.add_plugins((
+            vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
+            DemoSchedulerPlugin,
+        ));
+        let run = app
+            .world_mut()
+            .spawn((
+                OperationBundle::named("demo.run"),
+                DemoRunPhase::Loading,
+                DemoRunBound {
+                    root_op: Entity::PLACEHOLDER,
+                    attempt: 1,
+                    root: dir.path().to_path_buf(),
+                    options: DemoOptions {
+                        jobs: 1,
+                        screenshots: true,
+                        out_dir: dir.path().join("out"),
+                        ..Default::default()
+                    },
+                },
+                JobRequest(DemoLoadJob {
+                    root: dir.path().to_path_buf(),
+                    spec: spec_path,
+                    demos_ron: dir.path().join("demos.ron"),
+                    out_dir: dir.path().join("out"),
+                    wallpaper: None,
+                }),
+            ))
+            .id();
+        for _ in 0..80 {
+            app.update();
+            if *app.world().get::<DemoRunPhase>(run).unwrap() == DemoRunPhase::Done {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        assert_eq!(
+            *app.world().get::<DemoRunPhase>(run).unwrap(),
+            DemoRunPhase::Done
+        );
+    }
+}

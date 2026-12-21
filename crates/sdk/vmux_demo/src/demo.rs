@@ -1,0 +1,162 @@
+use std::path::PathBuf;
+
+use bevy_app::App;
+use bevy_ecs::prelude::*;
+use vmux_ecs::cli::{CliInvocation, CliInvocationOps};
+
+pub(crate) mod batch;
+pub(crate) mod browser_actions;
+pub(crate) mod knowledge_actions;
+pub(crate) mod publish;
+pub(crate) mod qa;
+pub(crate) mod quality;
+mod scheduler;
+pub(crate) mod session;
+pub(crate) mod spec;
+pub(crate) mod stage;
+pub(crate) mod stale;
+pub(crate) mod steps;
+pub(crate) mod sync;
+pub(crate) mod telemetry;
+pub(crate) mod terminal;
+
+pub struct DemoPlugin;
+
+impl bevy_app::Plugin for DemoPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(scheduler::DemoSchedulerPlugin);
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DemoOptions {
+    pub spec: PathBuf,
+    pub demos_ron: PathBuf,
+    pub app_bundle: Option<PathBuf>,
+    pub web_dist: Option<PathBuf>,
+    pub out_dir: PathBuf,
+    pub wallpaper: Option<PathBuf>,
+    pub only: Vec<String>,
+    pub jobs: usize,
+    pub screenshots: bool,
+    pub validate_only: bool,
+    pub check_stale: bool,
+    pub warn_only: bool,
+    pub only_stale: bool,
+    pub sync_manifest: Option<PathBuf>,
+    pub publish_manifest: Option<PathBuf>,
+    pub verify_cdn: bool,
+}
+
+impl From<&CliInvocation> for DemoOptions {
+    fn from(invocation: &CliInvocation) -> Self {
+        let ops = CliInvocationOps(invocation);
+        let spec = ops
+            .value("spec")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("website/demo-scenarios.ron"));
+        let demos_ron = ops
+            .value("demos-ron")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("website/demos.ron"));
+        let out_dir = ops
+            .value("out-dir")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/tmp/vmux-demos-out"));
+        let only = ops
+            .value("only")
+            .map(|raw| {
+                raw.split(',')
+                    .map(str::trim)
+                    .filter(|slug| !slug.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let jobs = ops
+            .value("jobs")
+            .and_then(|raw| raw.parse::<usize>().ok())
+            .filter(|count| *count >= 1)
+            .unwrap_or(2);
+        Self {
+            spec,
+            demos_ron,
+            app_bundle: ops.value("app-bundle").map(PathBuf::from),
+            web_dist: ops.value("web-dist").map(PathBuf::from),
+            out_dir,
+            wallpaper: ops.value("wallpaper").map(PathBuf::from),
+            only,
+            jobs,
+            screenshots: ops.flag("screenshots"),
+            validate_only: ops.flag("validate-only"),
+            check_stale: ops.flag("check-stale"),
+            warn_only: ops.flag("warn-only"),
+            only_stale: ops.flag("only-stale"),
+            sync_manifest: ops.value("sync-manifest").map(PathBuf::from),
+            publish_manifest: ops.value("publish").map(PathBuf::from),
+            verify_cdn: ops.flag("verify-cdn"),
+        }
+    }
+}
+
+#[derive(Component, Clone, Debug)]
+pub struct DemoRunRequest {
+    pub root_op: Entity,
+    pub attempt: u64,
+    pub root: PathBuf,
+    pub options: DemoOptions,
+}
+
+#[derive(Message, Clone, Debug)]
+pub struct DemoRunCompleted {
+    pub entity: Entity,
+    pub context: Entity,
+    pub attempt: u64,
+    pub result: std::result::Result<(), String>,
+}
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DemoRunPhase {
+    Utility,
+    Loading,
+    Executing,
+    Finalizing,
+    Done,
+}
+
+#[derive(Component, Clone, Debug)]
+pub(crate) struct DemoRunBound {
+    pub(crate) root_op: Entity,
+    pub(crate) attempt: u64,
+    pub(crate) root: PathBuf,
+    pub(crate) options: DemoOptions,
+}
+
+#[derive(Component, Clone, Debug)]
+pub(crate) struct DemoRunCatalog {
+    pub(crate) catalog: spec::ScenarioCatalog,
+    pub(crate) wallpaper: PathBuf,
+}
+
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum DemoTaskPhase {
+    Queued,
+    Running,
+    Succeeded,
+    Failed(String),
+}
+
+#[derive(Component, Clone, Debug)]
+pub(crate) struct DemoTask {
+    pub(crate) slug: String,
+    pub(crate) exclusive: bool,
+}
+
+#[derive(Component, Clone, Debug)]
+pub(crate) struct DemoTaskShot(pub(crate) batch::ScreenshotBatch);
+
+#[derive(Component, Clone, Debug)]
+pub(crate) struct DemoTaskVideo(pub(crate) spec::DemoSpec);
+
+#[derive(Component, Clone, Debug)]
+pub(crate) struct DemoTaskRecorded(pub(crate) sync::RecordedDemo);

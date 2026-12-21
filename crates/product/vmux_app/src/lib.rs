@@ -130,8 +130,6 @@ pub mod menu {
 mod mobile;
 mod plugin;
 pub mod prelude;
-#[cfg(all(feature = "profile-account", not(target_os = "ios")))]
-mod profile_account;
 #[cfg(all(feature = "runtime", not(target_os = "ios")))]
 mod runtime;
 #[cfg(feature = "cli")]

@@ -237,4 +237,47 @@ impl Native {
         fs::remove_dir_all(public.join("_home"))?;
         Ok(())
     }
+
+    #[cfg(not(feature = "demo"))]
+    pub(crate) fn run_demo_delegate(&self, args: &[OsString]) -> Result<()> {
+        if !self
+            .checkout
+            .root
+            .join("crates/sdk/vmux_demo/Cargo.toml")
+            .is_file()
+        {
+            return Err(
+                "vmux dx demo and vmux dx screenshot require the demo CLI feature (--features dx,demo)"
+                    .into(),
+            );
+        }
+        let mut environment = self.env_snapshot();
+        for key in ["CARGO_BUILD_TARGET", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"] {
+            environment.remove(key);
+        }
+        let target_dir = crate::repository::CheckoutOps(&self.checkout)
+            .tools_root(&environment)
+            .join(".vmux/demo");
+        let program = environment
+            .get("CARGO_BIN")
+            .unwrap_or(OsStr::new("cargo"))
+            .to_owned();
+        let mut command = environment.command(program, &self.checkout.root);
+        command
+            .args([
+                "run",
+                "--locked",
+                "--quiet",
+                "-p",
+                "vmux_cli",
+                "--no-default-features",
+                "--features",
+                "dx,demo",
+                "--target-dir",
+            ])
+            .arg(&target_dir)
+            .arg("--")
+            .args(args);
+        Execution::new(command).run()
+    }
 }

@@ -16,10 +16,10 @@ use vmux_ecs::{
     UiStatePlugin, UiStateWrite,
 };
 use vmux_feature::manifest::FeaturePlugin;
+use vmux_i18n::Locale;
 use vmux_input::NativeKeyInput;
 use vmux_layout::space::{Space, SpaceHierarchy};
 use vmux_layout::stack::CloseStackRequest;
-use vmux_ui::i18n::Locale;
 
 use crate::{
     ShortcutBinding, ShortcutCollectionViewRequest, ShortcutEntry, ShortcutGroup,
