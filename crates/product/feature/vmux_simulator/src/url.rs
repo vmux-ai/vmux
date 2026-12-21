@@ -100,8 +100,16 @@ impl SimulatorRoute {
         Some(Self::pinned(version, device_name))
     }
 
+    fn root_url() -> &'static str {
+        vmux_feature::FeaturePageBinding::<crate::Feature>::new(None)
+            .declaration()
+            .expect("valid page selector")
+            .url
+            .as_str()
+    }
+
     fn parse_url(url: &str) -> Option<Self> {
-        let root = VmuxRoute::parse(crate::SimulatorPlugin::url())?;
+        let root = VmuxRoute::parse(Self::root_url())?;
         let route = VmuxRoute::parse(url)?;
         if route.host() != root.host() {
             return None;
@@ -133,7 +141,7 @@ impl SimulatorRoute {
     pub fn url(version: &IosVersion, device_name: Option<&str>) -> String {
         format!(
             "{}{}",
-            crate::SimulatorPlugin::url().trim_end_matches('/'),
+            Self::root_url().trim_end_matches('/'),
             Self::path(version, device_name)
         )
     }

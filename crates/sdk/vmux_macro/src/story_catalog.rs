@@ -137,7 +137,7 @@ impl Catalog {
                     Self::ALL.into_iter().find(|story| slug == story.slug())
                 }
             }
-            #[cfg(ui)]
+            #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
             #[dioxus::prelude::component]
             #[allow(non_snake_case)]
             pub(crate) fn RegisteredStory(state: #state) -> ::dioxus::prelude::Element {

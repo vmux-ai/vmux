@@ -8,6 +8,7 @@ mod json;
 mod sql;
 mod sql_highlight;
 
+#[cfg(feature = "host")]
 #[vmux_page::page(
     page = "http",
     component = HttpExplorerView,
@@ -17,6 +18,7 @@ mod sql_highlight;
 )]
 pub(crate) struct HttpPage;
 
+#[cfg(feature = "host")]
 #[vmux_page::page(
     page = "sql",
     component = SqlExplorerView,

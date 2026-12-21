@@ -317,9 +317,10 @@ impl Args {
             .unwrap_or_default();
         let alias_registrations = self.aliases.registrations(owner, &permissions);
         quote! {
-            #[cfg_attr(not(host), allow(dead_code))]
+            #[allow(dead_code)]
             #input
 
+            #[allow(unexpected_cfgs)]
             impl #ident {
                 pub fn url() -> &'static str {
                     Self::__vmux_binding().declaration().expect("valid page selector").url.as_str()
@@ -336,7 +337,7 @@ impl Args {
                 fn __vmux_state<S: ::vmux_api::UiState>() {}
                 fn __vmux_event<E: ::vmux_api::HostEvent>() {}
 
-                #[cfg(host)]
+                #[cfg(any(host, all(feature = "host", not(target_os = "ios"))))]
                 pub fn manifest() -> ::vmux_ecs::page::PageManifest {
                     *Self::__vmux_binding().manifest().expect("valid page manifest")
                 }
@@ -412,7 +413,7 @@ impl NativePage {
                 })
             }
 
-            #[cfg(host)]
+            #[cfg(any(host, all(feature = "host", not(target_os = "ios"))))]
             pub fn plugin() -> ::vmux_page::PagePlugin { #plugin_body }
         }
     }
