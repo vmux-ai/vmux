@@ -12,14 +12,13 @@ use crate::client::connection::{
     ActiveConnectionHandle, ConnectionSource, MobileRoot, SourceEpoch, SourceUnauthorized,
 };
 use crate::client::io::{
-    OpenStreamJob, OpenStreamReceipt, ReadStreamEventJob, ReadStreamEventReceipt,
+    ApiError, OpenStreamJob, OpenStreamReceipt, ReadStreamEventJob, ReadStreamEventReceipt,
     ResetConnectionJob, ResetConnectionReceipt, StreamCancel, StreamHandle, StreamReadOutcome,
 };
 use crate::client::session::{
     SelectedSession, SessionGeneration, SessionInvalidateSet, StreamConnected, StreamRestartPending,
 };
 use crate::client::{DecideSet, InvalidateSet, MaterializeAdoptSet};
-use crate::driver::remote::ApiError;
 
 pub(crate) struct MobileStreamPlugin;
 

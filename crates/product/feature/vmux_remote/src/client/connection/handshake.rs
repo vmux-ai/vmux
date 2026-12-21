@@ -18,10 +18,9 @@ use crate::client::MaterializeAdoptSet;
 use crate::client::catalog::ReconcileSessions;
 use crate::client::credentials::{Credentials, CredentialsPath};
 use crate::client::io::{
-    CloseConnectionReceipt, LoadCredentialsReceipt, OpenConnectionReceipt, ReadSessionsJob,
-    ReadSessionsReceipt, UpgradedPairCredentials,
+    ApiError, CloseConnectionReceipt, LoadCredentialsReceipt, OpenConnectionReceipt,
+    ReadSessionsJob, ReadSessionsReceipt, UpgradedPairCredentials,
 };
-use crate::driver::remote::ApiError;
 
 pub(super) struct ConnectionHandshakePlugin;
 

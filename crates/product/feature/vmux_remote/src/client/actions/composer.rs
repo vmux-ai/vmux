@@ -20,7 +20,7 @@ use super::{
 };
 use crate::client::catalog::RemoteSessionItem;
 use crate::client::connection::{
-    ActiveConnectionHandle, ClientOperationSequence, ConnectionSource, MobileRoot, SourceEpoch,
+    ActiveConnectionHandle, ConnectionSource, MobileRoot, SourceEpoch,
 };
 use crate::client::io::{
     ApproveCallJob, CancelChatJob, SelectRemoteModelJob, SendPromptJob, SetRemoteEffortJob,
@@ -140,7 +140,6 @@ type SubmitRootQuery<'w, 's> = Query<
     (
         &'static SessionGeneration,
         Option<&'static SelectedSession>,
-        &'static mut ClientOperationSequence,
         &'static mut ComposerDraft,
         &'static mut ComposerEffectRevision,
     ),
@@ -158,8 +157,7 @@ fn admit_submit(
     mut effects: MessageWriter<PublishComposerEffect>,
     mut commands: Commands,
 ) {
-    let Ok((generation, selected, mut sequence, mut draft, mut revision)) = roots.single_mut()
-    else {
+    let Ok((generation, selected, mut draft, mut revision)) = roots.single_mut() else {
         return;
     };
     let Some(selected) = selected else {
@@ -208,7 +206,6 @@ fn admit_submit(
             SendPromptJob {
                 handle: handle.clone(),
                 sid: session_id.clone(),
-                client_op_id: crate::client::connection::ConnectionOps::next_op_id(&mut sequence),
                 text: intent.text.clone(),
                 attachments,
             },

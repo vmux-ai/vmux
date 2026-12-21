@@ -11,8 +11,6 @@ use tokio::task::JoinHandle;
 use vmux_api::session::RemoteEvent;
 use vmux_ecs::{JobWake, TokioRuntime, TokioRuntimePlugin};
 
-use crate::driver::quic::Subscription;
-use crate::driver::remote::{Api, ApiError};
 use catalog::IoCatalogPlugin;
 pub(crate) use catalog::{
     CreateChatJob, CreateChatReceipt, OpenStreamJob, OpenStreamReceipt, ReadAgentsJob,
@@ -22,11 +20,18 @@ pub(crate) use catalog::{
 };
 use commands::IoCommandsPlugin;
 pub(crate) use commands::{
-    ApproveCallJob, ApproveCallReceipt, CancelChatJob, CancelChatReceipt, ReadMediaJob,
-    ReadMediaReceipt, ReadModelsJob, ReadModelsReceipt, ReadTeamJob, ReadTeamReceipt,
-    SelectRemoteModelJob, SelectRemoteModelReceipt, SendPromptJob, SendPromptReceipt,
-    SetRemoteEffortJob, SetRemoteEffortReceipt,
+    ApproveCallJob, ApproveCallReceipt, CancelChatJob, CancelChatReceipt, SelectRemoteModelJob,
+    SelectRemoteModelReceipt, SendPromptJob, SendPromptReceipt, SetRemoteEffortJob,
+    SetRemoteEffortReceipt,
 };
+use queries::IoQueriesPlugin;
+pub(crate) use queries::{
+    ReadMediaJob, ReadMediaReceipt, ReadModelsJob, ReadModelsReceipt, ReadTeamJob, ReadTeamReceipt,
+};
+use quic::Subscription;
+pub(crate) use quic::{Endpoint, QuicSession};
+pub(crate) use rpc::ApiError;
+use rpc::QuicRpc;
 use transport::IoTransportPlugin;
 pub(crate) use transport::{
     CloseConnectionJob, CloseConnectionReceipt, LoadCredentialsJob, LoadCredentialsReceipt,
@@ -36,6 +41,9 @@ pub(crate) use transport::{
 
 mod catalog;
 mod commands;
+mod queries;
+mod quic;
+mod rpc;
 mod transport;
 
 pub struct RemoteClientIoPlugin;
@@ -47,6 +55,7 @@ impl BevyPlugin for RemoteClientIoPlugin {
             IoTransportPlugin,
             IoCatalogPlugin,
             IoCommandsPlugin,
+            IoQueriesPlugin,
         ));
     }
 }
@@ -55,21 +64,21 @@ impl BevyPlugin for RemoteClientIoPlugin {
 pub(crate) struct ConnectionHandle {
     #[cfg(test)]
     id: u64,
-    api: Option<Api>,
+    session: Option<QuicSession>,
 }
 
 impl ConnectionHandle {
-    pub(crate) fn live(api: Api) -> Self {
+    pub(crate) fn live(session: QuicSession) -> Self {
         Self {
             #[cfg(test)]
             id: 0,
-            api: Some(api),
+            session: Some(session),
         }
     }
 
     #[cfg(test)]
     pub(crate) fn fake(id: u64) -> Self {
-        Self { id, api: None }
+        Self { id, session: None }
     }
 
     #[cfg(test)]
@@ -78,15 +87,19 @@ impl ConnectionHandle {
     }
 
     pub(crate) fn seal(&self) {
-        if let Some(api) = &self.api {
-            api.seal();
+        if let Some(session) = &self.session {
+            session.seal();
         }
     }
 
-    fn require_api(&self) -> Result<Api, ApiError> {
-        self.api
+    fn require_session(&self) -> Result<QuicSession, ApiError> {
+        self.session
             .clone()
             .ok_or_else(|| ApiError::Message("connection handle is closed".to_string()))
+    }
+
+    fn require_rpc(&self) -> Result<QuicRpc, ApiError> {
+        self.require_session().map(QuicRpc)
     }
 }
 
@@ -108,7 +121,7 @@ impl StreamHandle {
 
     pub(crate) fn stop(&mut self) {
         if let Some(subscription) = &mut self.subscription {
-            crate::driver::quic::QuicApi::stop_subscription(subscription);
+            subscription.stop();
         }
     }
 

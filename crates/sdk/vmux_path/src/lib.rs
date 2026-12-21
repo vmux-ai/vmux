@@ -1,19 +1,19 @@
 use std::path::{Component, Path, PathBuf};
 
-pub use driver::atomic::{AtomicFile, AtomicPublication};
-pub use driver::bounded::{BoundedFile, FileLock};
-pub use driver::executable::Executable;
-pub use driver::git_worktree::GitCheckoutRoot;
 pub use file_url::FileUrl;
 pub use navigation::NavigationText;
+pub use storage::atomic::{AtomicFile, AtomicPublication};
+pub use storage::bounded::{BoundedFile, FileLock};
+pub use storage::executable::Executable;
+pub use storage::git_worktree::GitCheckoutRoot;
 pub use url_presentation::UrlPresentation;
 
 use platform::{Host, PathPlatform};
 
-mod driver;
 mod file_url;
 mod navigation;
 mod platform;
+mod storage;
 mod url_presentation;
 
 pub struct DisplayPath;
@@ -54,7 +54,7 @@ impl PathIdentity {
             return Self(canonical);
         }
         if let Some(resolved) =
-            driver::symlink::SymlinkResolver.resolve_through_existing_ancestor(&anchored)
+            storage::symlink::SymlinkResolver.resolve_through_existing_ancestor(&anchored)
         {
             return Self(resolved);
         }
@@ -106,7 +106,7 @@ impl PathIdentity {
     }
 
     fn through_existing_ancestor(path: &Path) -> Result<Self, ScopedPathError> {
-        crate::driver::symlink::SymlinkResolver
+        storage::symlink::SymlinkResolver
             .resolve_through_existing_ancestor(path)
             .map(Self)
             .ok_or(ScopedPathError::TooManySymlinks)
