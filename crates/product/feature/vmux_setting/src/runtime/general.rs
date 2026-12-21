@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+pub use vmux_ecs::ColorScheme;
 use vmux_feature::settings::SettingsSection;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -37,8 +38,6 @@ impl SettingsSection for GeneralSettings {
         self.auto_update != after.auto_update || self.update_channel != after.update_channel
     }
 }
-
-pub use vmux_ecs::ColorScheme;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, bevy_ecs::prelude::Resource)]
 #[serde(default)]
