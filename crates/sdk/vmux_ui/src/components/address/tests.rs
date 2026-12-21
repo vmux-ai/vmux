@@ -21,7 +21,7 @@ struct TrailProbe {
 impl PageHost for TrailProbe {
     fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
         if id == PageAddressRequest::id()
-            && let Some(request) = HostPayload::new(bytes).decode::<PageAddressRequest>()
+            && let Ok(HostPayload(request)) = HostPayload::<PageAddressRequest>::try_from(bytes)
         {
             self.requests.borrow_mut().push(request);
         }

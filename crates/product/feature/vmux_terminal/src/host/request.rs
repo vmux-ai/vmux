@@ -132,7 +132,7 @@ fn shell(
         let Ok(cwd) = vmux_space::WorkspaceCwd::try_from(cwd.as_str()) else {
             continue;
         };
-        let cwd = cwd.into_path();
+        let cwd = Option::from(cwd);
         terminal_stack_spawns.write(TerminalStackSpawnRequest {
             pane,
             cwd,

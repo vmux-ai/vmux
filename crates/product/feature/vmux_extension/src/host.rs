@@ -88,11 +88,11 @@ impl Plugin for ExtensionPlugin {
         let mut ids = Vec::new();
         for runtime in &prepared.0 {
             ids.push(runtime.extension_id.clone());
-            let profile = vmux_ecs::profile::Profile::current().into_id();
+            let profile = vmux_ecs::profile::Profile::current();
             let association = catalog.get(app.world()).unwrap().association(
                 root,
                 &runtime.extension_id,
-                &profile,
+                profile.id(),
             );
             if let Some(association) = association {
                 app.world_mut().spawn((
@@ -111,10 +111,10 @@ impl Plugin for ExtensionPlugin {
             )),
             RuntimeIds(ids),
             RuntimeGeneration(generation),
-            crate::ProfileId(vmux_ecs::profile::Profile::current().into_id()),
+            crate::ProfileId(String::from(vmux_ecs::profile::Profile::current())),
         ));
         app.add_plugins(FilesystemPlugin);
-        let profile = vmux_ecs::profile::Profile::current().into_id();
+        let profile = String::from(vmux_ecs::profile::Profile::current());
         let conformance_extension = std::env::var("VMUX_EXTENSION_CONFORMANCE_ID").ok();
         let registrations =
             PreparedRuntimeView(&prepared).registrations(conformance_extension.as_deref());

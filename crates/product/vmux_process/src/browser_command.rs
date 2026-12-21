@@ -12,12 +12,14 @@ impl BrowserCommand {
         ))
     }
 
-    pub fn into_string(self) -> String {
-        self.0
-    }
-
     fn quote(value: &str) -> String {
         format!("'{}'", value.replace('\'', "'\\''"))
+    }
+}
+
+impl From<BrowserCommand> for String {
+    fn from(command: BrowserCommand) -> Self {
+        command.0
     }
 }
 
@@ -44,7 +46,10 @@ mod tests {
         let status = std::process::Command::new("python3")
             .args(["-c", "import os,sys,webbrowser; b=webbrowser.get(os.environ['BROWSER']); sys.exit(0 if b.open(sys.argv[1]) else 1)"])
             .arg(url)
-            .env("BROWSER", BrowserCommand::for_launch(&binary, source, anchor).into_string())
+            .env(
+                "BROWSER",
+                String::from(BrowserCommand::for_launch(&binary, source, anchor)),
+            )
             .env("VMUX_BROWSER_TEST_ARGS", &output)
             .status()
             .expect("Python is required to verify the provider browser launcher");

@@ -158,10 +158,22 @@ impl ContextMarkerPainter<'_> {
             .collect();
         let crop_path = output_dir.join(format!("{safe_id}-crop.png"));
         let context_path = output_dir.join(format!("{safe_id}-context.png"));
-        let crop_bytes = Self::encode_png(&tight, MAX_CONTEXT_EDGE)?;
-        let context_bytes = Self::encode_png(&annotated, MAX_CONTEXT_EDGE)?;
-        vmux_path::AtomicFile::write_with_mode(&crop_path, &crop_bytes, 0o644).ok()?;
-        vmux_path::AtomicFile::write_with_mode(&context_path, &context_bytes, 0o644).ok()?;
+        for (img, path) in [(&tight, &crop_path), (&annotated, &context_path)] {
+            let size = CaptureSize::new(img.width(), img.height()).downscaled(MAX_CONTEXT_EDGE);
+            let dynimg = DynamicImage::ImageRgba8(img.clone());
+            let scaled = if (size.width, size.height) == (img.width(), img.height()) {
+                dynimg
+            } else {
+                dynimg.resize_exact(
+                    size.width,
+                    size.height,
+                    image::imageops::FilterType::Lanczos3,
+                )
+            };
+            let mut buf = Cursor::new(Vec::new());
+            scaled.write_to(&mut buf, ImageFormat::Png).ok()?;
+            vmux_path::AtomicFile::write_with_mode(path, &buf.into_inner(), 0o644).ok()?;
+        }
         Some((
             crop_path.to_string_lossy().into_owned(),
             context_path.to_string_lossy().into_owned(),
@@ -186,23 +198,6 @@ impl ContextMarkerPainter<'_> {
         raster.circle(x0, y0, radius + 2, BADGE_RING);
         raster.circle(x0, y0, radius, ACCENT);
         raster.number(x0, y0, self.number, (radius / 8).max(1));
-    }
-
-    fn encode_png(img: &RgbaImage, max_edge: u32) -> Option<Vec<u8>> {
-        let size = CaptureSize::new(img.width(), img.height()).downscaled(max_edge);
-        let dynimg = DynamicImage::ImageRgba8(img.clone());
-        let scaled = if (size.width, size.height) == (img.width(), img.height()) {
-            dynimg
-        } else {
-            dynimg.resize_exact(
-                size.width,
-                size.height,
-                image::imageops::FilterType::Lanczos3,
-            )
-        };
-        let mut buf = Cursor::new(Vec::new());
-        scaled.write_to(&mut buf, ImageFormat::Png).ok()?;
-        Some(buf.into_inner())
     }
 }
 
@@ -484,7 +479,11 @@ mod tests {
         app.update();
 
         let base_img = RgbaImage::from_pixel(400, 300, Rgba([245, 245, 245, 255]));
-        let raw_png = ContextMarkerPainter::encode_png(&base_img, 400).unwrap();
+        let mut raw_buf = Cursor::new(Vec::new());
+        DynamicImage::ImageRgba8(base_img)
+            .write_to(&mut raw_buf, ImageFormat::Png)
+            .unwrap();
+        let raw_png = raw_buf.into_inner();
         let pending_id = {
             let mut q = app.world_mut().query::<&PendingCapture>();
             q.single(app.world()).unwrap().request_id

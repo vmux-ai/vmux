@@ -37,10 +37,6 @@ impl Attributes {
         self
     }
 
-    pub fn into_vec(self) -> Vec<Attribute> {
-        self.0
-    }
-
     pub fn merge(self, extra: Vec<Attribute>) -> Vec<Attribute> {
         Self::merge_all(vec![self.0, extra])
     }
@@ -88,6 +84,12 @@ impl Attributes {
     }
 }
 
+impl From<Attributes> for Vec<Attribute> {
+    fn from(attributes: Attributes) -> Self {
+        attributes.0
+    }
+}
+
 pub struct ControlledState;
 
 impl ControlledState {
@@ -117,11 +119,12 @@ mod tests {
             .style("color:red")
             .attr("data-slot", "card")
             .attr("id", "first");
-        let extra = Attributes::new()
-            .class("override")
-            .style("margin:0")
-            .attr("id", "second")
-            .into_vec();
+        let extra = Vec::from(
+            Attributes::new()
+                .class("override")
+                .style("margin:0")
+                .attr("id", "second"),
+        );
         let merged = base.merge(extra);
         let value = |name: &str| {
             merged

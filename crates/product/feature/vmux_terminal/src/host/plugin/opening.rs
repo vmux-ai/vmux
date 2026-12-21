@@ -141,7 +141,7 @@ impl PageOpenDirectory<'_, '_> {
         let cwd = if let Some(launch) = saved_launch.as_ref() {
             Some(PathBuf::from(&launch.cwd))
         } else if let Some(cwd) = cwd_param.as_deref() {
-            vmux_space::WorkspaceCwd::try_from(cwd)?.into_path()
+            Option::from(vmux_space::WorkspaceCwd::try_from(cwd)?)
         } else {
             let tab_dir = self.tabs.startup_dir(task.stack);
             self.spaces.workspace_dir(&space_id, tab_dir.as_deref())?

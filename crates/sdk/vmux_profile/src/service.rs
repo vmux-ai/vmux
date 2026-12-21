@@ -16,7 +16,7 @@ impl ServicePaths {
     pub fn for_profile(profile: Profile) -> Self {
         Self {
             build: BUILD_PROFILE,
-            profile: profile.into_id(),
+            profile: String::from(profile),
         }
     }
 

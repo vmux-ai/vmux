@@ -182,7 +182,7 @@ impl FaviconSource {
         format!("{hash:032x}")
     }
 
-    pub fn decode_proxy_url(encoded: &str) -> Option<String> {
+    pub fn parse_proxy_url(encoded: &str) -> Option<String> {
         if encoded.is_empty() || encoded.len() > MAX_ENCODED_FAVICON_URL_BYTES {
             return None;
         }
@@ -429,7 +429,7 @@ mod tests {
             .strip_prefix("vmux://favicon/url/")
             .unwrap();
         assert_eq!(
-            FaviconSource::decode_proxy_url(encoded_external).as_deref(),
+            FaviconSource::parse_proxy_url(encoded_external).as_deref(),
             Some(external)
         );
         let unknown = "https://cdn.agentclientprotocol.com/registry/v1/latest/new-agent.svg";
@@ -438,7 +438,7 @@ mod tests {
             .strip_prefix("vmux://favicon/url/")
             .unwrap();
         assert_eq!(
-            FaviconSource::decode_proxy_url(encoded_unknown).as_deref(),
+            FaviconSource::parse_proxy_url(encoded_unknown).as_deref(),
             Some(unknown)
         );
     }
@@ -450,7 +450,7 @@ mod tests {
                 .unwrap();
         let encoded = resolved.strip_prefix("vmux://favicon/url/").unwrap();
         assert_eq!(
-            FaviconSource::decode_proxy_url(encoded).as_deref(),
+            FaviconSource::parse_proxy_url(encoded).as_deref(),
             Some("https://cdn.example.com/icon.png")
         );
         assert_eq!(

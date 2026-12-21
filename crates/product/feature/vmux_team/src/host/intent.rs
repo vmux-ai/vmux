@@ -173,7 +173,7 @@ fn profile_switch_request(
     profile_labels: Query<&ProfileId, With<ProfileLabel>>,
     mut profile_switches: MessageWriter<ProfileSwitchRequested>,
 ) {
-    let profile_id = StoredProfile::named(&trigger.event().payload.profile_id).into_id();
+    let profile_id = String::from(StoredProfile::named(&trigger.event().payload.profile_id));
     let Ok(active) = active.single() else {
         return;
     };

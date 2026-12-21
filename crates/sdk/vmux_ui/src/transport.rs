@@ -325,27 +325,23 @@ impl Host {
     }
 }
 
-pub struct HostPayload<'a>(&'a [u8]);
+pub struct HostPayload<T>(pub T);
 
-impl<'a> HostPayload<'a> {
-    pub fn new(bytes: &'a [u8]) -> Self {
-        Self(bytes)
-    }
+impl<T> TryFrom<&[u8]> for HostPayload<T>
+where
+    T: rkyv::Archive,
+    T::Archived: rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
+        + for<'b> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'b, rkyv::rancor::Error>>,
+{
+    type Error = rkyv::rancor::Error;
 
-    pub fn decode<T>(&self) -> Option<T>
-    where
-        T: rkyv::Archive,
-        T::Archived: rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
-            + for<'b> rkyv::bytecheck::CheckBytes<
-                rkyv::api::high::HighValidator<'b, rkyv::rancor::Error>,
-            >,
-    {
-        if (self.0.as_ptr() as usize).is_multiple_of(std::mem::align_of::<T::Archived>()) {
-            rkyv::from_bytes::<T, rkyv::rancor::Error>(self.0).ok()
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
+        if (bytes.as_ptr() as usize).is_multiple_of(std::mem::align_of::<T::Archived>()) {
+            rkyv::from_bytes::<T, rkyv::rancor::Error>(bytes).map(Self)
         } else {
-            let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(self.0.len());
-            aligned.extend_from_slice(self.0);
-            rkyv::from_bytes::<T, rkyv::rancor::Error>(&aligned).ok()
+            let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(bytes.len());
+            aligned.extend_from_slice(bytes);
+            rkyv::from_bytes::<T, rkyv::rancor::Error>(&aligned).map(Self)
         }
     }
 }
@@ -415,7 +411,7 @@ mod tests {
         Host::listen(
             "ping",
             Box::new(move |bytes| {
-                if let Some(ping) = HostPayload::new(bytes).decode::<Ping>() {
+                if let Ok(HostPayload(ping)) = HostPayload::<Ping>::try_from(bytes) {
                     sink.borrow_mut().push(ping);
                 }
                 true

@@ -284,8 +284,7 @@ fn on_jump(
     let Some(record) = records.iter().find(|rec| rec.item.id == *target_id) else {
         return;
     };
-    let Some(target) = JumpTarget(&record.item.anchor)
-        .url()
+    let Some(target) = Option::<String>::from(JumpTarget(&record.item.anchor))
         .filter(|value| !value.trim().is_empty())
     else {
         return;
@@ -303,28 +302,29 @@ fn on_jump(
 
 struct JumpTarget<'a>(&'a AnnotationAnchor);
 
-impl JumpTarget<'_> {
-    fn url(self) -> Option<String> {
-        match self.0 {
+impl From<JumpTarget<'_>> for Option<String> {
+    fn from(target: JumpTarget<'_>) -> Self {
+        let file_path = match target.0 {
             AnnotationAnchor::VisualRegion { url, .. }
-            | AnnotationAnchor::BrowserElement { url, .. } => Some(url.clone()),
+            | AnnotationAnchor::BrowserElement { url, .. } => return Some(url.clone()),
             AnnotationAnchor::ImageRegion { file_path, .. }
-            | AnnotationAnchor::CodeRange { file_path, .. } => Self::encode_file_url(file_path),
+            | AnnotationAnchor::CodeRange { file_path, .. } => file_path.as_str(),
             AnnotationAnchor::DiffLine {
                 repo_root,
                 file_path,
                 ..
             } => {
                 if !repo_root.is_empty() {
-                    Self::encode_git_url(repo_root)
-                } else {
-                    Self::encode_file_url(file_path)
+                    let raw = repo_root.trim();
+                    if raw.is_empty() {
+                        return None;
+                    }
+                    let file_url = url::Url::from_file_path(raw).ok()?;
+                    return Some(format!("git://{}", file_url.path()));
                 }
+                file_path.as_str()
             }
-        }
-    }
-
-    fn encode_file_url(file_path: &str) -> Option<String> {
+        };
         let raw = file_path.trim();
         if raw.is_empty() {
             return None;
@@ -336,15 +336,6 @@ impl JumpTarget<'_> {
             return url::Url::from_file_path(stripped).ok().map(String::from);
         }
         url::Url::from_file_path(raw).ok().map(String::from)
-    }
-
-    fn encode_git_url(repo_root: &str) -> Option<String> {
-        let raw = repo_root.trim();
-        if raw.is_empty() {
-            return None;
-        }
-        let file_url = url::Url::from_file_path(raw).ok()?;
-        Some(format!("git://{}", file_url.path()))
     }
 }
 
@@ -367,19 +358,42 @@ mod tests {
 
     #[test]
     fn encode_jump_urls_percent_encodes_spaces_for_file_and_git_paths() {
+        let code_anchor = |file_path: &str| AnnotationAnchor::CodeRange {
+            file_path: file_path.into(),
+            start_line: 1,
+            end_line: 1,
+            symbol: None,
+            code_excerpt: String::new(),
+        };
+        let git_anchor = AnnotationAnchor::DiffLine {
+            repo_root: "/Users/me/My Project".into(),
+            file_path: "src/main.rs".into(),
+            side: AnnotationDiffSide::Right,
+            start_line: 1,
+            end_line: 1,
+            hunk_header: String::new(),
+            code_excerpt: String::new(),
+        };
         assert_eq!(
-            JumpTarget::encode_file_url("/Users/me/My Project/src/main.rs").as_deref(),
+            Option::<String>::from(JumpTarget(&code_anchor("/Users/me/My Project/src/main.rs")))
+                .as_deref(),
             Some("file:///Users/me/My%20Project/src/main.rs")
         );
         assert_eq!(
-            JumpTarget::encode_file_url("file:///Users/me/My Project/src/main.rs").as_deref(),
+            Option::<String>::from(JumpTarget(&code_anchor(
+                "file:///Users/me/My Project/src/main.rs"
+            )))
+            .as_deref(),
             Some("file:///Users/me/My%20Project/src/main.rs")
         );
         assert_eq!(
-            JumpTarget::encode_git_url("/Users/me/My Project").as_deref(),
+            Option::<String>::from(JumpTarget(&git_anchor)).as_deref(),
             Some("git:///Users/me/My%20Project")
         );
-        assert_eq!(JumpTarget::encode_file_url("relative/path.rs"), None);
+        assert_eq!(
+            Option::<String>::from(JumpTarget(&code_anchor("relative/path.rs"))),
+            None
+        );
     }
 
     #[test]

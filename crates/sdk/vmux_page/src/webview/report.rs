@@ -204,28 +204,25 @@ impl PageMessage {
     }
 
     fn emit(&self, payload: &str, ipc_epoch: u64) {
-        let bytes = match base64::engine::general_purpose::STANDARD.decode(payload) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                error!("vmux_page: ipc payload was not base64: {error}");
-                return;
-            }
+        let Ok(bytes) = base64::engine::general_purpose::STANDARD
+            .decode(payload)
+            .inspect_err(|error| error!("vmux_page: ipc payload was not base64: {error}"))
+        else {
+            return;
         };
-        let Some((id, payload)) = BinIpcEnvelope::decode(&bytes) else {
+        let Ok(envelope) = BinIpcEnvelope::try_from(bytes.as_slice()) else {
             error!(
                 "vmux_page: ipc payload was not a bin ipc envelope, {} bytes",
                 bytes.len()
             );
             return;
         };
+        let (id, payload) = <(String, Vec<u8>)>::from(envelope);
         if self.blocked.get() && id != vmux_api::PageReady::id() {
             return;
         }
-        if self
-            .outbox
-            .send(&id, &payload, self.navigation_revision.get(), ipc_epoch)
-            .is_err()
-        {
+        let rev = self.navigation_revision.get();
+        if self.outbox.send(&id, &payload, rev, ipc_epoch).is_err() {
             error!("vmux_page: the host outbox is closed");
         }
     }

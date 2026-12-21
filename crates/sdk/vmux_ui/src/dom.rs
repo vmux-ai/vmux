@@ -46,7 +46,7 @@ impl DomCaret {
         Self::select_all_in_next_frame(self.element_id);
     }
 
-    pub fn to_end(self) {
+    pub fn place_at_end(self) {
         crate::transport::Host::caret_to_end(self.element_id);
     }
 }

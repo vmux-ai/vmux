@@ -59,7 +59,7 @@ impl Serialize for JsonSchema {
     where
         S: serde::Serializer,
     {
-        self.to_json().serialize(serializer)
+        Value::from(self).serialize(serializer)
     }
 }
 
@@ -93,10 +93,6 @@ impl JsonSchema {
         if let Some(property) = self.properties.get_mut(name) {
             property.description = Some(description.into());
         }
-    }
-
-    pub fn to_json(&self) -> Value {
-        JsonSchemaSerializer(self).to_value()
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -153,23 +149,17 @@ impl TryFrom<Value> for JsonSchema {
     }
 }
 
-struct JsonSchemaSerializer<'a>(&'a JsonSchema);
-
-impl JsonSchemaSerializer<'_> {
-    fn to_value(&self) -> Value {
-        let schema = self.0;
+impl From<&JsonSchema> for Value {
+    fn from(schema: &JsonSchema) -> Self {
         let mut object = Map::new();
         if let Some(schema_type) = schema.schema_type {
             object.insert(
                 "type".to_string(),
-                Value::String(schema_type.json_name().to_string()),
+                Self::String(schema_type.json_name().to_string()),
             );
         }
         if let Some(description) = &schema.description {
-            object.insert(
-                "description".to_string(),
-                Value::String(description.clone()),
-            );
+            object.insert("description".to_string(), Self::String(description.clone()));
         }
         let has_object_shape = schema.schema_type == Some(JsonSchemaType::Object)
             || !schema.properties.is_empty()
@@ -182,66 +172,66 @@ impl JsonSchemaSerializer<'_> {
                 let properties = schema
                     .properties
                     .iter()
-                    .map(|(name, item)| (name.clone(), item.to_json()))
+                    .map(|(name, item)| (name.clone(), Self::from(item)))
                     .collect();
-                object.insert("properties".to_string(), Value::Object(properties));
+                object.insert("properties".to_string(), Self::Object(properties));
             }
             object.insert(
                 "additionalProperties".to_string(),
-                Value::Bool(schema.additional_properties),
+                Self::Bool(schema.additional_properties),
             );
         }
         if !schema.definitions.is_empty() {
             let definitions = schema
                 .definitions
                 .iter()
-                .map(|(name, item)| (name.clone(), item.to_json()))
+                .map(|(name, item)| (name.clone(), Self::from(item)))
                 .collect();
-            object.insert("$defs".to_string(), Value::Object(definitions));
+            object.insert("$defs".to_string(), Self::Object(definitions));
         }
         if !schema.values.is_empty() {
             object.insert("enum".to_string(), serde_json::json!(schema.values));
         }
         if let Some(min_length) = schema.min_length {
-            object.insert("minLength".to_string(), Value::from(min_length));
+            object.insert("minLength".to_string(), Self::from(min_length));
         }
         if let Some(max_length) = schema.max_length {
-            object.insert("maxLength".to_string(), Value::from(max_length));
+            object.insert("maxLength".to_string(), Self::from(max_length));
         }
         if let Some(minimum) = schema.minimum {
-            object.insert("minimum".to_string(), Value::from(minimum));
+            object.insert("minimum".to_string(), Self::from(minimum));
         }
         if let Some(maximum) = schema.maximum {
-            object.insert("maximum".to_string(), Value::from(maximum));
+            object.insert("maximum".to_string(), Self::from(maximum));
         }
         if let Some(items) = &schema.items {
-            object.insert("items".to_string(), items.to_json());
+            object.insert("items".to_string(), Self::from(items.as_ref()));
         }
         if let Some(min_items) = schema.min_items {
-            object.insert("minItems".to_string(), Value::from(min_items));
+            object.insert("minItems".to_string(), Self::from(min_items));
         }
         if let Some(max_items) = schema.max_items {
-            object.insert("maxItems".to_string(), Value::from(max_items));
+            object.insert("maxItems".to_string(), Self::from(max_items));
         }
         if !schema.one_of.is_empty() {
             object.insert(
                 "oneOf".to_string(),
-                Value::Array(schema.one_of.iter().map(JsonSchema::to_json).collect()),
+                Self::Array(schema.one_of.iter().map(Self::from).collect()),
             );
         }
         if !schema.any_of.is_empty() {
             object.insert(
                 "anyOf".to_string(),
-                Value::Array(schema.any_of.iter().map(JsonSchema::to_json).collect()),
+                Self::Array(schema.any_of.iter().map(Self::from).collect()),
             );
         }
         if let Some(reference) = &schema.reference {
-            object.insert("$ref".to_string(), Value::String(reference.clone()));
+            object.insert("$ref".to_string(), Self::String(reference.clone()));
         }
         if let Some(constant) = &schema.constant {
-            object.insert("const".to_string(), Value::String(constant.clone()));
+            object.insert("const".to_string(), Self::String(constant.clone()));
         }
-        Value::Object(object)
+        Self::Object(object)
     }
 }
 
@@ -297,7 +287,7 @@ mod tests {
         }))
         .unwrap();
         assert!(schema.validate_value(&serde_json::json!("hello")).is_ok());
-        let serialized = schema.to_json();
+        let serialized = Value::from(&schema);
         assert!(serialized.get("anyOf").is_some());
         assert!(serialized.get("oneOf").is_none());
 
@@ -306,7 +296,7 @@ mod tests {
             "properties": { "name": { "type": "string" } }
         }))
         .unwrap();
-        let serialized = typeless.to_json();
+        let serialized = Value::from(&typeless);
         assert_eq!(serialized["required"], serde_json::json!(["name"]));
         assert_eq!(
             serialized["properties"]["name"],

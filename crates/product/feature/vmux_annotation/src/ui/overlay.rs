@@ -118,7 +118,12 @@ pub fn AnnotationOverlay(
                     return;
                 }
                 let coords = event.element_coordinates();
-                let (x_bp, y_bp) = CanvasPoint(size_down.get()).to_bp(coords.x, coords.y);
+                let (x_bp, y_bp) = CanvasPoint {
+                    size: size_down.get(),
+                    x: coords.x,
+                    y: coords.y,
+                }
+                .into();
                 let _ = send(&AnnotationDragStartRequest { x_bp, y_bp });
             },
             onmousemove: move |event: MouseEvent| {
@@ -126,7 +131,12 @@ pub fn AnnotationOverlay(
                     return;
                 }
                 let coords = event.element_coordinates();
-                let (x_bp, y_bp) = CanvasPoint(size_move.get()).to_bp(coords.x, coords.y);
+                let (x_bp, y_bp) = CanvasPoint {
+                    size: size_move.get(),
+                    x: coords.x,
+                    y: coords.y,
+                }
+                .into();
                 let (px, py) = move_prev.get();
                 if px != u16::MAX
                     && x_bp.abs_diff(px) < POINTER_MOVE_THRESHOLD_BP
@@ -151,7 +161,12 @@ pub fn AnnotationOverlay(
                     return;
                 }
                 let coords = event.element_coordinates();
-                let (x_bp, y_bp) = CanvasPoint(size_up.get()).to_bp(coords.x, coords.y);
+                let (x_bp, y_bp) = CanvasPoint {
+                    size: size_up.get(),
+                    x: coords.x,
+                    y: coords.y,
+                }
+                .into();
                 let _ = send(&AnnotationDragEndRequest {
                     x_bp,
                     y_bp,
@@ -178,13 +193,17 @@ pub fn AnnotationOverlay(
 }
 
 #[derive(Clone, Copy)]
-struct CanvasPoint((f64, f64));
+struct CanvasPoint {
+    size: (f64, f64),
+    x: f64,
+    y: f64,
+}
 
-impl CanvasPoint {
-    fn to_bp(self, x: f64, y: f64) -> (u16, u16) {
-        let (w, h) = self.0;
-        let x_bp = ((x / w.max(1.0)).clamp(0.0, 1.0) * 10_000.0).round() as u16;
-        let y_bp = ((y / h.max(1.0)).clamp(0.0, 1.0) * 10_000.0).round() as u16;
+impl From<CanvasPoint> for (u16, u16) {
+    fn from(point: CanvasPoint) -> Self {
+        let (w, h) = point.size;
+        let x_bp = ((point.x / w.max(1.0)).clamp(0.0, 1.0) * 10_000.0).round() as u16;
+        let y_bp = ((point.y / h.max(1.0)).clamp(0.0, 1.0) * 10_000.0).round() as u16;
         (x_bp, y_bp)
     }
 }

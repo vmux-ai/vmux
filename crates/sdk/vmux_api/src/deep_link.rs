@@ -125,8 +125,26 @@ impl DeepLinkIntent {
             }
         }
     }
+}
 
-    pub fn to_url(&self) -> String {
+impl fmt::Display for DeepLinkIntent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let write_encoded = |f: &mut fmt::Formatter<'_>, raw: &str| -> fmt::Result {
+            const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+            for byte in raw.bytes() {
+                if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+                    write!(f, "{}", byte as char)?;
+                } else {
+                    write!(
+                        f,
+                        "%{}{}",
+                        DIGITS[(byte >> 4) as usize] as char,
+                        DIGITS[(byte & 0x0f) as usize] as char
+                    )?;
+                }
+            }
+            Ok(())
+        };
         match self {
             Self::RunPrompt {
                 prompt,
@@ -134,23 +152,27 @@ impl DeepLinkIntent {
                 workflow,
                 agent,
             } => {
-                let mut out = format!("vmux://run?prompt={}", PercentCodec(prompt).encode());
+                f.write_str("vmux://run?prompt=")?;
+                write_encoded(f, prompt)?;
                 if let Some(url) = url {
-                    out.push_str("&url=");
-                    out.push_str(&PercentCodec(url).encode());
+                    f.write_str("&url=")?;
+                    write_encoded(f, url)?;
                 }
                 if let Some(workflow) = workflow {
-                    out.push_str("&workflow=");
-                    out.push_str(&PercentCodec(workflow).encode());
+                    f.write_str("&workflow=")?;
+                    write_encoded(f, workflow)?;
                 }
                 if let Some(agent) = agent {
-                    out.push_str("&agent=");
-                    out.push_str(&PercentCodec(agent).encode());
+                    f.write_str("&agent=")?;
+                    write_encoded(f, agent)?;
                 }
-                out
+                Ok(())
             }
-            Self::OpenUrl { url } => format!("vmux://open?url={}", PercentCodec(url).encode()),
-            Self::OpenPage { url } => url.clone(),
+            Self::OpenUrl { url } => {
+                f.write_str("vmux://open?url=")?;
+                write_encoded(f, url)
+            }
+            Self::OpenPage { url } => f.write_str(url),
         }
     }
 }
@@ -212,8 +234,23 @@ impl<'a> DeepLinkParser<'a> {
                 continue;
             }
             let (key, value) = match part.split_once('=') {
-                Some((k, v)) => (PercentCodec(k).decode(), PercentCodec(v).decode()),
-                None => (PercentCodec(part).decode(), String::new()),
+                Some((k, v)) => (
+                    String::from(PercentCodec {
+                        raw: k,
+                        plus_as_space: true,
+                    }),
+                    String::from(PercentCodec {
+                        raw: v,
+                        plus_as_space: true,
+                    }),
+                ),
+                None => (
+                    String::from(PercentCodec {
+                        raw: part,
+                        plus_as_space: true,
+                    }),
+                    String::new(),
+                ),
             };
             pairs.push((key, value));
         }
@@ -264,7 +301,10 @@ impl DeepLinkTarget<'_> {
             return Err(DeepLinkError::UnsupportedRoute);
         }
         for segment in path.split('/') {
-            let decoded = PercentCodec(segment).decode_path_segment();
+            let decoded = String::from(PercentCodec {
+                raw: segment,
+                plus_as_space: false,
+            });
             if decoded.chars().any(char::is_control) {
                 return Err(DeepLinkError::InvalidControlChar);
             }
@@ -277,10 +317,12 @@ impl DeepLinkTarget<'_> {
         }
         let suffix = self.0.get(raw_host.len()..).unwrap_or_default();
         if let Some(rest) = self.0.get(authority_and_path.len()..)
-            && PercentCodec(rest)
-                .decode_path_segment()
-                .chars()
-                .any(char::is_control)
+            && String::from(PercentCodec {
+                raw: rest,
+                plus_as_space: false,
+            })
+            .chars()
+            .any(char::is_control)
         {
             return Err(DeepLinkError::InvalidControlChar);
         }
@@ -297,73 +339,38 @@ impl DeepLinkTarget<'_> {
     }
 }
 
-struct PercentCodec<'a>(&'a str);
+struct PercentCodec<'a> {
+    raw: &'a str,
+    plus_as_space: bool,
+}
 
-impl PercentCodec<'_> {
-    fn decode_path_segment(&self) -> String {
-        let bytes = self.0.as_bytes();
-        let mut out = Vec::with_capacity(bytes.len());
-        let mut i = 0;
-        while i < bytes.len() {
-            if bytes[i] == b'%'
-                && i + 2 < bytes.len()
-                && let (Some(hi), Some(lo)) =
-                    (Self::hex_value(bytes[i + 1]), Self::hex_value(bytes[i + 2]))
-            {
-                out.push((hi << 4) | lo);
-                i += 3;
-            } else {
-                out.push(bytes[i]);
-                i += 1;
-            }
-        }
-        String::from_utf8_lossy(&out).into_owned()
-    }
-    fn decode(&self) -> String {
-        let bytes = self.0.as_bytes();
-        let mut out = Vec::with_capacity(bytes.len());
-        let mut i = 0;
-        while i < bytes.len() {
-            if bytes[i] == b'+' {
-                out.push(b' ');
-                i += 1;
-            } else if bytes[i] == b'%'
-                && i + 2 < bytes.len()
-                && let (Some(hi), Some(lo)) =
-                    (Self::hex_value(bytes[i + 1]), Self::hex_value(bytes[i + 2]))
-            {
-                out.push((hi << 4) | lo);
-                i += 3;
-            } else {
-                out.push(bytes[i]);
-                i += 1;
-            }
-        }
-        String::from_utf8_lossy(&out).into_owned()
-    }
-
-    fn hex_value(byte: u8) -> Option<u8> {
-        match byte {
+impl From<PercentCodec<'_>> for String {
+    fn from(codec: PercentCodec<'_>) -> Self {
+        let hex_value = |byte: u8| match byte {
             b'0'..=b'9' => Some(byte - b'0'),
             b'a'..=b'f' => Some(byte - b'a' + 10),
             b'A'..=b'F' => Some(byte - b'A' + 10),
             _ => None,
-        }
-    }
-
-    fn encode(&self) -> String {
-        let mut out = String::with_capacity(self.0.len());
-        for byte in self.0.bytes() {
-            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-                out.push(byte as char);
+        };
+        let bytes = codec.raw.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            if codec.plus_as_space && bytes[i] == b'+' {
+                out.push(b' ');
+                i += 1;
+            } else if bytes[i] == b'%'
+                && i + 2 < bytes.len()
+                && let (Some(hi), Some(lo)) = (hex_value(bytes[i + 1]), hex_value(bytes[i + 2]))
+            {
+                out.push((hi << 4) | lo);
+                i += 3;
             } else {
-                out.push('%');
-                let digits = b"0123456789ABCDEF";
-                out.push(digits[(byte >> 4) as usize] as char);
-                out.push(digits[(byte & 0x0f) as usize] as char);
+                out.push(bytes[i]);
+                i += 1;
             }
         }
-        out
+        Self::from_utf8_lossy(&out).into_owned()
     }
 }
 
@@ -379,7 +386,7 @@ mod tests {
             workflow: Some("page-note".to_string()),
             agent: Some("claude".to_string()),
         };
-        let encoded = intent.to_url();
+        let encoded = intent.to_string();
         assert!(encoded.starts_with("vmux://run?prompt="));
         assert_eq!(DeepLinkIntent::parse(&encoded), Ok(intent));
     }

@@ -31,7 +31,7 @@ impl Root {
             Self,
             Name::new("Account store"),
             Location(data.into()),
-            Selection(Directory::named(active).into_id()),
+            Selection(String::from(Directory::named(active))),
             Revision(0),
             Order(0),
         )
@@ -170,7 +170,7 @@ impl Catalog<'_, '_> {
     }
 
     pub(crate) fn available_directory(&self, account: Entity, name: &str) -> String {
-        let base = Directory::named(name).into_id();
+        let base = String::from(Directory::named(name));
         let mut directory = base.clone();
         for suffix in 2usize.. {
             if self.directory(account, &directory).is_none() {
