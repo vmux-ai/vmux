@@ -37,11 +37,11 @@ pub struct ExtensionPlugin;
 impl Plugin for ExtensionPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(ExtensionToolPlugin);
-
         assert!(
             app.is_plugin_added::<CorePlugin>(),
             "Native Extension requires CorePlugin in application composition"
         );
+        let profile = String::from(vmux_ecs::profile::Profile::current());
         let root_path = vmux_ecs::profile::ProfilePaths::current().extensions();
         let seed = crate::filesystem::FileStore::read(&root_path);
         let needs_migration = seed
@@ -57,23 +57,18 @@ impl Plugin for ExtensionPlugin {
             match CatalogPermissionsMigration(&root_path).migrate(&index) {
                 Ok(evidence) => {
                     app.world_mut().entity_mut(root).insert(evidence);
-                    app.world_mut().run_schedule(ExtensionSchedule);
                 }
                 Err(error) => {
                     app.world_mut().entity_mut(root).insert(Seed(Err(error)));
-                    app.world_mut().run_schedule(ExtensionSchedule);
                 }
             }
+            app.world_mut().run_schedule(ExtensionSchedule);
         }
-        let generation = catalog
-            .get(app.world())
-            .unwrap()
-            .ticket(root)
-            .unwrap()
-            .generation;
-        let initial = catalog.get(app.world()).unwrap().snapshot(root);
-        let preparation = initial.and_then(|index| PreparedRuntimeLoader(&index).prepare());
-        let prepared = match preparation {
+        let (generation, initial) = {
+            let state = catalog.get(app.world()).unwrap();
+            (state.ticket(root).unwrap().generation, state.snapshot(root))
+        };
+        let prepared = match initial.and_then(|index| PreparedRuntimeLoader(&index).prepare()) {
             Ok((prepared, evidence)) => {
                 app.world_mut().entity_mut(root).insert(evidence);
                 app.world_mut().run_schedule(ExtensionSchedule);
@@ -85,14 +80,18 @@ impl Plugin for ExtensionPlugin {
                 PreparedExtensions::default()
             }
         };
-        let mut ids = Vec::new();
+        let conformance = std::env::var("VMUX_EXTENSION_CONFORMANCE_ID").ok();
+        let (mut ids, mut registrations) = (Vec::new(), Vec::new());
         for runtime in &prepared.0 {
             ids.push(runtime.extension_id.clone());
-            let profile = vmux_ecs::profile::Profile::current();
+            registrations.push(bridge::BridgeRegistration::from((
+                runtime,
+                conformance.as_deref(),
+            )));
             let association = catalog.get(app.world()).unwrap().association(
                 root,
                 &runtime.extension_id,
-                profile.id(),
+                &profile,
             );
             if let Some(association) = association {
                 app.world_mut().spawn((
@@ -111,21 +110,12 @@ impl Plugin for ExtensionPlugin {
             )),
             RuntimeIds(ids),
             RuntimeGeneration(generation),
-            crate::ProfileId(String::from(vmux_ecs::profile::Profile::current())),
+            crate::ProfileId(profile.clone()),
         ));
-        app.add_plugins(FilesystemPlugin);
-        let profile = String::from(vmux_ecs::profile::Profile::current());
-        let conformance_extension = std::env::var("VMUX_EXTENSION_CONFORMANCE_ID").ok();
-        let registrations = prepared
-            .0
-            .iter()
-            .map(|runtime| {
-                bridge::BridgeRegistration::from((runtime, conformance_extension.as_deref()))
-            })
-            .collect();
         app.world_mut().spawn((Name::new("Extensions"), prepared));
         app.add_agent_request::<AgentBrowserInstallExtension>()
             .add_plugins((
+                FilesystemPlugin,
                 crate::catalog::ExtensionCatalogPlugin,
                 vmux_ecs::UiStatePlugin::<vmux_api::extension::ExtensionsUiState>::default(),
                 bridge::ExtensionBridgePlugin::new(profile, registrations),
