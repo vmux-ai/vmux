@@ -8,8 +8,6 @@ use bevy_ecs::prelude::Entity;
 #[cfg(feature = "screenshots")]
 use crossbeam_channel::Sender;
 
-#[cfg(feature = "screenshots")]
-use crate::driver::screenshot::NativeScreenshot;
 use crate::platform::CapturePlatform;
 #[cfg(feature = "recording")]
 use crate::recording::ports::{Completion, OpenCapture, OpenRequest};
@@ -33,10 +31,10 @@ impl CapturePlatform for Host {
         wake: Option<WakeFn>,
     ) {
         let _ = (window_entity, img_w, img_h, crop, base_dir);
-        NativeScreenshot::finish(
+        Self::deliver_screenshot(
             &tx,
             &wake,
-            NativeScreenshot::err_response(request_id, "screenshots are only supported on macOS"),
+            Self::screenshot_error(request_id, "screenshots are only supported on macOS"),
         );
     }
 

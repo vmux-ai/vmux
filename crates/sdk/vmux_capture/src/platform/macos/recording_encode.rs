@@ -21,35 +21,36 @@ use objc2_core_video::{
 };
 use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 
+use super::Host;
 use crate::CaptureSize;
 use crate::recording::{BgraFrame, GifSampling};
 
-pub(crate) struct SendCell<T>(pub(crate) T);
+pub(super) struct SendCell<T>(pub(super) T);
 unsafe impl<T> Send for SendCell<T> {}
 unsafe impl<T> Sync for SendCell<T> {}
 
-pub(crate) type GifMsg = (Vec<u8>, u32, u32);
+pub(super) type GifMsg = (Vec<u8>, u32, u32);
 
-pub(crate) struct EncodeState {
-    pub(crate) writer: SendCell<Retained<AVAssetWriter>>,
-    pub(crate) input: SendCell<Retained<AVAssetWriterInput>>,
+pub(super) struct EncodeState {
+    pub(super) writer: SendCell<Retained<AVAssetWriter>>,
+    pub(super) input: SendCell<Retained<AVAssetWriterInput>>,
     adaptor: SendCell<Retained<AVAssetWriterInputPixelBufferAdaptor>>,
     started_session: bool,
-    pub(crate) start: Instant,
+    pub(super) start: Instant,
     last_gif_ms: Option<u64>,
-    pub(crate) gif_tx: Option<Sender<GifMsg>>,
+    pub(super) gif_tx: Option<Sender<GifMsg>>,
     gif_fps: u32,
     gif_max_edge: u32,
-    pub(crate) appended: u64,
-    pub(crate) paused: bool,
-    pub(crate) finished: bool,
+    pub(super) appended: u64,
+    pub(super) paused: bool,
+    pub(super) finished: bool,
     pause_anchor: Option<CMTime>,
     pts_offset: CMTime,
 }
 
 impl EncodeState {
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new(
+    pub(super) fn new(
         temp_mp4: &Path,
         width: u32,
         height: u32,
@@ -133,11 +134,13 @@ impl EncodeState {
     }
 }
 
-pub(crate) struct RecordingEncoder;
+pub(super) trait SampleSink {
+    fn append_sample(&mut self, sample: &CMSampleBuffer);
+}
 
-impl RecordingEncoder {
-    pub(crate) fn append_sample(state: &mut EncodeState, sample: &CMSampleBuffer) {
-        if state.finished {
+impl SampleSink for EncodeState {
+    fn append_sample(&mut self, sample: &CMSampleBuffer) {
+        if self.finished {
             return;
         }
         let Some(image_buffer) = (unsafe { sample.image_buffer() }) else {
@@ -145,39 +148,41 @@ impl RecordingEncoder {
         };
         let pts = unsafe { sample.presentation_time_stamp() };
 
-        if state.paused {
-            if state.pause_anchor.is_none() {
-                state.pause_anchor = Some(pts);
+        if self.paused {
+            if self.pause_anchor.is_none() {
+                self.pause_anchor = Some(pts);
             }
             return;
         }
-        if let Some(anchor) = state.pause_anchor.take() {
+        if let Some(anchor) = self.pause_anchor.take() {
             let gap = unsafe { pts.subtract(anchor) };
-            state.pts_offset = unsafe { state.pts_offset.add(gap) };
+            self.pts_offset = unsafe { self.pts_offset.add(gap) };
         }
-        let adj = unsafe { pts.subtract(state.pts_offset) };
+        let adj = unsafe { pts.subtract(self.pts_offset) };
 
-        if !state.started_session {
-            unsafe { state.writer.0.startSessionAtSourceTime(adj) };
-            state.started_session = true;
+        if !self.started_session {
+            unsafe { self.writer.0.startSessionAtSourceTime(adj) };
+            self.started_session = true;
         }
-        if unsafe { state.input.0.isReadyForMoreMediaData() } {
+        if unsafe { self.input.0.isReadyForMoreMediaData() } {
             let appended = unsafe {
-                state
-                    .adaptor
+                self.adaptor
                     .0
                     .appendPixelBuffer_withPresentationTime(&image_buffer, adj)
             };
             if appended {
-                state.appended += 1;
+                self.appended += 1;
             }
         }
 
-        if let Some(gif_tx) = state.gif_tx.clone() {
-            let elapsed_ms = state.start.elapsed().as_millis() as u64;
-            if GifSampling::new(elapsed_ms, state.last_gif_ms, state.gif_fps).should_sample() {
-                state.last_gif_ms = Some(elapsed_ms);
-                if let Some(frame) = CaptureFrame::rgba(&image_buffer, state.gif_max_edge) {
+        if let Some(gif_tx) = self.gif_tx.clone() {
+            let elapsed_ms = Host::elapsed_ms(self.start);
+            if GifSampling::new(elapsed_ms, self.last_gif_ms, self.gif_fps).should_sample() {
+                self.last_gif_ms = Some(elapsed_ms);
+                let scaler = FrameScaler {
+                    max_edge: self.gif_max_edge,
+                };
+                if let Some(frame) = scaler.rgba(&image_buffer) {
                     let _ = gif_tx.try_send(frame);
                 }
             }
@@ -211,10 +216,12 @@ impl PixelBufferLayout {
     }
 }
 
-struct CaptureFrame;
+struct FrameScaler {
+    max_edge: u32,
+}
 
-impl CaptureFrame {
-    fn rgba(pixel_buffer: &CVPixelBuffer, max_edge: u32) -> Option<(Vec<u8>, u32, u32)> {
+impl FrameScaler {
+    fn rgba(&self, pixel_buffer: &CVPixelBuffer) -> Option<(Vec<u8>, u32, u32)> {
         let (width, height, bgra) = unsafe {
             if CVPixelBufferLockBaseAddress(pixel_buffer, CVPixelBufferLockFlags::ReadOnly) != 0 {
                 return None;
@@ -245,7 +252,7 @@ impl CaptureFrame {
         };
         let rgba = BgraFrame::new(bgra).rgba();
         let image = image::RgbaImage::from_raw(width, height, rgba)?;
-        let size = CaptureSize::new(image.width(), image.height()).downscaled(max_edge);
+        let size = CaptureSize::new(image.width(), image.height()).downscaled(self.max_edge);
         let scaled = if (size.width, size.height) == image.dimensions() {
             image
         } else {
@@ -261,19 +268,23 @@ impl CaptureFrame {
     }
 }
 
-pub(crate) struct GifEncoder;
+pub(super) struct GifEncoder {
+    pub(super) path: PathBuf,
+    pub(super) rx: Receiver<GifMsg>,
+    pub(super) fps: u32,
+}
 
 impl GifEncoder {
-    pub(crate) fn run(path: PathBuf, rx: Receiver<GifMsg>, fps: u32) -> Result<(), String> {
+    pub(super) fn run(self) -> Result<(), String> {
         let mut encoder: Option<gif::Encoder<BufWriter<File>>> = None;
         let mut canvas_size: Option<(u32, u32)> = None;
-        let delay = (100 / fps.max(1)) as u16;
-        while let Ok((rgba, width, height)) = rx.recv() {
+        let delay = (100 / self.fps.max(1)) as u16;
+        while let Ok((rgba, width, height)) = self.rx.recv() {
             if width == 0 || height == 0 {
                 continue;
             }
             if encoder.is_none() {
-                let file = File::create(&path).map_err(|error| error.to_string())?;
+                let file = File::create(&self.path).map_err(|error| error.to_string())?;
                 let writer = BufWriter::new(file);
                 let mut value = gif::Encoder::new(writer, width as u16, height as u16, &[])
                     .map_err(|error| error.to_string())?;
@@ -440,7 +451,7 @@ mod tests {
             64,
         )
         .unwrap();
-        RecordingEncoder::append_sample(&mut active, sample.as_ref());
+        active.append_sample(sample.as_ref());
         assert!(active.started_session);
         assert_eq!(active.appended, 1);
         unsafe { active.writer.0.cancelWriting() };
@@ -458,7 +469,7 @@ mod tests {
         .unwrap();
         finished.finished = true;
         unsafe { finished.writer.0.cancelWriting() };
-        RecordingEncoder::append_sample(&mut finished, sample.as_ref());
+        finished.append_sample(sample.as_ref());
         assert!(!finished.started_session);
         assert_eq!(finished.appended, 0);
     }

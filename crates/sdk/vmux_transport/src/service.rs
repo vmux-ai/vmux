@@ -10,7 +10,6 @@ use vmux_api::session::ClientOpId;
 use vmux_profile::ServicePaths;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::driver::service_socket::ServiceSocketDriver;
 use crate::framing::LengthPrefixed;
 use crate::platform::{Host, TransportPlatform};
 use crate::service_peer::LocalPeer;
@@ -105,7 +104,7 @@ impl ServiceConnection {
         requirement: &crate::service_peer::CodeRequirement,
         uid: u32,
     ) -> std::io::Result<Self> {
-        let stream = ServiceSocketDriver::connect(path).await?;
+        let stream = Host::connect_socket(path).await?;
         let peer = LocalPeer::inspect(&stream, Some(requirement))?;
         if peer.uid() != uid || !peer.verified_code() {
             return Err(std::io::Error::new(
@@ -113,7 +112,7 @@ impl ServiceConnection {
                 "local service signing identity does not match",
             ));
         }
-        let (reader, writer) = ServiceSocketDriver::into_split(stream);
+        let (reader, writer) = Host::split_socket(stream);
         Ok(Self {
             peer,
             reader: Mutex::new(BufReader::new(reader)),
@@ -130,7 +129,7 @@ impl ServiceConnection {
             Some(name) => ServicePaths::for_profile(vmux_profile::Profile::named(name)),
             None => ServicePaths::current(),
         };
-        let stream = ServiceSocketDriver::connect(&paths.socket()).await?;
+        let stream = Host::connect_socket(&paths.socket()).await?;
         let peer = LocalPeer::inspect(&stream, None)?;
         if Host::current_euid().is_some_and(|euid| peer.uid() != euid) {
             return Err(std::io::Error::new(
@@ -138,7 +137,7 @@ impl ServiceConnection {
                 "local service peer UID mismatch",
             ));
         }
-        let (reader, writer) = ServiceSocketDriver::into_split(stream);
+        let (reader, writer) = Host::split_socket(stream);
         Ok(Self {
             peer,
             reader: Mutex::new(BufReader::new(reader)),

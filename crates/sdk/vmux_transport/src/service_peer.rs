@@ -1,6 +1,5 @@
 use std::path::Path;
 
-use crate::driver::service_socket::ServiceSocketDriver;
 use crate::platform::{Host, TransportPlatform};
 
 #[derive(Clone, Debug)]
@@ -24,7 +23,7 @@ impl LocalPeer {
         stream: &tokio::net::UnixStream,
         requirement: Option<&CodeRequirement>,
     ) -> std::io::Result<Self> {
-        let (uid, pid) = ServiceSocketDriver::peer_cred(stream)?;
+        let (uid, pid) = Host::peer_cred(stream)?;
         let verified_code = match requirement {
             Some(requirement) => Host::verify_peer_code(stream, &requirement.0).unwrap_or(false),
             None => false,

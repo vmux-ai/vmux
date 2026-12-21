@@ -77,8 +77,6 @@ mod cookie_consent;
 #[cfg(feature = "host")]
 mod dom_snapshot;
 #[cfg(feature = "host")]
-mod driver;
-#[cfg(feature = "host")]
 mod frame_rate;
 #[cfg(feature = "host")]
 mod history_swipe;

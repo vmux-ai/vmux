@@ -7,8 +7,6 @@ use bevy_ecs::prelude::Entity;
 
 pub mod demo;
 #[cfg(any(feature = "screenshots", feature = "recording"))]
-pub(crate) mod driver;
-#[cfg(any(feature = "screenshots", feature = "recording"))]
 pub(crate) mod platform;
 #[cfg(feature = "recording")]
 pub mod recording;

@@ -9,6 +9,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::{DigitallySignedStruct, SignatureScheme};
 
 use super::{ALPN, PROBE_ALPN};
+use crate::platform::{QuicHost, QuicPlatform};
 
 use std::fmt::Write;
 
@@ -68,12 +69,12 @@ impl SelfSignedIdentity {
 
     pub fn listen(&self, address: SocketAddr) -> Result<Endpoint, String> {
         let config = self.server_config()?;
-        crate::driver::quic_endpoint::QuicEndpointDriver::server(config, address)
+        QuicHost::server(config, address)
     }
 
     pub fn listen_answering_probes(&self, address: SocketAddr) -> Result<Endpoint, String> {
         let config = self.server_config_offering(vec![ALPN.to_vec(), PROBE_ALPN.to_vec()])?;
-        crate::driver::quic_endpoint::QuicEndpointDriver::server(config, address)
+        QuicHost::server(config, address)
     }
 
     pub fn server_endpoint_on(
@@ -81,11 +82,7 @@ impl SelfSignedIdentity {
         socket: Arc<dyn quinn::AsyncUdpSocket>,
     ) -> Result<Endpoint, String> {
         let config = self.server_config()?;
-        crate::driver::quic_endpoint::QuicEndpointDriver::abstract_socket(
-            Some(config),
-            socket,
-            "tunnel endpoint failed",
-        )
+        QuicHost::abstract_socket(Some(config), socket, "tunnel endpoint failed")
     }
 
     pub fn server_config(&self) -> Result<ServerConfig, String> {
@@ -135,7 +132,7 @@ impl Trust {
         } else {
             (std::net::Ipv6Addr::UNSPECIFIED, 0).into()
         };
-        let mut endpoint = crate::driver::quic_endpoint::QuicEndpointDriver::client(local)?;
+        let mut endpoint = QuicHost::client(local)?;
         let mut trust = self.clone();
         if matches!(self, Self::Relay)
             && remote.ip().is_loopback()
@@ -149,11 +146,7 @@ impl Trust {
     }
 
     pub fn endpoint_on(&self, socket: Arc<dyn quinn::AsyncUdpSocket>) -> Result<Endpoint, String> {
-        let mut endpoint = crate::driver::quic_endpoint::QuicEndpointDriver::abstract_socket(
-            None,
-            socket,
-            "QUIC tunnel endpoint failed",
-        )?;
+        let mut endpoint = QuicHost::abstract_socket(None, socket, "QUIC tunnel endpoint failed")?;
         endpoint.set_default_client_config(self.client_config()?);
         Ok(endpoint)
     }
@@ -164,7 +157,7 @@ impl Trust {
         } else {
             (std::net::Ipv6Addr::UNSPECIFIED, 0).into()
         };
-        let mut endpoint = crate::driver::quic_endpoint::QuicEndpointDriver::client(local)?;
+        let mut endpoint = QuicHost::client(local)?;
         endpoint.set_default_client_config(self.client_config_offering(PROBE_ALPN)?);
 
         let connection = endpoint
