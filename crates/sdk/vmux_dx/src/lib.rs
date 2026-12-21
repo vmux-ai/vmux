@@ -38,6 +38,8 @@ use storage::Storage;
 use target_lock::TargetLock;
 
 #[cfg(feature = "development")]
+pub mod architecture;
+#[cfg(feature = "development")]
 mod bundle;
 #[cfg(feature = "development")]
 mod cargo;
