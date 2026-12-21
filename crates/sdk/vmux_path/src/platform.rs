@@ -3,14 +3,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 #[cfg(not(unix))]
-mod fallback;
-#[cfg(unix)]
-mod unix;
-
-#[cfg(not(unix))]
 pub(crate) use fallback::Host;
 #[cfg(unix)]
 pub(crate) use unix::Host;
+
+#[cfg(not(unix))]
+mod fallback;
+#[cfg(unix)]
+mod unix;
 
 pub(crate) trait PathPlatform {
     fn mode_permissions(mode: u32) -> Option<Permissions>;

@@ -16,14 +16,14 @@ use crate::screenshots::CaptureScreenshotResponse;
 use crate::{CropRect, WakeFn};
 
 #[cfg(not(target_os = "macos"))]
-mod fallback;
-#[cfg(target_os = "macos")]
-mod macos;
-
-#[cfg(not(target_os = "macos"))]
 pub(crate) use fallback::Host;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::Host;
+
+#[cfg(not(target_os = "macos"))]
+mod fallback;
+#[cfg(target_os = "macos")]
+mod macos;
 
 pub(crate) trait CapturePlatform {
     #[cfg(feature = "screenshots")]

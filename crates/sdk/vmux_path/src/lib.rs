@@ -20,21 +20,18 @@ pub struct DisplayPath;
 
 impl DisplayPath {
     pub fn project(path: impl AsRef<Path>) -> String {
-        let home = Host::home_dir();
-        Self::project_with_home(path.as_ref(), home.as_deref())
+        Self::project_with_home(path.as_ref(), Host::home_dir().as_deref())
     }
 
     fn project_with_home(path: &Path, home: Option<&Path>) -> String {
-        let Some(home) = home else {
-            return path.to_string_lossy().into_owned();
-        };
-        let projects = home.join(".vmux/projects");
-        if let Ok(relative) = path.strip_prefix(&projects) {
-            let relative = relative.strip_prefix("github.com").unwrap_or(relative);
-            return relative.to_string_lossy().into_owned();
-        }
-        if let Ok(relative) = path.strip_prefix(home) {
-            return Path::new("~").join(relative).to_string_lossy().into_owned();
+        if let Some(home) = home {
+            if let Ok(relative) = path.strip_prefix(home.join(".vmux/projects")) {
+                let relative = relative.strip_prefix("github.com").unwrap_or(relative);
+                return relative.to_string_lossy().into_owned();
+            }
+            if let Ok(relative) = path.strip_prefix(home) {
+                return Path::new("~").join(relative).to_string_lossy().into_owned();
+            }
         }
         path.to_string_lossy().into_owned()
     }
