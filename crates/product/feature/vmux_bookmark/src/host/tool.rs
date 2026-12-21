@@ -4,18 +4,15 @@ use super::{
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use serde::Deserialize;
-use vmux_api::BinEvent;
 use vmux_api::PageIcon;
 use vmux_api::protocol::{
-    AgentBookmark, AgentBookmarkNode, AgentBookmarks, AgentQueryResult, AgentRequest,
-    AgentRequestId, ClientMessage,
+    AgentBookmark, AgentBookmarkNode, AgentBookmarks, AgentQueryResult, AgentRequest, ClientMessage,
 };
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{Bookmark, BookmarkOrder, Collapsed, Folder, PageMetadata, Pin, Uuid};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, ToolCommand, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest,
-    ToolQueryRouteSet,
+    AddedTool, ToolCommand, ToolDispatchSet, ToolQuery, ToolQueryAppExt, ToolQueryMessage,
 };
 
 pub struct BookmarkToolPlugin;
@@ -26,16 +23,12 @@ impl Plugin for BookmarkToolPlugin {
             FeaturePlugin::<crate::Feature>::default(),
             super::cli::BookmarkCliPlugin,
         ))
-        .add_message::<ToolQueryRequest>()
-        .add_message::<ToolQueryHandled>()
-        .add_message::<ServiceRequest>()
-        .add_message::<BookmarkListRequest>()
+        .add_tool_query::<AgentBookmarkList>()
         .add_systems(
             Update,
             (list, add, remove, pin, unpin, create_folder).in_set(ToolDispatchSet),
         )
-        .add_systems(Update, route_queries.in_set(ToolQueryRouteSet))
-        .add_systems(Update, answer_queries.after(ToolQueryRouteSet));
+        .add_systems(PostUpdate, answer_queries);
     }
 }
 
@@ -96,11 +89,6 @@ enum BookmarkPinTool {
 struct BookmarkFolderCreateTool {
     name: String,
     parent: Option<String>,
-}
-
-#[derive(Message)]
-struct BookmarkListRequest {
-    request_id: AgentRequestId,
 }
 
 #[vmux_api::agent]
@@ -248,33 +236,6 @@ fn create_folder(
     }
 }
 
-fn route_queries(
-    mut queries: MessageReader<ToolQueryRequest>,
-    mut handled: MessageWriter<ToolQueryHandled>,
-    mut bookmarks: MessageWriter<BookmarkListRequest>,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
-    for request in queries.read() {
-        if request.query.id != AgentBookmarkList::id() {
-            continue;
-        }
-        handled.write(ToolQueryHandled(request.request_id));
-        match request.query.decode::<AgentBookmarkList>() {
-            Ok(Some(_)) => {
-                bookmarks.write(BookmarkListRequest {
-                    request_id: request.request_id,
-                });
-            }
-            Err(message) => {
-                service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                    AgentQueryResult::text(request.request_id, Err(message)),
-                )));
-            }
-            Ok(None) => {}
-        }
-    }
-}
-
 #[derive(SystemParam)]
 struct BookmarkTree<'w, 's> {
     pins: Query<'w, 's, (&'static Uuid, &'static PageMetadata, &'static BookmarkOrder), With<Pin>>,
@@ -385,7 +346,7 @@ impl BookmarkTree<'_, '_> {
 }
 
 fn answer_queries(
-    mut requests: MessageReader<BookmarkListRequest>,
+    mut requests: MessageReader<ToolQueryMessage<AgentBookmarkList>>,
     tree: BookmarkTree,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
@@ -400,6 +361,7 @@ fn answer_queries(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmux_api::protocol::AgentRequestId;
 
     #[test]
     fn bookmark_list_preserves_nested_subfolders_without_flattening() {
@@ -437,8 +399,10 @@ mod tests {
             ChildOf(sub),
         ));
         let request_id = AgentRequestId([7; 16]);
-        app.world_mut()
-            .write_message(BookmarkListRequest { request_id });
+        app.world_mut().write_message(ToolQueryMessage {
+            request_id,
+            payload: AgentBookmarkList,
+        });
         app.update();
 
         let mut reader = app.world_mut().resource_mut::<Messages<ServiceRequest>>();

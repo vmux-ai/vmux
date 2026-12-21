@@ -5,12 +5,12 @@ use bevy_input::keyboard::{KeyCode, KeyboardInput};
 use bevy_input::{ButtonInput, ButtonState};
 use bevy_window::Window;
 use std::time::{Duration, Instant};
-use vmux_command::WriteCommandRequests;
 use vmux_command::{Binding, ChordLookup, Source, When};
 use vmux_command::{KeyCombo, Keymap, KeymapMut, KeymapOps, Modifiers, Shortcut};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
+use vmux_ecs::{DomainSet, PipelinePlugin};
 use vmux_input::NativeKeyCapture;
-use vmux_setting::{SettingsLoadSet, SettingsSectionPlugin};
+use vmux_setting::SettingsSectionPlugin;
 
 use crate::settings::{ShortcutDef, ShortcutSettings};
 
@@ -19,12 +19,10 @@ struct ChordRepeatTimeout;
 
 pub struct ShortcutInputPlugin;
 
-#[derive(SystemSet, Clone, Copy, Debug, Eq, Hash, PartialEq)]
-struct Initialize;
-
 impl Plugin for ShortcutInputPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            PipelinePlugin,
             DeadlinePlugin::<ChordPrefixTimeout>::default(),
             DeadlinePlugin::<ChordRepeatTimeout>::default(),
             SettingsSectionPlugin::<ShortcutSettings>::default(),
@@ -33,18 +31,13 @@ impl Plugin for ShortcutInputPlugin {
         .add_observer(on_chord_prefix_timeout)
         .add_observer(on_chord_repeat_timeout)
         .add_systems(PreUpdate, (initialize_prefix, ApplyDeferred).chain())
-        .add_systems(
-            Startup,
-            sync.in_set(Initialize)
-                .after(SettingsLoadSet)
-                .after(vmux_command::BindCommands),
-        )
-        .add_systems(Update, sync.before(WriteCommandRequests))
+        .add_systems(PostStartup, sync)
+        .add_systems(Update, sync.before(DomainSet::Command))
         .add_systems(
             Update,
             (dispatch, sync_prefix_deadline)
                 .chain()
-                .in_set(WriteCommandRequests),
+                .in_set(DomainSet::Command),
         );
     }
 }

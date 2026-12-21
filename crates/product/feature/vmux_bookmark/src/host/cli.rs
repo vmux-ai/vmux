@@ -1,9 +1,9 @@
 use bevy::prelude::*;
 use serde_json::{Map, Value};
 use vmux_api::protocol::{AgentBookmarkNode, AgentBookmarks};
-use vmux_ecs::cli::CliInvocation;
+use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_tool::{
-    CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CliToolSet, CompletedCliTool,
+    CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CompletedCliTool,
 };
 
 use crate::cli_commands::AgentBookmarkPin;
