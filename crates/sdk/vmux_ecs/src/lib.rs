@@ -25,22 +25,9 @@ pub use vmux_task::{
 };
 pub use vmux_time as time;
 
-pub use accordion::{
-    AccordionCollapseAllRequest, AccordionExpanded, AccordionGroup, AccordionItem, AccordionMode,
-    AccordionPlugin, AccordionSet, AccordionSetExpandedRequest, AccordionToggleRequest,
-};
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use archive::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PaneStep, SplitAxis,
-};
-pub use checkbox_group::{
-    CheckState, CheckboxGroupChecked, CheckboxGroupEntry, CheckboxGroupItem, CheckboxGroupPlugin,
-    CheckboxGroupSet, CheckboxGroupToggleAllRequest, CheckboxGroupToggleItemRequest,
-};
-pub use combobox::{
-    ComboboxClearSelectionRequest, ComboboxEntry, ComboboxMode, ComboboxOption, ComboboxPlugin,
-    ComboboxSelected, ComboboxSet, ComboboxSetOpenRequest, ComboboxSetQueryRequest,
-    ComboboxStepDirection, ComboboxStepHighlightRequest, ComboboxToggleSelectRequest,
 };
 #[cfg(feature = "contracts")]
 pub use component::ProcessAnchor;
@@ -53,14 +40,6 @@ pub use component::{
 };
 #[cfg(feature = "product")]
 pub use component::{PendingPrompt, PendingPromptAttachments};
-pub use date_picker::{
-    CalendarDate, DatePickerClearRequest, DatePickerEntry, DatePickerNavigateMonthRequest,
-    DatePickerPlugin, DatePickerSelectDateRequest, DatePickerSet, DatePickerSetOpenRequest,
-};
-pub use dialog_stack::{
-    DialogCloseRequest, DialogDismissAllRequest, DialogEscapeRequest, DialogLayer, DialogLayerOpen,
-    DialogOpenRequest, DialogStack, DialogStackPlugin, DialogStackSet,
-};
 pub use dirty::{Dirty, DirtyPlugin, DirtySet};
 pub use external_identity::{
     ExternalIdentity, ExternalIdentityIndex, ExternalIdentityIndexOps, ExternalIdentityIndexPlugin,
@@ -68,12 +47,6 @@ pub use external_identity::{
 };
 #[cfg(all(feature = "ui", feature = "headless-host", feature = "product"))]
 pub use file_ui_state::{FileUiStateUpdates, FileUiStateWrite};
-pub use form::{
-    FormBlurFieldRequest, FormChangeFieldRequest, FormCompleteSubmitRequest, FormFieldDirty,
-    FormFieldEntry, FormFieldTouched, FormKey, FormPlugin, FormRegisterFieldRequest,
-    FormResetRequest, FormSet, FormSetErrorRequest, FormState, FormStatus, FormSubmitRequest,
-    FormSubmitted, FormValidateRequest,
-};
 pub use generation::{
     AtGeneration, AtGenerationOps, Generation, GenerationMut, GenerationOps, GenerationPlugin,
     GenerationSet, GlobalSequence, GlobalSequenceMut, GlobalSequenceOps, SequenceCounter,
@@ -84,10 +57,6 @@ pub use identity::{
     IdentityLookupError,
 };
 pub use job_wake::{JobWake, JobWakeOps, TaskPoll};
-pub use kanban::{
-    KanbanCardEntry, KanbanCardOrder, KanbanColumnEntry, KanbanMoveCardRequest, KanbanPlugin,
-    KanbanSet,
-};
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use launcher::{
     CommandBarContribution, CommandBarContributionActivated, CommandBarContributionOps,
@@ -96,17 +65,8 @@ pub use launcher::{
     WorkspaceSelectionStateOps,
 };
 pub use lease::{LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest, LeaseSet};
-pub use menu_state::{
-    MenuCheckItem, MenuCloseSubmenuRequest, MenuItemChecked, MenuOpenSubmenuRequest,
-    MenuRadioOption, MenuSelectRadioRequest, MenuSetOpenRequest, MenuStatePlugin, MenuStateSet,
-    MenuToggleCheckRequest, MenuTreeEntry,
-};
 #[cfg(feature = "contracts")]
 pub use notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify};
-pub use number_field::{
-    NumberFieldBoundsRequest, NumberFieldEntry, NumberFieldPlugin, NumberFieldSet,
-    NumberFieldSetRequest, NumberFieldStepRequest,
-};
 pub use operation::{
     Operation, OperationAdmitted, OperationBundle, OperationCompleted, OperationError,
     OperationErrorOps, OperationKind, OperationKindOps, OperationPlugin, OperationPolicy,
@@ -115,10 +75,6 @@ pub use operation::{
     OperationTargetRevisionOps, OperationTimeout, TargetedOperations,
 };
 pub use order::{Order, OrderPlugin, OrderPosition, OrderSet, ReorderRequest, Reordered};
-pub use otp::{
-    OtpBackspaceRequest, OtpClearRequest, OtpEntry, OtpFocusSlotRequest, OtpInputPlugin,
-    OtpInputSet, OtpPasteRequest, OtpTypeCharRequest,
-};
 #[cfg(all(host, feature = "host", feature = "product"))]
 pub use overlay::{FixedWindowOverlay, Overlay, OverlayShownInline, OverlayState, WindowOverlay};
 #[cfg(feature = "contracts")]
@@ -130,49 +86,22 @@ pub use page_open::{
     PageOpenHandled, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget, PageOpenTask,
     PageTransition,
 };
-pub use pagination::{
-    PaginationEntry, PaginationGoToRequest, PaginationPlugin, PaginationSet,
-    PaginationSetTotalRequest, PaginationStepRequest,
-};
-pub use palette::{
-    PaletteCloseRequest, PaletteOpenRequest, PalettePlugin, PaletteQueryRequest, PaletteSet,
-    PaletteState, PaletteStepDirection, PaletteStepSelectionRequest,
-};
 pub use pipeline::{DomainSet, FinalizeSet, IngressSet, PipelinePlugin, PresentSet};
-pub use popover::{
-    PopoverCloseRequest, PopoverDismissAllRequest, PopoverEntry, PopoverOpen, PopoverOpenRequest,
-    PopoverPlacement, PopoverPlugin, PopoverSet, PopoverToggleRequest,
-};
 pub use primitives::PrimitivesPlugin;
 #[cfg(feature = "contracts")]
 pub use process_id::ProcessId;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use process_id::ProcessPresentationRequest;
 pub use profile_identity::{ProfileId, ProfileLabel};
-pub use radio::{
-    RadioChecked, RadioClearRequest, RadioGroup, RadioGroupPlugin, RadioGroupSet, RadioItem,
-    RadioOrientation, RadioSelectRequest, RadioStepDirection, RadioStepRequest,
-};
 pub use rename::{Icon, IconOps, RenamePlugin, RenameRequest, Renamed};
 pub use resource_path::{ContentDigest, ContentDigestOps, FilePath, FilePathOps};
 pub use revision::{BaseRevision, Revision};
-pub use roving::{
-    RovingClearRequest, RovingFocusPlugin, RovingFocusRequest, RovingFocusSet, RovingFocused,
-    RovingGroup, RovingItem, RovingStep, RovingStepRequest, RovingTypeaheadRequest,
-};
 pub use schedule::ScheduleExecutorPlugin;
 pub use selection::{SelectRequest, Selected, SelectionPlugin, SelectionSet};
 pub use shutdown::{
     Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPending, ShutdownPhase, ShutdownPlugin,
     ShutdownRequest, ShutdownSet, ShutdownState, ShutdownStateMut, ShutdownStateOps,
     ShutdownTimeout,
-};
-pub use slider::{
-    SliderEntry, SliderPlugin, SliderSet, SliderSetBoundsRequest, SliderSetRangeEndRequest,
-    SliderSetValueRequest, SliderStepRequest,
-};
-pub use split::{
-    SplitPaneKey, SplitPlugin, SplitRatio, SplitResetRequest, SplitResizeRequest, SplitSet,
 };
 pub use status::{
     Busy, Failure, FailureOps, Loading, Progress, ProgressOps, Ready, Retired, StatusPlugin,
@@ -182,33 +111,12 @@ pub use store::{
     AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, SchemaPlugin, StorePath,
     StoreWriteRequest, StoreWriteResult,
 };
-pub use table::{
-    TableClearSelectionRequest, TablePlugin, TableRowEntry, TableRowSelected, TableRowStep,
-    TableSelectAllRequest, TableSet, TableSetFilterRequest, TableSortDirection, TableStateEntry,
-    TableStepActiveRowRequest, TableToggleSelectRowRequest, TableToggleSortRequest,
-};
-pub use tabs::{
-    TabActivateRequest, TabCloseRequest, TabDirty, TabEntry, TabOpenRequest, TabReorderRequest,
-    TabsPlugin, TabsSet,
-};
 pub use timestamp::{
     ActivateRequest, ArchiveRequest, ArchivedAt, CreatedAt, ExpiresAt, ExpiresAtOps,
     LastActivatedAt, LastActivatedAtOps, LastVisitedAt, TimestampPlugin, Touch, UnarchiveRequest,
     UnixMillis, UpdatedAt,
 };
-pub use toast::{
-    ToastDismissAllRequest, ToastDismissRequest, ToastEntry, ToastExpiresAt, ToastPauseRequest,
-    ToastPaused, ToastPlugin, ToastPushRequest, ToastResumeRequest, ToastSet, ToastTone,
-};
 pub use toggle::{Disabled, Toggle, TogglePlugin, Toggled, TogglesPlugin};
-pub use toggle_group::{
-    ToggleGroupClearRequest, ToggleGroupEntry, ToggleGroupItem, ToggleGroupMode, ToggleGroupPlugin,
-    ToggleGroupPressRequest, ToggleGroupPressed, ToggleGroupSet,
-};
-pub use tree::{
-    TreeCollapseAllRequest, TreeExpanded, TreeNodeKey, TreePlugin, TreeSet, TreeSetExpandedRequest,
-    TreeToggleExpandRequest,
-};
 #[cfg(feature = "ui")]
 pub use ui::{
     RegisteredUiPermissions, UiEmitEvent, UiEmitEventOps, UiEmitJsonEvent, UiEmitReceipt, UiEvent,
@@ -228,7 +136,6 @@ pub use workspace::WorkspaceKind;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use workspace::{ComputeFocusSet, LayoutStartupSet, StackCommandSet, TabCommandSet};
 
-mod accordion;
 #[cfg(all(host, feature = "host", feature = "product"))]
 pub mod address;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
@@ -239,13 +146,9 @@ mod archive;
 pub mod bookmark;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod browser;
-mod checkbox_group;
 #[cfg(feature = "cli")]
 pub mod cli;
-mod combobox;
 mod component;
-mod date_picker;
-mod dialog_stack;
 mod dirty;
 mod driver;
 #[cfg(feature = "product")]
@@ -253,23 +156,18 @@ pub mod event;
 mod external_identity;
 #[cfg(all(feature = "ui", feature = "headless-host", feature = "product"))]
 mod file_ui_state;
-mod form;
 mod generation;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod host_spawn;
 mod identity;
 mod job_wake;
-mod kanban;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod launcher;
 mod lease;
-mod menu_state;
 #[cfg(feature = "contracts")]
 pub mod notify;
-mod number_field;
 mod operation;
 mod order;
-mod otp;
 #[cfg(all(host, feature = "host", feature = "product"))]
 pub mod overlay;
 #[cfg(all(host, feature = "host", feature = "product"))]
@@ -280,23 +178,18 @@ pub mod page_location;
 pub mod page_metadata;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod page_open;
-mod pagination;
-mod palette;
 pub mod pipeline;
-mod popover;
 mod primitives;
 #[cfg(feature = "contracts")]
 pub mod process_id;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod profile;
 mod profile_identity;
-mod radio;
 #[cfg(feature = "records")]
 pub mod record;
 mod rename;
 mod resource_path;
 pub mod revision;
-mod roving;
 mod schedule;
 pub mod scroll;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
@@ -305,11 +198,7 @@ mod selection;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod service;
 mod shutdown;
-mod slider;
-mod split;
 mod status;
-mod table;
-mod tabs;
 #[cfg(feature = "store")]
 pub mod store {
     pub use crate::workspace_store::{
@@ -331,10 +220,7 @@ pub mod team;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod terminal;
 mod timestamp;
-mod toast;
 mod toggle;
-mod toggle_group;
-mod tree;
 pub mod types;
 #[cfg(feature = "ui")]
 pub mod ui;

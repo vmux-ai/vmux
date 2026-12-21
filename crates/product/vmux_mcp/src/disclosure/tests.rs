@@ -339,7 +339,7 @@ fn compact_and_full_modes_control_tools_list_output() {
         .unwrap();
     assert_eq!(
         group_hint,
-        "Optional tool group filter (e.g. browser, command, simulator, terminal)."
+        "Optional tool group filter (e.g. browser, command, connector, simulator, terminal)."
     );
 
     let mut full = McpHarness::new(ToolDisclosureMode::Full, McpHarness::default_config());
@@ -653,27 +653,23 @@ fn external_only_compact_gateway_lists_describes_and_calls_external_tools() {
     let dir = tempfile::tempdir().unwrap();
     let config_dir = dir.path().join("config");
     std::fs::create_dir_all(&config_dir).unwrap();
-    let mut cfg = vmux_tool::McpConfigFile::default();
+    let mut cfg = crate::McpConfigFile::default();
     cfg.servers.insert(
         "notion".into(),
-        vmux_tool::McpServerOverride::Define(vmux_tool::McpServerSpec::Http {
+        crate::McpServerOverride::Define(crate::McpServerSpec::Http {
             url,
             headers: BTreeMap::new(),
             header_env: BTreeMap::new(),
             bearer_token_env_var: None,
-            auth: vmux_tool::McpAuthSpec::None,
+            auth: crate::McpAuthSpec::None,
             enabled: true,
             agents: Vec::new(),
-            disclosure: vmux_tool::McpDisclosure::Compact,
+            disclosure: crate::McpDisclosure::Compact,
         }),
     );
-    std::fs::write(
-        config_dir.join("mcp.ron"),
-        vmux_tool::McpConfigFileOps(&cfg).encode().unwrap(),
-    )
-    .unwrap();
+    std::fs::write(config_dir.join("mcp.ron"), String::try_from(&cfg).unwrap()).unwrap();
 
-    let gateway = vmux_tool::McpGatewayHandle::spawn(vmux_tool::McpGateway::at_dir(
+    let gateway = crate::McpGatewayHandle::spawn(crate::McpGateway::at_dir(
         "test",
         dir.path().to_path_buf(),
         None,

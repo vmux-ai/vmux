@@ -63,7 +63,7 @@ enum Stage {
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct InventorySet;
+pub struct InventorySet;
 
 #[derive(EntityEvent)]
 pub struct RefreshRequest {
@@ -138,9 +138,9 @@ fn spawn_registry(registry: Query<Entity, With<Registry>>, mut commands: Command
 
 #[derive(Component)]
 pub struct Registry {
-    pub(crate) dirty: bool,
-    pub(crate) refresh_catalogs: bool,
-    pub(crate) generation: u64,
+    pub dirty: bool,
+    pub refresh_catalogs: bool,
+    pub generation: u64,
 }
 
 impl Default for Registry {
@@ -154,7 +154,7 @@ impl Default for Registry {
 }
 
 #[derive(Component)]
-pub(crate) struct Scan {
+pub struct Scan {
     generation: u64,
     refresh_catalogs: bool,
 }
@@ -246,22 +246,10 @@ struct ScanProvider {
 struct Observed;
 
 #[derive(Component, Default)]
-pub(crate) struct Sequence(#[cfg(ui)] u64);
-
-#[cfg(ui)]
-pub(crate) struct SequenceMut<'a>(pub(crate) &'a mut Sequence);
-
-#[cfg(ui)]
-impl SequenceMut<'_> {
-    pub(crate) fn next(&mut self) -> u64 {
-        let order = self.0.0;
-        self.0.0 = self.0.0.wrapping_add(1);
-        order
-    }
-}
+pub struct Sequence(#[cfg(ui)] pub u64);
 
 #[derive(Component, Default)]
-pub(crate) struct PendingToolOperation;
+pub struct PendingToolOperation;
 
 #[derive(Component)]
 struct Selected;

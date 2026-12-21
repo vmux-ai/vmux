@@ -4,10 +4,11 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde_json::Value;
+use vmux_artifact::http::{Authorization, Get};
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 use vmux_job::{JobPlugin, JobRequest, JobResult};
-use vmux_tool::io::{Authorization, Get, ReadFile, WriteFile};
+use vmux_tool::io::{ReadFile, WriteFile};
 use vmux_tool::observation::ObservationSet;
 
 use super::catalog::{CatalogReady, Package};

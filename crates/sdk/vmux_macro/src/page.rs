@@ -337,7 +337,7 @@ impl Args {
                 fn __vmux_state<S: ::vmux_api::UiState>() {}
                 fn __vmux_event<E: ::vmux_api::HostEvent>() {}
 
-                #[cfg(any(host, all(feature = "host", not(target_os = "ios"))))]
+                #[cfg(not(target_os = "ios"))]
                 pub fn manifest() -> ::vmux_ecs::page::PageManifest {
                     *Self::__vmux_binding().manifest().expect("valid page manifest")
                 }
@@ -413,7 +413,7 @@ impl NativePage {
                 })
             }
 
-            #[cfg(any(host, all(feature = "host", not(target_os = "ios"))))]
+            #[cfg(not(target_os = "ios"))]
             pub fn plugin() -> ::vmux_page::PagePlugin { #plugin_body }
         }
     }

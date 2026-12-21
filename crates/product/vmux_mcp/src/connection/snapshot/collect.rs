@@ -1,0 +1,270 @@
+use bevy::prelude::*;
+use bevy::tasks::IoTaskPool;
+use vmux_ecs::{EntityTarget, IoTask, JobWake, Operation, OperationRetained, TaskError, TaskPoll};
+
+use super::super::{McpCatalogServer, auth};
+use super::{
+    CredentialLease, CredentialLeaseTask, CredentialReadRequest, CredentialReadResult,
+    CredentialReadTask, Reading, Ready, Refused, SnapshotContext, SnapshotMcp, SnapshotPaths,
+    Stage,
+};
+use crate::{McpResolveRequest, McpResolveResult, McpResolvedServers};
+use vmux_tool::ToolStore;
+use vmux_tool::storage::StoreLease;
+
+pub(super) struct CollectPlugin;
+
+impl Plugin for CollectPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                store_lease,
+                resolve,
+                manifest,
+                lease,
+                poll_lease,
+                schedule,
+                poll_credentials,
+            )
+                .chain()
+                .in_set(Stage::Collect),
+        );
+    }
+}
+
+fn store_lease(
+    snapshots: Query<
+        (Entity, &ToolStore, Option<&TaskError<StoreLease>>),
+        (
+            With<SnapshotContext>,
+            With<SnapshotPaths>,
+            Without<StoreLease>,
+            Without<IoTask<StoreLease>>,
+            Without<SnapshotMcp>,
+            Without<Ready>,
+            Without<Refused>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    for (entity, store, error) in &snapshots {
+        if let Some(error) = error {
+            commands
+                .entity(entity)
+                .remove::<TaskError<StoreLease>>()
+                .insert((SnapshotMcp(Err(error.to_string())), Ready));
+            continue;
+        }
+        let store = store.clone();
+        commands.entity(entity).insert(IoTask::spawn(async move {
+            Ok::<_, String>(StoreLease {
+                _lease: vmux_tool::ToolStoreOps(&store).lease_async().await,
+            })
+        }));
+    }
+}
+
+fn resolve(
+    snapshots: Query<
+        (Entity, &SnapshotPaths),
+        (
+            With<SnapshotContext>,
+            With<StoreLease>,
+            Without<McpResolveRequest>,
+            Without<McpResolveResult>,
+            Without<SnapshotMcp>,
+            Without<Ready>,
+            Without<Refused>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    for (entity, paths) in &snapshots {
+        commands.entity(entity).insert(McpResolveRequest {
+            config_dir: paths.config_dir.clone(),
+            profile_dir: paths.profile_dir.clone(),
+            cwd: None,
+            agent_id: None,
+            env: Vec::new(),
+        });
+    }
+}
+
+fn manifest(
+    snapshots: Query<
+        (Entity, &McpResolveResult, &McpResolvedServers, Has<Refused>),
+        With<SnapshotContext>,
+    >,
+    mut commands: Commands,
+) {
+    for (entity, result, servers, refused) in &snapshots {
+        let resolved = if result.diagnostics.is_empty() {
+            Ok(servers.0.clone())
+        } else {
+            Err(result.diagnostics.join("; "))
+        };
+        let failed = resolved.is_err();
+        commands
+            .entity(entity)
+            .remove::<(McpResolveResult, McpResolvedServers)>()
+            .insert(SnapshotMcp(resolved));
+        if refused || failed {
+            commands.entity(entity).insert(Ready);
+        }
+    }
+}
+
+fn lease(
+    snapshots: Query<
+        (Entity, &auth::Credentials),
+        (
+            With<SnapshotMcp>,
+            Without<CredentialLease>,
+            Without<CredentialLeaseTask>,
+            Without<Ready>,
+            Without<Refused>,
+        ),
+    >,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let waker = wake.as_deref().map(|wake| wake.0.clone());
+    for (entity, credentials) in &snapshots {
+        let access = credentials.0.access.clone();
+        let waker = waker.clone();
+        commands
+            .entity(entity)
+            .insert(CredentialLeaseTask(IoTaskPool::get().spawn(async move {
+                let result = access
+                    .transaction()
+                    .await
+                    .map(|lease| CredentialLease { _lease: lease });
+                if let Some(waker) = waker {
+                    waker.wake();
+                }
+                result
+            })));
+    }
+}
+
+fn schedule(
+    snapshots: Query<
+        (Entity, &SnapshotMcp, &auth::Credentials),
+        (
+            With<CredentialLease>,
+            Without<Reading>,
+            Without<Refused>,
+            Without<Ready>,
+        ),
+    >,
+    catalog: Query<(Entity, Ref<McpCatalogServer>)>,
+    mut commands: Commands,
+) {
+    for (entity, resolved, credentials) in &snapshots {
+        if resolved.0.is_err() {
+            commands.entity(entity).insert(Ready);
+            continue;
+        }
+        for (server_entity, server) in &catalog {
+            commands.spawn((
+                Operation::bundle("mcp.credential.read").unwrap().running(),
+                OperationRetained,
+                EntityTarget::<SnapshotContext>::new(entity),
+                EntityTarget::<McpCatalogServer>::new(server_entity),
+                CredentialReadRequest {
+                    id: server.id.clone(),
+                    source_tick: server.last_changed(),
+                    storage: credentials.0.storage.clone(),
+                },
+            ));
+        }
+        commands.entity(entity).insert(Reading);
+    }
+}
+
+fn poll_lease(
+    mut tasks: Query<(Entity, &mut CredentialLeaseTask)>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let poll = TaskPoll(wake.as_deref());
+    for (entity, mut task) in &mut tasks {
+        let Some(result) = poll.poll(&mut task.0) else {
+            continue;
+        };
+        commands.entity(entity).remove::<CredentialLeaseTask>();
+        match result {
+            Ok(lease) => {
+                commands.entity(entity).insert(lease);
+            }
+            Err(error) => {
+                commands.entity(entity).insert((Refused(error), Ready));
+            }
+        }
+    }
+}
+
+fn poll_credentials(
+    requests: Query<
+        (
+            Entity,
+            &EntityTarget<SnapshotContext>,
+            &CredentialReadRequest,
+        ),
+        Without<CredentialReadTask>,
+    >,
+    snapshots: Query<(), (With<SnapshotContext>, Without<Refused>)>,
+    catalog: Query<Ref<McpCatalogServer>>,
+    servers: Query<&EntityTarget<McpCatalogServer>>,
+    mut tasks: Query<(Entity, &mut CredentialReadTask)>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    for (entity, parent, request) in &requests {
+        let current = servers.get(entity).is_ok_and(|target| {
+            catalog
+                .get(vmux_ecs::EntityTargetOps(*target).entity())
+                .is_ok_and(|server| {
+                    server.id == request.id && server.last_changed() == request.source_tick
+                })
+        });
+        if !snapshots.contains(vmux_ecs::EntityTargetOps(*parent).entity()) || !current {
+            commands
+                .entity(entity)
+                .remove::<CredentialReadRequest>()
+                .insert(CredentialReadResult(Err(
+                    "MCP credential read canceled".into()
+                )));
+            continue;
+        }
+        let request = CredentialReadRequest {
+            id: request.id.clone(),
+            source_tick: request.source_tick,
+            storage: request.storage.clone(),
+        };
+        let task_waker = wake.as_deref().map(|wake| wake.0.clone());
+        commands
+            .entity(entity)
+            .insert(CredentialReadTask(IoTaskPool::get().spawn(async move {
+                let result = request
+                    .storage
+                    .load(&request.id)
+                    .map(|value| value.map(super::SecretHandle));
+                if let Some(waker) = task_waker {
+                    waker.wake();
+                }
+                result
+            })));
+    }
+    let poll = TaskPoll(wake.as_deref());
+    for (entity, mut task) in &mut tasks {
+        let Some(result) = poll.poll(&mut task.0) else {
+            continue;
+        };
+        commands
+            .entity(entity)
+            .remove::<CredentialReadTask>()
+            .insert(CredentialReadResult(result));
+    }
+}

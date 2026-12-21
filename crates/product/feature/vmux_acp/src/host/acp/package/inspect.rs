@@ -1,10 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_artifact::http::Get;
 use vmux_artifact::package_path::{PackageName, Sha256Digest};
 use vmux_artifact::store::Receipt;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 use vmux_job::{JobRequest, JobResult};
-use vmux_tool::io::{Get, ReadFile};
+use vmux_tool::io::ReadFile;
 
 use super::{
     Binary, Checksumming, FileProbe, FileReady, Inspected, Inspecting, Lease, Observed, Plan,

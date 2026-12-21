@@ -19,9 +19,6 @@ pub struct HotReloadPlugin;
 
 impl Plugin for HotReloadPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<FileWatchPlugin>() {
-            app.add_plugins(FileWatchPlugin);
-        }
         app.add_systems(
             Update,
             (attach_watchers, ApplyDeferred)
@@ -29,6 +26,13 @@ impl Plugin for HotReloadPlugin {
                 .before(FileWatchSet::Reconcile),
         )
         .add_systems(Update, apply_changes.after(FileWatchSet::Reconcile));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<FileWatchPlugin>(),
+            "HotReloadPlugin requires FileWatchPlugin"
+        );
     }
 }
 
@@ -191,7 +195,7 @@ mod tests {
         std::fs::write(&css_path, "body{color:white;}").unwrap();
 
         let mut app = App::new();
-        app.add_plugins((PageHostPlugin::headless(), HotReloadPlugin))
+        app.add_plugins((FileWatchPlugin, PageHostPlugin::headless(), HotReloadPlugin))
             .init_resource::<ReloadCount>()
             .add_observer(count_reloads);
         let page = app.world_mut().spawn(HostedPage::new(&STYLED_PAGE)).id();

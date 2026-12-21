@@ -35,12 +35,6 @@ pub struct QueryRuntimePlugin;
 
 impl Plugin for QueryRuntimePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
-        if !app.is_plugin_added::<JobsPlugin>() {
-            app.add_plugins(JobsPlugin);
-        }
         app.add_plugins((
             DeadlinePlugin::<QueryRetryTimer>::default(),
             DeadlinePlugin::<QueryGcTimer>::default(),
@@ -57,6 +51,17 @@ impl Plugin for QueryRuntimePlugin {
             (QuerySet::Collect, QuerySet::Reconcile, QuerySet::Evict)
                 .chain()
                 .after(JobSet::Collect),
+        );
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<TimePlugin>(),
+            "QueryRuntimePlugin requires TimePlugin"
+        );
+        assert!(
+            app.is_plugin_added::<JobsPlugin>(),
+            "QueryRuntimePlugin requires JobsPlugin"
         );
     }
 }

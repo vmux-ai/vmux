@@ -10,10 +10,10 @@ use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter, UiSurface};
 
 use super::ops::TOKEN_HEADER;
 use super::{WebSessionOps, WebSessionOutbox};
-use crate::WebPlugin;
 use crate::{
     HeaderName, HeaderValue, HttpRequest, HttpResponder, HttpResponse, Method, StatusCode,
 };
+use crate::{HttpServerPlugin, TokioRuntimePlugin, WebPlugin};
 
 #[vmux_api::ui_state(Default, Eq)]
 struct BridgeTestState {
@@ -90,6 +90,9 @@ fn authed_headers(token: &str, origin: Option<&str>) -> http::HeaderMap {
 fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
     let mut app = App::new();
     app.add_plugins((
+        TokioRuntimePlugin::default(),
+        HttpServerPlugin,
+        vmux_ecs::time::TimePlugin,
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
         WebPlugin::default(),
     ))
@@ -258,6 +261,9 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
 fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
     let mut app = App::new();
     app.add_plugins((
+        TokioRuntimePlugin::default(),
+        HttpServerPlugin,
+        vmux_ecs::time::TimePlugin,
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
         WebPlugin::default(),
     ))
@@ -324,6 +330,9 @@ fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
 fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() {
     let mut app = App::new();
     app.add_plugins((
+        TokioRuntimePlugin::default(),
+        HttpServerPlugin,
+        vmux_ecs::time::TimePlugin,
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
         WebPlugin::default(),
     ))
@@ -416,6 +425,9 @@ fn declarative_bind_spawns_page_and_auto_grants_ui_plugin_permissions() {
     let mut app = App::new();
     app.init_resource::<Total>()
         .add_plugins((
+            TokioRuntimePlugin::default(),
+            HttpServerPlugin,
+            vmux_ecs::time::TimePlugin,
             UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
             WebPlugin::bind("127.0.0.1:0".parse().unwrap()).title("Counter"),
         ))

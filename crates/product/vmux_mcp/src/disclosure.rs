@@ -7,13 +7,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_api::JsonSchema;
 use vmux_feature::manifest::{FeatureManifestOps, ToolDisclosure};
-use vmux_tool::{
-    AsyncToolExecution, ExternalListOutcome, McpGateway, ToolCatalog, ToolCatalogRequest,
-    ToolDefinition,
-};
+use vmux_tool::{AsyncToolExecution, ToolCatalog, ToolCatalogRequest, ToolDefinition};
 
 use crate::bridge::AgentBridge;
 use crate::protocol::{McpConfig, McpRequestId, McpSet};
+use crate::{ExternalListOutcome, McpGateway};
 
 #[cfg(test)]
 mod tests;
@@ -91,6 +89,7 @@ impl DisclosureCatalog<'_, '_> {
         FeatureManifestOps::of::<crate::Feature>()
             .tools
             .iter()
+            .filter(|tool| tool.group.as_deref() == Some("meta"))
             .map(|tool| {
                 let mut definition = ToolDefinition::from(tool);
                 if definition.name == ToolDisclosureMode::LIST_TOOLS

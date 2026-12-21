@@ -32,9 +32,6 @@ const ALLOWED_UNCONDITIONAL_FEATURE_UI_DEPS: &[(&str, &str)] = &[
     ("vmux_terminal", "vmux_layout"),
     ("vmux_terminal", "vmux_page"),
     ("vmux_terminal", "vmux_ui"),
-    ("vmux_tool", "dioxus"),
-    ("vmux_tool", "vmux_page"),
-    ("vmux_tool", "vmux_ui"),
     ("vmux_vault", "dioxus"),
 ];
 

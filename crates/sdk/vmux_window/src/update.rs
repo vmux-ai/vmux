@@ -24,10 +24,8 @@ impl UpdatePlugin {
 
 impl Plugin for UpdatePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<DeadlinePlugin<UpdatePollDeadline>>() {
-            app.add_plugins(DeadlinePlugin::<UpdatePollDeadline>::default());
-        }
-        app.insert_resource(self.config.clone())
+        app.add_plugins(DeadlinePlugin::<UpdatePollDeadline>::default())
+            .insert_resource(self.config.clone())
             .init_resource::<UpdatePolicy>()
             .init_resource::<UpdateStatus>()
             .add_message::<CheckUpdatesRequest>()

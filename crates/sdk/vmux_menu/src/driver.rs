@@ -18,12 +18,16 @@ pub struct NativeMenuPlugin;
 
 impl Plugin for NativeMenuPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<MenuPlugin>() {
-            app.add_plugins(MenuPlugin);
-        }
         app.init_non_send::<NativeMenu>()
             .add_systems(Startup, install_handler)
             .add_systems(PostUpdate, (sync_bar, present_context).chain());
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<MenuPlugin>(),
+            "NativeMenuPlugin requires MenuPlugin"
+        );
     }
 }
 
@@ -488,7 +492,7 @@ mod tests {
     #[test]
     fn native_menu_plugin_assigns_ids_and_marks_context_entries_transient() {
         let mut app = App::new();
-        app.add_plugins(NativeMenuPlugin);
+        app.add_plugins((MenuPlugin, NativeMenuPlugin));
 
         let bar = app.world_mut().spawn(MenuBar).id();
         let sub = app
@@ -535,7 +539,7 @@ mod tests {
     #[test]
     fn context_menu_selection_and_replacement_reclaim_entire_menu_tree() {
         let mut app = App::new();
-        app.add_plugins(NativeMenuPlugin);
+        app.add_plugins((MenuPlugin, NativeMenuPlugin));
 
         let first_root = app
             .world_mut()
@@ -604,7 +608,7 @@ mod tests {
     #[test]
     fn removing_last_child_from_submenu_or_bar_triggers_menu_resync() {
         let mut app = App::new();
-        app.add_plugins(NativeMenuPlugin);
+        app.add_plugins((MenuPlugin, NativeMenuPlugin));
 
         let bar = app.world_mut().spawn(MenuBar).id();
         let submenu = app

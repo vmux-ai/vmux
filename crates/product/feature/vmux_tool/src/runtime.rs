@@ -8,15 +8,13 @@ use vmux_ecs::{
     TaskResult, TaskResultMut, TaskResultOps, TaskSet, TaskToken, TaskTokenOps,
 };
 
-#[cfg(host)]
-use crate::McpRegistryPlugin;
 use crate::state::{
     ToolAdoptRequest, ToolApplyRequest, ToolForgetRequest, ToolImportRequest, ToolInstallRequest,
     ToolLinkRequest, ToolProvider, ToolUninstallRequest, ToolUnlinkRequest, ToolUpdateRequest,
 };
 use crate::{ToolProviderId, ToolRegistryPlugin, ToolStore, homebrew, npm, state, storage};
 #[cfg(host)]
-use crate::{apply, io, package, tool_inventory};
+use crate::{io, package, tool_inventory};
 
 pub struct ToolRuntimePlugin;
 
@@ -35,12 +33,7 @@ impl Plugin for ToolRuntimePlugin {
         app.add_plugins((
             tool_inventory::InventoryPlugin,
             package::PackageChangePlugin,
-            apply::ApplyPlugin,
         ));
-        #[cfg(host)]
-        if !app.is_plugin_added::<McpRegistryPlugin>() {
-            app.add_plugins(McpRegistryPlugin);
-        }
         #[cfg(host)]
         if !app.is_plugin_added::<io::ObservationIoPlugin>() {
             app.add_plugins(io::ObservationIoPlugin);
@@ -157,7 +150,7 @@ pub type ToolProviderTarget = vmux_ecs::EntityTarget<ToolProviderId>;
 pub struct ToolOperationFailed(pub String);
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum ToolTaskSet {
+pub enum ToolTaskSet {
     Start,
     Cancel,
     Wake,

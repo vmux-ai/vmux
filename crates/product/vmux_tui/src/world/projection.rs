@@ -7,7 +7,6 @@ use vmux_ecs::LastActivatedAt;
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::{Active, PageIdentity, PageMetadata, UiState};
 use vmux_flex::Node;
-use vmux_layout::LayoutCef;
 use vmux_layout::pane::{Pane, PaneSplit, Zoomed};
 use vmux_layout::presentation::Retiring;
 use vmux_layout::space::Space;
@@ -53,7 +52,7 @@ type TerminalQuery<'w, 's> = Query<
 
 #[derive(SystemParam)]
 pub(crate) struct LayoutProjection<'w, 's> {
-    pub(crate) layouts: Query<'w, 's, (Entity, &'static UiState<LayoutUiState>), With<LayoutCef>>,
+    pub(crate) layouts: Query<'w, 's, (Entity, &'static UiState<LayoutUiState>)>,
     pub(crate) spaces: Query<'w, 's, Entity, (With<Space>, With<Active>)>,
     pub(crate) tabs: TabQuery<'w, 's>,
     pub(crate) zoomed: Query<'w, 's, &'static Zoomed>,
