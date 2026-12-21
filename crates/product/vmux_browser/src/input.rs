@@ -32,9 +32,12 @@ impl Plugin for InputPlugin {
             .add_systems(PreUpdate, log_command_bar_keyboard)
             .add_systems(Update, track_interaction)
             .add_systems(Last, project.in_set(PointerSet::Publish))
-            .add_systems(Last, send.after(PointerSet::Publish));
+            .add_systems(Last, send.in_set(PointerSendSet).after(PointerSet::Publish));
     }
 }
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct PointerSendSet;
 
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct WindowPointerRegions {

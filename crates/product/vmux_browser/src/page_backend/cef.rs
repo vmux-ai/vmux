@@ -103,7 +103,7 @@ pub(super) struct CefPageBackendPlugin;
 impl Plugin for CefPageBackendPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
-            Update,
+            PostUpdate,
             (
                 sync_revisions.before(PageAutomationSet::Prepare),
                 (dispatch_scripts, dispatch_snapshots, dispatch_evals)

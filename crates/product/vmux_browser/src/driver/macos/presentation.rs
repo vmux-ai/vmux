@@ -21,6 +21,9 @@ use crate::present::{AllCorners, FocusRing, PaneFrame, WindowFrameQueries};
 
 pub(super) struct SurfacePresentationPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct NativeFinalizeSet;
+
 impl Plugin for SurfacePresentationPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<DeadlinePlugin<SurfaceSettleDeadline>>() {
@@ -49,6 +52,7 @@ impl Plugin for SurfacePresentationPlugin {
                 (initialize, place, bevy::ecs::schedule::ApplyDeferred)
                     .chain()
                     .in_set(vmux_layout::presentation::NativePresentationSet::Finalize)
+                    .in_set(NativeFinalizeSet)
                     .run_if(on_message::<vmux_layout::presentation::NativeSelectionCommitted>),
             );
     }

@@ -7,11 +7,10 @@ use bevy::prelude::*;
 use bevy_cef::prelude::*;
 use vmux_api::VmuxRoute;
 use vmux_api::deep_link::DeepLinkIntent;
-use vmux_command::ReadCommandRequests;
 use vmux_ecs::event::DeepLinkReceived;
 use vmux_ecs::terminal::Terminal;
 use vmux_ecs::{
-    Active, PageOpenRequest, PageOpenTarget,
+    Active, DomainSet, PageOpenRequest, PageOpenTarget, PipelinePlugin,
     page::{
         HandlesPaneFontZoom, HandlesPaneRestart, HostHistoryDelta, HostHistoryStep,
         PaneFontZoomChange, PaneFontZoomRequest, PaneRestartRequest,
@@ -30,7 +29,8 @@ pub(super) struct CommandDispatchPlugin;
 
 impl Plugin for CommandDispatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<HostHistoryStep>()
+        app.add_plugins(PipelinePlugin)
+            .add_message::<HostHistoryStep>()
             .add_message::<NavigationRequest>()
             .add_message::<OpenRequest>()
             .add_message::<PageOpenRequest>()
@@ -50,7 +50,7 @@ impl Plugin for CommandDispatchPlugin {
                     show_dev_tools,
                 )
                     .chain()
-                    .in_set(ReadCommandRequests),
+                    .in_set(DomainSet::Domain),
             );
     }
 }

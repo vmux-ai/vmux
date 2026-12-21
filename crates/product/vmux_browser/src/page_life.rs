@@ -22,7 +22,9 @@ impl Plugin for PageLifePlugin {
             .add_systems(
                 Update,
                 (
-                    apply_fallback_page_icons.after(vmux_layout::LayoutCefStateSet::Apply),
+                    apply_fallback_page_icons
+                        .in_set(crate::BrowserSystemSet::ApplyFallbackPageIcons)
+                        .after(vmux_layout::LayoutCefStateSet::Apply),
                     receive.before(drain_loading_state),
                     drain_loading_state
                         .in_set(crate::BrowserSystemSet::DrainLoadingState)

@@ -4,11 +4,10 @@ use serde::Deserialize;
 use vmux_api::browser::AgentOpenBrowser;
 use vmux_api::protocol::{AgentRequest, ProcessId};
 use vmux_ecs::ProcessAnchor;
-use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult, CliToolSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, CliRenderedOutput, CliToolRequest, CliToolSet, CompletedCliTool, ToolCommand,
-    ToolDispatchSet,
+    AddedTool, CliRenderedOutput, CliToolRequest, CompletedCliTool, ToolCommand, ToolDispatchSet,
 };
 
 use crate::cli_commands::BrowserOpen;

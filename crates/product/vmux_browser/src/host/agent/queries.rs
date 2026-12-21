@@ -10,7 +10,7 @@ use vmux_ecs::browser::{
 use vmux_ecs::profile::Projects;
 use vmux_ecs::service::ServiceRequest;
 use vmux_layout::active_pane::ActivatePane;
-use vmux_tool::{AgentWorkingDirectory, ToolQueryMessage, ToolQueryRouteSet};
+use vmux_tool::{AgentWorkingDirectory, ToolQueryMessage};
 
 use super::super::agent_pane::AgentBrowserResolve;
 use super::{
@@ -24,7 +24,7 @@ pub(super) struct QueriesPlugin;
 impl Plugin for QueriesPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
-            Update,
+            PostUpdate,
             (
                 (
                     route_snapshot,
@@ -38,9 +38,8 @@ impl Plugin for QueriesPlugin {
                     route_wait_for,
                     route_console_messages,
                 )
-                    .after(ToolQueryRouteSet)
                     .before(crate::BrowserSystemSet::Scroll),
-                answer_working_directory.after(ToolQueryRouteSet),
+                answer_working_directory,
                 (
                     forward_snapshot_responses,
                     forward_scroll_responses,

@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 use vmux_ecs::browser::BrowserSnapshotRequest;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::{DomainSet, PipelinePlugin};
 use vmux_layout::{Browser, Loading};
 
 use crate::host::PendingNavigationSnapshot;
@@ -16,14 +17,17 @@ impl Plugin for PendingNavPlugin {
         if !app.is_plugin_added::<TimePlugin>() {
             app.add_plugins(TimePlugin);
         }
-        app.add_plugins(DeadlinePlugin::<NavSnapshotDeadline>::default())
-            .add_systems(
-                Update,
-                drive
-                    .in_set(crate::BrowserSystemSet::DrivePendingNavigationSnapshots)
-                    .after(crate::BrowserSystemSet::ApplyPendingNavigation)
-                    .after(vmux_command::WriteCommandRequests),
-            );
+        app.add_plugins((
+            PipelinePlugin,
+            DeadlinePlugin::<NavSnapshotDeadline>::default(),
+        ))
+        .add_systems(
+            Update,
+            drive
+                .in_set(crate::BrowserSystemSet::DrivePendingNavigationSnapshots)
+                .after(crate::BrowserSystemSet::ApplyPendingNavigation)
+                .after(DomainSet::Command),
+        );
     }
 }
 

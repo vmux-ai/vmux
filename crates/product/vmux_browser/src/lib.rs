@@ -146,6 +146,7 @@ mod window_drag;
 #[cfg(feature = "host")]
 #[derive(SystemSet, Debug, Hash, PartialEq, Eq, Clone)]
 pub(crate) enum BrowserSystemSet {
+    ApplyFallbackPageIcons,
     ApplyPendingNavigation,
     DrainLoadingState,
     DrivePendingNavigationSnapshots,

@@ -43,7 +43,7 @@ impl Plugin for PageRendererPlugin {
             .add_systems(
                 PostUpdate,
                 render
-                    .after(vmux_layout::presentation::NativePresentationSet::Finalize)
+                    .after(super::presentation::NativeFinalizeSet)
                     .after(WryWebViewSet::Sync),
             )
             .add_systems(PostUpdate, focus.in_set(FocusSet::Apply))

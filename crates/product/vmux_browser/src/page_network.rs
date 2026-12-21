@@ -15,7 +15,7 @@ impl Plugin for PageNetworkPlugin {
         app.add_message::<BrowserNetworkRequestsRequest>()
             .add_message::<BrowserNetworkRequestsResponse>()
             .add_systems(
-                Update,
+                PostUpdate,
                 (record, query).chain().in_set(PageAutomationSet::Complete),
             );
     }

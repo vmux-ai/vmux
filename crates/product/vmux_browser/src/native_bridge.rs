@@ -7,7 +7,7 @@ use crate::present::WindowedFrameRect;
 #[cfg(target_os = "macos")]
 pub(crate) use platform::CommandBarPointerEvent;
 
-pub(crate) use history::{HistoryClaims, NativeHistoryPlugin};
+pub(crate) use history::{HistoryClaims, NativeHistoryPlugin, NativeHistoryReceiveSet};
 
 pub struct NativeBridge;
 

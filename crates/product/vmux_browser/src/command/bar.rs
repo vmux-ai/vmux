@@ -9,11 +9,11 @@ use vmux_api::command_bar::{
 use vmux_api::open_target::{OpenTarget, PaneDirection};
 use vmux_command::{
     ClaimedUrls, CommandBarDismiss, CommandBarWorkspaceSnapshot, CommandInvocation,
-    ContributedCommand, ContributedPages, ReadCommandRequests, ResolvedLocale,
+    ContributedCommand, ContributedPages, ResolvedLocale,
 };
-use vmux_ecs::PageMetadata;
 use vmux_ecs::launcher::{HostsLauncher, InlineTransitionRequested};
 use vmux_ecs::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
+use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin};
 use vmux_feature::manifest::FeatureManifest;
 use vmux_ui::i18n::{Locale, TranslationValue};
 
@@ -21,14 +21,14 @@ pub(super) struct CommandBarInputPlugin;
 
 impl Plugin for CommandBarInputPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<OpenPageTarget>()
-            .add_plugins(vmux_ecs::UiIpcEventPlugin::<(
-                CommandBarPageOpenRequest,
-                InvokeRequest,
-            )>::default())
-            .add_observer(open)
-            .add_observer(invoke)
-            .add_systems(Update, dispatch_open_target.before(ReadCommandRequests));
+        app.add_plugins((
+            PipelinePlugin,
+            vmux_ecs::UiIpcEventPlugin::<(CommandBarPageOpenRequest, InvokeRequest)>::default(),
+        ))
+        .add_message::<OpenPageTarget>()
+        .add_observer(open)
+        .add_observer(invoke)
+        .add_systems(Update, dispatch_open_target.in_set(DomainSet::Command));
     }
 }
 

@@ -32,7 +32,8 @@ impl Plugin for PageLifecyclePlugin {
                     PageLifecycleSet::Dropdowns,
                     PageLifecycleSet::Paint,
                 )
-                    .chain(),
+                    .chain()
+                    .after(crate::native_bridge::NativeHistoryReceiveSet),
             )
             .add_systems(
                 Update,

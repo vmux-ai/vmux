@@ -85,7 +85,7 @@ impl Plugin for PresentPlugin {
 pub(super) struct KeyboardTargetSet;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) enum NativeSyncSet {
+pub(crate) enum NativeSyncSet {
     Keyboard,
     LayoutChildren,
     WindowedFrames,

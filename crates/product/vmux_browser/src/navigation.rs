@@ -4,11 +4,11 @@ use bevy::prelude::*;
 use bevy::prelude::{App, Changed, Plugin};
 use bevy_cef::prelude::*;
 use vmux_api::VmuxRoute;
+use vmux_command::CommandRuntimePlugin;
 #[cfg(test)]
 use vmux_command::{CommandDefinition, CommandInvocation};
-use vmux_command::{CommandRuntimePlugin, ReadCommandRequests};
 use vmux_ecs::page::{HostHistory, HostHistoryDelta, HostHistoryStep};
-use vmux_ecs::{CreatedAt, LastActivatedAt, Visit};
+use vmux_ecs::{CreatedAt, DomainSet, LastActivatedAt, PipelinePlugin, Visit};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
@@ -36,7 +36,8 @@ impl Plugin for NavigationPlugin {
         if !app.is_plugin_added::<CommandRuntimePlugin>() {
             app.add_plugins(CommandRuntimePlugin);
         }
-        app.add_message::<OpenHistoryRequest>()
+        app.add_plugins(PipelinePlugin)
+            .add_message::<OpenHistoryRequest>()
             .configure_sets(
                 Update,
                 crate::BrowserSystemSet::Navigate
@@ -51,14 +52,14 @@ impl Plugin for NavigationPlugin {
                     go_back.in_set(crate::BrowserSystemSet::Navigate),
                     go_forward.in_set(crate::BrowserSystemSet::Navigate),
                     open_in_new_stack.in_set(crate::BrowserSystemSet::Navigate),
-                    open_history.in_set(ReadCommandRequests),
+                    open_history.in_set(DomainSet::Domain),
                 ),
             )
             .add_systems(
                 Update,
                 (sync_tab_metadata, record_visits)
                     .chain()
-                    .after(vmux_layout::LayoutCefStateSet::Apply),
+                    .after(crate::BrowserSystemSet::ApplyFallbackPageIcons),
             );
     }
 }

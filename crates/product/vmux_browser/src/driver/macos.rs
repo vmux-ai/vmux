@@ -69,13 +69,12 @@ impl Plugin for MacosBrowserPlugin {
         .configure_sets(
             PostUpdate,
             vmux_ecs::UiStateFlushSet
-                .after(crate::BrowserSystemSet::SyncWindowedFrames)
-                .after(vmux_layout::projection::LayoutUiProjectionSet::Publish),
+                .after(vmux_flex::prelude::LayoutSystems::Layout)
+                .after(crate::BrowserSystemSet::SyncWindowedFrames),
         )
         .configure_sets(
             PostUpdate,
-            crate::BrowserSystemSet::HostFocusApplied
-                .after(vmux_layout::presentation::NativePresentationSet::Finalize),
+            crate::BrowserSystemSet::HostFocusApplied.after(presentation::NativeFinalizeSet),
         )
         .configure_sets(
             Update,

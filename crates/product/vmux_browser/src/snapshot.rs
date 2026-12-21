@@ -39,9 +39,12 @@ impl Plugin for SnapshotPlugin {
             .add_message::<BrowserScrollResponse>()
             .add_message::<BrowserInteractResponse>()
             .add_message::<BrowserNavigationSnapshotResponse>()
-            .add_systems(Update, start_snapshots.in_set(PageAutomationSet::Prepare))
             .add_systems(
-                Update,
+                PostUpdate,
+                start_snapshots.in_set(PageAutomationSet::Prepare),
+            )
+            .add_systems(
+                PostUpdate,
                 (shape_results, cancel_missing_routes)
                     .chain()
                     .in_set(PageAutomationSet::Complete),

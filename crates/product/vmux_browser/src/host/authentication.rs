@@ -6,7 +6,9 @@ use bevy_cef::prelude::{Browsers, HostWindow, JsEmitEventPlugin, Receive};
 use vmux_api::PageIcon;
 use vmux_api::browser::{BrowserModalBoundsRequest, BrowserModalCloseRequest, BrowserModalState};
 use vmux_ecs::browser::{BrowserAuthDismissed, BrowserAuthTarget};
-use vmux_ecs::{PageMetadata, UiEvent, UiIpcEventPlugin, UiStateWriter};
+use vmux_ecs::{
+    IngressSet, PageMetadata, PipelinePlugin, UiEvent, UiIpcEventPlugin, UiStateWriter,
+};
 use vmux_flex::prelude::Visibility;
 use vmux_layout::state::LayoutUiState;
 
@@ -17,29 +19,29 @@ impl bevy::prelude::Plugin for AuthenticationPlugin {
         if !app.is_plugin_added::<crate::PopupWebviewsPlugin>() {
             app.add_plugins(crate::PopupWebviewsPlugin);
         }
-        app.add_message::<Open>()
-            .add_message::<crate::WebviewLoadCompleted>()
-            .init_resource::<bevy_cef::prelude::IpcEventRawBuffer>()
-            .add_plugins(UiIpcEventPlugin::<(
-                BrowserModalBoundsRequest,
-                BrowserModalCloseRequest,
-            )>::default())
-            .add_plugins(JsEmitEventPlugin::<Dismiss>::default())
-            .add_observer(bounds)
-            .add_observer(close)
-            .add_observer(dismiss)
-            .add_systems(
-                Update,
-                (
-                    open,
-                    dispose,
-                    publish.run_if(any_with_component::<vmux_layout::LayoutCef>),
-                )
-                    .chain()
-                    .after(vmux_ecs::agent::AgentRequestApplySet),
+        app.add_plugins((
+            PipelinePlugin,
+            UiIpcEventPlugin::<(BrowserModalBoundsRequest, BrowserModalCloseRequest)>::default(),
+            JsEmitEventPlugin::<Dismiss>::default(),
+        ))
+        .add_message::<Open>()
+        .add_message::<crate::WebviewLoadCompleted>()
+        .init_resource::<bevy_cef::prelude::IpcEventRawBuffer>()
+        .add_observer(bounds)
+        .add_observer(close)
+        .add_observer(dismiss)
+        .add_systems(
+            Update,
+            (
+                open,
+                dispose,
+                publish.run_if(any_with_component::<vmux_layout::LayoutCef>),
             )
-            .add_systems(Update, install_escape.after(crate::BrowserLoadSet))
-            .add_systems(Update, sync_focus.before(vmux_input::KeyboardContextSet));
+                .chain()
+                .after(vmux_ecs::agent::AgentRequestApplySet),
+        )
+        .add_systems(Update, install_escape.after(crate::BrowserLoadSet))
+        .add_systems(PreUpdate, sync_focus.in_set(IngressSet::Input));
     }
 }
 

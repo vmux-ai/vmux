@@ -15,7 +15,7 @@ impl Plugin for PageConsolePlugin {
         app.add_message::<BrowserConsoleMessagesRequest>()
             .add_message::<BrowserConsoleMessagesResponse>()
             .add_systems(
-                Update,
+                PostUpdate,
                 (record, query).chain().in_set(PageAutomationSet::Complete),
             );
     }

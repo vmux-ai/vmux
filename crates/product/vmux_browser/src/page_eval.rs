@@ -25,9 +25,9 @@ impl Plugin for PageEvalPlugin {
             .add_message::<BrowserEvaluateRequest>()
             .add_message::<BrowserEvaluateResponse>()
             .add_observer(on_timeout)
-            .add_systems(Update, start.in_set(PageAutomationSet::Prepare))
+            .add_systems(PostUpdate, start.in_set(PageAutomationSet::Prepare))
             .add_systems(
-                Update,
+                PostUpdate,
                 (observe, cancel_missing)
                     .chain()
                     .in_set(PageAutomationSet::Complete),

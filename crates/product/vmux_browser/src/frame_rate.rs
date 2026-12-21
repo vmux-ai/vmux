@@ -21,7 +21,7 @@ use crate::host::{CefPointerRegions, LayoutFrameRateState, LayoutPointerCapture}
 use crate::input::{CefHoverPosition, PointerDispatch, PointerEffect, WindowPointerRegions};
 use vmux_ecs::KeyboardOwner;
 use vmux_flex::prelude::*;
-use vmux_input::{PointerCapture, PointerSet, PointerState, PointerUpdated};
+use vmux_input::{PointerCapture, PointerState, PointerUpdated};
 
 struct LayoutFrameRateDeadline;
 
@@ -45,7 +45,7 @@ impl Plugin for FrameRatePlugin {
                     keep_asset_replies_moving,
                 )
                     .chain()
-                    .in_set(PointerSet::Publish),
+                    .before(crate::input::PointerSendSet),
             );
     }
 }

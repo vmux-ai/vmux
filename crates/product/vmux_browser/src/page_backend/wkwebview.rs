@@ -135,7 +135,7 @@ impl Plugin for WkWebViewPageBackendPlugin {
         app.init_resource::<WkWebViewSnapshotChannel>()
             .init_resource::<WkWebViewEvalChannel>()
             .add_systems(
-                Update,
+                PostUpdate,
                 (
                     sync_revisions.before(PageAutomationSet::Prepare),
                     (dispatch_scripts, dispatch_snapshots, dispatch_evals)

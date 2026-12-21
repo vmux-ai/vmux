@@ -27,7 +27,7 @@ fn build_app() -> App {
     .add_message::<PageOpenRequest>()
     .add_systems(
         Update,
-        capture_page_open_requests.after(vmux_command::ReadCommandRequests),
+        capture_page_open_requests.after(vmux_ecs::DomainSet::Domain),
     )
     .init_resource::<CapturedNavigateUrls>()
     .init_resource::<CapturedPageOpenRequests>()
