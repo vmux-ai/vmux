@@ -8,8 +8,8 @@ use vmux_ecs::AgentPaneDirection;
 use vmux_ecs::agent::{AgentRequestBlocked, AgentRequestInput};
 use vmux_layout::placement::PlacementCommitSet;
 
+use crate::TerminalReinputRequest;
 use crate::launch::TerminalLaunch;
-use crate::{TerminalReinputRequest, TerminalStackSpawnRequest};
 use allocation::AgentRunAllocationPlugin;
 use dispatch::AgentRunDispatchPlugin;
 
@@ -55,31 +55,6 @@ impl Plugin for AgentRunPlugin {
                 PlacementCommitSet.before(super::TerminalStackSpawnSet),
             )
             .add_plugins((AgentRunDispatchPlugin, AgentRunAllocationPlugin));
-    }
-}
-
-pub(super) struct PendingSpawnInput<'a>(pub(super) &'a mut TerminalStackSpawnRequest);
-
-impl PendingSpawnInput<'_> {
-    pub(super) fn append(
-        &mut self,
-        desired_cwd: &Path,
-        command: &str,
-        marker: Option<&str>,
-    ) -> Option<ProcessId> {
-        let process_id = self.0.process_id?;
-        let shell = self.0.shell.as_deref()?;
-        let request_cwd = self.0.cwd.as_deref()?.canonicalize().ok()?;
-        let desired_cwd = desired_cwd.canonicalize().ok()?;
-        if request_cwd != desired_cwd {
-            return None;
-        }
-        let data = AgentRunShell(shell).format_input(command, marker, false);
-        match &mut self.0.pending_input {
-            Some(input) => input.extend(data),
-            None => self.0.pending_input = Some(data),
-        }
-        Some(process_id)
     }
 }
 

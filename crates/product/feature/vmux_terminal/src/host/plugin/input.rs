@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use bevy::{ecs::system::SystemParam, input::keyboard::Key, prelude::*};
 use vmux_api::input::KeyStroke;
-use vmux_api::protocol::{ClientMessage, ProcessId};
+use vmux_api::protocol::{ClientMessage, CopyModeKey, ProcessId};
 use vmux_command::{ChordLookup, CommandInvocation, Keymap, KeymapOps};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::time::{Clock, ClockOps};
@@ -10,12 +10,12 @@ use vmux_ecs::{JobWake, PageMetadata};
 use vmux_layout::pane::SynchronizePanes;
 use vmux_layout::tab::TabHierarchy;
 
+use super::TerminalPlugin;
 use super::input_codec::{BracketedPaste, KeyCodeParser, KeyStrokeCodec};
-use super::{CopyModeKeyMapper, TerminalPlugin};
 use crate::host::link::LinkPlugin;
 use crate::host::mouse::{MousePlugin, TerminalMouseState};
 use crate::host::process_control::ProcessControlPlugin;
-use crate::host::state::{CopyModeState, TerminalCopyMode, TerminalMode, TerminalShortcutState};
+use crate::host::state::{TerminalCopyMode, TerminalMode, TerminalShortcutState};
 use crate::pid::{Pid, PidIndexSet, PidUrl};
 use crate::{ProcessExited, Terminal};
 
@@ -322,7 +322,7 @@ fn term_key(
     if super_key {
         match event.code.as_str() {
             "KeyV" => {
-                let can_paste = !CopyModeKeyMapper(&mut copy_mode).is_active_with(&mode);
+                let can_paste = !(mode.copy_mode || copy_mode.active);
                 if can_paste && let Some(data) = BracketedPaste::from_clipboard() {
                     input.write_bytes(entity, process_id, data, &terminals);
                 }
@@ -340,17 +340,17 @@ fn term_key(
         }
     }
 
-    if CopyModeKeyMapper(&mut copy_mode).is_active_with(&mode) {
+    if mode.copy_mode || copy_mode.active {
         let key = KeyStrokeCodec(event).key();
-        let mapped = CopyModeKeyMapper(&mut copy_mode).map_keys(CopyModeKeyInput {
+        let mapped = copy_mode.input.map_keys(CopyModeKeyInput {
             key: &key,
             key_code: KeyCodeParser(&event.code).parse(),
             ctrl: event.mods.ctrl,
             shift: event.mods.shift,
         });
         for k in mapped {
-            if CopyModeKeyMapper::key_exits(&k) {
-                CopyModeState(&mut copy_mode).set(false);
+            if matches!(k, CopyModeKey::Copy | CopyModeKey::Exit) {
+                *copy_mode = TerminalCopyMode::default();
                 mode.copy_mode = false;
             }
             input

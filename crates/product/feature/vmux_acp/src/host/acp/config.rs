@@ -4,7 +4,6 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::agent::AgentRequestReady;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
-use crate::host::acp::config_projection::AcpSessionConfigStateOps;
 use crate::host::event::AgentRequestInput;
 use crate::host::model_selection::{
     AcpSessionConfigRequestCounter, AgentPreferences, Kind, ModelSelectionSet, RememberMode,
@@ -85,6 +84,16 @@ struct PendingSessionConfigs<'w, 's> {
 }
 
 impl PendingSessionConfigs<'_, '_> {
+    fn category<'a>(
+        state: &'a AcpSessionConfigState,
+        category: &str,
+    ) -> Option<&'a vmux_api::protocol::AcpSessionConfig> {
+        state
+            .configs
+            .iter()
+            .find(|config| config.category.as_deref() == Some(category))
+    }
+
     fn display_value<'a>(
         &'a self,
         session: Entity,
@@ -113,7 +122,7 @@ impl PendingSessionConfigs<'_, '_> {
         let (entity, _, state) = sessions
             .iter()
             .find(|(_, session_id, _)| session_id.0 == sid)?;
-        let model = AcpSessionConfigStateOps(state).category("model")?;
+        let model = Self::category(state, "model")?;
         let mut models = Vec::new();
         for option in &model.values {
             models.push(ModelOptionEntry {
@@ -122,7 +131,7 @@ impl PendingSessionConfigs<'_, '_> {
                 description: option.description.clone().unwrap_or_default(),
             });
         }
-        let thought = AcpSessionConfigStateOps(state).category("thought_level");
+        let thought = Self::category(state, "thought_level");
         Some(RemoteModelState {
             models,
             selected_id: self.display_value(entity, model).to_string(),
@@ -206,9 +215,7 @@ fn apply_session_selection(
         else {
             continue;
         };
-        let Some(config) = AcpSessionConfigStateOps(&state)
-            .category(request.category)
-            .cloned()
+        let Some(config) = PendingSessionConfigs::category(&state, request.category).cloned()
         else {
             continue;
         };
@@ -294,7 +301,7 @@ fn remember_model_lists(
     mut remembered: MessageWriter<RememberModels>,
 ) {
     for (entity, agent_id, state) in &sessions {
-        let Some(model) = AcpSessionConfigStateOps(state).category("model") else {
+        let Some(model) = PendingSessionConfigs::category(state, "model") else {
             continue;
         };
         let listed = model
@@ -326,7 +333,7 @@ fn remember_mode_lists(
     mut remembered: MessageWriter<RememberModes>,
 ) {
     for (entity, agent_id, state) in &sessions {
-        let Some(mode) = AcpSessionConfigStateOps(state).category("mode") else {
+        let Some(mode) = PendingSessionConfigs::category(state, "mode") else {
             continue;
         };
         let modes = mode
@@ -432,7 +439,7 @@ fn apply_last_used_model(
         if model_id.is_empty() {
             continue;
         }
-        let Some(model) = AcpSessionConfigStateOps(&state).category("model").cloned() else {
+        let Some(model) = PendingSessionConfigs::category(&state, "model").cloned() else {
             continue;
         };
         let has_pending = pending.has_pending(entity, &model.config_id);

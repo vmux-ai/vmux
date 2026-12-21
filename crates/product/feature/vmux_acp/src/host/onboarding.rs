@@ -179,12 +179,7 @@ fn publish(
     let keys = keys.single().copied().unwrap_or_default();
     let mut options = Vec::new();
     for (agent, installed) in &agents {
-        if crate::host::acp::registry_target::RegistryAgentOps(agent)
-            .binary_for_host()
-            .is_none()
-            && agent.distribution.npx.is_none()
-            && agent.distribution.uvx.is_none()
-        {
+        if !agent.distribution.installable() {
             continue;
         }
         options.push(AgentOption {

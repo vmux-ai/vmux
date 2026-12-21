@@ -7,8 +7,6 @@ use vmux_api::session::{AssistantBlock, Message};
 use vmux_ecs::Order;
 
 pub(crate) use self::config::{ApprovalDetailsQuery, ApprovalDetailsRequest};
-use self::file_touch::{AcpFileTouch, FileTouchTracker};
-use super::AcpSessionConfigs;
 use crate::driver::acp::AcpProjectionSenders;
 
 mod blocks;
@@ -31,16 +29,6 @@ impl Plugin for AcpProjectionPlugin {
 
 #[derive(Component, Default)]
 pub(crate) struct AcpProjectionOrder(u32);
-
-struct AcpProjectionOrderMut<'a>(&'a mut AcpProjectionOrder);
-
-impl AcpProjectionOrderMut<'_> {
-    fn next(&mut self) -> Order {
-        let current = self.0.0;
-        self.0.0 = self.0.0.saturating_add(1);
-        Order(current)
-    }
-}
 
 #[derive(Component)]
 pub(super) struct AcpTranscriptEntry;
@@ -167,7 +155,11 @@ struct TranscriptWriter<'w, 's> {
 impl TranscriptWriter<'_, '_> {
     fn next_order(&mut self, session: Entity) -> Order {
         match self.orders.get_mut(session) {
-            Ok(mut counter) => AcpProjectionOrderMut(&mut counter).next(),
+            Ok(mut counter) => {
+                let current = counter.0;
+                counter.0 = counter.0.saturating_add(1);
+                Order(current)
+            }
             Err(_) => Order(0),
         }
     }
@@ -213,40 +205,28 @@ impl TranscriptWriter<'_, '_> {
         self.push_assistant_blocks(session, vec![block]);
     }
 
-    fn append_assistant_text(&mut self, session: Entity, text: &str) {
+    fn append_assistant_chunk(&mut self, session: Entity, text: &str, thinking: bool) {
         if let Some(last) = self.last_entry(session)
             && let Ok((_, _, _, mut entry)) = self.entries.get_mut(last)
             && let Message::Assistant { blocks } = &mut entry.0
         {
-            match blocks.last_mut() {
-                Some(AssistantBlock::Text(existing)) => existing.push_str(text),
-                _ => blocks.push(AssistantBlock::Text(text.to_string())),
+            match (thinking, blocks.last_mut()) {
+                (false, Some(AssistantBlock::Text(existing)))
+                | (true, Some(AssistantBlock::Thinking(existing))) => existing.push_str(text),
+                (false, _) => blocks.push(AssistantBlock::Text(text.to_string())),
+                (true, _) => blocks.push(AssistantBlock::Thinking(text.to_string())),
             }
             return;
         }
+        let block = if thinking {
+            AssistantBlock::Thinking(text.to_string())
+        } else {
+            AssistantBlock::Text(text.to_string())
+        };
         self.spawn_entry(
             session,
             Message::Assistant {
-                blocks: vec![AssistantBlock::Text(text.to_string())],
-            },
-        );
-    }
-
-    fn append_thinking(&mut self, session: Entity, text: &str) {
-        if let Some(last) = self.last_entry(session)
-            && let Ok((_, _, _, mut entry)) = self.entries.get_mut(last)
-            && let Message::Assistant { blocks } = &mut entry.0
-        {
-            match blocks.last_mut() {
-                Some(AssistantBlock::Thinking(existing)) => existing.push_str(text),
-                _ => blocks.push(AssistantBlock::Thinking(text.to_string())),
-            }
-            return;
-        }
-        self.spawn_entry(
-            session,
-            Message::Assistant {
-                blocks: vec![AssistantBlock::Thinking(text.to_string())],
+                blocks: vec![block],
             },
         );
     }
@@ -256,96 +236,6 @@ impl TranscriptWriter<'_, '_> {
             if parent.parent() == session {
                 self.commands.entity(entity).despawn();
             }
-        }
-    }
-}
-
-impl FileTouchTracker<'_, '_> {
-    fn evict_oldest_active(&mut self, session: Entity) {
-        let mut count = 0usize;
-        let mut oldest: Option<(u32, Entity)> = None;
-        for (entity, parent, order, _, _) in &self.active {
-            if parent.parent() != session {
-                continue;
-            }
-            count += 1;
-            if oldest.is_none_or(|(best, _)| order.0 < best) {
-                oldest = Some((order.0, entity));
-            }
-        }
-        if count >= AcpFileTouch::ACTIVE_LIMIT
-            && let Some((_, entity)) = oldest
-        {
-            self.commands.entity(entity).despawn();
-        }
-    }
-
-    fn evict_oldest_finalized(&mut self, session: Entity) {
-        let mut count = 0usize;
-        let mut oldest: Option<(u32, Entity)> = None;
-        for (entity, parent, order, _) in &self.finalized {
-            if parent.parent() != session {
-                continue;
-            }
-            count += 1;
-            if oldest.is_none_or(|(best, _)| order.0 < best) {
-                oldest = Some((order.0, entity));
-            }
-        }
-        if count >= AcpFileTouch::FINALIZED_LIMIT
-            && let Some((_, entity)) = oldest
-        {
-            self.commands.entity(entity).despawn();
-        }
-    }
-}
-
-pub(super) struct AcpSessionConfigsUpdateMut<'a>(pub(super) &'a mut AcpSessionConfigs);
-
-impl AcpSessionConfigsUpdateMut<'_> {
-    pub(super) fn apply_update(&mut self, update: &SessionUpdate) -> bool {
-        match update {
-            SessionUpdate::ConfigOptionUpdate(config) => {
-                let legacy = self
-                    .0
-                    .0
-                    .iter()
-                    .find(|config| config.config_id.is_none())
-                    .cloned();
-                let mut next = AcpSessionConfigs::from_acp(&config.config_options, None);
-                if !next
-                    .0
-                    .iter()
-                    .any(|config| config.category.as_deref() == Some("mode"))
-                    && let Some(legacy) = legacy
-                {
-                    next.0.push(legacy);
-                }
-                if *self.0 == next {
-                    return false;
-                }
-                *self.0 = next;
-                true
-            }
-            SessionUpdate::CurrentModeUpdate(current) => {
-                let value = current.current_mode_id.to_string();
-                let Some(config) = self
-                    .0
-                    .0
-                    .iter_mut()
-                    .find(|config| config.config_id.is_none())
-                else {
-                    return false;
-                };
-                if config.current_value == value
-                    || !config.values.iter().any(|option| option.value == value)
-                {
-                    return false;
-                }
-                config.current_value = value;
-                true
-            }
-            _ => false,
         }
     }
 }

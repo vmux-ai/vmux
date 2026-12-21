@@ -16,17 +16,6 @@ pub(crate) struct TerminalCopyMode {
     pub(crate) input: CopyModeInputState,
 }
 
-pub(crate) struct CopyModeState<'a>(pub(crate) &'a mut TerminalCopyMode);
-
-impl CopyModeState<'_> {
-    pub(crate) fn set(&mut self, active: bool) {
-        self.0.active = active;
-        if !active {
-            self.0.input = CopyModeInputState::default();
-        }
-    }
-}
-
 #[derive(Clone, Default)]
 pub(crate) struct CopyModeInputState {
     pub(crate) pending_key: Option<CopyModePendingKey>,

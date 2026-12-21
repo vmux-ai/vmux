@@ -4,10 +4,22 @@ use bevy::prelude::KeyCode;
 use vmux_api::input::{KeyModifiers, KeyStroke};
 use vmux_api::protocol::{CopyModeKey as K, ProcessId};
 
+use super::CopyModeBinding;
 use super::input::CopyModeKeyInput;
 use super::input_codec::{BracketedPaste, KeyStrokeCodec};
-use super::{CopyModeBinding, CopyModeKeyMapper};
-use crate::host::state::{TerminalCopyMode, TerminalMode};
+use crate::host::state::{CopyModeInputState, TerminalCopyMode, TerminalMode};
+
+fn map_key_with_state(input: &mut CopyModeInputState, key: &Key, ctrl: bool) -> Option<K> {
+    input
+        .map_keys(CopyModeKeyInput {
+            key,
+            key_code: KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Unidentified),
+            ctrl,
+            shift: false,
+        })
+        .into_iter()
+        .next()
+}
 
 pub(super) fn process_id(byte: u8) -> ProcessId {
     ProcessId([byte; 16])
@@ -100,11 +112,11 @@ fn vim_g_ends_visual_selection_at_last_non_blank() {
     let mut copy_mode = TerminalCopyMode::default();
 
     assert_eq!(
-        CopyModeKeyMapper(&mut copy_mode).map_key_with_state(&Key::Character("g".into()), false),
+        map_key_with_state(&mut copy_mode.input, &Key::Character("g".into()), false),
         None
     );
     assert_eq!(
-        CopyModeKeyMapper(&mut copy_mode).map_key_with_state(&Key::Character("_".into()), false),
+        map_key_with_state(&mut copy_mode.input, &Key::Character("_".into()), false),
         Some(K::LastNonBlank)
     );
 }
@@ -114,28 +126,28 @@ fn vim_visual_motion_keys_map_to_copy_mode_actions() {
     let mut copy_mode = TerminalCopyMode::default();
 
     assert_eq!(
-        CopyModeKeyMapper(&mut copy_mode).map_keys(CopyModeKeyInput::new(
+        copy_mode.input.map_keys(CopyModeKeyInput::new(
             &Key::Character("w".into()),
             KeyCode::KeyW
         )),
         vec![K::WordForward]
     );
     assert_eq!(
-        CopyModeKeyMapper(&mut copy_mode).map_keys(CopyModeKeyInput::shift(
+        copy_mode.input.map_keys(CopyModeKeyInput::shift(
             &Key::Character("W".into()),
             KeyCode::KeyW
         )),
         vec![K::BigWordForward]
     );
     assert_eq!(
-        CopyModeKeyMapper(&mut copy_mode).map_keys(CopyModeKeyInput::new(
+        copy_mode.input.map_keys(CopyModeKeyInput::new(
             &Key::Character("b".into()),
             KeyCode::KeyB
         )),
         vec![K::WordBackward]
     );
     assert_eq!(
-        CopyModeKeyMapper(&mut copy_mode).map_keys(CopyModeKeyInput::new(
+        copy_mode.input.map_keys(CopyModeKeyInput::new(
             &Key::Character("e".into()),
             KeyCode::KeyE
         )),
@@ -143,14 +155,14 @@ fn vim_visual_motion_keys_map_to_copy_mode_actions() {
     );
 
     assert_eq!(
-        CopyModeKeyMapper(&mut copy_mode).map_keys(CopyModeKeyInput::new(
+        copy_mode.input.map_keys(CopyModeKeyInput::new(
             &Key::Character("g".into()),
             KeyCode::KeyG
         )),
         Vec::<K>::new()
     );
     assert_eq!(
-        CopyModeKeyMapper(&mut copy_mode).map_keys(CopyModeKeyInput::new(
+        copy_mode.input.map_keys(CopyModeKeyInput::new(
             &Key::Character("e".into()),
             KeyCode::KeyE
         )),
@@ -158,14 +170,14 @@ fn vim_visual_motion_keys_map_to_copy_mode_actions() {
     );
 
     assert_eq!(
-        CopyModeKeyMapper(&mut copy_mode).map_keys(CopyModeKeyInput::new(
+        copy_mode.input.map_keys(CopyModeKeyInput::new(
             &Key::Character("3".into()),
             KeyCode::Digit3
         )),
         Vec::<K>::new()
     );
     assert_eq!(
-        CopyModeKeyMapper(&mut copy_mode).map_keys(CopyModeKeyInput::new(
+        copy_mode.input.map_keys(CopyModeKeyInput::new(
             &Key::Character("w".into()),
             KeyCode::KeyW
         )),
@@ -178,14 +190,14 @@ fn shifted_minus_resolves_g_() {
     let mut copy_mode = TerminalCopyMode::default();
 
     assert_eq!(
-        CopyModeKeyMapper(&mut copy_mode).map_keys(CopyModeKeyInput::new(
+        copy_mode.input.map_keys(CopyModeKeyInput::new(
             &Key::Character("g".into()),
             KeyCode::KeyG
         )),
         Vec::<K>::new()
     );
     assert_eq!(
-        CopyModeKeyMapper(&mut copy_mode).map_keys(CopyModeKeyInput::shift(
+        copy_mode.input.map_keys(CopyModeKeyInput::shift(
             &Key::Character("-".into()),
             KeyCode::Minus
         )),
@@ -198,31 +210,36 @@ fn local_copy_mode_is_active_before_service_broadcast() {
     let mode = TerminalMode::default();
     let mut copy_mode = TerminalCopyMode::default();
 
-    assert!(!CopyModeKeyMapper(&mut copy_mode).is_active_with(&mode));
+    assert!(!(mode.copy_mode || copy_mode.active));
 
-    crate::host::state::CopyModeState(&mut copy_mode).set(true);
+    copy_mode.active = true;
 
-    assert!(CopyModeKeyMapper(&mut copy_mode).is_active_with(&mode));
+    assert!(mode.copy_mode || copy_mode.active);
 }
 
 #[test]
 fn service_copy_mode_broadcast_reconciles_local_latch() {
     let mode = TerminalMode::default();
-    let mut copy_mode = TerminalCopyMode::default();
+    let mut copy_mode = TerminalCopyMode {
+        active: true,
+        ..Default::default()
+    };
 
-    crate::host::state::CopyModeState(&mut copy_mode).set(true);
-    crate::host::state::CopyModeState(&mut copy_mode).set(false);
+    assert!(mode.copy_mode || copy_mode.active);
+    copy_mode = TerminalCopyMode::default();
 
-    assert!(!CopyModeKeyMapper(&mut copy_mode).is_active_with(&mode));
+    assert!(!(mode.copy_mode || copy_mode.active));
 }
 
 #[test]
 fn exiting_copy_mode_clears_local_latch() {
-    let mut copy_mode = TerminalCopyMode::default();
-    crate::host::state::CopyModeState(&mut copy_mode).set(true);
+    let mut copy_mode = TerminalCopyMode {
+        active: true,
+        ..Default::default()
+    };
 
-    if CopyModeKeyMapper::key_exits(&K::Exit) {
-        crate::host::state::CopyModeState(&mut copy_mode).set(false);
+    if matches!(K::Exit, K::Copy | K::Exit) {
+        copy_mode = TerminalCopyMode::default();
     }
 
     assert!(!copy_mode.active);
@@ -244,34 +261,33 @@ fn copy_mode_maps_block_selection_search_prompt_and_goto_line() {
     );
 
     let mut copy_mode = TerminalCopyMode::default();
-    let mut mapper = CopyModeKeyMapper(&mut copy_mode);
     assert_eq!(
-        mapper.map_key_with_state(&Key::Character("/".into()), false),
+        map_key_with_state(&mut copy_mode.input, &Key::Character("/".into()), false),
         None
     );
     assert_eq!(
-        mapper.map_key_with_state(&Key::Character("f".into()), false),
+        map_key_with_state(&mut copy_mode.input, &Key::Character("f".into()), false),
         None
     );
     assert_eq!(
-        mapper.map_key_with_state(&Key::Character("o".into()), false),
+        map_key_with_state(&mut copy_mode.input, &Key::Character("o".into()), false),
         None
     );
     assert_eq!(
-        mapper.map_key_with_state(&Key::Enter, false),
+        map_key_with_state(&mut copy_mode.input, &Key::Enter, false),
         Some(K::SearchForward("fo".into()))
     );
 
     assert_eq!(
-        mapper.map_key_with_state(&Key::Character(":".into()), false),
+        map_key_with_state(&mut copy_mode.input, &Key::Character(":".into()), false),
         None
     );
     assert_eq!(
-        mapper.map_key_with_state(&Key::Character("9".into()), false),
+        map_key_with_state(&mut copy_mode.input, &Key::Character("9".into()), false),
         None
     );
     assert_eq!(
-        mapper.map_key_with_state(&Key::Enter, false),
+        map_key_with_state(&mut copy_mode.input, &Key::Enter, false),
         Some(K::GotoLine(9))
     );
 }

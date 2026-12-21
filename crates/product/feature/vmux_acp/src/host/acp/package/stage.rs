@@ -76,7 +76,10 @@ fn staging(
             Transfer(receiver),
             Downloading,
             JobRequest(Download {
-                artifact: super::PlanOps(plan).artifact(digest.clone()),
+                artifact: vmux_artifact::download::RemoteArtifact::new(
+                    plan.url.clone(),
+                    digest.clone(),
+                ),
                 staging: staging.clone(),
                 relative: PathBuf::from(&plan.filename),
                 progress: sender,

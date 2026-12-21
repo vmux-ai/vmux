@@ -10,7 +10,7 @@ use vmux_ecs::{
 };
 use vmux_layout::stack::FocusedStack;
 
-use super::input_queue::{ProcessIndexLookup, TerminalProcessIndex};
+use super::input_queue::TerminalProcessIndex;
 use super::plugin::BracketedPaste;
 use super::service::TerminalClipboardWrite;
 use crate::settings::TerminalSettings;
@@ -338,10 +338,7 @@ fn apply_osc52_clipboard(
         if !allowed || write.text.is_empty() || write.text.len() > 1024 * 1024 {
             continue;
         }
-        if ProcessIndexLookup(&process_index)
-            .get(&write.process_id)
-            .is_some()
-        {
+        if process_index.by_process.contains_key(&write.process_id) {
             Clipboard::write(write.text.clone());
         }
     }

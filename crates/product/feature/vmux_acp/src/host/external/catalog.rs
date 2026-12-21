@@ -122,8 +122,11 @@ pub(super) struct CatalogWitness<'w, 's> {
 
 impl CatalogWitness<'_, '_> {
     pub(super) fn accepts(&self, binding: &CatalogBinding, source: &Checked) -> bool {
-        crate::host::acp::installed::CheckedOps(source)
-            .profile_matches(self.profile.entity(), self.profile.paths())
+        self.profile.entity() == Some(source.profile)
+            && self
+                .profile
+                .paths()
+                .is_some_and(|paths| paths.agents() == source.path)
             && self.installed.get(binding.agent).ok() == Some(source)
     }
 }
@@ -145,23 +148,9 @@ pub(super) struct CatalogStarted(pub(super) Instant);
 #[derive(Component)]
 pub(super) struct AcpCatalogRead;
 
-pub(super) struct AcpCatalogReadOps<'a>(#[allow(dead_code)] pub(super) &'a AcpCatalogRead);
-
-impl AcpCatalogReadOps<'_> {
-    pub(super) fn current_cwd() -> Option<PathBuf> {
-        std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_dir())
-            .or_else(|| std::env::current_dir().ok().filter(|path| path.is_dir()))
-    }
-}
-
-pub(super) struct AcpCatalogReceivedOps<'a>(pub(super) &'a AcpCatalogReceived);
-
-impl AcpCatalogReceivedOps<'_> {
-    pub(super) fn sessions(&self) -> Vec<ProviderSession> {
-        let mut sessions = self
-            .0
+impl From<&AcpCatalogReceived> for Vec<ProviderSession> {
+    fn from(received: &AcpCatalogReceived) -> Self {
+        let mut sessions = received
             .sessions
             .iter()
             .filter(|session| !session.id.trim().is_empty())
@@ -173,10 +162,10 @@ impl AcpCatalogReceivedOps<'_> {
                     session.title.clone()
                 };
                 ProviderSession {
-                    kind: format!("acp:{}", self.0.agent_id),
+                    kind: format!("acp:{}", received.agent_id),
                     sid: session.id.clone(),
-                    agent: self.0.agent_id.clone(),
-                    agent_name: self.0.agent_name.clone(),
+                    agent: received.agent_id.clone(),
+                    agent_name: received.agent_name.clone(),
                     name: name.clone(),
                     description: String::new(),
                     cwd: session.cwd.clone(),

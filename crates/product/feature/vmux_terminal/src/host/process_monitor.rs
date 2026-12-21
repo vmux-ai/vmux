@@ -3,8 +3,8 @@ use std::collections::{HashMap, VecDeque};
 use bevy::prelude::*;
 use vmux_api::protocol::{ProcessId, ProcessInfo};
 use vmux_api::service::{
-    ProcessEntry, ProcessKillAllEvent, ProcessKillEvent, ProcessNavigateEvent,
-    ProcessSearchRequest, ProcessUsageUiState, ProcessesUiState,
+    ProcessKillAllEvent, ProcessKillEvent, ProcessNavigateEvent, ProcessSearchRequest,
+    ProcessesUiState,
 };
 use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::service::ServiceMessageSet;
@@ -12,6 +12,7 @@ use vmux_ecs::{Order, UiIpcEventPlugin, UiState, UiStatePlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::stack::{OpenPolicy, OpenRequest};
+#[cfg(test)]
 use vmux_ui::i18n::Locale;
 
 pub use process::Usage;
@@ -20,12 +21,15 @@ use super::process_sampler::ProcessSampler;
 #[cfg(test)]
 use super::process_sampler::{LocalProcess, ProcSample};
 use crate::platform::{Host, TerminalPlatform};
+#[cfg(test)]
 use formatting::{ProcessMemory, Sparkline};
 use interaction::MonitorInteractionPlugin;
 use polling::MonitorPollingPlugin;
-use process::ServiceProcess;
 #[cfg(test)]
-use process::{LocalProcessRow, LocalVmuxProcess, ServiceProcessRow};
+use polling::ProcessRows;
+#[cfg(test)]
+use process::LocalVmuxProcess;
+use process::ServiceProcess;
 
 mod formatting;
 mod interaction;
@@ -164,108 +168,6 @@ fn reconcile_service_processes(
     }
 }
 
-struct MonitorViewMut<'a>(&'a mut ProcessMonitorView);
-
-impl MonitorViewMut<'_> {
-    const HISTORY_LIMIT: usize = 72;
-
-    fn record_sample(&mut self, total_cpu_percent: f32, total_memory_bytes: u64) {
-        self.0.cpu_history.push_back(total_cpu_percent.max(0.0));
-        self.0
-            .memory_history_mb
-            .push_back(total_memory_bytes as f32 / (1024.0 * 1024.0));
-        while self.0.cpu_history.len() > Self::HISTORY_LIMIT {
-            self.0.cpu_history.pop_front();
-        }
-        while self.0.memory_history_mb.len() > Self::HISTORY_LIMIT {
-            self.0.memory_history_mb.pop_front();
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn project_ui_state(
-        &self,
-        connected: bool,
-        cpu_ready: bool,
-        total_count: u32,
-        managed_count: u32,
-        total_cpu_percent: f32,
-        total_memory_bytes: u64,
-        processes: &[ProcessEntry],
-        locale: &Locale,
-    ) -> ProcessesUiState {
-        let query = self.0.query.trim().to_ascii_lowercase();
-        let mut visible = processes
-            .iter()
-            .filter(|process| {
-                query.is_empty()
-                    || process.id.to_ascii_lowercase().contains(&query)
-                    || process.shell.to_ascii_lowercase().contains(&query)
-                    || process.cwd.to_ascii_lowercase().contains(&query)
-                    || process.pid.to_string().contains(&query)
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        visible.sort_by(|left, right| {
-            right
-                .cpu_percent
-                .total_cmp(&left.cpu_percent)
-                .then_with(|| right.mem_bytes.cmp(&left.mem_bytes))
-                .then_with(|| left.pid.cmp(&right.pid))
-        });
-        let peak_cpu_percent = self.0.cpu_history.iter().copied().fold(0.0_f32, f32::max);
-        let peak_memory_bytes = (self
-            .0
-            .memory_history_mb
-            .iter()
-            .copied()
-            .fold(0.0_f32, f32::max)
-            * 1024.0
-            * 1024.0) as u64;
-        let cpu_history = self.0.cpu_history.iter().copied().collect::<Vec<_>>();
-        let memory_history = self.0.memory_history_mb.iter().copied().collect::<Vec<_>>();
-        let cpu_graph = Sparkline::plot(&cpu_history, 5.0);
-        let memory_graph = Sparkline::plot(&memory_history, 64.0);
-        ProcessesUiState {
-            connected,
-            query: self.0.query.clone(),
-            total_count,
-            managed_count,
-            cpu: ProcessUsageUiState {
-                label: "CPU".to_string(),
-                value: if cpu_ready {
-                    format!("{total_cpu_percent:.1}%")
-                } else {
-                    String::new()
-                },
-                peak: if cpu_ready {
-                    format!("↑ {peak_cpu_percent:.1}%")
-                } else {
-                    String::new()
-                },
-                line: if cpu_ready {
-                    cpu_graph.line
-                } else {
-                    String::new()
-                },
-                area: if cpu_ready {
-                    cpu_graph.area
-                } else {
-                    String::new()
-                },
-            },
-            memory: ProcessUsageUiState {
-                label: locale.translate("services-memory"),
-                value: ProcessMemory(total_memory_bytes).label(),
-                peak: format!("↑ {}", ProcessMemory(peak_memory_bytes).label()),
-                line: memory_graph.line,
-                area: memory_graph.area,
-            },
-            processes: visible,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -392,17 +294,20 @@ mod tests {
     fn service_process_entry_attaches_usage() {
         let id = process_id(1);
         let locale = Locale::from("en-US");
-        let service = ServiceProcess::from(&process_info(id));
-        let entry = ServiceProcessRow(&service).entry(
+        let mut world = World::new();
+        world.spawn((
             id,
             ProcessPid(42),
+            ServiceProcess::from(&process_info(id)),
             Usage {
                 cpu_percent: 12.5,
                 mem_bytes: 332 * 1024 * 1024,
             },
-            false,
-            &locale,
-        );
+            Order(0),
+        ));
+        let mut state = bevy::ecs::system::SystemState::<ProcessRows>::new(&mut world);
+        let rows = state.get(&world).unwrap().collect(&locale);
+        let entry = &rows[0];
         assert_eq!(entry.pid, 42);
         assert_eq!(entry.cpu_percent, 12.5);
         assert_eq!(entry.mem_bytes, 332 * 1024 * 1024);
@@ -413,9 +318,17 @@ mod tests {
     fn service_process_entry_defaults_usage() {
         let id = process_id(1);
         let locale = Locale::from("en-US");
-        let service = ServiceProcess::from(&process_info(id));
-        let entry =
-            ServiceProcessRow(&service).entry(id, ProcessPid(42), Usage::default(), false, &locale);
+        let mut world = World::new();
+        world.spawn((
+            id,
+            ProcessPid(42),
+            ServiceProcess::from(&process_info(id)),
+            Usage::default(),
+            Order(0),
+        ));
+        let mut state = bevy::ecs::system::SystemState::<ProcessRows>::new(&mut world);
+        let rows = state.get(&world).unwrap().collect(&locale);
+        let entry = &rows[0];
         assert_eq!(entry.cpu_percent, 0.0);
         assert_eq!(entry.mem_bytes, 0);
     }
@@ -423,19 +336,22 @@ mod tests {
     #[test]
     fn local_vmux_process_entry_is_unmanaged() {
         let locale = Locale::from("en-US");
-        let process = LocalVmuxProcess(LocalProcess {
-            shell: "/Applications/Vmux.app/Contents/MacOS/vmux_desktop".to_string(),
-            cwd: "/tmp".to_string(),
-            uptime_secs: 10,
-        });
-        let entry = LocalProcessRow(&process).entry(
+        let mut world = World::new();
+        world.spawn((
             ProcessPid(42),
+            LocalVmuxProcess(LocalProcess {
+                shell: "/Applications/Vmux.app/Contents/MacOS/vmux_desktop".to_string(),
+                cwd: "/tmp".to_string(),
+                uptime_secs: 10,
+            }),
             Usage {
                 cpu_percent: 3.0,
                 mem_bytes: 1024,
             },
-            &locale,
-        );
+        ));
+        let mut state = bevy::ecs::system::SystemState::<ProcessRows>::new(&mut world);
+        let rows = state.get(&world).unwrap().collect(&locale);
+        let entry = &rows[0];
         assert!(!entry.managed);
         assert_eq!(entry.pid, 42);
         assert_eq!(entry.cpu_percent, 3.0);

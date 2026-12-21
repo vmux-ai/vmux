@@ -8,7 +8,7 @@ use vmux_ecs::service::ServiceMessageSet;
 use vmux_layout::stack::{ActiveTabParam, ComputeFocusSet};
 use vmux_layout::tab::TabHierarchy;
 
-use super::input_queue::{ProcessIndexLookup, TerminalProcessIndex};
+use super::input_queue::TerminalProcessIndex;
 use super::service::TerminalViewportUpdate;
 use crate::{ProcessExited, Terminal};
 
@@ -68,7 +68,7 @@ fn track_activity_and_bell(
         if update.patch.changed_lines.is_empty() {
             continue;
         }
-        let Some(entity) = ProcessIndexLookup(&process_index).get(&update.process_id) else {
+        let Some(entity) = process_index.by_process.get(&update.process_id).copied() else {
             continue;
         };
         let Ok((activity_state, existing_alert)) = states.get_mut(entity) else {
@@ -98,7 +98,7 @@ fn track_activity_and_bell(
     }
 
     for bell in bells.read() {
-        let Some(entity) = ProcessIndexLookup(&process_index).get(&bell.process_id) else {
+        let Some(entity) = process_index.by_process.get(&bell.process_id).copied() else {
             continue;
         };
         let Ok((_, existing_alert)) = states.get(entity) else {

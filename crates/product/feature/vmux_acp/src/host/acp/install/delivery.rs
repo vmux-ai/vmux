@@ -100,7 +100,7 @@ fn prepare_mcp(
         return;
     };
     for (entity, sid, agent, cwd, waiter) in &waiters {
-        if !super::super::installer::AcpInstallWaiterOps(waiter).matches(sid, agent) {
+        if waiter.sid != sid.0 || waiter.agent_id != agent.0 {
             continue;
         }
         let Ok(job) = jobs.get(waiter.job) else {
@@ -164,7 +164,7 @@ fn deliver(
             waiters
                 .get(*entity)
                 .is_ok_and(|(_, sid, agent, _, _, _, waiter, _, _, _)| {
-                    super::super::installer::AcpInstallWaiterOps(waiter).matches(sid, agent)
+                    waiter.sid == sid.0 && waiter.agent_id == agent.0
                 })
         });
         if has_waiters && outcome.launch.is_ok() && connected.is_none() {
@@ -175,8 +175,7 @@ fn deliver(
             && related.iter().any(|entity| {
                 waiters.get(*entity).is_ok_and(
                     |(_, sid, agent, _, _, _, waiter, resolved, _, _)| {
-                        super::super::installer::AcpInstallWaiterOps(waiter).matches(sid, agent)
-                            && resolved.is_none()
+                        waiter.sid == sid.0 && waiter.agent_id == agent.0 && resolved.is_none()
                     },
                 )
             });
@@ -190,7 +189,7 @@ fn deliver(
             else {
                 continue;
             };
-            if !super::super::installer::AcpInstallWaiterOps(waiter).matches(sid, agent) {
+            if waiter.sid != sid.0 || waiter.agent_id != agent.0 {
                 continue;
             }
             match &outcome.launch {

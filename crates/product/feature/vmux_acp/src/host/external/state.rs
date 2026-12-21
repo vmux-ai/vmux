@@ -12,7 +12,6 @@ use vmux_session::provider::{
 };
 use vmux_session::{AgentFamily, AgentId, ProviderSession, ProviderSessionKey};
 
-use super::SourcePaths;
 use super::archive;
 use super::conversation;
 use super::watch_state::{ConversationWatch, SourceChange, SourceChanges};
@@ -39,31 +38,6 @@ pub(super) struct Runtime {
     pub(super) watch_codex_activity: bool,
     pub(super) manager: bool,
     pub(super) conversation_watch: Option<ConversationWatch>,
-}
-
-pub(super) struct RuntimeOps<'a>(pub(super) &'a Runtime);
-
-impl RuntimeOps<'_> {
-    pub(super) fn desired_watches(&self, paths: &SourcePaths) -> HashMap<PathBuf, bool> {
-        let mut resolved = HashMap::new();
-        for (target, recursive) in super::SourcePathsOps(paths).watches(
-            &self.0.sources,
-            self.0.watch_codex_activity,
-            self.0.manager,
-        ) {
-            let mut path = target.clone();
-            while !path.exists() && path.pop() {}
-            if !path.exists() {
-                continue;
-            }
-            let recursive = recursive && path == target;
-            resolved
-                .entry(path)
-                .and_modify(|current| *current |= recursive)
-                .or_insert(recursive);
-        }
-        resolved
-    }
 }
 
 #[derive(Component)]
@@ -181,44 +155,46 @@ impl SourceKind {
         Name,
         Self,
     ) {
+        let id = <&str>::from(self);
         (
             CatalogSource,
             CatalogOrigin::Native,
             CatalogCapability::Unprobed,
             CatalogGeneration(0),
-            AgentId(SourceKindOps(&self).id().into()),
-            Name::new(
-                SourceKindOps(&self)
-                    .family()
-                    .name(SourceKindOps(&self).id()),
-            ),
+            AgentId(id.into()),
+            Name::new(AgentFamily::from(self).name(id)),
             self,
         )
     }
 }
 
-pub(super) struct SourceKindOps<'a>(pub(super) &'a SourceKind);
-
-impl SourceKindOps<'_> {
-    pub(super) fn id(&self) -> &'static str {
-        match self.0 {
+impl From<SourceKind> for &'static str {
+    fn from(kind: SourceKind) -> Self {
+        match kind {
             SourceKind::Codex => "codex",
             SourceKind::Claude => "claude",
             SourceKind::Vibe => "mistral-vibe",
         }
     }
+}
 
-    pub(super) fn family(&self) -> AgentFamily {
-        match self.0 {
+impl From<SourceKind> for AgentFamily {
+    fn from(kind: SourceKind) -> Self {
+        match kind {
             SourceKind::Codex => AgentFamily::of("codex"),
             SourceKind::Claude => AgentFamily::of("claude"),
             SourceKind::Vibe => AgentFamily::of("vibe"),
         }
     }
+}
 
-    pub(super) fn for_family(family: &AgentFamily) -> Option<SourceKind> {
-        SourceKind::ALL
+impl TryFrom<&AgentFamily> for SourceKind {
+    type Error = ();
+
+    fn try_from(family: &AgentFamily) -> Result<Self, Self::Error> {
+        Self::ALL
             .into_iter()
-            .find(|source| SourceKindOps(source).family() == *family)
+            .find(|source| AgentFamily::from(*source) == *family)
+            .ok_or(())
     }
 }

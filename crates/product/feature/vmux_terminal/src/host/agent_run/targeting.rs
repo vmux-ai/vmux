@@ -18,20 +18,27 @@ pub(super) struct AgentTerminalRegion {
     pub(super) run_pane: Option<Entity>,
 }
 
-pub(super) struct AgentTerminalSelector<'a>(pub(super) &'a AgentTerminalRegion);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct RunTerminalCandidate {
+    pub(super) terminal: Entity,
+    pub(super) pid: ProcessId,
+    pub(super) stack: Entity,
+    pub(super) pane: Entity,
+    pub(super) pane_spawn_seq: u64,
+}
 
-impl AgentTerminalSelector<'_> {
+impl RunTerminalCandidate {
     pub(super) fn choose_reusable_terminal(
-        &self,
+        region: &AgentTerminalRegion,
         agent_pane: Entity,
-        candidates: &[RunTerminalCandidate],
-    ) -> Option<RunTerminalCandidate> {
-        if let Some(pid) = self.0.run_terminal
+        candidates: &[Self],
+    ) -> Option<Self> {
+        if let Some(pid) = region.run_terminal
             && let Some(candidate) = candidates.iter().find(|candidate| candidate.pid == pid)
         {
             return Some(*candidate);
         }
-        if let Some(pane) = self.0.run_pane
+        if let Some(pane) = region.run_pane
             && let Some(candidate) = candidates
                 .iter()
                 .filter(|candidate| candidate.pane == pane)
@@ -47,26 +54,15 @@ impl AgentTerminalSelector<'_> {
     }
 
     pub(super) fn choose_bucket_pane(
-        &self,
+        region: &AgentTerminalRegion,
         agent_pane: Entity,
-        candidates: &[RunTerminalCandidate],
+        candidates: &[Self],
     ) -> Option<Entity> {
-        self.choose_reusable_terminal(agent_pane, candidates)
+        Self::choose_reusable_terminal(region, agent_pane, candidates)
             .map(|c| c.pane)
-            .or_else(|| self.0.run_pane.filter(|pane| *pane != agent_pane))
+            .or_else(|| region.run_pane.filter(|pane| *pane != agent_pane))
     }
-}
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct RunTerminalCandidate {
-    pub(super) terminal: Entity,
-    pub(super) pid: ProcessId,
-    pub(super) stack: Entity,
-    pub(super) pane: Entity,
-    pub(super) pane_spawn_seq: u64,
-}
-
-impl RunTerminalCandidate {
     fn launch_matches_canonical_cwd(launch_cwd: &str, desired_cwd: &Path) -> bool {
         let Some(launch_cwd) = WorkspaceCwd::try_from(launch_cwd)
             .ok()

@@ -87,21 +87,27 @@ fn model_selection_emits_remembered_state_before_response() {
     });
     app.update();
 
-    let model = crate::host::acp::config_projection::AcpSessionConfigStateOps(
-        app.world().get::<AcpSessionConfigState>(session).unwrap(),
-    )
-    .category("model")
-    .unwrap()
-    .clone();
+    let model = app
+        .world()
+        .get::<AcpSessionConfigState>(session)
+        .unwrap()
+        .configs
+        .iter()
+        .find(|config| config.category.as_deref() == Some("model"))
+        .unwrap()
+        .clone();
     let pending = pending_for(&mut app, session);
     assert_eq!(model.current_value, "default");
     assert_eq!(pending[0].request_id, 1);
     assert_eq!(pending[0].value, "fable");
     let display = display_value_for(&mut app, session, &model);
     assert_eq!(
-        crate::host::acp::config_projection::AcpSessionConfigStateOps::display_name(
-            &model, &display
-        ),
+        model
+            .values
+            .iter()
+            .find(|option| option.value == display)
+            .map(|option| option.name.as_str())
+            .unwrap_or(display.as_str()),
         "Fable"
     );
     let requests: Vec<_> = app
@@ -210,12 +216,15 @@ fn mode_selection_updates_cached_state_before_response() {
     });
     app.update();
 
-    let mode = crate::host::acp::config_projection::AcpSessionConfigStateOps(
-        app.world().get::<AcpSessionConfigState>(session).unwrap(),
-    )
-    .category("mode")
-    .unwrap()
-    .clone();
+    let mode = app
+        .world()
+        .get::<AcpSessionConfigState>(session)
+        .unwrap()
+        .configs
+        .iter()
+        .find(|config| config.category.as_deref() == Some("mode"))
+        .unwrap()
+        .clone();
     assert_eq!(mode.current_value, "ask");
     assert_eq!(display_value_for(&mut app, session, &mode), "auto");
     let requests: Vec<_> = app
@@ -332,12 +341,15 @@ fn fresh_agent_session_applies_last_used_model() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
     loop {
         app.update();
-        let model = crate::host::acp::config_projection::AcpSessionConfigStateOps(
-            app.world().get::<AcpSessionConfigState>(stack).unwrap(),
-        )
-        .category("model")
-        .unwrap()
-        .clone();
+        let model = app
+            .world()
+            .get::<AcpSessionConfigState>(stack)
+            .unwrap()
+            .configs
+            .iter()
+            .find(|config| config.category.as_deref() == Some("model"))
+            .unwrap()
+            .clone();
         if display_value_for(&mut app, stack, &model) == "fable" {
             break;
         }
@@ -348,12 +360,15 @@ fn fresh_agent_session_applies_last_used_model() {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
 
-    let model = crate::host::acp::config_projection::AcpSessionConfigStateOps(
-        app.world().get::<AcpSessionConfigState>(stack).unwrap(),
-    )
-    .category("model")
-    .unwrap()
-    .clone();
+    let model = app
+        .world()
+        .get::<AcpSessionConfigState>(stack)
+        .unwrap()
+        .configs
+        .iter()
+        .find(|config| config.category.as_deref() == Some("model"))
+        .unwrap()
+        .clone();
     assert_eq!(display_value_for(&mut app, stack, &model), "fable");
     let requests: Vec<_> = app
         .world_mut()

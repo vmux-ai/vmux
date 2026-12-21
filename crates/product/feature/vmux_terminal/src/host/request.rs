@@ -3,9 +3,7 @@ use bevy::prelude::*;
 use vmux_ecs::ProcessId;
 use vmux_ecs::service::ServiceMessageSet;
 
-use crate::host::input_queue::{
-    InputQueuePlugin, ProcessIndexLookup, QueueTerminalInput, TerminalProcessIndex,
-};
+use crate::host::input_queue::{InputQueuePlugin, QueueTerminalInput, TerminalProcessIndex};
 use crate::host::plugin::TerminalStackSpawnRequest;
 use crate::{ProcessExited, Terminal};
 
@@ -38,16 +36,6 @@ pub struct RunShellRequest {
     pub mode: ShellMode,
 }
 
-struct ShellRequestInput<'a>(&'a RunShellRequest);
-
-impl ShellRequestInput<'_> {
-    fn bytes(&self) -> Vec<u8> {
-        let mut data = self.0.command.as_bytes().to_vec();
-        data.push(b'\r');
-        data
-    }
-}
-
 fn send(
     mut reader: MessageReader<TerminalSendRequest>,
     focus: vmux_layout::stack::FocusedStack,
@@ -64,7 +52,7 @@ fn send(
         let mut target_entity = None;
         if let Some(target) = terminal.as_deref() {
             if let Ok(process_id) = target.parse::<ProcessId>()
-                && let Some(entity) = ProcessIndexLookup(&process_index).get(&process_id)
+                && let Some(entity) = process_index.by_process.get(&process_id).copied()
                 && terminals.contains(entity)
             {
                 target_entity = Some(entity);
@@ -103,7 +91,8 @@ fn shell(
     mut terminal_stack_spawns: Option<MessageWriter<TerminalStackSpawnRequest>>,
 ) {
     for request in reader.read() {
-        let input = ShellRequestInput(request).bytes();
+        let mut input = request.command.as_bytes().to_vec();
+        input.push(b'\r');
         let RunShellRequest { cwd, mode, .. } = request.clone();
         if matches!(mode, ShellMode::Active) {
             let mut active_terminal = None;
@@ -151,12 +140,35 @@ mod tests {
 
     #[test]
     fn shell_command_input_appends_carriage_return() {
-        let request = RunShellRequest {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, InputQueuePlugin))
+            .add_message::<RunShellRequest>()
+            .add_message::<TerminalStackSpawnRequest>()
+            .add_systems(Update, shell);
+        let stack = app.world_mut().spawn_empty().id();
+        let terminal = app
+            .world_mut()
+            .spawn((Terminal, ProcessId::new(), ChildOf(stack)))
+            .id();
+        app.world_mut().spawn(
+            vmux_layout::active_pane::ActiveStack {
+                tab: None,
+                pane: None,
+                stack: Some(stack),
+            }
+            .local_bundle(),
+        );
+        app.update();
+        app.world_mut().write_message(RunShellRequest {
             command: "echo hi".into(),
             cwd: String::new(),
-            mode: ShellMode::NewTab,
-        };
+            mode: ShellMode::Active,
+        });
+        app.update();
 
-        assert_eq!(ShellRequestInput(&request).bytes(), b"echo hi\r".to_vec());
+        assert_eq!(
+            crate::host::input_queue::PendingInputProbe::pending_input(app.world_mut(), terminal),
+            vec![b"echo hi\r".to_vec()]
+        );
     }
 }

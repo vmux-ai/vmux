@@ -88,9 +88,7 @@ fn receive(
         return;
     }
     for event in changed.read() {
-        let Some(entity) =
-            crate::host::input_queue::ProcessIndexLookup(&index).get(&event.process_id)
-        else {
+        let Some(entity) = index.by_process.get(&event.process_id).copied() else {
             continue;
         };
         if !std::path::Path::new(&event.cwd).is_absolute() {
@@ -119,9 +117,7 @@ fn receive(
         }
     }
     for event in entries.read() {
-        let Some(entity) =
-            crate::host::input_queue::ProcessIndexLookup(&index).get(&event.process_id)
-        else {
+        let Some(entity) = index.by_process.get(&event.process_id).copied() else {
             continue;
         };
         let Ok((cwd, mut listing)) = terminals.get_mut(entity) else {

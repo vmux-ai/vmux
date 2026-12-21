@@ -36,9 +36,7 @@ fn binary(
         if *state != OperationState::Running {
             continue;
         }
-        let Some(target) =
-            crate::host::acp::registry_target::RegistryAgentOps(agent).binary_for_host()
-        else {
+        let Some(target) = agent.distribution.binary_for_host() else {
             commands.entity(entity).insert(Finished);
             continue;
         };

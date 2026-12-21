@@ -781,12 +781,7 @@ fn live_acp_config_state_updates_only_matching_session() {
         .find(|entry| entry.config_id == model.config_id)
         .map(|entry| entry.value.as_str())
         .unwrap_or(model.current_value.as_str());
-    assert_eq!(
-        crate::host::acp::config_projection::AcpSessionConfigStateOps::display_name(
-            &model, display
-        ),
-        "Claude Sonnet"
-    );
+    assert_eq!(display_name(&model, display), "Claude Sonnet");
     assert!(pending.is_empty());
     assert!(
         app.world()
@@ -795,13 +790,24 @@ fn live_acp_config_state_updates_only_matching_session() {
     );
 }
 
+fn display_name<'a>(config: &'a AcpSessionConfig, value: &'a str) -> &'a str {
+    config
+        .values
+        .iter()
+        .find(|option| option.value == value)
+        .map(|option| option.name.as_str())
+        .unwrap_or(value)
+}
+
 fn model_config(world: &World, session: Entity) -> AcpSessionConfig {
-    crate::host::acp::config_projection::AcpSessionConfigStateOps(
-        world.get::<AcpSessionConfigState>(session).unwrap(),
-    )
-    .category("model")
-    .unwrap()
-    .clone()
+    world
+        .get::<AcpSessionConfigState>(session)
+        .unwrap()
+        .configs
+        .iter()
+        .find(|config| config.category.as_deref() == Some("model"))
+        .unwrap()
+        .clone()
 }
 
 fn pending_for(app: &mut App, session: Entity) -> Vec<PendingAcpSessionConfig> {
@@ -877,13 +883,7 @@ fn config_results_preserve_latest_pending_selection() {
     let pending = pending_for(&mut app, entity);
     assert_eq!(model.current_value, "opus");
     assert_eq!(pending[0].request_id, 2);
-    assert_eq!(
-        crate::host::acp::config_projection::AcpSessionConfigStateOps::display_name(
-            &model,
-            &pending[0].value
-        ),
-        "fable"
-    );
+    assert_eq!(display_name(&model, &pending[0].value), "fable");
 
     app.world_mut()
         .write_message(AcpSessionConfigSelectionResult {
@@ -907,13 +907,7 @@ fn config_results_preserve_latest_pending_selection() {
     app.update();
     let model = model_config(app.world(), entity);
     assert!(pending_for(&mut app, entity).is_empty());
-    assert_eq!(
-        crate::host::acp::config_projection::AcpSessionConfigStateOps::display_name(
-            &model,
-            &model.current_value
-        ),
-        "opus"
-    );
+    assert_eq!(display_name(&model, &model.current_value), "opus");
 
     app.world_mut().spawn((
         ChildOf(entity),

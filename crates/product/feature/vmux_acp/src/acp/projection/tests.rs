@@ -13,9 +13,9 @@ use vmux_api::protocol::{AgentFileTouched, ServiceMessage, SharedEvent};
 use vmux_ecs::ProcessId;
 use vmux_process::ProcessRuntime;
 
-use super::file_touch::AcpFinalizedFileTouch;
+use super::file_touch::{AcpFileTouch, AcpFinalizedFileTouch};
 use super::*;
-use crate::acp::{AcpHistoryReplay, AcpSessionCwd, AcpSessionShared, SessionId};
+use crate::acp::{AcpHistoryReplay, AcpSessionConfigs, AcpSessionCwd, AcpSessionShared, SessionId};
 use crate::driver::acp::{AcpProjectionSenders, AcpShared};
 
 struct ProjectionFixture {

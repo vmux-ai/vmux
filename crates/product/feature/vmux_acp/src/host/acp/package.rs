@@ -4,7 +4,6 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_artifact::activation;
 use vmux_artifact::archive::ArchiveKind;
-use vmux_artifact::download::RemoteArtifact;
 use vmux_artifact::package_path::{PackageName, PackagePath, Sha256Digest};
 use vmux_artifact::store::{PackageStore, Receipt};
 use vmux_ecs::{OperationState, OperationTarget};
@@ -172,14 +171,6 @@ struct Plan {
     expected: Vec<PackagePath>,
     receipt: Receipt,
     launch: ResolvedAgent,
-}
-
-struct PlanOps<'a>(&'a Plan);
-
-impl PlanOps<'_> {
-    fn artifact(&self, digest: Sha256Digest) -> RemoteArtifact {
-        RemoteArtifact::new(self.0.url.clone(), digest)
-    }
 }
 
 #[derive(Component)]

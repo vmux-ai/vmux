@@ -26,7 +26,7 @@ use super::controls::TerminalControlsPlugin;
 use super::opening::TerminalOpeningPlugin;
 use crate::event::ServiceUnavailableEvent;
 use crate::host::directory::DirectoryPlugin;
-use crate::host::input_queue::{ProcessIndexLookup, TerminalProcessIndex};
+use crate::host::input_queue::TerminalProcessIndex;
 use crate::host::link::LinkDetector;
 use crate::host::mouse::TerminalMouseState;
 use crate::host::paste_buffer::PushPasteBuffer;
@@ -83,17 +83,6 @@ impl Plugin for TerminalUpdatePlugin {
                 .chain()
                 .in_set(ServiceSyncSet),
         );
-    }
-}
-
-struct ServiceErrorParser<'a>(&'a TerminalServiceError);
-
-impl ServiceErrorParser<'_> {
-    fn missing_process_id(&self) -> Option<ProcessId> {
-        self.0
-            .message
-            .strip_prefix("process not found: ")
-            .and_then(|id| id.parse().ok())
     }
 }
 
@@ -270,8 +259,10 @@ fn apply_process_start(
     mut commands: Commands,
 ) {
     for created in created.read() {
-        let entity = ProcessIndexLookup(&process_index)
+        let entity = process_index
+            .by_process
             .get(&created.process_id)
+            .copied()
             .filter(|entity| awaiting_create.contains(*entity));
         if let Some(entity) = entity {
             service_requests.write(ServiceRequest(ClientMessage::AttachProcess {
@@ -299,8 +290,10 @@ fn apply_process_start(
 
     for failed in failed.read() {
         bevy::log::warn!("service failed to create process: {}", failed.reason);
-        if let Some(entity) = ProcessIndexLookup(&process_index)
+        if let Some(entity) = process_index
+            .by_process
             .get(&failed.process_id)
+            .copied()
             .filter(|entity| awaiting_create.contains(*entity))
         {
             if let Ok((Some(child_of), retain_on_exit)) = awaiting_create.get(entity)
@@ -326,7 +319,7 @@ fn apply_viewport_updates(
     mut commands: Commands,
 ) {
     for update in updates.read() {
-        let Some(entity) = ProcessIndexLookup(&process_index).get(&update.process_id) else {
+        let Some(entity) = process_index.by_process.get(&update.process_id).copied() else {
             continue;
         };
         let Ok((surface_ready, cwd)) = terminals.get(entity) else {
@@ -388,7 +381,7 @@ fn apply_process_exits(
 ) {
     let remain_setting = settings.as_deref().is_some_and(|t| t.remain_on_exit);
     for exited in exited.read() {
-        let Some(entity) = ProcessIndexLookup(&process_index).get(&exited.process_id) else {
+        let Some(entity) = process_index.by_process.get(&exited.process_id).copied() else {
             continue;
         };
         if let Ok((mut mode, mut copy_mode, mut shortcut, mut mouse)) =
@@ -431,9 +424,12 @@ fn apply_service_errors(
     let persistent = !persistent_service.is_empty();
     let mut restarted_missing_processes = Vec::new();
     for error in errors.read() {
-        if let Some(stale_pid) = ServiceErrorParser(error).missing_process_id()
+        if let Some(stale_pid) = error
+            .message
+            .strip_prefix("process not found: ")
+            .and_then(|id| id.parse::<ProcessId>().ok())
             && !restarted_missing_processes.contains(&stale_pid)
-            && let Some(entity) = ProcessIndexLookup(&process_index).get(&stale_pid)
+            && let Some(entity) = process_index.by_process.get(&stale_pid).copied()
             && let Ok(agent_run) = terminals.get(entity)
         {
             let mut launch = launches
@@ -482,9 +478,7 @@ fn copy_service_selection(
     mut paste_buffers: Option<MessageWriter<PushPasteBuffer>>,
 ) {
     for selection in selections.read() {
-        if ProcessIndexLookup(&process_index)
-            .get(&selection.process_id)
-            .is_some()
+        if process_index.by_process.contains_key(&selection.process_id)
             && !selection.text.is_empty()
         {
             Clipboard::write(selection.text.clone());
@@ -510,28 +504,8 @@ mod tests {
     use bevy::ecs::schedule::Schedules;
     use vmux_layout::TerminalLayoutSpawnRequest;
 
-    use super::super::tests::{process_id, test_settings};
+    use super::super::tests::test_settings;
     use crate::host::input_queue::InputQueuePlugin;
-
-    #[test]
-    fn process_not_found_message_parses_process_id() {
-        let missing = process_id(9);
-
-        assert_eq!(
-            ServiceErrorParser(&TerminalServiceError {
-                message: format!("process not found: {missing}"),
-            })
-            .missing_process_id(),
-            Some(missing)
-        );
-        assert_eq!(
-            ServiceErrorParser(&TerminalServiceError {
-                message: "permission denied".to_string(),
-            })
-            .missing_process_id(),
-            None
-        );
-    }
 
     #[test]
     fn terminal_update_schedule_has_no_before_after_cycle() {

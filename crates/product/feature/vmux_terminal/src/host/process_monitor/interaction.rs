@@ -14,7 +14,7 @@ use vmux_layout::stack::{ActiveTabParam, CloseStackRequest, LayoutFocus, Stack};
 use super::process::ServiceProcess;
 use super::{ProcessMonitor, ProcessMonitorDirty, ProcessMonitorView, ProcessMonitorViewDirty};
 use crate::Terminal;
-use crate::host::input_queue::{ProcessIndexLookup, TerminalProcessIndex};
+use crate::host::input_queue::TerminalProcessIndex;
 use crate::plugin::ReattachedTerminalBundle;
 
 pub(super) struct MonitorInteractionPlugin;
@@ -59,7 +59,7 @@ fn process_navigate(
         warn!("Invalid process ID from navigate event: {pid}");
         return;
     };
-    if let Some(entity) = ProcessIndexLookup(&process_index).get(&process_id)
+    if let Some(entity) = process_index.by_process.get(&process_id).copied()
         && let Ok(content_child_of) = terminals.get(entity)
     {
         let tab = content_child_of.get();
@@ -104,7 +104,7 @@ fn process_kill(
         }
         service_requests.write(ServiceRequest(ClientMessage::ListProcesses));
 
-        if let Some(entity) = ProcessIndexLookup(&process_index).get(&process_id)
+        if let Some(entity) = process_index.by_process.get(&process_id).copied()
             && let Ok(content_child_of) = terminals.get(entity)
         {
             close_stacks.write(CloseStackRequest::by_user(content_child_of.get()));
@@ -134,7 +134,7 @@ fn process_kill_all(
         }));
         commands.entity(*process_entity).despawn();
 
-        if let Some(entity) = ProcessIndexLookup(&process_index).get(process_id)
+        if let Some(entity) = process_index.by_process.get(process_id).copied()
             && let Ok(content_child_of) = terminals.get(entity)
             && closed.insert(content_child_of.get())
         {
