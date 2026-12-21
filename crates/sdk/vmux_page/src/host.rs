@@ -23,6 +23,8 @@ use interaction::PageHostInteractionPlugin;
 
 mod components;
 mod interaction;
+#[cfg(native_host)]
+mod native;
 
 #[derive(Default)]
 pub struct PageHostPlugin {
@@ -66,7 +68,7 @@ impl Plugin for PageHostPlugin {
                 (sync_bounds, render).chain().in_set(PageHostSet::Present),
             );
         #[cfg(native_host)]
-        app.init_non_send::<crate::driver::NativeRenderer>()
+        app.init_non_send::<native::NativeRenderer>()
             .configure_sets(
                 PostUpdate,
                 PageHostSet::Present.after(crate::WryWebViewSet::Render),
@@ -151,8 +153,7 @@ fn mount(
     windows: TargetWindows,
     mode: Res<BackendMode>,
     #[cfg(native_host)] proxy: Option<Res<bevy_winit::EventLoopProxyWrapper>>,
-    #[cfg(native_host)] mut renderer: NonSendMut<crate::driver::NativeRenderer>,
-    #[cfg(native_host)] mut views: NonSendMut<crate::WryWebViews>,
+    #[cfg(native_host)] mut native_pages: native::NativePages,
     mut commands: Commands,
 ) {
     let native = mode.0;
@@ -191,16 +192,14 @@ fn mount(
         let next_generation = generation.0.wrapping_add(1).max(1);
         #[cfg(native_host)]
         if native {
-            if renderer.contains(entity) {
+            if native_pages.renderer.pages.contains_key(&entity) {
                 continue;
             }
             let Some(window_entity) = target_window else {
                 continue;
             };
             let event_proxy = proxy.as_ref().map(|wrapper| (***wrapper).clone());
-            match crate::driver::NativeRendererDriver::mount_page(
-                &mut renderer,
-                &mut views,
+            match native_pages.mount_page(
                 entity,
                 window_entity,
                 hosted.page,
@@ -252,27 +251,29 @@ fn unmount_retired(
     >,
     windows: TargetWindows,
     mode: Res<BackendMode>,
-    mut renderer: NonSendMut<crate::driver::NativeRenderer>,
-    mut views: NonSendMut<crate::WryWebViews>,
+    mut native_pages: native::NativePages,
     mut commands: Commands,
 ) {
     if !mode.0 {
         return;
     }
-    for entity in renderer.mounted_entities() {
+    let mounted_entities: Vec<Entity> = native_pages.renderer.pages.keys().copied().collect();
+    for entity in mounted_entities {
         let should_unmount = match live.get(entity) {
             Err(_) => true,
             Ok((child_of, is_root, _)) => {
                 let target = windows.target(child_of, is_root);
-                let mounted_window = renderer.window_of(entity);
+                let mounted_window = native_pages
+                    .renderer
+                    .pages
+                    .get(&entity)
+                    .map(|mounted| mounted.window);
                 let window_missing = mounted_window.is_some_and(|window| !windows.contains(window));
                 let target_changed = target.is_none() || mounted_window != target;
                 window_missing || target_changed
             }
         };
-        if should_unmount
-            && crate::driver::NativeRendererDriver::unmount_page(&mut renderer, &mut views, entity)
-        {
+        if should_unmount && native_pages.unmount_page(entity) {
             if let Ok((_, _, Some(mut lifecycle))) = live.get_mut(entity) {
                 lifecycle.mounted = false;
             }
@@ -309,8 +310,7 @@ fn sync_bounds(
     mut pages: BoundsQuery,
     windows: TargetWindows,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] mut renderer: NonSendMut<crate::driver::NativeRenderer>,
-    #[cfg(native_host)] views: NonSend<crate::WryWebViews>,
+    #[cfg(native_host)] mut native_pages: native::NativePages,
 ) {
     for (entity, child_of, computed, is_root, mut bounds) in &mut pages {
         let next = if let Some(node) =
@@ -330,12 +330,7 @@ fn sync_bounds(
             *bounds = next;
             #[cfg(native_host)]
             if mode.0 {
-                crate::driver::NativeRendererDriver::set_page_bounds(
-                    &mut renderer,
-                    &views,
-                    entity,
-                    next,
-                );
+                native_pages.set_page_bounds(entity, next);
             }
             let _ = (entity, &mode);
         }
@@ -367,7 +362,7 @@ fn sync_appearance(mut pages: ChangedAppearanceQuery, mode: Res<BackendMode>) {
         return;
     }
     for (appearance, mut surface_appearance) in &mut pages {
-        let next = crate::driver::NativeRendererDriver::to_webview_appearance(*appearance);
+        let next = crate::Appearance::from(*appearance);
         if surface_appearance.0 != next {
             surface_appearance.0 = next;
         }
@@ -401,7 +396,7 @@ fn render(
 #[cfg(native_host)]
 fn drain_events(
     mode: Res<BackendMode>,
-    renderer: NonSendMut<crate::driver::NativeRenderer>,
+    renderer: NonSendMut<native::NativeRenderer>,
     mut lifecycles: Query<(&mut PageLifecycle, &mut UiIpcNavigationRevision)>,
     mut raw_events: MessageWriter<UiReceiveRaw>,
     mut commands: Commands,
@@ -409,10 +404,14 @@ fn drain_events(
     if !mode.0 {
         return;
     }
-    for event in renderer.drain() {
+    while let Ok(event) = renderer.receiver.try_recv() {
+        let current_generation = renderer
+            .pages
+            .get(&event.page)
+            .map(|mounted| mounted.generation);
         match event.update {
-            crate::driver::NativeUpdate::UiEvent(raw) => {
-                if renderer.generation_of(event.page) != Some(raw.generation) {
+            native::NativeUpdate::UiEvent(raw) => {
+                if current_generation != Some(raw.generation) {
                     continue;
                 }
                 if let Ok((mut lifecycle, _)) = lifecycles.get_mut(event.page) {
@@ -420,8 +419,8 @@ fn drain_events(
                 }
                 raw_events.write(raw);
             }
-            crate::driver::NativeUpdate::Lifecycle { generation, update } => {
-                if renderer.generation_of(event.page) != Some(generation) {
+            native::NativeUpdate::Lifecycle { generation, update } => {
+                if current_generation != Some(generation) {
                     continue;
                 }
                 let Ok((mut lifecycle, mut revision)) = lifecycles.get_mut(event.page) else {

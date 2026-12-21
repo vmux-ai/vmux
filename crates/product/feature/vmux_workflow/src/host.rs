@@ -10,6 +10,7 @@ use crate::{
 };
 
 mod plan;
+pub(crate) mod runner;
 mod session;
 
 #[vmux_page::page]

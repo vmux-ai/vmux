@@ -14,14 +14,13 @@ use vmux_ecs::{
     JobWake, PageMetadata, UiEvent, UiIpcSet, UiState, UiStateEmitSet, UiStatePlugin, UiStateWrite,
 };
 
-use crate::driver::{RunSignal, WorkflowIo};
+use super::plan::WorkflowPlanner;
+use super::runner::{RunSignal, StageExecutor};
 use crate::{
     JobNodeView, SlashWorkflowRow, WorkflowCancelRequest, WorkflowRefreshRequest,
     WorkflowRunRequest, WorkflowSelectJobRequest, WorkflowSelectRequest, WorkflowStatus,
     WorkflowSummaryRow, WorkflowUiState,
 };
-
-use super::plan::WorkflowPlanner;
 
 const MAX_LOG_LINES: usize = 500;
 
@@ -65,7 +64,7 @@ pub(crate) struct WorkflowSession {
 impl Default for WorkflowSession {
     fn default() -> Self {
         Self {
-            root: WorkflowIo::default_root(),
+            root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             workflows: Vec::new(),
             selected_workflow: None,
             selected_job: None,
@@ -158,7 +157,7 @@ impl WorkflowSessions<'_, '_> {
                 session.active_run_status = WorkflowStatus::Running;
                 session.cancel_flag = Some(Arc::clone(&cancel));
                 session.rx = Some(Mutex::new(rx));
-                WorkflowIo::new(session.root.clone()).spawn_dag_run(specs, cancel, tx, waker);
+                StageExecutor::spawn(session.root.clone(), specs, cancel, tx, waker);
             }
             Err(err) => {
                 session.jobs.clear();

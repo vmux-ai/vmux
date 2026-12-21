@@ -1,12 +1,11 @@
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::fs::OpenOptions;
-use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use bevy_ecs::prelude::Entity;
+use bevy_ecs::prelude::{Entity, NonSendMut};
+use bevy_ecs::system::SystemParam;
 use bevy_winit::{EventLoopProxy, WINIT_WINDOWS, WinitUserEvent};
 use crossbeam_channel::{Receiver, Sender};
 use tracing::error;
@@ -21,12 +20,12 @@ use crate::{
     WryWebViewState, WryWebViews,
 };
 
-pub(crate) struct NativeEvent {
-    pub(crate) page: Entity,
-    pub(crate) update: NativeUpdate,
+pub(super) struct NativeEvent {
+    pub(super) page: Entity,
+    pub(super) update: NativeUpdate,
 }
 
-pub(crate) enum NativeUpdate {
+pub(super) enum NativeUpdate {
     UiEvent(UiReceiveRaw),
     Lifecycle {
         generation: u64,
@@ -34,16 +33,16 @@ pub(crate) enum NativeUpdate {
     },
 }
 
-struct MountedPageMeta {
-    window: Entity,
-    bounds: PageBounds,
-    generation: u64,
+pub(super) struct MountedPageMeta {
+    pub(super) window: Entity,
+    pub(super) bounds: PageBounds,
+    pub(super) generation: u64,
 }
 
-pub(crate) struct NativeRenderer {
-    pages: HashMap<Entity, MountedPageMeta>,
-    sender: Sender<NativeEvent>,
-    receiver: Receiver<NativeEvent>,
+pub(super) struct NativeRenderer {
+    pub(super) pages: HashMap<Entity, MountedPageMeta>,
+    pub(super) sender: Sender<NativeEvent>,
+    pub(super) receiver: Receiver<NativeEvent>,
 }
 
 impl Default for NativeRenderer {
@@ -57,39 +56,39 @@ impl Default for NativeRenderer {
     }
 }
 
-impl NativeRenderer {
-    pub(crate) fn drain(&self) -> Vec<NativeEvent> {
-        let mut drained = Vec::new();
-        while let Ok(event) = self.receiver.try_recv() {
-            drained.push(event);
+impl From<PageBounds> for wry::Rect {
+    fn from(bounds: PageBounds) -> Self {
+        Self {
+            position: wry::dpi::LogicalPosition::new(bounds.left as f64, bounds.top as f64).into(),
+            size: wry::dpi::LogicalSize::new(
+                bounds.width.max(1.0) as f64,
+                bounds.height.max(1.0) as f64,
+            )
+            .into(),
         }
-        drained
-    }
-
-    pub(crate) fn contains(&self, entity: Entity) -> bool {
-        self.pages.contains_key(&entity)
-    }
-
-    pub(crate) fn mounted_entities(&self) -> Vec<Entity> {
-        self.pages.keys().copied().collect()
-    }
-
-    pub(crate) fn window_of(&self, entity: Entity) -> Option<Entity> {
-        self.pages.get(&entity).map(|mounted| mounted.window)
-    }
-
-    pub(crate) fn generation_of(&self, entity: Entity) -> Option<u64> {
-        self.pages.get(&entity).map(|mounted| mounted.generation)
     }
 }
 
-pub(crate) struct NativeRendererDriver;
+impl From<PageAppearance> for Appearance {
+    fn from(appearance: PageAppearance) -> Self {
+        match appearance {
+            PageAppearance::Light => Self::Light,
+            PageAppearance::Dark => Self::Dark,
+            PageAppearance::System => Self::System,
+        }
+    }
+}
 
-impl NativeRendererDriver {
+#[derive(SystemParam)]
+pub(super) struct NativePages<'w> {
+    pub(super) renderer: NonSendMut<'w, NativeRenderer>,
+    pub(super) views: NonSendMut<'w, WryWebViews>,
+}
+
+impl NativePages<'_> {
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn mount_page(
-        renderer: &mut NativeRenderer,
-        views: &mut WryWebViews,
+    pub(super) fn mount_page(
+        &mut self,
         entity: Entity,
         window_entity: Entity,
         page: &'static Page,
@@ -110,7 +109,7 @@ impl NativeRendererDriver {
                 page: entity,
                 generation,
                 page_url,
-                sender: renderer.sender.clone(),
+                sender: self.renderer.sender.clone(),
                 waker: Rc::clone(&waker),
             }),
             assets: Rc::new(StaticAssets {
@@ -121,14 +120,14 @@ impl NativeRendererDriver {
             lifecycle: Rc::new(ChannelLifecycle {
                 page: entity,
                 generation,
-                sender: renderer.sender.clone(),
+                sender: self.renderer.sender.clone(),
                 waker,
             }),
             navigation_revision,
             ipc_epoch,
         };
-        let rect = Self::to_wry_rect(bounds);
-        let native_appearance = Self::to_webview_appearance(appearance);
+        let rect = wry::Rect::from(bounds);
+        let native_appearance = Appearance::from(appearance);
         let (webview, state) = WINIT_WINDOWS.with_borrow(|windows| {
             let Some(window) = windows.get_window(window_entity) else {
                 return Err("target winit window is not ready".to_string());
@@ -149,8 +148,8 @@ impl NativeRendererDriver {
             .set_visible(true)
             .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
         let revision = webview.navigation_revision().max(1);
-        views.active.insert(entity, webview);
-        renderer.pages.insert(
+        self.views.active.insert(entity, webview);
+        self.renderer.pages.insert(
             entity,
             MountedPageMeta {
                 window: window_entity,
@@ -161,13 +160,9 @@ impl NativeRendererDriver {
         Ok((revision, state))
     }
 
-    pub(crate) fn unmount_page(
-        renderer: &mut NativeRenderer,
-        views: &mut WryWebViews,
-        entity: Entity,
-    ) -> bool {
-        let removed_meta = renderer.pages.remove(&entity).is_some();
-        if let Some(webview) = views.active.remove(&entity) {
+    pub(super) fn unmount_page(&mut self, entity: Entity) -> bool {
+        let removed_meta = self.renderer.pages.remove(&entity).is_some();
+        if let Some(webview) = self.views.active.remove(&entity) {
             let _ = webview
                 .raw
                 .set_visible(false)
@@ -177,43 +172,19 @@ impl NativeRendererDriver {
         removed_meta
     }
 
-    pub(crate) fn set_page_bounds(
-        renderer: &mut NativeRenderer,
-        views: &WryWebViews,
-        entity: Entity,
-        bounds: PageBounds,
-    ) {
-        let Some(mounted) = renderer.pages.get_mut(&entity) else {
+    pub(super) fn set_page_bounds(&mut self, entity: Entity, bounds: PageBounds) {
+        let Some(mounted) = self.renderer.pages.get_mut(&entity) else {
             return;
         };
         if mounted.bounds == bounds {
             return;
         }
         mounted.bounds = bounds;
-        if let Some(webview) = views.active.get(&entity) {
+        if let Some(webview) = self.views.active.get(&entity) {
             let _ = webview
                 .raw
-                .set_bounds(Self::to_wry_rect(bounds))
+                .set_bounds(wry::Rect::from(bounds))
                 .inspect_err(|e| error!("vmux_page: set_bounds failed: {e}"));
-        }
-    }
-
-    pub(crate) fn to_wry_rect(bounds: PageBounds) -> wry::Rect {
-        wry::Rect {
-            position: wry::dpi::LogicalPosition::new(bounds.left as f64, bounds.top as f64).into(),
-            size: wry::dpi::LogicalSize::new(
-                bounds.width.max(1.0) as f64,
-                bounds.height.max(1.0) as f64,
-            )
-            .into(),
-        }
-    }
-
-    pub(crate) fn to_webview_appearance(appearance: PageAppearance) -> Appearance {
-        match appearance {
-            PageAppearance::Light => Appearance::Light,
-            PageAppearance::Dark => Appearance::Dark,
-            PageAppearance::System => Appearance::System,
         }
     }
 }
@@ -243,6 +214,7 @@ struct StaticAssets {
 impl StaticAssets {
     const FALLBACK_CSS: &'static str =
         "html,body{margin:0;padding:0;height:100%;font-family:system-ui,-apple-system,sans-serif;}";
+    const MAX_STATIC_ASSET_BYTES: u64 = 32 * 1024 * 1024;
 
     fn resolve(&self, url: &str) -> Option<(String, Vec<u8>)> {
         let relative = Self::extract_path(url)?;
@@ -255,9 +227,10 @@ impl StaticAssets {
             ));
         }
         if let Some(directory) = &self.directory
-            && let Some(resolved) = Self::read_from_directory(directory, &relative)
+            && let Some((path, bytes)) =
+                Host::read_directory_file(directory, &relative, Self::MAX_STATIC_ASSET_BYTES)
         {
-            return Some(resolved);
+            return Some((Self::mime_for(&path).to_string(), bytes));
         }
         if relative == "assets/index.css" {
             return Some((
@@ -315,39 +288,6 @@ impl StaticAssets {
             }
         }
         String::from_utf8(out).ok()
-    }
-
-    const MAX_STATIC_ASSET_BYTES: u64 = 32 * 1024 * 1024;
-
-    fn read_from_directory(root: &Path, relative: &str) -> Option<(String, Vec<u8>)> {
-        let canonical_root = std::fs::canonicalize(root).ok()?;
-        let canonical_full = std::fs::canonicalize(canonical_root.join(relative)).ok()?;
-        if !canonical_full.starts_with(&canonical_root) {
-            return None;
-        }
-        let pre_meta = std::fs::symlink_metadata(&canonical_full).ok()?;
-        if pre_meta.file_type().is_symlink()
-            || !pre_meta.file_type().is_file()
-            || pre_meta.len() > Self::MAX_STATIC_ASSET_BYTES
-        {
-            return None;
-        }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        Host::apply_regular_read_flags(&mut options);
-        let file = options.open(&canonical_full).ok()?;
-        let meta = file.metadata().ok()?;
-        if !meta.file_type().is_file() || meta.len() > Self::MAX_STATIC_ASSET_BYTES {
-            return None;
-        }
-        let mut bytes = Vec::with_capacity(meta.len().min(Self::MAX_STATIC_ASSET_BYTES) as usize);
-        file.take(Self::MAX_STATIC_ASSET_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        if bytes.len() as u64 > Self::MAX_STATIC_ASSET_BYTES {
-            return None;
-        }
-        Some((Self::mime_for(&canonical_full).to_string(), bytes))
     }
 
     fn mime_for(path: &Path) -> &'static str {

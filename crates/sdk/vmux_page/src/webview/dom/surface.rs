@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
+use std::sync::OnceLock;
 
 use vmux_api::BinEvent;
 use vmux_ui::hooks::EventListenerError;
@@ -118,7 +119,8 @@ pub(super) struct SurfaceHost {
 
 impl SurfaceHost {
     pub(super) fn reactor() -> &'static tokio::runtime::Handle {
-        crate::driver::reactor::PageReactorDriver::reactor()
+        static REACTOR: OnceLock<vmux_task::TokioRuntime> = OnceLock::new();
+        &REACTOR.get_or_init(vmux_task::TokioRuntime::new).handle
     }
 
     pub(super) fn deliver(

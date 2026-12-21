@@ -7,7 +7,7 @@ use bevy_time::Time;
 use vmux_api::command_bar::PromptRequest;
 use vmux_ecs::{UiEvent, UiState, UiStatePlugin};
 
-use crate::driver::TasksIo;
+use crate::platform::{Host, TasksPlatform};
 use crate::{
     TaskFormState, TaskItem, TaskStatus, TaskViewMode, TasksCreateRequest, TasksDeleteRequest,
     TasksFilterCycleRequest, TasksFormCloseRequest, TasksFormOpenRequest, TasksFormSubmitRequest,
@@ -54,7 +54,7 @@ pub(crate) struct TasksBoard {
 impl Default for TasksBoard {
     fn default() -> Self {
         Self {
-            root: TasksIo::default_root(),
+            root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             view_mode: TaskViewMode::Kanban,
             active_cycle: None,
             selected_id: None,
@@ -71,7 +71,7 @@ fn on_add(trigger: On<Add<TasksBoard>>, mut boards: Query<&mut TasksBoard>) {
     let Ok(mut board) = boards.get_mut(trigger.event_target()) else {
         return;
     };
-    board.tasks = TasksIo::list(&board.root);
+    board.tasks = Host::list(&board.root);
     board.selected_id = [
         TaskStatus::InProgress,
         TaskStatus::InReview,
@@ -93,7 +93,7 @@ fn on_refresh(trigger: On<UiEvent<TasksRefreshRequest>>, mut boards: Query<&mut 
     {
         board.root = PathBuf::from(root.trim());
     }
-    board.tasks = TasksIo::list(&board.root);
+    board.tasks = Host::list(&board.root);
     if !board
         .selected_id
         .as_ref()
@@ -255,7 +255,7 @@ fn on_create(trigger: On<UiEvent<TasksCreateRequest>>, mut boards: Query<&mut Ta
         description: req.description.trim().to_string(),
         ..Default::default()
     };
-    match TasksIo::write(&board.root, &task) {
+    match Host::write(&board.root, &task) {
         Ok(()) => {
             board.tasks.push(task);
             board.selected_id = Some(id);
@@ -281,7 +281,7 @@ fn on_update_status(
     };
     let previous = board.tasks[index].status;
     board.tasks[index].status = req.status;
-    if let Err(error) = TasksIo::write(&board.root, &board.tasks[index]) {
+    if let Err(error) = Host::write(&board.root, &board.tasks[index]) {
         board.tasks[index].status = previous;
         board.error = Some(error);
     } else {
@@ -303,7 +303,7 @@ fn on_update_priority(
     };
     let previous = board.tasks[index].priority;
     board.tasks[index].priority = req.priority;
-    if let Err(error) = TasksIo::write(&board.root, &board.tasks[index]) {
+    if let Err(error) = Host::write(&board.root, &board.tasks[index]) {
         board.tasks[index].priority = previous;
         board.error = Some(error);
     } else {
@@ -320,7 +320,7 @@ fn on_delete(trigger: On<UiEvent<TasksDeleteRequest>>, mut boards: Query<&mut Ta
     if !board.tasks.iter().any(|task| &task.id == id) {
         return;
     }
-    match TasksIo::delete(&board.root, id) {
+    match Host::delete(&board.root, id) {
         Ok(()) => {
             board.tasks.retain(|task| &task.id != id);
             if board.selected_id.as_deref() == Some(id.as_str()) {
@@ -360,7 +360,7 @@ fn on_launch_session(
     let task = board.tasks[index].clone();
     let now = time.as_deref().map_or(0.0, Time::elapsed_secs_f64);
     board.starting_since.insert(task.id.clone(), now);
-    let _ = TasksIo::write(&board.root, &task);
+    let _ = Host::write(&board.root, &task);
     board.dirty = true;
     let prompt = if task.description.is_empty() {
         format!(
@@ -432,7 +432,7 @@ mod tests {
         assert_eq!(board.tasks[0].status, TaskStatus::InProgress);
         assert_eq!(board.tasks[0].branch, "tsk-1");
 
-        let reloaded = TasksIo::list(dir.path());
+        let reloaded = Host::list(dir.path());
         assert_eq!(reloaded.len(), 1);
         assert_eq!(reloaded[0].status, TaskStatus::InProgress);
         assert_eq!(reloaded[0].branch, "tsk-1");
@@ -444,7 +444,7 @@ mod tests {
             },
         });
         app.update();
-        assert!(TasksIo::list(dir.path()).is_empty());
+        assert!(Host::list(dir.path()).is_empty());
     }
 
     #[test]
@@ -452,10 +452,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let outside = dir.path().join("outside.md");
         std::fs::write(&outside, "keep").unwrap();
-        assert!(TasksIo::delete(dir.path(), "../../outside").is_err());
+        assert!(Host::delete(dir.path(), "../../outside").is_err());
         assert!(outside.exists());
         assert!(
-            TasksIo::write(
+            Host::write(
                 dir.path(),
                 &TaskItem {
                     id: "../escape".into(),
@@ -474,7 +474,7 @@ mod tests {
     #[test]
     fn initial_selection_prefers_active_task_over_done() {
         let dir = tempfile::tempdir().unwrap();
-        TasksIo::write(
+        Host::write(
             dir.path(),
             &TaskItem {
                 id: "VMX-398".into(),
@@ -484,7 +484,7 @@ mod tests {
             },
         )
         .unwrap();
-        TasksIo::write(
+        Host::write(
             dir.path(),
             &TaskItem {
                 id: "VMX-401".into(),

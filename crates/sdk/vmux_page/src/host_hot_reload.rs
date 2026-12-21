@@ -1,5 +1,6 @@
+use std::fs::{self, OpenOptions};
+use std::io::Read;
 use std::path::Path;
-use vmux_ecs::FilePathOps;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
@@ -9,10 +10,13 @@ use bevy_ecs::prelude::{
 use bevy_ecs::schedule::ApplyDeferred;
 use tracing::warn;
 use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin, FileWatchSet};
-use vmux_ecs::{FilePath, UiIpcReady};
+use vmux_ecs::{FilePath, FilePathOps, UiIpcReady};
 
 use crate::host::{HostedPage, PageScriptRequest};
+#[cfg(native_webview)]
+use crate::platform::{Host, PagePlatform};
 
+const MAX_STYLESHEET_BYTES: u64 = 16 * 1024 * 1024;
 const SWAP_TEMPLATE: &str = include_str!("hot_reload.js");
 
 pub struct HotReloadPlugin;
@@ -140,12 +144,51 @@ fn apply_changes(
         {
             continue;
         }
-        let css = match crate::driver::read_stylesheet(FilePathOps(path).as_path()) {
+        let target_path = FilePathOps(path).as_path();
+        let read_result: Result<String, std::io::Error> = (|| {
+            let meta = fs::symlink_metadata(target_path)?;
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "stylesheet must be a regular file",
+                ));
+            }
+            if meta.len() > MAX_STYLESHEET_BYTES {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "stylesheet exceeds size limit",
+                ));
+            }
+            let mut options = OpenOptions::new();
+            options.read(true);
+            #[cfg(native_webview)]
+            Host::apply_regular_read_flags(&mut options);
+            let file = options.open(target_path)?;
+            let opened = file.metadata()?;
+            if !opened.file_type().is_file() || opened.len() > MAX_STYLESHEET_BYTES {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "stylesheet must be a regular file within size limit",
+                ));
+            }
+            let mut bytes = Vec::with_capacity(opened.len() as usize);
+            file.take(MAX_STYLESHEET_BYTES + 1)
+                .read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > MAX_STYLESHEET_BYTES {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "stylesheet exceeds size limit",
+                ));
+            }
+            String::from_utf8(bytes)
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+        })();
+        let css = match read_result {
             Ok(css) => css,
             Err(error) => {
                 warn!(
                     "vmux_page: skipping hot reload for {}: {error}",
-                    FilePathOps(&path).as_path().display()
+                    target_path.display()
                 );
                 continue;
             }

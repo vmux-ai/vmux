@@ -4,9 +4,9 @@ use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "host")]
-mod driver;
-#[cfg(feature = "host")]
 mod host;
+#[cfg(feature = "host")]
+mod platform;
 #[cfg(feature = "ui")]
 pub mod ui;
 
