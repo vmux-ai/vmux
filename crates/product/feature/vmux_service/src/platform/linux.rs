@@ -1,5 +1,3 @@
-#[cfg(test)]
-use std::fs;
 use std::fs::OpenOptions;
 use std::future::Future;
 use std::io;
@@ -165,12 +163,7 @@ impl ServicePlatform for Host {
 
     #[cfg(test)]
     fn test_process_identity(pid: u32) -> Option<String> {
-        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-        stat.rsplit_once(')')?
-            .1
-            .split_whitespace()
-            .nth(19)
-            .map(str::to_string)
+        test_proc::ProcStat(pid).starttime()
     }
 
     #[cfg(test)]
@@ -178,29 +171,38 @@ impl ServicePlatform for Host {
         if !UnixHost::process_is_alive(pid as i32) {
             return false;
         }
-        let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
-            return false;
-        };
-        let Some((_, rest)) = stat.rsplit_once(')') else {
-            return false;
-        };
-        let state = rest.trim_start().chars().next();
-        if state == Some('Z') {
-            return false;
-        }
-        let starttime = rest.split_whitespace().nth(19).map(str::to_string);
-        starttime == *identity
+        let stat = test_proc::ProcStat(pid);
+        stat.state() != Some('Z') && stat.starttime() == *identity
     }
 
     #[cfg(test)]
     fn test_process_state_label(pid: u32) -> String {
-        fs::read_to_string(format!("/proc/{pid}/stat"))
-            .ok()
-            .and_then(|stat| {
-                stat.rsplit_once(')')
-                    .and_then(|(_, rest)| rest.trim_start().chars().next())
-            })
+        test_proc::ProcStat(pid)
+            .state()
             .map(|c| c.to_string())
             .unwrap_or_else(|| "gone".to_string())
+    }
+}
+
+#[cfg(test)]
+mod test_proc {
+    use std::fs;
+
+    pub(super) struct ProcStat(pub(super) u32);
+
+    impl ProcStat {
+        pub(super) fn state(&self) -> Option<char> {
+            let stat = fs::read_to_string(format!("/proc/{}/stat", self.0)).ok()?;
+            stat.rsplit_once(')')?.1.trim_start().chars().next()
+        }
+
+        pub(super) fn starttime(&self) -> Option<String> {
+            let stat = fs::read_to_string(format!("/proc/{}/stat", self.0)).ok()?;
+            stat.rsplit_once(')')?
+                .1
+                .split_whitespace()
+                .nth(19)
+                .map(str::to_string)
+        }
     }
 }

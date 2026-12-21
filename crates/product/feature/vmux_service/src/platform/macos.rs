@@ -3,7 +3,7 @@ use std::fs::{self, OpenOptions};
 use std::future::Future;
 use std::io;
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
 use std::time::Duration;
 
@@ -14,6 +14,7 @@ use super::ServicePlatform;
 use super::unix::{AuthFileLock, RawStdinGuard, UnixHost, UnixServicePlatform};
 use crate::bundle::{AppBundle, EMBEDDED_AGENT_PLIST};
 use crate::cleanup::LegacyRegistrations;
+use crate::driver::service::ServiceFsIo;
 use crate::pairing::PreparedPairing;
 use crate::registry::{Backend, RegistrationError, RegistrationStep};
 use crate::sm_app_service::{AgentService, MainAppService};
@@ -29,9 +30,26 @@ pub(crate) struct ManagedAgent(Option<LaunchAgent>);
 pub(crate) trait MacosServicePlatform {
     fn real_uid() -> u32;
 
-    fn create_dir_all(path: &Path) -> io::Result<()>;
-
     fn run_launchctl(args: &[&OsStr]) -> io::Result<ExitStatus>;
+
+    fn launchd_install(agent: &LaunchAgent, binary_path: &Path) -> io::Result<PathBuf>;
+
+    fn launchd_uninstall(agent: &LaunchAgent) -> io::Result<()>;
+
+    fn launchd_bootout(agent: &LaunchAgent) -> io::Result<()>;
+
+    fn launchd_ensure_running(agent: &LaunchAgent, binary_path: &Path) -> io::Result<()>;
+
+    fn launchd_kickstart(agent: &LaunchAgent) -> io::Result<()>;
+
+    fn launchd_reconcile_plist(
+        agent: &LaunchAgent,
+        plist: &Path,
+        binary_path: &Path,
+        log_path: &Path,
+    ) -> io::Result<bool>;
+
+    fn launchd_bootstrap(plist: &Path) -> io::Result<()>;
 }
 
 impl MacosServicePlatform for Host {
@@ -39,12 +57,99 @@ impl MacosServicePlatform for Host {
         unsafe { libc::getuid() }
     }
 
-    fn create_dir_all(path: &Path) -> io::Result<()> {
-        fs::create_dir_all(path)
-    }
-
     fn run_launchctl(args: &[&OsStr]) -> io::Result<ExitStatus> {
         Command::new("launchctl").args(args).status()
+    }
+
+    fn launchd_install(agent: &LaunchAgent, binary_path: &Path) -> io::Result<PathBuf> {
+        let plist = agent.plist_path()?;
+        fs::create_dir_all(ServicePaths::dir())?;
+        fs::create_dir_all(ServicePaths::log_dir())?;
+        let log = ServicePaths::current().log();
+        Self::launchd_reconcile_plist(agent, &plist, binary_path, &log)?;
+        Self::launchd_bootstrap(&plist)?;
+        Ok(plist)
+    }
+
+    fn launchd_uninstall(agent: &LaunchAgent) -> io::Result<()> {
+        let plist = agent.plist_path()?;
+        if plist.exists() {
+            let _ = Self::launchd_bootout(agent);
+            ServiceFsIo::remove_file(&plist)?;
+        }
+        Ok(())
+    }
+
+    fn launchd_bootout(agent: &LaunchAgent) -> io::Result<()> {
+        let target = format!("gui/{}/{}", Self::real_uid(), agent.label());
+        let status = Self::run_launchctl(&[OsStr::new("bootout"), OsStr::new(&target)])?;
+        if !status.success() {
+            tracing::warn!(code = ?status.code(), "launchctl bootout exited nonzero");
+        }
+        Ok(())
+    }
+
+    fn launchd_ensure_running(agent: &LaunchAgent, binary_path: &Path) -> io::Result<()> {
+        fs::create_dir_all(ServicePaths::dir())?;
+        fs::create_dir_all(ServicePaths::log_dir())?;
+        let plist = agent.plist_path()?;
+        let log = ServicePaths::current().log();
+        let rewrote = Self::launchd_reconcile_plist(agent, &plist, binary_path, &log)?;
+        if rewrote {
+            let _ = Self::launchd_bootout(agent);
+        }
+        Self::launchd_bootstrap(&plist)?;
+        Self::launchd_kickstart(agent)
+    }
+
+    fn launchd_kickstart(agent: &LaunchAgent) -> io::Result<()> {
+        let uid = Self::real_uid();
+        let label = agent.label();
+        let target = format!("gui/{uid}/{label}");
+        let status = Self::run_launchctl(&[
+            OsStr::new("kickstart"),
+            OsStr::new("-k"),
+            OsStr::new(&target),
+        ])?;
+        if !status.success() {
+            tracing::warn!(code = ?status.code(), "launchctl kickstart exited nonzero");
+        }
+        Ok(())
+    }
+
+    fn launchd_reconcile_plist(
+        agent: &LaunchAgent,
+        plist: &Path,
+        binary_path: &Path,
+        log_path: &Path,
+    ) -> io::Result<bool> {
+        let desired = agent.plist_xml(binary_path, log_path);
+        let current = match ServiceFsIo::read_to_string(plist) {
+            Ok(s) => Some(s),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        };
+        if current.as_deref() == Some(desired.as_str()) {
+            return Ok(false);
+        }
+        if let Some(parent) = plist.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        ServiceFsIo::write(plist, desired)?;
+        Ok(true)
+    }
+
+    fn launchd_bootstrap(plist: &Path) -> io::Result<()> {
+        let domain = format!("gui/{}", Self::real_uid());
+        let status = Self::run_launchctl(&[
+            OsStr::new("bootstrap"),
+            OsStr::new(&domain),
+            plist.as_os_str(),
+        ])?;
+        if !status.success() {
+            tracing::warn!(code = ?status.code(), "launchctl bootstrap exited nonzero");
+        }
+        Ok(())
     }
 }
 
