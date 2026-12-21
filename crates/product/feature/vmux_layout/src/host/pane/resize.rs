@@ -48,36 +48,6 @@ pub struct PaneDrag {
 
 pub(super) const RESIZE_STEP: f32 = 0.05;
 
-pub(super) struct PanePairResize {
-    pub(super) pane_grow: f32,
-    pub(super) sibling_grow: f32,
-    pub(super) delta: f32,
-    pub(super) parent_length: f32,
-}
-
-pub(super) struct PanePairSizes {
-    pub(super) pane: f32,
-    pub(super) sibling: f32,
-}
-
-impl From<PanePairResize> for PanePairSizes {
-    fn from(resize: PanePairResize) -> Self {
-        const MIN_PANE_PX: f32 = 60.0;
-        let total = resize.pane_grow + resize.sibling_grow;
-        let mut pane = resize.pane_grow + resize.delta;
-        let mut sibling = resize.sibling_grow - resize.delta;
-        let minimum = MIN_PANE_PX / resize.parent_length.max(1.0) * total;
-        pane = pane.max(minimum);
-        sibling = sibling.max(minimum);
-        let adjusted_total = pane + sibling;
-        if adjusted_total > 0.0 {
-            pane = pane / adjusted_total * total;
-            sibling = sibling / adjusted_total * total;
-        }
-        Self { pane, sibling }
-    }
-}
-
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct ResizeGrip {
     bounds: ComputedNode,

@@ -80,12 +80,10 @@ impl LayoutNodeValidator<'_> {
     }
 }
 
-pub(super) struct ValidatedReconcile(pub(super) HashSet<Entity>);
+pub(super) struct NodeValidator<'a>(&'a mut HashSet<Entity>);
 
-impl TryFrom<&Reconcile> for ValidatedReconcile {
-    type Error = String;
-
-    fn try_from(reconcile: &Reconcile) -> Result<Self, Self::Error> {
+impl NodeValidator<'_> {
+    pub(super) fn validate_reconcile(reconcile: &Reconcile) -> Result<HashSet<Entity>, String> {
         if reconcile.snapshot.tabs.is_empty() {
             return Err("update_layout: snapshot must contain at least one tab".into());
         }
@@ -133,18 +131,14 @@ impl TryFrom<&Reconcile> for ValidatedReconcile {
             {
                 continue;
             }
-            return Ok(Self(seen));
+            return Ok(seen);
         }
         if focus.tab.is_none() && focus.pane.is_none() && focus.stack.is_none() {
-            return Ok(Self(seen));
+            return Ok(seen);
         }
         Err("update_layout: inconsistent focus ancestry".into())
     }
-}
 
-struct NodeValidator<'a>(&'a mut HashSet<Entity>);
-
-impl NodeValidator<'_> {
     fn validate_id(&mut self, id: Option<&str>, expected: NodeKind) -> Result<(), String> {
         let Some(id) = id else {
             return Ok(());
@@ -185,7 +179,7 @@ impl CurrentLayout<'_, '_> {
         {
             return Err("update_layout: layout revision or scope changed".into());
         }
-        let mut retained = ValidatedReconcile::try_from(intent)?.0;
+        let mut retained = NodeValidator::validate_reconcile(intent)?;
         let current = self.entities(scope);
         for &entity in &retained {
             if !current.contains(&entity) || self.retiring(entity) {
@@ -221,11 +215,9 @@ impl CurrentLayout<'_, '_> {
     }
 
     fn check_kind(&self, id: Option<&str>, expected: NodeKind) -> Result<(), String> {
-        if let Some(id) = id {
-            let (_, entity) = NodeIdParser(id).parse()?;
-            if !self.matches(entity, expected) {
-                return Err(format!("update_layout: WrongKindForPosition {id}"));
-            }
+        let Some(id) = id else { return Ok(()) };
+        if !self.matches(NodeIdParser(id).parse()?.1, expected) {
+            return Err(format!("update_layout: WrongKindForPosition {id}"));
         }
         Ok(())
     }

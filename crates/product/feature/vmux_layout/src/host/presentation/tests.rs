@@ -15,7 +15,7 @@ use crate::space::Space;
 use crate::tab::TabWorkspace;
 use crate::toggle::LayoutTransition;
 
-use super::motion::{RectMotion, RectMotionSample};
+use super::motion::{MotionContext, RectMotion};
 use super::*;
 
 #[derive(Component)]
@@ -291,14 +291,15 @@ fn stack_rectangles_move_and_resize_from_the_presented_position() {
         started,
         window: None,
     };
-    let first = RectMotionSample::from((&motion, started));
-    assert_eq!(vmux_flex::ComputedNodeOps(&first.node).min(), Vec2::ZERO);
-    assert!(!first.complete);
-    let middle = RectMotionSample::from((&motion, started + Duration::from_millis(60)));
-    assert!(middle.node.center.distance(Vec2::new(150.0, 65.0)) < 0.001);
-    assert!(middle.node.size.distance(Vec2::new(150.0, 90.0)) < 0.001);
-    assert!(!middle.complete);
-    assert!(RectMotionSample::from((&motion, started + Duration::from_millis(120))).complete);
+    let (first_node, first_complete) = MotionContext::sample(&motion, started);
+    assert_eq!(vmux_flex::ComputedNodeOps(&first_node).min(), Vec2::ZERO);
+    assert!(!first_complete);
+    let (middle_node, middle_complete) =
+        MotionContext::sample(&motion, started + Duration::from_millis(60));
+    assert!(middle_node.center.distance(Vec2::new(150.0, 65.0)) < 0.001);
+    assert!(middle_node.size.distance(Vec2::new(150.0, 90.0)) < 0.001);
+    assert!(!middle_complete);
+    assert!(MotionContext::sample(&motion, started + Duration::from_millis(120)).1);
 }
 
 #[test]

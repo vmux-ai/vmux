@@ -4,7 +4,7 @@ use vmux_api::open_target::PaneDirection;
 use vmux_flex::prelude::*;
 
 use super::super::{PaneSplit, PaneSplitDirection, ResizeRequest};
-use super::{PanePairResize, PanePairSizes, PaneSize, RESIZE_STEP};
+use super::{PaneSize, RESIZE_STEP};
 use crate::{
     host::command::LayoutRequestSet,
     stack::{ActiveTabParam, LayoutFocus},
@@ -74,7 +74,7 @@ impl ResizeTarget<'_, '_> {
 }
 
 #[derive(SystemParam)]
-struct PaneSizer<'w, 's> {
+pub(super) struct PaneSizer<'w, 's> {
     sizes: ParamSet<
         'w,
         's,
@@ -87,6 +87,25 @@ struct PaneSizer<'w, 's> {
 }
 
 impl PaneSizer<'_, '_> {
+    pub(super) fn clamped_pair(
+        pane_grow: f32,
+        sibling_grow: f32,
+        delta: f32,
+        parent_length: f32,
+    ) -> (f32, f32) {
+        const MIN_PANE_PX: f32 = 60.0;
+        let total = pane_grow + sibling_grow;
+        let minimum = MIN_PANE_PX / parent_length.max(1.0) * total;
+        let mut pane = (pane_grow + delta).max(minimum);
+        let mut sibling = (sibling_grow - delta).max(minimum);
+        let adjusted_total = pane + sibling;
+        if adjusted_total > 0.0 {
+            pane = pane / adjusted_total * total;
+            sibling = sibling / adjusted_total * total;
+        }
+        (pane, sibling)
+    }
+
     fn equalize(&mut self, children: &[Entity]) {
         {
             let mut nodes = self.sizes.p0();
@@ -130,13 +149,12 @@ impl PaneSizer<'_, '_> {
             )
         };
         let total_grow = pane_grow + sibling_grow;
-        let resized = PanePairSizes::from(PanePairResize {
+        let (pane_grow, sibling_grow) = Self::clamped_pair(
             pane_grow,
             sibling_grow,
-            delta: RESIZE_STEP * total_grow,
+            RESIZE_STEP * total_grow,
             parent_length,
-        });
-        let (pane_grow, sibling_grow) = (resized.pane, resized.sibling);
+        );
         {
             let mut nodes = self.sizes.p0();
             if let Ok(mut node) = nodes.get_mut(child) {

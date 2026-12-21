@@ -6,10 +6,7 @@ use bevy::{
 use vmux_flex::prelude::*;
 
 use super::super::{OverlayInput, Pane, PaneSplit, PaneSplitDirection};
-use super::{
-    PaneDrag, PanePairResize, PanePairSizes, PaneSize, PointerResizeSet, ResizeGrip,
-    ResizeGripMasks, ResizeGripOps,
-};
+use super::{PaneDrag, PaneSize, PointerResizeSet, ResizeGrip, ResizeGripMasks, ResizeGripOps};
 use crate::stack::ActiveTabParam;
 
 pub(super) struct PointerResizePlugin;
@@ -378,13 +375,12 @@ impl ResizeSizes<'_, '_> {
             }
             .max(1.0);
             let delta = (position - drag.start_position) / pair_length * pair_grow;
-            let resized = PanePairSizes::from(PanePairResize {
-                pane_grow: drag.previous_grow,
-                sibling_grow: drag.next_grow,
+            let (previous_grow, next_grow) = super::command::PaneSizer::clamped_pair(
+                drag.previous_grow,
+                drag.next_grow,
                 delta,
-                parent_length: pair_length,
-            });
-            let (previous_grow, next_grow) = (resized.pane, resized.sibling);
+                pair_length,
+            );
             if let Ok(mut node) = self.nodes.get_mut(drag.previous) {
                 node.flex_grow = previous_grow;
             }

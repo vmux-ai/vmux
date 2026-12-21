@@ -48,28 +48,8 @@ pub(super) struct RectMotion {
     pub(super) window: Option<Entity>,
 }
 
-pub(super) struct RectMotionSample {
-    pub(super) node: ComputedNode,
-    pub(super) complete: bool,
-}
-
-impl From<(&RectMotion, Duration)> for RectMotionSample {
-    fn from((motion, now): (&RectMotion, Duration)) -> Self {
-        const DURATION: f32 = Motion::LAYOUT_MS as f32 / 1000.0;
-        let linear = (now.saturating_sub(motion.started).as_secs_f32() / DURATION).clamp(0.0, 1.0);
-        let progress = linear * linear * (3.0 - 2.0 * linear);
-        let mut node = motion.target;
-        node.center = motion.from.center.lerp(motion.target.center, progress);
-        node.size = motion.from.size.lerp(motion.target.size, progress);
-        Self {
-            node,
-            complete: linear >= 1.0,
-        }
-    }
-}
-
 #[derive(SystemParam)]
-struct MotionContext<'w, 's> {
+pub(super) struct MotionContext<'w, 's> {
     hierarchy: WindowHierarchy<'w, 's>,
     tabs: TabHierarchy<'w, 's>,
     toggling: Query<'w, 's, (), With<LayoutTransition>>,
@@ -82,6 +62,16 @@ struct MotionContext<'w, 's> {
 
 impl MotionContext<'_, '_> {
     const ENTRANCE_SEED_PX: f32 = 4.0;
+
+    pub(super) fn sample(motion: &RectMotion, now: Duration) -> (ComputedNode, bool) {
+        const DURATION: f32 = Motion::LAYOUT_MS as f32 / 1000.0;
+        let linear = (now.saturating_sub(motion.started).as_secs_f32() / DURATION).clamp(0.0, 1.0);
+        let progress = linear * linear * (3.0 - 2.0 * linear);
+        let mut node = motion.target;
+        node.center = motion.from.center.lerp(motion.target.center, progress);
+        node.size = motion.from.size.lerp(motion.target.size, progress);
+        (node, linear >= 1.0)
+    }
 
     fn entrance_rect(target: ComputedNode, entrance: SplitEntrance) -> ComputedNode {
         let mut from = target;
@@ -217,7 +207,7 @@ fn animate_frames(
                 *running
             }
             Some(running) => RectMotion {
-                from: RectMotionSample::from((running, time.elapsed())).node,
+                from: MotionContext::sample(running, time.elapsed()).0,
                 target,
                 started: time.elapsed(),
                 window,
@@ -233,9 +223,9 @@ fn animate_frames(
                 continue;
             }
         };
-        let sample = RectMotionSample::from((&motion, time.elapsed()));
-        commands.entity(stack).insert(StackRect(sample.node));
-        if sample.complete {
+        let (node, complete) = MotionContext::sample(&motion, time.elapsed());
+        commands.entity(stack).insert(StackRect(node));
+        if complete {
             commands
                 .entity(stack)
                 .remove::<(RectMotion, Deadline<StackAnimation>)>();
