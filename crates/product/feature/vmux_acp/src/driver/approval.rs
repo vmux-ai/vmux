@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use vmux_job::Job;
 
-use crate::approval::codec::{Codec, Content};
+use crate::approval::codec::{Codec, Content, LegacyJson};
 
 #[derive(Clone)]
 pub(crate) struct FileJob {
@@ -75,7 +75,7 @@ impl FileJob {
             return Ok(Content::Written(Self::fingerprint(bytes)));
         }
         if let Some(bytes) = original {
-            let records = Codec::decode(&bytes)?;
+            let records = Vec::from(Codec::try_from(bytes.as_slice())?);
             return Ok(Content::Read {
                 records,
                 fingerprint,
@@ -103,7 +103,7 @@ impl FileJob {
         let Some(bytes) = Self::read_bytes_at(&legacy)? else {
             return Ok(None);
         };
-        let records = match Codec::decode_legacy_json(&bytes) {
+        let records = match Codec::try_from(LegacyJson(&bytes)).map(Vec::from) {
             Ok(records) => records,
             Err(error) => {
                 tracing::warn!(
@@ -117,7 +117,7 @@ impl FileJob {
             .iter()
             .map(|(agent, scope, tool)| (agent.as_str(), scope.as_str(), tool.as_str()))
             .collect();
-        let encoded = Codec::encode(borrowed)?;
+        let encoded = Vec::try_from(Codec::from(borrowed))?;
         vmux_path::AtomicFile::write(&self.path, &encoded).map_err(|error| error.to_string())?;
         let mut backup = legacy.as_os_str().to_os_string();
         backup.push(".migrated");

@@ -26,10 +26,6 @@ impl AcpEnvironment {
         Self::build(base, &login_env, path_prepend)
     }
 
-    pub(super) fn into_inner(self) -> Vec<(String, String)> {
-        self.0
-    }
-
     fn prepend_path(&mut self, prepend: Option<String>) {
         let Some(directory) = prepend else {
             return;
@@ -59,6 +55,12 @@ impl AcpEnvironment {
         }
         environment.reverse();
         self.0 = environment;
+    }
+}
+
+impl From<AcpEnvironment> for Vec<(String, String)> {
+    fn from(environment: AcpEnvironment) -> Self {
+        environment.0
     }
 }
 
@@ -97,7 +99,7 @@ mod tests {
             ("MISTRAL_API_KEY".into(), "real-key".into()),
             ("PATH".into(), "/login/bin".into()),
         ];
-        let environment = AcpEnvironment::build(base, &login, None).into_inner();
+        let environment = Vec::from(AcpEnvironment::build(base, &login, None));
 
         assert!(environment.contains(&("MISTRAL_API_KEY".into(), "real-key".into())));
         assert!(environment.contains(&("KEEP".into(), "1".into())));
@@ -107,21 +109,22 @@ mod tests {
     #[test]
     fn managed_binary_precedes_login_path() {
         let login = vec![("PATH".into(), "/login/bin".into())];
-        let environment =
-            AcpEnvironment::build(Vec::new(), &login, Some("/managed/node/bin".to_string()))
-                .into_inner();
+        let environment = Vec::from(AcpEnvironment::build(
+            Vec::new(),
+            &login,
+            Some("/managed/node/bin".to_string()),
+        ));
 
         assert!(environment.contains(&("PATH".into(), "/managed/node/bin:/login/bin".into())));
     }
 
     #[test]
     fn managed_binary_uses_environment_path() {
-        let environment = AcpEnvironment::build(
+        let environment = Vec::from(AcpEnvironment::build(
             vec![("PATH".into(), "/from/login".into())],
             &[],
             Some("/managed".to_string()),
-        )
-        .into_inner();
+        ));
 
         assert!(environment.contains(&("PATH".into(), "/managed:/from/login".into())));
     }
@@ -135,7 +138,7 @@ mod tests {
             ("HOME".into(), "/home/test".into()),
             ("PATH".into(), "/login/bin".into()),
         ];
-        let environment = AcpEnvironment::catalog(base, &login, None).into_inner();
+        let environment = Vec::from(AcpEnvironment::catalog(base, &login, None));
 
         assert!(environment.contains(&("MISTRAL_API_KEY".into(), "configured".into())));
         assert!(environment.contains(&("HOME".into(), "/home/test".into())));

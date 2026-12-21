@@ -85,21 +85,21 @@ pub(crate) struct ApprovalDetailsRequest {
 
 struct AcpOptionEncoder<'a>(&'a SessionConfigOption);
 
-impl AcpOptionEncoder<'_> {
-    fn category_name(category: &SessionConfigOptionCategory) -> String {
-        match category {
+impl From<AcpOptionEncoder<'_>> for Option<AcpSessionConfig> {
+    fn from(encoder: AcpOptionEncoder<'_>) -> Self {
+        let SessionConfigKind::Select(select) = &encoder.0.kind else {
+            return None;
+        };
+        let category = encoder.0.category.as_ref().map(|category| match category {
             SessionConfigOptionCategory::Mode => "mode".to_string(),
             SessionConfigOptionCategory::Model => "model".to_string(),
             SessionConfigOptionCategory::ModelConfig => "model_config".to_string(),
             SessionConfigOptionCategory::ThoughtLevel => "thought_level".to_string(),
             SessionConfigOptionCategory::Other(value) => value.clone(),
             _ => "unknown".to_string(),
-        }
-    }
-
-    fn options(options: &SessionConfigSelectOptions) -> Vec<AcpSessionConfigValue> {
+        });
         let mut values = Vec::new();
-        match options {
+        match &select.options {
             SessionConfigSelectOptions::Ungrouped(options) => {
                 for option in options {
                     values.push(AcpSessionConfigValue {
@@ -124,20 +124,13 @@ impl AcpOptionEncoder<'_> {
             }
             _ => {}
         }
-        values
-    }
-
-    fn encode(&self) -> Option<AcpSessionConfig> {
-        let SessionConfigKind::Select(select) = &self.0.kind else {
-            return None;
-        };
         Some(AcpSessionConfig {
-            config_id: Some(self.0.id.to_string()),
-            name: self.0.name.clone(),
-            description: self.0.description.clone(),
-            category: self.0.category.as_ref().map(Self::category_name),
+            config_id: Some(encoder.0.id.to_string()),
+            name: encoder.0.name.clone(),
+            description: encoder.0.description.clone(),
+            category,
             current_value: select.current_value.to_string(),
-            values: Self::options(&select.options),
+            values,
         })
     }
 }
@@ -147,9 +140,9 @@ impl AcpSessionConfigs {
         config_options: &[SessionConfigOption],
         legacy: Option<&SessionModeState>,
     ) -> Self {
-        let mut configs = Vec::new();
+        let mut configs: Vec<AcpSessionConfig> = Vec::new();
         for config in config_options {
-            if let Some(encoded) = AcpOptionEncoder(config).encode() {
+            if let Some(encoded) = Option::<AcpSessionConfig>::from(AcpOptionEncoder(config)) {
                 configs.push(encoded);
             }
         }

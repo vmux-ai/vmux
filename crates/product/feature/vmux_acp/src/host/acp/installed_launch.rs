@@ -214,7 +214,7 @@ fn completed(
                     environment,
                     prepared.agent.path_prepend.clone(),
                 )
-                .into_inner(),
+                .into(),
             }),
             Ok(Err(error)) | Err(error) => Err(error.clone()),
         };

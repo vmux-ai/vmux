@@ -10,21 +10,10 @@ pub(crate) struct Codec {
 
 impl Codec {
     pub(crate) const LIMIT: usize = 16 * 1024 * 1024;
+}
 
-    pub(crate) fn decode(bytes: &[u8]) -> Result<Vec<(String, String, String)>, String> {
-        let text = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
-        let data: Self = ron::from_str(text).map_err(|error| error.to_string())?;
-        Ok(Self::flatten(data))
-    }
-
-    pub(crate) fn decode_legacy_json(
-        bytes: &[u8],
-    ) -> Result<Vec<(String, String, String)>, String> {
-        let data: Self = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
-        Ok(Self::flatten(data))
-    }
-
-    fn flatten(data: Self) -> Vec<(String, String, String)> {
+impl From<Codec> for Vec<(String, String, String)> {
+    fn from(data: Codec) -> Self {
         let mut records = Vec::new();
         for (agent, scopes) in data.by_agent {
             for (scope, tools) in scopes {
@@ -35,8 +24,10 @@ impl Codec {
         }
         records
     }
+}
 
-    pub(crate) fn encode(records: Vec<(&str, &str, &str)>) -> Result<Vec<u8>, String> {
+impl<'a> From<Vec<(&'a str, &'a str, &'a str)>> for Codec {
+    fn from(records: Vec<(&'a str, &'a str, &'a str)>) -> Self {
         let mut data = Self::default();
         for (agent, scope, tool) in records {
             data.by_agent
@@ -46,6 +37,23 @@ impl Codec {
                 .or_default()
                 .insert(tool.into());
         }
+        data
+    }
+}
+
+impl TryFrom<&[u8]> for Codec {
+    type Error = String;
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
+        let text = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
+        ron::from_str(text).map_err(|error| error.to_string())
+    }
+}
+
+impl TryFrom<Codec> for Vec<u8> {
+    type Error = String;
+
+    fn try_from(data: Codec) -> Result<Self, Self::Error> {
         let pretty = ron::ser::PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
@@ -53,10 +61,20 @@ impl Codec {
             ron::ser::to_string_pretty(&data, pretty).map_err(|error| error.to_string())?;
         text.push('\n');
         let bytes = text.into_bytes();
-        if bytes.len() > Self::LIMIT {
+        if bytes.len() > Codec::LIMIT {
             return Err("approval snapshot exceeds the 16 MiB decoder limit".into());
         }
         Ok(bytes)
+    }
+}
+
+pub(crate) struct LegacyJson<'a>(pub(crate) &'a [u8]);
+
+impl TryFrom<LegacyJson<'_>> for Codec {
+    type Error = String;
+
+    fn try_from(legacy: LegacyJson<'_>) -> Result<Self, Self::Error> {
+        serde_json::from_slice(legacy.0).map_err(|error| error.to_string())
     }
 }
 

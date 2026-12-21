@@ -38,15 +38,12 @@ impl Plugin for AgentRunDispatchPlugin {
 #[derive(Component)]
 struct ReceivedRun(AgentRequestReady);
 
-struct ReceivedRunDecoder<'a>(&'a ReceivedRun);
-
-impl ReceivedRunDecoder<'_> {
-    fn decode_run(&self) -> Option<(AgentRun, bool)> {
-        if let Ok(Some(payload)) = self.0.0.request.decode::<AgentRun>() {
+impl From<&ReceivedRun> for Option<(AgentRun, bool)> {
+    fn from(received: &ReceivedRun) -> Self {
+        if let Ok(Some(payload)) = received.0.request.decode::<AgentRun>() {
             return Some((payload, false));
         }
-        let payload = self
-            .0
+        let payload = received
             .0
             .request
             .decode::<AgentRunWithPlacementOverride>()
@@ -124,7 +121,7 @@ fn run_agent_commands(
             ))
             .id();
         if let Some((run, _)) =
-            ReceivedRunDecoder(world.get::<ReceivedRun>(operation).unwrap()).decode_run()
+            Option::<(AgentRun, bool)>::from(world.get::<ReceivedRun>(operation).unwrap())
             && let Some(anchor) = run.anchor
             && let Some(reason) = blocked.iter().find(|reason| reason.anchor == anchor)
         {
@@ -271,7 +268,7 @@ fn prepare_run(
         return;
     };
     let request = &received.0;
-    let Some((run, placement_override)) = ReceivedRunDecoder(received).decode_run() else {
+    let Some((run, placement_override)) = Option::<(AgentRun, bool)>::from(received) else {
         dispatcher.commands.entity(operation).despawn();
         return;
     };

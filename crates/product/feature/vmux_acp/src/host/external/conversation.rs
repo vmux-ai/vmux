@@ -5,20 +5,24 @@ pub(super) use crate::driver::conversation::{
     Decoder, FileConversation, Files, ProcessReader, ReadResult,
 };
 
-pub(super) struct ChatDecoder;
+struct ContentBlocks {
+    text: Vec<String>,
+    blocks: Vec<AssistantBlock>,
+    results: Vec<Message>,
+}
 
-impl ChatDecoder {
-    fn decode_content_blocks(
-        content: &serde_json::Value,
-        text: &mut Vec<String>,
-        blocks: &mut Vec<AssistantBlock>,
-        results: &mut Vec<Message>,
-    ) {
+impl From<&serde_json::Value> for ContentBlocks {
+    fn from(content: &serde_json::Value) -> Self {
+        let mut out = Self {
+            text: Vec::new(),
+            blocks: Vec::new(),
+            results: Vec::new(),
+        };
         if let Some(value) = content.as_str() {
-            text.push(value.to_string());
+            out.text.push(value.to_string());
         }
         let Some(values) = content.as_array() else {
-            return;
+            return out;
         };
         for block in values {
             match block
@@ -28,16 +32,16 @@ impl ChatDecoder {
             {
                 "text" | "input_text" | "output_text" => {
                     if let Some(value) = block.get("text").and_then(serde_json::Value::as_str) {
-                        text.push(value.to_string());
+                        out.text.push(value.to_string());
                     }
                 }
                 "thinking" => {
                     if let Some(value) = block.get("thinking").and_then(serde_json::Value::as_str) {
-                        blocks.push(AssistantBlock::Thinking(value.into()));
+                        out.blocks.push(AssistantBlock::Thinking(value.into()));
                     }
                 }
                 "tool_use" => {
-                    blocks.push(AssistantBlock::ToolUse {
+                    out.blocks.push(AssistantBlock::ToolUse {
                         call_id: block
                             .get("id")
                             .and_then(serde_json::Value::as_str)
@@ -56,7 +60,7 @@ impl ChatDecoder {
                         parent_call_id: None,
                     });
                 }
-                "tool_result" => results.push(Message::ToolResult {
+                "tool_result" => out.results.push(Message::ToolResult {
                     call_id: block
                         .get("tool_use_id")
                         .and_then(serde_json::Value::as_str)
@@ -74,15 +78,22 @@ impl ChatDecoder {
                 _ => {}
             }
         }
+        out
     }
+}
 
-    fn decode_tool_calls(message: &serde_json::Value, blocks: &mut Vec<AssistantBlock>) {
+struct ToolCalls<'a>(&'a serde_json::Value);
+
+impl From<ToolCalls<'_>> for Vec<AssistantBlock> {
+    fn from(message: ToolCalls<'_>) -> Self {
         let Some(calls) = message
+            .0
             .get("tool_calls")
             .and_then(serde_json::Value::as_array)
         else {
-            return;
+            return Vec::new();
         };
+        let mut blocks = Vec::new();
         for call in calls {
             let function = call.get("function").unwrap_or(call);
             let arguments = function
@@ -110,8 +121,13 @@ impl ChatDecoder {
                 parent_call_id: None,
             });
         }
+        blocks
     }
+}
 
+pub(super) struct ChatDecoder;
+
+impl ChatDecoder {
     pub(super) fn record(value: &serde_json::Value) -> Vec<Message> {
         if value.get("isMeta").and_then(serde_json::Value::as_bool) == Some(true)
             || value
@@ -146,9 +162,12 @@ impl ChatDecoder {
             blocks.push(AssistantBlock::Thinking(reasoning.into()));
         }
         if let Some(content) = content {
-            Self::decode_content_blocks(content, &mut text, &mut blocks, &mut results);
+            let decoded = ContentBlocks::from(content);
+            text.extend(decoded.text);
+            blocks.extend(decoded.blocks);
+            results.extend(decoded.results);
         }
-        Self::decode_tool_calls(message, &mut blocks);
+        blocks.extend(Vec::<AssistantBlock>::from(ToolCalls(message)));
         let text = text.join("\n");
         let mut messages = Vec::new();
         match role {

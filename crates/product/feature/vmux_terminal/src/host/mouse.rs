@@ -143,7 +143,7 @@ impl MousePress<'_> {
         }
         vec![ClientMessage::ProcessInput {
             process_id,
-            data: SgrMouse(event).encode(),
+            data: Vec::from(SgrMouse(event)),
         }]
     }
 
@@ -162,11 +162,7 @@ impl MousePress<'_> {
                     && (previous.row as i32 - event.row as i32).abs()
                         <= Self::MULTI_CLICK_CELL_TOLERANCE =>
             {
-                if previous.count >= 3 {
-                    1
-                } else {
-                    previous.count + 1
-                }
+                (previous.count % 3) + 1
             }
             _ => 1,
         };
@@ -180,58 +176,47 @@ impl MousePress<'_> {
         self.0.drag_visual_active = false;
         self.0.last_extend_cell = Some((event.col, event.row));
 
+        self.0.pending_anchor = (count == 1 && !shift).then_some((event.col, event.row));
         match count {
-            1 if shift => {
-                self.0.pending_anchor = None;
-                ClientMessage::ExtendSelectionTo {
-                    process_id,
-                    col: event.col,
-                    row: event.row,
-                }
-            }
-            1 => {
-                self.0.pending_anchor = Some((event.col, event.row));
-                ClientMessage::SetSelection {
-                    process_id,
-                    range: None,
-                }
-            }
-            2 => {
-                self.0.pending_anchor = None;
-                ClientMessage::SelectWordAt {
-                    process_id,
-                    col: event.col,
-                    row: event.row,
-                }
-            }
-            _ => {
-                self.0.pending_anchor = None;
-                ClientMessage::SelectLineAt {
-                    process_id,
-                    row: event.row,
-                }
-            }
+            1 if shift => ClientMessage::ExtendSelectionTo {
+                process_id,
+                col: event.col,
+                row: event.row,
+            },
+            1 => ClientMessage::SetSelection {
+                process_id,
+                range: None,
+            },
+            2 => ClientMessage::SelectWordAt {
+                process_id,
+                col: event.col,
+                row: event.row,
+            },
+            _ => ClientMessage::SelectLineAt {
+                process_id,
+                row: event.row,
+            },
         }
     }
 }
 
 struct SgrMouse<'a>(&'a TermMouseEvent);
 
-impl SgrMouse<'_> {
-    fn encode(&self) -> Vec<u8> {
-        let mut button = u32::from(self.0.button) + if self.0.moving { 32 } else { 0 };
-        if self.0.modifiers & MOD_SHIFT != 0 {
+impl From<SgrMouse<'_>> for Vec<u8> {
+    fn from(mouse: SgrMouse<'_>) -> Self {
+        let mut button = u32::from(mouse.0.button) + if mouse.0.moving { 32 } else { 0 };
+        if mouse.0.modifiers & MOD_SHIFT != 0 {
             button += 4;
         }
-        if self.0.modifiers & MOD_ALT != 0 {
+        if mouse.0.modifiers & MOD_ALT != 0 {
             button += 8;
         }
-        if self.0.modifiers & MOD_CTRL != 0 {
+        if mouse.0.modifiers & MOD_CTRL != 0 {
             button += 16;
         }
-        let suffix = if self.0.pressed { 'M' } else { 'm' };
-        let col = u32::from(self.0.col) + 1;
-        let row = u32::from(self.0.row) + 1;
+        let suffix = if mouse.0.pressed { 'M' } else { 'm' };
+        let col = u32::from(mouse.0.col) + 1;
+        let row = u32::from(mouse.0.row) + 1;
         format!("\x1b[<{button};{col};{row}{suffix}").into_bytes()
     }
 }
@@ -492,7 +477,7 @@ mod tests {
         let mut event = MouseTest::event(u8::MAX, u16::MAX, u16::MAX, true, true);
         event.modifiers = MOD_SHIFT | MOD_ALT | MOD_CTRL;
         assert_eq!(
-            SgrMouse(&event).encode(),
+            Vec::from(SgrMouse(&event)),
             format!(
                 "\x1b[<315;{};{}M",
                 u32::from(u16::MAX) + 1,

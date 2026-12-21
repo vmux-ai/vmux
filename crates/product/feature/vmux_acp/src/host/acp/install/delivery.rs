@@ -59,13 +59,13 @@ fn resolve(
                     &result.login_env,
                     agent.path_prepend.clone(),
                 )
-                .into_inner(),
+                .into(),
             }),
             Err(_) if !key.fallback_command.is_empty() => Ok(AcpLaunch {
                 command: key.fallback_command.clone(),
                 args: key.fallback_args.clone(),
                 env: AcpEnvironment::build(key.fallback_env.clone(), &result.login_env, None)
-                    .into_inner(),
+                    .into(),
             }),
             Err(error) => Err(error.clone()),
         };

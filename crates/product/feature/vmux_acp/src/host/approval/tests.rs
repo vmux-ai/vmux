@@ -112,9 +112,10 @@ impl Fixture {
         let Ok(bytes) = std::fs::read(&self.path) else {
             return false;
         };
-        let Ok(records) = crate::approval::codec::Codec::decode(&bytes) else {
+        let Ok(codec) = crate::approval::codec::Codec::try_from(bytes.as_slice()) else {
             return false;
         };
+        let records = Vec::from(codec);
         records
             .iter()
             .any(|(stored_agent, _, stored_tool)| stored_agent == agent && stored_tool == tool)
@@ -218,8 +219,12 @@ fn failed_initial_read_preserves_the_file_and_retry_merges_other_agents() {
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    let repaired =
-        crate::approval::codec::Codec::encode(vec![("other", &namespace, "other_tool")]).unwrap();
+    let repaired = Vec::try_from(crate::approval::codec::Codec::from(vec![(
+        "other",
+        namespace.as_str(),
+        "other_tool",
+    )]))
+    .unwrap();
     std::fs::write(&fixture.path, &repaired).unwrap();
     fixture.app.world_mut().entity_mut(session).insert((
         RunState::AwaitingApproval,
@@ -231,8 +236,10 @@ fn failed_initial_read_preserves_the_file_and_retry_merges_other_agents() {
     ));
     fixture.reply(session, "retry", ApprovalDecision::AllowAlways);
     fixture.wait(|fixture| fixture.saved("one", "edit"));
-    let stored =
-        crate::approval::codec::Codec::decode(&std::fs::read(&fixture.path).unwrap()).unwrap();
+    let stored = Vec::from(
+        crate::approval::codec::Codec::try_from(std::fs::read(&fixture.path).unwrap().as_slice())
+            .unwrap(),
+    );
     assert!(stored.iter().any(|(agent, _, _)| agent == "one"));
     assert!(stored.iter().any(|(agent, scope, tool)| agent == "other"
         && scope == &namespace
@@ -297,10 +304,10 @@ fn noncanonical_legacy_keys_do_not_broaden_authorization_during_loading() {
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    let input = crate::approval::codec::Codec::encode(vec![
-        ("ONE", &namespace, "edit"),
-        ("one", &namespace, "mcp.vmux.run"),
-    ])
+    let input = Vec::try_from(crate::approval::codec::Codec::from(vec![
+        ("ONE", namespace.as_str(), "edit"),
+        ("one", namespace.as_str(), "mcp.vmux.run"),
+    ]))
     .unwrap();
     std::fs::write(&fixture.path, input).unwrap();
     fixture.install();
