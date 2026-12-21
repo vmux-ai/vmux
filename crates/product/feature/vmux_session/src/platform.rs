@@ -13,6 +13,8 @@ pub(crate) use fallback::Host;
 pub(crate) use linux::Host;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::Host;
+#[cfg(all(host, feature = "app"))]
+pub(crate) use media::MediaPlatform;
 #[cfg(windows)]
 pub(crate) use windows::Host;
 
@@ -22,8 +24,14 @@ mod fallback;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(all(host, feature = "app"))]
+mod media;
+#[cfg(all(host, feature = "thumbnail"))]
+pub(crate) mod thumbnail;
 #[cfg(all(unix, host, any(feature = "app", feature = "thumbnail")))]
 mod unix;
+#[cfg(all(host, feature = "app"))]
+pub(crate) mod video;
 #[cfg(windows)]
 mod windows;
 

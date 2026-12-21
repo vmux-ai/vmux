@@ -5,6 +5,7 @@ use vmux_ecs::profile::CurrentProfile;
 use super::OnboardingPhase;
 use crate::onboarding::{AgentOption, SetupReply};
 use crate::preferences::codec::{StoredOnboarding, StoredSetupReply};
+use crate::preferences::file::FileJob;
 
 pub(super) struct DraftPlugin;
 
@@ -153,7 +154,7 @@ fn load(profile: CurrentProfile, mut commands: Commands) {
     let draft = match profile.paths() {
         Some(paths) => {
             let path = paths.storage().session_preferences();
-            match crate::driver::preferences::OnboardingFile::load_onboarding(&path) {
+            match FileJob::load_onboarding(&path) {
                 Ok(stored) => Draft::from(stored),
                 Err(error) => {
                     tracing::warn!("agent setup could not be loaded: {error}");
@@ -207,10 +208,7 @@ fn save(profile: CurrentProfile, mut drafts: Query<&mut Draft>) {
         return;
     };
     let stored = StoredOnboarding::from(&*draft);
-    let result = crate::driver::preferences::OnboardingFile::save_onboarding(
-        &paths.storage().session_preferences(),
-        &stored,
-    );
+    let result = FileJob::save_onboarding(&paths.storage().session_preferences(), &stored);
     match result {
         Ok(()) => draft.dirty = false,
         Err(error) => tracing::warn!("agent setup could not be saved: {error}"),

@@ -81,15 +81,15 @@ const RETIRED_JSON_MIGRATION_OWNERS: &[(&str, &str)] = &[
     ("crates/sdk/vmux_profile/src/storage.rs", "settings.json"),
     ("crates/sdk/vmux_profile/src/remote_app.rs", "pairing.json"),
     (
-        "crates/product/feature/vmux_session/src/driver/preferences.rs",
+        "crates/product/feature/vmux_session/src/preferences/file.rs",
         "agent-models.json",
     ),
     (
-        "crates/product/feature/vmux_session/src/driver/preferences.rs",
+        "crates/product/feature/vmux_session/src/preferences/file.rs",
         "agent-modes.json",
     ),
     (
-        "crates/product/feature/vmux_session/src/driver/preferences.rs",
+        "crates/product/feature/vmux_session/src/preferences/file.rs",
         "onboarding.json",
     ),
 ];

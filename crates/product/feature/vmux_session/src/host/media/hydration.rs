@@ -5,6 +5,8 @@ use bevy_tasks::{IoTaskPool, Task};
 
 use super::super::session::ChatAttachmentProjection;
 use crate::event::{ChatAttachment, ChatItem, ChatSnapshot, ChatTranscriptState};
+use crate::platform::video::Source as VideoSource;
+use crate::platform::{Host, MediaPlatform};
 
 #[derive(Component)]
 pub(crate) struct ChatAttachmentTask {
@@ -17,7 +19,7 @@ pub(crate) struct ChatAttachmentTask {
 #[derive(Default)]
 pub(super) struct AttachmentResult {
     pub(super) attachments: Vec<ChatAttachment>,
-    pub(super) videos: std::collections::HashMap<String, crate::driver::video::Source>,
+    pub(super) videos: std::collections::HashMap<String, VideoSource>,
 }
 
 #[derive(Clone, Copy)]
@@ -54,11 +56,11 @@ impl AttachmentTasks<'_, '_> {
                     && vmux_api::media::MediaKind::from_path(&path.to_string_lossy())
                         == Some(vmux_api::media::MediaKind::Video)
                 {
-                    let local = crate::driver::video::Source::path(&path.to_string_lossy());
+                    let local = VideoSource::path(&path.to_string_lossy());
                     let Some(mut attachment) = AttachmentMedia(&local).read_attachment() else {
                         continue;
                     };
-                    let Ok(source) = crate::driver::video::Source::open(&local) else {
+                    let Ok(source) = VideoSource::open(&local) else {
                         continue;
                     };
                     attachment.path = path.to_string_lossy().into_owned();
@@ -210,7 +212,7 @@ impl AttachmentMedia<'_> {
     }
 
     fn read_attachment(self) -> Option<ChatAttachment> {
-        let size = crate::driver::media::MediaFsIo::file_size(self.0)?;
+        let size = Host::file_size(self.0)?;
         let name = self.0.file_name()?.to_string_lossy().into_owned();
         let mime_type = self.mime();
         Some(ChatAttachment {

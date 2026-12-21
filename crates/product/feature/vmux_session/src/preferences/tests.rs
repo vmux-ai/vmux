@@ -610,8 +610,7 @@ fn legacy_models_modes_and_onboarding_migrate_into_single_session_preferences_ro
     .unwrap();
 
     let canonical = directory.path().join("session-preferences.ron");
-    let onboarding =
-        crate::driver::preferences::OnboardingFile::load_onboarding(&canonical).unwrap();
+    let onboarding = crate::preferences::file::FileJob::load_onboarding(&canonical).unwrap();
     assert_eq!(onboarding.agent_id, "claude");
     assert!(onboarding.setup_started);
     assert!(canonical.is_file());
@@ -626,7 +625,7 @@ fn legacy_models_modes_and_onboarding_migrate_into_single_session_preferences_ro
 
     let mut updated = onboarding.clone();
     updated.paused = true;
-    crate::driver::preferences::OnboardingFile::save_onboarding(&canonical, &updated).unwrap();
+    crate::preferences::file::FileJob::save_onboarding(&canonical, &updated).unwrap();
 
     let stored = super::codec::StoredSessionPreferences::try_from(
         std::fs::read(&canonical).unwrap().as_slice(),

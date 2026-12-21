@@ -2,6 +2,7 @@ use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
 use crate::event::{ChatMediaEntries, ChatMediaEntry};
+use crate::platform::{Host, MediaPlatform};
 
 pub(crate) struct ComposerFileQuery {
     root: PathBuf,
@@ -22,9 +23,7 @@ impl ComposerFileQuery {
             .trim_start_matches("./")
             .to_ascii_lowercase();
         let mut hits = Vec::new();
-        for (path, relative, is_dir) in
-            crate::driver::media::MediaFsIo::walk_composer_files(&self.root, Self::MAX_SCAN)
-        {
+        for (path, relative, is_dir) in Host::walk_composer_files(&self.root, Self::MAX_SCAN) {
             let Some(rank) = ComposerFileHit::rank(&relative, is_dir, &query) else {
                 continue;
             };

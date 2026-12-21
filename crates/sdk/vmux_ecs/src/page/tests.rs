@@ -218,7 +218,7 @@ fn packaged_page_root_uses_resources_webview_host_dir() {
     let host_dir = root.join("webview-apps").join("terminal");
     std::fs::create_dir_all(&host_dir).unwrap();
 
-    let found = PageAssets::packaged_root(Some(&root), "terminal");
+    let found = Host::packaged_root(Some(&root), "terminal");
 
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!(found, Some(host_dir));
@@ -232,7 +232,7 @@ fn packaged_page_root_ignores_missing_host_dir() {
     ));
     std::fs::create_dir_all(&root).unwrap();
 
-    let found = PageAssets::packaged_root(Some(&root), "terminal");
+    let found = Host::packaged_root(Some(&root), "terminal");
 
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!(found, None);
@@ -300,7 +300,7 @@ fn registered_hosts_fall_back_to_the_stylesheet_bundle() {
     };
 
     assert_eq!(
-        PageAssets::root(&manifest, None),
+        Host::page_root(&manifest, None),
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../vmux_ui/dist")
     );
 }
@@ -314,7 +314,7 @@ fn packaged_page_root_falls_back_to_shared_webview_dist() {
     let shared = root.join("webview-apps").join("_shared");
     std::fs::create_dir_all(&shared).unwrap();
 
-    let found = PageAssets::packaged_root(Some(&root), "history");
+    let found = Host::packaged_root(Some(&root), "history");
 
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!(found, Some(shared));
@@ -324,7 +324,7 @@ fn packaged_page_root_falls_back_to_shared_webview_dist() {
 fn macos_resources_dir_resolves_from_bundle_executable() {
     let exe = Path::new("/Applications/Vmux.app/Contents/MacOS/Vmux");
 
-    let resources = PageAssets::resources_from_exe(exe);
+    let resources = Host::resources_from_exe(exe);
 
     assert_eq!(
         resources,

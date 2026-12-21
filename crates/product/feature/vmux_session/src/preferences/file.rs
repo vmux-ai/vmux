@@ -3,13 +3,14 @@ use std::fs::TryLockError;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use vmux_ecs::time::Clock;
 use vmux_job::Job;
 use vmux_path::{AtomicFile, BoundedFile, FileLock};
 
-use crate::preferences::codec::{
+use super::codec::{
     SectionUpdate, StoredMode, StoredModel, StoredOnboarding, StoredSessionPreferences,
 };
-use crate::preferences::{Content, FilePath, Kind};
+use super::{Content, FilePath, Kind};
 
 const LEGACY_MODELS_FILE: &str = "agent-models.json";
 const LEGACY_MODES_FILE: &str = "agent-modes.json";
@@ -25,6 +26,7 @@ pub(crate) struct FileJob {
 impl FileJob {
     const LOCK_TIMEOUT: Duration = Duration::from_secs(2);
     const INTERACTIVE_LOCK_TIMEOUT: Duration = Duration::from_millis(50);
+    const ONBOARDING_MAX_BYTES: u64 = 256 * 1024;
 
     pub(crate) fn read(path: &FilePath, kind: Kind) -> Self {
         Self {
@@ -42,10 +44,6 @@ impl FileJob {
         }
     }
 
-    fn execute(&self) -> Result<Content, String> {
-        self.execute_until(Instant::now() + Self::LOCK_TIMEOUT)
-    }
-
     pub(crate) fn execute_until(&self, deadline: Instant) -> Result<Content, String> {
         if vmux_job::BlockingCancellation::canceled() {
             return Err("preference IO canceled before dispatch".to_string());
@@ -54,7 +52,7 @@ impl FileJob {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let _guard = Self::open_and_acquire_lock(
             &self.path,
-            deadline.min(Instant::now() + Self::LOCK_TIMEOUT),
+            deadline.min(Clock::real().deadline(Self::LOCK_TIMEOUT)),
         )?;
         if vmux_job::BlockingCancellation::canceled() {
             return Err("preference IO canceled before file access".to_string());
@@ -79,6 +77,84 @@ impl FileJob {
         Ok(Content::from_store(self.kind, store))
     }
 
+    pub(crate) fn load_onboarding(path: &Path) -> Result<StoredOnboarding, String> {
+        let Some(parent) = path.parent() else {
+            return Ok(StoredOnboarding::default());
+        };
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        let _guard = Self::open_and_acquire_lock(
+            path,
+            Clock::real().deadline(Self::INTERACTIVE_LOCK_TIMEOUT),
+        )?;
+        let job = Self::read(&FilePath(path.to_path_buf()), Kind::Models);
+        let (store, _) = job.load_or_migrate_unlocked(path, None)?;
+        Ok(store.onboarding)
+    }
+
+    pub(crate) fn save_onboarding(
+        path: &Path,
+        onboarding: &StoredOnboarding,
+    ) -> Result<(), String> {
+        let Some(parent) = path.parent() else {
+            return Err("session preferences file has no parent".into());
+        };
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        let _guard = Self::open_and_acquire_lock(
+            path,
+            Clock::real().deadline(Self::INTERACTIVE_LOCK_TIMEOUT),
+        )?;
+        let job = Self::read(&FilePath(path.to_path_buf()), Kind::Models);
+        let (mut store, complete) = job.load_or_migrate_unlocked(path, None)?;
+        if !complete {
+            return Err(
+                "cannot save onboarding while legacy session preferences migration is unresolved"
+                    .into(),
+            );
+        }
+        store.onboarding = onboarding.clone();
+        let bytes = Vec::<u8>::try_from(&store)?;
+        AtomicFile::write(path, &bytes).map_err(|error| error.to_string())
+    }
+
+    #[cfg(test)]
+    fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
+        BoundedFile::read_regular(path, Self::ONBOARDING_MAX_BYTES)
+    }
+}
+
+impl Job for FileJob {
+    type Output = Result<Content, String>;
+
+    fn run(self) -> Self::Output {
+        self.execute_until(Clock::real().deadline(Self::LOCK_TIMEOUT))
+    }
+}
+
+trait PreferenceStorageIo {
+    fn open_and_acquire_lock(path: &Path, deadline: Instant) -> Result<std::fs::File, String>;
+
+    fn load_or_migrate_unlocked(
+        &self,
+        path: &Path,
+        strict_kind: Option<Kind>,
+    ) -> Result<(StoredSessionPreferences, bool), String>;
+
+    fn read_legacy_section<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &Path,
+        max_bytes: u64,
+        strict: bool,
+    ) -> Result<Option<Option<T>>, String>;
+
+    fn migrate_legacy_unlocked(
+        &self,
+        parent: &Path,
+        canonical: &Path,
+        strict_kind: Option<Kind>,
+    ) -> Result<(StoredSessionPreferences, bool), String>;
+}
+
+impl PreferenceStorageIo for FileJob {
     fn open_and_acquire_lock(path: &Path, deadline: Instant) -> Result<std::fs::File, String> {
         let parent = path.parent().ok_or("preference file has no parent")?;
         let name = path
@@ -87,11 +163,12 @@ impl FileJob {
             .to_string_lossy();
         let lock_path = parent.join(format!(".{name}.lock"));
         let lock = FileLock::open_regular(&lock_path).map_err(|error| error.to_string())?;
+        let clock = Clock::real();
         loop {
             if vmux_job::BlockingCancellation::canceled() {
                 return Err("preference IO canceled while waiting for the file lock".to_string());
             }
-            if Instant::now() >= deadline {
+            if clock.now() >= deadline {
                 return Err("preference file lock timed out".to_string());
             }
             match lock.try_lock() {
@@ -175,7 +252,7 @@ impl FileJob {
         )?;
         let onboarding = self.read_legacy_section::<StoredOnboarding>(
             &onboarding_path,
-            OnboardingFile::MAX_BYTES,
+            Self::ONBOARDING_MAX_BYTES,
             false,
         )?;
         if models.is_none() && modes.is_none() && onboarding.is_none() {
@@ -225,64 +302,6 @@ impl FileJob {
     }
 }
 
-impl Job for FileJob {
-    type Output = Result<Content, String>;
-
-    fn run(self) -> Self::Output {
-        self.execute()
-    }
-}
-
-pub(crate) struct OnboardingFile;
-
-impl OnboardingFile {
-    pub(crate) const MAX_BYTES: u64 = 256 * 1024;
-
-    #[cfg(test)]
-    pub(crate) fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
-        BoundedFile::read_regular(path, Self::MAX_BYTES)
-    }
-
-    pub(crate) fn load_onboarding(path: &Path) -> Result<StoredOnboarding, String> {
-        let Some(parent) = path.parent() else {
-            return Ok(StoredOnboarding::default());
-        };
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        let _guard = FileJob::open_and_acquire_lock(
-            path,
-            Instant::now() + FileJob::INTERACTIVE_LOCK_TIMEOUT,
-        )?;
-        let job = FileJob::read(&FilePath(path.to_path_buf()), Kind::Models);
-        let (store, _) = job.load_or_migrate_unlocked(path, None)?;
-        Ok(store.onboarding)
-    }
-
-    pub(crate) fn save_onboarding(
-        path: &Path,
-        onboarding: &StoredOnboarding,
-    ) -> Result<(), String> {
-        let Some(parent) = path.parent() else {
-            return Err("session preferences file has no parent".into());
-        };
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        let _guard = FileJob::open_and_acquire_lock(
-            path,
-            Instant::now() + FileJob::INTERACTIVE_LOCK_TIMEOUT,
-        )?;
-        let job = FileJob::read(&FilePath(path.to_path_buf()), Kind::Models);
-        let (mut store, complete) = job.load_or_migrate_unlocked(path, None)?;
-        if !complete {
-            return Err(
-                "cannot save onboarding while legacy session preferences migration is unresolved"
-                    .into(),
-            );
-        }
-        store.onboarding = onboarding.clone();
-        let bytes = Vec::<u8>::try_from(&store)?;
-        AtomicFile::write(path, &bytes).map_err(|error| error.to_string())
-    }
-}
-
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -292,26 +311,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let regular = dir.path().join("session-preferences.ron");
         std::fs::write(&regular, b"(version: 1)\n").unwrap();
-        assert_eq!(
-            OnboardingFile::read_bounded(&regular).unwrap(),
-            b"(version: 1)\n"
-        );
+        assert_eq!(FileJob::read_bounded(&regular).unwrap(), b"(version: 1)\n");
 
         let link = dir.path().join("link.ron");
         std::os::unix::fs::symlink(&regular, &link).unwrap();
-        assert!(OnboardingFile::read_bounded(&link).is_err());
+        assert!(FileJob::read_bounded(&link).is_err());
 
         let fifo = dir.path().join("pipe.ron");
         let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-        assert!(OnboardingFile::read_bounded(&fifo).is_err());
+        assert!(FileJob::read_bounded(&fifo).is_err());
 
         let oversized = dir.path().join("huge.ron");
         std::fs::write(
             &oversized,
-            vec![b'a'; OnboardingFile::MAX_BYTES as usize + 1],
+            vec![b'a'; FileJob::ONBOARDING_MAX_BYTES as usize + 1],
         )
         .unwrap();
-        assert!(OnboardingFile::read_bounded(&oversized).is_err());
+        assert!(FileJob::read_bounded(&oversized).is_err());
     }
 }

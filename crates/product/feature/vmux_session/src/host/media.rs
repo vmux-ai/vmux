@@ -15,7 +15,6 @@ use search::ComposerFileQuery;
 use super::session::ChatAttachmentProjection;
 use super::session::{ChatMediaProjection, SessionView, SessionViews};
 use crate as vmux_session;
-use crate::driver::media::MediaFsIo;
 use crate::event::{
     ChatAttachPaths, ChatMediaEntries, ChatMediaListRequest, ChatMediaQueryRequest, ChatPasteMedia,
     ChatPickFiles, ChatRemoveAttachment,
@@ -24,6 +23,7 @@ use crate::event::{
 use crate::event::{
     ChatAttachment, ChatAttachments, ChatItem, ChatMediaEntry, ChatSnapshot, ChatTranscriptState,
 };
+use crate::platform::{Host, MediaPlatform};
 use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget};
 use vmux_window::dialog::{FilePickRequest, FilePickResult, NativeDialogPlugin, NativeDialogSet};
 
@@ -127,7 +127,7 @@ fn list_request(
     let request = trigger.event().payload.clone();
     let waker = wake.as_deref().map(|wake| wake.0.clone());
     let task = IoTaskPool::get().spawn(async move {
-        let entries = MediaFsIo::chat_media_entries(request.request_id, request.query);
+        let entries = Host::chat_media_entries(request.request_id, request.query);
         if let Some(waker) = waker {
             waker.wake();
         }
@@ -233,7 +233,7 @@ fn finish_pick_files(
 }
 
 fn paste(trigger: On<vmux_ecs::UiEvent<ChatPasteMedia>>, mut tasks: AttachmentTasks) {
-    let Some(path) = MediaFsIo::clipboard_image_path() else {
+    let Some(path) = Host::clipboard_image_path() else {
         return;
     };
     tasks.selected(trigger.event().page, vec![path]);
@@ -272,7 +272,7 @@ fn drain_list_tasks(
         {
             let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
             let task = IoTaskPool::get().spawn(async move {
-                let result = MediaFsIo::chat_media_previews(entries);
+                let result = Host::chat_media_previews(entries);
                 if let Some(wake) = wake {
                     wake.wake();
                 }
@@ -602,7 +602,7 @@ mod tests {
         let mut tiff = std::io::Cursor::new(Vec::new());
         image.write_to(&mut tiff, image::ImageFormat::Tiff).unwrap();
 
-        let png = MediaFsIo::tiff_to_png(&tiff.into_inner()).unwrap();
+        let png = Host::tiff_to_png(&tiff.into_inner()).unwrap();
         let decoded = image::load_from_memory_with_format(&png, image::ImageFormat::Png).unwrap();
 
         assert_eq!((decoded.width(), decoded.height()), (4, 3));

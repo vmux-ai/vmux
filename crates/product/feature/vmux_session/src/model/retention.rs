@@ -57,6 +57,7 @@ struct ArchiveWritePending {
     in_flight: u64,
 }
 
+#[cfg(feature = "app")]
 #[derive(SystemParam)]
 pub(crate) struct ArchiveWrites<'w, 's> {
     pending: Query<
@@ -88,6 +89,7 @@ pub(crate) struct ArchiveWrites<'w, 's> {
     removed: RemovedComponents<'w, 's, ArchiveWritePending>,
 }
 
+#[cfg(feature = "app")]
 impl ArchiveWrites<'_, '_> {
     pub(crate) fn is_changed(&mut self) -> bool {
         let removed = self.removed.read().count() > 0;

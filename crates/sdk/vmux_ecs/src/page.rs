@@ -31,7 +31,7 @@ pub use manifest::{
 pub use route::{PageRoute, PageRoutePlugin};
 
 use crate::KeyboardOwner;
-use crate::driver::page::PageAssets;
+use crate::platform::{Host, PageAssetsPlatform};
 
 mod history;
 mod hosted_ui;
@@ -202,14 +202,14 @@ fn embed_static_assets(
     let Some(mut reg) = registry else {
         return;
     };
-    let resources_dir = PageAssets::current_resources();
+    let resources_dir = Host::current_resources();
     for manifest in &manifests {
-        let bundle_root = PageAssets::root(manifest, resources_dir.as_deref());
+        let bundle_root = Host::page_root(manifest, resources_dir.as_deref());
         if !bundle_root.is_dir() {
             tracing::warn!("PagePlugin: skip {:?}: not a directory", bundle_root);
             continue;
         }
-        if let Err(e) = PageAssets::embed(&mut reg, manifest, &bundle_root) {
+        if let Err(e) = Host::embed_page_assets(&mut reg, manifest, &bundle_root) {
             tracing::error!("PagePlugin: failed to embed {:?}: {e}", bundle_root);
         }
     }

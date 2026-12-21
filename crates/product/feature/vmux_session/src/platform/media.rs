@@ -2,17 +2,12 @@ use std::path::{Path, PathBuf};
 
 use ignore::WalkBuilder;
 
+use super::{Host, SessionPlatform};
 use crate::event::{ChatMediaEntries, ChatMediaEntry};
 use crate::host::media::hydration::ChatAttachmentTask;
-use crate::platform::{Host, SessionPlatform};
 
-pub(crate) struct MediaFsIo;
-
-impl MediaFsIo {
-    pub(crate) fn walk_composer_files(
-        root: &Path,
-        max_scan: usize,
-    ) -> Vec<(PathBuf, String, bool)> {
+pub(crate) trait MediaPlatform: SessionPlatform {
+    fn walk_composer_files(root: &Path, max_scan: usize) -> Vec<(PathBuf, String, bool)> {
         let mut results = Vec::new();
         let walk = WalkBuilder::new(root)
             .hidden(true)
@@ -44,13 +39,13 @@ impl MediaFsIo {
         results
     }
 
-    pub(crate) fn file_size(path: &Path) -> Option<u64> {
+    fn file_size(path: &Path) -> Option<u64> {
         let metadata = std::fs::symlink_metadata(path).ok()?;
         (!metadata.file_type().is_symlink() && metadata.file_type().is_file())
             .then_some(metadata.len())
     }
 
-    pub(crate) fn chat_media_entries(request_id: u64, query: String) -> ChatMediaEntries {
+    fn chat_media_entries(request_id: u64, query: String) -> ChatMediaEntries {
         let Some((home, directory, filter)) = Self::resolve_media_directory(&query) else {
             return ChatMediaEntries {
                 request_id,
@@ -175,7 +170,7 @@ impl MediaFsIo {
             .then_some((home, directory, filter))
     }
 
-    pub(crate) fn chat_media_previews(mut response: ChatMediaEntries) -> ChatMediaEntries {
+    fn chat_media_previews(mut response: ChatMediaEntries) -> ChatMediaEntries {
         let mut remaining_thumbnail_bytes = ChatAttachmentTask::THUMBNAIL_TOTAL_LIMIT;
         for entry in &mut response.entries {
             if entry.is_dir || !entry.mime_type.starts_with("image/") {
@@ -200,14 +195,14 @@ impl MediaFsIo {
         response
     }
 
-    pub(crate) fn tiff_to_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    fn tiff_to_png(bytes: &[u8]) -> Option<Vec<u8>> {
         let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Tiff).ok()?;
         let mut output = std::io::Cursor::new(Vec::new());
         image.write_to(&mut output, image::ImageFormat::Png).ok()?;
         Some(output.into_inner())
     }
 
-    pub(crate) fn clipboard_image_path() -> Option<PathBuf> {
+    fn clipboard_image_path() -> Option<PathBuf> {
         if let Some(path) = vmux_ecs::clipboard::Clipboard::image_file_path() {
             return Some(PathBuf::from(path));
         }
@@ -237,7 +232,9 @@ impl MediaFsIo {
         if meta.file_type().is_symlink() || !meta.is_dir() {
             return None;
         }
-        Host::restrict_directory(&directory).ok()?;
+        Self::restrict_directory(&directory).ok()?;
         Some(directory)
     }
 }
+
+impl MediaPlatform for Host {}

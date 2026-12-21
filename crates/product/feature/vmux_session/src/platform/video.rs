@@ -1,12 +1,12 @@
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::fs::{File, OpenOptions};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
-use crate::platform::{Host, SessionPlatform};
+use super::{Host, SessionPlatform};
 
 #[derive(Clone)]
 pub(crate) struct Source(Arc<RegisteredFile>);
@@ -26,19 +26,19 @@ struct Server {
 static SERVER: OnceLock<Result<Server, String>> = OnceLock::new();
 
 impl Source {
-    pub(crate) fn open(path: &Path) -> std::io::Result<Self> {
+    pub(crate) fn open(path: &Path) -> io::Result<Self> {
         let server = Server::shared()?;
-        let mut options = std::fs::OpenOptions::new();
+        let mut options = OpenOptions::new();
         options.read(true);
         Host::prepare_regular_read(path, &mut options)?;
         let file = options.open(path)?;
         let metadata = file.metadata()?;
         if !metadata.file_type().is_file() {
-            return Err(std::io::Error::other("video source is not a file"));
+            return Err(io::Error::other("video source is not a file"));
         }
         let mime = vmux_api::media::MediaKind::mime(&path.to_string_lossy())
             .filter(|mime| mime.starts_with("video/"))
-            .ok_or_else(|| std::io::Error::other("unsupported video source"))?;
+            .ok_or_else(|| io::Error::other("unsupported video source"))?;
         let mime = if path
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("mov"))
@@ -80,15 +80,15 @@ impl Source {
 }
 
 impl Server {
-    fn shared() -> std::io::Result<&'static Self> {
+    fn shared() -> io::Result<&'static Self> {
         match SERVER.get_or_init(|| Self::start().map_err(|error| error.to_string())) {
             Ok(server) => Ok(server),
-            Err(error) => Err(std::io::Error::other(error.clone())),
+            Err(error) => Err(io::Error::other(error.clone())),
         }
     }
 
-    fn start() -> std::io::Result<Self> {
-        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+    fn start() -> io::Result<Self> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let port = listener.local_addr()?.port();
         let files = Arc::new(Mutex::new(HashMap::new()));
         static RUNTIME: OnceLock<vmux_ecs::TokioRuntime> = OnceLock::new();
@@ -109,32 +109,39 @@ impl Server {
         mut stream: TcpStream,
         port: u16,
         files: &Mutex<HashMap<String, Weak<RegisteredFile>>>,
-    ) -> std::io::Result<()> {
+    ) -> io::Result<()> {
         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
         stream.set_write_timeout(Some(Duration::from_secs(15)))?;
-        let Some((method, target, range, host)) = Self::read_request(&mut stream)? else {
+        let Some(request) = VideoRequest::read(&mut stream)? else {
             return Ok(());
         };
-        if host != format!("127.0.0.1:{port}") {
-            return Self::error(&mut stream, 403, "Forbidden");
+        if request.host != format!("127.0.0.1:{port}") {
+            return VideoRequest::write_error(&mut stream, 403, "Forbidden");
         }
-        if method != "GET" && method != "HEAD" {
-            return Self::error(&mut stream, 405, "Method Not Allowed");
+        if request.method != "GET" && request.method != "HEAD" {
+            return VideoRequest::write_error(&mut stream, 405, "Method Not Allowed");
         }
         let source = files
             .lock()
             .unwrap_or_else(|error| error.into_inner())
-            .get(target.strip_prefix('/').unwrap_or_default())
+            .get(request.target.strip_prefix('/').unwrap_or_default())
             .and_then(Weak::upgrade);
         let Some(source) = source else {
-            return Self::error(&mut stream, 404, "Not Found");
+            return VideoRequest::write_error(&mut stream, 404, "Not Found");
         };
-        Self::write_response(&mut stream, &method, range.as_deref(), &source)
+        request.write_response(&mut stream, &source)
     }
+}
 
-    fn read_request(
-        stream: &mut TcpStream,
-    ) -> std::io::Result<Option<(String, String, Option<String>, String)>> {
+struct VideoRequest {
+    method: String,
+    target: String,
+    range: Option<String>,
+    host: String,
+}
+
+impl VideoRequest {
+    fn read(stream: &mut TcpStream) -> io::Result<Option<Self>> {
         let mut request = BufReader::new((&*stream).take(16 * 1024));
         let mut line = String::new();
         request.read_line(&mut line)?;
@@ -146,14 +153,14 @@ impl Server {
         loop {
             line.clear();
             if request.read_line(&mut line)? == 0 {
-                Self::error(stream, 400, "Bad Request")?;
+                Self::write_error(stream, 400, "Bad Request")?;
                 return Ok(None);
             }
             if line == "\r\n" {
                 break;
             }
             let Some((name, value)) = line.split_once(':') else {
-                Self::error(stream, 400, "Bad Request")?;
+                Self::write_error(stream, 400, "Bad Request")?;
                 return Ok(None);
             };
             if name.eq_ignore_ascii_case("range") {
@@ -163,23 +170,23 @@ impl Server {
                 host = value.trim().to_string();
             }
         }
-        Ok(Some((method, target, range, host)))
+        Ok(Some(Self {
+            method,
+            target,
+            range,
+            host,
+        }))
     }
 
-    fn write_response(
-        stream: &mut TcpStream,
-        method: &str,
-        range: Option<&str>,
-        source: &RegisteredFile,
-    ) -> std::io::Result<()> {
-        let selected = if method == "HEAD" {
+    fn write_response(&self, stream: &mut TcpStream, source: &RegisteredFile) -> io::Result<()> {
+        let selected = if self.method == "HEAD" {
             Ok(ByteRange {
                 start: 0,
                 length: source.size,
                 partial: false,
             })
         } else {
-            ByteRange::parse(range, source.size)
+            ByteRange::parse(self.range.as_deref(), source.size)
         };
         let Ok(selected) = selected else {
             return write!(
@@ -188,16 +195,15 @@ impl Server {
                 source.size
             );
         };
+        let status = if selected.partial {
+            "206 Partial Content"
+        } else {
+            "200 OK"
+        };
         write!(
             stream,
-            "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nCache-Control: no-store\r\nConnection: close\r\n",
-            if selected.partial {
-                "206 Partial Content"
-            } else {
-                "200 OK"
-            },
-            source.mime,
-            selected.length
+            "HTTP/1.1 {status}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nCache-Control: no-store\r\nConnection: close\r\n",
+            source.mime, selected.length
         )?;
         if selected.partial {
             write!(
@@ -209,7 +215,7 @@ impl Server {
             )?;
         }
         write!(stream, "\r\n")?;
-        if method == "HEAD" {
+        if self.method == "HEAD" {
             return Ok(());
         }
         let mut position = selected.start;
@@ -228,7 +234,7 @@ impl Server {
         Ok(())
     }
 
-    fn error(stream: &mut TcpStream, status: u16, reason: &str) -> std::io::Result<()> {
+    fn write_error(stream: &mut TcpStream, status: u16, reason: &str) -> io::Result<()> {
         write!(
             stream,
             "HTTP/1.1 {status} {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"

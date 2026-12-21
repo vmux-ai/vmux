@@ -3,12 +3,10 @@ use std::fs::OpenOptions;
 use std::io::{self, Read};
 use std::path::Path;
 
-use crate::platform::{EcsPlatform, Host};
+use super::{EcsPlatform, Host};
 use crate::resource_path::ContentDigest;
 
-pub(crate) struct ContentDigestIo;
-
-impl ContentDigestIo {
+pub(crate) trait DigestPlatform: EcsPlatform {
     const SHA256_INIT: [u32; 8] = [
         0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
         0x5be0cd19,
@@ -26,7 +24,7 @@ impl ContentDigestIo {
         0xc67178f2,
     ];
 
-    pub(crate) fn from_file(path: impl AsRef<Path>) -> io::Result<ContentDigest> {
+    fn digest_file(path: impl AsRef<Path>) -> io::Result<ContentDigest> {
         let path = path.as_ref();
         let meta = std::fs::metadata(path)?;
         if !meta.file_type().is_file() {
@@ -37,7 +35,7 @@ impl ContentDigestIo {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        Host::apply_nonblock_read_flags(&mut options);
+        Self::apply_nonblock_read_flags(&mut options);
         let file = options.open(path)?;
         if !file.metadata()?.file_type().is_file() {
             return Err(io::Error::new(
@@ -48,7 +46,7 @@ impl ContentDigestIo {
         Self::hash_reader(file)
     }
 
-    pub(crate) fn sha256(bytes: &[u8]) -> ContentDigest {
+    fn sha256(bytes: &[u8]) -> ContentDigest {
         Self::hash_reader(bytes).expect("in-memory sha256 read cannot fail")
     }
 
@@ -72,13 +70,11 @@ impl ContentDigestIo {
                 let bit_len = total_bytes.wrapping_mul(8);
                 buf[..tail_len].copy_from_slice(&tail[..tail_len]);
                 buf[tail_len] = 0x80;
-                let mut padded_len = tail_len + 1;
-                let target_len = if padded_len > 56 { 128 } else { 64 };
-                buf[padded_len..target_len - 8].fill(0);
+                let target_len = if tail_len + 1 > 56 { 128 } else { 64 };
+                buf[tail_len + 1..target_len - 8].fill(0);
                 buf[target_len - 8..target_len].copy_from_slice(&bit_len.to_be_bytes());
-                padded_len = target_len;
                 tail_len = 0;
-                &buf[..padded_len]
+                &buf[..target_len]
             } else {
                 total_bytes = total_bytes.wrapping_add(read as u64);
                 &buf[..read]
@@ -100,46 +96,7 @@ impl ContentDigestIo {
                     offset += 64;
                     &slice[start..offset]
                 };
-                let mut words = [0u32; 64];
-                for (index, chunk) in block_slice.chunks_exact(4).enumerate() {
-                    words[index] = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-                }
-                for index in 16..64 {
-                    let s0 = words[index - 15].rotate_right(7)
-                        ^ words[index - 15].rotate_right(18)
-                        ^ (words[index - 15] >> 3);
-                    let s1 = words[index - 2].rotate_right(17)
-                        ^ words[index - 2].rotate_right(19)
-                        ^ (words[index - 2] >> 10);
-                    words[index] = words[index - 16]
-                        .wrapping_add(s0)
-                        .wrapping_add(words[index - 7])
-                        .wrapping_add(s1);
-                }
-                let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
-                for (&word, &constant) in words.iter().zip(&Self::SHA256_K) {
-                    let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-                    let choice = (e & f) ^ ((!e) & g);
-                    let temp1 = h
-                        .wrapping_add(s1)
-                        .wrapping_add(choice)
-                        .wrapping_add(constant)
-                        .wrapping_add(word);
-                    let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-                    let majority = (a & b) ^ (a & c) ^ (b & c);
-                    let temp2 = s0.wrapping_add(majority);
-                    h = g;
-                    g = f;
-                    f = e;
-                    e = d.wrapping_add(temp1);
-                    d = c;
-                    c = b;
-                    b = a;
-                    a = temp1.wrapping_add(temp2);
-                }
-                for (slot, delta) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
-                    *slot = slot.wrapping_add(delta);
-                }
+                Self::compress_block(&mut state, block_slice);
             }
         }
         let mut encoded = String::with_capacity(7 + 64);
@@ -149,7 +106,52 @@ impl ContentDigestIo {
         }
         Ok(ContentDigest::parse(&encoded).expect("formatted sha256 digest is valid"))
     }
+
+    fn compress_block(state: &mut [u32; 8], block_slice: &[u8]) {
+        let mut words = [0u32; 64];
+        for (index, chunk) in block_slice.chunks_exact(4).enumerate() {
+            words[index] = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        }
+        for index in 16..64 {
+            let s0 = words[index - 15].rotate_right(7)
+                ^ words[index - 15].rotate_right(18)
+                ^ (words[index - 15] >> 3);
+            let s1 = words[index - 2].rotate_right(17)
+                ^ words[index - 2].rotate_right(19)
+                ^ (words[index - 2] >> 10);
+            words[index] = words[index - 16]
+                .wrapping_add(s0)
+                .wrapping_add(words[index - 7])
+                .wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
+        for (&word, &constant) in words.iter().zip(&Self::SHA256_K) {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let choice = (e & f) ^ ((!e) & g);
+            let temp1 = h
+                .wrapping_add(s1)
+                .wrapping_add(choice)
+                .wrapping_add(constant)
+                .wrapping_add(word);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let majority = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = s0.wrapping_add(majority);
+            h = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+        for (slot, delta) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+            *slot = slot.wrapping_add(delta);
+        }
+    }
 }
+
+impl DigestPlatform for Host {}
 
 #[cfg(test)]
 mod tests {
@@ -158,20 +160,17 @@ mod tests {
     #[test]
     fn sha256_matches_vectors_across_block_boundaries() {
         assert_eq!(
-            crate::ContentDigestOps(&ContentDigestIo::sha256(b"")).as_str(),
+            crate::ContentDigestOps(&Host::sha256(b"")).as_str(),
             "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
         assert_eq!(
-            crate::ContentDigestOps(&ContentDigestIo::sha256(b"abc")).as_str(),
+            crate::ContentDigestOps(&Host::sha256(b"abc")).as_str(),
             "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("chunked.bin");
         let payload = vec![b'z'; 20_000];
         std::fs::write(&file, &payload).unwrap();
-        assert_eq!(
-            ContentDigestIo::from_file(&file).unwrap(),
-            ContentDigestIo::sha256(&payload)
-        );
+        assert_eq!(Host::digest_file(&file).unwrap(), Host::sha256(&payload));
     }
 }
