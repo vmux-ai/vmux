@@ -424,7 +424,7 @@ fn adopt_read(
             StreamCancel,
             OperationRetained,
         )>();
-        let returned_stream = receipt.stream.take();
+        let mut returned_stream = receipt.stream.take();
         let outcome = std::mem::replace(&mut receipt.outcome, StreamReadOutcome::Canceled);
         let (
             Ok((stream, stream_source, mut active_handle)),
@@ -437,11 +437,10 @@ fn adopt_read(
             commands.entity(entity).insert(OperationState::Canceled);
             continue;
         };
-        let valid_source = sources
-            .get(stream_source.0)
-            .is_ok_and(|epoch| epoch.0 == op.source_epoch);
         let matches_selection = selected.is_some_and(|sel| sel.0 == stream.session)
-            && valid_source
+            && sources
+                .get(stream_source.0)
+                .is_ok_and(|epoch| epoch.0 == op.source_epoch)
             && generation.0 == op.generation
             && stream.generation == op.generation;
         if !matches_selection {
@@ -451,7 +450,7 @@ fn adopt_read(
             commands.entity(entity).insert(OperationState::Canceled);
             continue;
         }
-        match outcome {
+        let next_state = match outcome {
             StreamReadOutcome::Event(event) => {
                 if let RemoteEvent::Session { session } = &event {
                     if sessions
@@ -468,18 +467,15 @@ fn adopt_read(
                 } else {
                     reported.write(Reported(event));
                 }
-                active_handle.0 = returned_stream;
-                commands.entity(entity).insert(OperationState::Succeeded);
+                active_handle.0 = returned_stream.take();
+                OperationState::Succeeded
             }
             StreamReadOutcome::Malformed => {
                 tracing::warn!("session event frame malformed");
-                active_handle.0 = returned_stream;
-                commands.entity(entity).insert(OperationState::Succeeded);
+                active_handle.0 = returned_stream.take();
+                OperationState::Succeeded
             }
             StreamReadOutcome::Ended | StreamReadOutcome::Refused(ApiError::Message(_)) => {
-                if let Some(mut handle) = returned_stream {
-                    handle.stop();
-                }
                 connected.0 = false;
                 commands
                     .entity(op.owner)
@@ -487,34 +483,27 @@ fn adopt_read(
                         &clock,
                         StreamReconnect::DELAY,
                     ));
-                commands.entity(entity).insert(OperationState::Failed);
+                OperationState::Failed
             }
             StreamReadOutcome::Refused(ApiError::Unauthorized) => {
-                if let Some(mut handle) = returned_stream {
-                    handle.stop();
-                }
                 connected.0 = false;
                 commands.entity(op.owner).insert(StreamTerminalRefusal);
                 unauthorized.write(SourceUnauthorized {
                     source: stream_source.0,
                     epoch: op.source_epoch,
                 });
-                commands.entity(entity).insert(OperationState::Failed);
+                OperationState::Failed
             }
             StreamReadOutcome::Refused(ApiError::NotFound) => {
-                if let Some(mut handle) = returned_stream {
-                    handle.stop();
-                }
                 connected.0 = false;
                 commands.entity(op.owner).insert(StreamTerminalRefusal);
-                commands.entity(entity).insert(OperationState::Failed);
+                OperationState::Failed
             }
-            StreamReadOutcome::Canceled => {
-                if let Some(mut handle) = returned_stream {
-                    handle.stop();
-                }
-                commands.entity(entity).insert(OperationState::Canceled);
-            }
+            StreamReadOutcome::Canceled => OperationState::Canceled,
+        };
+        if let Some(mut handle) = returned_stream {
+            handle.stop();
         }
+        commands.entity(entity).insert(next_state);
     }
 }
