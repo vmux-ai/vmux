@@ -1,12 +1,13 @@
 use super::*;
 use crate::host::*;
 use vmux_ecs::overlay::WindowOverlay;
-use vmux_ecs::{PageMetadata, PageOpenHandled, PageOpenRequest, PageOpenTarget, PageOpenTask};
+use vmux_ecs::{
+    PageIdentity, PageMetadata, PageOpenHandled, PageOpenRequest, PageOpenSet, PageOpenTarget,
+    PageOpenTask,
+};
 use vmux_flex::prelude::{ComputedNode, Node, UiRect, Val};
 use vmux_layout::settings::LayoutSettings;
 use vmux_layout::stack::Stack;
-
-use vmux_ecs::PageIdentity;
 
 #[cfg(test)]
 #[derive(Resource, Default)]
@@ -300,7 +301,7 @@ fn appearance_change_updates_cef_color_scheme() {
 fn every_cef_browser_is_windowed_with_no_overlay_markers() {
     let mut app = App::new();
     app.world_mut().insert_non_send(Browsers::default());
-    BrowserPlugin::configure_schedule(&mut app);
+    app.add_plugins(BrowserSchedulePlugin);
     let page = app
         .world_mut()
         .spawn((Browser, WebviewSource::new("https://example.com")))

@@ -59,11 +59,6 @@ impl Plugin for ConsumerPlugin {
         .insert_resource(bevy_cef::prelude::WebviewCommittedNavigationReceiver(
             async_channel::unbounded().1,
         ))
-        .add_message::<vmux_space::SpaceAttachRequest>()
-        .add_message::<vmux_space::SpaceCreateRequest>()
-        .add_message::<vmux_space::SpaceDeleteRequest>()
-        .add_message::<vmux_space::SpaceOpenPageRequest>()
-        .add_message::<vmux_space::SpaceRenameRequest>()
         .add_message::<vmux_ecs::event::HistoryOpenIntent>()
         .add_message::<vmux_ecs::page::HostHistoryStep>()
         .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()

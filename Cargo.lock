@@ -10519,7 +10519,6 @@ dependencies = [
  "vmux_project",
  "vmux_session",
  "vmux_setting",
- "vmux_space",
  "vmux_tool",
  "vmux_ui",
  "wry",
