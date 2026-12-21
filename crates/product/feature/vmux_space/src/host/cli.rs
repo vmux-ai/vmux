@@ -3,9 +3,9 @@ use bevy_ecs::prelude::*;
 use serde_json::{Map, Value, json};
 use vmux_api::protocol::AgentSpace;
 use vmux_api::target::TargetSpec;
-use vmux_ecs::cli::CliInvocation;
+use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_tool::{
-    CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CliToolSet, CompletedCliTool,
+    CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CompletedCliTool,
 };
 
 use crate::cli_commands::{AgentSpaceDelete, AgentSpaceList, AgentSpaceRename};
