@@ -3,12 +3,12 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, Revision};
 use vmux_job::{JobOwner, JobOwnerOps, JobResult, JobSet};
 
+use super::io::Open;
 use super::{
     Artifact, Bind, Binding, DurableRevision, Environment, Handle, Installation, LastOperation,
     Location, Opening, Ready, Restored, Retained, Store, StoreFailure,
 };
 use crate::cache_document::Envelope;
-use crate::driver::cache::Open;
 use crate::flag::{Context, OfflinePolicy, Retention, Source, SubjectKind};
 use crate::manifest::FeatureManifest;
 use crate::runtime::{Lease, Now};

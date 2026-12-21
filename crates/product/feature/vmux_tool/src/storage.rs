@@ -1,16 +1,19 @@
 use bevy::prelude::*;
 use vmux_ecs::{IoTask, IoTaskPlugin, IoTaskSet, JobWake};
 
-use crate::driver;
-pub use crate::driver::storage::LegacyToolsMigration;
 use crate::{ToolStore, ToolsManifest};
 pub use file::{FileReadRequest, FileReadResult};
+pub use legacy::LegacyToolsMigration;
+pub use local_fs::LocalFs;
 pub use read::{ReadRequest, ReadResult};
 pub use write::{
     BrewfileTemplate, ManifestOnly, ManifestReceipt, ManifestReceiptOps, WriteRequest, WriteResult,
 };
 
 mod file;
+mod io;
+mod legacy;
+mod local_fs;
 mod migration;
 mod read;
 #[cfg(test)]
@@ -24,11 +27,11 @@ impl Plugin for StoragePlugin {
         app.add_plugins((
             IoTaskPlugin::<(
                 StoreLease,
-                driver::Migrated,
-                driver::ManifestBytes,
-                driver::Brewfile,
-                driver::ManifestWritten,
-                driver::BrewfileWritten,
+                io::Migrated,
+                io::ManifestBytes,
+                io::Brewfile,
+                io::ManifestWritten,
+                io::BrewfileWritten,
                 file::FileBytes,
             )>::default(),
             file::FileReadPlugin,
@@ -65,11 +68,11 @@ struct RetainedHere;
 
 type Idle = (
     Without<IoTask<StoreLease>>,
-    Without<IoTask<driver::Migrated>>,
-    Without<IoTask<driver::ManifestBytes>>,
-    Without<IoTask<driver::Brewfile>>,
-    Without<IoTask<driver::ManifestWritten>>,
-    Without<IoTask<driver::BrewfileWritten>>,
+    Without<IoTask<io::Migrated>>,
+    Without<IoTask<io::ManifestBytes>>,
+    Without<IoTask<io::Brewfile>>,
+    Without<IoTask<io::ManifestWritten>>,
+    Without<IoTask<io::BrewfileWritten>>,
     Without<IoTask<file::FileBytes>>,
 );
 

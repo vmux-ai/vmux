@@ -4,36 +4,37 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use bevy_ecs::prelude::Component;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vmux_job::Job;
 use vmux_path::{BoundedFile, FileLock};
 
-pub(crate) struct Writer {
+pub(super) struct Writer {
     path: PathBuf,
     lock: Mutex<File>,
 }
 
 impl Writer {
     #[cfg(test)]
-    pub(crate) fn pause(&self) -> std::sync::MutexGuard<'_, File> {
+    pub(super) fn pause(&self) -> std::sync::MutexGuard<'_, File> {
         self.lock.lock().unwrap()
     }
 
-    pub(crate) fn temporary(&self, operation: Uuid) -> PathBuf {
+    pub(super) fn temporary(&self, operation: Uuid) -> PathBuf {
         self.path.with_extension(format!("{operation}.tmp"))
     }
 }
 
-#[derive(Clone, bevy_ecs::prelude::Component)]
+#[derive(Clone, Component)]
 #[component(immutable)]
-pub(crate) struct Open {
-    pub(crate) path: PathBuf,
+pub(super) struct Open {
+    pub(super) path: PathBuf,
 }
 
-pub(crate) struct Opened {
-    pub(crate) writer: Arc<Writer>,
-    pub(crate) bytes: Option<Vec<u8>>,
+pub(super) struct Opened {
+    pub(super) writer: Arc<Writer>,
+    pub(super) bytes: Option<Vec<u8>>,
 }
 
 impl Job for Open {
@@ -101,30 +102,30 @@ impl Open {
     }
 }
 
-#[derive(Clone, bevy_ecs::prelude::Component)]
+#[derive(Clone, Component)]
 #[component(immutable)]
-pub(crate) struct Write {
-    pub(crate) writer: Arc<Writer>,
-    pub(crate) operation: Uuid,
-    pub(crate) bytes: Arc<[u8]>,
-    pub(crate) permit: Option<Arc<AtomicBool>>,
+pub(super) struct Write {
+    pub(super) writer: Arc<Writer>,
+    pub(super) operation: Uuid,
+    pub(super) bytes: Arc<[u8]>,
+    pub(super) permit: Option<Arc<AtomicBool>>,
     #[cfg(test)]
-    pub(crate) fail_directory_sync: bool,
+    pub(super) fail_directory_sync: bool,
     #[cfg(test)]
-    pub(crate) fail_before_replacement: bool,
+    pub(super) fail_before_replacement: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Stage {
+pub(super) enum Stage {
     NotInstalled,
     Replaced,
     Durable,
 }
 
-pub(crate) struct Written {
-    pub(crate) stage: Stage,
-    pub(crate) temporary: Option<PathBuf>,
-    pub(crate) error: Option<String>,
+pub(super) struct Written {
+    pub(super) stage: Stage,
+    pub(super) temporary: Option<PathBuf>,
+    pub(super) error: Option<String>,
 }
 
 impl Job for Write {
@@ -196,11 +197,11 @@ impl Write {
     }
 }
 
-#[derive(Clone, bevy_ecs::prelude::Component)]
+#[derive(Clone, Component)]
 #[component(immutable)]
-pub(crate) struct Confirm {
-    pub(crate) writer: Arc<Writer>,
-    pub(crate) fingerprint: [u8; 32],
+pub(super) struct Confirm {
+    pub(super) writer: Arc<Writer>,
+    pub(super) fingerprint: [u8; 32],
 }
 
 impl Job for Confirm {
@@ -229,11 +230,11 @@ impl Confirm {
     }
 }
 
-#[derive(Clone, bevy_ecs::prelude::Component)]
+#[derive(Clone, Component)]
 #[component(immutable)]
-pub(crate) struct Cleanup {
-    pub(crate) writer: Arc<Writer>,
-    pub(crate) operation: Uuid,
+pub(super) struct Cleanup {
+    pub(super) writer: Arc<Writer>,
+    pub(super) operation: Uuid,
 }
 
 impl Job for Cleanup {

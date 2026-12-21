@@ -74,14 +74,6 @@ impl FileIdentity {
     }
 }
 
-struct FileIdentityOps<'a>(&'a FileIdentity);
-
-impl FileIdentityOps<'_> {
-    fn matches(self, metadata: &Metadata) -> bool {
-        FileIdentity::from_metadata(metadata).is_ok_and(|observed| &observed == self.0)
-    }
-}
-
 #[derive(Clone)]
 pub struct MovePath {
     pub source: PathBuf,
@@ -104,7 +96,7 @@ impl Job for MovePath {
             .source
             .symlink_metadata()
             .map_err(|error| error.to_string())?;
-        if !FileIdentityOps(&self.expected).matches(&metadata) {
+        if !FileIdentity::from_metadata(&metadata).is_ok_and(|observed| observed == self.expected) {
             return Err(format!("move source changed: {}", self.source.display()));
         }
         let parent = self.target.parent().ok_or("move target has no parent")?;
@@ -146,7 +138,10 @@ impl Job for CopyFile {
             .open(&self.source)
             .map_err(|error| error.to_string())?;
         let metadata = source.metadata().map_err(|error| error.to_string())?;
-        if !metadata.is_file() || !FileIdentityOps(&self.expected).matches(&metadata) {
+        if !metadata.is_file()
+            || !FileIdentity::from_metadata(&metadata)
+                .is_ok_and(|observed| observed == self.expected)
+        {
             return Err("copy source is not the accepted regular file".into());
         }
         if metadata.len() > 8 * 1024 * 1024 * 1024 {
@@ -183,8 +178,9 @@ impl Job for CopyFile {
                 return Err(error.to_string());
             }
         }
-        if !FileIdentityOps(&self.expected)
-            .matches(&source.metadata().map_err(|error| error.to_string())?)
+        let final_metadata = source.metadata().map_err(|error| error.to_string())?;
+        if !FileIdentity::from_metadata(&final_metadata)
+            .is_ok_and(|observed| observed == self.expected)
         {
             drop(target);
             return Err("copy source changed before drain".into());

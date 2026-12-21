@@ -1,8 +1,8 @@
 use bevy::prelude::*;
 use vmux_ecs::{IoTask, TaskError};
 
-use super::{Idle, StoreLease};
-use crate::driver::{LegacyToolsMigration, Migrated, Paths};
+use super::io::{Migrated, Paths};
+use super::{Idle, LegacyToolsMigration, StoreLease};
 
 pub(super) struct MigrationPlugin;
 

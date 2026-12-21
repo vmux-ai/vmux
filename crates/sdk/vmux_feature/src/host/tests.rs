@@ -317,12 +317,12 @@ impl Fixture {
             endpoint: Some(owner),
             ..Default::default()
         };
-        context.configuration = crate::driver::native::EndpointOps(&endpoint).fingerprint();
+        context.configuration = EndpointSummary::from(&endpoint).fingerprint;
         context.environment = endpoint.environment.clone();
         let operation = commands
             .spawn((
                 Pending::read(page, owner, &context),
-                JobRequest(native::Load {
+                JobRequest(client::Load {
                     endpoint: endpoint.clone(),
                 }),
             ))
@@ -586,7 +586,7 @@ fn an_unrelated_snapshot_cannot_acknowledge_a_saved_draft() {
     let operation = commands
         .spawn((
             Pending::write(fixture.page, &context),
-            JobRequest(native::Save {
+            JobRequest(client::Save {
                 endpoint,
                 request: request.clone(),
             }),

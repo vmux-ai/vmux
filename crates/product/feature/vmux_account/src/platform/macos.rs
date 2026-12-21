@@ -97,13 +97,10 @@ fn configure_endpoints(
     let credential = std::env::var("VMUX_FEATURE_ADMIN_TOKEN").ok();
     let environment =
         std::env::var("VMUX_FEATURE_ADMIN_ENVIRONMENT").unwrap_or_else(|_| "development".into());
-    let endpoint = match vmux_feature::registration::Endpoint::new(&url, &environment, credential) {
-        Ok(endpoint)
-            if vmux_feature::registration::EndpointOps(&endpoint).is_loopback()
-                && environment != "production" =>
-        {
-            endpoint
-        }
+    let endpoint = match vmux_feature::registration::Endpoint::new(&url, &environment, credential)
+        .and_then(vmux_feature::registration::Endpoint::loopback)
+    {
+        Ok(endpoint) if environment != "production" => endpoint,
         _ => {
             tracing::warn!("local flag administration endpoint rejected");
             return;

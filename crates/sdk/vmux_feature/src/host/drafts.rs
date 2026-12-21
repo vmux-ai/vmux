@@ -5,8 +5,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Revision, UiEvent};
 use vmux_job::JobRequest;
 
+use super::client::{self, Endpoint};
 use super::{Context, Draft, Flag, FlagStatus, Pending, PublicationAttempt};
-use crate::driver::native::{self, Endpoint};
 use crate::flag::{Configuration, ValidConfiguration, Value};
 use crate::state::{
     DraftConfigurationEditRequest, DraftDiscardRequest, DraftEditRequest, DraftPublishRequest,
@@ -162,7 +162,7 @@ fn save(
     let operation = commands
         .spawn((
             Pending::write(page, &context),
-            JobRequest(native::Save {
+            JobRequest(client::Save {
                 endpoint: captured,
                 request: request.clone(),
             }),
@@ -233,7 +233,7 @@ fn review(
     let operation = commands
         .spawn((
             Pending::write(page, &context),
-            JobRequest(native::Review {
+            JobRequest(client::Review {
                 endpoint: captured,
                 request: request.clone(),
             }),
@@ -321,7 +321,7 @@ fn publish(
     let operation = commands
         .spawn((
             Pending::write(page, &context),
-            JobRequest(native::Publish {
+            JobRequest(client::Publish {
                 endpoint: captured,
                 request: publication.clone(),
             }),
@@ -392,7 +392,7 @@ fn discard(
     let operation = commands
         .spawn((
             Pending::write(page, &context),
-            JobRequest(native::Discard {
+            JobRequest(client::Discard {
                 endpoint: captured,
                 request: request.clone(),
             }),

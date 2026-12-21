@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::UiEvent;
 use vmux_job::JobRequest;
 
+use super::client::{self, Endpoint, EndpointSummary};
 use super::{Context, Draft, Flag, History, Pending, PublicationAttempt, RollbackAttempt};
-use crate::driver::native::{self, Endpoint};
 use crate::state::FlagRollbackRequest;
 
 pub(super) struct HistoryPlugin;
@@ -31,7 +31,7 @@ fn rollback(
     if context
         .endpoint
         .and_then(|endpoint| endpoints.get(endpoint).ok())
-        .is_some_and(|e| native::EndpointOps(e).typed())
+        .is_some_and(|e| EndpointSummary::from(e).typed)
     {
         return;
     }
@@ -77,7 +77,7 @@ fn restore(
     let Ok(endpoint) = endpoints.get(provider) else {
         return;
     };
-    if !native::EndpointOps(endpoint).typed()
+    if !EndpointSummary::from(endpoint).typed
         || *context != *endpoint
         || !context.capabilities.publish
         || context.pending.is_some()
@@ -124,7 +124,7 @@ fn restore(
         .spawn((
             Pending::write(page, &context),
             request.clone(),
-            JobRequest(native::Rollback {
+            JobRequest(client::Rollback {
                 endpoint: captured,
                 request,
             }),

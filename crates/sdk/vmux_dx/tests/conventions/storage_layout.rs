@@ -42,11 +42,11 @@ const LEGACY_TOML_MIGRATION_OWNERS: &[(&str, &str)] = &[
     ("crates/sdk/vmux_profile/src/storage.rs", "tools.toml"),
     ("crates/sdk/vmux_profile/src/storage.rs", "registry.toml"),
     (
-        "crates/product/feature/vmux_tool/src/driver/storage.rs",
+        "crates/product/feature/vmux_tool/src/storage/legacy.rs",
         "tools.toml",
     ),
     (
-        "crates/product/feature/vmux_tool/src/driver/storage.rs",
+        "crates/product/feature/vmux_tool/src/storage/legacy.rs",
         "registry.toml",
     ),
     (

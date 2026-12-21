@@ -67,13 +67,13 @@ impl ToolsManifest {
         if path.file_name().and_then(|name| name.to_str()) == Some("tools.ron")
             && let Some(config_dir) = path.parent()
         {
-            crate::driver::storage::LegacyToolsMigration::migrate_config_dir(config_dir)?;
+            crate::storage::LegacyToolsMigration::migrate_config_dir(config_dir)?;
         }
         if !path.is_file() {
             return Ok(Self::default());
         }
         let source =
-            crate::driver::fs::LocalFs::read_to_string(path).map_err(|error| error.to_string())?;
+            crate::storage::LocalFs::read_to_string(path).map_err(|error| error.to_string())?;
         Self::parse(&source)
     }
 }

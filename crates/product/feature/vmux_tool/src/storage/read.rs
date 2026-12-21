@@ -1,11 +1,11 @@
 use bevy::prelude::*;
 use vmux_ecs::{IoTask, TaskError};
 
+use super::io::{Brewfile, BrewfileMerge, BrewfileWritten, ManifestBytes, Paths, StorageIo};
 use super::migration::{MigrationRequest, MigrationResult};
 use super::{
     AcquiredLease, Failure, Idle, Reading, RetainedHere, StoreLease, ToolStore, ToolsManifest,
 };
-use crate::driver::{Brewfile, BrewfileWritten, ManifestBytes, Paths};
 
 pub(super) struct ReadPlugin;
 
@@ -182,7 +182,7 @@ fn read(
     for (entity, paths) in &requests {
         let paths = paths.clone();
         commands.entity(entity).insert(IoTask::spawn(async move {
-            crate::driver::PathsOps(&paths).read_manifest()
+            StorageIo::from(&paths).read_manifest()
         }));
     }
 }
@@ -241,7 +241,7 @@ fn brewfile(
     for (entity, paths) in &requests {
         let paths = paths.clone();
         commands.entity(entity).insert(IoTask::spawn(async move {
-            crate::driver::PathsOps(&paths).read_brewfile()
+            StorageIo::from(&paths).read_brewfile()
         }));
     }
 }
@@ -320,10 +320,14 @@ fn write(
                 .insert(Done)
                 .remove::<WriteBrewfile>();
         } else {
-            let source = crate::driver::BrewfileOps(brewfile).merge(&formulae, &casks);
+            let source = String::from(BrewfileMerge {
+                source: brewfile.source.as_deref().unwrap_or_default(),
+                formulae: &formulae,
+                casks: &casks,
+            });
             let paths = paths.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                crate::driver::PathsOps(&paths).write_brewfile(source)
+                StorageIo::from(&paths).write_brewfile(source)
             }));
         }
     }
