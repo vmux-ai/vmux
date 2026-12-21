@@ -32,17 +32,21 @@ const FOREIGN_KEY_TYPE_NAMES: &[&str] = &[
     "AccountId",
 ];
 
-const FROZEN_BASELINE: &[(&str, &str, &str)] = &[(
-    "crates/product/feature/vmux_layout/src/host/archive/topology/metadata.rs",
-    "Origin",
-    "space_id",
-)];
+const FROZEN_BASELINE: &[(&str, &str, &str)] = &[];
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct ForeignKeySite {
     rel_path: String,
     struct_name: String,
     field_name: String,
+}
+
+#[test]
+fn entity_relationships_baseline_is_permanently_retired() {
+    assert!(
+        FROZEN_BASELINE.is_empty(),
+        "entity_relationships debt is permanently retired; do not restore FROZEN_BASELINE entries: {FROZEN_BASELINE:?}"
+    );
 }
 
 #[test]
