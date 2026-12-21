@@ -1,9 +1,10 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bevy_tasks::{Task, block_on};
+use vmux_time::Clock;
 
 use crate::platform::{MockHttpHost, MockHttpPlatform};
 
@@ -22,14 +23,15 @@ impl MockHttpRequests {
     }
 
     pub fn recv_timeout(&self, timeout: Duration) -> Result<String, &'static str> {
-        let deadline = Instant::now() + timeout;
+        let clock = Clock::real();
+        let deadline = clock.deadline(timeout);
         let (lock, ready) = &*self.shared;
         let mut queue = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         loop {
             if let Some(request) = queue.pop_front() {
                 return Ok(request);
             }
-            let remaining = deadline.saturating_duration_since(Instant::now());
+            let remaining = deadline.saturating_duration_since(clock.now());
             if remaining.is_zero() {
                 return Err("mock HTTP request timed out");
             }
