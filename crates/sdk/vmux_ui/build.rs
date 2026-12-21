@@ -27,7 +27,12 @@ struct Bundle;
 
 impl Bundle {
     const SKIP_ENV: &str = "VMUX_SKIP_DX_BUILD";
-    const SCANNED: &[&str] = &["../../product/vmux_browser/src", "../vmux_git/src", "src"];
+    const SCANNED: &[&str] = &[
+        "../../product/vmux_browser/src",
+        "../../product/vmux_mcp/src",
+        "../vmux_git/src",
+        "src",
+    ];
 
     fn build() {
         let skip_env = Self::SKIP_ENV;
@@ -45,7 +50,6 @@ impl Bundle {
         println!("cargo:rerun-if-changed=assets/index.css");
         println!("cargo:rerun-if-changed=assets/theme.css");
         println!("cargo:rerun-if-changed=assets/favicons");
-        println!("cargo:rerun-if-changed=assets/agent-logos");
         println!("cargo:rerun-if-changed=../../product/feature/vmux_terminal/assets/fonts");
         for scanned in Self::SCANNED {
             let path = manifest_dir.join(scanned);
@@ -67,10 +71,6 @@ impl Bundle {
         Self::copy_dir(
             &manifest_dir.join("assets/favicons"),
             &assets.join("favicons"),
-        );
-        Self::copy_dir(
-            &manifest_dir.join("assets/agent-logos"),
-            &assets.join("agent-logos"),
         );
         let fonts = manifest_dir.join("../../product/feature/vmux_terminal/assets/fonts");
         if fonts.is_dir() {

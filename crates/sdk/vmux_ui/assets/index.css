@@ -2,6 +2,7 @@
 @import "tailwindcss";
 @source "../src";
 @source "../../../product/vmux_browser/src";
+@source "../../../product/vmux_mcp/src";
 @source "../../vmux_git/src";
 
 /* Scan the feature bucket automatically so newly added UI pages are never silently missed,

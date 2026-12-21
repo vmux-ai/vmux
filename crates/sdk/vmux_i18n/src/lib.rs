@@ -90,21 +90,6 @@ impl Locale {
         BundleCache::with(|cache| cache.translate_for(self, id, args))
     }
 
-    #[cfg(feature = "product")]
-    pub fn slash_commands(&self, include_model: bool) -> Vec<vmux_api::chat::SlashCommandEntry> {
-        let commands = vmux_api::chat::SlashCommand::DEFAULTS
-            .iter()
-            .copied()
-            .chain(include_model.then_some(vmux_api::chat::SlashCommand::Model));
-        commands
-            .map(|command| vmux_api::chat::SlashCommandEntry {
-                command,
-                description: self.translate(command.description_key()),
-                delegated: command.delegated(),
-            })
-            .collect()
-    }
-
     pub fn load_overrides(&self, dir: &Path) {
         OverrideDir(dir).load(self);
     }

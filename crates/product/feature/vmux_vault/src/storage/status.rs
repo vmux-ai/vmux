@@ -9,8 +9,7 @@ use super::recovery::RecoveryEnvelope;
 use super::repository::VaultRepositoryPath;
 use super::sync::VaultLocalState;
 
-use vmux_api::vault::VaultProvider;
-use vmux_api::vault::VaultStatusSnapshot;
+use crate::state::{VaultProvider, VaultStatusSnapshot};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VaultStatus {

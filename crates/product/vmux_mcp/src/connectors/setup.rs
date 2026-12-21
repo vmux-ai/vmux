@@ -1,15 +1,14 @@
 use base64::Engine;
 use dioxus::prelude::*;
-
-use crate::components::avatar::AgentThumbnail;
-use crate::components::button::{Button, ButtonSize};
-use crate::components::composer::{PromptComposer, PromptComposerMode, ShortcutHint};
-use crate::components::progress::{LoadingIcon, Progress, ProgressIndicator};
-use crate::i18n::translate;
-use crate::icon::{LineIcon, LineIconView};
+use vmux_ui::components::avatar::AgentThumbnail;
+use vmux_ui::components::button::{Button, ButtonSize};
+use vmux_ui::components::composer::{PromptComposer, PromptComposerMode, ShortcutHint};
+use vmux_ui::components::progress::{LoadingIcon, Progress, ProgressIndicator};
+use vmux_ui::i18n::translate;
+use vmux_ui::icon::{LineIcon, LineIconView};
 
 #[component]
-pub fn SetupTurn(children: Element) -> Element {
+pub(super) fn SetupTurn(children: Element) -> Element {
     rsx! {
         div { class: "chat-message-enter chat-assistant-turn group flex w-full gap-3 px-1 py-1 [contain-intrinsic-size:auto_160px] [contain:layout_paint_style] [content-visibility:auto]", "data-vmux-scroll-layout": "",
             AgentThumbnail {
@@ -27,7 +26,7 @@ pub fn SetupTurn(children: Element) -> Element {
 }
 
 #[component]
-pub fn SetupConnect(
+pub(super) fn SetupConnect(
     #[props(default)] pending: bool,
     #[props(default = true)] available: bool,
     #[props(default = rsx! {})] secondary: Element,
@@ -46,7 +45,7 @@ pub fn SetupConnect(
 }
 
 #[component]
-pub fn SetupComposer(
+pub(super) fn SetupComposer(
     accent: String,
     #[props(default)] busy: bool,
     #[props(default)] cancel_hint: bool,
@@ -69,7 +68,7 @@ pub fn SetupComposer(
 }
 
 #[component]
-pub fn SetupProgress(
+pub(super) fn SetupProgress(
     label: String,
     icon: LineIcon,
     #[props(default)] detail: String,
@@ -96,18 +95,18 @@ pub fn SetupProgress(
     }
 }
 
-pub struct SetupGuide(());
+pub(super) struct SetupGuide(());
 
 impl SetupGuide {
-    pub const ID: &str = "vmux-setup-guide";
-    pub const COLOR: &str = "#6366f1";
+    pub(super) const ID: &str = "vmux-setup-guide";
+    pub(super) const COLOR: &str = "#6366f1";
 
-    pub fn name() -> String {
+    pub(super) fn name() -> String {
         translate("onboarding-guide")
     }
 
-    pub fn avatar() -> String {
-        let svg = include_str!("../../assets/agent-logos/setup-guide.svg");
+    pub(super) fn avatar() -> String {
+        let svg = include_str!("../../assets/setup-guide.svg");
         format!(
             "data:image/svg+xml;base64,{}",
             base64::engine::general_purpose::STANDARD.encode(svg)

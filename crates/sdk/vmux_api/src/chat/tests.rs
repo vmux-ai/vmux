@@ -319,6 +319,28 @@ fn child_command_calls_share_command_extraction() {
 }
 
 #[test]
+fn slash_command_entries_translate_descriptions_and_toggle_model() {
+    let base = SlashCommand::entries(false, |key| format!("t:{key}"));
+    assert_eq!(base.len(), 3);
+    assert_eq!(base[0].command, SlashCommand::Upload);
+    assert_eq!(base[0].description, "t:slash-command-upload-description");
+    assert!(!base[0].delegated);
+    assert_eq!(base[1].command, SlashCommand::Resume);
+    assert!(base[1].delegated);
+    assert_eq!(base[2].command, SlashCommand::Mcp);
+    assert!(base[2].delegated);
+
+    let with_model = SlashCommand::entries(true, |key| format!("t:{key}"));
+    assert_eq!(with_model.len(), 4);
+    assert_eq!(with_model[3].command, SlashCommand::Model);
+    assert_eq!(
+        with_model[3].description,
+        "t:slash-command-model-description"
+    );
+    assert!(!with_model[3].delegated);
+}
+
+#[test]
 fn non_command_call_has_no_command_preview() {
     let call = ChatToolCall {
         kind: ChatToolKind::Other,

@@ -168,7 +168,10 @@ fn publish_state(
         .as_deref()
         .map(|resolved| resolved.0.clone())
         .unwrap_or_else(vmux_ui::i18n::Locale::current);
-    let commands_list = locale.slash_commands(!event.state.models.is_empty());
+    let commands_list =
+        vmux_api::chat::SlashCommand::entries(!event.state.models.is_empty(), |key| {
+            locale.translate(key)
+        });
     commands
         .entity(event.webview)
         .insert(SlashCommandProjection(SlashCommands {

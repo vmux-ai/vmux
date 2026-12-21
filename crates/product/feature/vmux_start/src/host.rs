@@ -5,6 +5,7 @@ use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_api::chat::SlashCommand;
 use vmux_api::command_bar::{CommandBarOpenEvent, CommandBarPromptContext, OpenId};
 use vmux_api::open_target::OpenTarget;
 use vmux_command::{
@@ -174,15 +175,11 @@ impl StartPromptContext<'_, '_> {
             tabs: tabs.tabs(active_tab, &context_label, locale),
             target: Some(OpenTarget::InPlace),
         });
-        let (space_id, offline_only) = (
-            self.spaces.id(webview).unwrap_or_default(),
-            self.spaces.offline_only(webview),
-        );
         let cwd = self.cwd(webview, active_tab);
         let base = CommandBarPromptContext {
-            slash_commands: locale.slash_commands(false),
-            space_id,
-            offline_only,
+            slash_commands: SlashCommand::entries(false, |key| locale.translate(key)),
+            space_id: self.spaces.id(webview).unwrap_or_default(),
+            offline_only: self.spaces.offline_only(webview),
             ..Default::default()
         };
         payload.prompt_context = if cwd.is_empty() {
