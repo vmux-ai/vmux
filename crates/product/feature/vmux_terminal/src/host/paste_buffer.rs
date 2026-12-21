@@ -38,7 +38,7 @@ impl Plugin for PasteBufferPlugin {
                 (
                     (push, ApplyDeferred, apply_selected, remove, open_picker)
                         .chain()
-                        .in_set(DomainSet::Mutate),
+                        .in_set(DomainSet::Domain),
                     apply_osc52_clipboard.after(ServiceMessageSet),
                 ),
             )
