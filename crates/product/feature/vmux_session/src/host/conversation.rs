@@ -2,6 +2,7 @@ use super::group::ChatMessages;
 use super::presentation::ChatPresentation;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::chat::ChatItem;
 use vmux_api::session::{
     AssistantBlock, ConversationEvent, Message as ConversationMessage, RemoteAgent, RemoteApproval,
@@ -11,6 +12,9 @@ use vmux_api::session::{
 use super::prompt::AttachmentPreviews;
 use super::state::{ChatRuntime, ChatUiStateProjection, RepublishChatUiState};
 use crate::event::{ChatSnapshot, ChatTranscriptState, PendingApproval};
+
+#[cfg(test)]
+mod tests;
 
 pub struct ChatConversationPlugin;
 
@@ -62,14 +66,49 @@ impl Default for Conversation {
     }
 }
 
+#[derive(SystemParam)]
+struct SessionLookup<'w, 's> {
+    sessions: Query<'w, 's, (Entity, &'static SessionId), Without<vmux_ecs::OperationState>>,
+}
+
+impl SessionLookup<'_, '_> {
+    fn id(&self, entity: Entity) -> Option<&SessionId> {
+        self.sessions.get(entity).ok().map(|(_, id)| id)
+    }
+
+    fn resolve(&self, current: Option<Entity>, target: &SessionId) -> Option<Entity> {
+        if current.is_some_and(|entity| self.id(entity) == Some(target)) {
+            return current;
+        }
+        self.sessions
+            .iter()
+            .find(|(_, id)| *id == target)
+            .map(|(entity, _)| entity)
+    }
+}
+
 fn fold(
     mut submitted: MessageReader<Submitted>,
     mut reported: MessageReader<Reported>,
-    mut runtimes: Query<(&mut Conversation, &mut Log, &mut LiveTurn), With<ChatRuntime>>,
+    mut runtimes: Query<
+        (
+            Entity,
+            &mut Conversation,
+            &mut Log,
+            Option<&LogSession>,
+            &mut LiveTurn,
+        ),
+        With<ChatRuntime>,
+    >,
+    sessions: SessionLookup,
+    mut commands: Commands,
 ) {
-    let Ok((mut conversation, mut log, mut live)) = runtimes.single_mut() else {
+    let Ok((runtime, mut conversation, mut log, log_session, mut live)) = runtimes.single_mut()
+    else {
         return;
     };
+    let initial_log_session = log_session.map(|link| link.0);
+    let mut current_log_session = initial_log_session;
     for Submitted in submitted.read() {
         if conversation.session.is_some() {
             conversation.status = RemoteStatus::Streaming;
@@ -78,12 +117,12 @@ fn fold(
     for Reported(event) in reported.read() {
         match event {
             RemoteEvent::Session { session } => {
-                if log
-                    .session_id
-                    .as_ref()
+                if current_log_session
+                    .and_then(|entity| sessions.id(entity))
                     .is_some_and(|session_id| session_id != &session.id)
                 {
                     *log = Log::default();
+                    current_log_session = None;
                     live.0.clear();
                 }
                 conversation.status = session.status.clone();
@@ -100,24 +139,24 @@ fn fold(
                     .as_ref()
                     .is_none_or(|session| &session.id == session_id);
                 let has_newer_projection =
-                    log.session_id.as_ref() == Some(session_id) && log.through_seq > *through_seq;
+                    current_log_session.and_then(|entity| sessions.id(entity)) == Some(session_id)
+                        && log.through_seq > *through_seq;
                 if matches_session && !has_newer_projection {
                     *log = Log {
-                        session_id: Some(session_id.clone()),
                         through_seq: *through_seq,
                         events: events.clone(),
                     };
+                    current_log_session = sessions.resolve(current_log_session, session_id);
                     live.0.clear();
                 }
             }
             RemoteEvent::Delta { session_id, text } => {
-                let accepts_delta = log
-                    .session_id
-                    .as_ref()
+                let accepts_delta = current_log_session
+                    .and_then(|entity| sessions.id(entity))
                     .is_none_or(|current| current == session_id);
                 if accepts_delta {
-                    if log.session_id.is_none() {
-                        log.session_id = Some(session_id.clone());
+                    if current_log_session.is_none() {
+                        current_log_session = sessions.resolve(None, session_id);
                     }
                     live.0.push_str(text);
                 }
@@ -131,14 +170,31 @@ fn fold(
             RemoteEvent::Approval { approval } => conversation.approval = approval.clone(),
         }
     }
+    if current_log_session != initial_log_session {
+        match current_log_session {
+            Some(session) => {
+                commands.entity(runtime).insert(LogSession(session));
+            }
+            None => {
+                commands.entity(runtime).remove::<LogSession>();
+            }
+        }
+    }
 }
 
 #[derive(Component, Default, PartialEq)]
 pub struct Log {
-    pub session_id: Option<SessionId>,
     pub through_seq: u64,
     pub events: Vec<ConversationEvent>,
 }
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[relationship(relationship_target = SessionConversationLogs)]
+pub struct LogSession(pub Entity);
+
+#[derive(Component)]
+#[relationship_target(relationship = LogSession)]
+pub struct SessionConversationLogs(Vec<Entity>);
 
 #[derive(Component, Default, PartialEq)]
 pub struct LiveTurn(pub String);
@@ -151,9 +207,16 @@ pub struct Snapshot(pub ChatSnapshot);
 
 #[derive(Component, Default)]
 pub(crate) struct ConversationTranscript {
-    session_id: Option<SessionId>,
     state: ChatTranscriptState,
 }
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[relationship(relationship_target = SessionConversationTranscripts)]
+pub(crate) struct TranscriptSession(pub(crate) Entity);
+
+#[derive(Component)]
+#[relationship_target(relationship = TranscriptSession)]
+pub(crate) struct SessionConversationTranscripts(Vec<Entity>);
 
 type ChatProjectionOutput<'w, 's> = Query<
     'w,
@@ -170,6 +233,7 @@ type ChangedChatProjection<'w, 's> = Query<
     'w,
     's,
     (
+        Entity,
         &'static Conversation,
         &'static Log,
         &'static LiveTurn,
@@ -177,6 +241,7 @@ type ChangedChatProjection<'w, 's> = Query<
         &'static AttachmentPreviews,
         &'static mut Snapshot,
         &'static mut ConversationTranscript,
+        Option<&'static TranscriptSession>,
     ),
     (
         With<ChatRuntime>,
@@ -205,16 +270,31 @@ fn emit_snapshot(
     super::state::ChatUiStateProjectionMut(&mut projection).write(&transcript.state);
 }
 
-fn project_snapshot(mut runtimes: ChangedChatProjection) {
-    let Ok((conversation, log, live, agents, previews, mut snapshot, mut transcript)) =
-        runtimes.single_mut()
+fn project_snapshot(
+    mut runtimes: ChangedChatProjection,
+    sessions: SessionLookup,
+    mut commands: Commands,
+) {
+    let Ok((
+        runtime,
+        conversation,
+        log,
+        live,
+        agents,
+        previews,
+        mut snapshot,
+        mut transcript,
+        transcript_session,
+    )) = runtimes.single_mut()
     else {
         return;
     };
     let Some(session) = conversation.session.as_ref() else {
         snapshot.0 = ChatSnapshot::default();
-        transcript.session_id = None;
         transcript.state = ChatTranscriptState::default();
+        if transcript_session.is_some() {
+            commands.entity(runtime).remove::<TranscriptSession>();
+        }
         return;
     };
     let running = matches!(conversation.status, RemoteStatus::Streaming);
@@ -238,12 +318,23 @@ fn project_snapshot(mut runtimes: ChangedChatProjection) {
         Some(agent) => (agent.id.clone(), agent.icon.clone()),
         None => (session.name.clone(), String::new()),
     };
-    let generation = if transcript.session_id.as_ref() == Some(&session.id) {
+    let current_transcript = transcript_session.map(|link| link.0);
+    let target_session = sessions.resolve(current_transcript, &session.id);
+    let generation = if target_session.is_some() && current_transcript == target_session {
         transcript.state.generation.max(1)
     } else {
         transcript.state.generation.wrapping_add(1).max(1)
     };
-    transcript.session_id = Some(session.id.clone());
+    if target_session != current_transcript {
+        match target_session {
+            Some(entity) => {
+                commands.entity(runtime).insert(TranscriptSession(entity));
+            }
+            None => {
+                commands.entity(runtime).remove::<TranscriptSession>();
+            }
+        }
+    }
     let (active_subagents, active_tasks) =
         super::projection::ChatTurnProjection::activity_counts(&items);
     transcript.state = ChatTranscriptState {
@@ -326,319 +417,5 @@ impl RemoteStatusLabel<'_> {
             RemoteStatus::Starting => "preparing",
             RemoteStatus::AuthenticationRequired { .. } => "authentication",
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vmux_api::chat::ChatBlock;
-
-    struct Started(App);
-
-    impl Started {
-        fn open() -> Self {
-            let mut app = App::new();
-            app.add_plugins((
-                crate::host::state::ChatUiStatePlugin,
-                ChatConversationPlugin,
-            ));
-            app.update();
-            let mut started = Self(app);
-            started.insert(Conversation::with_agent("ada"));
-            started.insert(Log::sample());
-            started
-        }
-
-        fn snapshot(&self) -> &ChatSnapshot {
-            &self.component::<Snapshot>().0
-        }
-
-        fn transcript(&self) -> &ChatTranscriptState {
-            &self.component::<ConversationTranscript>().state
-        }
-
-        fn items(&self) -> Vec<ChatItem> {
-            self.transcript().items.clone()
-        }
-
-        fn insert<T: Component>(&mut self, component: T) {
-            let runtime = self
-                .0
-                .world()
-                .iter_entities()
-                .find(|entity| entity.contains::<ChatRuntime>())
-                .map(|entity| entity.id())
-                .expect("chat runtime");
-            self.0.world_mut().entity_mut(runtime).insert(component);
-            self.0.update();
-        }
-
-        fn component<T: Component>(&self) -> &T {
-            self.0
-                .world()
-                .iter_entities()
-                .find_map(|entity| entity.get::<T>())
-                .expect("chat runtime component")
-        }
-
-        fn report(&mut self, event: RemoteEvent) {
-            self.0.world_mut().write_message(Reported(event));
-            self.0.update();
-        }
-
-        fn submit(&mut self) {
-            self.0.world_mut().write_message(Submitted);
-            self.0.update();
-        }
-
-        fn status(&self) -> RemoteStatus {
-            self.component::<Conversation>().status.clone()
-        }
-
-        fn log(&self) -> &Log {
-            self.component::<Log>()
-        }
-
-        fn snapshot_of(seq: u64, text: &str) -> RemoteEvent {
-            RemoteEvent::Snapshot {
-                session_id: SessionId::from("s"),
-                through_seq: seq,
-                events: ConversationEvent::from_messages(
-                    &SessionId::from("s"),
-                    seq,
-                    &[ConversationMessage::user(text)],
-                ),
-            }
-        }
-    }
-
-    impl Conversation {
-        fn with_agent(name: &str) -> Self {
-            Self {
-                session: Some(RemoteSession {
-                    id: SessionId::from("s"),
-                    url: "vmux://sessions/s".to_string(),
-                    title: String::new(),
-                    name: name.to_string(),
-                    runtime: String::new(),
-                    model: None,
-                    cwd: String::new(),
-                    status: RemoteStatus::Idle,
-                    approval: None,
-                    created_at_ms: 0,
-                }),
-                ..Self::default()
-            }
-        }
-    }
-
-    impl<const N: usize> From<[(&str, &str); N]> for Agents {
-        fn from(named: [(&str, &str); N]) -> Self {
-            let mut agents = Vec::with_capacity(named.len());
-            for (name, icon) in &named {
-                agents.push(RemoteAgent {
-                    id: name.to_string(),
-                    name: name.to_string(),
-                    url: String::new(),
-                    icon: icon.to_string(),
-                });
-            }
-            Self(agents)
-        }
-    }
-
-    impl Log {
-        fn sample() -> Self {
-            Self {
-                session_id: None,
-                through_seq: 0,
-                events: ConversationEvent::from_messages(
-                    &SessionId::from("s"),
-                    0,
-                    &[
-                        ConversationMessage::user("hello"),
-                        ConversationMessage::Assistant {
-                            blocks: vec![AssistantBlock::Thinking("working".to_string())],
-                        },
-                        ConversationMessage::ToolResult {
-                            call_id: "tool-1".to_string(),
-                            content: "done".to_string(),
-                            is_error: false,
-                        },
-                        ConversationMessage::Assistant {
-                            blocks: vec![AssistantBlock::Text("answer".to_string())],
-                        },
-                    ],
-                ),
-            }
-        }
-    }
-
-    #[test]
-    fn groups_agent_activity_into_one_turn() {
-        let items = LogOps(&Log::sample()).chat_items("", false);
-
-        assert_eq!(items.len(), 2);
-        assert!(matches!(items[0], ChatItem::User { .. }));
-        assert!(matches!(
-            &items[1],
-            ChatItem::Turn(turn) if turn.blocks.len() == 3 && !turn.running
-        ));
-    }
-
-    #[test]
-    fn streaming_delta_extends_the_live_turn() {
-        let items = LogOps(&Log::sample()).chat_items("partial", true);
-
-        let ChatItem::Turn(turn) = &items[1] else {
-            panic!("expected a turn");
-        };
-        assert!(turn.running);
-        assert_eq!(turn.created_at_ms, 1);
-        assert_eq!(
-            turn.blocks.last(),
-            Some(&ChatBlock::Text("partial".to_string()))
-        );
-    }
-
-    #[test]
-    fn live_turn_without_an_agent_event_has_no_timestamp() {
-        let log = Log {
-            session_id: None,
-            through_seq: 0,
-            events: ConversationEvent::from_messages(
-                &SessionId::from("s"),
-                100,
-                &[ConversationMessage::user("hello")],
-            ),
-        };
-
-        let items = LogOps(&log).chat_items("partial", true);
-
-        assert!(matches!(
-            &items[1],
-            ChatItem::Turn(turn) if turn.created_at_ms == 0
-        ));
-    }
-
-    #[test]
-    fn every_remote_status_names_a_state_the_shared_page_knows() {
-        assert_eq!(RemoteStatusLabel(&RemoteStatus::Idle).as_str(), "idle");
-        assert_eq!(
-            RemoteStatusLabel(&RemoteStatus::Streaming).as_str(),
-            "streaming"
-        );
-        assert_eq!(
-            RemoteStatusLabel(&RemoteStatus::Interrupted).as_str(),
-            "interrupted"
-        );
-        assert_eq!(
-            RemoteStatusLabel(&RemoteStatus::Errored("boom".to_string())).as_str(),
-            "errored"
-        );
-    }
-
-    #[test]
-    fn a_token_reaches_the_page_without_waiting_for_the_log_to_catch_up() {
-        let mut started = Started::open();
-        started.insert(LiveTurn("partial".to_string()));
-
-        let items = started.items();
-        let Some(ChatItem::Turn(turn)) = items.last() else {
-            panic!("expected the transcript to end in a turn");
-        };
-        assert_eq!(
-            turn.blocks.last(),
-            Some(&ChatBlock::Text("partial".to_string()))
-        );
-    }
-
-    #[test]
-    fn leaving_a_conversation_empties_the_snapshot() {
-        let mut started = Started::open();
-        assert!(!started.snapshot().agent_name.is_empty());
-
-        started.insert(Conversation::default());
-        assert!(started.snapshot().agent_name.is_empty());
-        assert_eq!(started.transcript().total, 0);
-        assert!(started.transcript().items.is_empty());
-    }
-
-    #[test]
-    fn a_snapshot_older_than_the_log_is_refused() {
-        let mut started = Started::open();
-        started.report(Started::snapshot_of(7, "newer"));
-        assert_eq!(started.log().through_seq, 7);
-
-        started.report(Started::snapshot_of(3, "older"));
-        assert_eq!(started.log().through_seq, 7, "the older replay is dropped");
-        started.report(Started::snapshot_of(9, "newest"));
-        assert_eq!(started.log().through_seq, 9);
-    }
-
-    #[test]
-    fn a_snapshot_retires_the_tokens_it_now_contains() {
-        let mut started = Started::open();
-        started.report(RemoteEvent::Delta {
-            session_id: SessionId::from("s"),
-            text: "partial".to_string(),
-        });
-        assert_eq!(started.component::<LiveTurn>().0, "partial");
-
-        started.report(Started::snapshot_of(1, "folded"));
-        assert!(started.component::<LiveTurn>().0.is_empty());
-    }
-
-    #[test]
-    fn submitting_runs_the_conversation_before_the_relay_says_so() {
-        let mut started = Started::open();
-        started.submit();
-
-        assert!(matches!(started.status(), RemoteStatus::Streaming));
-    }
-
-    #[test]
-    fn a_reported_status_overrides_the_guess_in_the_same_turn() {
-        let mut started = Started::open();
-        started.0.world_mut().write_message(Submitted);
-        started.report(RemoteEvent::Status {
-            status: RemoteStatus::Idle,
-        });
-
-        assert!(matches!(started.status(), RemoteStatus::Idle));
-    }
-
-    #[test]
-    fn switching_sessions_drops_the_previous_log() {
-        let mut started = Started::open();
-        started.report(Started::snapshot_of(4, "before"));
-        assert!(!started.log().events.is_empty());
-
-        let mut moved = Conversation::with_agent("ada");
-        let session = moved.session.as_mut().expect("a session");
-        session.id = SessionId::from("elsewhere");
-        started.report(RemoteEvent::Session {
-            session: Box::new(session.clone()),
-        });
-        assert!(started.log().events.is_empty());
-        assert_eq!(started.log().session_id, None);
-    }
-
-    #[test]
-    fn a_roster_that_arrives_late_still_names_the_speaker() {
-        let mut started = Started::open();
-        assert!(started.snapshot().agent_icon.is_empty());
-
-        started.insert(Agents::from([("grace", "G"), ("ada", "A")]));
-        assert_eq!(
-            started.snapshot().agent_icon,
-            "A",
-            "matched by name, not order"
-        );
-        assert_eq!(
-            started.snapshot().accent_color,
-            vmux_api::avatar::AvatarSpec::agent_color("ada")
-        );
     }
 }

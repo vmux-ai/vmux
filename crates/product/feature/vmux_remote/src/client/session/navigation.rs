@@ -9,7 +9,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query};
 use vmux_api::session::SessionId;
 use vmux_ecs::{CreatedAt, Cwd, Order};
-use vmux_session::host::{ChatRuntime, Conversation, LiveTurn, Log};
+use vmux_session::host::{ChatRuntime, Conversation, LiveTurn, Log, LogSession};
 use vmux_ui::nav::{DeclareTab, GoBack, NavigationSnapshot, PopToRoot, PushRoute};
 
 use super::{
@@ -189,7 +189,7 @@ fn open(
     >,
     sources: Query<(Entity, &ActiveConnectionHandle), With<ConnectionSource>>,
     catalog: SessionCatalogLookup,
-    mut chats: Query<(&mut Conversation, &mut Log, &mut LiveTurn), With<ChatRuntime>>,
+    mut chats: Query<(Entity, &mut Conversation, &mut Log, &mut LiveTurn), With<ChatRuntime>>,
     mut opened: MessageWriter<SessionOpened>,
     mut commands: Commands,
 ) {
@@ -202,7 +202,7 @@ fn open(
     if active_handle.0.is_none() {
         return;
     }
-    let Ok((mut conversation, mut log, mut live)) = chats.single_mut() else {
+    let Ok((chat_entity, mut conversation, mut log, mut live)) = chats.single_mut() else {
         return;
     };
     for request in requests.read() {
@@ -235,10 +235,10 @@ fn open(
             .entity(root)
             .remove::<StreamRestartPending>()
             .insert(SelectedSession(session_entity));
-        *log = Log {
-            session_id: Some(target_sid.clone()),
-            ..Log::default()
-        };
+        commands
+            .entity(chat_entity)
+            .insert(LogSession(session_entity));
+        *log = Log::default();
         *live = LiveTurn::default();
         *conversation = Conversation {
             status: wire.status.clone(),
@@ -262,7 +262,7 @@ fn leave(
         ),
         With<MobileRoot>,
     >,
-    mut chats: Query<(&mut Conversation, &mut Log, &mut LiveTurn), With<ChatRuntime>>,
+    mut chats: Query<(Entity, &mut Conversation, &mut Log, &mut LiveTurn), With<ChatRuntime>>,
     mut closed: MessageWriter<SessionClosed>,
     mut commands: Commands,
 ) {
@@ -281,10 +281,11 @@ fn leave(
         .entity(root)
         .remove::<SelectedSession>()
         .remove::<StreamRestartPending>();
-    if let Ok((mut conversation, mut log, mut live)) = chats.single_mut() {
+    if let Ok((chat_entity, mut conversation, mut log, mut live)) = chats.single_mut() {
         *conversation = Conversation::default();
         *log = Log::default();
         *live = LiveTurn::default();
+        commands.entity(chat_entity).remove::<LogSession>();
     }
     if had_selected {
         closed.write(SessionClosed);

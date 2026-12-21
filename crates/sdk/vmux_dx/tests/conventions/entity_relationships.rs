@@ -32,28 +32,11 @@ const FOREIGN_KEY_TYPE_NAMES: &[&str] = &[
     "AccountId",
 ];
 
-const FROZEN_BASELINE: &[(&str, &str, &str)] = &[
-    (
-        "crates/product/feature/vmux_layout/src/host/archive/topology/metadata.rs",
-        "Origin",
-        "space_id",
-    ),
-    (
-        "crates/product/feature/vmux_session/src/host/conversation.rs",
-        "ConversationTranscript",
-        "session_id",
-    ),
-    (
-        "crates/product/feature/vmux_session/src/host/conversation.rs",
-        "Log",
-        "session_id",
-    ),
-    (
-        "crates/product/feature/vmux_space/src/host/project/discovery.rs",
-        "PendingRepoRoot",
-        "space_id",
-    ),
-];
+const FROZEN_BASELINE: &[(&str, &str, &str)] = &[(
+    "crates/product/feature/vmux_layout/src/host/archive/topology/metadata.rs",
+    "Origin",
+    "space_id",
+)];
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct ForeignKeySite {
