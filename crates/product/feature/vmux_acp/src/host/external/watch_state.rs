@@ -5,9 +5,9 @@ use std::task::Waker;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
-use vmux_session::{AgentFamily, ProviderKind, ProviderSessionId, ProviderSessionKey};
+use vmux_session::{ProviderKind, ProviderSessionId, ProviderSessionKey};
 
-use super::{ConversationSource, SourceKind, codex};
+use super::{SourceKind, codex};
 
 pub(super) struct SourceWatchEvents {
     pub(super) sender: mpsc::Sender<SourceChange>,
@@ -183,31 +183,6 @@ impl ProviderConversationChanged {
             ),
             updated_at: activity.updated_at().0,
         }
-    }
-}
-
-pub(super) struct ProviderConversationChangedOps<'a>(pub(super) &'a ProviderConversationChanged);
-
-impl ProviderConversationChangedOps<'_> {
-    pub(super) fn matches(&self, kind: &str, sid: &str) -> bool {
-        if self.0.session.matches(kind, sid) {
-            return true;
-        }
-        self.0.session.id.0 == sid
-            && AgentFamily::of(
-                self.0
-                    .session
-                    .kind
-                    .0
-                    .strip_prefix("acp:")
-                    .unwrap_or_default(),
-            ) == AgentFamily::of(kind.strip_prefix("acp:").unwrap_or_default())
-            && ConversationSource::new(
-                &ProviderKind(kind.into()),
-                &ProviderSessionId(sid.into()),
-                0,
-            )
-            .is_some()
     }
 }
 

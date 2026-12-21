@@ -16,8 +16,8 @@ use crate::host::command::{
     CopyModeRequest, RespawnPaneRequest, SendPrefixRequest, TerminalClearRequest,
     TerminalCloseRequest, TerminalNextRequest, TerminalPrevRequest,
 };
-use crate::host::input_queue::{ProcessIndexLookup, QueueTerminalInput, TerminalProcessIndex};
-use crate::host::state::{CopyModeState, TerminalCopyMode};
+use crate::host::input_queue::{QueueTerminalInput, TerminalProcessIndex};
+use crate::host::state::TerminalCopyMode;
 use crate::{ProcessExited, Terminal};
 
 pub(super) struct TerminalControlsPlugin;
@@ -131,10 +131,10 @@ fn enter_copy_mode(
     let active_process_id = target_processes.first().copied();
     for _ in requests.read() {
         if let Some(process_id) = active_process_id {
-            if let Some(entity) = ProcessIndexLookup(&process_index).get(&process_id)
+            if let Some(entity) = process_index.by_process.get(&process_id).copied()
                 && let Ok(mut copy_mode) = copy_modes.get_mut(entity)
             {
-                CopyModeState(&mut copy_mode).set(true);
+                copy_mode.active = true;
             }
             service_requests.write(ServiceRequest(ClientMessage::EnterCopyMode { process_id }));
         }
@@ -209,7 +209,7 @@ fn send_prefix(
     let target_processes = targets.resolve(focus.stack);
     let active_terminal = target_processes
         .first()
-        .and_then(|pid| ProcessIndexLookup(&process_index).get(pid));
+        .and_then(|pid| process_index.by_process.get(pid).copied());
     let leader = keymap
         .as_deref()
         .and_then(|keymap| keymap.leader)
@@ -306,7 +306,7 @@ fn apply_osc_title(
     browsers: Option<NonSend<Browsers>>,
 ) {
     for ev in reader.read() {
-        let Some(entity) = ProcessIndexLookup(&process_index).get(&ev.process_id) else {
+        let Some(entity) = process_index.by_process.get(&ev.process_id).copied() else {
             continue;
         };
         let Ok((current, surface_ready)) = terminals.get(entity) else {
@@ -356,7 +356,7 @@ fn clear_osc_title_on_exit(
     terminals: Query<(), (With<Terminal>, With<PageIdentity>)>,
 ) {
     for ev in reader.read() {
-        if let Some(entity) = ProcessIndexLookup(&process_index).get(&ev.process_id)
+        if let Some(entity) = process_index.by_process.get(&ev.process_id).copied()
             && terminals.contains(entity)
         {
             commands.entity(entity).remove::<PageIdentity>();

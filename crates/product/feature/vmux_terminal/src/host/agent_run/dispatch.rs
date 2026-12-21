@@ -13,12 +13,10 @@ use vmux_layout::target::LayoutTargets;
 
 use super::allocation::PendingAgentPlacement;
 use super::targeting::{
-    AgentRunContext, AgentTerminalRegion, AgentTerminalSelector, NextPaneSpawnSequence,
+    AgentRunContext, AgentTerminalRegion, NextPaneSpawnSequence, RunTerminalCandidate,
 };
-use super::{
-    AgentRun, AgentRunShell, AgentRunWithPlacementOverride, PendingSpawnInput, PlacementMode,
-};
-use crate::{TerminalReinputRequest, TerminalStackSpawnSet};
+use super::{AgentRun, AgentRunShell, AgentRunWithPlacementOverride, PlacementMode};
+use crate::{TerminalReinputRequest, TerminalStackSpawnRequest, TerminalStackSpawnSet};
 
 pub(super) struct AgentRunDispatchPlugin;
 
@@ -135,26 +133,12 @@ fn run_agent_commands(
 }
 
 #[derive(SystemParam)]
-struct RunDispatcher<'w, 's> {
-    context: AgentRunContext<'w, 's>,
+struct ExplicitTargetResolver<'w, 's> {
     targets: LayoutTargets<'w, 's>,
-    regions: Query<'w, 's, &'static mut AgentTerminalRegion>,
-    pending: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static mut PendingAgentPlacement,
-            &'static OperationState,
-        ),
-    >,
-    sequences: NextPaneSpawnSequence<'w, 's>,
-    commands: Commands<'w, 's>,
-    terminal_reinput: MessageWriter<'w, TerminalReinputRequest>,
 }
 
-impl RunDispatcher<'_, '_> {
-    fn resolve_explicit_target(&self, run: &AgentRun) -> Result<Option<ProcessId>, String> {
+impl ExplicitTargetResolver<'_, '_> {
+    fn resolve(&self, run: &AgentRun) -> Result<Option<ProcessId>, String> {
         let target = run
             .target
             .as_deref()
@@ -175,17 +159,46 @@ impl RunDispatcher<'_, '_> {
             .map(Some)
             .ok_or_else(|| format!("target '{raw}' has no terminal process"))
     }
+}
 
-    fn try_append_pending(
-        &mut self,
-        operation: Entity,
-        owner: Entity,
-        run: &AgentRun,
-        cwd: &Path,
-        reply: AgentReply,
-    ) -> bool {
+#[derive(SystemParam)]
+pub(super) struct PendingRunAppender<'w, 's> {
+    pending: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static mut PendingAgentPlacement,
+            &'static OperationState,
+        ),
+    >,
+}
+
+impl PendingRunAppender<'_, '_> {
+    pub(super) fn append_pending_input(
+        request: &mut TerminalStackSpawnRequest,
+        desired_cwd: &Path,
+        command: &str,
+        marker: Option<&str>,
+    ) -> Option<ProcessId> {
+        let process_id = request.process_id?;
+        let shell = request.shell.as_deref()?;
+        let request_cwd = request.cwd.as_deref()?.canonicalize().ok()?;
+        let desired_cwd = desired_cwd.canonicalize().ok()?;
+        if request_cwd != desired_cwd {
+            return None;
+        }
+        let data = AgentRunShell(shell).format_input(command, marker, false);
+        match &mut request.pending_input {
+            Some(input) => input.extend(data),
+            None => request.pending_input = Some(data),
+        }
+        Some(process_id)
+    }
+
+    fn try_append(&mut self, owner: Entity, run: &AgentRun, cwd: &Path) -> Option<Entity> {
         if run.beside.is_some() || run.mode != PlacementMode::Auto {
-            return false;
+            return None;
         }
         for (placement, mut pending, state) in &mut self.pending {
             let active = matches!(state, OperationState::Pending | OperationState::Running);
@@ -196,19 +209,31 @@ impl RunDispatcher<'_, '_> {
             {
                 continue;
             }
-            if PendingSpawnInput(&mut pending.request)
-                .append(cwd, &run.command, run.done_marker.as_deref())
-                .is_some()
+            if Self::append_pending_input(
+                &mut pending.request,
+                cwd,
+                &run.command,
+                run.done_marker.as_deref(),
+            )
+            .is_some()
             {
-                self.commands
-                    .entity(operation)
-                    .insert(PendingRunReply { placement, reply });
-                return true;
+                return Some(placement);
             }
         }
-        false
+        None
     }
+}
 
+#[derive(SystemParam)]
+struct RunDispatcher<'w, 's> {
+    context: AgentRunContext<'w, 's>,
+    regions: Query<'w, 's, &'static mut AgentTerminalRegion>,
+    sequences: NextPaneSpawnSequence<'w, 's>,
+    commands: Commands<'w, 's>,
+    terminal_reinput: MessageWriter<'w, TerminalReinputRequest>,
+}
+
+impl RunDispatcher<'_, '_> {
     fn try_reuse_terminal(
         &mut self,
         run: &AgentRun,
@@ -228,7 +253,7 @@ impl RunDispatcher<'_, '_> {
             .terminals
             .candidates(pane, &self.context.panes, cwd);
         let Some(candidate) =
-            AgentTerminalSelector(&region).choose_reusable_terminal(pane, &candidates)
+            RunTerminalCandidate::choose_reusable_terminal(&region, pane, &candidates)
         else {
             return Ok(None);
         };
@@ -260,6 +285,8 @@ impl RunDispatcher<'_, '_> {
 fn prepare_run(
     event: On<PrepareRun>,
     requests: Query<(&ReceivedRun, Option<&BlockedRun>)>,
+    targets: ExplicitTargetResolver,
+    mut pending: PendingRunAppender,
     mut dispatcher: RunDispatcher,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
@@ -283,7 +310,7 @@ fn prepare_run(
         ) {
             break 'run AgentCommandResult::Error(error.into());
         }
-        let explicit_terminal = match dispatcher.resolve_explicit_target(&run) {
+        let explicit_terminal = match targets.resolve(&run) {
             Ok(terminal) => terminal,
             Err(error) => break 'run AgentCommandResult::Error(error),
         };
@@ -323,7 +350,11 @@ fn prepare_run(
                 "agent terminal placement owner is unavailable".into(),
             );
         }
-        if dispatcher.try_append_pending(operation, owner, &run, &cwd, reply) {
+        if let Some(placement) = pending.try_append(owner, &run, &cwd) {
+            dispatcher
+                .commands
+                .entity(operation)
+                .insert(PendingRunReply { placement, reply });
             return;
         }
         match dispatcher.try_reuse_terminal(&run, owner, pane, &cwd, focus) {

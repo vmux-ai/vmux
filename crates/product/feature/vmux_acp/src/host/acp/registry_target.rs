@@ -1,7 +1,9 @@
 use serde::Deserialize;
 use vmux_artifact::package_path::Sha256Digest;
 
-use super::registry::{BinaryTarget, Registry, RegistryAgent, Runtime};
+#[cfg(test)]
+use super::registry::RegistryAgent;
+use super::registry::{BinaryTarget, Distribution, Registry, Runtime};
 
 impl std::str::FromStr for Registry {
     type Err = String;
@@ -11,9 +13,7 @@ impl std::str::FromStr for Registry {
     }
 }
 
-pub struct RegistryAgentOps<'a>(pub &'a RegistryAgent);
-
-impl<'a> RegistryAgentOps<'a> {
+impl Distribution {
     pub fn host_target() -> Option<&'static str> {
         match (std::env::consts::OS, std::env::consts::ARCH) {
             ("macos", "aarch64") => Some("darwin-aarch64"),
@@ -26,26 +26,20 @@ impl<'a> RegistryAgentOps<'a> {
         }
     }
 
-    pub fn binary_for_host(&self) -> Option<&'a BinaryTarget> {
-        self.0
-            .distribution
-            .binary
-            .as_ref()?
-            .get(Self::host_target()?)
+    pub fn binary_for_host(&self) -> Option<&BinaryTarget> {
+        self.binary.as_ref()?.get(Self::host_target()?)
     }
 
     pub fn installable(&self) -> bool {
-        self.binary_for_host().is_some()
-            || self.0.distribution.npx.is_some()
-            || self.0.distribution.uvx.is_some()
+        self.binary_for_host().is_some() || self.npx.is_some() || self.uvx.is_some()
     }
 
     pub fn preferred_runtime(&self) -> Runtime {
         if self.binary_for_host().is_some() {
             Runtime::None
-        } else if self.0.distribution.npx.is_some() {
+        } else if self.npx.is_some() {
             Runtime::Node
-        } else if self.0.distribution.uvx.is_some() {
+        } else if self.uvx.is_some() {
             Runtime::Uv
         } else {
             Runtime::None

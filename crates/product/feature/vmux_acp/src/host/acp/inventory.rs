@@ -267,7 +267,7 @@ fn publish(
             if owner.is_some_and(|owner| owner.parent() != catalog_entity)
                 || installed.contains(agent.id.as_str())
                 || PackageName::parse(&agent.id).is_err()
-                || !crate::host::acp::registry_target::RegistryAgentOps(agent).installable()
+                || !agent.distribution.installable()
             {
                 continue;
             }

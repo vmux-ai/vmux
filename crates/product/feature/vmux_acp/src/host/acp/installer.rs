@@ -9,7 +9,7 @@ use vmux_session::{AgentId, SessionId};
 use vmux_setting::DefaultShell;
 
 use super::registry::{BinaryTarget, PackageDist};
-use super::{AcpInstallKey, AcpInstallRequest, AcpInstallWaiter, AcpLaunch, InstallState};
+use super::{AcpInstallKey, AcpInstallRequest, AcpLaunch, InstallState};
 use crate::AcpSessionId;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,17 +21,15 @@ pub(super) struct ResolvedAgent {
     pub package_added: bool,
 }
 
-pub(super) struct AcpInstallRequestOps<'a>(pub(super) &'a AcpInstallRequest);
-
-impl AcpInstallRequestOps<'_> {
-    pub(super) fn key(&self) -> AcpInstallKey {
-        let fallback = self.0.fallback.as_ref();
-        AcpInstallKey {
-            profile: self.0.profile,
-            agents: self.0.agents.clone(),
-            catalog: self.0.catalog,
-            catalog_revision: self.0.catalog_revision,
-            agent_id: self.0.agent_id.clone(),
+impl From<&AcpInstallRequest> for AcpInstallKey {
+    fn from(request: &AcpInstallRequest) -> Self {
+        let fallback = request.fallback.as_ref();
+        Self {
+            profile: request.profile,
+            agents: request.agents.clone(),
+            catalog: request.catalog,
+            catalog_revision: request.catalog_revision,
+            agent_id: request.agent_id.clone(),
             version: fallback.and_then(|config| config.version.clone()),
             fallback_command: fallback
                 .map(|config| config.command.clone())
@@ -42,16 +40,8 @@ impl AcpInstallRequestOps<'_> {
             fallback_env: fallback
                 .map(|config| config.env.clone())
                 .unwrap_or_default(),
-            shell: self.0.shell.clone(),
+            shell: request.shell.clone(),
         }
-    }
-}
-
-pub(super) struct AcpInstallWaiterOps<'a>(pub(super) &'a AcpInstallWaiter);
-
-impl AcpInstallWaiterOps<'_> {
-    pub(super) fn matches(&self, session_id: &SessionId, agent_id: &AgentId) -> bool {
-        self.0.sid == session_id.0 && self.0.agent_id == agent_id.0
     }
 }
 

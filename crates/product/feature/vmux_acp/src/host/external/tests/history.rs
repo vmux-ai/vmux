@@ -2,24 +2,59 @@ use super::*;
 
 #[test]
 fn matching_conversations_requires_the_same_family_even_with_equal_provider_ids() {
-    let changed = ProviderConversationChanged {
+    let mut app = App::new();
+    app.add_message::<ProviderConversationChanged>()
+        .add_systems(Update, super::super::request_changed_conversations);
+    let codex = app
+        .world_mut()
+        .spawn((
+            Session,
+            ProviderKind("acp:codex-acp".into()),
+            ProviderSessionId("same".into()),
+            vmux_ecs::LastActivatedAt(0),
+        ))
+        .id();
+    let claude = app
+        .world_mut()
+        .spawn((
+            Session,
+            ProviderKind("acp:claude".into()),
+            ProviderSessionId("same".into()),
+            vmux_ecs::LastActivatedAt(0),
+        ))
+        .id();
+    let vibe = app
+        .world_mut()
+        .spawn((
+            Session,
+            ProviderKind("acp:mistral-vibe".into()),
+            ProviderSessionId("same".into()),
+            vmux_ecs::LastActivatedAt(0),
+        ))
+        .id();
+    app.world_mut().write_message(ProviderConversationChanged {
         session: ProviderSessionKey::new(
             ProviderKind("acp:codex".into()),
             ProviderSessionId("same".into()),
         ),
         updated_at: 1,
-    };
+    });
+    app.update();
+
     assert!(
-        super::super::watch_state::ProviderConversationChangedOps(&changed)
-            .matches("acp:codex-acp", "same")
+        app.world()
+            .get::<ConversationRefreshRequested>(codex)
+            .is_some()
     );
     assert!(
-        !super::super::watch_state::ProviderConversationChangedOps(&changed)
-            .matches("acp:claude", "same")
+        app.world()
+            .get::<ConversationRefreshRequested>(claude)
+            .is_none()
     );
     assert!(
-        !super::super::watch_state::ProviderConversationChangedOps(&changed)
-            .matches("acp:mistral-vibe", "same")
+        app.world()
+            .get::<ConversationRefreshRequested>(vibe)
+            .is_none()
     );
 }
 

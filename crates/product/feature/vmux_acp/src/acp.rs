@@ -5,16 +5,13 @@ use std::task::Waker;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::{
-    ApplyDeferred, Commands, Component, Entity, IntoScheduleConfigs, Name, On, Query, Single,
-    SystemSet,
+    ApplyDeferred, Commands, Component, Entity, IntoScheduleConfigs, Name, Query, Single, SystemSet,
 };
 use tokio::runtime::Handle;
 use tokio::sync::{broadcast, mpsc, oneshot};
-use vmux_api::protocol::{
-    AgentAttachment, AgentRunStatus, ApprovalDecision, ServiceMessage, SharedEvent,
-};
+use vmux_api::protocol::{AgentAttachment, AgentRunStatus, ApprovalDecision};
 use vmux_api::session::RemoteSession;
-use vmux_ecs::channel::{ChannelReceived, SpawnSender};
+use vmux_ecs::channel::SpawnSender;
 use vmux_ecs::{CreatedAt, ProcessId, TokioTask};
 use vmux_process::ProcessRuntime;
 use vmux_session::SessionId;
@@ -44,7 +41,9 @@ impl bevy_app::Plugin for AcpRuntimePlugin {
     fn build(&self, app: &mut App) {
         AcpSessions::add_channels(app);
         app.add_plugins((AcpProjectionPlugin, route::RoutePlugin, query::QueryPlugin))
-            .add_observer(project_event)
+            .add_observer(state::project_config)
+            .add_observer(state::project_status)
+            .add_observer(state::project_approval)
             .configure_sets(
                 Update,
                 (
@@ -334,109 +333,6 @@ fn spawn(
             let _ = response.send(());
         }
         commands.entity(request_entity).despawn();
-    }
-}
-
-type ProjectionSessions<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static SessionId,
-        &'static AcpSessionShared,
-        &'static mut AcpAgentName,
-        &'static mut AcpSessionConfigs,
-        &'static mut AcpRunState,
-        &'static mut AcpApprovalState,
-    ),
->;
-
-fn project_event(
-    mut trigger: On<ChannelReceived<AcpProjectionEvent>>,
-    mut sessions: ProjectionSessions,
-    mut commands: Commands,
-) {
-    let handled = matches!(
-        vmux_ecs::channel::ChannelReceivedOps(trigger.event()).get(),
-        Some(
-            AcpProjectionEvent::AgentInfo(_)
-                | AcpProjectionEvent::ConfigState(_)
-                | AcpProjectionEvent::SelectedConfig(_)
-                | AcpProjectionEvent::Status(_)
-                | AcpProjectionEvent::ApprovalRequested(_)
-                | AcpProjectionEvent::ApprovalResolved(_)
-                | AcpProjectionEvent::SelectionSnapshot(_)
-                | AcpProjectionEvent::Startup(_)
-        )
-    );
-    if !handled {
-        return;
-    }
-    let entity = trigger.event().entity;
-    let Some(event) = vmux_ecs::channel::ChannelReceivedMut(trigger.event_mut()).take() else {
-        return;
-    };
-    if let AcpProjectionEvent::Startup(ready) = event {
-        if ready {
-            commands
-                .entity(entity)
-                .remove::<AcpStartupFailed>()
-                .insert(AcpStartupReady);
-        } else {
-            commands
-                .entity(entity)
-                .remove::<AcpStartupReady>()
-                .insert(AcpStartupFailed);
-        }
-        return;
-    }
-    let Ok((sid, shared, mut agent_name, mut configs, mut run_state, mut approval)) =
-        sessions.get_mut(entity)
-    else {
-        return;
-    };
-    match event {
-        AcpProjectionEvent::AgentInfo(name) => {
-            agent_name.0 = Some(name.clone());
-            shared
-                .0
-                .emit(ServiceMessage::Shared(SharedEvent::AcpAgentInfo {
-                    sid: sid.0.clone(),
-                    name,
-                }));
-        }
-        AcpProjectionEvent::ConfigState(input) => {
-            if !state::AcpSessionConfigsMut(&mut configs).apply_state(input) {
-                return;
-            }
-            shared.0.emit(ServiceMessage::AcpSessionConfigState {
-                sid: sid.0.clone(),
-                configs: configs.0.clone(),
-            });
-        }
-        AcpProjectionEvent::SelectedConfig(input) => {
-            if !state::AcpSessionConfigsMut(&mut configs).apply_selected(input) {
-                return;
-            }
-            shared.0.emit(ServiceMessage::AcpSessionConfigState {
-                sid: sid.0.clone(),
-                configs: configs.0.clone(),
-            });
-        }
-        AcpProjectionEvent::Status(status) => {
-            state::AcpRunStateMut(&mut run_state).apply(&sid.0, status, &mut approval, &shared.0);
-        }
-        AcpProjectionEvent::ApprovalRequested(next) => {
-            state::AcpApprovalStateMut(&mut approval).request(&sid.0, next, &shared.0);
-        }
-        AcpProjectionEvent::ApprovalResolved(call_id) => {
-            state::AcpApprovalStateMut(&mut approval).resolve(&sid.0, call_id, &shared.0);
-        }
-        AcpProjectionEvent::SelectionSnapshot(response) => {
-            let _ = response.send(AcpSelectionSnapshot {
-                configs: configs.0.clone(),
-            });
-        }
-        _ => {}
     }
 }
 

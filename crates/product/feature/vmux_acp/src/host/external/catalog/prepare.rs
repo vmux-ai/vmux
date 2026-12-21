@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -60,7 +61,11 @@ fn begin(
     if settings.is_none() {
         return;
     }
-    let Some(cwd) = super::AcpCatalogReadOps::current_cwd() else {
+    let Some(cwd) = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_dir())
+        .or_else(|| std::env::current_dir().ok().filter(|path| path.is_dir()))
+    else {
         return;
     };
     control.refresh = false;

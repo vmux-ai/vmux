@@ -13,7 +13,7 @@ use vmux_ecs::{DomainSet, IoTask, IoTaskPlugin, PipelinePlugin, TaskError};
 use vmux_layout::stack::FocusedStack;
 
 use super::command::PipePaneRequest;
-use super::input_queue::{ProcessIndexLookup, TerminalProcessIndex};
+use super::input_queue::TerminalProcessIndex;
 use super::service::{TerminalProcessOutput, TerminalViewportUpdate};
 use crate::Terminal;
 
@@ -140,7 +140,7 @@ fn forward_raw_output(
     mut pipes: Query<&mut PipePaneState, With<Terminal>>,
 ) {
     for message in output.read() {
-        let Some(entity) = ProcessIndexLookup(&process_index).get(&message.process_id) else {
+        let Some(entity) = process_index.by_process.get(&message.process_id).copied() else {
             continue;
         };
         let Ok(mut pipe) = pipes.get_mut(entity) else {
@@ -159,7 +159,7 @@ fn forward_viewport_output(
     mut pipes: Query<&mut PipePaneState, With<Terminal>>,
 ) {
     for update in updates.read() {
-        let Some(entity) = ProcessIndexLookup(&process_index).get(&update.process_id) else {
+        let Some(entity) = process_index.by_process.get(&update.process_id).copied() else {
             continue;
         };
         let Ok(mut pipe) = pipes.get_mut(entity) else {

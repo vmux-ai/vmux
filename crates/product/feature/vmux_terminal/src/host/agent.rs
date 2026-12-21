@@ -12,7 +12,7 @@ use vmux_layout::stack::FocusedStack;
 use vmux_layout::target::LayoutTargets;
 use vmux_space::SpaceConfigRead;
 
-use crate::host::input_queue::{ProcessIndexLookup, TerminalProcessIndex};
+use crate::host::input_queue::TerminalProcessIndex;
 use crate::settings::TerminalSettings;
 use crate::{ProcessExited, Terminal};
 
@@ -209,7 +209,7 @@ fn send_to(
         };
         let resolved_terminal = if let Some((process_id, label)) = resolved_pid {
             let found = index
-                .and_then(|idx| ProcessIndexLookup(idx).get(&process_id))
+                .and_then(|idx| idx.by_process.get(&process_id).copied())
                 .filter(|entity| terminals.contains(*entity))
                 .or_else(|| {
                     terminals

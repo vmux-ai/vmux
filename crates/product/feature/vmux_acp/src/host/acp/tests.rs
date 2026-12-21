@@ -60,7 +60,7 @@ impl AcpInstallJob {
 
 impl AcpInstallKey {
     fn fixture(agent_id: &str) -> Self {
-        crate::host::acp::installer::AcpInstallRequestOps(&AcpInstallRequest {
+        Self::from(&AcpInstallRequest {
             profile: None,
             agents: PathBuf::new(),
             catalog: None,
@@ -70,7 +70,6 @@ impl AcpInstallKey {
             fallback: None,
             shell: String::new(),
         })
-        .key()
     }
 }
 

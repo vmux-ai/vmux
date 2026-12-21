@@ -11,8 +11,7 @@ use vmux_layout::stack::Stack;
 use vmux_layout::tab::Tab;
 
 use super::super::targeting::{
-    AgentPanes, AgentTerminalRegion, AgentTerminalSelector, NextPaneSpawnSequence,
-    RunTerminalCandidate, RunTerminals,
+    AgentPanes, AgentTerminalRegion, NextPaneSpawnSequence, RunTerminalCandidate, RunTerminals,
 };
 use super::spawn_stack_in_pane;
 use crate::launch::TerminalLaunch;
@@ -384,9 +383,8 @@ fn run_reuses_existing_terminal_when_region_cache_is_empty() {
         pane_spawn_seq: 7,
     }];
 
-    let picked = AgentTerminalSelector(&region)
-        .choose_reusable_terminal(agent_pane, &candidates)
-        .unwrap();
+    let picked =
+        RunTerminalCandidate::choose_reusable_terminal(&region, agent_pane, &candidates).unwrap();
 
     assert_eq!(picked.pid, terminal);
     assert_eq!(picked.pane, terminal_pane);
@@ -420,9 +418,8 @@ fn run_reuses_cached_terminal_before_newer_terminal_candidates() {
         },
     ];
 
-    let picked = AgentTerminalSelector(&region)
-        .choose_reusable_terminal(agent_pane, &candidates)
-        .unwrap();
+    let picked =
+        RunTerminalCandidate::choose_reusable_terminal(&region, agent_pane, &candidates).unwrap();
 
     assert_eq!(picked.pid, cached);
     assert_eq!(picked.pane, cached_pane);
@@ -495,7 +492,7 @@ fn split_run_stacks_into_cached_terminal_bucket_pane() {
     }];
 
     assert_eq!(
-        AgentTerminalSelector(&region).choose_bucket_pane(agent_pane, &candidates),
+        RunTerminalCandidate::choose_bucket_pane(&region, agent_pane, &candidates),
         Some(terminal_pane)
     );
 }
@@ -511,7 +508,7 @@ fn split_run_keeps_cached_terminal_bucket_after_process_exits() {
     let candidates = [];
 
     assert_eq!(
-        AgentTerminalSelector(&region).choose_bucket_pane(agent_pane, &candidates),
+        RunTerminalCandidate::choose_bucket_pane(&region, agent_pane, &candidates),
         Some(terminal_pane)
     );
 }

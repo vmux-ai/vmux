@@ -234,11 +234,19 @@ fn rebind(
         let mut result = Err("ACP session not found".to_string());
         for (sid, shared, mut session_cwd) in &mut sessions {
             if sid.0 == request.sid {
-                result = super::state::AcpSessionCwdMut(&mut session_cwd)
-                    .rebind(std::mem::take(&mut request.cwd))
-                    .inspect(|updated| {
-                        shared.0.set_cwd(updated.clone());
-                    });
+                let cwd = std::mem::take(&mut request.cwd);
+                result = match cwd
+                    .canonicalize()
+                    .map_err(|error| format!("invalid workspace directory: {error}"))
+                {
+                    Ok(canonical) if canonical.is_dir() => {
+                        session_cwd.0 = canonical.clone();
+                        shared.0.set_cwd(canonical.clone());
+                        Ok(canonical)
+                    }
+                    Ok(_) => Err("workspace path is not a directory".to_string()),
+                    Err(error) => Err(error),
+                };
                 break;
             }
         }

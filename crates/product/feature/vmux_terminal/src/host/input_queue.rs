@@ -30,16 +30,8 @@ impl Plugin for InputQueuePlugin {
 
 #[derive(Component, Default, Debug)]
 pub(crate) struct TerminalProcessIndex {
-    by_process: HashMap<ProcessId, Entity>,
+    pub(crate) by_process: HashMap<ProcessId, Entity>,
     by_entity: EntityHashMap<ProcessId>,
-}
-
-pub(crate) struct ProcessIndexLookup<'a>(pub(crate) &'a TerminalProcessIndex);
-
-impl ProcessIndexLookup<'_> {
-    pub(crate) fn get(&self, process_id: &ProcessId) -> Option<Entity> {
-        self.0.by_process.get(process_id).copied()
-    }
 }
 
 #[cfg(test)]
@@ -163,7 +155,7 @@ fn enqueue_reinput(
     mut terminal_inputs: MessageWriter<QueueTerminalInput>,
 ) {
     for request in requests.read() {
-        let Some(terminal) = ProcessIndexLookup(&process_index).get(&request.process_id) else {
+        let Some(terminal) = process_index.by_process.get(&request.process_id).copied() else {
             continue;
         };
         if !terminals.contains(terminal) {
@@ -238,13 +230,14 @@ mod tests {
 
         app.update();
 
-        let indexed = ProcessIndexLookup(
-            app.world_mut()
-                .query::<&TerminalProcessIndex>()
-                .single(app.world())
-                .unwrap(),
-        )
-        .get(&process_id);
+        let indexed = app
+            .world_mut()
+            .query::<&TerminalProcessIndex>()
+            .single(app.world())
+            .unwrap()
+            .by_process
+            .get(&process_id)
+            .copied();
         assert_eq!(indexed, Some(entity));
     }
 
@@ -261,8 +254,8 @@ mod tests {
 
         let mut query = app.world_mut().query::<&TerminalProcessIndex>();
         let index = query.single(app.world()).unwrap();
-        assert_eq!(ProcessIndexLookup(index).get(&previous), None);
-        assert_eq!(ProcessIndexLookup(index).get(&current), Some(entity));
+        assert_eq!(index.by_process.get(&previous).copied(), None);
+        assert_eq!(index.by_process.get(&current).copied(), Some(entity));
     }
 
     #[test]
@@ -275,13 +268,14 @@ mod tests {
         app.world_mut().entity_mut(entity).despawn();
         app.update();
 
-        let indexed = ProcessIndexLookup(
-            app.world_mut()
-                .query::<&TerminalProcessIndex>()
-                .single(app.world())
-                .unwrap(),
-        )
-        .get(&process_id);
+        let indexed = app
+            .world_mut()
+            .query::<&TerminalProcessIndex>()
+            .single(app.world())
+            .unwrap()
+            .by_process
+            .get(&process_id)
+            .copied();
         assert_eq!(indexed, None);
     }
 }

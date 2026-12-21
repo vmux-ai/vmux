@@ -152,7 +152,7 @@ fn start(
             commands.entity(entity).remove::<AcpInstallRequest>();
             continue;
         }
-        let key = super::super::installer::AcpInstallRequestOps(request).key();
+        let key = AcpInstallKey::from(request);
         let job = match active_jobs.iter().find(|(active, _, _)| active == &key) {
             Some((_, _, true)) => continue,
             Some((_, job, false)) => *job,
@@ -212,15 +212,13 @@ fn invalidate(
         }
     }
     for (entity, request) in &requests {
-        if swapping.contains(&entity)
-            || !context.accepts(&super::super::installer::AcpInstallRequestOps(request).key())
-        {
+        if swapping.contains(&entity) || !context.accepts(&AcpInstallKey::from(request)) {
             commands.entity(entity).remove::<AcpInstallRequest>();
         }
     }
     for (entity, sid, agent, waiter) in &waiters {
         if swapping.contains(&entity)
-            || !super::super::installer::AcpInstallWaiterOps(waiter).matches(sid, agent)
+            || !(waiter.sid == sid.0 && waiter.agent_id == agent.0)
             || !jobs.get(waiter.job).is_ok_and(|key| context.accepts(key))
         {
             commands.entity(entity).remove::<(

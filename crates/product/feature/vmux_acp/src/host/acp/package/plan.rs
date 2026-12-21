@@ -46,9 +46,7 @@ fn select(
         }
         let mut entity = commands.entity(entity);
         entity.insert(InstallState::preparing());
-        match crate::host::acp::registry_target::RegistryAgentOps(&request.agent)
-            .preferred_runtime()
-        {
+        match request.agent.distribution.preferred_runtime() {
             Runtime::None => {
                 entity.insert(Binary);
             }
@@ -67,9 +65,7 @@ fn binary(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let Some(target) =
-            crate::host::acp::registry_target::RegistryAgentOps(&request.agent).binary_for_host()
-        else {
+        let Some(target) = request.agent.distribution.binary_for_host() else {
             commands.entity(entity).insert((
                 OperationState::Failed,
                 Prepared(Err(format!(

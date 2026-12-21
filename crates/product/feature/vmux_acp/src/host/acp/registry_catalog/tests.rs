@@ -1,7 +1,7 @@
 use super::*;
 use crate::host::acp::{
-    AcpInstallJob, AcpInstallOutcome, AcpInstallRequest, AcpInstallResult, AcpInstallWaiter,
-    AcpLaunchStarted, InstallState,
+    AcpInstallJob, AcpInstallKey, AcpInstallOutcome, AcpInstallRequest, AcpInstallResult,
+    AcpInstallWaiter, AcpLaunchStarted, InstallState,
 };
 use bevy_app::prelude::App;
 use bevy_ecs::prelude::{Entity, Name};
@@ -57,7 +57,7 @@ impl InstallFixture {
         app.world_mut().spawn(AcpRegistryPolicy {
             url: "https://example.invalid/registry".into(),
         });
-        let key = crate::host::acp::installer::AcpInstallRequestOps(&AcpInstallRequest {
+        let key = AcpInstallKey::from(&AcpInstallRequest {
             profile: Some(profile),
             agents,
             catalog: Some(catalog),
@@ -66,8 +66,7 @@ impl InstallFixture {
             agent_id: "agent".into(),
             fallback: None,
             shell: String::new(),
-        })
-        .key();
+        });
         let job = app
             .world_mut()
             .spawn((

@@ -10,7 +10,7 @@ use vmux_layout::stack::Stack;
 
 use super::super::plugin::SpawnPlacedTerminal;
 use super::dispatch::{AllocateRun, PendingRunReply, PreparedRun};
-use super::targeting::{AgentRunContext, AgentTerminalRegion, AgentTerminalSelector};
+use super::targeting::{AgentRunContext, AgentTerminalRegion, RunTerminalCandidate};
 use super::{AgentRunShell, PlacementMode};
 use crate::TerminalStackSpawnRequest;
 
@@ -82,8 +82,7 @@ fn allocate_run(
             None => None,
         };
         let bucket = if run.mode == PlacementMode::Split && explicit.is_none() {
-            AgentTerminalSelector(region)
-                .choose_bucket_pane(pane, &candidates)
+            RunTerminalCandidate::choose_bucket_pane(region, pane, &candidates)
                 .filter(|target| context.panes.bucket(pane, *target))
                 .or_else(|| context.panes.newest_bucket(pane))
         } else {

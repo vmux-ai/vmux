@@ -21,8 +21,8 @@ use super::state::{
     ActivationDirty, ConversationFile, ConversationWatchPaths, NativeSources, Runtime, SourceKind,
 };
 use super::watch_state::{
-    ConversationTarget, ConversationWatch, ProviderConversationChanged, SourceChanges,
-    SourceWatchEvents,
+    ConversationTarget, ConversationWatch, ProviderConversationChanged, SourceChange,
+    SourceChanges, SourceWatchEvents,
 };
 use super::{ConversationSource, ExternalPhase, SourcePaths};
 
@@ -139,9 +139,9 @@ fn activate(
     let session = Activity::present(session_activity);
     let available = SourceKind::ALL
         .into_iter()
-        .filter(|source| acp.allows_fallback(&super::state::SourceKindOps(source).family()))
+        .filter(|source| acp.allows_fallback(&AgentFamily::from(*source)))
         .collect::<HashSet<_>>();
-    let codex_family = super::state::SourceKindOps(&SourceKind::Codex).family();
+    let codex_family = AgentFamily::from(SourceKind::Codex);
     let viewed = if session {
         views
             .iter()
@@ -163,7 +163,7 @@ fn activate(
             if viewed.contains(&entity) && family == codex_family {
                 watch_codex_activity = true;
             }
-            if let Some(source) = super::state::SourceKindOps::for_family(&family)
+            if let Ok(source) = SourceKind::try_from(&family)
                 && available.contains(&source)
             {
                 sources.insert(source);
@@ -264,7 +264,22 @@ fn forward_events(
         return;
     };
     for event in events.read() {
-        let changes = super::SourceChangeDetector(paths).changes(event);
+        if event.error.is_some()
+            || !matches!(
+                event.kind,
+                FileWatchEventKind::Created
+                    | FileWatchEventKind::Modified
+                    | FileWatchEventKind::Renamed
+                    | FileWatchEventKind::Removed
+            )
+        {
+            continue;
+        }
+        let changes: Vec<_> = event
+            .paths
+            .iter()
+            .filter_map(|path| SourceChange::try_from((paths, event.kind, path.as_path())).ok())
+            .collect();
         if changes.is_empty() {
             continue;
         }
@@ -334,8 +349,7 @@ fn watch(
         let mut refreshed = false;
         for (id, agent, mut updated_at) in &mut entries {
             if id.0 == activity.sid()
-                && AgentFamily::of(&agent.0)
-                    == super::state::SourceKindOps(&SourceKind::Codex).family()
+                && AgentFamily::of(&agent.0) == AgentFamily::from(SourceKind::Codex)
             {
                 let next = updated_at.0.max(activity.updated_at().0);
                 if updated_at.0 != next {

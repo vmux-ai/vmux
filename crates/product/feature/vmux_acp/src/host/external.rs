@@ -1,11 +1,9 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::watch::{
-    FileWatch, FileWatchEvent, FileWatchEventKind, FileWatchPlugin, FileWatchSet, WatchMode,
-};
+use vmux_ecs::watch::{FileWatch, FileWatchEventKind, FileWatchPlugin, FileWatchSet, WatchMode};
 use vmux_path::PathIdentity;
 use vmux_session::history::FileFacts;
 use vmux_session::provider::{Prepared as CatalogPrepared, Ready as CatalogReady};
@@ -123,7 +121,7 @@ impl ConversationSource {
         known: &FileFacts,
     ) -> Result<conversation::ReadResult, String> {
         let family = AgentFamily::of(self.kind.trim_start_matches("acp:"));
-        match state::SourceKindOps::for_family(&family) {
+        match SourceKind::try_from(&family).ok() {
             Some(SourceKind::Codex) => codex::Reader::before(path, boundary, Some(known)),
             Some(SourceKind::Claude | SourceKind::Vibe) => conversation::FileConversation::before(
                 path,
@@ -138,12 +136,12 @@ impl ConversationSource {
     fn new(kind: &ProviderKind, sid: &ProviderSessionId, created_at: i64) -> Option<Self> {
         let agent = kind.0.strip_prefix("acp:")?;
         let family = AgentFamily::of(agent);
-        let source = state::SourceKindOps::for_family(&family)?;
+        let source = SourceKind::try_from(&family).ok()?;
         if !conversation::Files::valid_id(&sid.0) {
             return None;
         }
         Some(Self {
-            kind: format!("acp:{}", state::SourceKindOps(&source).id()),
+            kind: format!("acp:{}", <&str>::from(source)),
             sid: sid.0.clone(),
             created_at,
         })
@@ -161,10 +159,10 @@ impl ConversationSource {
         hint: Option<PathBuf>,
         known: Option<FileFacts>,
     ) -> Result<conversation::ReadResult, String> {
-        let source = state::SourceKindOps::for_family(&AgentFamily::of(
+        let source = SourceKind::try_from(&AgentFamily::of(
             self.kind.strip_prefix("acp:").unwrap_or_default(),
         ))
-        .ok_or("unsupported history source")?;
+        .map_err(|_| "unsupported history source")?;
         let known = known.as_ref();
         let tail = conversation::FileConversation::TAIL_BYTES;
         let read = match source {
@@ -253,75 +251,37 @@ impl SourcePaths {
     }
 }
 
-struct SourcePathsOps<'a>(&'a SourcePaths);
+impl TryFrom<(&SourcePaths, FileWatchEventKind, &Path)> for SourceChange {
+    type Error = ();
 
-impl SourcePathsOps<'_> {
-    fn reader(&self, source: SourceKind, hints: Vec<(String, i64)>) -> Box<dyn Reader> {
-        match source {
-            SourceKind::Codex => Box::new(codex::Reader::at(&self.0.codex).with_hints(hints)),
-            SourceKind::Claude => Box::new(claude::Reader::at(&self.0.claude)),
-            SourceKind::Vibe => Box::new(vibe::Reader::at(&self.0.vibe)),
-        }
-    }
-
-    fn watches(
-        &self,
-        sources: &HashSet<SourceKind>,
-        watch_codex_activity: bool,
-        manager: bool,
-    ) -> Vec<(PathBuf, bool)> {
-        let mut watches = Vec::new();
-        if manager && sources.contains(&SourceKind::Codex) {
-            watches.push((self.0.codex.clone(), false));
-        }
-        if sources.contains(&SourceKind::Codex) || watch_codex_activity {
-            watches.push((self.0.codex.join("sessions"), true));
-        }
-        if sources.contains(&SourceKind::Claude) {
-            watches.push((self.0.claude.clone(), false));
-        }
-        if sources.contains(&SourceKind::Vibe) {
-            watches.push((self.0.vibe.join("logs/session"), true));
-        }
-        watches
-    }
-}
-
-struct SourceChangeDetector<'a>(&'a SourcePaths);
-
-impl SourceChangeDetector<'_> {
-    fn resolve_deep(path: &Path) -> PathBuf {
-        let mut existing = path.to_path_buf();
-        let mut suffix = Vec::new();
-        while !existing.exists() {
-            let Some(name) = existing.file_name() else {
-                return PathIdentity::resolve(path).into_path_buf();
-            };
-            suffix.push(name.to_os_string());
-            if !existing.pop() {
-                return PathIdentity::resolve(path).into_path_buf();
-            }
-        }
-        let mut base = PathIdentity::resolve(&existing).into_path_buf();
-        for part in suffix.into_iter().rev() {
-            base.push(part);
-        }
-        base
-    }
-
-    fn change(&self, kind: FileWatchEventKind, path: &Path) -> Option<SourceChange> {
-        let resolved = Self::resolve_deep(path);
-        let codex = Self::resolve_deep(&self.0.codex);
+    fn try_from(
+        (paths, kind, path): (&SourcePaths, FileWatchEventKind, &Path),
+    ) -> Result<Self, Self::Error> {
+        let [resolved, codex, claude, vibe_root] = [path, &paths.codex, &paths.claude, &paths.vibe]
+            .map(|raw| {
+                let mut existing = raw.to_path_buf();
+                let mut suffix = Vec::new();
+                while !existing.exists() {
+                    let Some(name) = existing.file_name() else {
+                        return PathIdentity::resolve(raw).into_path_buf();
+                    };
+                    suffix.push(name.to_os_string());
+                    if !existing.pop() {
+                        return PathIdentity::resolve(raw).into_path_buf();
+                    }
+                }
+                let mut base = PathIdentity::resolve(&existing).into_path_buf();
+                for part in suffix.into_iter().rev() {
+                    base.push(part);
+                }
+                base
+            });
         let codex_index = codex.join("session_index.jsonl");
         let codex_sessions = codex.join("sessions");
-        let claude = Self::resolve_deep(&self.0.claude);
         let claude_history = claude.join("history.jsonl");
-        let vibe = Self::resolve_deep(&self.0.vibe).join("logs/session");
-        if resolved == codex || resolved == codex_index {
-            return Some(SourceChange::Scan(SourceKind::Codex));
-        }
-        if resolved == codex_sessions {
-            return Some(SourceChange::Scan(SourceKind::Codex));
+        let vibe = vibe_root.join("logs/session");
+        if resolved == codex || resolved == codex_index || resolved == codex_sessions {
+            return Ok(SourceChange::Scan(SourceKind::Codex));
         }
         if resolved.starts_with(&codex_sessions) {
             if matches!(
@@ -329,57 +289,34 @@ impl SourceChangeDetector<'_> {
                 FileWatchEventKind::Modified | FileWatchEventKind::Renamed
             ) && path.extension().and_then(|extension| extension.to_str()) == Some("jsonl")
             {
-                return Some(SourceChange::CodexActivity(path.to_path_buf()));
+                return Ok(SourceChange::CodexActivity(path.to_path_buf()));
             }
             if matches!(
                 kind,
                 FileWatchEventKind::Created | FileWatchEventKind::Removed
             ) {
-                return Some(SourceChange::Scan(SourceKind::Codex));
+                return Ok(SourceChange::Scan(SourceKind::Codex));
             }
-            return None;
+            return Err(());
         }
-        if Self::codex_state(&resolved, &codex) {
-            return Some(SourceChange::CodexArchives);
+        if resolved.parent() == Some(codex.as_path())
+            && resolved
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| {
+                    name.starts_with("state_")
+                        && (name.ends_with(".sqlite") || name.ends_with(".sqlite-wal"))
+                })
+        {
+            return Ok(SourceChange::CodexArchives);
         }
         if resolved == claude || resolved == claude_history {
-            return Some(SourceChange::Scan(SourceKind::Claude));
+            return Ok(SourceChange::Scan(SourceKind::Claude));
         }
         if resolved == vibe || resolved.starts_with(&vibe) || vibe.starts_with(&resolved) {
-            return Some(SourceChange::Scan(SourceKind::Vibe));
+            return Ok(SourceChange::Scan(SourceKind::Vibe));
         }
-        None
-    }
-
-    fn changes(&self, event: &FileWatchEvent) -> Vec<SourceChange> {
-        if event.error.is_some()
-            || !matches!(
-                event.kind,
-                FileWatchEventKind::Created
-                    | FileWatchEventKind::Modified
-                    | FileWatchEventKind::Renamed
-                    | FileWatchEventKind::Removed
-            )
-        {
-            return Vec::new();
-        }
-        event
-            .paths
-            .iter()
-            .filter_map(|path| self.change(event.kind, path))
-            .collect()
-    }
-
-    fn codex_state(path: &Path, root: &Path) -> bool {
-        if path.parent() != Some(root) {
-            return false;
-        }
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| {
-                name.starts_with("state_")
-                    && (name.ends_with(".sqlite") || name.ends_with(".sqlite-wal"))
-            })
+        Err(())
     }
 }
 
@@ -398,7 +335,32 @@ fn reconcile_targets(
         return;
     }
     runtime.watches_dirty = false;
-    let desired = state::RuntimeOps(&runtime).desired_watches(paths);
+    let mut targets = Vec::new();
+    if runtime.manager && runtime.sources.contains(&SourceKind::Codex) {
+        targets.push((paths.codex.clone(), false));
+    }
+    if runtime.sources.contains(&SourceKind::Codex) || runtime.watch_codex_activity {
+        targets.push((paths.codex.join("sessions"), true));
+    }
+    if runtime.sources.contains(&SourceKind::Claude) {
+        targets.push((paths.claude.clone(), false));
+    }
+    if runtime.sources.contains(&SourceKind::Vibe) {
+        targets.push((paths.vibe.join("logs/session"), true));
+    }
+    let mut desired = HashMap::new();
+    for (target, recursive) in targets {
+        let mut path = target.clone();
+        while !path.exists() && path.pop() {}
+        if !path.exists() {
+            continue;
+        }
+        let recursive = recursive && path == target;
+        desired
+            .entry(path)
+            .and_modify(|current| *current |= recursive)
+            .or_insert(recursive);
+    }
     runtime.watched = desired.clone();
     let mut kept = HashSet::new();
     for (entity, current) in &existing {
@@ -447,7 +409,18 @@ fn request_changed_conversations(
 ) {
     for changed in changed.read() {
         for (session, kind, sid, mut activated_at, revision, requested) in &mut sessions {
-            if !watch_state::ProviderConversationChangedOps(changed).matches(&kind.0, &sid.0) {
+            let matches = changed.session.matches(&kind.0, &sid.0)
+                || (changed.session.id.0 == sid.0
+                    && AgentFamily::of(
+                        changed
+                            .session
+                            .kind
+                            .0
+                            .strip_prefix("acp:")
+                            .unwrap_or_default(),
+                    ) == AgentFamily::of(kind.0.strip_prefix("acp:").unwrap_or_default())
+                    && ConversationSource::new(kind, sid, 0).is_some());
+            if !matches {
                 continue;
             }
             activated_at.0 = activated_at.0.max(changed.updated_at);

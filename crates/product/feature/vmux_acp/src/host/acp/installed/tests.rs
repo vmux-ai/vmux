@@ -599,9 +599,7 @@ fn cached_uv_readiness_requires_uvx_without_installing_uv() {
 fn cached_binary_source_and_digest_changes_refuse_old_launch_without_changing_bytes() {
     for change_url in [true, false] {
         let mut fixture = Fixture::new();
-        let target = crate::host::acp::registry_target::RegistryAgentOps::host_target()
-            .unwrap()
-            .to_string();
+        let target = Distribution::host_target().unwrap().to_string();
         let mut targets = std::collections::BTreeMap::new();
         targets.insert(
             target.clone(),

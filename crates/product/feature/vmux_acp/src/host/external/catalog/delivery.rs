@@ -164,7 +164,7 @@ fn receive(
         }
         let result = match &received.error {
             Some(error) => Err(error.clone()),
-            None => Ok(super::AcpCatalogReceivedOps(received).sessions()),
+            None => Ok(Vec::from(received)),
         };
         commands
             .entity(operation)

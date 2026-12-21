@@ -17,10 +17,7 @@ pub use bundles::{
 pub(crate) use input_codec::BracketedPaste;
 pub(crate) use update::ServiceSyncSet;
 
-use super::state::{
-    CopyModeInputState, CopyModePendingKey, CopyModePrompt, CopyModePromptKind, TerminalCopyMode,
-    TerminalMode,
-};
+use super::state::{CopyModeInputState, CopyModePendingKey, CopyModePrompt, CopyModePromptKind};
 use crate::launch::TerminalLaunch;
 use crate::pid;
 use crate::platform::{Host, TerminalPlatform};
@@ -199,34 +196,6 @@ impl CopyModeBinding<'_> {
             ':' => input.shift && input.key_code == KeyCode::Semicolon,
             _ => false,
         }
-    }
-}
-
-struct CopyModeKeyMapper<'a>(&'a mut TerminalCopyMode);
-
-impl CopyModeKeyMapper<'_> {
-    #[cfg(test)]
-    fn map_key_with_state(&mut self, key: &Key, ctrl: bool) -> Option<CopyModeKey> {
-        self.map_keys(CopyModeKeyInput {
-            key,
-            key_code: KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Unidentified),
-            ctrl,
-            shift: false,
-        })
-        .into_iter()
-        .next()
-    }
-
-    fn map_keys(&mut self, input: CopyModeKeyInput<'_>) -> Vec<CopyModeKey> {
-        self.0.input.map_keys(input)
-    }
-
-    fn key_exits(key: &CopyModeKey) -> bool {
-        matches!(key, K::Copy | K::Exit)
-    }
-
-    fn is_active_with(&self, mode: &TerminalMode) -> bool {
-        mode.copy_mode || self.0.active
     }
 }
 

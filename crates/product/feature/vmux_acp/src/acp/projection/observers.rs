@@ -26,6 +26,7 @@ impl Plugin for ObserverPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(dispatch_transcript)
             .add_observer(begin_history_replay)
+            .add_observer(apply_config_update)
             .add_observer(apply_session_update)
             .add_observer(finish_history_replay)
             .add_observer(emit_transcript_snapshot)
@@ -110,13 +111,71 @@ fn finish_history_replay(
     commands.trigger(EmitTranscriptSnapshot { session });
 }
 
+fn apply_config_update(
+    trigger: On<ApplySessionUpdate>,
+    mut sessions: Query<(&SessionId, &AcpSessionShared, &mut AcpSessionConfigs)>,
+) {
+    let session = trigger.event().session;
+    let Ok((sid, shared, mut configs)) = sessions.get_mut(session) else {
+        return;
+    };
+    let changed = match trigger.event().update.as_ref() {
+        SessionUpdate::ConfigOptionUpdate(config) => {
+            let legacy = configs
+                .0
+                .iter()
+                .find(|config| config.config_id.is_none())
+                .cloned();
+            let mut next = AcpSessionConfigs::from_acp(&config.config_options, None);
+            if !next
+                .0
+                .iter()
+                .any(|config| config.category.as_deref() == Some("mode"))
+                && let Some(legacy) = legacy
+            {
+                next.0.push(legacy);
+            }
+            if *configs == next {
+                false
+            } else {
+                *configs = next;
+                true
+            }
+        }
+        SessionUpdate::CurrentModeUpdate(current) => {
+            let value = current.current_mode_id.to_string();
+            let Some(config) = configs
+                .0
+                .iter_mut()
+                .find(|config| config.config_id.is_none())
+            else {
+                return;
+            };
+            if config.current_value == value
+                || !config.values.iter().any(|option| option.value == value)
+            {
+                false
+            } else {
+                config.current_value = value;
+                true
+            }
+        }
+        _ => false,
+    };
+    if changed {
+        shared.0.emit(ServiceMessage::AcpSessionConfigState {
+            sid: sid.0.clone(),
+            configs: configs.0.clone(),
+        });
+    }
+}
+
 fn apply_session_update(
     trigger: On<ApplySessionUpdate>,
     mut sessions: Query<(
         &SessionId,
         &AcpSessionShared,
         &AcpHistoryReplay,
-        &mut AcpSessionConfigs,
         Option<&mut AcpSessionCwd>,
     )>,
     mut transcript: TranscriptWriter,
@@ -124,16 +183,10 @@ fn apply_session_update(
     mut commands: Commands,
 ) {
     let session = trigger.event().session;
-    let Ok((sid, shared, replay, mut configs, mut session_cwd)) = sessions.get_mut(session) else {
+    let Ok((sid, shared, replay, mut session_cwd)) = sessions.get_mut(session) else {
         return;
     };
     let update = trigger.event().update.as_ref();
-    if super::AcpSessionConfigsUpdateMut(&mut configs).apply_update(update) {
-        shared.0.emit(ServiceMessage::AcpSessionConfigState {
-            sid: sid.0.clone(),
-            configs: configs.0.clone(),
-        });
-    }
     let replay_active = replay.active;
     match update {
         SessionUpdate::AgentMessageChunk(chunk) => {

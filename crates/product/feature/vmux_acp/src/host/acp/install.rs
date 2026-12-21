@@ -251,7 +251,8 @@ fn poll(
             if let Some(waiters) = waiters {
                 for waiter_entity in waiters.iter() {
                     if let Ok((sid, agent_id, waiter)) = sessions.get(waiter_entity)
-                        && super::installer::AcpInstallWaiterOps(waiter).matches(sid, agent_id)
+                        && waiter.sid == sid.0
+                        && waiter.agent_id == agent_id.0
                     {
                         commands
                             .entity(waiter_entity)

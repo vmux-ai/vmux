@@ -120,7 +120,20 @@ fn start(
         let Ok((launch, receipt)) = sources.get(request.agent) else {
             continue;
         };
-        let scopes = super::installed::CheckedOps(source).scopes(launch, &receipt.name);
+        let mut scopes = vec![source.path.join("packages").join(receipt.name.as_str())];
+        let runtime = if launch.npmrc.is_some() {
+            Some("node")
+        } else if launch.agent.path_prepend.is_some() {
+            Some("uv")
+        } else {
+            None
+        };
+        if let Some(runtime) = runtime {
+            let path = source.path.join("packages").join(runtime);
+            if !scopes.contains(&path) {
+                scopes.push(path);
+            }
+        }
         if scopes.iter().any(|path| occupied.contains(path)) {
             continue;
         }

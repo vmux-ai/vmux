@@ -86,7 +86,7 @@ struct PageOpenDirectory<'w, 's> {
 impl PageOpenDirectory<'_, '_> {
     fn find_by_pid(&self, target: u32) -> Option<Entity> {
         for index in &self.pid_indexes {
-            if let Some(terminal) = pid::PidLookup(index).get(target) {
+            if let Some(terminal) = index.by_pid.get(&target).copied() {
                 return Some(terminal);
             }
         }
