@@ -7,8 +7,9 @@ use tempfile::TempDir;
 
 use super::{
     ArchitectureRule, ArchitectureSpec, BaselineCounts, BaselineSet, CrossCrateSystemSetsRule,
-    ForbidBuildScriptCfgsRule, ForbidCfgFeaturesRule, ForbidDepsRule, LayerKind, LayerSpec,
-    Ratchet, RatchetConfig, RatchetViolationKind, RuleSpec, WorkspaceAuditor,
+    EntityRelationshipRule, ForbidBuildScriptCfgsRule, ForbidCfgFeaturesRule, ForbidDepsRule,
+    ForbidInventoryRule, LayerKind, LayerSpec, Ratchet, RatchetConfig, RatchetViolationKind,
+    ResourceHygieneRule, RuleSpec, WorkspaceAuditor,
 };
 
 struct SyntheticWorkspace(TempDir);
@@ -90,6 +91,37 @@ fn architecture_spec_round_trips_typed_ron() {
                 exclude_globs: Vec::new(),
                 allow_target_crates: vec!["acme_core".into()],
                 baseline: Some("system_sets.baseline".into()),
+                retired: false,
+            }),
+            ArchitectureRule::EntityRelationships(EntityRelationshipRule {
+                rule_id: "components_no_fk".into(),
+                crate_globs: vec!["crates/modules/*".into()],
+                layers: vec![LayerKind::Features],
+                exclude_globs: Vec::new(),
+                forbidden_field_names: vec!["team_id".into()],
+                forbidden_field_suffixes: vec!["_id".into()],
+                forbidden_type_names: vec!["String".into(), "Uuid".into(), "TeamId".into()],
+                exempt_derives: vec!["Serialize".into(), "Deserialize".into()],
+                baseline: None,
+                retired: true,
+            }),
+            ArchitectureRule::ResourceHygiene(ResourceHygieneRule {
+                rule_id: "resources_no_entity_maps".into(),
+                crate_globs: vec!["crates/**".into()],
+                layers: Vec::new(),
+                exclude_globs: Vec::new(),
+                allowlist: vec!["crates/core/src/index.rs|CachedIndex".into()],
+                baseline: Some("resource_hygiene.baseline".into()),
+                retired: false,
+            }),
+            ArchitectureRule::ForbidInventory(ForbidInventoryRule {
+                rule_id: "no_inventory".into(),
+                crate_globs: vec!["crates/**".into()],
+                layers: Vec::new(),
+                exclude_globs: Vec::new(),
+                check_manifests: true,
+                check_sources: true,
+                baseline: Some("inventory.baseline".into()),
                 retired: false,
             }),
         ],
@@ -597,5 +629,313 @@ pub fn extra() {}
     assert_eq!(
         regressed.violations()[0].key,
         "crates/core/acme_core/src/extra.rs"
+    );
+}
+
+#[test]
+fn synthetic_bevy_workspace_enforces_entity_relationships_defaults_and_ratchet() {
+    let workspace = SyntheticWorkspace::new();
+    workspace.write(
+        "crates/modules/acme_guild/src/lib.rs",
+        r#"
+#[derive(Component)]
+#[relationship(relationship_target = GuildMembers)]
+pub struct InGuild(pub Entity);
+
+#[derive(Component)]
+pub struct LinkedMember {
+    pub guild_id: Entity,
+    pub slot_id: u64,
+}
+
+#[derive(Component, Serialize, Deserialize)]
+pub struct PersistedGuildDto {
+    pub guild_id: String,
+    pub owner_id: uuid::Uuid,
+}
+
+#[derive(Component)]
+pub struct LegacyGuildMember {
+    pub guild_id: String,
+}
+
+#[cfg(test)]
+#[derive(Component)]
+struct TestOnlyForeignKey {
+    guild_id: String,
+}
+"#,
+    );
+    workspace.write(
+        ".arch/entity_fk.baseline",
+        "crates/modules/acme_guild/src/lib.rs|LegacyGuildMember|guild_id\n",
+    );
+    workspace.write(
+        "architecture.ron",
+        r#"
+(
+    layers: (features: ["crates/modules/*"]),
+    baselines_dir: ".arch",
+    architecture_rules: [
+        EntityRelationships((
+            rule_id: "components_no_foreign_keys",
+            layers: [Features],
+            baseline: Some("entity_fk.baseline"),
+            retired: false,
+        )),
+    ],
+)
+"#,
+    );
+
+    let baseline_ok = WorkspaceAuditor::verify_workspace(workspace.root()).expect("baseline ok");
+    assert!(baseline_ok.is_ok(), "{}", baseline_ok.format_summary());
+
+    workspace.write(
+        "crates/modules/acme_guild/src/quest.rs",
+        r#"
+#[derive(bevy_ecs::prelude::Component)]
+pub struct ActiveQuest {
+    pub quest_id: Option<uuid::Uuid>,
+}
+"#,
+    );
+    let regressed = WorkspaceAuditor::verify_workspace(workspace.root()).expect("regressed");
+    assert!(!regressed.is_ok());
+    assert_eq!(regressed.violations().len(), 1);
+    assert_eq!(
+        regressed.violations()[0].kind,
+        RatchetViolationKind::NewViolation
+    );
+    assert_eq!(
+        regressed.violations()[0].key,
+        "crates/modules/acme_guild/src/quest.rs|ActiveQuest|quest_id"
+    );
+
+    workspace.write(
+        "crates/modules/acme_guild/src/quest.rs",
+        "#[derive(Component)]\npub struct ActiveQuest { pub quest: Entity }\n",
+    );
+    workspace.write(
+        "crates/modules/acme_guild/src/lib.rs",
+        "#[derive(Component)]\npub struct GuildMember { pub guild: Entity }\n",
+    );
+    workspace.write(
+        "architecture.ron",
+        r#"
+(
+    layers: (features: ["crates/modules/*"]),
+    baselines_dir: ".arch",
+    architecture_rules: [
+        EntityRelationships((
+            rule_id: "components_no_foreign_keys",
+            layers: [Features],
+            retired: true,
+        )),
+    ],
+)
+"#,
+    );
+    let retired_ok = WorkspaceAuditor::verify_workspace(workspace.root()).expect("retired ok");
+    assert!(retired_ok.is_ok(), "{}", retired_ok.format_summary());
+}
+
+#[test]
+fn synthetic_bevy_workspace_enforces_resource_hygiene_allowlist_and_ratchet() {
+    let workspace = SyntheticWorkspace::new();
+    workspace.write(
+        "crates/core/acme_world/src/lib.rs",
+        r#"
+#[derive(Resource, Default)]
+pub struct AllowedIndex {
+    pub nodes: EntityHashMap<u32>,
+}
+
+#[derive(Resource, Default)]
+pub struct LegacyTracker {
+    pub by_entity: std::collections::BTreeMap<(Entity, u32), String>,
+}
+
+#[derive(Resource, Default)]
+pub struct NameLookup {
+    pub by_name: HashMap<String, Entity>,
+}
+
+#[derive(Component, Default)]
+pub struct ComponentSideTable {
+    pub rows: HashMap<Entity, u32>,
+}
+
+#[cfg(test)]
+#[derive(Resource, Default)]
+struct TestOnlyEntitySet(BTreeSet<Entity>);
+"#,
+    );
+    workspace.write(
+        ".arch/resource_hygiene.baseline",
+        "crates/core/acme_world/src/lib.rs|LegacyTracker\n",
+    );
+    workspace.write(
+        "architecture.ron",
+        r#"
+(
+    layers: (sdk: ["crates/core/*"]),
+    baselines_dir: ".arch",
+    architecture_rules: [
+        ResourceHygiene((
+            rule_id: "no_entity_keyed_resources",
+            crate_globs: ["crates/**"],
+            allowlist: ["crates/core/acme_world/src/lib.rs|AllowedIndex"],
+            baseline: Some("resource_hygiene.baseline"),
+            retired: false,
+        )),
+    ],
+)
+"#,
+    );
+
+    let baseline_ok = WorkspaceAuditor::verify_workspace(workspace.root()).expect("baseline ok");
+    assert!(baseline_ok.is_ok(), "{}", baseline_ok.format_summary());
+
+    workspace.write(
+        "crates/core/acme_world/src/extra.rs",
+        r#"
+#[derive(bevy_ecs::prelude::Resource)]
+pub struct BadSet(Option<HashSet<Entity>>);
+"#,
+    );
+    let regressed = WorkspaceAuditor::verify_workspace(workspace.root()).expect("regressed");
+    assert!(!regressed.is_ok());
+    assert_eq!(regressed.violations().len(), 1);
+    assert_eq!(
+        regressed.violations()[0].kind,
+        RatchetViolationKind::NewViolation
+    );
+    assert_eq!(
+        regressed.violations()[0].key,
+        "crates/core/acme_world/src/extra.rs|BadSet"
+    );
+}
+
+#[test]
+fn synthetic_bevy_workspace_enforces_forbid_inventory_manifests_and_sources() {
+    let workspace = SyntheticWorkspace::new();
+    workspace.write(
+        "crates/modules/acme_legacy/Cargo.toml",
+        r#"
+[package]
+name = "acme_legacy"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+link_reg = { package = "inventory", version = "0.3" }
+"#,
+    );
+    workspace.write(
+        "crates/modules/acme_legacy/src/lib.rs",
+        r#"
+use acme_core::__private::inventory as link_reg;
+
+inventory::collect!(PluginEntry);
+link_reg::submit! { PluginEntry }
+
+pub fn load() {
+    for _ in inventory::iter::<PluginEntry> {}
+}
+
+pub fn expand() {
+    let _ = quote::quote! {
+        ::acme_core::__private::inventory::submit! { PluginEntry }
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    inventory::submit! { PluginEntry }
+}
+"#,
+    );
+    workspace.write(
+        "crates/modules/acme_clean/Cargo.toml",
+        r#"
+[package]
+name = "acme_clean"
+version = "0.1.0"
+edition = "2024"
+"#,
+    );
+    workspace.write(
+        "crates/modules/acme_clean/src/lib.rs",
+        r#"
+use crate::inventory::Bag;
+
+pub fn inspect() {
+    let _ = Bag::default();
+    let _ = crate::inventory::iter();
+}
+"#,
+    );
+    workspace.write(
+        ".arch/inventory.baseline",
+        "crates/modules/acme_legacy/Cargo.toml\n\
+         crates/modules/acme_legacy/src/lib.rs::collect|1\n\
+         crates/modules/acme_legacy/src/lib.rs::iter|1\n\
+         crates/modules/acme_legacy/src/lib.rs::submit|2\n",
+    );
+    workspace.write(
+        "architecture.ron",
+        r#"
+(
+    layers: (features: ["crates/modules/*"]),
+    baselines_dir: ".arch",
+    architecture_rules: [
+        ForbidInventory((
+            rule_id: "no_link_time_inventory",
+            layers: [Features],
+            baseline: Some("inventory.baseline"),
+            retired: false,
+        )),
+    ],
+)
+"#,
+    );
+
+    let baseline_ok = WorkspaceAuditor::verify_workspace(workspace.root()).expect("baseline ok");
+    assert!(baseline_ok.is_ok(), "{}", baseline_ok.format_summary());
+
+    workspace.write(
+        "crates/modules/acme_clean/Cargo.toml",
+        r#"
+[package]
+name = "acme_clean"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+inventory = "0.3"
+"#,
+    );
+    workspace.write(
+        "crates/modules/acme_clean/src/lib.rs",
+        r#"
+use inventory::submit;
+
+submit! { PluginEntry }
+"#,
+    );
+    let regressed = WorkspaceAuditor::verify_workspace(workspace.root()).expect("regressed");
+    assert!(!regressed.is_ok());
+    let keys: BTreeSet<&str> = regressed
+        .violations()
+        .into_iter()
+        .map(|violation| violation.key.as_str())
+        .collect();
+    assert_eq!(
+        keys,
+        BTreeSet::from([
+            "crates/modules/acme_clean/Cargo.toml",
+            "crates/modules/acme_clean/src/lib.rs::submit",
+        ])
     );
 }
