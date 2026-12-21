@@ -9,20 +9,27 @@ repository.workspace = true
 keywords = ["spaces", "workspace", "bevy", "ecs", "vmux"]
 categories = ["gui"]
 [features]
-default = []
+default = ["host"]
+ui = ["dep:dioxus", "dep:vmux_ui"]
+host = [
+    "ui",
+    "vmux_feature/page-binding",
+    "dep:vmux_page",
+    "dep:vmux_layout",
+]
 
 [lib]
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs", "page-binding"] }
+vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 rkyv = { workspace = true }
 serde = { workspace = true }
 tracing = "0.1"
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"] }
-vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page" }
+vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
-vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, features = ["product"] }
+vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy_app = { workspace = true }
@@ -41,7 +48,7 @@ serde_json = { workspace = true }
 uuid.workspace = true
 vmux_command = { version = "=0.0.35", path = "../vmux_command" }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git" }
-vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"] }
+vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_project = { version = "=0.0.35", path = "../../../sdk/vmux_project" }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool" }
@@ -49,7 +56,7 @@ vmux_setting = { version = "=0.0.35", path = "../vmux_setting" }
 vmux_session = { version = "=0.0.35", path = "../vmux_session" }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
-dioxus = { workspace = true }
+dioxus = { workspace = true, optional = true }
 
 [dev-dependencies]
 bevy_math = { workspace = true }

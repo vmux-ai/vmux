@@ -17,6 +17,7 @@ use vmux_ui::hooks::{send, use_key_claim, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
+#[cfg(feature = "host")]
 #[vmux_page::page(
     component = Page,
     states = [vmux_ui::theme::ThemeUiState, vmux_api::space::SpacesUiState, vmux_api::input::KeyClaimsUiState]

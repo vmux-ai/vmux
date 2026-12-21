@@ -4,7 +4,7 @@
     clippy::new_ret_no_self
 )]
 
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub use host::{
     AgentChooseWorkspace, AgentChooseWorkspaceAtPath, AgentCreateWorktree,
     AgentCreateWorktreeOnBranch, AgentListSpaces, AgentPrepareWorktree, AgentSpaceCreate,
@@ -13,7 +13,7 @@ pub use host::{
     SpaceOfflineModeRequest, SpaceOpenPageRequest, SpacePlugin, SpaceProjectProjectionPlugin,
     SpaceProjects, SpaceRenameRequest, SpaceToolPlugin, Spaces, WorkspaceCwd,
 };
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub use settings::{
     ActivateSpaceProject, AssociateKnownProject, DirSource, ForgetSpaceProject, GlobalStartupUrl,
     KnownProject, KnownProjectCheckout, KnownProjectId, KnownProjectLabel, KnownProjectOrder,
@@ -25,17 +25,17 @@ pub use settings::{
 };
 pub use vmux_api::space as event;
 
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 #[vmux_feature::manifest]
 pub struct Feature;
 
 pub mod model;
-#[cfg(ui)]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 pub mod ui;
 
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod driver;
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod host;
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub mod settings;

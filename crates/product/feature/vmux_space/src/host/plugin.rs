@@ -64,7 +64,7 @@ pub struct SpacePlugin;
 
 impl Plugin for SpacePlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(ui)]
+        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
         app.add_plugins(crate::ui::SpacesPage::plugin());
         app.add_plugins((
             RenamePlugin,
