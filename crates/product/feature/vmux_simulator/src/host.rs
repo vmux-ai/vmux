@@ -27,6 +27,9 @@ mod media_tools;
 mod stream;
 mod tool;
 
+type ActiveStreamQuery<'w, 's> =
+    Query<'w, 's, (Entity, Has<ActiveSimulatorView>), (With<StreamServer>, Without<Attempt>)>;
+
 #[vmux_api::contract(Copy, Eq)]
 pub enum SimulatorButton {
     Home,
@@ -418,10 +421,7 @@ fn announce(
     }
 }
 
-fn sync_stream_activity(
-    streams: Query<(Entity, Has<ActiveSimulatorView>), (With<StreamServer>, Without<Attempt>)>,
-    control: stream::StreamControl,
-) {
+fn sync_stream_activity(streams: ActiveStreamQuery, control: stream::StreamControl) {
     for (entity, active) in &streams {
         control.set_active(entity, active);
     }
