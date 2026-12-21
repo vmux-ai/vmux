@@ -20,10 +20,8 @@ const ALLOWED_SDK_PRODUCT_MANIFESTS: &[&str] = &[
     "crates/sdk/vmux_api/Cargo.toml",
     "crates/sdk/vmux_ecs/Cargo.toml",
     "crates/sdk/vmux_feature/Cargo.toml",
-    "crates/sdk/vmux_git/Cargo.toml",
     "crates/sdk/vmux_i18n/Cargo.toml",
     "crates/sdk/vmux_macro/Cargo.toml",
-    "crates/sdk/vmux_transport/Cargo.toml",
     "crates/sdk/vmux_ui/Cargo.toml",
 ];
 

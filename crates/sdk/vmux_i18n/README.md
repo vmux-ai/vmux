@@ -5,9 +5,9 @@ Fluent localization, locale resolution, and catalog runtime for Vmux Framework.
 Part of the [Vmux Framework](https://vmux.ai/docs/framework) pure-Rust Bevy ECS + Dioxus application SDK.
 Extracted from `vmux_ui` so host, service, CLI, and non-UI crates can localize strings without pulling in Dioxus UI dependencies.
 
-## Cargo features
+## Bundled catalogs
 
-- `product`: embeds the 15 bundled Vmux product Fluent catalogs (`locales/*.ftl`).
+All 15 bundled Fluent catalogs (`locales/*.ftl`) are embedded by default and can be extended or overridden at runtime via `Locale::register_catalog` and `Locale::load_overrides`.
 
 ## License
 

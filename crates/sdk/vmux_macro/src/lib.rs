@@ -5,11 +5,9 @@ mod app_plugin;
 mod bin_event;
 mod channel;
 mod cli_command;
-#[cfg(feature = "product")]
 mod command;
 mod component;
 mod contract;
-#[cfg(feature = "product")]
 mod extension_method;
 mod feature_manifest;
 mod manifest_gen;
@@ -19,14 +17,11 @@ mod page_fn;
 mod phantom_default;
 mod plugin;
 mod relation;
-#[cfg(feature = "product")]
 mod service_message;
 mod store;
-#[cfg(feature = "product")]
 mod story_catalog;
 mod string_id;
 mod system_set;
-#[cfg(feature = "product")]
 mod tool_input;
 mod ui_event_variants;
 mod ui_state;
@@ -41,7 +36,6 @@ pub fn menu(args: TokenStream, input: TokenStream) -> TokenStream {
     }
 }
 
-#[cfg(feature = "product")]
 #[proc_macro_attribute]
 pub fn app_menu(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
@@ -132,7 +126,6 @@ pub fn app_plugin(_args: TokenStream, input: TokenStream) -> TokenStream {
     }
 }
 
-#[cfg(feature = "product")]
 #[proc_macro_attribute]
 pub fn story_catalog(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
@@ -160,7 +153,6 @@ pub fn sdk_contract(args: TokenStream, input: TokenStream) -> TokenStream {
     }
 }
 
-#[cfg(feature = "product")]
 #[proc_macro_attribute]
 pub fn command(args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -369,7 +361,6 @@ pub fn sdk_page(args: TokenStream, input: TokenStream) -> TokenStream {
     }
 }
 
-#[cfg(feature = "product")]
 #[proc_macro_attribute]
 pub fn service_message(args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -397,7 +388,6 @@ pub fn sdk_string_id(_args: TokenStream, input: TokenStream) -> TokenStream {
     }
 }
 
-#[cfg(feature = "product")]
 #[proc_macro_attribute]
 pub fn input(_args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -407,7 +397,6 @@ pub fn input(_args: TokenStream, input: TokenStream) -> TokenStream {
     }
 }
 
-#[cfg(feature = "product")]
 #[proc_macro_attribute]
 pub fn extension_method(args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);

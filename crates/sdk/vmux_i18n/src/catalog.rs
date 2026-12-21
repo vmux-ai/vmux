@@ -6,7 +6,6 @@ use std::sync::{OnceLock, RwLock};
 use crate::candidates::LocaleCandidates;
 use crate::{DEFAULT_LOCALE, Locale};
 
-#[cfg(feature = "product")]
 pub(crate) const EMBEDDED_CATALOGS: &[(&str, &str)] = &[
     ("ar", include_str!("../locales/ar.ftl")),
     ("de", include_str!("../locales/de.ftl")),
@@ -24,9 +23,6 @@ pub(crate) const EMBEDDED_CATALOGS: &[(&str, &str)] = &[
     ("zh-Hans", include_str!("../locales/zh-Hans.ftl")),
     ("zh-Hant", include_str!("../locales/zh-Hant.ftl")),
 ];
-
-#[cfg(not(feature = "product"))]
-pub(crate) const EMBEDDED_CATALOGS: &[(&str, &str)] = &[];
 
 pub(crate) struct CatalogState {
     current: RwLock<Locale>,

@@ -20,37 +20,27 @@ pub use terminal::{
 pub use ui_state::{
     UiState, UiStateFrame, UiStatePatch, UiStateProjection, UiStateRegistrar, UiStateSet,
 };
-#[cfg(feature = "product")]
-pub use vmux_macro::service_message;
 pub use vmux_macro::{
-    agent, bidirectional_event, contract, host_event, string_id, ui_event, ui_event_variants,
-    ui_state, ui_state_patch, variant_names,
+    agent, bidirectional_event, contract, host_event, service_message, string_id, ui_event,
+    ui_event_variants, ui_state, ui_state_patch, variant_names,
 };
 
 extern crate self as vmux_api;
 
 pub mod address;
-#[cfg(feature = "product")]
 pub mod annotation;
 pub mod avatar;
 pub mod bin_event;
-#[cfg(feature = "product")]
 pub mod bookmark;
 pub mod browser;
-#[cfg(feature = "product")]
 pub mod chat;
-#[cfg(feature = "product")]
 mod command;
-#[cfg(feature = "product")]
 pub mod command_bar;
 pub mod composer;
-#[cfg(feature = "product")]
 pub mod control;
-#[cfg(feature = "product")]
 pub mod deep_link;
 pub mod editor;
 pub mod error;
-#[cfg(feature = "product")]
 pub mod extension;
 pub mod fs;
 pub mod git;
@@ -60,10 +50,8 @@ pub mod inspect;
 pub mod json;
 pub mod json_schema;
 mod json_schema_type;
-#[cfg(feature = "product")]
 pub mod knowledge;
 pub mod layout;
-#[cfg(feature = "product")]
 pub mod mcp;
 pub mod media;
 pub mod open_target;
@@ -73,27 +61,18 @@ pub mod page_location;
 pub mod page_metadata;
 pub mod process_id;
 pub mod project;
-#[cfg(feature = "product")]
 pub mod prompt_media;
-#[cfg(feature = "product")]
 pub mod protocol;
-#[cfg(feature = "product")]
 pub mod remote;
 pub mod route;
 mod secret;
-#[cfg(feature = "product")]
 pub mod service;
-#[cfg(feature = "product")]
 pub mod session;
-#[cfg(feature = "product")]
 mod session_plan;
-#[cfg(feature = "product")]
 pub mod space;
 pub mod target;
-#[cfg(feature = "product")]
 pub mod team;
 pub mod terminal;
 pub mod terminal_keys;
 mod ui_state;
-#[cfg(feature = "product")]
 pub mod workflow;

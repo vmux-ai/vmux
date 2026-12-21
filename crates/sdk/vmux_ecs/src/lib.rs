@@ -32,10 +32,6 @@ pub use appearance::{ColorScheme, ResolvedColorScheme, ResolvedScheme};
 pub use archive::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PaneStep, SplitAxis,
 };
-#[cfg(feature = "product")]
-pub use component::PendingPromptAttachments;
-#[cfg(feature = "contracts")]
-pub use component::ProcessAnchor;
 pub use component::{
     Active, Bookmark, BookmarkOrder, CheckUpdatesRequest, Collapsed, CollectionView, Cwd,
     Description, EffectiveStartupUrl, EntityTarget, EntityTargetOps, Folder, GlobalStartupUrl,
@@ -44,12 +40,14 @@ pub use component::{
     PendingPrompt, Pin, RegistrationOrder, Terminal, TransitionType, TuiWindow, Url, Uuid, Visit,
     VisitCount, VisitedUrl, WindowFullscreen, WindowFullscreenSet,
 };
+#[cfg(feature = "contracts")]
+pub use component::{PendingPromptAttachments, ProcessAnchor};
 pub use dirty::{Dirty, DirtyPlugin, DirtySet};
 pub use external_identity::{
     ExternalIdentity, ExternalIdentityIndex, ExternalIdentityIndexOps, ExternalIdentityIndexPlugin,
     ExternalIdentityIndexSet,
 };
-#[cfg(all(feature = "ui", feature = "headless-host", feature = "product"))]
+#[cfg(all(feature = "ui", feature = "headless-host"))]
 pub use file_ui_state::{FileUiStateUpdates, FileUiStateWrite};
 pub use generation::{
     AtGeneration, AtGenerationOps, Generation, GenerationMut, GenerationOps, GenerationPlugin,
@@ -61,7 +59,7 @@ pub use identity::{
     IdentityLookupError,
 };
 pub use job_wake::{JobWake, JobWakeOps, TaskPoll};
-#[cfg(all(host, feature = "headless-host", feature = "product"))]
+#[cfg(all(host, feature = "headless-host"))]
 pub use launcher::{
     CommandBarContribution, CommandBarContributionActivated, CommandBarContributionOps,
     CommandBarQueryChanged, ContributedCommandChosen, HostsLauncher, InlineTransitionRequested,
@@ -134,7 +132,7 @@ pub use ui_state::{
     UiStateWriteOps, UiStateWriter,
 };
 pub use update::{UpdateStage, UpdateState};
-#[cfg(all(feature = "contracts", feature = "product"))]
+#[cfg(feature = "contracts")]
 pub use workflow::ActiveWorkflowRun;
 pub use workspace::WorkspaceKind;
 #[cfg(all(host, feature = "headless-host"))]
@@ -142,12 +140,12 @@ pub use workspace::{ComputeFocusSet, LayoutStartupSet, StackCommandSet, TabComma
 
 #[cfg(all(host, feature = "host"))]
 pub mod address;
-#[cfg(all(host, feature = "headless-host", feature = "product"))]
+#[cfg(all(host, feature = "headless-host"))]
 pub mod agent;
 pub mod appearance;
 #[cfg(all(host, feature = "headless-host"))]
 mod archive;
-#[cfg(all(host, feature = "headless-host", feature = "product"))]
+#[cfg(all(host, feature = "headless-host"))]
 pub mod bookmark;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod browser;
@@ -156,17 +154,17 @@ pub mod cli;
 mod component;
 mod dirty;
 mod driver;
-#[cfg(feature = "product")]
+#[cfg(feature = "contracts")]
 pub mod event;
 mod external_identity;
-#[cfg(all(feature = "ui", feature = "headless-host", feature = "product"))]
+#[cfg(all(feature = "ui", feature = "headless-host"))]
 mod file_ui_state;
 mod generation;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod host_spawn;
 mod identity;
 mod job_wake;
-#[cfg(all(host, feature = "headless-host", feature = "product"))]
+#[cfg(all(host, feature = "headless-host"))]
 pub mod launcher;
 mod lease;
 #[cfg(feature = "contracts")]
@@ -220,7 +218,7 @@ pub mod store {
         StoreWriteRequest, StoreWriteResult, TypeRegistry, Types, With, WorldFilter,
     };
 }
-#[cfg(feature = "product")]
+#[cfg(feature = "contracts")]
 pub mod team;
 #[cfg(feature = "contracts")]
 pub mod terminal;
@@ -240,7 +238,7 @@ pub mod clipboard {
 pub mod watch;
 #[cfg(all(host, feature = "watch"))]
 mod watch_runtime;
-#[cfg(all(feature = "contracts", feature = "product"))]
+#[cfg(feature = "contracts")]
 mod workflow;
 pub mod workspace;
 #[cfg(feature = "store")]
