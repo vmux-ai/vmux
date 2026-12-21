@@ -2,15 +2,12 @@ use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
 use serde::Deserialize;
 use std::result::Result;
-use vmux_api::BinEvent;
 use vmux_api::protocol::{
     AgentImage, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage,
 };
 use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{
-    AddedTool, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet,
-};
+use vmux_tool::{AddedTool, ToolDispatchSet, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
 
 #[vmux_api::agent(Eq)]
 struct AgentScreenshot {
@@ -36,9 +33,9 @@ pub struct CapturePlugin;
 impl Plugin for CapturePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_message::<ToolQueryRequest>()
-            .add_message::<ToolQueryHandled>()
-            .add_message::<ServiceRequest>()
+            .add_tool_query::<AgentScreenshot>()
+            .add_tool_query::<AgentRecordStart>()
+            .add_tool_query::<AgentRecordStop>()
             .add_message::<ScreenshotRequest>()
             .add_message::<ScreenshotResponse>()
             .add_message::<RecordStartRequest>()
@@ -49,7 +46,7 @@ impl Plugin for CapturePlugin {
                 Update,
                 (screenshot, record_start, record_stop).in_set(ToolDispatchSet),
             )
-            .add_systems(Update, route_queries.in_set(ToolQueryRouteSet))
+            .add_systems(PostUpdate, route_queries)
             .add_systems(
                 Update,
                 (
@@ -237,62 +234,32 @@ fn record_stop(
 }
 
 fn route_queries(
-    mut queries: MessageReader<ToolQueryRequest>,
-    mut handled: MessageWriter<ToolQueryHandled>,
+    mut screenshots: MessageReader<ToolQueryMessage<AgentScreenshot>>,
+    mut record_starts: MessageReader<ToolQueryMessage<AgentRecordStart>>,
+    mut record_stops: MessageReader<ToolQueryMessage<AgentRecordStop>>,
     mut writers: CaptureQueryWriters,
-    mut service_requests: MessageWriter<ServiceRequest>,
 ) {
-    for request in queries.read() {
-        let recognized = matches!(
-            request.query.id.as_str(),
-            AgentScreenshot::ID | AgentRecordStart::ID | AgentRecordStop::ID
-        );
-        if !recognized {
-            continue;
-        }
-        handled.write(ToolQueryHandled(request.request_id));
-        let result = match request.query.id.as_str() {
-            AgentScreenshot::ID => request
-                .query
-                .decode::<AgentScreenshot>()
-                .and_then(|query| query.ok_or_else(|| "screenshot query mismatch".to_string()))
-                .map(|query| {
-                    writers.screenshot.write(ScreenshotRequest {
-                        request_id: request.request_id.0,
-                        pane: query.pane,
-                    });
-                }),
-            AgentRecordStart::ID => request
-                .query
-                .decode::<AgentRecordStart>()
-                .and_then(|query| query.ok_or_else(|| "record start query mismatch".to_string()))
-                .map(|query| {
-                    writers.record_start.write(RecordStartRequest {
-                        request_id: request.request_id.0,
-                        gif: query.gif,
-                        max_secs: query.max_secs,
-                        pane: query.pane,
-                        show_cursor: query.show_cursor,
-                    });
-                }),
-            AgentRecordStop::ID => request
-                .query
-                .decode::<AgentRecordStop>()
-                .and_then(|query| query.ok_or_else(|| "record stop query mismatch".to_string()))
-                .map(|query| {
-                    writers.record_stop.write(RecordStopRequest {
-                        request_id: request.request_id.0,
-                        dir: query.dir,
-                        name: query.name,
-                    });
-                }),
-            _ => unreachable!(),
-        };
-        if let Err(message) = result {
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(request.request_id, Err(message)),
-            )));
-        }
+    for request in screenshots.read() {
+        writers.screenshot.write(ScreenshotRequest {
+            request_id: request.request_id.0,
+            pane: request.payload.pane.clone(),
+        });
+    }
+    for request in record_starts.read() {
+        writers.record_start.write(RecordStartRequest {
+            request_id: request.request_id.0,
+            gif: request.payload.gif,
+            max_secs: request.payload.max_secs,
+            pane: request.payload.pane.clone(),
+            show_cursor: request.payload.show_cursor,
+        });
+    }
+    for request in record_stops.read() {
+        writers.record_stop.write(RecordStopRequest {
+            request_id: request.request_id.0,
+            dir: request.payload.dir.clone(),
+            name: request.payload.name.clone(),
+        });
     }
 }
 

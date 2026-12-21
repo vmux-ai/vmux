@@ -5,7 +5,7 @@ use bevy_cef::prelude::{
     Browsers, CefTransitionCore, JsEmitEventPlugin, Receive, WebviewCommittedNavigationEvent,
 };
 use vmux_api::extension::ExtBrowseStoreRequest;
-use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{PipelinePlugin, PresentSet, UiEvent, UiIpcEventPlugin};
 
 use super::super::template::Template;
 
@@ -13,20 +13,24 @@ pub(super) struct WebStorePlugin;
 
 impl Plugin for WebStorePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<(ExtBrowseStoreRequest,)>::default())
-            .add_plugins(JsEmitEventPlugin::<AddExtensionRequest>::default())
-            .add_observer(browse_request)
-            .add_observer(add)
-            .add_systems(
-                Update,
-                (
-                    inject_on_navigation,
-                    bevy::ecs::schedule::ApplyDeferred,
-                    inject_on_load.after(vmux_browser::BrowserLoadSet),
-                    emit_install_result,
-                )
-                    .chain(),
-            );
+        app.add_plugins((
+            PipelinePlugin,
+            UiIpcEventPlugin::<(ExtBrowseStoreRequest,)>::default(),
+            JsEmitEventPlugin::<AddExtensionRequest>::default(),
+        ))
+        .add_observer(browse_request)
+        .add_observer(add)
+        .add_systems(
+            PostUpdate,
+            (
+                inject_on_navigation,
+                bevy::ecs::schedule::ApplyDeferred,
+                inject_on_load,
+                emit_install_result,
+            )
+                .chain()
+                .in_set(PresentSet::Present),
+        );
     }
 }
 

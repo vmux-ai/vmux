@@ -2,14 +2,13 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
-use vmux_api::BinEvent;
 use vmux_api::protocol::{AgentQueryResult, AgentRequest, ClientMessage, JsonValue};
-use vmux_ecs::cli::{CliInvocation, CliInvocationOps};
-use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
+use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliToolSet};
+use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, CliRenderedOutput, CliToolCompleted, CliToolRequest, CliToolSet, CompletedCliTool,
-    ToolCommand, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet,
+    AddedTool, CliRenderedOutput, CliToolCompleted, CliToolRequest, CompletedCliTool, ToolCommand,
+    ToolDispatchSet, ToolQuery, ToolQueryAppExt, ToolQueryMessage,
 };
 
 use super::agent::{AgentGetSettings, AgentUpdateSettings};
@@ -19,42 +18,27 @@ pub struct SettingToolPlugin;
 impl Plugin for SettingToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_message::<ToolQueryRequest>()
-            .add_message::<ToolQueryHandled>()
-            .add_message::<ServiceRequest>()
+            .add_tool_query::<AgentGetSettings>()
             .add_systems(
                 Update,
                 (get_settings, update_settings).in_set(ToolDispatchSet),
             )
-            .add_systems(
-                Update,
-                answer_settings_queries
-                    .in_set(ToolQueryRouteSet)
-                    .after(ServiceMessageSet),
-            )
+            .add_systems(PostUpdate, answer_settings_queries)
             .add_systems(Update, format_get.in_set(CliToolSet::Format));
     }
 }
 
 fn answer_settings_queries(
-    mut queries: MessageReader<ToolQueryRequest>,
+    mut queries: MessageReader<ToolQueryMessage<AgentGetSettings>>,
     document: Option<Res<crate::SettingsDocument>>,
-    mut handled: MessageWriter<ToolQueryHandled>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for request in queries.read() {
-        if request.query.id != AgentGetSettings::ID {
-            continue;
-        }
-        handled.write(ToolQueryHandled(request.request_id));
-        let result = match serde_json::from_slice::<AgentGetSettings>(&request.query.body) {
-            Ok(_) => match document.as_deref() {
-                Some(document) => {
-                    serde_json::to_string(&document.values).map_err(|error| error.to_string())
-                }
-                None => Err("settings unavailable".to_string()),
-            },
-            Err(error) => Err(error.to_string()),
+        let result = match document.as_deref() {
+            Some(document) => {
+                serde_json::to_string(&document.values).map_err(|error| error.to_string())
+            }
+            None => Err("settings unavailable".to_string()),
         };
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
             AgentQueryResult::text(request.request_id, result),

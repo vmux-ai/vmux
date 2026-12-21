@@ -2,18 +2,17 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use vmux_api::BinEvent;
 use vmux_api::protocol::{
     AgentListCommands, AgentNotify, AgentQueryResult, AgentRequest, ClientMessage, JsonValue,
 };
-use vmux_ecs::cli::CliInvocation;
-use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
+use vmux_ecs::cli::{CliInvocation, CliToolSet};
+use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{JsonArguments, ProcessAnchor};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CliToolSet,
-    CompletedCliTool, ToolCommand, ToolCommandFallback, ToolDispatchSet, ToolQuery,
-    ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet, UnclaimedToolInvocation,
+    AddedTool, CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CompletedCliTool,
+    ToolCommand, ToolCommandFallback, ToolDispatchSet, ToolQuery, ToolQueryAppExt,
+    ToolQueryMessage, UnclaimedToolInvocation,
 };
 
 use crate::cli_commands::{AgentUi, AgentUiList};
@@ -30,14 +29,9 @@ pub struct CommandToolPlugin;
 impl Plugin for CommandToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_message::<ToolQueryRequest>()
-            .add_message::<ToolQueryHandled>()
-            .add_message::<ServiceRequest>()
+            .add_tool_query::<AgentListCommands>()
             .add_systems(Update, (open, notify, dispatch).in_set(ToolDispatchSet))
-            .add_systems(
-                Update,
-                answer.in_set(ToolQueryRouteSet).after(ServiceMessageSet),
-            )
+            .add_systems(PostUpdate, answer)
             .add_systems(Update, (list_ui, invoke_ui).in_set(CliToolSet::Route))
             .add_systems(Update, format_ui.in_set(CliToolSet::Format));
     }
@@ -58,22 +52,11 @@ fn dispatch(
 }
 
 fn answer(
-    mut queries: MessageReader<ToolQueryRequest>,
+    mut queries: MessageReader<ToolQueryMessage<AgentListCommands>>,
     commands: Query<&crate::CommandDefinition>,
-    mut handled: MessageWriter<ToolQueryHandled>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for request in queries.read() {
-        if request.query.id != AgentListCommands::ID {
-            continue;
-        }
-        handled.write(ToolQueryHandled(request.request_id));
-        if let Err(error) = serde_json::from_slice::<AgentListCommands>(&request.query.body) {
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(request.request_id, Err(error.to_string())),
-            )));
-            continue;
-        }
         let mut tools = commands
             .iter()
             .filter_map(|definition| crate::CommandDefinitionOps(definition).agent_tool())

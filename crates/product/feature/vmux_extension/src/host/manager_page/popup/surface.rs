@@ -1,6 +1,6 @@
 use bevy::{prelude::*, window::WindowResized};
 use bevy_cef::prelude::{Browsers, HostWindow};
-use vmux_flex::prelude::LayoutSystems;
+use vmux_ecs::{DomainSet, PipelinePlugin, PresentSet};
 
 use super::super::super::model::{ExtensionPopup, ExtensionWindowId};
 use super::CloseRequest;
@@ -9,13 +9,9 @@ pub(super) struct SurfacePlugin;
 
 impl Plugin for SurfacePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, inject_sizing.after(vmux_browser::BrowserLoadSet))
-            .add_systems(
-                PostUpdate,
-                close_resized
-                    .in_set(vmux_browser::BrowserOverlaySet)
-                    .after(LayoutSystems::Layout),
-            );
+        app.add_plugins(PipelinePlugin)
+            .add_systems(Update, close_resized.in_set(DomainSet::Reconcile))
+            .add_systems(PostUpdate, inject_sizing.in_set(PresentSet::Present));
     }
 }
 
