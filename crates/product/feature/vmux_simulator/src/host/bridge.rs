@@ -22,7 +22,7 @@ pub(super) struct SimulatorQueryBridgePlugin;
 impl Plugin for SimulatorQueryBridgePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
-            Update,
+            PostUpdate,
             (
                 route_screenshot_queries,
                 route_tap_queries,
@@ -38,7 +38,7 @@ impl Plugin for SimulatorQueryBridgePlugin {
                 .in_set(SimulatorQueryRouteSet),
         )
         .add_systems(
-            Update,
+            PostUpdate,
             (forward_control_responses, forward_screenshot_responses)
                 .in_set(SimulatorResponseForwardSet),
         );

@@ -1,38 +1,29 @@
 use super::super::{
     ActiveSimulatorView, HardwareButtonRequest, SimulatorClipboardRequest, SimulatorFocusSet,
-    SimulatorInputSet, SimulatorSoftwareKeyboardRequest,
+    SimulatorSoftwareKeyboardRequest,
 };
 use crate::event::{HardwareButton, SimulatorClipboardOperation};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_input::keyboard::KeyCode;
 use vmux_api::input::KeyModifiers;
-use vmux_ecs::Active;
-use vmux_input::{
-    ConsumesNativeKey, NativeKey, NativeKeyClaimSet, NativeKeyInput, NativeKeyInputSet,
-    PassesNativeKey,
-};
+use vmux_ecs::{Active, DomainSet, PipelinePlugin};
+use vmux_input::{ConsumesNativeKey, NativeKey, NativeKeyInput, PassesNativeKey};
 
 pub(super) struct SimulatorNativeKeyPlugin;
 
 impl Plugin for SimulatorNativeKeyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<NativeKeyInput>()
+        app.add_plugins(PipelinePlugin)
+            .add_message::<NativeKeyInput>()
             .add_systems(Startup, spawn_native_key_bindings)
             .add_systems(
-                Update,
+                PreUpdate,
                 (sync_native_key_bindings, ApplyDeferred)
                     .chain()
-                    .after(SimulatorFocusSet)
-                    .before(NativeKeyClaimSet)
-                    .before(SimulatorInputSet),
+                    .after(SimulatorFocusSet),
             )
-            .add_systems(
-                Update,
-                handle_native_key
-                    .after(NativeKeyInputSet)
-                    .before(SimulatorInputSet),
-            );
+            .add_systems(Update, handle_native_key.in_set(DomainSet::Domain));
     }
 }
 

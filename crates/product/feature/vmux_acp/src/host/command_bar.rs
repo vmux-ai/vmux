@@ -3,8 +3,8 @@ use std::cmp::Reverse;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::CommandBarPage;
-use vmux_command::{CommandBarWorkDirectory, ContributedPage, WriteCommandBarSnapshots};
-use vmux_ecs::{Cwd, EntityTarget, LastActivatedAt};
+use vmux_command::{CommandBarWorkDirectory, ContributedPage};
+use vmux_ecs::{Cwd, DomainSet, EntityTarget, LastActivatedAt, PipelinePlugin};
 #[cfg(test)]
 use vmux_session::SessionId;
 use vmux_session::{AgentId, Session};
@@ -17,11 +17,11 @@ pub(super) struct CommandBarPlugin;
 
 impl Plugin for CommandBarPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.add_plugins(PipelinePlugin).add_systems(
             Update,
             (sync_work_directories, retire, publish)
                 .chain()
-                .in_set(WriteCommandBarSnapshots)
+                .in_set(DomainSet::Command)
                 .after(InstalledSet),
         );
     }

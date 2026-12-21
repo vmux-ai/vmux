@@ -5,13 +5,13 @@ use crate::AgentSettings;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentFileSearch, AgentFileTouched, FileTouchKind, ProcessId};
-use vmux_command::WriteCommandRequests;
 use vmux_ecs::event::{
     ExplorerSearchFile, ExplorerSearchMatch, FileViewMode, FileViewModeRequest, GlobalSearchRequest,
 };
 use vmux_ecs::service::ServiceMessageSet;
 use vmux_ecs::{
-    EntityTarget, PageOpenRequest, PageOpenTarget, ProcessAnchor, ProcessPresentationRequest,
+    DomainSet, EntityTarget, PageOpenRequest, PageOpenTarget, PipelinePlugin, ProcessAnchor,
+    ProcessPresentationRequest,
 };
 use vmux_layout::OpenBesideRequest;
 use vmux_layout::active_pane::ActivatePane;
@@ -31,7 +31,8 @@ impl Plugin for FollowPlugin {
         if !app.is_plugin_added::<vmux_ecs::agent::AgentRequestDispatchPlugin>() {
             app.add_plugins(vmux_ecs::agent::AgentRequestDispatchPlugin);
         }
-        app.add_message::<ActivatePane>()
+        app.add_plugins(PipelinePlugin)
+            .add_message::<ActivatePane>()
             .add_message::<PageOpenRequest>()
             .add_message::<OpenBesideRequest>()
             .add_message::<TabDirectoryObserved>()
@@ -48,7 +49,7 @@ impl Plugin for FollowPlugin {
                     file_search,
                 )
                     .chain()
-                    .in_set(WriteCommandRequests)
+                    .in_set(DomainSet::Command)
                     .after(ServiceMessageSet)
                     .after(super::command::CommandSet::Commands)
                     .after(vmux_ecs::agent::AgentRequestDispatchSet),

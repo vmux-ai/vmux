@@ -7,10 +7,9 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use vmux_api::protocol::ProcessId;
-use vmux_command::ReadCommandRequests;
 use vmux_ecs::notify::OsNotify;
 use vmux_ecs::service::ServiceMessageSet;
-use vmux_ecs::{IoTask, IoTaskPlugin, TaskError};
+use vmux_ecs::{DomainSet, IoTask, IoTaskPlugin, PipelinePlugin, TaskError};
 use vmux_layout::stack::FocusedStack;
 
 use super::command::PipePaneRequest;
@@ -22,10 +21,10 @@ pub(super) struct PipePanePlugin;
 
 impl Plugin for PipePanePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(IoTaskPlugin::<(PipePaneDone,)>::default())
+        app.add_plugins((PipelinePlugin, IoTaskPlugin::<(PipePaneDone,)>::default()))
             .add_message::<PipePaneRequest>()
             .add_message::<OsNotify>()
-            .add_systems(Update, toggle.in_set(ReadCommandRequests))
+            .add_systems(Update, toggle.in_set(DomainSet::Domain))
             .add_systems(
                 Update,
                 (forward_raw_output, forward_viewport_output).after(ServiceMessageSet),

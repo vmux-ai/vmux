@@ -2,13 +2,12 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use bevy_cef::prelude::Browsers;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_command::WriteCommandRequests;
-use vmux_ecs::UiStateWrite;
 use vmux_ecs::clipboard::Clipboard;
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::service::{
     ServiceConnected, ServiceMessageSet, ServicePersistent, ServiceRequest, ServiceUnavailable,
 };
+use vmux_ecs::{DomainSet, PipelinePlugin, UiStateWrite};
 use vmux_layout::CloseRequiresConfirmation;
 use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_layout::stack::CloseStackRequest;
@@ -49,6 +48,7 @@ pub(super) struct TerminalUpdatePlugin;
 impl Plugin for TerminalUpdatePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            PipelinePlugin,
             crate::contract::TerminalContractPlugin,
             ServiceIngressPlugin,
             DirectoryPlugin,
@@ -78,7 +78,7 @@ impl Plugin for TerminalUpdatePlugin {
                     copy_service_selection,
                 )
                     .after(ServiceMessageSet)
-                    .in_set(WriteCommandRequests),
+                    .in_set(DomainSet::Command),
             )
                 .chain()
                 .in_set(ServiceSyncSet),

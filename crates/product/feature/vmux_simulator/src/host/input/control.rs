@@ -17,7 +17,7 @@ pub(super) struct SimulatorControlPlugin;
 impl Plugin for SimulatorControlPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
-            Update,
+            PostUpdate,
             (
                 handle_tap_requests,
                 handle_swipe_requests,

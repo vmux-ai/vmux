@@ -7,9 +7,12 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::{AgentModels, CommandBarPage, ProviderHealth};
 use vmux_api::session::ModelOptionEntry;
 use vmux_artifact::http::LoopbackGet;
-use vmux_command::{ContributedAgentModels, ContributedPage, WriteCommandBarSnapshots};
+use vmux_command::{ContributedAgentModels, ContributedPage};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
-use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{
+    DomainSet, EntityTarget, Operation, OperationRetained, OperationState, OperationTarget,
+    PipelinePlugin,
+};
 use vmux_i18n::{TranslationValue, translate, translate_with};
 use vmux_job::{JobRequest, JobResult};
 use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
@@ -27,18 +30,21 @@ impl Plugin for LocalModelsPlugin {
         if !app.is_plugin_added::<TimePlugin>() {
             app.add_plugins(TimePlugin);
         }
-        app.add_plugins(DeadlinePlugin::<LocalModelProbeDeadline>::default())
-            .add_message::<RefreshLocalModels>()
-            .add_systems(Startup, spawn_endpoints)
-            .add_systems(
-                Update,
-                (
-                    (receive_probes, schedule_probes)
-                        .chain()
-                        .before(vmux_job::JobSet::Submit),
-                    publish_providers.in_set(WriteCommandBarSnapshots),
-                ),
-            );
+        app.add_plugins((
+            PipelinePlugin,
+            DeadlinePlugin::<LocalModelProbeDeadline>::default(),
+        ))
+        .add_message::<RefreshLocalModels>()
+        .add_systems(Startup, spawn_endpoints)
+        .add_systems(
+            Update,
+            (
+                (receive_probes, schedule_probes)
+                    .chain()
+                    .before(vmux_job::JobSet::Submit),
+                publish_providers.in_set(DomainSet::Command),
+            ),
+        );
     }
 }
 
@@ -157,16 +163,13 @@ impl LocalAgentPolicy<'_, '_> {
                 Some(config),
             );
         }
-        if config
+        config
             .args
             .iter()
             .any(|arg| LoopbackEndpoint(arg).is_valid())
-        {
-            return true;
-        }
-        config.env.iter().any(|(key, value)| {
-            LoopbackEndpoint::is_llm_base_url_key(key) && LoopbackEndpoint(value).is_valid()
-        })
+            || config.env.iter().any(|(key, value)| {
+                LoopbackEndpoint::is_llm_base_url_key(key) && LoopbackEndpoint(value).is_valid()
+            })
     }
 }
 

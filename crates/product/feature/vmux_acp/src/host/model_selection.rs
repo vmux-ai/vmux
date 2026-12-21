@@ -12,16 +12,8 @@ pub(super) struct ModelSelectionPlugin;
 impl bevy_app::prelude::Plugin for ModelSelectionPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ProfileRequested>()
-            .add_systems(
-                Startup,
-                (counter, profile)
-                    .chain()
-                    .before(vmux_session::preferences::ProfileSet),
-            )
-            .add_systems(
-                Update,
-                profile.before(vmux_session::preferences::ProfileSet),
-            );
+            .add_systems(Startup, counter)
+            .add_systems(PreUpdate, profile);
     }
 }
 
