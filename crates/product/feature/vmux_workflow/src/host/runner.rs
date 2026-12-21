@@ -20,11 +20,26 @@ pub(crate) enum RunSignal {
     Finished(WorkflowStatus),
 }
 
+#[derive(Clone)]
+struct RunChannel {
+    tx: mpsc::Sender<RunSignal>,
+    waker: Option<Waker>,
+}
+
+impl RunChannel {
+    fn send(&self, signal: RunSignal) {
+        if self.tx.send(signal).is_ok()
+            && let Some(waker) = self.waker.as_ref()
+        {
+            waker.wake_by_ref();
+        }
+    }
+}
+
 pub(super) struct StageExecutor {
     root: PathBuf,
     cancel: Arc<AtomicBool>,
-    tx: mpsc::Sender<RunSignal>,
-    waker: Option<Waker>,
+    channel: RunChannel,
 }
 
 impl StageExecutor {
@@ -40,21 +55,12 @@ impl StageExecutor {
                 let executor = Self {
                     root,
                     cancel,
-                    tx,
-                    waker,
+                    channel: RunChannel { tx, waker },
                 };
                 let final_status = executor.execute_stages(&jobs);
-                executor.send_signal(RunSignal::Finished(final_status));
+                executor.channel.send(RunSignal::Finished(final_status));
             })
             .detach();
-    }
-
-    fn send_signal(&self, signal: RunSignal) {
-        if self.tx.send(signal).is_ok()
-            && let Some(waker) = self.waker.as_ref()
-        {
-            waker.wake_by_ref();
-        }
     }
 
     fn execute_stages(&self, jobs: &[RunJobSpec]) -> WorkflowStatus {
@@ -67,7 +73,7 @@ impl StageExecutor {
         for (_, stage_jobs) in by_stage {
             if self.cancel.load(Ordering::Acquire) {
                 for job in stage_jobs {
-                    self.send_signal(RunSignal::JobStatus(
+                    self.channel.send(RunSignal::JobStatus(
                         job.0.clone(),
                         WorkflowStatus::Canceled,
                     ));
@@ -82,7 +88,8 @@ impl StageExecutor {
                     .any(|dep| results.get(dep) != Some(&WorkflowStatus::Succeeded));
                 if blocked {
                     results.insert(job.0.clone(), WorkflowStatus::Skipped);
-                    self.send_signal(RunSignal::JobStatus(job.0.clone(), WorkflowStatus::Skipped));
+                    self.channel
+                        .send(RunSignal::JobStatus(job.0.clone(), WorkflowStatus::Skipped));
                 } else {
                     runnable.push(job);
                 }
@@ -96,25 +103,19 @@ impl StageExecutor {
                     let runner = JobExecutor {
                         root: self.root.clone(),
                         cancel: Arc::clone(&self.cancel),
-                        tx: self.tx.clone(),
-                        waker: self.waker.clone(),
+                        channel: self.channel.clone(),
                     };
                     handles.push((
                         tracked_id,
-                        scope.spawn(move || {
-                            let st = runner.execute_job(&job_id, steps);
-                            (job_id, st)
-                        }),
+                        scope.spawn(move || (job_id.clone(), runner.execute_job(&job_id, steps))),
                     ));
                 }
                 handles
                     .into_iter()
                     .map(|(job_id, h)| {
                         h.join().unwrap_or_else(|_| {
-                            self.send_signal(RunSignal::JobStatus(
-                                job_id.clone(),
-                                WorkflowStatus::Failed,
-                            ));
+                            self.channel
+                                .send(RunSignal::JobStatus(job_id.clone(), WorkflowStatus::Failed));
                             (job_id, WorkflowStatus::Failed)
                         })
                     })
@@ -140,21 +141,12 @@ impl StageExecutor {
 struct JobExecutor {
     root: PathBuf,
     cancel: Arc<AtomicBool>,
-    tx: mpsc::Sender<RunSignal>,
-    waker: Option<Waker>,
+    channel: RunChannel,
 }
 
 impl JobExecutor {
-    fn send_signal(&self, signal: RunSignal) {
-        if self.tx.send(signal).is_ok()
-            && let Some(waker) = self.waker.as_ref()
-        {
-            waker.wake_by_ref();
-        }
-    }
-
     fn execute_job(&self, job_id: &str, steps: &[RunStepSpec]) -> WorkflowStatus {
-        let emit = |signal| self.send_signal(signal);
+        let emit = |signal| self.channel.send(signal);
         emit(RunSignal::JobStatus(
             job_id.to_owned(),
             WorkflowStatus::Running,
@@ -184,8 +176,8 @@ impl JobExecutor {
                 workdir.as_deref(),
                 step_env,
                 &self.cancel,
-                &self.tx,
-                self.waker.as_ref(),
+                &self.channel.tx,
+                self.channel.waker.as_ref(),
             );
             let elapsed_ms = SystemTime::now()
                 .duration_since(started)
