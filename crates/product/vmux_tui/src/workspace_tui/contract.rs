@@ -1,4 +1,3 @@
-use vmux_api::{BinEvent, PageReady};
 use vmux_tui_dom::{TuiKeyCode, TuiKeyEvent};
 
 pub(super) struct EncodedKey(pub(super) TuiKeyEvent);
@@ -28,26 +27,6 @@ pub const KNOWLEDGE_PAGE_URL: &str = "vmux://knowledge/";
 pub const TASKS_PAGE_URL: &str = "vmux://tasks/";
 pub const WORKFLOWS_PAGE_URL: &str = "vmux://workflows/";
 pub const CONTAINERS_PAGE_URL: &str = "vmux://vm/";
-
-pub const WORKSPACE_PAGE_PERMISSIONS: &[&str] = &[
-    PageReady::PERMISSION,
-    EditorTuiUiState::PERMISSION,
-    EditorTuiInitRequest::PERMISSION,
-    EditorTuiKeyRequest::PERMISSION,
-    EditorTuiOpenFileRequest::PERMISSION,
-    KnowledgeTuiUiState::PERMISSION,
-    KnowledgeTuiInitRequest::PERMISSION,
-    KnowledgeTuiKeyRequest::PERMISSION,
-    TasksTuiUiState::PERMISSION,
-    TasksTuiInitRequest::PERMISSION,
-    TasksTuiKeyRequest::PERMISSION,
-    WorkflowsTuiUiState::PERMISSION,
-    WorkflowsTuiInitRequest::PERMISSION,
-    WorkflowsTuiKeyRequest::PERMISSION,
-    ContainersTuiUiState::PERMISSION,
-    ContainersTuiInitRequest::PERMISSION,
-    ContainersTuiKeyRequest::PERMISSION,
-];
 
 #[vmux_api::contract(Copy, Default, Eq)]
 pub enum EditorMode {
