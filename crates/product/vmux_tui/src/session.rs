@@ -21,8 +21,8 @@ use types::TuiPendingKey;
 pub(crate) use types::{
     CommandPromptHistory, CommandPromptModal, FindWindowModal, PaneDragTarget, PaneResizeDrag,
     PaneWeightResize, PasteBufferPickerModal, RenameTabModal, SidebarResizeDrag, SpacePickerModal,
-    SpacePickerMode, TreePickerModal, TuiDisplay, TuiDisplayLayout, TuiInputQueue, TuiModals,
-    TuiPasteBuffers, TuiTextSelectAnchor, TuiTextSelectDrag,
+    SpacePickerMode, TreePickerModal, TuiDisplay, TuiInputQueue, TuiModals, TuiPasteBuffers,
+    TuiTextSelectAnchor, TuiTextSelectDrag,
 };
 
 mod input;

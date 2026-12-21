@@ -148,23 +148,31 @@ pub(crate) enum TuiPromptCommand {
     Detach,
 }
 
-impl TuiPromptCommand {
-    pub(super) fn into_invocation(self) -> Option<CommandInvocation> {
-        let (id, args) = match self {
-            Self::InvokeCommand(id) => (id, serde_json::json!({})),
-            Self::JoinPane { target, vertical } => (
+impl TryFrom<TuiPromptCommand> for CommandInvocation {
+    type Error = ();
+
+    fn try_from(command: TuiPromptCommand) -> Result<Self, Self::Error> {
+        let (id, args) = match command {
+            TuiPromptCommand::InvokeCommand(id) => (id, serde_json::json!({})),
+            TuiPromptCommand::JoinPane { target, vertical } => (
                 "join_pane",
                 serde_json::json!({
                     "target_tab": target,
                     "direction": if vertical { "column" } else { "row" },
                 }),
             ),
-            Self::RenameTab { name } => ("rename_tab", serde_json::json!({ "name": name })),
-            Self::PipePane { path } => ("pipe_pane", serde_json::json!({ "path": path })),
-            Self::FindWindow { query } => ("find_window", serde_json::json!({ "query": query })),
-            _ => return None,
+            TuiPromptCommand::RenameTab { name } => {
+                ("rename_tab", serde_json::json!({ "name": name }))
+            }
+            TuiPromptCommand::PipePane { path } => {
+                ("pipe_pane", serde_json::json!({ "path": path }))
+            }
+            TuiPromptCommand::FindWindow { query } => {
+                ("find_window", serde_json::json!({ "query": query }))
+            }
+            _ => return Err(()),
         };
-        Some(CommandInvocation::new(Entity::PLACEHOLDER, id).with_arguments(args))
+        Ok(Self::new(Entity::PLACEHOLDER, id).with_arguments(args))
     }
 }
 

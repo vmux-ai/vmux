@@ -227,7 +227,7 @@ pub fn Page() -> Element {
             bg: BG_PANEL,
             fg: FG_PRIMARY,
             on_key: move |key: TuiKeyEvent| {
-                if let Some((encoded, ctrl)) = EncodedKey(key).encode() {
+                if let Ok((encoded, ctrl)) = <(String, bool)>::try_from(EncodedKey(key)) {
                     let _ = send(&KnowledgeTuiKeyRequest { key: encoded, ctrl });
                 }
             },

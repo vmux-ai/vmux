@@ -24,7 +24,7 @@ use crate::navigator::FileNavigator;
 use crate::session::PaneDragTarget;
 use crate::session::{
     CommandPromptModal, FindWindowModal, PaneResizeDrag, PasteBufferPickerModal, RenameTabModal,
-    SidebarResizeDrag, SpacePickerModal, TreePickerModal, TuiDisplay, TuiDisplayLayout,
+    SidebarResizeDrag, SpacePickerModal, TreePickerModal, TuiDisplay,
 };
 use crate::settings::SettingsModal;
 #[cfg(test)]
@@ -222,7 +222,18 @@ fn compose(
     }
     let mut ui = projection.layout_ui().unwrap_or_default();
     projection.enrich_side_sheet_titles(&mut ui);
-    let workspace = TuiDisplayLayout(&display).workspace_rect(&ui);
+    let (sidebar_open, header_open) = ui
+        .layout
+        .map_or((true, true), |l| (l.side_sheet_open, l.header_open));
+    let workspace = FrameRenderer::layout_rects(
+        display.cols,
+        display.rows,
+        sidebar_open,
+        header_open,
+        display.bar_position,
+        display.sidebar_width,
+    )
+    .2;
     let pane_gap = layout_settings.pane.gap > 0.0;
     let (panes, dividers) = if FrameRenderer::is_too_small(display.cols, display.rows) {
         (Vec::new(), Vec::new())

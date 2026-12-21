@@ -2,9 +2,10 @@ use std::path::PathBuf;
 
 use bevy::prelude::Component;
 
-pub use input::NavigatorClick;
-pub use keys::NavigatorKeys;
-pub use render::NavigatorRenderer;
+pub use actions::NavigatorNavigation;
+pub use input::NavigatorPointerInput;
+pub use keys::NavigatorKeyInput;
+pub use render::NavigatorCanvas;
 
 mod actions;
 mod browse;
@@ -53,10 +54,22 @@ pub struct FileNavigator {
 mod tests {
     use std::fs;
 
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::prelude::*;
+
     use super::*;
     use crate::render::HitMap;
     use crate::theme::{Theme, ThemePreset};
     use crate::world::Rect;
+
+    fn send_key(world: &mut World, bytes: &[u8]) -> (usize, Option<NavigatorAction>) {
+        let bytes = bytes.to_vec();
+        let (_, consumed, action) = world
+            .run_system_once(move |mut keys: NavigatorKeyInput| keys.handle_key(&bytes))
+            .unwrap()
+            .unwrap();
+        (consumed, action)
+    }
 
     #[test]
     fn navigator_navigates_miller_columns_previews_files_and_picks_directories() {
@@ -66,36 +79,50 @@ mod tests {
         fs::write(sub.join("notes.txt"), "hello miller\nsecond line\n").unwrap();
         fs::write(dir.path().join(".hidden"), "secret").unwrap();
 
-        let mut nav = FileNavigator::open(dir.path().to_path_buf(), NavigatorMode::PickProject);
-        assert_eq!(nav.entries.len(), 1);
-        assert_eq!(nav.entries[0].0, "alpha");
-        NavigatorKeys(&mut nav).handle_key(b"l");
+        let mut world = World::new();
+        let entity = world
+            .spawn(FileNavigator::open(
+                dir.path().to_path_buf(),
+                NavigatorMode::PickProject,
+            ))
+            .id();
+        assert_eq!(world.get::<FileNavigator>(entity).unwrap().entries.len(), 1);
+        assert_eq!(
+            world.get::<FileNavigator>(entity).unwrap().entries[0].0,
+            "alpha"
+        );
+        send_key(&mut world, b"l");
+        let nav = world.get::<FileNavigator>(entity).unwrap();
         assert_eq!(nav.current_dir, sub);
         assert_eq!(nav.entries.len(), 1);
         assert_eq!(nav.entries[0].0, "notes.txt");
         assert_eq!(nav.preview_lines[0], "hello miller");
 
-        NavigatorKeys(&mut nav).handle_key(b"h");
-        assert_eq!(nav.current_dir, dir.path());
-        NavigatorKeys(&mut nav).handle_key(b".");
-        assert_eq!(nav.entries.len(), 2);
+        send_key(&mut world, b"h");
+        assert_eq!(
+            world.get::<FileNavigator>(entity).unwrap().current_dir,
+            dir.path()
+        );
+        send_key(&mut world, b".");
+        assert_eq!(world.get::<FileNavigator>(entity).unwrap().entries.len(), 2);
 
-        let (_, action) = NavigatorKeys(&mut nav).handle_key(b" ");
+        let (_, action) = send_key(&mut world, b" ");
         assert_eq!(action, Some(NavigatorAction::ActivateProject(sub)));
 
+        let nav = world.get::<FileNavigator>(entity).unwrap();
         let mut out = String::new();
         let mut hits = HitMap::default();
-        NavigatorRenderer(&nav).draw(
-            &mut out,
-            Rect {
+        NavigatorCanvas {
+            out: &mut out,
+            ws: Rect {
                 x: 1,
                 y: 1,
                 w: 90,
                 h: 22,
             },
-            Theme::new(ThemePreset::CatppuccinMocha, false),
-            &mut hits,
-        );
+            theme: Theme::new(ThemePreset::CatppuccinMocha, false),
+        }
+        .draw(nav, &mut hits);
         assert!(out.contains("Add Project"));
         assert!(out.contains("alpha/"));
     }
@@ -106,30 +133,36 @@ mod tests {
         fs::create_dir_all(dir.path().join("alpha")).unwrap();
         fs::create_dir_all(dir.path().join("beta")).unwrap();
 
-        let mut nav = FileNavigator::open(dir.path().to_path_buf(), NavigatorMode::Explore);
-        assert_eq!(nav.selected, 0);
-        let (consumed, action) = NavigatorKeys(&mut nav).handle_key(b"jj");
+        let mut world = World::new();
+        let entity = world
+            .spawn(FileNavigator::open(
+                dir.path().to_path_buf(),
+                NavigatorMode::Explore,
+            ))
+            .id();
+        assert_eq!(world.get::<FileNavigator>(entity).unwrap().selected, 0);
+        let (consumed, action) = send_key(&mut world, b"jj");
         assert_eq!((consumed, action), (1, None));
-        assert_eq!(nav.selected, 1);
+        assert_eq!(world.get::<FileNavigator>(entity).unwrap().selected, 1);
 
-        let (consumed_csi, action_csi) = NavigatorKeys(&mut nav).handle_key(b"\x1b[5~");
+        let (consumed_csi, action_csi) = send_key(&mut world, b"\x1b[5~");
         assert_eq!((consumed_csi, action_csi), (4, None));
 
-        let (consumed_slash, _) = NavigatorKeys(&mut nav).handle_key(b"/a");
+        let (consumed_slash, _) = send_key(&mut world, b"/a");
         assert_eq!(consumed_slash, 1);
-        assert!(nav.filtering);
-        let (consumed_arrow, _) = NavigatorKeys(&mut nav).handle_key(b"\x1b[D");
+        assert!(world.get::<FileNavigator>(entity).unwrap().filtering);
+        let (consumed_arrow, _) = send_key(&mut world, b"\x1b[D");
         assert_eq!(consumed_arrow, 3);
-        assert!(nav.filtering);
-        assert_eq!(nav.filter, "");
-        NavigatorKeys(&mut nav).handle_key(b"a");
-        assert_eq!(nav.filter, "a");
-        let (consumed_bs, _) = NavigatorKeys(&mut nav).handle_key(b"\x7f!");
+        assert!(world.get::<FileNavigator>(entity).unwrap().filtering);
+        assert_eq!(world.get::<FileNavigator>(entity).unwrap().filter, "");
+        send_key(&mut world, b"a");
+        assert_eq!(world.get::<FileNavigator>(entity).unwrap().filter, "a");
+        let (consumed_bs, _) = send_key(&mut world, b"\x7f!");
         assert_eq!(consumed_bs, 1);
-        assert_eq!(nav.filter, "");
-        let (consumed_enter, _) = NavigatorKeys(&mut nav).handle_key(b"\r!");
+        assert_eq!(world.get::<FileNavigator>(entity).unwrap().filter, "");
+        let (consumed_enter, _) = send_key(&mut world, b"\r!");
         assert_eq!(consumed_enter, 1);
-        assert!(!nav.filtering);
+        assert!(!world.get::<FileNavigator>(entity).unwrap().filtering);
     }
 
     #[test]
@@ -140,45 +173,54 @@ mod tests {
         fs::write(dir.path().join("beta.txt"), "b").unwrap();
         fs::write(dir.path().join("match_target.txt"), "target").unwrap();
 
-        let mut nav = FileNavigator::open(dir.path().to_path_buf(), NavigatorMode::Explore);
-        let (consumed, action) = NavigatorKeys(&mut nav).handle_key(b"\x1b[110;5u");
+        let mut world = World::new();
+        let entity = world
+            .spawn(FileNavigator::open(
+                dir.path().to_path_buf(),
+                NavigatorMode::Explore,
+            ))
+            .id();
+        let (consumed, action) = send_key(&mut world, b"\x1b[110;5u");
         assert_eq!((consumed, action), (8, None));
-        assert_eq!(nav.selected, 1);
-        let (consumed, action) = NavigatorKeys(&mut nav).handle_key(b"\x1b[112;5u");
+        assert_eq!(world.get::<FileNavigator>(entity).unwrap().selected, 1);
+        let (consumed, action) = send_key(&mut world, b"\x1b[112;5u");
         assert_eq!((consumed, action), (8, None));
-        assert_eq!(nav.selected, 0);
+        assert_eq!(world.get::<FileNavigator>(entity).unwrap().selected, 0);
 
-        NavigatorKeys(&mut nav).handle_key(b"/");
+        send_key(&mut world, b"/");
         for byte in b"match" {
-            NavigatorKeys(&mut nav).handle_key(std::slice::from_ref(byte));
+            send_key(&mut world, std::slice::from_ref(byte));
         }
-        let (consumed, _) = NavigatorKeys(&mut nav).handle_key(b"\x1b[13u");
+        let (consumed, _) = send_key(&mut world, b"\x1b[13u");
         assert_eq!(consumed, 5);
+        let nav = world.get::<FileNavigator>(entity).unwrap();
         assert!(!nav.filtering);
         assert_eq!(
-            browse::NavigatorBrowse(&nav)
+            browse::NavigatorListing::from(nav)
                 .selected_entry()
                 .map(|e| e.0.as_str()),
             Some("match_target.txt")
         );
 
-        NavigatorKeys(&mut nav).handle_key(b".");
+        send_key(&mut world, b".");
+        let nav = world.get::<FileNavigator>(entity).unwrap();
         assert!(nav.show_hidden);
-        assert!(nav.selected < actions::NavigatorActions(&nav).visible_indices().len());
+        assert!(nav.selected < browse::NavigatorListing::from(nav).visible_indices().len());
         assert_eq!(
-            browse::NavigatorBrowse(&nav)
+            browse::NavigatorListing::from(nav)
                 .selected_entry()
                 .map(|e| e.0.as_str()),
             Some("match_target.txt")
         );
 
-        NavigatorKeys(&mut nav).handle_key(b"/");
-        let (consumed, action) = NavigatorKeys(&mut nav).handle_key(b"\x1b[27u");
+        send_key(&mut world, b"/");
+        let (consumed, action) = send_key(&mut world, b"\x1b[27u");
         assert_eq!((consumed, action), (5, None));
+        let nav = world.get::<FileNavigator>(entity).unwrap();
         assert!(!nav.filtering);
         assert!(nav.filter.is_empty());
 
-        let (consumed, action) = NavigatorKeys(&mut nav).handle_key(b"\x1b[27u");
+        let (consumed, action) = send_key(&mut world, b"\x1b[27u");
         assert_eq!((consumed, action), (5, Some(NavigatorAction::Close)));
     }
 }

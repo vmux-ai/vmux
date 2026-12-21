@@ -5,22 +5,7 @@ use crate::theme::Theme;
 
 use super::SanitizedTerminalText;
 
-pub(super) struct CommandPromptRenderer<'a>(pub(super) &'a CommandPromptModal);
-
-impl CommandPromptRenderer<'_> {
-    pub(super) fn draw(&self, out: &mut String, cols: u16, rows: u16, theme: Theme) {
-        PromptLineFormat {
-            input: &self.0.input,
-            cursor: self.0.cursor,
-            completions: &self.0.completions,
-            error: self.0.error.as_deref(),
-            notice: self.0.notice.as_deref(),
-        }
-        .draw(out, cols, rows, theme);
-    }
-}
-
-struct PromptLineFormat<'a> {
+pub(super) struct PromptLineFormat<'a> {
     input: &'a str,
     cursor: usize,
     completions: &'a [String],
@@ -28,8 +13,20 @@ struct PromptLineFormat<'a> {
     notice: Option<&'a str>,
 }
 
+impl<'a> From<&'a CommandPromptModal> for PromptLineFormat<'a> {
+    fn from(modal: &'a CommandPromptModal) -> Self {
+        Self {
+            input: &modal.input,
+            cursor: modal.cursor,
+            completions: &modal.completions,
+            error: modal.error.as_deref(),
+            notice: modal.notice.as_deref(),
+        }
+    }
+}
+
 impl PromptLineFormat<'_> {
-    fn draw(self, out: &mut String, cols: u16, rows: u16, theme: Theme) {
+    pub(super) fn draw(self, out: &mut String, cols: u16, rows: u16, theme: Theme) {
         if cols < 6 || rows == 0 {
             return;
         }
@@ -143,12 +140,12 @@ mod tests {
             ..Default::default()
         };
         let mut mid_out = String::new();
-        CommandPromptRenderer(&mid).draw(&mut mid_out, 80, 24, theme);
+        PromptLineFormat::from(&mid).draw(&mut mid_out, 80, 24, theme);
         assert!(mid_out.contains(&theme.fg_bg(p.bg, p.primary, "n")));
 
         let no_color = Theme::new(ThemePreset::Nord, false);
         let mut no_color_out = String::new();
-        CommandPromptRenderer(&mid).draw(&mut no_color_out, 80, 24, no_color);
+        PromptLineFormat::from(&mid).draw(&mut no_color_out, 80, 24, no_color);
         assert!(no_color_out.contains("\x1b[7mn\x1b[27m"));
 
         let end = CommandPromptModal {
@@ -158,7 +155,7 @@ mod tests {
             ..Default::default()
         };
         let mut end_out = String::new();
-        CommandPromptRenderer(&end).draw(&mut end_out, 80, 24, theme);
+        PromptLineFormat::from(&end).draw(&mut end_out, 80, 24, theme);
         assert!(end_out.contains("ame"));
         assert!(end_out.contains("[rename, rename-window]"));
     }

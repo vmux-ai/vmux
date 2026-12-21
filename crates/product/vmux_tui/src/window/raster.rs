@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use crate::driver::tui_raster::TuiMonoFont;
 use crate::{Rgb, TuiCell, TuiGrid};
 
-const BASE_FONT_PT: f32 = 13.5;
+pub(super) const BASE_FONT_PT: f32 = 13.5;
+const MAX_GLYPH_CACHE: usize = 4096;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct CachedGlyph {
@@ -76,46 +77,6 @@ impl Default for TuiGlyphAtlas {
     }
 }
 
-pub(super) struct TuiGlyphAtlasOps<'a>(pub(super) &'a TuiGlyphAtlas);
-
-impl TuiGlyphAtlasOps<'_> {
-    pub(super) fn measure(self, scale: f32, px: f32) -> (usize, usize, i32) {
-        self.0.font.cell_metrics(scale, px)
-    }
-}
-
-pub(super) struct TuiGlyphAtlasMut<'a>(pub(super) &'a mut TuiGlyphAtlas);
-
-impl TuiGlyphAtlasMut<'_> {
-    const MAX_GLYPH_CACHE: usize = 4096;
-
-    fn glyph(&mut self, ch: char, font_size_px: f32) -> Option<&CachedGlyph> {
-        let size_bits = font_size_px.to_bits();
-        let key = (ch, size_bits);
-        if !self.0.cache.contains_key(&key) {
-            if self.0.cache.len() >= Self::MAX_GLYPH_CACHE {
-                self.0.cache.retain(|&(_, bits), _| bits == size_bits);
-                if self.0.cache.len() >= Self::MAX_GLYPH_CACHE {
-                    self.0.cache.clear();
-                }
-            }
-            let (offset_x, offset_y, width, height, alpha) =
-                self.0.font.outline(ch, font_size_px)?;
-            self.0.cache.insert(
-                key,
-                CachedGlyph {
-                    offset_x,
-                    offset_y,
-                    width,
-                    height,
-                    alpha,
-                },
-            );
-        }
-        self.0.cache.get(&key)
-    }
-}
-
 #[derive(Component, Clone, Copy, Debug)]
 pub(super) struct TuiCellMetrics {
     pub font_size_px: f32,
@@ -126,45 +87,26 @@ pub(super) struct TuiCellMetrics {
 
 impl TuiCellMetrics {
     pub(super) fn for_scale(atlas: &TuiGlyphAtlas, scale_factor: f32) -> Self {
-        let mut metrics = Self {
-            font_size_px: 0.0,
-            cell_w: 8,
-            cell_h: 16,
-            baseline: 12,
-        };
-        TuiCellMetricsMut(&mut metrics).sync_scale(atlas, scale_factor);
-        metrics
-    }
-}
-
-pub(super) struct TuiCellMetricsMut<'a>(pub(super) &'a mut TuiCellMetrics);
-
-impl TuiCellMetricsMut<'_> {
-    pub(super) fn sync_scale(&mut self, atlas: &TuiGlyphAtlas, scale_factor: f32) {
         let scale = scale_factor.clamp(1.0, 4.0);
         let px = (BASE_FONT_PT * scale).round();
-        if (self.0.font_size_px - px).abs() < 0.25 {
-            return;
+        let (cell_w, cell_h, baseline) = atlas.font.cell_metrics(scale, px);
+        Self {
+            font_size_px: px,
+            cell_w,
+            cell_h,
+            baseline,
         }
-        self.0.font_size_px = px;
-        let (cell_w, cell_h, baseline) = TuiGlyphAtlasOps(atlas).measure(scale, px);
-        self.0.cell_w = cell_w;
-        self.0.cell_h = cell_h;
-        self.0.baseline = baseline;
     }
 }
 
-pub(super) struct TuiCellMetricsOps<'a>(pub(super) &'a TuiCellMetrics);
+#[derive(Clone, Copy)]
+pub(super) struct TuiGridDims(pub(super) u16, pub(super) u16);
 
-impl TuiCellMetricsOps<'_> {
-    pub(super) fn cell_size(self) -> (usize, usize) {
-        (self.0.cell_w.max(1), self.0.cell_h.max(1))
-    }
-
-    pub(super) fn grid_dims(self, phys_w: u32, phys_h: u32) -> (u16, u16) {
-        let cols = (phys_w as usize / self.0.cell_w.max(1)).clamp(20, 400) as u16;
-        let rows = (phys_h as usize / self.0.cell_h.max(1)).clamp(6, 200) as u16;
-        (cols, rows)
+impl From<(&TuiCellMetrics, u32, u32)> for TuiGridDims {
+    fn from((metrics, phys_w, phys_h): (&TuiCellMetrics, u32, u32)) -> Self {
+        let cols = (phys_w as usize / metrics.cell_w.max(1)).clamp(20, 400) as u16;
+        let rows = (phys_h as usize / metrics.cell_h.max(1)).clamp(6, 200) as u16;
+        Self(cols, rows)
     }
 }
 
@@ -176,8 +118,41 @@ pub(super) struct TuiFramebuffer {
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
-pub(super) struct TuiGridRenderer<'w> {
+pub(super) struct TuiGlyphCache<'w> {
     pub(super) atlas: ResMut<'w, TuiGlyphAtlas>,
+}
+
+impl TuiGlyphCache<'_> {
+    fn glyph(&mut self, ch: char, font_size_px: f32) -> Option<&CachedGlyph> {
+        let size_bits = font_size_px.to_bits();
+        let key = (ch, size_bits);
+        if !self.atlas.cache.contains_key(&key) {
+            if self.atlas.cache.len() >= MAX_GLYPH_CACHE {
+                self.atlas.cache.retain(|&(_, bits), _| bits == size_bits);
+                if self.atlas.cache.len() >= MAX_GLYPH_CACHE {
+                    self.atlas.cache.clear();
+                }
+            }
+            let (offset_x, offset_y, width, height, alpha) =
+                self.atlas.font.outline(ch, font_size_px)?;
+            self.atlas.cache.insert(
+                key,
+                CachedGlyph {
+                    offset_x,
+                    offset_y,
+                    width,
+                    height,
+                    alpha,
+                },
+            );
+        }
+        self.atlas.cache.get(&key)
+    }
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct TuiGridRenderer<'w> {
+    pub(super) glyphs: TuiGlyphCache<'w>,
 }
 
 impl TuiGridRenderer<'_> {
@@ -257,8 +232,7 @@ impl TuiGridRenderer<'_> {
         cell: &TuiCell,
         fg: Rgb,
     ) {
-        let mut atlas = TuiGlyphAtlasMut(&mut self.atlas);
-        let Some(glyph) = atlas.glyph(cell.ch, metrics.font_size_px) else {
+        let Some(glyph) = self.glyphs.glyph(cell.ch, metrics.font_size_px) else {
             return;
         };
         let origin_x = px as i32 + glyph.offset_x;

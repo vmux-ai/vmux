@@ -6,7 +6,7 @@ use bevy::window::CursorMoved;
 use vmux_ecs::TuiWindow;
 
 use super::TuiWindowSessions;
-use super::raster::{TuiCellMetrics, TuiCellMetricsOps};
+use super::raster::TuiCellMetrics;
 
 pub(super) struct TuiWindowInputPlugin;
 
@@ -90,7 +90,12 @@ fn forward_keyboard(
         let Some(host) = sessions.hosts.get_mut(&window_entity) else {
             continue;
         };
-        let bytes = TuiKeyEncoder(event).encode(ctrl, alt, shift);
+        let bytes = Vec::from(EncodedKeyInput {
+            event,
+            ctrl,
+            alt,
+            shift,
+        });
         if !bytes.is_empty() {
             crate::TuiWindowHostMut(host).push_input(bytes);
         }
@@ -113,7 +118,7 @@ fn forward_pointer(
             continue;
         };
         let scale = window.resolution.scale_factor().max(1.0);
-        let (cw, ch) = TuiCellMetricsOps(metrics).cell_size();
+        let (cw, ch) = (metrics.cell_w.max(1), metrics.cell_h.max(1));
         let col = ((event.position.x * scale) as usize / cw + 1) as u16;
         let row = ((event.position.y * scale) as usize / ch + 1) as u16;
         let prev = pointer.cursor_cell;
@@ -181,14 +186,56 @@ fn forward_pointer(
 }
 
 #[derive(Clone, Copy)]
-struct TuiKeyEncoder<'a>(&'a KeyboardInput);
+struct EncodedKeyInput<'a> {
+    event: &'a KeyboardInput,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+}
 
-impl TuiKeyEncoder<'_> {
-    fn encode(self, ctrl: bool, alt: bool, shift: bool) -> Vec<u8> {
-        if ctrl && let Some(byte) = Self::ctrl_letter(self.0.key_code) {
-            return if alt { vec![0x1b, byte] } else { vec![byte] };
+impl From<EncodedKeyInput<'_>> for Vec<u8> {
+    fn from(input: EncodedKeyInput<'_>) -> Self {
+        let EncodedKeyInput {
+            event,
+            ctrl,
+            alt,
+            shift,
+        } = input;
+        if ctrl {
+            let ctrl_byte = match event.key_code {
+                KeyCode::KeyA => Some(1),
+                KeyCode::KeyB => Some(2),
+                KeyCode::KeyC => Some(3),
+                KeyCode::KeyD => Some(4),
+                KeyCode::KeyE => Some(5),
+                KeyCode::KeyF => Some(6),
+                KeyCode::KeyG => Some(7),
+                KeyCode::KeyH => Some(8),
+                KeyCode::KeyI => Some(9),
+                KeyCode::KeyJ => Some(10),
+                KeyCode::KeyK => Some(11),
+                KeyCode::KeyL => Some(12),
+                KeyCode::KeyM => Some(13),
+                KeyCode::KeyN => Some(14),
+                KeyCode::KeyO => Some(15),
+                KeyCode::KeyP => Some(16),
+                KeyCode::KeyQ => Some(17),
+                KeyCode::KeyR => Some(18),
+                KeyCode::KeyS => Some(19),
+                KeyCode::KeyT => Some(20),
+                KeyCode::KeyU => Some(21),
+                KeyCode::KeyV => Some(22),
+                KeyCode::KeyW => Some(23),
+                KeyCode::KeyX => Some(24),
+                KeyCode::KeyY => Some(25),
+                KeyCode::KeyZ => Some(26),
+                _ => None,
+            };
+            if let Some(byte) = ctrl_byte {
+                return if alt { vec![0x1b, byte] } else { vec![byte] };
+            }
         }
-        let special: Option<&[u8]> = match self.0.key_code {
+        let special: Option<&[u8]> = match event.key_code {
             KeyCode::Enter | KeyCode::NumpadEnter => Some(b"\r"),
             KeyCode::Tab => Some(if shift { b"\x1b[Z" } else { b"\t" }),
             KeyCode::Backspace => Some(b"\x7f"),
@@ -207,19 +254,16 @@ impl TuiKeyEncoder<'_> {
         if let Some(seq) = special {
             return seq.to_vec();
         }
-        if let Some(text) = &self.0.text
-            && !text.is_empty()
-        {
-            let mut out = Vec::new();
-            if alt {
-                out.push(0x1b);
-            }
-            out.extend_from_slice(text.as_bytes());
-            return out;
-        }
-        if let Key::Character(text) = &self.0.logical_key
-            && !text.is_empty()
-        {
+        let text =
+            event
+                .text
+                .as_deref()
+                .filter(|t| !t.is_empty())
+                .or_else(|| match &event.logical_key {
+                    Key::Character(t) if !t.is_empty() => Some(t.as_str()),
+                    _ => None,
+                });
+        if let Some(text) = text {
             let mut out = Vec::new();
             if alt {
                 out.push(0x1b);
@@ -228,38 +272,5 @@ impl TuiKeyEncoder<'_> {
             return out;
         }
         Vec::new()
-    }
-
-    fn ctrl_letter(code: KeyCode) -> Option<u8> {
-        let idx = match code {
-            KeyCode::KeyA => 1,
-            KeyCode::KeyB => 2,
-            KeyCode::KeyC => 3,
-            KeyCode::KeyD => 4,
-            KeyCode::KeyE => 5,
-            KeyCode::KeyF => 6,
-            KeyCode::KeyG => 7,
-            KeyCode::KeyH => 8,
-            KeyCode::KeyI => 9,
-            KeyCode::KeyJ => 10,
-            KeyCode::KeyK => 11,
-            KeyCode::KeyL => 12,
-            KeyCode::KeyM => 13,
-            KeyCode::KeyN => 14,
-            KeyCode::KeyO => 15,
-            KeyCode::KeyP => 16,
-            KeyCode::KeyQ => 17,
-            KeyCode::KeyR => 18,
-            KeyCode::KeyS => 19,
-            KeyCode::KeyT => 20,
-            KeyCode::KeyU => 21,
-            KeyCode::KeyV => 22,
-            KeyCode::KeyW => 23,
-            KeyCode::KeyX => 24,
-            KeyCode::KeyY => 25,
-            KeyCode::KeyZ => 26,
-            _ => return None,
-        };
-        Some(idx)
     }
 }

@@ -12,10 +12,12 @@ use super::contract::{
     RunStatusKind, StartApproveToolRequest, StartCancelTurnRequest, StartClearTranscriptRequest,
     StartExitRequest, StartFileQueryRequest, StartInitRequest, StartNewSessionRequest, StartPhase,
     StartResumeSessionRequest, StartSelectAgentRequest, StartSelectModeRequest,
-    StartSelectModelRequest, StartSubmitPromptRequest, StartTuiUiState,
+    StartSelectModelRequest, StartSubmitPromptRequest, StartTuiUiState, TranscriptEntry,
+    TranscriptKind,
 };
 use super::ingest::StartIngestSet;
-use super::state::{StartSession, StartSessionMut};
+use super::protocol::StartSessionSender;
+use super::state::StartSession;
 
 pub(super) struct StartHostPlugin;
 
@@ -39,23 +41,16 @@ impl Plugin for StartHostPlugin {
 
 fn on_init(
     trigger: On<UiEvent<StartInitRequest>>,
-    mut requests: MessageWriter<ServiceRequest>,
+    mut sender: StartSessionSender,
     mut commands: Commands,
 ) {
     let input = trigger.event();
     let mut session = StartSession::from_init(&input.payload);
-    if let Some(catalog) = StartSessionMut(&mut session).catalog_message() {
-        requests.write(ServiceRequest(catalog));
-    }
+    sender.send_catalog(&mut session);
     if let Some(resume_id) = input.payload.resume.clone() {
-        if let Some(spawn) = StartSessionMut(&mut session).spawn_message(Some(resume_id)) {
-            requests.write(ServiceRequest(spawn));
-        }
-    } else if !session.pending_prompts.is_empty()
-        && !session.resume_latest
-        && let Some(spawn) = StartSessionMut(&mut session).spawn_message(None)
-    {
-        requests.write(ServiceRequest(spawn));
+        sender.send_spawn(&mut session, Some(resume_id));
+    } else if !session.pending_prompts.is_empty() && !session.resume_latest {
+        sender.send_spawn(&mut session, None);
     }
     commands.entity(input.page).insert(session);
 }
@@ -64,7 +59,7 @@ fn on_submit_prompt(
     trigger: On<UiEvent<StartSubmitPromptRequest>>,
     mut sessions: Query<&mut StartSession>,
     connected: Query<(), With<ServiceConnected>>,
-    mut requests: MessageWriter<ServiceRequest>,
+    mut sender: StartSessionSender,
 ) {
     let input = trigger.event();
     let Ok(mut session) = sessions.get_mut(input.page) else {
@@ -79,7 +74,15 @@ fn on_submit_prompt(
         session.dirty = true;
         return;
     }
-    StartSessionMut(&mut session).record_prompt(text);
+    if session.prompt_history.last().map(String::as_str) != Some(text) {
+        session.prompt_history.push(text.to_string());
+    }
+    session.messages.push(TranscriptEntry {
+        kind: TranscriptKind::User,
+        title: String::new(),
+        body: text.to_string(),
+        is_error: false,
+    });
     session.error_message = None;
     session.dirty = true;
     if let Some(sid) = session.active_session_id.clone()
@@ -88,7 +91,7 @@ fn on_submit_prompt(
         session.run_status = RunStatusKind::Streaming;
         let preferred_mode =
             (!session.selected_mode.is_empty()).then(|| session.selected_mode.clone());
-        requests.write(ServiceRequest(ClientMessage::Shared(
+        sender.requests.write(ServiceRequest(ClientMessage::Shared(
             SharedMessage::AgentInput {
                 sid,
                 text: text.to_string(),
@@ -100,10 +103,8 @@ fn on_submit_prompt(
     } else {
         session.pending_prompts.push(text.to_string());
         let resume_id = session.active_acp_session_id.clone();
-        if session.active_session_id.is_none()
-            && let Some(spawn) = StartSessionMut(&mut session).spawn_message(resume_id)
-        {
-            requests.write(ServiceRequest(spawn));
+        if session.active_session_id.is_none() {
+            sender.send_spawn(&mut session, resume_id);
         }
     }
 }
@@ -111,7 +112,7 @@ fn on_submit_prompt(
 fn on_select_agent(
     trigger: On<UiEvent<StartSelectAgentRequest>>,
     mut sessions: Query<&mut StartSession>,
-    mut requests: MessageWriter<ServiceRequest>,
+    mut sender: StartSessionSender,
 ) {
     let input = trigger.event();
     let Ok(mut session) = sessions.get_mut(input.page) else {
@@ -125,7 +126,9 @@ fn on_select_agent(
         return;
     }
     if let Some(sid) = session.active_session_id.take() {
-        requests.write(ServiceRequest(ClientMessage::CloseAgentSession { sid }));
+        sender
+            .requests
+            .write(ServiceRequest(ClientMessage::CloseAgentSession { sid }));
     }
     session.selected_agent_id = input.payload.agent_id.clone();
     session.active_acp_session_id = None;
@@ -148,15 +151,13 @@ fn on_select_agent(
     session.pending_approval = None;
     session.error_message = None;
     session.dirty = true;
-    if let Some(catalog) = StartSessionMut(&mut session).catalog_message() {
-        requests.write(ServiceRequest(catalog));
-    }
+    sender.send_catalog(&mut session);
 }
 
 fn on_select_model(
     trigger: On<UiEvent<StartSelectModelRequest>>,
     mut sessions: Query<&mut StartSession>,
-    mut requests: MessageWriter<ServiceRequest>,
+    mut sender: StartSessionSender,
 ) {
     let input = trigger.event();
     let Ok(mut session) = sessions.get_mut(input.page) else {
@@ -165,21 +166,14 @@ fn on_select_model(
     session.selected_model = input.payload.value.clone();
     session.requested_model = Some(input.payload.value.clone());
     session.dirty = true;
-    if let Some(sid) = session.active_session_id.clone() {
-        let request_id = StartSessionMut(&mut session).next_id();
-        requests.write(ServiceRequest(ClientMessage::AcpSetSessionConfig {
-            sid,
-            request_id,
-            config_id: session.model_config_id.clone(),
-            value: input.payload.value.clone(),
-        }));
-    }
+    let config_id = session.model_config_id.clone();
+    sender.send_config(&mut session, config_id, input.payload.value.clone());
 }
 
 fn on_select_mode(
     trigger: On<UiEvent<StartSelectModeRequest>>,
     mut sessions: Query<&mut StartSession>,
-    mut requests: MessageWriter<ServiceRequest>,
+    mut sender: StartSessionSender,
 ) {
     let input = trigger.event();
     let Ok(mut session) = sessions.get_mut(input.page) else {
@@ -188,28 +182,23 @@ fn on_select_mode(
     session.selected_mode = input.payload.value.clone();
     session.requested_mode = Some(input.payload.value.clone());
     session.dirty = true;
-    if let Some(sid) = session.active_session_id.clone() {
-        let request_id = StartSessionMut(&mut session).next_id();
-        requests.write(ServiceRequest(ClientMessage::AcpSetSessionConfig {
-            sid,
-            request_id,
-            config_id: session.mode_config_id.clone(),
-            value: input.payload.value.clone(),
-        }));
-    }
+    let config_id = session.mode_config_id.clone();
+    sender.send_config(&mut session, config_id, input.payload.value.clone());
 }
 
 fn on_resume_session(
     trigger: On<UiEvent<StartResumeSessionRequest>>,
     mut sessions: Query<&mut StartSession>,
-    mut requests: MessageWriter<ServiceRequest>,
+    mut sender: StartSessionSender,
 ) {
     let input = trigger.event();
     let Ok(mut session) = sessions.get_mut(input.page) else {
         return;
     };
     if let Some(sid) = session.active_session_id.take() {
-        requests.write(ServiceRequest(ClientMessage::CloseAgentSession { sid }));
+        sender
+            .requests
+            .write(ServiceRequest(ClientMessage::CloseAgentSession { sid }));
     }
     session.session_title.clear();
     session.models.clear();
@@ -220,11 +209,7 @@ fn on_resume_session(
     session.pending_approval = None;
     session.pending_prompts.clear();
     session.error_message = None;
-    if let Some(spawn) =
-        StartSessionMut(&mut session).spawn_message(Some(input.payload.acp_session_id.clone()))
-    {
-        requests.write(ServiceRequest(spawn));
-    }
+    sender.send_spawn(&mut session, Some(input.payload.acp_session_id.clone()));
 }
 
 fn on_cancel_turn(
@@ -298,13 +283,15 @@ fn on_file_query(
 fn on_new_session(
     trigger: On<UiEvent<StartNewSessionRequest>>,
     mut sessions: Query<&mut StartSession>,
-    mut requests: MessageWriter<ServiceRequest>,
+    mut sender: StartSessionSender,
 ) {
     let Ok(mut session) = sessions.get_mut(trigger.event().page) else {
         return;
     };
     if let Some(sid) = session.active_session_id.take() {
-        requests.write(ServiceRequest(ClientMessage::CloseAgentSession { sid }));
+        sender
+            .requests
+            .write(ServiceRequest(ClientMessage::CloseAgentSession { sid }));
     }
     session.active_acp_session_id = None;
     session.session_title.clear();
@@ -316,9 +303,7 @@ fn on_new_session(
     session.pending_prompts.clear();
     session.error_message = None;
     session.dirty = true;
-    if let Some(catalog) = StartSessionMut(&mut session).catalog_message() {
-        requests.write(ServiceRequest(catalog));
-    }
+    sender.send_catalog(&mut session);
 }
 
 fn on_clear_transcript(

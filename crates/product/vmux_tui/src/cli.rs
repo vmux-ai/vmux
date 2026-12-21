@@ -21,17 +21,131 @@ pub struct TuiPlugin;
 
 impl Plugin for TuiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, handle);
+        app.add_systems(Update, (handle_interactive, handle_start, handle_pages));
     }
 }
 
-fn handle(
+fn handle_interactive(
+    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    mut commands: Commands,
+) {
+    for (entity, invocation) in &invocations {
+        if invocation.command != "dx.tui" {
+            continue;
+        }
+        let cwd = match CliInvocationOps(invocation).value_os("root") {
+            Some(path) => PathBuf::from(path),
+            None => match env::current_dir() {
+                Ok(path) => path,
+                Err(error) => {
+                    commands
+                        .entity(entity)
+                        .insert(CliResult(Err(error.to_string())));
+                    continue;
+                }
+            },
+        };
+        let profile = CliInvocationOps(invocation)
+            .value("profile")
+            .map(Profile::named)
+            .unwrap_or_else(Profile::current);
+        let config = DesktopConfig::load_for_profile(&cwd, profile);
+        let saved_theme = ThemeStore::load_explicit();
+        let mut explicit_theme = saved_theme.is_some();
+        let mut theme = saved_theme.unwrap_or_default();
+        let color = TerminalIo::supports_color();
+        if CliInvocationOps(invocation).flag("list-themes") {
+            let output = Theme::new(theme, color).theme_list(theme);
+            TerminalIo::write_stdout(&output);
+            commands.entity(entity).insert(CliResult::default());
+            continue;
+        }
+        if let Some(name) = CliInvocationOps(invocation).value("theme") {
+            let Some(preset) = ThemePreset::parse(name) else {
+                commands
+                    .entity(entity)
+                    .insert(CliResult(Err(format!("Unknown TUI theme: {name}"))));
+                continue;
+            };
+            if let Err(error) = ThemeStore::save(preset) {
+                commands
+                    .entity(entity)
+                    .insert(CliResult(Err(format!("Failed to save TUI theme: {error}"))));
+                continue;
+            }
+            theme = preset;
+            explicit_theme = true;
+            if !TerminalIo::is_tty() {
+                TerminalIo::write_stdout(&format!("CLI TUI theme set to {}\n", preset.id()));
+                commands.entity(entity).insert(CliResult::default());
+                continue;
+            }
+        }
+        if !TerminalIo::is_tty() {
+            commands.entity(entity).insert(CliResult(Err(
+                "Interactive TUI requires a terminal (TTY); run explicit subcommands like vmux desktop, vmux build, or vmux cache status".into(),
+            )));
+            continue;
+        }
+        if env::var_os("VMUX_PROCESS_ID").is_some()
+            && !CliInvocationOps(invocation).flag("inline")
+            && ServiceDriver::request_open_tui_window(&cwd, explicit_theme.then_some(theme)).is_ok()
+        {
+            commands.entity(entity).insert(CliResult::default());
+            continue;
+        }
+        let result = match (TuiSessionLaunch {
+            theme,
+            explicit_theme,
+            color,
+        })
+        .run(config)
+        {
+            Ok(()) => CliResult::default(),
+            Err(error) => CliResult(Err(error)),
+        };
+        commands.entity(entity).insert(result);
+    }
+}
+
+fn handle_start(
+    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    mut commands: Commands,
+) {
+    for (entity, invocation) in &invocations {
+        let is_tui = match invocation.command.as_str() {
+            "dx.tui.start" => true,
+            "dx.start" => false,
+            _ => continue,
+        };
+        let result = match StartInitRequest::try_from(invocation) {
+            Err(error) => CliResult(Err(error)),
+            Ok(init) => {
+                let ops = CliInvocationOps(invocation);
+                if is_tui && !TerminalIo::is_tty() {
+                    CliResult(Err(
+                        "vmux tui start requires a terminal (TTY); use vmux start for non-interactive CLI mode"
+                            .into(),
+                    ))
+                } else if !is_tui && !TerminalIo::is_tty() && !ops.flag("interactive") {
+                    let summary = StartCliSummary(&init).format();
+                    TerminalIo::write_stdout(&summary);
+                    CliResult::default()
+                } else {
+                    TuiPageHostRunner::run_start_with_init(init, !ops.flag("no-mouse"))
+                }
+            }
+        };
+        commands.entity(entity).insert(result);
+    }
+}
+
+fn handle_pages(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
     mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
         let result = match invocation.command.as_str() {
-            "dx.tui" => TuiCliInvocation(invocation).execute(),
             "dx.tui.git" => TuiPageHostRunner::run_git(invocation),
             "dx.tui.edit" => match TuiPageHostRunner::resolve_workspace_path(invocation) {
                 Ok(path) => TuiPageHostRunner::run_open_url(
@@ -40,8 +154,6 @@ fn handle(
                 ),
                 Err(error) => CliResult(Err(error)),
             },
-            "dx.tui.start" => StartCliRunner(invocation).run_tui(),
-            "dx.start" => StartCliRunner(invocation).run_cli(),
             "dx.tui.open" => TuiPageHostRunner::run_open(invocation),
             _ => continue,
         };
@@ -49,16 +161,15 @@ fn handle(
     }
 }
 
-#[derive(Clone, Copy)]
-struct StartCliRunner<'a>(&'a CliInvocation);
+impl TryFrom<&CliInvocation> for StartInitRequest {
+    type Error = String;
 
-impl StartCliRunner<'_> {
-    fn build_init(self) -> Result<StartInitRequest, String> {
-        let workspace = TuiPageHostRunner::resolve_workspace_path(self.0)?;
-        let ops = CliInvocationOps(self.0);
+    fn try_from(invocation: &CliInvocation) -> Result<Self, Self::Error> {
+        let workspace = TuiPageHostRunner::resolve_workspace_path(invocation)?;
+        let ops = CliInvocationOps(invocation);
         let prompt_parts = ops.values("prompt");
         let initial_prompt = (!prompt_parts.is_empty()).then(|| prompt_parts.join(" "));
-        Ok(StartInitRequest {
+        Ok(Self {
             workspace,
             agent: ops.value("agent").map(str::to_string),
             model: ops.value("model").map(str::to_string),
@@ -67,34 +178,6 @@ impl StartCliRunner<'_> {
             resume_latest: ops.flag("continue"),
             initial_prompt,
         })
-    }
-
-    fn run_cli(self) -> CliResult {
-        let init = match self.build_init() {
-            Ok(init) => init,
-            Err(error) => return CliResult(Err(error)),
-        };
-        let ops = CliInvocationOps(self.0);
-        if !TerminalIo::is_tty() && !ops.flag("interactive") {
-            let summary = StartCliSummary(&init).format();
-            TerminalIo::write_stdout(&summary);
-            return CliResult::default();
-        }
-        TuiPageHostRunner::run_start_with_init(init, !ops.flag("no-mouse"))
-    }
-
-    fn run_tui(self) -> CliResult {
-        let init = match self.build_init() {
-            Ok(init) => init,
-            Err(error) => return CliResult(Err(error)),
-        };
-        if !TerminalIo::is_tty() {
-            return CliResult(Err(
-                "vmux tui start requires a terminal (TTY); use vmux start for non-interactive CLI mode"
-                    .into(),
-            ));
-        }
-        TuiPageHostRunner::run_start_with_init(init, !CliInvocationOps(self.0).flag("no-mouse"))
     }
 }
 
@@ -126,71 +209,6 @@ impl StartCliSummary<'_> {
                 .to_string(),
         );
         format!("{}\n", lines.join("\n"))
-    }
-}
-
-#[derive(Clone, Copy)]
-struct TuiCliInvocation<'a>(&'a CliInvocation);
-
-impl TuiCliInvocation<'_> {
-    fn execute(self) -> CliResult {
-        let invocation = self.0;
-        let cwd = match CliInvocationOps(invocation).value_os("root") {
-            Some(path) => PathBuf::from(path),
-            None => match env::current_dir() {
-                Ok(path) => path,
-                Err(error) => return CliResult(Err(error.to_string())),
-            },
-        };
-        let profile = CliInvocationOps(invocation)
-            .value("profile")
-            .map(Profile::named)
-            .unwrap_or_else(Profile::current);
-        let config = DesktopConfig::load_for_profile(&cwd, profile);
-        let saved_theme = ThemeStore::load_explicit();
-        let mut explicit_theme = saved_theme.is_some();
-        let mut theme = saved_theme.unwrap_or_default();
-        let color = TerminalIo::supports_color();
-        if CliInvocationOps(invocation).flag("list-themes") {
-            let output = Theme::new(theme, color).theme_list(theme);
-            TerminalIo::write_stdout(&output);
-            return CliResult::default();
-        }
-        if let Some(name) = CliInvocationOps(invocation).value("theme") {
-            let Some(preset) = ThemePreset::parse(name) else {
-                return CliResult(Err(format!("Unknown TUI theme: {name}")));
-            };
-            if let Err(error) = ThemeStore::save(preset) {
-                return CliResult(Err(format!("Failed to save TUI theme: {error}")));
-            }
-            theme = preset;
-            explicit_theme = true;
-            if !TerminalIo::is_tty() {
-                TerminalIo::write_stdout(&format!("CLI TUI theme set to {}\n", preset.id()));
-                return CliResult::default();
-            }
-        }
-        if !TerminalIo::is_tty() {
-            return CliResult(Err(
-                "Interactive TUI requires a terminal (TTY); run explicit subcommands like vmux desktop, vmux build, or vmux cache status".into(),
-            ));
-        }
-        if env::var_os("VMUX_PROCESS_ID").is_some()
-            && !CliInvocationOps(invocation).flag("inline")
-            && ServiceDriver::request_open_tui_window(&cwd, explicit_theme.then_some(theme)).is_ok()
-        {
-            return CliResult::default();
-        }
-        match (TuiSessionLaunch {
-            theme,
-            explicit_theme,
-            color,
-        })
-        .run(config)
-        {
-            Ok(()) => CliResult::default(),
-            Err(error) => CliResult(Err(error)),
-        }
     }
 }
 

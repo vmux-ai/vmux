@@ -1,62 +1,72 @@
-use std::path::PathBuf;
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::{Entity, Query};
 
-use super::browse::{NavigatorBrowse, NavigatorBrowseMut};
+use super::browse::{NavigatorListing, NavigatorPreview, NavigatorSnapshot};
 use super::{FileNavigator, NavigatorAction, NavigatorMode};
 
-#[derive(Clone, Copy)]
-pub(super) struct NavigatorActions<'a>(pub(super) &'a FileNavigator);
-
-impl NavigatorActions<'_> {
-    pub(super) fn visible_indices(self) -> Vec<usize> {
-        if self.0.filter.is_empty() {
-            return (0..self.0.entries.len()).collect();
-        }
-        let needle = self.0.filter.to_lowercase();
-        self.0
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| e.0.to_lowercase().contains(&needle))
-            .map(|(i, _)| i)
-            .collect()
-    }
-
-    pub(super) fn confirm_current_dir(self) -> NavigatorAction {
-        let chosen = self.target_dir();
-        match &self.0.mode {
-            NavigatorMode::Explore => NavigatorAction::CdTerminal(chosen),
-            NavigatorMode::PickProject => NavigatorAction::ActivateProject(chosen),
-            NavigatorMode::PickSettingPath { setting_path } => NavigatorAction::SetSettingPath {
+impl From<&FileNavigator> for NavigatorAction {
+    fn from(nav: &FileNavigator) -> Self {
+        let chosen = NavigatorListing::from(nav).target_dir(&nav.current_dir);
+        match &nav.mode {
+            NavigatorMode::Explore => Self::CdTerminal(chosen),
+            NavigatorMode::PickProject => Self::ActivateProject(chosen),
+            NavigatorMode::PickSettingPath { setting_path } => Self::SetSettingPath {
                 setting_path: setting_path.clone(),
                 value: chosen,
             },
         }
     }
-
-    pub(super) fn target_dir(&self) -> PathBuf {
-        if let Some((_, path, is_dir)) = NavigatorBrowse(self.0).selected_entry()
-            && *is_dir
-        {
-            return path.clone();
-        }
-        self.0.current_dir.clone()
-    }
 }
 
-pub(super) struct NavigatorActionsMut<'a>(pub(super) &'a mut FileNavigator);
+#[derive(SystemParam)]
+pub struct NavigatorNavigation<'w, 's> {
+    pub(crate) navigators: Query<'w, 's, (Entity, &'static mut FileNavigator)>,
+}
 
-impl NavigatorActionsMut<'_> {
-    pub(super) fn handle_enter(self) -> Option<NavigatorAction> {
-        let Some((_, path, is_dir)) = NavigatorBrowse(self.0).selected_entry().cloned() else {
-            return Some(NavigatorActions(self.0).confirm_current_dir());
+impl NavigatorNavigation<'_, '_> {
+    pub(super) fn reload(nav: &mut FileNavigator, select_name: Option<&str>) {
+        let snap =
+            NavigatorSnapshot::load(&nav.current_dir, nav.show_hidden, &nav.filter, select_name);
+        nav.entries = snap.entries;
+        nav.parent_entries = snap.parent_entries;
+        nav.selected = snap.selected;
+        nav.scroll = 0;
+        nav.preview_lines = snap.preview.lines;
+        nav.preview_is_dir = snap.preview.is_dir;
+    }
+
+    pub(super) fn move_selection(nav: &mut FileNavigator, delta: isize) {
+        let len = NavigatorListing::from(&*nav).visible_indices().len();
+        if len == 0 {
+            nav.selected = 0;
+            return;
+        }
+        let next = (nav.selected as isize + delta).clamp(0, len as isize - 1) as usize;
+        if next != nav.selected {
+            nav.selected = next;
+            Self::refresh_preview(nav);
+        }
+    }
+
+    pub(super) fn refresh_preview(nav: &mut FileNavigator) {
+        let entry = NavigatorListing::from(&*nav).selected_entry().cloned();
+        let preview = NavigatorPreview::load(entry.as_ref(), nav.show_hidden);
+        nav.preview_lines = preview.lines;
+        nav.preview_is_dir = preview.is_dir;
+    }
+
+    pub(super) fn enter(nav: &mut FileNavigator) -> Option<NavigatorAction> {
+        let Some((_, path, is_dir)) = NavigatorListing::from(&*nav).selected_entry().cloned()
+        else {
+            return Some(NavigatorAction::from(&*nav));
         };
         if is_dir {
-            self.0.current_dir = path;
-            self.0.filter.clear();
-            NavigatorBrowseMut(self.0).reload(None);
+            nav.current_dir = path;
+            nav.filter.clear();
+            Self::reload(nav, None);
             return None;
         }
-        match &self.0.mode {
+        match &nav.mode {
             NavigatorMode::PickSettingPath { setting_path } => {
                 Some(NavigatorAction::SetSettingPath {
                     setting_path: setting_path.clone(),
@@ -64,34 +74,33 @@ impl NavigatorActionsMut<'_> {
                 })
             }
             NavigatorMode::PickProject => {
-                Some(NavigatorAction::ActivateProject(self.0.current_dir.clone()))
+                Some(NavigatorAction::ActivateProject(nav.current_dir.clone()))
             }
-            NavigatorMode::Explore => Some(NavigatorAction::CdTerminal(self.0.current_dir.clone())),
+            NavigatorMode::Explore => Some(NavigatorAction::CdTerminal(nav.current_dir.clone())),
         }
     }
 
-    pub(super) fn enter_selected(self) {
-        if let Some((_, path, is_dir)) = NavigatorBrowse(self.0).selected_entry().cloned()
+    pub(super) fn enter_selected(nav: &mut FileNavigator) {
+        if let Some((_, path, is_dir)) = NavigatorListing::from(&*nav).selected_entry().cloned()
             && is_dir
         {
-            self.0.current_dir = path;
-            self.0.filter.clear();
-            NavigatorBrowseMut(self.0).reload(None);
+            nav.current_dir = path;
+            nav.filter.clear();
+            Self::reload(nav, None);
         }
     }
 
-    pub(super) fn go_parent(self) {
-        let Some(parent) = self.0.current_dir.parent() else {
+    pub(super) fn go_parent(nav: &mut FileNavigator) {
+        let Some(parent) = nav.current_dir.parent() else {
             return;
         };
-        let prev_name = self
-            .0
+        let prev_name = nav
             .current_dir
             .file_name()
             .and_then(|n| n.to_str())
             .map(str::to_owned);
-        self.0.current_dir = parent.to_path_buf();
-        self.0.filter.clear();
-        NavigatorBrowseMut(self.0).reload(prev_name.as_deref());
+        nav.current_dir = parent.to_path_buf();
+        nav.filter.clear();
+        Self::reload(nav, prev_name.as_deref());
     }
 }

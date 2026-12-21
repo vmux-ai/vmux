@@ -5,7 +5,7 @@ use vmux_layout::state::LayoutUiState;
 use vmux_setting::state::SettingsUiState;
 
 use crate::input::TuiCopyModePrompt;
-use crate::navigator::{FileNavigator, NavigatorRenderer};
+use crate::navigator::{FileNavigator, NavigatorCanvas};
 use crate::session::{
     CommandPromptModal, PaneDragTarget, PasteBufferPickerModal, SpacePickerModal,
 };
@@ -14,7 +14,7 @@ use crate::theme::{BarPosition, Palette, Theme, ThemePreset};
 use crate::world::{Divider, FindWindowEntry, PaneView, Rect, TreeEntry};
 
 use super::buffer_picker::{BufferPickerRenderer, CopyModePromptRenderer, PasteBufferRow};
-use super::command_prompt::CommandPromptRenderer;
+use super::command_prompt::PromptLineFormat;
 use super::tree_picker::{FindWindowCanvas, OverlayFrameCanvas, TreePickerCanvas};
 use super::{FrameRenderer, HitMap};
 
@@ -91,7 +91,7 @@ impl FrameOverlays<'_> {
             SettingsRenderer(modal).draw(out, ws, settings_ui, theme, hits);
         }
         if let Some(nav) = self.navigator {
-            NavigatorRenderer(nav).draw(out, ws, theme, hits);
+            NavigatorCanvas { out, ws, theme }.draw(nav, hits);
         }
         if let Some((picker, buffers)) = self.buffer_picker {
             BufferPickerRenderer {
@@ -101,7 +101,7 @@ impl FrameOverlays<'_> {
             .draw(out, ws, theme);
         }
         if let Some(prompt) = self.command_prompt {
-            CommandPromptRenderer(prompt).draw(out, cols, rows, theme);
+            PromptLineFormat::from(prompt).draw(out, cols, rows, theme);
         } else if let Some(prompt) = self.copy_mode_prompt {
             CopyModePromptRenderer(prompt).draw(out, cols, rows, theme);
         } else if show_leader {

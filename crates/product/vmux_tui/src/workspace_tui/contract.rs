@@ -2,10 +2,12 @@ use vmux_tui_dom::{TuiKeyCode, TuiKeyEvent};
 
 pub(super) struct EncodedKey(pub(super) TuiKeyEvent);
 
-impl EncodedKey {
-    pub(super) fn encode(self) -> Option<(String, bool)> {
-        let ctrl = self.0.modifiers.ctrl;
-        let label = match self.0.code {
+impl TryFrom<EncodedKey> for (String, bool) {
+    type Error = ();
+
+    fn try_from(encoded: EncodedKey) -> Result<Self, Self::Error> {
+        let ctrl = encoded.0.modifiers.ctrl;
+        let label = match encoded.0.code {
             TuiKeyCode::Char(ch) => ch.to_string(),
             TuiKeyCode::Enter => "Enter".to_string(),
             TuiKeyCode::Backspace => "Backspace".to_string(),
@@ -15,9 +17,9 @@ impl EncodedKey {
             TuiKeyCode::Down => "Down".to_string(),
             TuiKeyCode::Left => "Left".to_string(),
             TuiKeyCode::Right => "Right".to_string(),
-            _ => return None,
+            _ => return Err(()),
         };
-        Some((label, ctrl))
+        Ok((label, ctrl))
     }
 }
 

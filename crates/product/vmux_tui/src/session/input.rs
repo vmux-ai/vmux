@@ -27,7 +27,7 @@ use crate::world::{BootConfig, CommandTracker, LayoutProjection, PowerOverlaySta
 use super::SessionSet;
 use super::types::{
     CommandPromptHistory, PaneResizeDrag, PendingKey, PowerModalSpawner, SidebarResizeDrag,
-    TuiDisplay, TuiInputQueue, TuiModalCloseFlush, TuiModals, TuiPendingKey, TuiTextSelectDrag,
+    TuiDisplay, TuiInputQueue, TuiModals, TuiPendingKey, TuiTextSelectDrag,
 };
 
 pub(super) struct TuiSessionInputPlugin;
@@ -273,7 +273,11 @@ fn process_queued(
     }
     let (mut pty_batch, mut idx) = (Vec::new(), 0usize);
     while idx < bytes.len() {
-        if TuiModalCloseFlush(&mut display).requeue_tail(&mut queue, &bytes, idx, flush) {
+        if display.modal_closed {
+            display.modal_closed = false;
+            if idx < bytes.len() {
+                queue.chunks.push_front((bytes[idx..].to_vec(), flush));
+            }
             break;
         }
         let rest = &bytes[idx..];
