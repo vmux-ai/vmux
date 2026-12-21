@@ -164,12 +164,12 @@ impl VmuxWindow {
     pub const WEBVIEW_Z_MODAL: f32 = 0.06;
 }
 
-#[derive(Clone, Copy)]
-pub struct WindowMeters<'a>(pub &'a Window);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowMeters(pub Vec2);
 
-impl WindowMeters<'_> {
-    pub fn get(self) -> Vec2 {
-        Vec2::new(self.0.width(), self.0.height()) / VmuxWindow::PIXELS_PER_METER
+impl From<&Window> for WindowMeters {
+    fn from(window: &Window) -> Self {
+        Self(Vec2::new(window.width(), window.height()) / VmuxWindow::PIXELS_PER_METER)
     }
 }
 
@@ -448,7 +448,7 @@ fn fit_to_screen(
         let Ok(window) = windows.get(host.0) else {
             continue;
         };
-        let m = WindowMeters(window).get();
+        let m = WindowMeters::from(window).0;
         let translation = Vec3::new(0.0, m.y * 0.5, 0.0);
         let scale = Vec3::new(m.x, m.y, 1.0);
         if transform.translation.abs_diff_eq(translation, 0.0005)

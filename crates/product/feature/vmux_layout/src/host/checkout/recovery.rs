@@ -1,4 +1,8 @@
-use super::{Effects, custody::Locations, lease};
+use super::{
+    Effects,
+    custody::{Locations, ResolvedLocation},
+    lease,
+};
 use crate::driver;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
@@ -313,7 +317,7 @@ fn locate(
 ) {
     for (file, mut record, mut locations, root, job) in &mut records {
         let Some(job) = job else {
-            let Some(path) = super::custody::LocationsOps(&locations).current() else {
+            let Some(path) = locations.candidates.get(locations.next) else {
                 continue;
             };
             let task = effects.request(root.parent(), driver::checkout::Inspect(path.clone()));
@@ -338,13 +342,25 @@ fn locate(
                 .remove::<(Record, Pending)>();
             continue;
         };
-        super::custody::LocationsMut(&mut locations).observe(&result.0, &identity);
-        if super::custody::LocationsOps(&locations).current().is_some() {
+        match &result.0 {
+            Ok(Ok(Some(metadata))) if lease::IdentityOps(identity).matches(metadata) => {
+                if locations.found.is_some() {
+                    locations.error =
+                        Some("checkout move identity exists at multiple locations".into());
+                } else {
+                    locations.found = locations.candidates.get(locations.next).cloned();
+                }
+            }
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) | Err(error) => locations.error = Some(error.clone()),
+        }
+        locations.next += 1;
+        if locations.candidates.get(locations.next).is_some() {
             continue;
         }
-        match super::custody::LocationsOps(&locations).resolved() {
+        match ResolvedLocation::try_from(&*locations) {
             Ok(actual) => {
-                record.path = actual.clone();
+                record.path = actual.0;
                 effects.commands.entity(file).insert(Located);
             }
             Err(error) => {

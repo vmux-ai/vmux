@@ -102,14 +102,10 @@ impl Command for PromotionCommit {
         let pending = promotions
             .iter(world)
             .filter_map(|(archive, promotion, split)| {
-                (promotion.operation == operation).then_some((
-                    archive,
-                    promotion.live,
-                    super::super::topology::SplitOps(split).axis(),
-                ))
+                (promotion.operation == operation).then_some((archive, promotion.live, split.0))
             })
             .collect::<Vec<_>>();
-        for (archive, live, axis) in pending {
+        for (archive, live, direction) in pending {
             let survivor = SurvivorPromotion { live, operation }.apply(world).unwrap();
             let target_order = Topology::ordered_children(world, archive)
                 .into_iter()
@@ -143,7 +139,7 @@ impl Command for PromotionCommit {
                 .map_or(1.0, |size| size.flex_grow);
             world
                 .entity_mut(live)
-                .insert(crate::pane::Pane::split_bundle(Topology::direction(axis)));
+                .insert(crate::pane::Pane::split_bundle(direction));
             Topology::apply_weight(world, live, live_weight);
             world.entity_mut(archive).remove::<Promotion>();
         }

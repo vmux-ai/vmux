@@ -146,8 +146,7 @@ impl Topology<'_, '_> {
             .insert((PaneSplit { direction }, ChildOf(parent)))
             .entry::<Node>()
             .and_modify(move |mut node| {
-                crate::geometry::PaneSplitOps(&PaneSplit { direction })
-                    .apply_split(&mut node, crate::event::PANE_GAP_PX);
+                direction.apply_split(&mut node, crate::event::PANE_GAP_PX);
             });
         entity
     }

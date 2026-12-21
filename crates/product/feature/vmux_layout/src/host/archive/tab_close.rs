@@ -108,8 +108,8 @@ fn handle_requests(mut reader: MessageReader<CloseTabRequest>, mut layout: TabCl
         let Ok(_) = layout.tabs.get(request.tab) else {
             continue;
         };
-        if let Some((incoming, mut transition)) = layout.presentation.retaining(request.tab) {
-            crate::presentation::TransitionMut(&mut transition).retire(request.tab);
+        if let Some((incoming, transition)) = layout.presentation.retaining(request.tab) {
+            let transition = transition.with_retired(request.tab);
             layout.commands.spawn((
                 vmux_ecs::Operation::bundle("archive.capture-tab").unwrap(),
                 vmux_ecs::OperationRetained,

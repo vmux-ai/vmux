@@ -1,8 +1,6 @@
 use bevy::prelude::*;
 
-use super::super::topology::{
-    Id, Leaf, Origin, Slot, Split, SplitOps, TabDirectory, TabGroup, Weight,
-};
+use super::super::topology::{Id, Leaf, Origin, Slot, Split, TabDirectory, TabGroup, Weight};
 use super::{
     AllocateSet, Allocated, Prepared, Promotion, RestoreBinding, RestoreIntent, ScaffoldOwner,
     Topology,
@@ -103,11 +101,8 @@ impl Command for GroupAllocation {
                     .get::<Id>(archive)
                     .map(|id| id.0.clone())
                     .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-                let live = if let Some(axis) = world
-                    .get::<Split>(archive)
-                    .map(|split| SplitOps(split).axis())
+                let live = if let Some(direction) = world.get::<Split>(archive).map(|split| split.0)
                 {
-                    let direction = Topology::direction(axis);
                     world
                         .spawn((
                             crate::pane::Pane::split_bundle(direction),
@@ -304,12 +299,9 @@ impl Command for ReattachAllocation {
                         .insert(Promotion { operation, live });
                 }
                 let weight = world.get::<Weight>(archive).map_or(1.0, |weight| weight.0);
-                let child = match world
-                    .get::<Split>(archive)
-                    .map(|split| SplitOps(split).axis())
-                {
-                    Some(axis) => world.spawn((
-                        crate::pane::Pane::split_bundle(Topology::direction(axis)),
+                let child = match world.get::<Split>(archive).map(|split| split.0) {
+                    Some(direction) => world.spawn((
+                        crate::pane::Pane::split_bundle(direction),
                         crate::pane::PaneId(id),
                         ChildOf(live),
                         ScaffoldOwner(operation),
@@ -358,7 +350,7 @@ impl Command for PromotionCheck {
         let Some(archived_split) = world.get::<Split>(parent) else {
             return Ok(false);
         };
-        if live_split.direction != Topology::direction(SplitOps(archived_split).axis()) {
+        if live_split.direction != archived_split.0 {
             return Ok(true);
         }
         let archived_children = Topology::ordered_children(world, parent).len();

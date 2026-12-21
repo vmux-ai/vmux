@@ -2,10 +2,10 @@ use bevy::ecs::system::{SystemParam, SystemState};
 use bevy::prelude::*;
 use moonshine_save::prelude::Save;
 use vmux_ecs::store::StoreAppExt;
-use vmux_ecs::{ArchivedPage, ArchivedPagePosition, ArchivedTabPage, CreatedAt, Order};
+use vmux_ecs::{ArchivedPage, ArchivedPagePosition, ArchivedTabPage, CreatedAt, Order, SplitAxis};
 
 pub(super) use metadata::{InvalidTopology, Materialized, Origin, TabDirectory, TabGroup};
-pub(super) use nodes::{Id, Leaf, Slot, Split, SplitOps, Weight};
+pub(super) use nodes::{Id, Leaf, Slot, Split, Weight};
 
 mod metadata;
 mod nodes;
@@ -93,16 +93,17 @@ impl Root {
     pub(super) const TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 }
 
-pub(super) struct ArchivedPositionValidator<'a>(pub(super) &'a ArchivedPagePosition);
+pub(super) struct ValidatedArchivedPosition;
 
-impl ArchivedPositionValidator<'_> {
-    pub(super) fn validate(self) -> Result<(), String> {
-        let position = self.0;
+impl TryFrom<&ArchivedPagePosition> for ValidatedArchivedPosition {
+    type Error = String;
+
+    fn try_from(position: &ArchivedPagePosition) -> Result<Self, Self::Error> {
         if position.stack_index > u32::MAX as usize {
             return Err("archive stack order exceeds supported range".into());
         }
         if position.pane_path.is_empty() {
-            return Ok(());
+            return Ok(Self);
         }
         if position.leaf_pane_id.is_empty() {
             return Err("archive leaf identity is missing".into());
@@ -124,7 +125,7 @@ impl ArchivedPositionValidator<'_> {
         if seen.contains(position.leaf_pane_id.as_str()) {
             return Err("archive leaf is also a split".into());
         }
-        Ok(())
+        Ok(Self)
     }
 }
 
@@ -176,9 +177,8 @@ impl Materializer<'_, '_> {
                 root
             }
         };
-        let leaf = match ArchivedPositionValidator(&position)
-            .validate()
-            .and_then(|()| Self::validate_membership(world, root, &metadata, tab.as_ref()))
+        let leaf = match ValidatedArchivedPosition::try_from(&position)
+            .and_then(|_| Self::validate_membership(world, root, &metadata, tab.as_ref()))
             .and_then(|()| Self::validate_existing(world, root, &position))
             .and_then(|()| Self::materialize_position(world, root, &position))
         {
@@ -216,7 +216,7 @@ impl Materializer<'_, '_> {
             if let Some(split) = existing {
                 if world
                     .get::<Split>(split)
-                    .is_none_or(|split| SplitOps(split).axis() != step.axis)
+                    .is_none_or(|split| SplitAxis::from(split) != step.axis)
                     || world
                         .get::<ChildOf>(split)
                         .map(|relation| relation.parent())
@@ -307,7 +307,7 @@ impl Materializer<'_, '_> {
                 Some(split) => {
                     if world
                         .get::<Split>(split)
-                        .is_none_or(|split| SplitOps(split).axis() != step.axis)
+                        .is_none_or(|split| SplitAxis::from(split) != step.axis)
                         || world
                             .get::<ChildOf>(split)
                             .is_none_or(|relation| relation.parent() != parent)

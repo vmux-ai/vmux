@@ -25,13 +25,11 @@ impl Split {
     }
 }
 
-pub(in crate::host::archive) struct SplitOps<'a>(pub(in crate::host::archive) &'a Split);
-
-impl SplitOps<'_> {
-    pub(in crate::host::archive) fn axis(self) -> SplitAxis {
-        match self.0.0 {
-            PaneSplitDirection::Row => SplitAxis::Row,
-            PaneSplitDirection::Column => SplitAxis::Column,
+impl From<&Split> for SplitAxis {
+    fn from(split: &Split) -> Self {
+        match split.0 {
+            PaneSplitDirection::Row => Self::Row,
+            PaneSplitDirection::Column => Self::Column,
         }
     }
 }

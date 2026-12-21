@@ -15,7 +15,7 @@ use crate::space::Space;
 use crate::tab::TabWorkspace;
 use crate::toggle::LayoutTransition;
 
-use super::motion::{RectMotion, RectMotionOps};
+use super::motion::{RectMotion, RectMotionSample};
 use super::*;
 
 #[derive(Component)]
@@ -291,18 +291,14 @@ fn stack_rectangles_move_and_resize_from_the_presented_position() {
         started,
         window: None,
     };
-    let (first, complete) = RectMotionOps(&motion).value(started);
-    assert_eq!(vmux_flex::ComputedNodeOps(&first).min(), Vec2::ZERO);
-    assert!(!complete);
-    let (middle, complete) = RectMotionOps(&motion).value(started + Duration::from_millis(60));
-    assert!(middle.center.distance(Vec2::new(150.0, 65.0)) < 0.001);
-    assert!(middle.size.distance(Vec2::new(150.0, 90.0)) < 0.001);
-    assert!(!complete);
-    assert!(
-        RectMotionOps(&motion)
-            .value(started + Duration::from_millis(120))
-            .1
-    );
+    let first = RectMotionSample::from((&motion, started));
+    assert_eq!(vmux_flex::ComputedNodeOps(&first.node).min(), Vec2::ZERO);
+    assert!(!first.complete);
+    let middle = RectMotionSample::from((&motion, started + Duration::from_millis(60)));
+    assert!(middle.node.center.distance(Vec2::new(150.0, 65.0)) < 0.001);
+    assert!(middle.node.size.distance(Vec2::new(150.0, 90.0)) < 0.001);
+    assert!(!middle.complete);
+    assert!(RectMotionSample::from((&motion, started + Duration::from_millis(120))).complete);
 }
 
 #[test]
@@ -355,10 +351,7 @@ fn replacing_a_transition_keeps_all_commit_obligations() {
 
     let next = Transition::retiring(outgoing, second_retire, Some(&pending));
 
-    assert_eq!(
-        TransitionOps(&next).retired(),
-        [second_retire, first_retire]
-    );
+    assert_eq!(next.retire, [second_retire, first_retire]);
     assert_eq!(next.reset_tab, Some(tab));
 }
 
@@ -473,8 +466,7 @@ fn delegated_close_commits_when_the_transition_expires() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, PresentationPlugin));
     let outgoing = app.world_mut().spawn((Stack::default(), Retiring)).id();
-    let mut transition = Transition::retain(outgoing);
-    TransitionMut(&mut transition).retire(outgoing);
+    let mut transition = Transition::retain(outgoing).with_retired(outgoing);
     transition.deadline = Instant::now() - Duration::from_millis(1);
     let incoming = app
         .world_mut()
@@ -931,7 +923,7 @@ fn superseded_transition_transfers_retirement_and_tab_reset() {
 
     assert!(app.world().get::<Transition>(superseded).is_none());
     let transferred = app.world().get::<Transition>(current).unwrap();
-    assert_eq!(TransitionOps(transferred).retired(), [retired]);
+    assert_eq!(transferred.retire, [retired]);
     assert_eq!(transferred.reset_tab, Some(tab));
 
     app.world_mut().spawn((

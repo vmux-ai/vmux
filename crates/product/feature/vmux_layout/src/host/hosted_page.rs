@@ -6,7 +6,7 @@ use bevy_cef::prelude::BinIpcBlocked;
 use vmux_ecs::{PageMetadata, PageNavigation, PageOpenId, PageTransition};
 
 use crate::cef::Browser;
-use crate::page_slot::{Current, CurrentOps, Transition, TransitionOps};
+use crate::page_slot::{Current, CurrentOps, Transition};
 
 pub use routing::HostedPagePlugin;
 
@@ -236,8 +236,8 @@ impl StackSurface<'_, '_> {
 
     pub fn incoming_for(&self, stack: Entity, request: PageOpenId) -> Option<Entity> {
         if let Ok(transition) = self.transitions.get(stack) {
-            let incoming = TransitionOps(transition).incoming();
-            if TransitionOps(transition).request() == request && self.surfaces.contains(incoming) {
+            let incoming = transition.incoming;
+            if transition.request == request && self.surfaces.contains(incoming) {
                 return Some(incoming);
             }
         }

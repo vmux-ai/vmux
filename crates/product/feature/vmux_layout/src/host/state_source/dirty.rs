@@ -336,7 +336,7 @@ fn detect(
         || geometry.any()
         || removals.geometry
     {
-        super::LayoutGeometryRevisionMut(&mut geometry_revision).advance();
+        geometry_revision.0 = geometry_revision.0.wrapping_add(1);
     }
 }
 

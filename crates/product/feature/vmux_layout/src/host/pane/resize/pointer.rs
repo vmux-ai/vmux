@@ -7,7 +7,8 @@ use vmux_flex::prelude::*;
 
 use super::super::{OverlayInput, Pane, PaneSplit, PaneSplitDirection};
 use super::{
-    PaneDrag, PaneDragOps, PaneSize, PointerResizeSet, ResizeGrip, ResizeGripMasks, ResizeGripOps,
+    PaneDrag, PanePairResize, PanePairSizes, PaneSize, PointerResizeSet, ResizeGrip,
+    ResizeGripMasks, ResizeGripOps,
 };
 use crate::stack::ActiveTabParam;
 
@@ -107,6 +108,23 @@ struct ResizeSizes<'w, 's> {
 }
 
 impl ResizeScene<'_, '_> {
+    fn drag_matches(&self, drag: &PaneDrag, split: &PaneSplit, children: &Children) -> bool {
+        if drag.direction != split.direction {
+            return false;
+        }
+        let mut previous = None;
+        for next in children
+            .iter()
+            .filter(|child| self.panes.is_leaf(*child) || self.splits.contains(*child))
+        {
+            if previous == Some(drag.previous) && next == drag.next {
+                return true;
+            }
+            previous = Some(next);
+        }
+        false
+    }
+
     fn preview(
         &self,
         event: &vmux_input::PointerUpdated,
@@ -269,14 +287,10 @@ impl ResizeControl<'_, '_> {
                 && !blocked
                 && tab.is_some_and(|tab| scene.panes.contains(tab, split))
                 && scene.windows_for.get(split) == window
-                && scene.splits.get(split).is_ok_and(|(_, split, children)| {
-                    PaneDragOps(drag).matches(
-                        split,
-                        children.iter().filter(|child| {
-                            scene.panes.is_leaf(*child) || scene.splits.contains(*child)
-                        }),
-                    )
-                });
+                && scene
+                    .splits
+                    .get(split)
+                    .is_ok_and(|(_, split, children)| scene.drag_matches(drag, split, children));
             if !event.buttons.left || event.cancelled || !current {
                 stale.push(split);
             }
@@ -303,12 +317,7 @@ impl ResizeSizes<'_, '_> {
             let Ok((_, split, children)) = scene.splits.get(entity) else {
                 continue;
             };
-            if !PaneDragOps(drag).matches(
-                split,
-                children
-                    .iter()
-                    .filter(|child| scene.panes.is_leaf(*child) || scene.splits.contains(*child)),
-            ) {
+            if !scene.drag_matches(drag, split, children) {
                 continue;
             }
             let Some((previous, next)) = scene
@@ -369,8 +378,13 @@ impl ResizeSizes<'_, '_> {
             }
             .max(1.0);
             let delta = (position - drag.start_position) / pair_length * pair_grow;
-            let (previous_grow, next_grow) =
-                PaneDragOps::resized_pair(drag.previous_grow, drag.next_grow, delta, pair_length);
+            let resized = PanePairSizes::from(PanePairResize {
+                pane_grow: drag.previous_grow,
+                sibling_grow: drag.next_grow,
+                delta,
+                parent_length: pair_length,
+            });
+            let (previous_grow, next_grow) = (resized.pane, resized.sibling);
             if let Ok(mut node) = self.nodes.get_mut(drag.previous) {
                 node.flex_grow = previous_grow;
             }

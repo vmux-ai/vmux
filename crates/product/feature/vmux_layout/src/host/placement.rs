@@ -110,19 +110,6 @@ struct Unplaced;
 #[derive(Resource, Default)]
 struct Sequence(u32);
 
-struct SequenceMut<'a>(&'a mut Sequence);
-
-impl SequenceMut<'_> {
-    fn next(&mut self) -> Order {
-        self.0.0 = self
-            .0
-            .0
-            .checked_add(1)
-            .expect("placement admission sequence exhausted");
-        Order(self.0.0)
-    }
-}
-
 fn admit_open(
     mut requests: MessageReader<OpenBesideRequest>,
     layout: PlacementQuery,
@@ -144,13 +131,17 @@ fn admit_open(
             }
             continue;
         };
+        sequence.0 = sequence
+            .0
+            .checked_add(1)
+            .expect("placement admission sequence exhausted");
         commands.spawn((
             Name::new("Place opened page"),
             Operation::bundle("layout.place-page").expect("fixed placement operation"),
             OperationRetained,
             EntityTarget::<Pane>::new(request.pane),
             scope,
-            SequenceMut(&mut sequence).next(),
+            Order(sequence.0),
             OpenIntent {
                 url: request.url.clone(),
                 direction: request.direction,
@@ -186,8 +177,12 @@ fn admit_stack(
         });
         return;
     }
+    sequence.0 = sequence
+        .0
+        .checked_add(1)
+        .expect("placement admission sequence exhausted");
     commands.entity(request.operation).insert((
-        SequenceMut(&mut sequence).next(),
+        Order(sequence.0),
         EntityTarget::<Pane>::new(request.anchor),
         EntityTarget::<Stack>::new(request.stack),
         scope.unwrap(),

@@ -27,14 +27,6 @@ impl PendingWebviewReveal {
     }
 }
 
-struct PendingWebviewRevealCheck<'a>(&'a PendingWebviewReveal);
-
-impl PendingWebviewRevealCheck<'_> {
-    fn ready(&self, has_page_ready: bool) -> bool {
-        has_page_ready && self.0.0 >= PendingWebviewReveal::REVEAL_FRAMES
-    }
-}
-
 fn webview_added(
     trigger: On<Add<WebviewSource>>,
     browsers: Query<(), With<Browser>>,
@@ -62,7 +54,7 @@ fn reveal_webviews(
 ) {
     let mut progressed = false;
     for (entity, _source, mut vis, mut pending, ready) in &mut query {
-        if PendingWebviewRevealCheck(&pending).ready(ready) {
+        if ready && pending.0 >= PendingWebviewReveal::REVEAL_FRAMES {
             *vis = Visibility::Visible;
             commands.entity(entity).remove::<PendingWebviewReveal>();
             progressed = true;
@@ -110,39 +102,41 @@ mod tests {
     }
 
     #[test]
-    fn vmux_ui_webviews_wait_for_page_ready() {
-        assert!(
-            !PendingWebviewRevealCheck(&PendingWebviewReveal(
-                PendingWebviewReveal::REVEAL_FRAMES - 1
+    fn vmux_ui_webviews_wait_for_page_ready_and_reveal_frames() {
+        let mut app = App::new();
+        app.add_systems(Update, reveal_webviews);
+        let browser = app
+            .world_mut()
+            .spawn((
+                Browser,
+                WebviewSource::new("vmux://projects/"),
+                Visibility::Hidden,
+                PendingWebviewReveal::pending(),
             ))
-            .ready(false)
-        );
-        assert!(
-            PendingWebviewRevealCheck(&PendingWebviewReveal(PendingWebviewReveal::REVEAL_FRAMES))
-                .ready(true)
-        );
-    }
+            .id();
 
-    #[test]
-    fn tab_content_reveal_waits_after_page_ready() {
-        assert!(
-            !PendingWebviewRevealCheck(&PendingWebviewReveal(
-                PendingWebviewReveal::REVEAL_FRAMES - 1
-            ))
-            .ready(false)
+        app.update();
+        assert_eq!(
+            app.world().get::<Visibility>(browser),
+            Some(&Visibility::Hidden)
         );
-        assert!(
-            PendingWebviewRevealCheck(&PendingWebviewReveal(PendingWebviewReveal::REVEAL_FRAMES))
-                .ready(true)
-        );
-    }
+        assert!(app.world().get::<PendingWebviewReveal>(browser).is_some());
 
-    #[test]
-    fn unknown_vmux_urls_are_treated_as_content() {
-        assert!(
-            PendingWebviewRevealCheck(&PendingWebviewReveal(PendingWebviewReveal::REVEAL_FRAMES))
-                .ready(true)
+        app.world_mut().entity_mut(browser).insert(PageReady {});
+        for _ in 0..PendingWebviewReveal::REVEAL_FRAMES {
+            app.update();
+            assert_eq!(
+                app.world().get::<Visibility>(browser),
+                Some(&Visibility::Hidden)
+            );
+        }
+
+        app.update();
+        assert_eq!(
+            app.world().get::<Visibility>(browser),
+            Some(&Visibility::Visible)
         );
+        assert!(app.world().get::<PendingWebviewReveal>(browser).is_none());
     }
 
     #[test]

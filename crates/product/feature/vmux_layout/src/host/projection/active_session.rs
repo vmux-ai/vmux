@@ -28,11 +28,13 @@ impl Plugin for ActiveSessionPlugin {
 #[derive(Component, Clone, Debug, PartialEq)]
 pub(super) struct ActiveSessionProjection(pub(super) ActiveSessionState);
 
-struct ActiveSessionProjectionOps<'a>(&'a ActiveSessionProjection);
+struct RetainedActiveSession(Option<ActiveSession>);
 
-impl ActiveSessionProjectionOps<'_> {
-    fn retain(&self, panes: &PaneTreeState) -> Option<ActiveSession> {
-        let previous = self.0.0.session.as_ref()?;
+impl From<(&ActiveSessionProjection, &PaneTreeState)> for RetainedActiveSession {
+    fn from((projection, panes): (&ActiveSessionProjection, &PaneTreeState)) -> Self {
+        let Some(previous) = projection.0.session.as_ref() else {
+            return Self(None);
+        };
         let pending = panes.panes.iter().any(|pane| {
             pane.is_active
                 && pane
@@ -41,16 +43,16 @@ impl ActiveSessionProjectionOps<'_> {
                     .any(|stack| stack.is_active && (stack.url.is_empty() || stack.is_loading))
         });
         if !pending {
-            return None;
+            return Self(None);
         }
         for pane in &panes.panes {
             for stack in &pane.stacks {
                 if stack.id == previous.page.id {
-                    return Some(previous.clone());
+                    return Self(Some(previous.clone()));
                 }
             }
         }
-        None
+        Self(None)
     }
 }
 
@@ -315,7 +317,7 @@ fn publish(
         let focused_pane = focus.pane.map(Entity::to_bits);
         let mut session = match ActiveSession::from_projections(panes, projects, team) {
             Some(active) => Some(active),
-            None => current.and_then(|current| ActiveSessionProjectionOps(current).retain(panes)),
+            None => current.and_then(|current| RetainedActiveSession::from((current, panes)).0),
         };
         if let Some(active) = session.as_mut() {
             active.task = tasks.task(&active.page);

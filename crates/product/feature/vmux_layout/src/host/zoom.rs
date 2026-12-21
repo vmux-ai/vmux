@@ -152,27 +152,6 @@ impl PaneZoomTransition {
     const DURATION: f32 = vmux_ui::motion::Motion::LAYOUT_MS as f32 / 1000.0;
 }
 
-struct PaneZoomTransitionMut<'a>(&'a mut PaneZoomTransition);
-
-impl PaneZoomTransitionMut<'_> {
-    fn progress(&mut self, now: std::time::Duration) -> f32 {
-        self.0.elapsed = now
-            .saturating_sub(self.0.started)
-            .as_secs_f32()
-            .min(PaneZoomTransition::DURATION);
-        let linear = self.0.elapsed / PaneZoomTransition::DURATION;
-        linear * linear * (3.0 - 2.0 * linear)
-    }
-
-    fn complete(&self) -> bool {
-        self.0.elapsed >= PaneZoomTransition::DURATION
-    }
-
-    fn value(start: f32, end: f32, progress: f32) -> f32 {
-        start + (end - start) * progress
-    }
-}
-
 fn clear_on_pane_removal(
     mut removed: RemovedComponents<Pane>,
     splits: Query<(), With<PaneSplit>>,
@@ -476,24 +455,30 @@ fn animate(
     mut commands: Commands,
 ) {
     for (tab, mut transition) in &mut transitions {
-        let progress = PaneZoomTransitionMut(&mut transition).progress(time.elapsed());
+        transition.elapsed = time
+            .elapsed()
+            .saturating_sub(transition.started)
+            .as_secs_f32()
+            .min(PaneZoomTransition::DURATION);
+        let linear = transition.elapsed / PaneZoomTransition::DURATION;
+        let progress = linear * linear * (3.0 - 2.0 * linear);
         for weight in &transition.weights {
             if let Ok(mut node) = nodes.get_mut(weight.entity) {
                 node.display = Display::Flex;
-                node.flex_grow = PaneZoomTransitionMut::value(weight.start, weight.end, progress);
+                node.flex_grow = weight.start + (weight.end - weight.start) * progress;
             }
         }
         for gap in &transition.gaps {
             let Ok(mut node) = nodes.get_mut(gap.entity) else {
                 continue;
             };
-            let value = Val::Px(PaneZoomTransitionMut::value(gap.start, gap.end, progress));
+            let value = Val::Px(gap.start + (gap.end - gap.start) * progress);
             match gap.direction {
                 crate::pane::PaneSplitDirection::Row => node.column_gap = value,
                 crate::pane::PaneSplitDirection::Column => node.row_gap = value,
             }
         }
-        if PaneZoomTransitionMut(&mut transition).complete() {
+        if transition.elapsed >= PaneZoomTransition::DURATION {
             if transition.target_zoomed {
                 for entity in &transition.hidden {
                     if let Ok(mut node) = nodes.get_mut(*entity) {

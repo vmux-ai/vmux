@@ -7,6 +7,7 @@ use vmux_ecs::store::{PageRestore, WorkspaceRestoreValidator, WorkspaceStoreVali
 use vmux_ecs::{CreatedAt, Order, PageMetadata, PageNavigation, PageOpenId, PageOpenTask};
 use vmux_flex::prelude::*;
 
+use crate::event::PANE_GAP_PX;
 use crate::pane::{Pane, PaneSize, PaneSplit};
 use crate::space::Space;
 use crate::stack::Stack;
@@ -169,8 +170,7 @@ impl PersistedLayout<'_, '_> {
     fn restore_splits_and_panes(&self, primary_window: Entity, commands: &mut Commands) {
         for (entity, split) in &self.splits {
             let flex_grow = self.pane_sizes.get(entity).map_or(1.0, |s| s.flex_grow);
-            let mut node = crate::geometry::PaneSplitOps(split)
-                .split_node(flex_grow, crate::event::PANE_GAP_PX);
+            let mut node = split.direction.split_node(flex_grow, PANE_GAP_PX);
             node.min_height = Val::Px(0.0);
             commands.entity(entity).insert((
                 HostWindow(primary_window),

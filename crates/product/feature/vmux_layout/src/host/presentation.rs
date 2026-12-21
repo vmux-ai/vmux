@@ -18,9 +18,7 @@ pub use commit::{
     PresentationSettleSet,
 };
 pub use motion::{StackMotionSet, StackRect};
-pub use transition::{
-    Layer, LayerOps, Projection, Retiring, Transition, TransitionMut, TransitionOps,
-};
+pub use transition::{Layer, LayerOps, Projection, Retiring, Transition};
 
 mod commit;
 mod motion;

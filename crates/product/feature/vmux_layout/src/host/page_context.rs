@@ -243,11 +243,11 @@ fn project_activate(
         );
         return;
     };
-    let revision = state::ProjectActivationsMut(&mut activations).next_revision(
-        target_revisions
-            .get(tab_entity)
-            .map_or(0, |revision| revision.0),
-    );
+    let after = target_revisions
+        .get(tab_entity)
+        .map_or(0, |revision| revision.0);
+    activations.next_revision = activations.next_revision.max(after).wrapping_add(1).max(1);
+    let revision = activations.next_revision;
     context
         .commands
         .entity(tab_entity)

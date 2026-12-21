@@ -46,44 +46,35 @@ pub struct PaneDrag {
     next_grow: f32,
 }
 
-pub struct PaneDragOps<'a>(pub &'a PaneDrag);
+pub(super) const RESIZE_STEP: f32 = 0.05;
 
-impl PaneDragOps<'_> {
-    pub(super) const MIN_PANE_PX: f32 = 60.0;
-    pub(super) const RESIZE_STEP: f32 = 0.05;
+pub(super) struct PanePairResize {
+    pub(super) pane_grow: f32,
+    pub(super) sibling_grow: f32,
+    pub(super) delta: f32,
+    pub(super) parent_length: f32,
+}
 
-    pub(super) fn resized_pair(
-        pane_grow: f32,
-        sibling_grow: f32,
-        delta: f32,
-        parent_length: f32,
-    ) -> (f32, f32) {
-        let total = pane_grow + sibling_grow;
-        let mut pane_grow = pane_grow + delta;
-        let mut sibling_grow = sibling_grow - delta;
-        let minimum = Self::MIN_PANE_PX / parent_length.max(1.0) * total;
-        pane_grow = pane_grow.max(minimum);
-        sibling_grow = sibling_grow.max(minimum);
-        let adjusted_total = pane_grow + sibling_grow;
+pub(super) struct PanePairSizes {
+    pub(super) pane: f32,
+    pub(super) sibling: f32,
+}
+
+impl From<PanePairResize> for PanePairSizes {
+    fn from(resize: PanePairResize) -> Self {
+        const MIN_PANE_PX: f32 = 60.0;
+        let total = resize.pane_grow + resize.sibling_grow;
+        let mut pane = resize.pane_grow + resize.delta;
+        let mut sibling = resize.sibling_grow - resize.delta;
+        let minimum = MIN_PANE_PX / resize.parent_length.max(1.0) * total;
+        pane = pane.max(minimum);
+        sibling = sibling.max(minimum);
+        let adjusted_total = pane + sibling;
         if adjusted_total > 0.0 {
-            pane_grow = pane_grow / adjusted_total * total;
-            sibling_grow = sibling_grow / adjusted_total * total;
+            pane = pane / adjusted_total * total;
+            sibling = sibling / adjusted_total * total;
         }
-        (pane_grow, sibling_grow)
-    }
-
-    pub(super) fn matches(self, split: &PaneSplit, siblings: impl Iterator<Item = Entity>) -> bool {
-        if self.0.direction != split.direction {
-            return false;
-        }
-        let mut previous = None;
-        for next in siblings {
-            if previous == Some(self.0.previous) && next == self.0.next {
-                return true;
-            }
-            previous = Some(next);
-        }
-        false
+        Self { pane, sibling }
     }
 }
 
@@ -222,7 +213,7 @@ fn sync_split_gaps(
     let gap = settings.pane.gap;
     for (split, mut node) in &mut splits {
         if settings_changed || split.is_changed() || node.is_added() {
-            crate::geometry::PaneSplitOps(&split).apply_gaps(&mut node, gap);
+            split.direction.apply_gaps(&mut node, gap);
         }
     }
 }

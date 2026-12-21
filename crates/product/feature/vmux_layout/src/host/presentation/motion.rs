@@ -48,24 +48,23 @@ pub(super) struct RectMotion {
     pub(super) window: Option<Entity>,
 }
 
-pub(super) struct RectMotionOps<'a>(pub(super) &'a RectMotion);
+pub(super) struct RectMotionSample {
+    pub(super) node: ComputedNode,
+    pub(super) complete: bool,
+}
 
-impl RectMotionOps<'_> {
-    const DURATION: f32 = Motion::LAYOUT_MS as f32 / 1000.0;
-
-    fn matches(self, target: &ComputedNode) -> bool {
-        self.0.target.center.distance(target.center) < 0.01
-            && self.0.target.size.distance(target.size) < 0.01
-    }
-
-    pub(super) fn value(self, now: Duration) -> (ComputedNode, bool) {
-        let linear =
-            (now.saturating_sub(self.0.started).as_secs_f32() / Self::DURATION).clamp(0.0, 1.0);
+impl From<(&RectMotion, Duration)> for RectMotionSample {
+    fn from((motion, now): (&RectMotion, Duration)) -> Self {
+        const DURATION: f32 = Motion::LAYOUT_MS as f32 / 1000.0;
+        let linear = (now.saturating_sub(motion.started).as_secs_f32() / DURATION).clamp(0.0, 1.0);
         let progress = linear * linear * (3.0 - 2.0 * linear);
-        let mut node = self.0.target;
-        node.center = self.0.from.center.lerp(self.0.target.center, progress);
-        node.size = self.0.from.size.lerp(self.0.target.size, progress);
-        (node, linear >= 1.0)
+        let mut node = motion.target;
+        node.center = motion.from.center.lerp(motion.target.center, progress);
+        node.size = motion.from.size.lerp(motion.target.size, progress);
+        Self {
+            node,
+            complete: linear >= 1.0,
+        }
     }
 }
 
@@ -211,12 +210,14 @@ fn animate_frames(
             from.center.distance(target.center) >= 0.01 || from.size.distance(target.size) >= 0.01;
         let motion = match running {
             Some(running)
-                if running.window == window && RectMotionOps(running).matches(&target) =>
+                if running.window == window
+                    && running.target.center.distance(target.center) < 0.01
+                    && running.target.size.distance(target.size) < 0.01 =>
             {
                 *running
             }
             Some(running) => RectMotion {
-                from: RectMotionOps(running).value(time.elapsed()).0,
+                from: RectMotionSample::from((running, time.elapsed())).node,
                 target,
                 started: time.elapsed(),
                 window,
@@ -232,9 +233,9 @@ fn animate_frames(
                 continue;
             }
         };
-        let (node, complete) = RectMotionOps(&motion).value(time.elapsed());
-        commands.entity(stack).insert(StackRect(node));
-        if complete {
+        let sample = RectMotionSample::from((&motion, time.elapsed()));
+        commands.entity(stack).insert(StackRect(sample.node));
+        if sample.complete {
             commands
                 .entity(stack)
                 .remove::<(RectMotion, Deadline<StackAnimation>)>();

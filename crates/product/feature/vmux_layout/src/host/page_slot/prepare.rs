@@ -14,9 +14,7 @@ use crate::hosted_page::{
 use crate::presentation::Projection;
 
 use super::SlotStep;
-use super::state::{
-    AckKind, Current, CurrentOps, SurfaceOpacity, Transition, TransitionMut, TransitionOps,
-};
+use super::state::{AckKind, Current, CurrentOps, SurfaceOpacity, Transition};
 
 pub(super) struct PreparePlugin;
 
@@ -160,20 +158,32 @@ fn prepare(
             transition.previous.push(current);
         }
         if failed {
-            TransitionMut(&mut transition).acknowledge(AckKind::Failed);
+            transition.readiness.advance(
+                &mut transition.phase,
+                &mut transition.deadline,
+                AckKind::Failed,
+            );
         } else {
             if ready {
-                TransitionMut(&mut transition).acknowledge(AckKind::Loaded);
+                transition.readiness.advance(
+                    &mut transition.phase,
+                    &mut transition.deadline,
+                    AckKind::Loaded,
+                );
             }
             if painted {
-                TransitionMut(&mut transition).acknowledge(AckKind::Painted);
+                transition.readiness.advance(
+                    &mut transition.phase,
+                    &mut transition.deadline,
+                    AckKind::Painted,
+                );
             }
-            if TransitionOps::surface_presented(
-                hosted.contains(incoming),
-                native_presented,
-                presented,
-            ) {
-                TransitionMut(&mut transition).acknowledge(AckKind::Presented);
+            if native_presented || (!hosted.contains(incoming) && presented) {
+                transition.readiness.advance(
+                    &mut transition.phase,
+                    &mut transition.deadline,
+                    AckKind::Presented,
+                );
             }
         }
         commands

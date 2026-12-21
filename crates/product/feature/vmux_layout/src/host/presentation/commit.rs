@@ -123,8 +123,7 @@ fn expire(
         });
     let mut retired = HashSet::new();
     for (incoming, transition) in &pending {
-        let ops = super::TransitionOps(transition);
-        if !ops.timed_out_at(now) {
+        if now < transition.deadline {
             continue;
         }
         commit.commands.entity(incoming).try_remove::<Transition>();
@@ -132,20 +131,20 @@ fn expire(
             commit.apply(transition, &mut retired);
             continue;
         }
-        if let Ok(mut outgoing) = commit.commands.get_entity(ops.outgoing()) {
+        if let Ok(mut outgoing) = commit.commands.get_entity(transition.outgoing) {
             outgoing
                 .try_insert(TransitionRollback)
                 .try_remove::<Retiring>();
         }
-        if let Ok(mut timestamp) = activated.get_mut(ops.outgoing()) {
+        if let Ok(mut timestamp) = activated.get_mut(transition.outgoing) {
             *timestamp = LastActivatedAt::now();
         } else {
             commit
                 .commands
-                .entity(ops.outgoing())
+                .entity(transition.outgoing)
                 .try_insert(LastActivatedAt::now());
         }
-        for entity in ops.retired() {
+        for entity in &transition.retire {
             commit.commands.entity(*entity).try_remove::<Retiring>();
         }
     }
@@ -175,7 +174,7 @@ fn schedule_deadline_wake(
             .try_remove::<Deadline<PresentationTimeout>>();
     }
     for (entity, transition) in &changed {
-        if super::TransitionOps(transition).timed_out_at(now) {
+        if now >= transition.deadline {
             commands
                 .entity(entity)
                 .try_remove::<Deadline<PresentationTimeout>>();
@@ -265,22 +264,19 @@ impl PendingTransitions<'_, '_> {
         HashSet<Entity>,
         HashMap<Entity, Transition>,
     ) {
+        let now = std::time::Instant::now();
         let expired = self
             .pending
             .iter()
             .filter_map(|(incoming, transition, _)| {
-                super::TransitionOps(transition)
-                    .timed_out()
-                    .then_some(incoming)
+                (now >= transition.deadline).then_some(incoming)
             })
             .collect::<HashSet<_>>();
         let active_owners = self
             .pending
             .iter()
             .filter(|(incoming, _, active)| *active && !expired.contains(incoming))
-            .map(|(incoming, transition, _)| {
-                (super::TransitionOps(transition).outgoing(), incoming)
-            })
+            .map(|(incoming, transition, _)| (transition.outgoing, incoming))
             .collect::<HashMap<_, _>>();
         let superseded = self
             .pending
@@ -288,7 +284,7 @@ impl PendingTransitions<'_, '_> {
             .filter(|(incoming, transition, active)| {
                 !*active
                     && !expired.contains(incoming)
-                    && active_owners.contains_key(&super::TransitionOps(transition).outgoing())
+                    && active_owners.contains_key(&transition.outgoing)
             })
             .map(|(incoming, _, _)| incoming)
             .collect::<HashSet<_>>();
@@ -300,11 +296,25 @@ impl PendingTransitions<'_, '_> {
             .collect::<HashMap<_, _>>();
         for incoming in &superseded {
             if let Some(transition) = effective.remove(incoming)
-                && let Some(owner) =
-                    active_owners.get(&super::TransitionOps(&transition).outgoing())
+                && let Some(owner) = active_owners.get(&transition.outgoing)
                 && let Some(owner_transition) = effective.get_mut(owner)
             {
-                super::TransitionMut(owner_transition).absorb(&transition);
+                let mut retained = owner_transition
+                    .retire
+                    .iter()
+                    .copied()
+                    .collect::<HashSet<_>>();
+                for entity in &transition.retire {
+                    if retained.insert(*entity) {
+                        owner_transition.retire.push(*entity);
+                    }
+                }
+                if owner_transition.reset_tab.is_none() {
+                    owner_transition.reset_tab = transition.reset_tab;
+                }
+                if transition.timeout == TimeoutDisposition::Commit {
+                    owner_transition.timeout = TimeoutDisposition::Commit;
+                }
             }
         }
         (expired, superseded, effective)
@@ -347,7 +357,7 @@ fn settle(
                 && !superseded.contains(incoming)
                 && !ready.contains(incoming)
         })
-        .map(|(incoming, transition, _)| (incoming, super::TransitionOps(transition).outgoing()))
+        .map(|(incoming, transition, _)| (incoming, transition.outgoing))
         .collect::<Vec<_>>();
     let mut retired = HashSet::new();
     for (incoming, original, _) in &pending.pending {
@@ -404,14 +414,17 @@ fn settle_native(
     for event in reused.read() {
         surfaces.insert(event.surface);
     }
+    let now = std::time::Instant::now();
     let mut changed = false;
     for (incoming, transition, active) in &pending {
-        let ops = super::TransitionOps(transition);
+        let cancelable = transition.retire.is_empty()
+            && transition.reset_tab.is_none()
+            && transition.timeout == TimeoutDisposition::Rollback;
         if !active
-            || !ops.cancelable()
-            || ops.timed_out()
-            || retiring.contains(ops.outgoing())
-            || pending.contains(ops.outgoing())
+            || !cancelable
+            || now >= transition.deadline
+            || retiring.contains(transition.outgoing)
+            || pending.contains(transition.outgoing)
             || !readiness.descendant(incoming)
             || readiness.reused_branch(incoming, &surfaces) != Some(true)
         {
@@ -434,7 +447,7 @@ fn visibility(
 ) {
     let links = transitions
         .iter()
-        .map(|(tab, transition, _)| (tab, super::TransitionOps(transition).outgoing()))
+        .map(|(tab, transition, _)| (tab, transition.outgoing))
         .collect::<HashMap<_, _>>();
     let mut retained = HashSet::new();
     for (tab, _, active) in &transitions {

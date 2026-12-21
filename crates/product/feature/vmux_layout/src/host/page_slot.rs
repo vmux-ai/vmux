@@ -15,8 +15,8 @@ use crate::presentation::Layer;
 use crate::stack::Stack;
 
 use prepare::PreparePlugin;
-pub use state::{Ack, Current, CurrentOps, Phase, SurfaceOpacity, Transition, TransitionOps};
-use state::{AckKind, TransitionMut};
+use state::AckKind;
+pub use state::{Ack, Current, CurrentOps, Phase, SurfaceOpacity, Transition};
 
 mod prepare;
 mod state;
@@ -112,10 +112,9 @@ fn reconcile(
         let Some(transition) = transition else {
             continue;
         };
-        if removed.contains(&TransitionOps(transition).incoming()) {
+        if removed.contains(&transition.incoming) {
             if !navigations.get(stack).is_ok_and(|navigation| {
-                vmux_ecs::PageNavigationOps(*navigation)
-                    .matches(TransitionOps(transition).request())
+                vmux_ecs::PageNavigationOps(*navigation).matches(transition.request)
             }) {
                 continue;
             }
@@ -157,7 +156,7 @@ fn discard_superseded(
 ) {
     for (stack, transition, navigation) in &changed {
         if navigation.is_some_and(|navigation| {
-            vmux_ecs::PageNavigationOps(*navigation).matches(TransitionOps(transition).request())
+            vmux_ecs::PageNavigationOps(*navigation).matches(transition.request)
         }) {
             continue;
         }
@@ -210,7 +209,7 @@ fn collect(
         if painted {
             acknowledgements.write(Ack::new(surface, navigation, AckKind::Painted));
         }
-        if TransitionOps::surface_presented(hosted, native_presented, presented) {
+        if native_presented || (!hosted && presented) {
             acknowledgements.write(Ack::new(surface, navigation, AckKind::Presented));
         }
     }
@@ -228,7 +227,7 @@ fn refresh_pending(
     for (surface, pending, parent) in &metadata {
         let stack = parent.parent();
         if let Ok(transition) = transitions.get(stack) {
-            if TransitionOps(transition).incoming() != surface {
+            if transition.incoming != surface {
                 continue;
             }
         } else {
@@ -262,20 +261,23 @@ fn expire(
             vmux_ecs::time::ClockOps(clock).now()
         });
     for (current, mut transition, layer) in &mut transitions {
-        if !TransitionOps(&transition).timed_out_at(now) {
+        let timed_out = !transition.phase.is_terminal()
+            && transition.deadline.is_some_and(|deadline| now >= deadline);
+        if !timed_out {
             continue;
         }
         let unstarted_hidden = layer == Some(&Layer::Hidden)
-            && handoffs
-                .get(TransitionOps(&transition).incoming())
-                .is_ok_and(|handoff| {
-                    !crate::hosted_page::SurfaceHandoffOps(handoff).navigation_started()
-                });
+            && handoffs.get(transition.incoming).is_ok_and(|handoff| {
+                !crate::hosted_page::SurfaceHandoffOps(handoff).navigation_started()
+            });
         if CurrentOps(current).surface().is_none() || unstarted_hidden {
-            TransitionMut(&mut transition).wait_for_explicit_failure();
+            transition.deadline = None;
             continue;
         }
-        TransitionMut(&mut transition).fail();
+        if !transition.phase.is_terminal() {
+            transition.phase = Phase::Failed;
+            transition.deadline = None;
+        }
     }
 }
 
@@ -298,10 +300,17 @@ fn apply(
         let Ok(mut transition) = transitions.get_mut(stack) else {
             continue;
         };
-        if !TransitionOps(&transition).matches(acknowledgement.surface, acknowledgement.request) {
+        if transition.incoming != acknowledgement.surface
+            || transition.request != acknowledgement.request
+        {
             continue;
         }
-        TransitionMut(&mut transition).acknowledge(acknowledgement.kind);
+        let transition = &mut *transition;
+        transition.readiness.advance(
+            &mut transition.phase,
+            &mut transition.deadline,
+            acknowledgement.kind,
+        );
     }
 }
 
@@ -326,7 +335,9 @@ fn schedule_deadline_wake(
             .try_remove::<Deadline<PageSlotTimeout>>();
     }
     for (entity, transition) in &changed {
-        if transition.phase.is_terminal() || TransitionOps(transition).timed_out_at(now) {
+        let timed_out = !transition.phase.is_terminal()
+            && transition.deadline.is_some_and(|deadline| now >= deadline);
+        if transition.phase.is_terminal() || timed_out {
             commands
                 .entity(entity)
                 .try_remove::<Deadline<PageSlotTimeout>>();
