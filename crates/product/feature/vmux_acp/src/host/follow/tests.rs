@@ -3,7 +3,7 @@ use crate::host::event::AgentRequestInput;
 use crate::host::follow_layout::TestRepo;
 use crate::host::test_support::test_settings;
 use vmux_api::protocol::{AgentFileSearch, AgentFileTouched, AgentRequestId, ProcessId};
-use vmux_api::protocol::{AgentRequest, FileSearchMatch};
+use vmux_api::protocol::{AgentPayload, AgentRequest, FileSearchMatch};
 use vmux_ecs::PageMetadata;
 use vmux_git::GitDiffSource;
 use vmux_layout::LayoutContractPlugin;
@@ -111,14 +111,14 @@ pub(crate) fn send_file_touch(app: &mut App, anchor: ProcessId, path: &str, kind
                 sid: None,
                 anchor: Some(anchor),
             },
-            request: AgentRequest::encode(&AgentFileTouched {
+            request: AgentRequest::try_from(AgentPayload(&AgentFileTouched {
                 anchor,
                 path: path.to_string(),
                 line: None,
                 col: None,
                 end_col: None,
                 kind,
-            })
+            }))
             .unwrap(),
         });
 }
@@ -238,7 +238,7 @@ fn file_search_forwards_results_to_editor() {
                 sid: None,
                 anchor: Some(anchor),
             },
-            request: AgentRequest::encode(&AgentFileSearch {
+            request: AgentRequest::try_from(AgentPayload(&AgentFileSearch {
                 anchor,
                 root: "/repo".into(),
                 query: "needle".into(),
@@ -265,7 +265,7 @@ fn file_search_forwards_results_to_editor() {
                         preview: "    needle();".into(),
                     },
                 ],
-            })
+            }))
             .unwrap(),
         });
 
@@ -421,14 +421,14 @@ fn skill_file_read_does_not_open_follow_pane() {
                 sid: None,
                 anchor: Some(anchor),
             },
-            request: AgentRequest::encode(&AgentFileTouched {
+            request: AgentRequest::try_from(AgentPayload(&AgentFileTouched {
                 anchor,
                 path: "/Users/me/.agents/skills/caveman/SKILL.md".into(),
                 line: None,
                 col: None,
                 end_col: None,
                 kind: FileTouchKind::Read,
-            })
+            }))
             .unwrap(),
         });
 
@@ -473,14 +473,14 @@ fn file_touch_emits_tab_directory_observation_when_file_follow_is_disabled() {
                 sid: None,
                 anchor: Some(anchor),
             },
-            request: AgentRequest::encode(&AgentFileTouched {
+            request: AgentRequest::try_from(AgentPayload(&AgentFileTouched {
                 anchor,
                 path: path.to_string_lossy().into_owned(),
                 line: None,
                 col: None,
                 end_col: None,
                 kind: FileTouchKind::Read,
-            })
+            }))
             .unwrap(),
         });
 
@@ -535,7 +535,7 @@ fn file_touch_rejects_command_anchor_mismatched_with_origin() {
                 sid: None,
                 anchor: Some(ProcessId::new()),
             },
-            request: AgentRequest::encode(&AgentFileTouched {
+            request: AgentRequest::try_from(AgentPayload(&AgentFileTouched {
                 anchor: command_anchor,
                 path: std::env::temp_dir()
                     .join("vmux-mismatched-anchor.rs")
@@ -545,7 +545,7 @@ fn file_touch_rejects_command_anchor_mismatched_with_origin() {
                 col: None,
                 end_col: None,
                 kind: FileTouchKind::Read,
-            })
+            }))
             .unwrap(),
         });
 
@@ -564,7 +564,10 @@ fn capture_run_cwd(
     mut tabs: Query<(&Tab, &mut CapturedRunCwd)>,
 ) {
     for request in reader.read() {
-        if !matches!(request.request.decode::<AgentRunProbe>(), Ok(Some(_))) {
+        if !matches!(
+            AgentPayload::<Option<AgentRunProbe>>::try_from(&request.request),
+            Ok(AgentPayload(Some(_)))
+        ) {
             continue;
         }
         for (tab, mut captured) in &mut tabs {
@@ -624,7 +627,7 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
                 sid: None,
                 anchor: Some(anchor),
             },
-            request: AgentRequest::encode(&AgentFileTouched {
+            request: AgentRequest::try_from(AgentPayload(&AgentFileTouched {
                 anchor,
                 path: observed
                     .path()
@@ -635,7 +638,7 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
                 col: None,
                 end_col: None,
                 kind: FileTouchKind::Edit,
-            })
+            }))
             .unwrap(),
         });
     app.world_mut()
@@ -646,7 +649,7 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
                 sid: None,
                 anchor: Some(anchor),
             },
-            request: AgentRequest::encode(&AgentRunProbe { anchor }).unwrap(),
+            request: AgentRequest::try_from(AgentPayload(&AgentRunProbe { anchor })).unwrap(),
         });
 
     app.update();

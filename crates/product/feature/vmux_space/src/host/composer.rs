@@ -5,7 +5,7 @@ use vmux_ecs::UiIpcEventPlugin;
 
 use super::project::SpaceProjects;
 use super::{AgentChooseWorkspace, AgentChooseWorkspaceAtPath, AgentCreateWorktreeOnBranch};
-use vmux_api::protocol::{AgentRequest, AgentRequestId};
+use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
 use vmux_api::service::ServiceMessageSet;
 #[cfg(test)]
 use vmux_ecs::IdentityIndexPlugin;
@@ -393,21 +393,21 @@ fn chat_go_to_branch(
     let checkout = evt.checkout.trim();
     let project = evt.project.trim();
     let request = if !checkout.is_empty() {
-        AgentRequest::encode(&AgentChooseWorkspaceAtPath {
+        AgentRequest::try_from(AgentPayload(&AgentChooseWorkspaceAtPath {
             anchor: anchor.0,
             path: checkout.to_string(),
-        })
+        }))
     } else if evt.branch.trim().is_empty() {
-        AgentRequest::encode(&AgentChooseWorkspaceAtPath {
+        AgentRequest::try_from(AgentPayload(&AgentChooseWorkspaceAtPath {
             anchor: anchor.0,
             path: project.to_string(),
-        })
+        }))
     } else {
-        AgentRequest::encode(&AgentCreateWorktreeOnBranch {
+        AgentRequest::try_from(AgentPayload(&AgentCreateWorktreeOnBranch {
             anchor: anchor.0,
             branch: evt.branch.clone(),
             project: (!project.is_empty()).then(|| project.to_string()),
-        })
+        }))
     };
     let Ok(request) = request else {
         return;
@@ -435,7 +435,9 @@ fn chat_select_workspace(
     let Ok(anchor) = sessions.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
         return;
     };
-    let Ok(request) = AgentRequest::encode(&AgentChooseWorkspace { anchor: anchor.0 }) else {
+    let Ok(request) =
+        AgentRequest::try_from(AgentPayload(&AgentChooseWorkspace { anchor: anchor.0 }))
+    else {
         return;
     };
     requests.write(AgentRequestInput {
@@ -661,10 +663,9 @@ mod tests {
         assert_eq!(requests.len(), 1);
         assert!(matches!(requests[0].origin, CommandOrigin::User));
         assert_eq!(
-            requests[0]
-                .request
-                .decode::<AgentChooseWorkspace>()
+            AgentPayload::<Option<AgentChooseWorkspace>>::try_from(&requests[0].request)
                 .unwrap()
+                .0
                 .unwrap()
                 .anchor,
             anchor
@@ -702,11 +703,11 @@ mod tests {
             .drain()
             .collect::<Vec<_>>();
         assert_eq!(requests.len(), 1);
-        let command = requests[0]
-            .request
-            .decode::<AgentCreateWorktreeOnBranch>()
-            .unwrap()
-            .expect("an unheld branch creates a worktree");
+        let command =
+            AgentPayload::<Option<AgentCreateWorktreeOnBranch>>::try_from(&requests[0].request)
+                .unwrap()
+                .0
+                .expect("an unheld branch creates a worktree");
         assert_eq!(
             command.project.as_deref(),
             Some("/tmp/elsewhere"),

@@ -3,8 +3,8 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use vmux_api::BinEvent;
 use vmux_api::protocol::{
-    AgentCommandResult, AgentQueryResult, AgentRequest, AgentRequestId, AgentResolveTarget,
-    ClientMessage, ResolvedTarget, layout,
+    AgentCommandResult, AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId,
+    AgentResolveTarget, ClientMessage, ResolvedTarget, layout,
 };
 use vmux_api::target::TargetSpec;
 use vmux_ecs::cli::CliInvocation;
@@ -105,22 +105,22 @@ fn open_page(
             }
             if let Some(raw_target) = target.as_deref() {
                 TargetSpec::parse(raw_target)?;
-                return AgentRequest::encode(&AgentOpenBeside {
+                return AgentRequest::try_from(AgentPayload(&AgentOpenBeside {
                     anchor: anchor.map(|anchor| anchor.0),
                     target,
                     direction: args.direction.map(Into::into),
                     url: args.url.clone(),
                     focus: args.focus,
-                });
+                }));
             }
             let anchor = ProcessAnchor::required(anchor, name.as_str())?;
-            AgentRequest::encode(&AgentOpenBeside {
+            AgentRequest::try_from(AgentPayload(&AgentOpenBeside {
                 anchor: Some(anchor),
                 target: None,
                 direction: args.direction.map(Into::into),
                 url: args.url.clone(),
                 focus: args.focus,
-            })
+            }))
         })();
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -250,11 +250,11 @@ fn read(
             .map(str::to_string);
         let query = match target.as_deref().map(TargetSpec::parse) {
             Some(Err(error)) => Err(error),
-            _ => AgentRequest::encode(&AgentReadLayout {
+            _ => AgentRequest::try_from(AgentPayload(&AgentReadLayout {
                 anchor: anchor.map(|anchor| anchor.0),
                 space_id: None,
                 target,
-            }),
+            })),
         };
         commands.entity(request).insert(ToolQuery(query));
     }
@@ -267,9 +267,11 @@ fn update(
     for (entity, args) in &requests {
         commands
             .entity(entity)
-            .insert(ToolCommand(AgentRequest::encode(&AgentUpdateLayout {
-                layout: args.0.clone(),
-            })));
+            .insert(ToolCommand(AgentRequest::try_from(AgentPayload(
+                &AgentUpdateLayout {
+                    layout: args.0.clone(),
+                },
+            ))));
     }
 }
 
@@ -288,17 +290,17 @@ fn select_tab(
             Err("select_tab accepts either index or target, not both".to_string())
         } else if let Some(raw_target) = target.as_deref() {
             TargetSpec::parse(raw_target).and_then(|_| {
-                AgentRequest::encode(&AgentSelectTab {
+                AgentRequest::try_from(AgentPayload(&AgentSelectTab {
                     index: None,
                     target: Some(raw_target.to_string()),
-                })
+                }))
             })
         } else if let Some(index) = args.index {
             if (1..=8).contains(&index) {
-                AgentRequest::encode(&AgentSelectTab {
+                AgentRequest::try_from(AgentPayload(&AgentSelectTab {
                     index: Some(index),
                     target: None,
-                })
+                }))
             } else {
                 Err(format!(
                     "select_tab.index must be between 1 and 8, got {index}"

@@ -3,7 +3,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use tokio::sync::oneshot;
 use vmux_api::protocol::{
-    AgentFileTouched, AgentRequest, AgentRequestId, ServiceMessage, SharedEvent,
+    AgentFileTouched, AgentPayload, AgentRequest, AgentRequestId, ServiceMessage, SharedEvent,
 };
 use vmux_api::session::{AssistantBlock, Message};
 use vmux_ecs::channel::ChannelReceived;
@@ -303,14 +303,14 @@ fn emit_file_touched(trigger: On<EmitFileTouched>, sessions: Query<&AcpSessionSh
     let Ok(shared) = sessions.get(event.session) else {
         return;
     };
-    let Ok(request) = AgentRequest::encode(&AgentFileTouched {
+    let Ok(request) = AgentRequest::try_from(AgentPayload(&AgentFileTouched {
         anchor: shared.0.anchor,
         path: event.path.clone(),
         line: event.line,
         col: None,
         end_col: None,
         kind: event.kind,
-    }) else {
+    })) else {
         return;
     };
     shared.0.emit(ServiceMessage::AgentRequest {

@@ -7,8 +7,8 @@ use tokio::sync::broadcast;
 use tokio::sync::{Mutex, mpsc, oneshot};
 use vmux_api::browser::AgentOpenBrowser;
 use vmux_api::protocol::{
-    AGENT_QUERY_TIMEOUT, AGENT_REQUEST_TIMEOUT, AgentCommandResult, AgentRequest, AgentRequestId,
-    ProcessId, ServiceMessage,
+    AGENT_QUERY_TIMEOUT, AGENT_REQUEST_TIMEOUT, AgentCommandResult, AgentPayload, AgentRequest,
+    AgentRequestId, ProcessId, ServiceMessage,
 };
 
 pub type AgentCommandResponses = PendingResponses<AgentRequestId, AgentCommandResult>;
@@ -172,7 +172,7 @@ impl AgentBroker {
         anchor: Option<ProcessId>,
         request: AgentRequest,
     ) -> Result<AgentCommandResult, String> {
-        if let Some(browser) = request.decode::<AgentOpenBrowser>()? {
+        if let Some(browser) = AgentPayload::<Option<AgentOpenBrowser>>::try_from(&request)?.0 {
             let target = {
                 let mut browsers = self.browsers.lock().await;
                 if let Some(source) = browser.source.as_deref() {
@@ -294,10 +294,10 @@ mod tests {
         broker.subscribe_browser(&owner).await;
         broker.attach_browser("source", &owner).await;
         let request_id = AgentRequestId::new();
-        let request = AgentRequest::encode(&AgentOpenBrowser {
+        let request = AgentRequest::try_from(AgentPayload(&AgentOpenBrowser {
             url: "https://example.test/auth".into(),
             source: Some("source".into()),
-        })
+        }))
         .unwrap();
         let sender = broker.clone();
         let task = tokio::spawn(async move { sender.command(request_id, None, request).await });
@@ -324,10 +324,10 @@ mod tests {
         let broker = AgentBroker::start();
         let (other, mut receiver) = mpsc::unbounded_channel();
         broker.subscribe_browser(&other).await;
-        let request = AgentRequest::encode(&AgentOpenBrowser {
+        let request = AgentRequest::try_from(AgentPayload(&AgentOpenBrowser {
             url: "https://example.test/auth".into(),
             source: Some("missing".into()),
-        })
+        }))
         .unwrap();
         let result = broker.command(AgentRequestId::new(), None, request).await;
         assert!(
@@ -347,10 +347,10 @@ mod tests {
         broker.attach_browser("source", &second).await;
         broker.detach_browser("source", &first).await;
         let request_id = AgentRequestId::new();
-        let request = AgentRequest::encode(&AgentOpenBrowser {
+        let request = AgentRequest::try_from(AgentPayload(&AgentOpenBrowser {
             url: "https://example.test/auth".into(),
             source: Some("source".into()),
-        })
+        }))
         .unwrap();
         let sender = broker.clone();
         let task = tokio::spawn(async move { sender.command(request_id, None, request).await });

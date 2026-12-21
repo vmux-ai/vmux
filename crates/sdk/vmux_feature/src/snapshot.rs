@@ -17,17 +17,6 @@ pub struct Document {
 }
 
 impl Document {
-    pub fn decode(bytes: &[u8]) -> Result<Self, String> {
-        if bytes.len() > 65536 {
-            return Err("feature snapshot exceeds 64 KiB".into());
-        }
-        let document: Self = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
-        if document.flags.len() > 128 {
-            return Err("too many feature flags".into());
-        }
-        Ok(document)
-    }
-
     #[cfg(any(feature = "ecs", test))]
     pub(crate) fn fingerprint(&self) -> [u8; 32] {
         let mut digest = Sha256::new();
@@ -108,6 +97,21 @@ impl Document {
             }
         }
         true
+    }
+}
+
+impl TryFrom<&[u8]> for Document {
+    type Error = String;
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
+        if bytes.len() > 65536 {
+            return Err("feature snapshot exceeds 64 KiB".into());
+        }
+        let document: Self = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+        if document.flags.len() > 128 {
+            return Err("too many feature flags".into());
+        }
+        Ok(document)
     }
 }
 
@@ -214,8 +218,8 @@ mod tests {
     fn legacy_and_typed_boolean_snapshots_share_one_configuration_and_fingerprint() {
         let legacy = r#"{"schema_version":1,"environment":"production","revision":1,"issued_at":1000,"valid_until":1100,"flags":{"account.cloud":true}}"#;
         let typed = r#"{"schema_version":2,"environment":"production","revision":1,"issued_at":1000,"valid_until":1100,"flags":{"account.cloud":{"value":{"Boolean":true}}}}"#;
-        let first = Document::decode(legacy.as_bytes()).unwrap();
-        let second = Document::decode(typed.as_bytes()).unwrap();
+        let first = Document::try_from(legacy.as_bytes()).unwrap();
+        let second = Document::try_from(typed.as_bytes()).unwrap();
         assert_eq!(first.flags, second.flags);
         assert_eq!(first.fingerprint(), second.fingerprint());
         assert!(first.is_valid("production", 1000));
@@ -229,7 +233,7 @@ mod tests {
             legacy.replace("\"schema_version\":1", "\"schema_version\":2"),
             typed.replace("\"schema_version\":2", "\"schema_version\":1"),
         ] {
-            assert!(Document::decode(invalid.as_bytes()).is_err());
+            assert!(Document::try_from(invalid.as_bytes()).is_err());
         }
     }
 
@@ -248,10 +252,10 @@ mod tests {
                 "e.json":{"value":{"Json":{"nested":[true,"value",1]}}}
             }
         }"#;
-        let document = Document::decode(source.as_bytes()).unwrap();
+        let document = Document::try_from(source.as_bytes()).unwrap();
         assert!(document.is_valid("development", 1000));
         let bytes = serde_json::to_vec(&document).unwrap();
-        let restored = Document::decode(&bytes).unwrap();
+        let restored = Document::try_from(bytes.as_slice()).unwrap();
         assert_eq!(restored, document);
         assert_eq!(restored.fingerprint(), document.fingerprint());
         let encoded: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -273,7 +277,7 @@ mod tests {
             valid.replace("\"value\":{\"Boolean\":false}", "\"value\":{\"Boolean\":false},\"unknown\":true"),
             valid.replace("\"value\":{\"Boolean\":false}", "\"value\":{\"Boolean\":false},\"rules\":[{\"value\":{\"String\":\"on\"}}]"),
         ] {
-            assert!(Document::decode(invalid.as_bytes()).is_err());
+            assert!(Document::try_from(invalid.as_bytes()).is_err());
         }
     }
 
@@ -287,14 +291,14 @@ mod tests {
             let body = format!(
                 r#"{{"schema_version":1,"environment":"production","revision":1,"issued_at":1000,"valid_until":1100,"flags":{flags}}}"#
             );
-            assert!(Document::decode(body.as_bytes()).is_err());
+            assert!(Document::try_from(body.as_bytes()).is_err());
         }
     }
 
     #[test]
     fn unsupported_expired_or_unbounded_documents_never_become_valid() {
         let source = r#"{"schema_version":1,"environment":"production","revision":1,"issued_at":1000,"valid_until":1100,"flags":{"account.cloud":true}}"#;
-        let document = Document::decode(source.as_bytes()).unwrap();
+        let document = Document::try_from(source.as_bytes()).unwrap();
         assert!(document.is_valid("production", 1000));
         assert!(!document.is_valid("staging", 1000));
         assert!(!document.is_valid("production", 1100));
@@ -302,12 +306,13 @@ mod tests {
         for (field, value) in [("revision", 0), ("valid_until", 4601)] {
             let mut invalid: serde_json::Value = serde_json::from_str(source).unwrap();
             invalid[field] = value.into();
-            let invalid = Document::decode(&serde_json::to_vec(&invalid).unwrap()).unwrap();
+            let invalid =
+                Document::try_from(serde_json::to_vec(&invalid).unwrap().as_slice()).unwrap();
             assert!(!invalid.is_valid("production", 1000));
         }
-        assert!(Document::decode(&vec![b' '; 65537]).is_err());
+        assert!(Document::try_from(vec![b' '; 65537].as_slice()).is_err());
         assert!(
-            Document::decode(
+            Document::try_from(
                 source
                     .replace("\"schema_version\":1", "\"schema_version\":3")
                     .as_bytes()

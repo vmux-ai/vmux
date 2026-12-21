@@ -153,7 +153,10 @@ impl Fixture {
             vmux_feature::flag::Context::installation("device-a"),
         ));
         self.app.world_mut().write_message(vmux_feature::Tick(1000));
-        let document = vmux_feature::snapshot::Document::decode(br#"{"schema_version":1,"environment":"development","revision":1,"issued_at":1000,"valid_until":2000,"flags":{"profile.sync":true}}"#).unwrap();
+        let document = vmux_feature::snapshot::Document::try_from(
+            br#"{"schema_version":1,"environment":"development","revision":1,"issued_at":1000,"valid_until":2000,"flags":{"profile.sync":true}}"#.as_slice(),
+        )
+        .unwrap();
         self.app.world_mut().write_message(vmux_feature::Receive {
             receipt: None,
             provider,
@@ -184,7 +187,7 @@ impl Fixture {
             receipt: None,
             provider,
             generation: 0,
-            document: vmux_feature::snapshot::Document::decode(&bytes).unwrap(),
+            document: vmux_feature::snapshot::Document::try_from(bytes.as_slice()).unwrap(),
             source: vmux_feature::flag::Source::Cloud,
         });
         self.app.update();

@@ -77,8 +77,12 @@ fn ui_addition_and_legacy_agent_removal_share_the_canonical_messages() {
         id: "remove@1".into(),
         body: format!(r#"{{"uuid":"{}"}}"#, saved.unwrap()).into_bytes(),
     };
-    app.world_mut()
-        .write_message(legacy.decode::<BookmarkRemoveUiRequest>().unwrap().unwrap());
+    app.world_mut().write_message(
+        vmux_api::protocol::AgentPayload::<Option<BookmarkRemoveUiRequest>>::try_from(&legacy)
+            .unwrap()
+            .0
+            .unwrap(),
+    );
     app.update();
     let world = app.world_mut();
     let remaining = world

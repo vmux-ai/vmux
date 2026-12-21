@@ -3,7 +3,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use serde::Deserialize;
 use vmux_api::inspect::{TraceBoundary, TraceQuery, WorldInspectQuery};
-use vmux_api::protocol::{AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage};
+use vmux_api::protocol::{
+    AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage,
+};
 use vmux_ecs::service::ServiceRequest;
 use vmux_inspect::{
     InspectDiffPrepareRequest, InspectEntityRequest, InspectGraphRequest, InspectResourceRequest,
@@ -185,7 +187,9 @@ fn runtimes(mut commands: Commands, calls: Query<Entity, AddedTool<InspectRuntim
     for entity in &calls {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::encode(&AgentInspectRuntimes)));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+                &AgentInspectRuntimes,
+            ))));
     }
 }
 
@@ -193,7 +197,9 @@ fn graph(mut commands: Commands, calls: Query<Entity, AddedTool<InspectGraphTool
     for entity in &calls {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::encode(&AgentInspectGraph)));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+                &AgentInspectGraph,
+            ))));
     }
 }
 
@@ -204,13 +210,15 @@ fn world(
     for (entity, args) in &calls {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::encode(&AgentInspectWorld {
-                search: args.search.clone().unwrap_or_default(),
-                component: args.component.clone(),
-                plugin: args.plugin.clone(),
-                offset: args.offset.unwrap_or(0),
-                limit: args.limit.unwrap_or(100),
-            })));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+                &AgentInspectWorld {
+                    search: args.search.clone().unwrap_or_default(),
+                    component: args.component.clone(),
+                    plugin: args.plugin.clone(),
+                    offset: args.offset.unwrap_or(0),
+                    limit: args.limit.unwrap_or(100),
+                },
+            ))));
     }
 }
 
@@ -221,10 +229,12 @@ fn entity(
     for (entity, args) in &calls {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::encode(&AgentInspectEntity {
-                entity: args.entity,
-                resource: args.resource.clone(),
-            })));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+                &AgentInspectEntity {
+                    entity: args.entity,
+                    resource: args.resource.clone(),
+                },
+            ))));
     }
 }
 
@@ -235,10 +245,12 @@ fn snapshot(
     for (entity, args) in &calls {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::encode(&AgentInspectSnapshot {
-                capture: args.capture.unwrap_or(false),
-                label: args.label.clone(),
-            })));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+                &AgentInspectSnapshot {
+                    capture: args.capture.unwrap_or(false),
+                    label: args.label.clone(),
+                },
+            ))));
     }
 }
 
@@ -249,10 +261,12 @@ fn diff(
     for (entity, args) in &calls {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::encode(&AgentInspectDiff {
-                before: args.before.clone(),
-                after: args.after.clone(),
-            })));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+                &AgentInspectDiff {
+                    before: args.before.clone(),
+                    after: args.after.clone(),
+                },
+            ))));
     }
 }
 
@@ -263,16 +277,18 @@ fn trace(
     for (entity, args) in &calls {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::encode(&AgentInspectTrace {
-                recording: args.recording,
-                clear: args.clear.unwrap_or(false),
-                boundary: args.boundary.clone(),
-                search: args.search.clone().unwrap_or_default(),
-                entity: args.entity,
-                from_seq: args.from_seq,
-                to_seq: args.to_seq,
-                limit: args.limit.unwrap_or(200),
-            })));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+                &AgentInspectTrace {
+                    recording: args.recording,
+                    clear: args.clear.unwrap_or(false),
+                    boundary: args.boundary.clone(),
+                    search: args.search.clone().unwrap_or_default(),
+                    entity: args.entity,
+                    from_seq: args.from_seq,
+                    to_seq: args.to_seq,
+                    limit: args.limit.unwrap_or(200),
+                },
+            ))));
     }
 }
 

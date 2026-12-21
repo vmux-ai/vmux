@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use bevy::ecs::system::{SystemParam, SystemState};
 use bevy::prelude::*;
-use vmux_api::protocol::{AgentCommandResult, ProcessId};
+use vmux_api::protocol::{AgentCommandResult, AgentPayload, ProcessId};
 use vmux_api::target::TargetSpec;
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentReply, AgentRequestApplySet, AgentRequestBlocked, AgentRequestReady,
@@ -38,15 +38,15 @@ struct ReceivedRun(AgentRequestReady);
 
 impl From<&ReceivedRun> for Option<(AgentRun, bool)> {
     fn from(received: &ReceivedRun) -> Self {
-        if let Ok(Some(payload)) = received.0.request.decode::<AgentRun>() {
+        if let Ok(AgentPayload(Some(payload))) =
+            AgentPayload::<Option<AgentRun>>::try_from(&received.0.request)
+        {
             return Some((payload, false));
         }
-        let payload = received
-            .0
-            .request
-            .decode::<AgentRunWithPlacementOverride>()
-            .ok()
-            .flatten()?;
+        let payload =
+            AgentPayload::<Option<AgentRunWithPlacementOverride>>::try_from(&received.0.request)
+                .ok()?
+                .0?;
         Some((payload.0, true))
     }
 }

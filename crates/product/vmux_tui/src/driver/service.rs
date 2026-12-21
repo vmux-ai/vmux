@@ -10,8 +10,8 @@ use tokio::sync::mpsc as tokio_mpsc;
 use tokio::task::JoinHandle;
 use vmux_acp::AcpServicePlugin;
 use vmux_api::protocol::{
-    AgentCommandResult, AgentRequest, AgentRequestId, AgentTuiWindowOpen, ClientMessage, ProcessId,
-    ServiceMessage,
+    AgentCommandResult, AgentPayload, AgentRequest, AgentRequestId, AgentTuiWindowOpen,
+    ClientMessage, ProcessId, ServiceMessage,
 };
 use vmux_api::session::ClientOpId;
 use vmux_ecs::TokioRuntime;
@@ -122,7 +122,7 @@ impl ServiceDriver {
             conn.send(&ClientMessage::AgentRequest {
                 request_id,
                 anchor,
-                request: AgentRequest::encode(&payload)?,
+                request: AgentRequest::try_from(AgentPayload(&payload))?,
             })
             .await
             .map_err(|error| error.to_string())?;

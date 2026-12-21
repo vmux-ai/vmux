@@ -4,9 +4,9 @@ use bevy_ecs::prelude::{Bundle, Component};
 use tokio::runtime::Handle;
 use tokio::sync::{broadcast, mpsc};
 use vmux_api::protocol::{
-    AgentProcessCommandExit, AgentProcessRunCompletion, AgentQueryResult, AgentReadProcessOutput,
-    AgentReadProcessTranscript, AgentRequest, AgentRequestId, AgentResolveTarget, ProcessId,
-    ResolvedTarget, ServiceMessage,
+    AgentPayload, AgentProcessCommandExit, AgentProcessRunCompletion, AgentQueryResult,
+    AgentReadProcessOutput, AgentReadProcessTranscript, AgentRequest, AgentRequestId,
+    AgentResolveTarget, ProcessId, ResolvedTarget, ServiceMessage,
 };
 use vmux_api::target::TargetSpec;
 use vmux_process::{CaptureOptions, ProcessRuntime};
@@ -79,9 +79,9 @@ impl<'a> AcpServiceOps<'a> {
         if let Some(pid) = spec.bare_process_id() {
             return Ok(pid);
         }
-        let resolve_query = AgentRequest::encode(&AgentResolveTarget {
+        let resolve_query = AgentRequest::try_from(AgentPayload(&AgentResolveTarget {
             target: raw_target.to_string(),
-        })?;
+        }))?;
         match self
             .0
             .broker
@@ -128,7 +128,8 @@ impl<'a> AcpServiceOps<'a> {
         request_id: AgentRequestId,
         request: &AgentRequest,
     ) -> Result<Option<ServiceMessage>, String> {
-        if let Some(request) = request.decode::<AgentReadProcessOutput>()? {
+        if let Some(request) = AgentPayload::<Option<AgentReadProcessOutput>>::try_from(request)?.0
+        {
             let process_id = match (request.process_id, request.target.as_deref()) {
                 (Some(pid), _) => Ok(pid),
                 (None, Some(raw_target)) => self.resolve_target_process(raw_target).await,
@@ -165,7 +166,9 @@ impl<'a> AcpServiceOps<'a> {
                 AgentQueryResult::text(request_id, content),
             )));
         }
-        if let Some(request) = request.decode::<AgentReadProcessTranscript>()? {
+        if let Some(request) =
+            AgentPayload::<Option<AgentReadProcessTranscript>>::try_from(request)?.0
+        {
             return Ok(Some(ServiceMessage::AgentQueryResult(
                 AgentQueryResult::text(
                     request_id,
@@ -173,7 +176,8 @@ impl<'a> AcpServiceOps<'a> {
                 ),
             )));
         }
-        if let Some(request) = request.decode::<AgentProcessCommandExit>()? {
+        if let Some(request) = AgentPayload::<Option<AgentProcessCommandExit>>::try_from(request)?.0
+        {
             let result = self
                 .0
                 .processes
@@ -189,7 +193,9 @@ impl<'a> AcpServiceOps<'a> {
                 AgentQueryResult::text(request_id, result),
             )));
         }
-        if let Some(request) = request.decode::<AgentProcessRunCompletion>()? {
+        if let Some(request) =
+            AgentPayload::<Option<AgentProcessRunCompletion>>::try_from(request)?.0
+        {
             let result = self
                 .0
                 .processes

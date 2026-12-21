@@ -78,6 +78,23 @@ impl ToolsManifest {
     }
 }
 
+impl TryFrom<&ToolsManifest> for String {
+    type Error = String;
+
+    fn try_from(manifest: &ToolsManifest) -> Result<Self, Self::Error> {
+        let mut manifest = manifest.clone();
+        manifest.version = ToolsManifest::VERSION;
+        ToolsManifestMut(&mut manifest).normalize();
+        let pretty = ron::ser::PrettyConfig::new()
+            .struct_names(false)
+            .separate_tuple_members(true);
+        let mut source =
+            ron::ser::to_string_pretty(&manifest, pretty).map_err(|error| error.to_string())?;
+        source.push('\n');
+        Ok(source)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct ToolsManifestOps<'a>(pub &'a ToolsManifest);
 
@@ -99,21 +116,8 @@ impl ToolsManifestOps<'_> {
             .collect()
     }
 
-    pub fn encode(self) -> Result<String, String> {
-        let mut manifest = self.0.clone();
-        manifest.version = ToolsManifest::VERSION;
-        ToolsManifestMut(&mut manifest).normalize();
-        let pretty = ron::ser::PrettyConfig::new()
-            .struct_names(false)
-            .separate_tuple_members(true);
-        let mut source =
-            ron::ser::to_string_pretty(&manifest, pretty).map_err(|error| error.to_string())?;
-        source.push('\n');
-        Ok(source)
-    }
-
     pub fn write_to(self, path: &Path) -> Result<(), String> {
-        let source = self.encode()?;
+        let source = String::try_from(self.0)?;
         vmux_path::AtomicFile::write(path, source.as_bytes()).map_err(|error| error.to_string())
     }
 

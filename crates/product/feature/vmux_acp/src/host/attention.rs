@@ -6,7 +6,7 @@ use bevy_time::Real;
 use bevy_time::prelude::*;
 #[cfg(test)]
 use vmux_api::protocol::AgentRequest;
-use vmux_api::protocol::{AgentTurnEnded, ProcessId};
+use vmux_api::protocol::{AgentPayload, AgentTurnEnded, ProcessId};
 use vmux_ecs::agent::AgentRequestReady;
 use vmux_ecs::notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify};
 use vmux_ecs::service::ServiceMessageSet;
@@ -188,7 +188,9 @@ fn handle_turn_ended(
     mut attention: MessageWriter<AgentAttention>,
 ) {
     for request in reader.read() {
-        let Ok(Some(command)) = request.request.decode::<AgentTurnEnded>() else {
+        let Ok(AgentPayload(Some(command))) =
+            AgentPayload::<Option<AgentTurnEnded>>::try_from(&request.request)
+        else {
             continue;
         };
         let anchor = &command.anchor;
@@ -284,7 +286,8 @@ mod tests {
                         sid: None,
                         anchor: Some(anchor),
                     },
-                    request: AgentRequest::encode(&AgentTurnEnded { anchor }).unwrap(),
+                    request: AgentRequest::try_from(AgentPayload(&AgentTurnEnded { anchor }))
+                        .unwrap(),
                 });
         }
 

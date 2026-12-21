@@ -108,7 +108,7 @@ fn receive(
             if response.status == 304 && pending.conditional && lease.available {
                 success = true;
             } else if response.status == 200
-                && let Ok(document) = Document::decode(&response.bytes)
+                && let Ok(document) = Document::try_from(response.bytes.as_slice())
             {
                 commands.entity(provider).insert(Candidate {
                     receipt: entity,

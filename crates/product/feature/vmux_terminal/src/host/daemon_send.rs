@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use vmux_api::protocol::{
-    AgentCommandResult, AgentRequest, AgentRequestId, ClientMessage, ProcessId, ProcessInfo,
-    ServiceMessage,
+    AgentCommandResult, AgentPayload, AgentRequest, AgentRequestId, ClientMessage, ProcessId,
+    ProcessInfo, ServiceMessage,
 };
 use vmux_transport::service::ServiceConnection;
 
@@ -29,12 +29,12 @@ impl DaemonTerminalSend {
 
     async fn send_desktop(&self) -> Result<String, String> {
         let text = String::from_utf8(self.bytes.clone()).unwrap_or_default();
-        let request = AgentRequest::encode(&AgentTerminalSend {
+        let request = AgentRequest::try_from(AgentPayload(&AgentTerminalSend {
             text,
             terminal: self.terminal.clone(),
             target: self.target.clone(),
             raw_bytes: Some(self.bytes.clone()),
-        })?;
+        }))?;
         let request_id = AgentRequestId::new();
         let timeout = Duration::from_secs(65);
         let conn = tokio::time::timeout(

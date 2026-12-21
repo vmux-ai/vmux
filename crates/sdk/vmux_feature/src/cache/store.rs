@@ -201,7 +201,7 @@ fn restore(
             {
                 continue;
             }
-            if let Ok(document) = crate::snapshot::Document::decode(&artifact.bytes)
+            if let Ok(document) = crate::snapshot::Document::try_from(artifact.bytes.as_slice())
                 && document.is_valid(environment.as_str(), now.0)
             {
                 received.write(Receive {

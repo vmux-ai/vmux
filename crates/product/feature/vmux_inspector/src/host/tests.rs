@@ -13,7 +13,7 @@ use vmux_api::inspect::{
 use vmux_api::inspect::{
     EntityDetail, InspectRemoteRequest, InspectRemoteResponse, WorldPage, WorldSummary,
 };
-use vmux_api::protocol::{AgentRequest, AgentRequestId, ClientMessage};
+use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId, ClientMessage};
 use vmux_ecs::NewTabRequest;
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{
@@ -213,7 +213,7 @@ fn snapshot_capture_and_tool_queries_work_through_shared_contracts() {
     let request_id = AgentRequestId::new();
     app.world_mut().write_message(ToolQueryRequest {
         request_id,
-        query: AgentRequest::encode(&AgentInspectGraph).expect("encode"),
+        query: AgentRequest::try_from(AgentPayload(&AgentInspectGraph)).expect("encode"),
     });
     app.update();
 
@@ -661,10 +661,10 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
     });
     app.world_mut().write_message(ToolQueryRequest {
         request_id: AgentRequestId([7; 16]),
-        query: AgentRequest::encode(&super::tool::dispatch::AgentInspectSnapshot {
+        query: AgentRequest::try_from(AgentPayload(&super::tool::dispatch::AgentInspectSnapshot {
             capture: true,
             label: Some("agent-capture".into()),
-        })
+        }))
         .unwrap(),
     });
     app.update();

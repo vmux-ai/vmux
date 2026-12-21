@@ -4,7 +4,7 @@ use bevy::tasks::{IoTaskPool, Task};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_api::protocol::{
-    AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, JsonValue,
+    AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, JsonValue,
 };
 use vmux_ecs::profile::McpCredentials;
 use vmux_ecs::service::ServiceRequest;
@@ -71,10 +71,10 @@ fn tools(
 ) {
     for (entity, anchor, input) in &requests {
         let request = ProcessAnchor::required(anchor, "connector_tools").and_then(|anchor| {
-            AgentRequest::encode(&AgentConnectorTools {
+            AgentRequest::try_from(AgentPayload(&AgentConnectorTools {
                 anchor,
                 connector: input.connector.clone(),
-            })
+            }))
         });
         commands.entity(entity).insert(ToolQuery(request));
     }
@@ -92,12 +92,12 @@ fn call(
             if !input.arguments.is_object() || input.name.trim().is_empty() {
                 return Err("connector_call requires a tool name and object arguments".to_string());
             }
-            AgentRequest::encode(&AgentConnectorCall {
+            AgentRequest::try_from(AgentPayload(&AgentConnectorCall {
                 anchor,
                 connector: input.connector.clone(),
                 name: input.name.clone(),
                 arguments: JsonValue::from(input.arguments.clone()),
-            })
+            }))
         });
         commands.entity(entity).insert(ToolQuery(request));
     }
@@ -278,10 +278,10 @@ mod tests {
         for id in [None, Some("github".to_string())] {
             app.world_mut().write_message(vmux_tool::ToolQueryRequest {
                 request_id: AgentRequestId::new(),
-                query: AgentRequest::encode(&AgentConnectorTools {
+                query: AgentRequest::try_from(AgentPayload(&AgentConnectorTools {
                     anchor,
                     connector: id,
-                })
+                }))
                 .unwrap(),
             });
         }

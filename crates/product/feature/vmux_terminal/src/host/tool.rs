@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use serde::Deserialize;
-use vmux_api::protocol::{AgentReadProcessOutput, AgentRequest, ProcessId};
+use vmux_api::protocol::{AgentPayload, AgentReadProcessOutput, AgentRequest, ProcessId};
 use vmux_api::target::TargetSpec;
 use vmux_ecs::{HostShell, ProcessAnchor};
 use vmux_feature::manifest::FeaturePlugin;
@@ -220,9 +220,9 @@ fn run(
                     ));
                 } else {
                     let request = if placement_override {
-                        AgentRequest::encode(&AgentRunWithPlacementOverride(run))
+                        AgentRequest::try_from(AgentPayload(&AgentRunWithPlacementOverride(run)))
                     } else {
-                        AgentRequest::encode(&run)
+                        AgentRequest::try_from(AgentPayload(&run))
                     };
                     commands.entity(entity).insert(ToolCommand(request));
                 }
@@ -250,7 +250,7 @@ fn read(mut commands: Commands, requests: Query<(Entity, &ReadTerminal), AddedTo
             Err("read_terminal accepts either terminal or target, not both".to_string())
         } else if let Some(raw_terminal) = terminal {
             match raw_terminal.parse() {
-                Ok(process_id) => AgentRequest::encode(&AgentReadProcessOutput {
+                Ok(process_id) => AgentRequest::try_from(AgentPayload(&AgentReadProcessOutput {
                     process_id: Some(process_id),
                     target: None,
                     start_line: args.start_line,
@@ -258,7 +258,7 @@ fn read(mut commands: Commands, requests: Query<(Entity, &ReadTerminal), AddedTo
                     escape_sequences: args.escape_sequences,
                     join_lines: args.join_lines,
                     alternate_screen: args.alternate_screen,
-                }),
+                })),
                 Err(_) => Err("read.terminal must be a valid terminal id".to_string()),
             }
         } else if let Some(raw_target) = target {
@@ -267,7 +267,7 @@ fn read(mut commands: Commands, requests: Query<(Entity, &ReadTerminal), AddedTo
                     Some(pid) => (Some(pid), None),
                     None => (None, Some(raw_target.to_string())),
                 };
-                AgentRequest::encode(&AgentReadProcessOutput {
+                AgentRequest::try_from(AgentPayload(&AgentReadProcessOutput {
                     process_id,
                     target,
                     start_line: args.start_line,
@@ -275,7 +275,7 @@ fn read(mut commands: Commands, requests: Query<(Entity, &ReadTerminal), AddedTo
                     escape_sequences: args.escape_sequences,
                     join_lines: args.join_lines,
                     alternate_screen: args.alternate_screen,
-                })
+                }))
             })
         } else {
             Err("read_terminal requires terminal or target".to_string())
@@ -341,12 +341,12 @@ fn dispatch(
                 return Err("terminal_send.text is empty".to_string());
             }
             let text = String::from_utf8(raw.clone()).unwrap_or_default();
-            AgentRequest::encode(&AgentTerminalSend {
+            AgentRequest::try_from(AgentPayload(&AgentTerminalSend {
                 text,
                 terminal,
                 target,
                 raw_bytes: Some(raw),
-            })
+            }))
         });
         commands.entity(entity).insert(ToolCommand(command));
     }

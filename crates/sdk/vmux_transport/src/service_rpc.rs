@@ -123,7 +123,7 @@ mod tests {
     use super::*;
     use crate::service::ServiceCodec;
     use tokio::io::BufReader;
-    use vmux_api::protocol::AgentListCommands;
+    use vmux_api::protocol::{AgentListCommands, AgentPayload};
 
     #[tokio::test]
     async fn command_on_and_query_on_skip_unrelated_frames_and_return_matching_responses() {
@@ -195,7 +195,7 @@ mod tests {
         let timeout = Duration::from_secs(5);
         let cmd = ServiceRpc::command_on(
             &connection,
-            AgentRequest::encode(&AgentListCommands).unwrap(),
+            AgentRequest::try_from(AgentPayload(&AgentListCommands)).unwrap(),
             None,
             timeout,
         )
@@ -205,7 +205,7 @@ mod tests {
 
         let query = ServiceRpc::query_on(
             &connection,
-            AgentRequest::encode(&AgentListCommands).unwrap(),
+            AgentRequest::try_from(AgentPayload(&AgentListCommands)).unwrap(),
             timeout,
         )
         .await

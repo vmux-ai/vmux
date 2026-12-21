@@ -368,7 +368,7 @@ impl Stored<'_, '_> {
             if owner.parent() == store {
                 envelope.snapshots.push(SavedSnapshot {
                     identity: artifact.identity.clone(),
-                    document: crate::snapshot::Document::decode(&artifact.bytes)?,
+                    document: crate::snapshot::Document::try_from(artifact.bytes.as_slice())?,
                 });
             }
         }

@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{IntoScheduleConfigs, Message, MessageReader, MessageWriter};
-use vmux_api::protocol::AgentCommandResult;
+use vmux_api::protocol::{AgentCommandResult, AgentPayload};
 
 use super::{
     AgentCommandResponse, AgentReply, AgentRequestDispatchPlugin, AgentRequestInput,
@@ -109,15 +109,15 @@ fn route_requests<T>(
     T: vmux_api::AgentRequestContract + serde::de::DeserializeOwned + Send + Sync,
 {
     for request in requests.read() {
-        match request.0.request.decode::<T>() {
-            Ok(Some(payload)) => {
+        match AgentPayload::<Option<T>>::try_from(&request.0.request) {
+            Ok(AgentPayload(Some(payload))) => {
                 routed.write(AgentRequestMessage {
                     reply: AgentReply::new(request.request_id),
                     origin: request.origin.clone(),
                     payload,
                 });
             }
-            Ok(None) => {}
+            Ok(AgentPayload(None)) => {}
             Err(message) => {
                 responses.write(
                     AgentReply::new(request.request_id)

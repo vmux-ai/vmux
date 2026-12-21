@@ -227,6 +227,7 @@ fn release_requests(
 #[cfg(test)]
 mod dispatch_tests {
     use bevy_ecs::message::{MessageCursor, Messages};
+    use vmux_api::protocol::AgentPayload;
 
     use super::*;
 
@@ -257,10 +258,10 @@ mod dispatch_tests {
                     sid: sid.map(str::to_string),
                     anchor,
                 },
-                request: AgentRequest::encode(&vmux_api::protocol::AgentNotify {
+                request: AgentRequest::try_from(AgentPayload(&vmux_api::protocol::AgentNotify {
                     title: None,
                     body: None,
-                })
+                }))
                 .unwrap(),
             });
             request_id

@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
-use vmux_api::protocol::{AgentQueryResult, AgentRequest, ClientMessage, JsonValue};
+use vmux_api::protocol::{AgentPayload, AgentQueryResult, AgentRequest, ClientMessage, JsonValue};
 use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliToolSet};
 use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
@@ -63,7 +63,9 @@ fn get_settings(mut commands: Commands, calls: Query<Entity, AddedTool<GetSettin
     for request in &calls {
         commands
             .entity(request)
-            .insert(ToolQuery(AgentRequest::encode(&AgentGetSettings)));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+                &AgentGetSettings,
+            ))));
     }
 }
 
@@ -75,10 +77,10 @@ fn update_settings(
         let command = if args.path.trim().is_empty() {
             Err("update_settings.path is empty".to_string())
         } else {
-            AgentRequest::encode(&AgentUpdateSettings {
+            AgentRequest::try_from(AgentPayload(&AgentUpdateSettings {
                 path: args.path.clone(),
                 value: JsonValue::from(args.value.clone()),
-            })
+            }))
         };
         commands.entity(entity).insert(ToolCommand(command));
     }

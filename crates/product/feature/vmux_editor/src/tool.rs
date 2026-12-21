@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use url::Url;
-use vmux_api::protocol::{AgentRequest, ProcessId};
+use vmux_api::protocol::{AgentPayload, AgentRequest, ProcessId};
 use vmux_api::target::TargetSpec;
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::{AgentOpenBeside, AgentPaneDirection};
@@ -99,13 +99,13 @@ fn open_file(
                         };
                         let canonical = execution.scoped_path(&requested, "open_file").await?;
                         let url = OpenFileTarget::file_url(&canonical)?;
-                        let command = AgentRequest::encode(&AgentOpenBeside {
+                        let command = AgentRequest::try_from(AgentPayload(&AgentOpenBeside {
                             anchor,
                             target: target.clone(),
                             direction,
                             url,
                             focus,
-                        })?;
+                        }))?;
                         execution.send(command).await
                     }));
             }
@@ -113,13 +113,13 @@ fn open_file(
                 let command = OpenFileTarget::scoped_cwd_path(&requested)
                     .and_then(|canonical| OpenFileTarget::file_url(&canonical))
                     .and_then(|url| {
-                        AgentRequest::encode(&AgentOpenBeside {
+                        AgentRequest::try_from(AgentPayload(&AgentOpenBeside {
                             anchor,
                             target,
                             direction: args.direction.map(AgentPaneDirection::from),
                             url,
                             focus: args.focus,
-                        })
+                        }))
                     });
                 commands.entity(entity).insert(ToolCommand(command));
             }
@@ -196,10 +196,12 @@ impl FileToolExecution<'_> {
                 .map_err(|error| format!("cannot resolve current directory: {error}"));
         }
         let result = ServiceRpc::new(self.profile.map(str::to_string), Duration::from_secs(60))
-            .query(AgentRequest::encode(&AgentWorkingDirectory {
-                anchor: self.anchor,
-                target: self.target.map(str::to_string),
-            })?)
+            .query(AgentRequest::try_from(AgentPayload(
+                &AgentWorkingDirectory {
+                    anchor: self.anchor,
+                    target: self.target.map(str::to_string),
+                },
+            ))?)
             .await?;
         if result.is_error {
             return Err(result.content);

@@ -1,7 +1,9 @@
 use crate::settings::{TerminalSettings, TerminalTheme};
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
-use vmux_api::protocol::{AgentCommandResult, AgentRequest, AgentRequestId, ProcessId};
+use vmux_api::protocol::{
+    AgentCommandResult, AgentPayload, AgentRequest, AgentRequestId, ProcessId,
+};
 use vmux_api::terminal::CursorStyle;
 use vmux_ecs::AgentPaneDirection;
 use vmux_ecs::agent::{
@@ -162,7 +164,7 @@ fn agent_run_is_handled_by_the_terminal_feature() {
     app.world_mut().write_message(AgentRequestInput {
         request_id,
         origin: CommandOrigin::User,
-        request: AgentRequest::encode(&AgentRun {
+        request: AgentRequest::try_from(AgentPayload(&AgentRun {
             anchor: Some(ProcessId::new()),
             command: "pwd".to_string(),
             direction: AgentPaneDirection::Right,
@@ -172,7 +174,7 @@ fn agent_run_is_handled_by_the_terminal_feature() {
             terminal: Some(process_id),
             target: None,
             done_marker: None,
-        })
+        }))
         .unwrap(),
     });
 
@@ -257,7 +259,7 @@ fn agent_run_resolves_layout_target_without_anchor() {
     app.world_mut().write_message(AgentRequestInput {
         request_id,
         origin: CommandOrigin::User,
-        request: AgentRequest::encode(&AgentRun {
+        request: AgentRequest::try_from(AgentPayload(&AgentRun {
             anchor: None,
             command: "echo ok".to_string(),
             direction: AgentPaneDirection::Right,
@@ -267,7 +269,7 @@ fn agent_run_resolves_layout_target_without_anchor() {
             terminal: None,
             target: Some("Work:dev.0".to_string()),
             done_marker: None,
-        })
+        }))
         .unwrap(),
     });
     app.update();
@@ -613,7 +615,7 @@ fn run_placement_policy_rejects_override_by_default() {
     fixture.app.world_mut().write_message(AgentRequestInput {
         request_id,
         origin: CommandOrigin::User,
-        request: AgentRequest::encode(&AgentRunWithPlacementOverride(AgentRun {
+        request: AgentRequest::try_from(AgentPayload(&AgentRunWithPlacementOverride(AgentRun {
             anchor: Some(fixture.process),
             command: "pwd".into(),
             direction: AgentPaneDirection::Right,
@@ -623,7 +625,7 @@ fn run_placement_policy_rejects_override_by_default() {
             terminal: None,
             target: None,
             done_marker: None,
-        }))
+        })))
         .unwrap(),
     });
     fixture.app.update();

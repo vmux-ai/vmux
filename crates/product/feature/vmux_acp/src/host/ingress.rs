@@ -330,7 +330,7 @@ fn project_statuses(
 mod tests {
     use super::*;
     use bevy_ecs::system::RunSystemOnce;
-    use vmux_api::protocol::{AgentRequest, AgentRequestId, ServiceMessage};
+    use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId, ServiceMessage};
     use vmux_ecs::service::ServiceInbound;
     use vmux_team::AgentRenameProfile;
 
@@ -482,9 +482,9 @@ mod tests {
             .write_message(ServiceInbound(ServiceMessage::AgentRequest {
                 request_id,
                 anchor: None,
-                request: AgentRequest::encode(&AgentRenameProfile {
+                request: AgentRequest::try_from(AgentPayload(&AgentRenameProfile {
                     name: "Profile".into(),
-                })
+                }))
                 .unwrap(),
             }));
         app.update();

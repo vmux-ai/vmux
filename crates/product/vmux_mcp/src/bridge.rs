@@ -1,7 +1,9 @@
 use std::time::Duration;
 
 use serde_json::Value;
-use vmux_api::protocol::{AgentListCommands, AgentRequest, ProcessId, ServiceMessage};
+use vmux_api::protocol::{
+    AgentListCommands, AgentPayload, AgentRequest, ProcessId, ServiceMessage,
+};
 use vmux_tool::ToolDefinition;
 use vmux_transport::service::{ServiceConnection, ServiceRpc};
 
@@ -39,7 +41,7 @@ impl AgentBridge {
         if let Ok(connection) = ServiceConnection::connect_for_profile(self.0.as_deref()).await
             && let Ok(result) = ServiceRpc::query_on(
                 &connection,
-                AgentRequest::encode(&AgentListCommands)?,
+                AgentRequest::try_from(AgentPayload(&AgentListCommands))?,
                 BRIDGE_RPC_TIMEOUT,
             )
             .await

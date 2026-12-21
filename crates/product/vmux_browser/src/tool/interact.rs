@@ -1,7 +1,7 @@
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs, Query};
 use serde::Deserialize;
-use vmux_api::protocol::AgentRequest;
+use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::ProcessAnchor;
 use vmux_tool::{ToolDispatchSet, ToolQuery};
 
@@ -149,7 +149,7 @@ fn scroll(
         let query = if args.to.is_some() == args.delta.is_some() {
             Err("browser_scroll requires exactly one of `to` or `delta`".to_string())
         } else {
-            AgentRequest::encode(&AgentBrowserScroll {
+            AgentRequest::try_from(AgentPayload(&AgentBrowserScroll {
                 pane: args
                     .target
                     .as_deref()
@@ -160,7 +160,7 @@ fn scroll(
                 delta: args.delta,
                 reference: args.reference,
                 anchor: anchor.map(|anchor| anchor.0),
-            })
+            }))
         };
         commands.entity(entity).insert(ToolQuery(query));
     }
@@ -171,7 +171,7 @@ fn click(
     requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserClickTool), Added<BrowserClickTool>>,
 ) {
     for (entity, anchor, args) in &requests {
-        let query = AgentRequest::encode(&AgentBrowserClick {
+        let query = AgentRequest::try_from(AgentPayload(&AgentBrowserClick {
             pane: args
                 .target
                 .as_deref()
@@ -180,7 +180,7 @@ fn click(
                 .map(str::to_string),
             reference: args.reference,
             anchor: anchor.map(|anchor| anchor.0),
-        });
+        }));
         commands.entity(entity).insert(ToolQuery(query));
     }
 }
@@ -190,7 +190,7 @@ fn fill(
     requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserFillTool), Added<BrowserFillTool>>,
 ) {
     for (entity, anchor, args) in &requests {
-        let query = AgentRequest::encode(&AgentBrowserFill {
+        let query = AgentRequest::try_from(AgentPayload(&AgentBrowserFill {
             pane: args
                 .target
                 .as_deref()
@@ -201,7 +201,7 @@ fn fill(
             value: args.value.clone(),
             submit: args.submit,
             anchor: anchor.map(|anchor| anchor.0),
-        });
+        }));
         commands.entity(entity).insert(ToolQuery(query));
     }
 }
@@ -218,7 +218,7 @@ fn press_key(
         let query = if key.is_empty() {
             Err("browser_press_key.key is empty".to_string())
         } else {
-            AgentRequest::encode(&AgentBrowserPressKey {
+            AgentRequest::try_from(AgentPayload(&AgentBrowserPressKey {
                 pane: args
                     .target
                     .as_deref()
@@ -228,7 +228,7 @@ fn press_key(
                 key: key.to_string(),
                 reference: args.reference,
                 anchor: anchor.map(|anchor| anchor.0),
-            })
+            }))
         };
         commands.entity(entity).insert(ToolQuery(query));
     }
@@ -239,7 +239,7 @@ fn hover(
     requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserHoverTool), Added<BrowserHoverTool>>,
 ) {
     for (entity, anchor, args) in &requests {
-        let query = AgentRequest::encode(&AgentBrowserHover {
+        let query = AgentRequest::try_from(AgentPayload(&AgentBrowserHover {
             pane: args
                 .target
                 .as_deref()
@@ -248,7 +248,7 @@ fn hover(
                 .map(str::to_string),
             reference: args.reference,
             anchor: anchor.map(|anchor| anchor.0),
-        });
+        }));
         commands.entity(entity).insert(ToolQuery(query));
     }
 }
@@ -258,7 +258,7 @@ fn select(
     requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserSelectTool), Added<BrowserSelectTool>>,
 ) {
     for (entity, anchor, args) in &requests {
-        let query = AgentRequest::encode(&AgentBrowserSelect {
+        let query = AgentRequest::try_from(AgentPayload(&AgentBrowserSelect {
             pane: args
                 .target
                 .as_deref()
@@ -268,7 +268,7 @@ fn select(
             reference: args.reference,
             value: args.value.clone(),
             anchor: anchor.map(|anchor| anchor.0),
-        });
+        }));
         commands.entity(entity).insert(ToolQuery(query));
     }
 }

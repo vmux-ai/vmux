@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_window::Window;
 use serde::Deserialize;
 use vmux_api::BinEvent;
-use vmux_api::protocol::{AgentQueryResult, AgentRequest, AgentSpace, ClientMessage};
+use vmux_api::protocol::{AgentPayload, AgentQueryResult, AgentRequest, AgentSpace, ClientMessage};
 use vmux_api::target::TargetSpec;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{Active, Order, ProcessAnchor};
@@ -205,7 +205,7 @@ fn list_spaces(
             .map(str::to_string);
         let query = match target.as_deref().map(TargetSpec::parse) {
             Some(Err(error)) => Err(error),
-            _ => AgentRequest::encode(&AgentListSpaces { target }),
+            _ => AgentRequest::try_from(AgentPayload(&AgentListSpaces { target })),
         };
         commands.entity(request).insert(ToolQuery(query));
     }
@@ -218,9 +218,11 @@ fn create(
     for (entity, args) in &requests {
         commands
             .entity(entity)
-            .insert(ToolCommand(AgentRequest::encode(&AgentSpaceCreate {
-                name: args.name.clone().filter(|name| !name.trim().is_empty()),
-            })));
+            .insert(ToolCommand(AgentRequest::try_from(AgentPayload(
+                &AgentSpaceCreate {
+                    name: args.name.clone().filter(|name| !name.trim().is_empty()),
+                },
+            ))));
     }
 }
 
@@ -248,11 +250,11 @@ fn rename(
         } else if let Some(Err(error)) = target.as_deref().map(TargetSpec::parse) {
             Err(error)
         } else {
-            AgentRequest::encode(&AgentSpaceRename {
+            AgentRequest::try_from(AgentPayload(&AgentSpaceRename {
                 space_id,
                 target,
                 name: args.name.clone(),
-            })
+            }))
         };
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -280,7 +282,7 @@ fn delete(
         } else if let Some(Err(error)) = target.as_deref().map(TargetSpec::parse) {
             Err(error)
         } else {
-            AgentRequest::encode(&AgentSpaceDelete { space_id, target })
+            AgentRequest::try_from(AgentPayload(&AgentSpaceDelete { space_id, target }))
         };
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -301,8 +303,10 @@ fn select_project(
             .filter(|v| !v.is_empty())
             .map(str::to_string)
         {
-            Some(path) => AgentRequest::encode(&AgentChooseWorkspaceAtPath { anchor, path }),
-            None => AgentRequest::encode(&AgentChooseWorkspace { anchor }),
+            Some(path) => {
+                AgentRequest::try_from(AgentPayload(&AgentChooseWorkspaceAtPath { anchor, path }))
+            }
+            None => AgentRequest::try_from(AgentPayload(&AgentChooseWorkspace { anchor })),
         });
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -330,13 +334,13 @@ fn create_worktree(
                 .filter(|v| !v.is_empty())
                 .map(str::to_string);
             if let Some(branch) = branch {
-                AgentRequest::encode(&AgentCreateWorktreeOnBranch {
+                AgentRequest::try_from(AgentPayload(&AgentCreateWorktreeOnBranch {
                     anchor,
                     branch,
                     project: path,
-                })
+                }))
             } else {
-                AgentRequest::encode(&AgentPrepareWorktree {
+                AgentRequest::try_from(AgentPayload(&AgentPrepareWorktree {
                     anchor,
                     path,
                     task: args
@@ -346,7 +350,7 @@ fn create_worktree(
                         .filter(|v| !v.is_empty())
                         .map(str::to_string),
                     create: args.create,
-                })
+                }))
             }
         });
         commands.entity(entity).insert(ToolCommand(command));
@@ -391,7 +395,7 @@ mod tests {
         let request_id = vmux_api::protocol::AgentRequestId([1; 16]);
         app.world_mut().write_message(ToolQueryRequest {
             request_id,
-            query: AgentRequest::encode(&AgentListSpaces::default()).unwrap(),
+            query: AgentRequest::try_from(AgentPayload(&AgentListSpaces::default())).unwrap(),
         });
 
         app.update();
@@ -427,16 +431,16 @@ mod tests {
         let bad_id = vmux_api::protocol::AgentRequestId([3; 16]);
         app.world_mut().write_message(ToolQueryRequest {
             request_id: ok_id,
-            query: AgentRequest::encode(&AgentListSpaces {
+            query: AgentRequest::try_from(AgentPayload(&AgentListSpaces {
                 target: Some("Work".into()),
-            })
+            }))
             .unwrap(),
         });
         app.world_mut().write_message(ToolQueryRequest {
             request_id: bad_id,
-            query: AgentRequest::encode(&AgentListSpaces {
+            query: AgentRequest::try_from(AgentPayload(&AgentListSpaces {
                 target: Some("missing".into()),
-            })
+            }))
             .unwrap(),
         });
         app.update();

@@ -6,7 +6,8 @@ use bevy::prelude::*;
 use serde::Deserialize;
 use vmux_api::PageIcon;
 use vmux_api::protocol::{
-    AgentBookmark, AgentBookmarkNode, AgentBookmarks, AgentQueryResult, AgentRequest, ClientMessage,
+    AgentBookmark, AgentBookmarkNode, AgentBookmarks, AgentPayload, AgentQueryResult, AgentRequest,
+    ClientMessage,
 };
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{Bookmark, BookmarkOrder, Collapsed, Folder, PageMetadata, Pin, Uuid};
@@ -98,7 +99,9 @@ fn list(mut commands: Commands, calls: Query<Entity, AddedTool<BookmarkListTool>
     for request in &calls {
         commands
             .entity(request)
-            .insert(ToolQuery(AgentRequest::encode(&AgentBookmarkList)));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+                &AgentBookmarkList,
+            ))));
     }
 }
 
@@ -130,7 +133,7 @@ fn add(
         } else if !BookmarkUrlPolicy(url).is_allowed() {
             Err("bookmark_add.url scheme is not allowed".to_string())
         } else {
-            AgentRequest::encode(&AddRequest {
+            AgentRequest::try_from(AgentPayload(&AddRequest {
                 metadata: PageMetadata {
                     url: url.to_string(),
                     title: args.title.clone().unwrap_or_default(),
@@ -138,7 +141,7 @@ fn add(
                     bg_color: None,
                 },
                 folder: args.folder.clone(),
-            })
+            }))
         };
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -152,9 +155,9 @@ fn remove(
         let command = if args.uuid.trim().is_empty() {
             Err("bookmark_remove.uuid is required".to_string())
         } else {
-            AgentRequest::encode(&RemoveRequest {
+            AgentRequest::try_from(AgentPayload(&RemoveRequest {
                 uuid: args.uuid.clone(),
-            })
+            }))
         };
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -170,9 +173,9 @@ fn pin(
                 if args.uuid.trim().is_empty() {
                     Err("bookmark_pin.uuid is required".to_string())
                 } else {
-                    AgentRequest::encode(&PinRequest {
+                    AgentRequest::try_from(AgentPayload(&PinRequest {
                         uuid: args.uuid.clone(),
-                    })
+                    }))
                 }
             }
             BookmarkPinTool::Page(args) => {
@@ -182,14 +185,14 @@ fn pin(
                 } else if !BookmarkUrlPolicy(url).is_allowed() {
                     Err("bookmark_pin.url scheme is not allowed".to_string())
                 } else {
-                    AgentRequest::encode(&PinUrlRequest {
+                    AgentRequest::try_from(AgentPayload(&PinUrlRequest {
                         metadata: PageMetadata {
                             url: url.to_string(),
                             title: args.title.clone().unwrap_or_default(),
                             icon: PageIcon::favicon(args.favicon_url.clone().unwrap_or_default()),
                             bg_color: None,
                         },
-                    })
+                    }))
                 }
             }
         };
@@ -205,9 +208,9 @@ fn unpin(
         let command = if args.uuid.trim().is_empty() {
             Err("bookmark_unpin.uuid is required".to_string())
         } else {
-            AgentRequest::encode(&UnpinRequest {
+            AgentRequest::try_from(AgentPayload(&UnpinRequest {
                 uuid: args.uuid.clone(),
-            })
+            }))
         };
         commands.entity(entity).insert(ToolCommand(command));
     }
@@ -230,7 +233,7 @@ fn create_folder(
                 Some(parent) => CreateFolderRequest::child(args.name.clone(), parent),
                 None => CreateFolderRequest::root(args.name.clone()),
             };
-            AgentRequest::encode(&request)
+            AgentRequest::try_from(AgentPayload(&request))
         };
         commands.entity(entity).insert(ToolCommand(command));
     }

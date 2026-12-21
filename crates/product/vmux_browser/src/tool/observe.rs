@@ -1,7 +1,7 @@
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs, Query};
 use serde::Deserialize;
-use vmux_api::protocol::AgentRequest;
+use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::ProcessAnchor;
 use vmux_tool::{ToolDispatchSet, ToolQuery};
 
@@ -133,15 +133,17 @@ fn snapshot(
     for (entity, anchor, args) in &requests {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::encode(&AgentBrowserSnapshot {
-                pane: args
-                    .target
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_string),
-                anchor: anchor.map(|anchor| anchor.0),
-            })));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+                &AgentBrowserSnapshot {
+                    pane: args
+                        .target
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_string),
+                    anchor: anchor.map(|anchor| anchor.0),
+                },
+            ))));
     }
 }
 
@@ -155,16 +157,18 @@ fn read_page(
     for (entity, anchor, args) in &requests {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::encode(&AgentBrowserReadPage {
-                pane: args
-                    .target
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_string),
-                max_steps: args.max_steps.unwrap_or(10).clamp(1, 20),
-                anchor: anchor.map(|anchor| anchor.0),
-            })));
+            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+                &AgentBrowserReadPage {
+                    pane: args
+                        .target
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_string),
+                    max_steps: args.max_steps.unwrap_or(10).clamp(1, 20),
+                    anchor: anchor.map(|anchor| anchor.0),
+                },
+            ))));
     }
 }
 
@@ -176,7 +180,7 @@ fn wait_for(
     >,
 ) {
     for (entity, anchor, args) in &requests {
-        let query = AgentRequest::encode(&AgentBrowserWaitFor {
+        let query = AgentRequest::try_from(AgentPayload(&AgentBrowserWaitFor {
             pane: args
                 .target
                 .as_deref()
@@ -191,7 +195,7 @@ fn wait_for(
                 .map(str::to_string),
             timeout_ms: args.timeout_ms.unwrap_or(5_000).clamp(100, 30_000),
             anchor: anchor.map(|anchor| anchor.0),
-        });
+        }));
         commands.entity(entity).insert(ToolQuery(query));
     }
 }
@@ -204,7 +208,7 @@ fn console_messages(
     >,
 ) {
     for (entity, anchor, args) in &requests {
-        let query = AgentRequest::encode(&AgentBrowserConsoleMessages {
+        let query = AgentRequest::try_from(AgentPayload(&AgentBrowserConsoleMessages {
             pane: args
                 .target
                 .as_deref()
@@ -219,7 +223,7 @@ fn console_messages(
                 .map(str::to_string),
             clear: args.clear,
             anchor: anchor.map(|anchor| anchor.0),
-        });
+        }));
         commands.entity(entity).insert(ToolQuery(query));
     }
 }
@@ -232,7 +236,7 @@ fn network_requests(
     >,
 ) {
     for (entity, anchor, args) in &requests {
-        let query = AgentRequest::encode(&AgentBrowserNetworkRequests {
+        let query = AgentRequest::try_from(AgentPayload(&AgentBrowserNetworkRequests {
             pane: args
                 .target
                 .as_deref()
@@ -248,7 +252,7 @@ fn network_requests(
             failed_only: args.failed_only,
             clear: args.clear,
             anchor: anchor.map(|anchor| anchor.0),
-        });
+        }));
         commands.entity(entity).insert(ToolQuery(query));
     }
 }
@@ -265,7 +269,7 @@ fn evaluate(
         let query = if trimmed.is_empty() {
             Err("browser_evaluate.expression is empty".to_string())
         } else {
-            AgentRequest::encode(&AgentBrowserEvaluate {
+            AgentRequest::try_from(AgentPayload(&AgentBrowserEvaluate {
                 pane: args
                     .target
                     .as_deref()
@@ -274,7 +278,7 @@ fn evaluate(
                     .map(str::to_string),
                 expression: trimmed.to_string(),
                 anchor: anchor.map(|anchor| anchor.0),
-            })
+            }))
         };
         commands.entity(entity).insert(ToolQuery(query));
     }
