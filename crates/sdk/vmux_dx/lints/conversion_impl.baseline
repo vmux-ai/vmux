@@ -1,13 +1,3 @@
-conversion_impl|vmux_acp::acp::projection::config::AcpOptionEncoder::encode
-conversion_impl|vmux_acp::approval::codec::Codec::decode
-conversion_impl|vmux_acp::approval::codec::Codec::decode_legacy_json
-conversion_impl|vmux_acp::approval::codec::Codec::encode
-conversion_impl|vmux_acp::host::acp::environment::AcpEnvironment::into_inner
-conversion_impl|vmux_acp::host::external::conversation::ChatDecoder::decode_content_blocks
-conversion_impl|vmux_acp::host::external::conversation::ChatDecoder::decode_tool_calls
-conversion_impl|vmux_acp::host::handoff::HandoffRecord::decode
-conversion_impl|vmux_acp::host::handoff::HandoffRecord::encode
-conversion_impl|vmux_acp::remote_media::MediaOps::decode
 conversion_impl|vmux_annotation::host::capture::ContextMarkerPainter::encode_png
 conversion_impl|vmux_annotation::host::dispatch::JumpTarget::encode_file_url
 conversion_impl|vmux_annotation::host::dispatch::JumpTarget::encode_git_url
@@ -70,9 +60,6 @@ conversion_impl|vmux_session::preferences::codec::StoredSessionPreferences::deco
 conversion_impl|vmux_session::preferences::codec::StoredSessionPreferences::encode_ron
 conversion_impl|vmux_space::host::agent_workspace::WorkspaceChoice::decode
 conversion_impl|vmux_space::host::cwd::WorkspaceCwd::into_path
-conversion_impl|vmux_terminal::host::agent_run::dispatch::ReceivedRunDecoder::decode_run
-conversion_impl|vmux_terminal::host::mouse::SgrMouse::encode
-conversion_impl|vmux_terminal::host::plugin::BracketedPaste::encode
 conversion_impl|vmux_tool::manifest::ToolsManifestOps::encode
 conversion_impl|vmux_ui::dom::DomCaret::to_end
 conversion_impl|vmux_ui::favicon::FaviconSource::decode_proxy_url

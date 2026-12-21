@@ -1,5 +1,5 @@
 use std::fs::Metadata;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bevy_app::prelude::*;
@@ -9,7 +9,8 @@ use vmux_api::session::RemoteMediaEntry;
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
 
 use super::{
-    BatchIo, CollectPhase, DirectoryIo, DirectoryLease, Media, MediaFileIo, MediaPhase, SubmitPhase,
+    BatchIo, CollectPhase, DirectoryIo, DirectoryLease, Media, MediaCandidate, MediaFileIo,
+    MediaPhase, SubmitPhase,
 };
 use crate::driver::remote_file::{Directory, DirectoryBatch, FileFacts, Home};
 use crate::driver::remote_task::{Accepted, Joined, Loan, Output};
@@ -51,7 +52,7 @@ fn submit_file(
 ) {
     for (entity, media, home, owner, uuid, loan) in &media {
         let path = match media.phase {
-            MediaPhase::Candidate => super::MediaOps(media).candidate(&home.raw),
+            MediaPhase::Candidate => PathBuf::from(MediaCandidate(media, &home.raw)),
             MediaPhase::Directory => media.directory.clone().unwrap(),
             _ => continue,
         };

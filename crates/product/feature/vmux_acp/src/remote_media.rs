@@ -170,29 +170,33 @@ impl Media {
     }
 }
 
-struct MediaOps<'a>(&'a Media);
+struct MediaCandidate<'a>(&'a Media, &'a Path);
 
-impl MediaOps<'_> {
-    fn candidate(&self, home: &Path) -> PathBuf {
-        if let Some(rest) = self.0.query.strip_prefix("file://") {
-            return Self::decode(rest);
+impl From<MediaCandidate<'_>> for PathBuf {
+    fn from(candidate: MediaCandidate<'_>) -> Self {
+        if let Some(rest) = candidate.0.query.strip_prefix("file://") {
+            return PathBuf::from(PercentEncodedPath(rest));
         }
-        if let Some(rest) = self.0.query.strip_prefix("~/") {
-            return home.join(Self::decode(rest));
+        if let Some(rest) = candidate.0.query.strip_prefix("~/") {
+            return candidate.1.join(PathBuf::from(PercentEncodedPath(rest)));
         }
-        if self.0.query == "~" {
-            return home.to_path_buf();
+        if candidate.0.query == "~" {
+            return candidate.1.to_path_buf();
         }
-        let path = Self::decode(&self.0.query);
+        let path = PathBuf::from(PercentEncodedPath(&candidate.0.query));
         if path.is_absolute() {
             path
         } else {
-            home.join(path)
+            candidate.1.join(path)
         }
     }
+}
 
-    fn decode(value: &str) -> PathBuf {
-        let bytes = value.as_bytes();
+struct PercentEncodedPath<'a>(&'a str);
+
+impl From<PercentEncodedPath<'_>> for PathBuf {
+    fn from(encoded: PercentEncodedPath<'_>) -> Self {
+        let bytes = encoded.0.as_bytes();
         let mut decoded = Vec::with_capacity(bytes.len());
         let mut index = 0;
         while index < bytes.len() {

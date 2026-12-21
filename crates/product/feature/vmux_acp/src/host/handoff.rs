@@ -70,9 +70,13 @@ impl HandoffRecord {
         }
         encoded
     }
+}
 
-    fn decode(bytes: &[u8]) -> Option<Self> {
-        let mut record = serde_json::from_slice::<Self>(bytes).ok()?;
+impl TryFrom<&[u8]> for HandoffRecord {
+    type Error = serde_json::Error;
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
+        let mut record = serde_json::from_slice::<Self>(bytes)?;
         let mut fallback = record.first_prompt.as_deref();
         for message in &mut record.messages {
             let Message::User { text, .. } = message else {
@@ -87,13 +91,17 @@ impl HandoffRecord {
                 *text = display_text.to_string();
             }
         }
-        Some(record)
+        Ok(record)
     }
+}
 
-    fn encode(&self) -> Result<Vec<u8>, String> {
-        let bytes = serde_json::to_vec(self)
+impl TryFrom<&HandoffRecord> for Vec<u8> {
+    type Error = String;
+
+    fn try_from(record: &HandoffRecord) -> Result<Self, Self::Error> {
+        let bytes = serde_json::to_vec(record)
             .map_err(|error| format!("serialize handoff record: {error}"))?;
-        if bytes.len() > Self::LIMIT {
+        if bytes.len() > HandoffRecord::LIMIT {
             return Err("handoff record exceeds the 16 MiB limit".into());
         }
         Ok(bytes)
@@ -119,7 +127,7 @@ impl Job for LoadHandoffJob {
         if bytes.len() > HandoffRecord::LIMIT {
             return None;
         }
-        HandoffRecord::decode(&bytes)
+        HandoffRecord::try_from(bytes.as_slice()).ok()
     }
 }
 
@@ -277,7 +285,7 @@ fn request_save(
             truncated: imported.truncated,
             first_prompt: imported.first_prompt.clone(),
         };
-        let bytes = match record.encode() {
+        let bytes = match Vec::try_from(&record) {
             Ok(bytes) => bytes,
             Err(error) => {
                 tracing::warn!("acp: failed to encode handoff metadata: {error}");

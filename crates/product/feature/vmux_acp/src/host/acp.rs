@@ -167,7 +167,7 @@ impl AcpLaunch {
         Ok(Self {
             command: config.command.clone(),
             args: config.args.clone(),
-            env: AcpEnvironment::catalog(config.env.clone(), login_env, None).into_inner(),
+            env: AcpEnvironment::catalog(config.env.clone(), login_env, None).into(),
         })
     }
 

@@ -105,7 +105,7 @@ fn write(
         let Some(path) = state.path.clone() else {
             continue;
         };
-        let bytes = match Codec::encode(grants.records(file)) {
+        let bytes = match Vec::try_from(Codec::from(grants.records(file))) {
             Ok(bytes) => bytes,
             Err(error) => {
                 state.write_failed = true;
@@ -316,9 +316,9 @@ impl Command for FlushFile {
         if read.is_err() {
             return;
         }
-        let bytes = match world
-            .run_system_once(move |grants: Records| Codec::encode(grants.records(file)))
-        {
+        let bytes = match world.run_system_once(move |grants: Records| {
+            Vec::try_from(Codec::from(grants.records(file)))
+        }) {
             Ok(Ok(bytes)) => bytes,
             Ok(Err(error)) => {
                 warn!("approval exit encoding failed: {error}");
