@@ -28,34 +28,6 @@ impl Plugin for ActiveSessionPlugin {
 #[derive(Component, Clone, Debug, PartialEq)]
 pub(super) struct ActiveSessionProjection(pub(super) ActiveSessionState);
 
-struct RetainedActiveSession(Option<ActiveSession>);
-
-impl From<(&ActiveSessionProjection, &PaneTreeState)> for RetainedActiveSession {
-    fn from((projection, panes): (&ActiveSessionProjection, &PaneTreeState)) -> Self {
-        let Some(previous) = projection.0.session.as_ref() else {
-            return Self(None);
-        };
-        let pending = panes.panes.iter().any(|pane| {
-            pane.is_active
-                && pane
-                    .stacks
-                    .iter()
-                    .any(|stack| stack.is_active && (stack.url.is_empty() || stack.is_loading))
-        });
-        if !pending {
-            return Self(None);
-        }
-        for pane in &panes.panes {
-            for stack in &pane.stacks {
-                if stack.id == previous.page.id {
-                    return Self(Some(previous.clone()));
-                }
-            }
-        }
-        Self(None)
-    }
-}
-
 impl ActiveSession {
     fn from_projections(
         panes: &PaneTreeState,
@@ -245,18 +217,22 @@ impl TaskProjection<'_, '_> {
     }
 }
 
+type ActiveSessionLayouts<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Ref<'static, LayoutCef>,
+        Option<Ref<'static, PaneTreeProjection>>,
+        Option<Ref<'static, ProjectProjection>>,
+        Option<Ref<'static, TeamProjection>>,
+        Option<&'static ActiveSessionProjection>,
+    ),
+    With<LayoutCef>,
+>;
+
 fn publish(
-    layouts: Query<
-        (
-            Entity,
-            Ref<LayoutCef>,
-            Option<Ref<PaneTreeProjection>>,
-            Option<Ref<ProjectProjection>>,
-            Option<Ref<TeamProjection>>,
-            Option<&ActiveSessionProjection>,
-        ),
-        With<LayoutCef>,
-    >,
+    layouts: ActiveSessionLayouts,
     sections: SideSheetSections,
     changed_sections: Query<(), Changed<SideSheetSectionsExpanded>>,
     mut removed_sections: RemovedComponents<SideSheetSectionsExpanded>,
@@ -269,56 +245,51 @@ fn publish(
     mut git: GitSelectionProjection,
     mut commands: Commands,
 ) {
-    let empty_panes = PaneTreeState::default();
-    let empty_projects = TabBoundaryState::default();
-    let empty_team = TeamUiState::default();
+    let (empty_panes, empty_projects, empty_team) = (
+        PaneTreeState::default(),
+        TabBoundaryState::default(),
+        TeamUiState::default(),
+    );
     let tasks_changed = tasks.is_changed();
     let git_changed = git.is_changed();
-    let section_removed = removed_sections.read().count() > 0;
-    let sections_changed = !changed_sections.is_empty() || section_removed;
-    let pending_selection_changed = pending_selections
-        .iter()
-        .any(|pending| pending.is_changed())
-        || !removed_pending_selections.is_empty();
+    let sections_changed = !changed_sections.is_empty() || removed_sections.read().count() > 0;
+    let pending_changed =
+        pending_selections.iter().any(|p| p.is_changed()) || !removed_pending_selections.is_empty();
     removed_pending_selections.clear();
+    let global_changed =
+        tasks_changed || git_changed || sections_changed || pending_changed || focus.is_changed();
     for (entity, owner, panes, projects, team, current) in &layouts {
         let current = if owner.is_added() { None } else { current };
-        let projection_changed = panes.as_ref().is_some_and(|value| value.is_changed())
-            || projects.as_ref().is_some_and(|value| value.is_changed())
-            || team.as_ref().is_some_and(|value| value.is_changed());
-        if current.is_some()
-            && !tasks_changed
-            && !git_changed
-            && !projection_changed
-            && !sections_changed
-            && !pending_selection_changed
-            && !focus.is_changed()
-        {
+        let projection_changed = panes.as_ref().is_some_and(|v| v.is_changed())
+            || projects.as_ref().is_some_and(|v| v.is_changed())
+            || team.as_ref().is_some_and(|v| v.is_changed());
+        if current.is_some() && !global_changed && !projection_changed {
             continue;
         }
-        let panes = panes
-            .as_deref()
-            .map(|projection| &projection.0)
-            .unwrap_or(&empty_panes);
-        let projects = projects
-            .as_deref()
-            .map(|projection| &projection.0)
-            .unwrap_or(&empty_projects);
-        let team = team
-            .as_deref()
-            .map(|projection| &projection.0)
-            .unwrap_or(&empty_team);
-        let pending_selection = focus.tab.and_then(|tab| {
-            pending_selections
-                .get(tab)
-                .ok()
-                .map(|pending| (*pending).clone())
-        });
+        let panes = panes.as_deref().map_or(&empty_panes, |v| &v.0);
+        let projects = projects.as_deref().map_or(&empty_projects, |v| &v.0);
+        let team = team.as_deref().map_or(&empty_team, |v| &v.0);
+        let pending_selection = focus
+            .tab
+            .and_then(|tab| pending_selections.get(tab).ok())
+            .map(|pending| (*pending).clone());
         let focused_pane = focus.pane.map(Entity::to_bits);
-        let mut session = match ActiveSession::from_projections(panes, projects, team) {
-            Some(active) => Some(active),
-            None => current.and_then(|current| RetainedActiveSession::from((current, panes)).0),
-        };
+        let mut session = ActiveSession::from_projections(panes, projects, team).or_else(|| {
+            let previous = current?.0.session.as_ref()?;
+            let pending = panes.panes.iter().any(|pane| {
+                pane.is_active
+                    && pane
+                        .stacks
+                        .iter()
+                        .any(|stack| stack.is_active && (stack.url.is_empty() || stack.is_loading))
+            });
+            (pending
+                && panes
+                    .panes
+                    .iter()
+                    .any(|pane| pane.stacks.iter().any(|stack| stack.id == previous.page.id)))
+            .then(|| previous.clone())
+        });
         if let Some(active) = session.as_mut() {
             active.task = tasks.task(&active.page);
             let selection = git.page(&active.page);

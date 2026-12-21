@@ -6,8 +6,24 @@ use bevy::window::{Monitor, MonitorSelection, PrimaryWindow, WindowMode};
 
 #[test]
 fn layout_animation_starts_at_input_time_after_an_idle_gap() {
-    let started = std::time::Duration::from_secs(10);
-    let transition = LayoutTransition {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, TogglePlugin))
+        .insert_resource(LayoutSettings::default())
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_secs(10),
+        ));
+    let window = app.world_mut().spawn(Window::default()).id();
+    let root = app
+        .world_mut()
+        .spawn((HostWindow(window), VmuxWindow, Node::default()))
+        .id();
+    let header = app
+        .world_mut()
+        .spawn((Header, Open, Node::default(), ChildOf(root)))
+        .id();
+    app.update();
+    let started = app.world().resource::<Time>().elapsed();
+    app.world_mut().entity_mut(window).insert(LayoutTransition {
         hide: true,
         elapsed: 0.0,
         started,
@@ -16,21 +32,36 @@ fn layout_animation_starts_at_input_time_after_an_idle_gap() {
         pad_top_start: 0.0,
         pad_left_start: 0.0,
         gap_start: 8.0,
-        header_end: 36.0,
+        header_end: 0.0,
         side_sheet_end: 0.0,
         pad_top_end: 0.0,
         pad_left_end: 0.0,
         gap_end: 0.0,
-    };
-    let first = LayoutTransitionStep::from((&transition, started));
-    assert_eq!(80.0 + (0.0 - 80.0) * first.progress, 80.0);
-    let middle =
-        LayoutTransitionStep::from((&transition, started + std::time::Duration::from_millis(60)));
-    assert_eq!(80.0 + (0.0 - 80.0) * middle.progress, 10.0);
-    assert!(!middle.complete);
-    let done =
-        LayoutTransitionStep::from((&transition, started + std::time::Duration::from_millis(120)));
-    assert!(done.complete);
+    });
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::ZERO,
+    ));
+    app.update();
+    assert_eq!(
+        app.world().get::<Node>(header).unwrap().height,
+        Val::Px(80.0)
+    );
+    assert!(app.world().entity(window).contains::<LayoutTransition>());
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(60),
+    ));
+    app.update();
+    assert_eq!(
+        app.world().get::<Node>(header).unwrap().height,
+        Val::Px(10.0)
+    );
+    assert!(app.world().entity(window).contains::<LayoutTransition>());
+    app.update();
+    assert_eq!(
+        app.world().get::<Node>(header).unwrap().height,
+        Val::Px(0.0)
+    );
+    assert!(!app.world().entity(window).contains::<LayoutTransition>());
 }
 
 #[test]

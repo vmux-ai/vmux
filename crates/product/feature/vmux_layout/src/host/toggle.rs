@@ -74,27 +74,6 @@ pub(super) struct LayoutTransition {
     gap_end: f32,
 }
 
-struct LayoutTransitionStep {
-    elapsed: f32,
-    progress: f32,
-    complete: bool,
-}
-
-impl From<(&LayoutTransition, std::time::Duration)> for LayoutTransitionStep {
-    fn from((transition, now): (&LayoutTransition, std::time::Duration)) -> Self {
-        let elapsed = now
-            .saturating_sub(transition.started)
-            .as_secs_f32()
-            .min(LayoutTransition::DURATION);
-        let linear = elapsed / LayoutTransition::DURATION;
-        Self {
-            elapsed,
-            progress: 1.0 - (1.0 - linear).powi(3),
-            complete: elapsed >= LayoutTransition::DURATION,
-        }
-    }
-}
-
 impl LayoutTransition {
     const DURATION: f32 = vmux_ui::motion::Motion::LAYOUT_MS as f32 / 1000.0;
 
@@ -322,9 +301,13 @@ fn animate(
     mut commands: Commands,
 ) {
     for (window, mut transition) in &mut transitions {
-        let step = LayoutTransitionStep::from((&*transition, time.elapsed()));
-        transition.elapsed = step.elapsed;
-        let progress = step.progress;
+        let elapsed = time
+            .elapsed()
+            .saturating_sub(transition.started)
+            .as_secs_f32()
+            .min(LayoutTransition::DURATION);
+        transition.elapsed = elapsed;
+        let progress = 1.0 - (1.0 - elapsed / LayoutTransition::DURATION).powi(3);
         let header_end = transition.header_end;
         let side_sheet_end = transition.side_sheet_end;
         let pad_top_end = transition.pad_top_end;
@@ -369,7 +352,7 @@ fn animate(
                 }
             }
         }
-        if step.complete {
+        if elapsed >= LayoutTransition::DURATION {
             if header_end <= 0.0 {
                 let mut headers = layout.p0();
                 for (entity, _) in &mut headers {
