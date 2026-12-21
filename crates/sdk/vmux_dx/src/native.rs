@@ -1,45 +1,47 @@
 use std::ffi::{OsStr, OsString};
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use sha2::{Digest, Sha256};
 
 use crate::Result;
 use crate::environment::Environment;
-use crate::execution::Execution;
+use crate::execution::{Execution, Failure};
 use crate::product::ProductMetadata;
 use crate::repository::Checkout;
+use crate::temporary::Temporary;
 
-mod bundle;
-mod cache;
-mod cef;
-mod cef_source;
-mod conformance;
-mod dependencies;
-mod integration;
-mod ios;
+pub(crate) mod bundle;
+pub(crate) mod cache;
+pub(crate) mod cef;
+pub(crate) mod cef_source;
+pub(crate) mod conformance;
+pub(crate) mod dependencies;
+pub(crate) mod integration;
+pub(crate) mod ios;
 mod keychain;
-mod release;
-mod serve;
-mod tailwind;
+pub(crate) mod release;
+pub(crate) mod serve;
+pub(crate) mod tailwind;
 
+#[derive(Clone)]
 pub struct Native {
-    checkout: Checkout,
-    environment: Mutex<Environment>,
+    pub(crate) checkout: Checkout,
+    environment: Arc<Mutex<Environment>>,
 }
 
 impl Native {
     pub fn new(checkout: &Checkout, environment: Environment) -> Self {
         Self {
             checkout: checkout.clone(),
-            environment: Mutex::new(environment),
+            environment: Arc::new(Mutex::new(environment)),
         }
     }
 
-    fn env_get(&self, name: &str) -> Option<OsString> {
+    pub(crate) fn env_get(&self, name: &str) -> Option<OsString> {
         self.environment
             .lock()
             .unwrap()
@@ -47,23 +49,23 @@ impl Native {
             .map(OsStr::to_os_string)
     }
 
-    fn env_eq(&self, name: &str, expected: &str) -> bool {
+    pub(crate) fn env_eq(&self, name: &str, expected: &str) -> bool {
         self.environment.lock().unwrap().get(name) == Some(OsStr::new(expected))
     }
 
-    fn env_set(&self, name: &str, value: impl Into<OsString>) {
+    pub(crate) fn env_set(&self, name: &str, value: impl Into<OsString>) {
         self.environment.lock().unwrap().set(name, value);
     }
 
-    fn env_remove(&self, name: &str) {
+    pub(crate) fn env_remove(&self, name: &str) {
         self.environment.lock().unwrap().remove(name);
     }
 
-    fn env_present(&self, name: &str) -> bool {
+    pub(crate) fn env_present(&self, name: &str) -> bool {
         self.environment.lock().unwrap().present(name)
     }
 
-    fn env_required(&self, name: &str) -> Result<OsString> {
+    pub(crate) fn env_required(&self, name: &str) -> Result<OsString> {
         Ok(self
             .environment
             .lock()
@@ -72,11 +74,11 @@ impl Native {
             .to_os_string())
     }
 
-    fn env_command(&self, program: impl AsRef<OsStr>, dir: &Path) -> Command {
+    pub(crate) fn env_command(&self, program: impl AsRef<OsStr>, dir: &Path) -> Command {
         self.environment.lock().unwrap().command(program, dir)
     }
 
-    fn env_incremental(&self, subcommand: Option<&OsStr>) -> OsString {
+    pub(crate) fn env_incremental(&self, subcommand: Option<&OsStr>) -> OsString {
         self.environment
             .lock()
             .unwrap()
@@ -84,57 +86,59 @@ impl Native {
             .to_os_string()
     }
 
-    fn env_snapshot(&self) -> Environment {
+    pub(crate) fn env_snapshot(&self) -> Environment {
         self.environment.lock().unwrap().clone()
     }
 
-    fn product(&self) -> Result<ProductMetadata> {
+    pub(crate) fn product(&self) -> Result<ProductMetadata> {
         self.env_snapshot().product(&self.checkout.root)
     }
 
-    fn command(&self, program: impl AsRef<OsStr>) -> Command {
+    pub(crate) fn command(&self, program: impl AsRef<OsStr>) -> Command {
         self.env_command(program, &self.checkout.root)
     }
 
-    pub(crate) fn run_command(&self, program: impl AsRef<OsStr>, args: &[&OsStr]) -> Result<()> {
-        let mut command = self.command(program);
+    pub(crate) fn get(&self, name: &str, default: impl AsRef<OsStr>) -> OsString {
+        self.env_get(name)
+            .unwrap_or_else(|| default.as_ref().to_owned())
+    }
+
+    pub(crate) fn home(&self) -> Result<PathBuf> {
+        Ok(PathBuf::from(self.env_required("HOME")?))
+    }
+}
+
+pub(crate) struct NativeCommand(pub(crate) Native);
+
+impl NativeCommand {
+    pub(crate) fn run(&self, program: impl AsRef<OsStr>, args: &[&OsStr]) -> Result<()> {
+        let mut command = self.0.command(program);
         command.args(args);
         Execution::new(command).run()
     }
 
     pub(crate) fn output(&self, program: impl AsRef<OsStr>, args: &[&OsStr]) -> Result<Vec<u8>> {
         let name = program.as_ref().to_string_lossy().into_owned();
-        let mut command = self.command(program);
+        let mut command = self.0.command(program);
         command.args(args);
         match Execution::new(command).output(None) {
             Ok(output) => Ok(output.stdout),
-            Err(error) => Err(crate::execution::Failure::from_error(error)
-                .context(&name)
-                .into()),
+            Err(error) => Err(Failure::from_error(error).context(&name).into()),
         }
     }
 
-    fn text(&self, program: impl AsRef<OsStr>, args: &[&OsStr]) -> Result<String> {
+    pub(crate) fn text(&self, program: impl AsRef<OsStr>, args: &[&OsStr]) -> Result<String> {
         Ok(String::from_utf8(self.output(program, args)?)?)
     }
 
     pub(crate) fn plist(&self, path: &Path, command: &str) -> Result<()> {
-        self.run_command(
-            self.get("PLIST_BUDDY", "/usr/libexec/PlistBuddy"),
+        self.run(
+            self.0.get("PLIST_BUDDY", "/usr/libexec/PlistBuddy"),
             &[OsStr::new("-c"), OsStr::new(command), path.as_os_str()],
         )
     }
 
-    fn get(&self, name: &str, default: impl AsRef<OsStr>) -> OsString {
-        self.env_get(name)
-            .unwrap_or_else(|| default.as_ref().to_owned())
-    }
-
-    fn home(&self) -> Result<PathBuf> {
-        Ok(PathBuf::from(self.env_required("HOME")?))
-    }
-
-    fn copy(&self, source: &Path, destination: &Path) -> Result<()> {
+    pub(crate) fn copy(&self, source: &Path, destination: &Path) -> Result<()> {
         if destination.exists() && source.canonicalize()? == destination.canonicalize()? {
             return Ok(());
         }
@@ -144,15 +148,15 @@ impl Native {
         let parent = destination
             .parent()
             .ok_or("Copy destination has no parent")?;
-        let temporary = crate::temporary::Temporary::create(parent, ".vmux-copy")?;
+        let temporary = Temporary::create(parent, ".vmux-copy")?;
         let staged = temporary.path().join("file");
         fs::copy(source, &staged)?;
         fs::rename(staged, destination)?;
         Ok(())
     }
 
-    fn checksum(&self, path: &Path) -> Result<String> {
-        let mut file = fs::File::open(path)?;
+    pub(crate) fn checksum(&self, path: &Path) -> Result<String> {
+        let mut file = OpenOptions::new().read(true).open(path)?;
         let mut hash = Sha256::new();
         let mut buffer = [0; 65536];
         loop {
@@ -164,37 +168,43 @@ impl Native {
         }
         Ok(format!("{:x}", hash.finalize()))
     }
+}
 
-    pub fn tool(&self, program: &OsStr, args: &[OsString]) -> Result<()> {
+pub(crate) struct NativeCargo(pub(crate) Native);
+
+impl NativeCargo {
+    pub(crate) fn tool(&self, program: &OsStr, args: &[OsString]) -> Result<()> {
         let key = match program.to_str() {
             Some("cargo") => Some("CARGO_BIN"),
             Some("dx") => Some("DX_BIN"),
             _ => None,
         };
         let program_path = key
-            .and_then(|key| self.env_get(key))
+            .and_then(|key| self.0.env_get(key))
             .unwrap_or_else(|| program.to_os_string());
-        let mut command = self.command(program_path);
+        let mut command = self.0.command(program_path);
         command.args(args);
         if program == "dx"
             && args
                 .windows(2)
                 .any(|pair| pair[0] == "--platform" && pair[1] == "web")
         {
-            command.current_dir(self.checkout.root.join("website"));
+            command.current_dir(self.0.checkout.root.join("website"));
         }
         Execution::new(command).run()
     }
 
-    pub fn cargo(&self, args: &[OsString]) -> Result<()> {
-        let original = self.env_get("CARGO_INCREMENTAL");
-        let incremental = self.env_incremental(args.first().map(OsString::as_os_str));
-        self.cargo_environment()?;
-        self.env_set("CARGO_INCREMENTAL", incremental);
+    pub(crate) fn cargo(&self, args: &[OsString]) -> Result<()> {
+        let original = self.0.env_get("CARGO_INCREMENTAL");
+        let incremental = self
+            .0
+            .env_incremental(args.first().map(OsString::as_os_str));
+        dependencies::CargoEnvironment(self.0.clone()).configure()?;
+        self.0.env_set("CARGO_INCREMENTAL", incremental);
         let result = self.cargo_configured(args);
         match original {
-            Some(value) => self.env_set("CARGO_INCREMENTAL", value),
-            None => self.env_remove("CARGO_INCREMENTAL"),
+            Some(value) => self.0.env_set("CARGO_INCREMENTAL", value),
+            None => self.0.env_remove("CARGO_INCREMENTAL"),
         }
         result
     }
@@ -204,20 +214,24 @@ impl Native {
         if matches!(
             args.first().and_then(|arg| arg.to_str()),
             Some("bench" | "build" | "check" | "clippy" | "doc" | "rustc" | "test")
-        ) && !self.env_eq("CI", "true")
+        ) && !self.0.env_eq("CI", "true")
         {
-            self.record_seed()?;
+            cache::SeedCache(self.0.clone()).record_seed()?;
         }
         Ok(())
     }
+}
 
-    pub fn css(&self) -> Result<()> {
-        let binary = self
-            .configured_tailwind()
+pub(crate) struct NativeWeb(pub(crate) Native);
+
+impl NativeWeb {
+    pub(crate) fn css(&self) -> Result<()> {
+        let binary = tailwind::NativeTailwind(self.0.clone())
+            .configured()
             .unwrap_or_else(|| OsString::from("tailwindcss"));
-        let mut command = self.command(binary);
+        let mut command = self.0.command(binary);
         command
-            .current_dir(self.checkout.root.join("website"))
+            .current_dir(self.0.checkout.root.join("website"))
             .args([
                 "-i",
                 "tailwind.input.css",
@@ -228,12 +242,14 @@ impl Native {
         Execution::new(command).run()
     }
 
-    pub fn flatten_web(&self) -> Result<()> {
+    pub(crate) fn flatten_web(&self) -> Result<()> {
         let public = self
+            .0
             .checkout
             .target
             .join("dx/vmux_website/release/web/public");
-        self.copy(&public.join("_home/index.html"), &public.join("index.html"))?;
+        NativeCommand(self.0.clone())
+            .copy(&public.join("_home/index.html"), &public.join("index.html"))?;
         fs::remove_dir_all(public.join("_home"))?;
         Ok(())
     }
@@ -241,6 +257,7 @@ impl Native {
     #[cfg(not(feature = "demo"))]
     pub(crate) fn run_demo_delegate(&self, args: &[OsString]) -> Result<()> {
         if !self
+            .0
             .checkout
             .root
             .join("crates/sdk/vmux_demo/Cargo.toml")
@@ -251,18 +268,18 @@ impl Native {
                     .into(),
             );
         }
-        let mut environment = self.env_snapshot();
+        let mut environment = self.0.env_snapshot();
         for key in ["CARGO_BUILD_TARGET", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"] {
             environment.remove(key);
         }
-        let target_dir = crate::repository::CheckoutOps(&self.checkout)
+        let target_dir = crate::repository::CheckoutOps(&self.0.checkout)
             .tools_root(&environment)
             .join(".vmux/demo");
         let program = environment
             .get("CARGO_BIN")
             .unwrap_or(OsStr::new("cargo"))
             .to_owned();
-        let mut command = environment.command(program, &self.checkout.root);
+        let mut command = environment.command(program, &self.0.checkout.root);
         command
             .args([
                 "run",

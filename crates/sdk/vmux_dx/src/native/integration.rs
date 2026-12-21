@@ -1,0 +1,168 @@
+use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use vmux_path::AtomicFile;
+
+use super::cache::{SeedCache, TargetRelocator};
+use super::cef::{CefHelper, CefInstaller, CefManifest};
+use super::cef_source::CefSourceBuilder;
+use super::conformance::ConformanceRunner;
+use super::dependencies::{DioxusBinary, NativeDependencies, TailwindInstaller};
+use super::ios::IosRelease;
+use super::ios::resources::{IosResources, IosVerifier};
+use super::release::{NightlyVersion, ReleaseMetadataUpdater, WorkspaceRelease};
+use super::{Native, NativeCommand};
+use crate::Result;
+use crate::execution::Execution;
+use crate::repository::CheckoutOps;
+
+pub(crate) struct IntegrationDispatcher(pub(crate) Native);
+
+impl IntegrationDispatcher {
+    pub(crate) fn run(&self, task: &str, args: &[OsString]) -> Result<()> {
+        match task {
+            "host-config" => {
+                println!("{}", self.0.product()?.json());
+                Ok(())
+            }
+            "package-binaries" | "before-package" | "finalize-package" | "verify-web-bundle"
+            | "verify-bundle" => Err("Packaging requires its registered ECS systems".into()),
+            "install-cef" => CefInstaller(self.0.clone()).install(),
+            "build-cef" => CefSourceBuilder(self.0.clone()).build(),
+            "cef-manifest" => CefSourceBuilder(self.0.clone()).manifest(
+                args.first()
+                    .and_then(|arg| arg.to_str())
+                    .ok_or("Missing CEF metadata key")?,
+            ),
+            "validate-cef" => {
+                let manifest = CefManifest(self.0.clone());
+                let path = args
+                    .first()
+                    .map(PathBuf::from)
+                    .unwrap_or(manifest.framework()?);
+                manifest.validate(&path)
+            }
+            "install-helper" => CefHelper(self.0.clone()).install(),
+            "install-package-tools" => NativeDependencies(self.0.clone()).package_tools(),
+            "install-dioxus" => DioxusBinary(self.0.clone()).install(),
+            "install-binaryen" => NativeDependencies(self.0.clone()).binaryen(),
+            "install-tailwindcss" => TailwindInstaller(self.0.clone()).install(),
+            "ios-resources" => IosResources(self.0.clone()).apply(),
+            "ios-release" => IosRelease(self.0.clone()).release(),
+            "ios-upload" => IosRelease(self.0.clone()).upload(),
+            "ios-verify" => {
+                IosVerifier(self.0.clone()).verify(args.iter().any(|arg| arg == "--signed"))
+            }
+            "extension-conformance" => ConformanceRunner(self.0.clone()).run(),
+            "setup-hooks" => GitHooks(self.0.clone()).install(),
+            "target-seed-key" => {
+                println!("{}", SeedCache(self.0.clone()).seed_key()?);
+                Ok(())
+            }
+            "relocate-target" => {
+                if args.len() != 3 {
+                    return Err("relocate-target requires staging, source, and destination".into());
+                }
+                TargetRelocator {
+                    staging: PathBuf::from(&args[0]),
+                }
+                .relocate(Path::new(&args[1]), Path::new(&args[2]))
+            }
+            "nightly-version" => NightlyVersion(args.to_vec()).print(),
+            "release-artifacts" => WorkspaceRelease(self.0.clone()).artifacts(
+                args.first()
+                    .and_then(|arg| arg.to_str())
+                    .ok_or("Missing release version")?,
+            ),
+            "update-release-metadata" => ReleaseMetadataUpdater(self.0.clone())
+                .update(args.iter().any(|arg| arg == "--check")),
+            "pre-push" => GitHooks(self.0.clone()).pre_push(),
+            _ => Err(format!("Unknown external integration: {task}").into()),
+        }
+    }
+}
+
+pub(crate) struct GitHooks(pub(crate) Native);
+
+impl GitHooks {
+    pub(crate) fn install(&self) -> Result<()> {
+        let binary = CheckoutOps(&self.0.checkout)
+            .tools_root(&self.0.env_snapshot())
+            .join(".vmux/bin/vmux");
+        let command = NativeCommand(self.0.clone());
+        command.copy(&std::env::current_exe()?, &binary)?;
+        let path = command.text(
+            "git",
+            &[
+                OsStr::new("rev-parse"),
+                OsStr::new("--path-format=absolute"),
+                OsStr::new("--git-common-dir"),
+            ],
+        )?;
+        let directory = PathBuf::from(path.trim()).join("hooks");
+        fs::create_dir_all(&directory)?;
+        let hook = directory.join("pre-push");
+        AtomicFile::write_with_mode(
+            &hook,
+            b"#!/bin/sh\nexec \"$(git rev-parse --show-toplevel)/scripts/hooks/pre-push\" \"$@\"\n",
+            0o755,
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn is_installed(&self) -> bool {
+        let Ok(path) = NativeCommand(self.0.clone()).text(
+            "git",
+            &[
+                OsStr::new("rev-parse"),
+                OsStr::new("--path-format=absolute"),
+                OsStr::new("--git-common-dir"),
+            ],
+        ) else {
+            return false;
+        };
+        PathBuf::from(path.trim()).join("hooks/pre-push").is_file()
+    }
+
+    fn pre_push(&self) -> Result<()> {
+        let target = CheckoutOps(&self.0.checkout)
+            .tools_root(&self.0.env_snapshot())
+            .join(".vmux/cargo");
+        self.0.env_set("CARGO_TARGET_DIR", target.as_os_str());
+        for args in [
+            vec!["test", "-p", "vmux_dx", "--features", "ci-syntax", "--lib"],
+            vec![
+                "test",
+                "-p",
+                "vmux_cli",
+                "--no-default-features",
+                "--features",
+                "dx,ci-syntax",
+                "--test",
+                "dx",
+                "--",
+                "--test-threads=1",
+            ],
+            vec!["fmt", "--all", "--", "--check"],
+            vec![
+                "test",
+                "-p",
+                "vmux_dx",
+                "--test",
+                "conventions",
+                "--test",
+                "policy",
+            ],
+        ] {
+            let mut command = self.0.command(self.0.get("CARGO_BIN", "cargo"));
+            command.env(
+                "CARGO_INCREMENTAL",
+                self.0.env_incremental(Some(OsStr::new(args[0]))),
+            );
+            command.args(args);
+            Execution::new(command).run()?;
+        }
+        NativeCommand(self.0.clone()).run("git", &[OsStr::new("diff"), OsStr::new("--check")])
+    }
+}

@@ -6,8 +6,8 @@ use vmux_ecs::cli::CliInvocation;
 use super::super::{Arguments, Completed, Io, Reads, Root, Sequence};
 use super::{Phase, Plan, PlanStep, Plans};
 use crate::Settings;
-use crate::driver::ci::fs::{Bytes, Location, ReadFile};
-use crate::driver::ci::process::Captured;
+use crate::ci::io::fs::{Bytes, Location, ReadFile};
+use crate::ci::io::process::{Captured, CapturedText};
 
 pub(super) struct ResolvePlugin;
 
@@ -189,7 +189,7 @@ fn parents(mut plans: Plans, mut io: Io, results: Results) {
         let Some(result) = results
             .parent_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
@@ -235,7 +235,7 @@ fn tip(mut plans: Plans, mut io: Io, results: Results) {
         let Some(result) = results
             .tip_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
@@ -283,7 +283,7 @@ fn fetched(mut plans: Plans, mut io: Io, results: Results) {
         let Some(result) = results
             .fetch_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
@@ -344,7 +344,7 @@ fn ancestry(mut plans: Plans, mut io: Io, results: Results) {
         let Some(trees) = results
             .base_tip_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
@@ -423,28 +423,28 @@ fn merged(mut plans: Plans, mut io: Io, results: Results) {
         let Some(tree) = results
             .merge_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
         let Some(actual) = results
             .tree_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
         let Some(base) = results
             .base_version_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
         let Some(head) = results
             .head_version_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };

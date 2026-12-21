@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use vmux_ecs::cli::CliInvocation;
 
 use crate::Result;
-use crate::driver::native::Native;
 use crate::environment::Environment;
 use crate::frontend::{FrontendPlanner, FrontendServePlan};
+use crate::native::Native;
+use crate::native::serve::NativeServe;
 use crate::project_config::DxProjectConfig;
 use crate::project_kind::{ProjectKind, ProjectManifest};
 use crate::repository::Checkout;
@@ -316,8 +317,7 @@ impl ServePlan {
     }
 
     pub fn execute(&self, checkout: &Checkout, environment: Environment) -> Result<()> {
-        let native = Native::new(checkout, environment);
-        native.serve(self)
+        NativeServe(Native::new(checkout, environment)).run(self)
     }
 }
 

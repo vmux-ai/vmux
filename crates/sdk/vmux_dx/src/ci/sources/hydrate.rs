@@ -9,11 +9,11 @@ use vmux_ecs::cli::CliInvocation;
 use super::super::{Arguments, Completed, Context, Io, Reads, Root, Sequence};
 use super::{FactsSlot, ListedSlot, Snapshot, SourceStep, SourceTimestamp};
 use crate::Settings;
-use crate::driver::ci::fs::{
+use crate::ci::io::fs::{
     CapturedSources, OptionalBytes, OptionalRead, Publish, RemoveDirectory, SetTimes, SourceFacts,
     Written,
 };
-use crate::driver::ci::process::Captured;
+use crate::ci::io::process::{Captured, CapturedText};
 
 pub(super) struct HydratePlugin;
 
@@ -154,7 +154,7 @@ fn restore_capture(mut requests: RestoreCaptureRequests<'_, '_>, mut io: Io, res
         let Some(listed) = results
             .listed_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };

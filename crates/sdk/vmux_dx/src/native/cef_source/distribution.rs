@@ -1,0 +1,129 @@
+use std::ffi::OsStr;
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+
+use vmux_path::AtomicFile;
+
+use super::super::cef::CefManifest;
+use super::super::{Native, NativeCommand};
+use crate::Result;
+use crate::execution::Execution;
+use crate::temporary::Temporary;
+
+const ARCHIVE_SCRIPT: &str = r#"import gzip, pathlib, sys, tarfile
+source = pathlib.Path(sys.argv[1])
+destination = pathlib.Path(sys.argv[2])
+root = source.parent
+paths = [source] + sorted(source.rglob("*"), key=lambda path: path.relative_to(root).as_posix())
+with destination.open("wb") as output:
+    with gzip.GzipFile(filename="", mode="wb", fileobj=output, compresslevel=9, mtime=0) as compressed:
+        with tarfile.open(fileobj=compressed, mode="w", format=tarfile.PAX_FORMAT) as archive:
+            for path in paths:
+                info = archive.gettarinfo(str(path), path.relative_to(root).as_posix())
+                info.uid = info.gid = info.mtime = 0
+                info.uname = info.gname = ""
+                info.mode = 0o755 if info.isdir() else 0o777 if info.issym() else 0o755 if info.mode & 0o111 else 0o644
+                if info.isfile():
+                    with path.open("rb") as file:
+                        archive.addfile(info, file)
+                else:
+                    archive.addfile(info)
+"#;
+
+pub(super) struct CefDistribution(pub(super) Native);
+
+impl CefDistribution {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn package(
+        &self,
+        cef: &Path,
+        dist: &Path,
+        old_path: &OsStr,
+        cef_commit: &str,
+        chromium_version: &str,
+        depot_commit: &str,
+        expected: &str,
+    ) -> Result<()> {
+        let mut archives = Vec::new();
+        for entry in fs::read_dir(cef.join("binary_distrib"))? {
+            let path = entry?.path();
+            let name = path.file_name().unwrap().to_string_lossy();
+            if name.starts_with("cef_binary_") && name.ends_with("_macosarm64_minimal.tar.bz2") {
+                archives.push(path);
+            }
+        }
+        archives.sort();
+        let archive = archives
+            .last()
+            .ok_or("CEF produced no minimal distribution")?;
+        let extracted = Temporary::create(&std::env::temp_dir(), "vmux-cef-distribution")?;
+        let command_runner = NativeCommand(self.0.clone());
+        command_runner.run(
+            "tar",
+            &[
+                OsStr::new("-xjf"),
+                archive.as_os_str(),
+                OsStr::new("-C"),
+                extracted.path().as_os_str(),
+            ],
+        )?;
+        let mut framework = None;
+        for entry in fs::read_dir(extracted.path())? {
+            let candidate = entry?
+                .path()
+                .join("Release/Chromium Embedded Framework.framework");
+            if candidate.is_dir() {
+                framework = Some(candidate);
+                break;
+            }
+        }
+        let framework = framework.ok_or("CEF distribution has no release framework")?;
+        let manifest = CefManifest(self.0.clone());
+        manifest.validate(&framework)?;
+        self.0.env_set("PATH", old_path);
+        let name = manifest.value("artifact_name")?;
+        let artifact = dist.join(&name);
+        let mut command = self.0.command("/usr/bin/python3");
+        command
+            .arg("-c")
+            .arg(ARCHIVE_SCRIPT)
+            .arg(&framework)
+            .arg(&artifact);
+        Execution::new(command).run()?;
+        let checksum = command_runner.checksum(&artifact)?;
+        if !expected.is_empty() && checksum != expected {
+            return Err("CEF archive checksum differs from the pinned artifact".into());
+        }
+        AtomicFile::write(
+            artifact.with_extension("gz.sha256"),
+            format!("{checksum}  {name}\n").as_bytes(),
+        )?;
+        let metadata = serde_json::json!({
+            "cef_version": manifest.value("cef_version")?,
+            "cef_commit": cef_commit,
+            "chromium_version": chromium_version,
+            "depot_tools_commit": depot_commit,
+            "patch_revision": manifest.value("patch_revision")?.parse::<u64>()?,
+            "artifact_sha256": checksum,
+            "repository_commit": command_runner.text("git", &[OsStr::new("rev-parse"), OsStr::new("HEAD")])?.trim(),
+            "xcode": command_runner.text("xcodebuild", &[OsStr::new("-version")])?.replace('\n', " "),
+        });
+        AtomicFile::write(
+            artifact.with_extension("gz.metadata.json"),
+            &serde_json::to_vec_pretty(&metadata)?,
+        )?;
+        if let Some(path) = self.0.env_get("GITHUB_OUTPUT") {
+            let mut output = fs::OpenOptions::new().append(true).open(path)?;
+            writeln!(
+                output,
+                "artifact={}\nchecksum={}\nchecksum_file={}\nmetadata={}",
+                artifact.display(),
+                checksum,
+                artifact.with_extension("gz.sha256").display(),
+                artifact.with_extension("gz.metadata.json").display()
+            )?;
+        }
+        Ok(())
+    }
+}

@@ -1,7 +1,10 @@
 use super::NativeReady;
 use super::NativeRunner;
 use crate::ExecutionSet;
-use crate::driver;
+use crate::native::dependencies::Doctor;
+use crate::native::integration::IntegrationDispatcher;
+use crate::native::ios::resources::IosVerifier;
+use crate::native::{Native, NativeWeb};
 use crate::steps::BundleStep;
 use crate::steps::ConsumerStep;
 use crate::steps::CssStep;
@@ -54,9 +57,7 @@ fn run_verify_ios(steps: NativeReady<VerifyIosStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Verify iOS bundle",
-            move |checkout, env, _, _, _| {
-                driver::native::Native::new(checkout, env).verify_ios(signed)
-            },
+            move |checkout, env, _, _, _| IosVerifier(Native::new(checkout, env)).verify(signed),
         ) {
             break;
         }
@@ -73,7 +74,7 @@ fn run_css(steps: NativeReady<CssStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Build stylesheet",
-            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).css(),
+            |checkout, env, _, _, _| NativeWeb(Native::new(checkout, env)).css(),
         ) {
             break;
         }
@@ -90,7 +91,7 @@ fn run_flatten_web(steps: NativeReady<FlattenWebStep>, mut runner: NativeRunner)
             checkout,
             settings,
             "Publish web artifact",
-            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).flatten_web(),
+            |checkout, env, _, _, _| NativeWeb(Native::new(checkout, env)).flatten_web(),
         ) {
             break;
         }
@@ -124,7 +125,7 @@ fn run_doctor(steps: NativeReady<DoctorStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Inspect tools",
-            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).doctor(),
+            |checkout, env, _, _, _| Doctor(Native::new(checkout, env)).run(),
         ) {
             break;
         }
@@ -304,7 +305,7 @@ fn run_internal(steps: NativeReady<InternalStep>, mut runner: NativeRunner) {
             settings,
             "Run external integration",
             move |checkout, env, _, _, _| {
-                driver::native::Native::new(checkout, env).internal(&task, &args)
+                IntegrationDispatcher(Native::new(checkout, env)).run(&task, &args)
             },
         ) {
             break;

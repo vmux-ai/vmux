@@ -8,6 +8,10 @@ use vmux_ecs::OperationState;
 use vmux_job::blocking::Lane;
 use vmux_job::{Job, JobPlugin, JobResult, JobSet};
 
+pub(crate) mod cache;
+pub(crate) mod fs;
+pub(crate) mod process;
+
 pub(crate) trait IoJob: Job<Output = Result<Self::Data, String>> {
     type Data: Component + Clone;
 }

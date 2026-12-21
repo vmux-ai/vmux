@@ -1,5 +1,7 @@
 use std::process::{Child, Stdio};
 
+use super::Native;
+use super::tailwind::NativeTailwind;
 use crate::Result;
 use crate::driver::fs::DxFsIo;
 use crate::execution::Execution;
@@ -7,8 +9,6 @@ use crate::platform::{DxPlatform, Host};
 use crate::serve::ServePlan;
 use crate::signals::SignalDriver;
 use crate::ts_codegen::TsRustSync;
-
-use super::Native;
 
 struct ChildGuard {
     child: Child,
@@ -25,16 +25,19 @@ impl Drop for ChildGuard {
     }
 }
 
-impl Native {
-    pub fn serve(&self, plan: &ServePlan) -> Result<()> {
-        self.env_set("VMUX_HOT_RELOAD", "1");
+pub(crate) struct NativeServe(pub(crate) Native);
+
+impl NativeServe {
+    pub(crate) fn run(&self, plan: &ServePlan) -> Result<()> {
+        self.0.env_set("VMUX_HOT_RELOAD", "1");
         let _tailwind_watcher = if let Some(tailwind) = &plan.tailwind {
-            let binary = self.prepare_tailwind()?;
-            self.compile_tailwind(tailwind)?;
+            let runner = NativeTailwind(self.0.clone());
+            let binary = runner.prepare()?;
+            runner.compile(tailwind)?;
             if tailwind.target.input.is_file()
                 && let Some(watch_args) = plan.tailwind_watch_args()
             {
-                let mut watch_cmd = self.env_command(&binary, &tailwind.target.root);
+                let mut watch_cmd = self.0.env_command(&binary, &tailwind.target.root);
                 watch_cmd.args(&watch_args).stdin(Stdio::null());
                 Host::configure_process_group(&mut watch_cmd);
                 let child = watch_cmd.spawn()?;
@@ -49,8 +52,8 @@ impl Native {
         let mut _codegen_watcher = None;
         let mut _frontend_dev = None;
         if let Some(frontend) = &plan.frontend {
-            self.env_set("VMUX_BRIDGE_TOKEN", &frontend.bridge_token);
-            self.env_set("VMUX_HOST_URL", &frontend.host_url);
+            self.0.env_set("VMUX_BRIDGE_TOKEN", &frontend.bridge_token);
+            self.0.env_set("VMUX_HOST_URL", &frontend.host_url);
             if let Some(codegen) = &frontend.codegen
                 && DxFsIo::path_exists(&codegen.src)
             {
@@ -60,7 +63,7 @@ impl Native {
                 }
                 .write_if_changed();
                 if let Ok(exe) = std::env::current_exe() {
-                    let mut watch = self.env_command(&exe, &plan.work_dir);
+                    let mut watch = self.0.env_command(&exe, &plan.work_dir);
                     watch
                         .args(["dx", "codegen", "--from-rust"])
                         .arg(&codegen.src)
@@ -75,7 +78,7 @@ impl Native {
                 }
             }
             if let Some((program, args)) = frontend.dev_command.split_first() {
-                let mut dev = self.env_command(program, &frontend.dir);
+                let mut dev = self.0.env_command(program, &frontend.dir);
                 dev.args(args)
                     .env("VMUX_BRIDGE_TOKEN", &frontend.bridge_token)
                     .env("VMUX_HOST_URL", &frontend.host_url)
@@ -94,8 +97,8 @@ impl Native {
             }
         }
 
-        let cargo = self.get("CARGO_BIN", "cargo");
-        let mut command = self.env_command(cargo, &plan.work_dir);
+        let cargo = self.0.get("CARGO_BIN", "cargo");
+        let mut command = self.0.env_command(cargo, &plan.work_dir);
         command.args(&plan.cargo_args);
         Execution::new(command).run()
     }

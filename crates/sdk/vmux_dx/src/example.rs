@@ -7,8 +7,9 @@ use serde::Deserialize;
 
 use crate::Result;
 use crate::driver::fs::DxFsIo;
-use crate::driver::native::Native;
 use crate::environment::Environment;
+use crate::native::tailwind::NativeTailwind;
+use crate::native::{Native, NativeCargo};
 use crate::repository::Checkout;
 use crate::tailwind::TailwindConfig;
 
@@ -285,9 +286,9 @@ impl LaunchPlan {
         self.apply_environment(&mut environment);
         let native = Native::new(checkout, environment);
         if let Some(tailwind) = TailwindConfig::detect(&checkout.root.join("examples"), false) {
-            native.compile_tailwind(&tailwind)?;
+            NativeTailwind(native.clone()).compile(&tailwind)?;
         }
-        native.tool(OsStr::new("cargo"), &self.args)
+        NativeCargo(native).tool(OsStr::new("cargo"), &self.args)
     }
 }
 

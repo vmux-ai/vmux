@@ -7,10 +7,8 @@ use vmux_ecs::cli::CliInvocation;
 use super::super::{Completed, Context, Io, Reads, Root, Sequence};
 use super::{ArtifactStep, Identity, Key, PrintSlot, ToolchainSlot, TreeSlot};
 use crate::Settings;
-use crate::driver::ci::fs::{
-    Bytes, CapturedSources, Print, Publish, ReadFile, SourceFacts, Written,
-};
-use crate::driver::ci::process::Captured;
+use crate::ci::io::fs::{Bytes, CapturedSources, Print, Publish, ReadFile, SourceFacts, Written};
+use crate::ci::io::process::{Captured, CapturedText};
 
 pub(super) struct DigestPlugin;
 
@@ -103,7 +101,7 @@ fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Re
             let Some(compiler) = results
                 .compiler_slot_captured
                 .get(entity)
-                .map(|c| crate::driver::ci::process::CapturedText(c).text())
+                .map(|c| CapturedText::try_from(c).map(|text| text.0))
             else {
                 continue;
             };
@@ -158,8 +156,8 @@ fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Re
         let Some(graph) = results.graph_slot_captured.get(entity) else {
             continue;
         };
-        let listed = crate::driver::ci::process::CapturedText(listed).text();
-        let graph = crate::driver::ci::process::CapturedText(graph).text();
+        let listed = CapturedText::try_from(listed).map(|text| text.0);
+        let graph = CapturedText::try_from(graph).map(|text| text.0);
         let paths = match (listed, graph) {
             (Ok(listed), Ok(graph)) => match super::KeyPaths::try_from((listed, graph, context)) {
                 Ok(super::KeyPaths(paths)) => paths,
@@ -198,28 +196,28 @@ fn key_encode(mut requests: KeyEncodeRequests<'_, '_>, mut io: Io, results: Resu
         let Some(compiler) = results
             .compiler_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
         let Some(cargo) = results
             .cargo_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
         let Some(graph) = results
             .graph_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
         let Some(tree) = results
             .tree_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };

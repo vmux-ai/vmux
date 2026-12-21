@@ -1,7 +1,15 @@
 use super::NativeReady;
 use super::NativeRunner;
 use crate::ExecutionSet;
-use crate::driver;
+use crate::native::Native;
+use crate::native::cache::TargetSeeder;
+use crate::native::cef::CefHelper;
+use crate::native::dependencies::{
+    DioxusInstaller, NativeDependencies, TailwindInstaller, ToolProbe,
+};
+use crate::native::ios::IosRelease;
+use crate::native::ios::resources::IosResources;
+use crate::native::tailwind::NativeTailwind;
 use crate::steps::AutoTailwindStep;
 use crate::steps::BinaryenStep;
 use crate::steps::ConfiguredToolPath;
@@ -52,7 +60,7 @@ fn run_seed(steps: NativeReady<SeedStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Seed target cache",
-            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).seed(),
+            |checkout, env, _, _, _| TargetSeeder(Native::new(checkout, env)).seed(),
         ) {
             break;
         }
@@ -69,7 +77,7 @@ fn run_native_tools(steps: NativeReady<NativeToolsStep>, mut runner: NativeRunne
             checkout,
             settings,
             "Prepare native tools",
-            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).ensure_native(),
+            |checkout, env, _, _, _| NativeDependencies(Native::new(checkout, env)).ensure_native(),
         ) {
             break;
         }
@@ -86,7 +94,7 @@ fn run_helper(steps: NativeReady<HelperStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Prepare CEF helper",
-            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).helper(),
+            |checkout, env, _, _, _| CefHelper(Native::new(checkout, env)).install(),
         ) {
             break;
         }
@@ -103,7 +111,7 @@ fn run_package_tools(steps: NativeReady<PackageToolsStep>, mut runner: NativeRun
             checkout,
             settings,
             "Prepare packaging tools",
-            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).package_tools(),
+            |checkout, env, _, _, _| NativeDependencies(Native::new(checkout, env)).package_tools(),
         ) {
             break;
         }
@@ -122,13 +130,13 @@ fn run_dioxus(steps: NativeReady<DioxusStep>, mut runner: NativeRunner) {
             settings,
             "Prepare Dioxus tools",
             move |checkout, env, tool_paths, _, entity| {
-                let native = driver::native::Native::new(checkout, env);
-                native.dioxus(&platform)?;
+                let native = Native::new(checkout, env);
+                DioxusInstaller(native.clone()).dioxus(&platform)?;
                 let _ = tool_paths.send((
                     entity,
                     ConfiguredToolPath {
                         key: "DX_BIN",
-                        path: native.tool_path("DX_BIN", "dx"),
+                        path: ToolProbe(native).tool_path("DX_BIN", "dx"),
                     },
                 ));
                 Ok(())
@@ -149,7 +157,7 @@ fn run_binaryen(steps: NativeReady<BinaryenStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Prepare wasm optimizer",
-            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).binaryen(),
+            |checkout, env, _, _, _| NativeDependencies(Native::new(checkout, env)).binaryen(),
         ) {
             break;
         }
@@ -167,13 +175,13 @@ fn run_tailwind(steps: NativeReady<TailwindStep>, mut runner: NativeRunner) {
             settings,
             "Prepare stylesheet compiler",
             |checkout, env, tool_paths, _, entity| {
-                let native = driver::native::Native::new(checkout, env);
-                native.tailwind()?;
+                let native = Native::new(checkout, env);
+                TailwindInstaller(native.clone()).install()?;
                 let _ = tool_paths.send((
                     entity,
                     ConfiguredToolPath {
                         key: "TAILWINDCSS_BIN",
-                        path: native.tool_path("TAILWINDCSS_BIN", "tailwindcss"),
+                        path: ToolProbe(native).tool_path("TAILWINDCSS_BIN", "tailwindcss"),
                     },
                 ));
                 Ok(())
@@ -201,10 +209,10 @@ fn run_auto_tailwind(steps: NativeReady<AutoTailwindStep>, mut runner: NativeRun
                 if plans.is_empty() {
                     return Ok(());
                 }
-                let native = driver::native::Native::new(checkout, env);
+                let tailwind = NativeTailwind(Native::new(checkout, env));
                 let mut resolved = None;
                 for plan in &plans {
-                    if let Some(path) = native.compile_tailwind(plan)? {
+                    if let Some(path) = tailwind.compile(plan)? {
                         resolved = Some(path);
                     }
                 }
@@ -235,7 +243,7 @@ fn run_resources_ios(steps: NativeReady<ResourcesIosStep>, mut runner: NativeRun
             checkout,
             settings,
             "Inject iOS resources",
-            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).resources_ios(),
+            |checkout, env, _, _, _| IosResources(Native::new(checkout, env)).apply(),
         ) {
             break;
         }
@@ -253,7 +261,7 @@ fn run_release_ios(steps: NativeReady<ReleaseIosStep>, mut runner: NativeRunner)
             settings,
             "Sign and package iOS",
             |checkout, env, _, artifacts, entity| {
-                driver::native::Native::new(checkout, env).ios_release()?;
+                IosRelease(Native::new(checkout, env)).release()?;
                 let config = crate::project_config::DxProjectConfig::load(&checkout.root)
                     .unwrap_or_default();
                 let mobile_pkg = config

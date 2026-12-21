@@ -1,13 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
 use sha2::{Digest, Sha256};
 use vmux_job::Job;
 
+use super::super::IoJob;
 use super::Location;
-use crate::ci::io::IoJob;
 use crate::platform::{DxPlatform, Host};
 
 #[derive(Clone)]
@@ -29,6 +29,9 @@ impl Job for SourceFacts {
             .root
             .canonicalize()
             .map_err(|error| error.to_string())?;
+        let file_capture = SourceFileCapture { root: root.clone() };
+        let tree_capture = SourceTreeCapture { root: root.clone() };
+        let git_capture = GitReferenceCapture { root: root.clone() };
         let mut facts = CapturedSources {
             files: Vec::new(),
             directories: BTreeMap::new(),
@@ -38,8 +41,8 @@ impl Job for SourceFacts {
         };
         let mut directories = BTreeSet::new();
         for relative in &self.paths {
-            Self::cancellation()?;
-            match Self::file(&root, relative) {
+            file_capture.check_canceled()?;
+            match file_capture.capture(relative) {
                 Ok(Some(file)) => facts.files.push(file),
                 Ok(None) => {
                     if root
@@ -65,41 +68,42 @@ impl Job for SourceFacts {
             .files
             .sort_by(|left, right| left.name.cmp(&right.name));
         for relative in directories {
-            Self::cancellation()?;
+            file_capture.check_canceled()?;
             if !root.join(&relative).exists() {
                 continue;
             }
             facts.directories.insert(
                 relative.to_string_lossy().into_owned(),
-                Self::directory(&root, &relative)?,
+                tree_capture.directory(&relative)?,
             );
         }
         if let Some(target) = &self.target {
-            facts.entries = Self::entries(&root, target)?;
+            facts.entries = tree_capture.entries(target)?;
         }
-        facts.git_references = Self::references(&root)?;
+        facts.git_references = git_capture.references(&file_capture)?;
         Ok(facts)
     }
 }
 
-impl SourceFacts {
-    fn cancellation() -> Result<(), String> {
+struct SourceFileCapture {
+    root: PathBuf,
+}
+
+impl SourceFileCapture {
+    fn check_canceled(&self) -> Result<(), String> {
         if vmux_job::blocking::BlockingCancellation::canceled() {
             return Err("CI source capture canceled".into());
         }
         Ok(())
     }
 
-    fn file(
-        root: &std::path::Path,
-        relative: &std::path::Path,
-    ) -> Result<Option<SourceFile>, String> {
-        let parent = relative.parent().unwrap_or(std::path::Path::new(""));
+    fn capture(&self, relative: &Path) -> Result<Option<SourceFile>, String> {
+        let parent = relative.parent().unwrap_or(Path::new(""));
         let parent = if parent.as_os_str().is_empty() {
-            root.into()
+            self.root.clone()
         } else {
             Location {
-                root: root.into(),
+                root: self.root.clone(),
                 relative: parent.into(),
             }
             .resolve()?
@@ -134,7 +138,7 @@ impl SourceFacts {
         let mut buffer = [0; 8192];
         let mut read = 0usize;
         loop {
-            Self::cancellation()?;
+            self.check_canceled()?;
             let count = file.read(&mut buffer).map_err(|error| error.to_string())?;
             if count == 0 {
                 break;
@@ -157,20 +161,25 @@ impl SourceFacts {
             modified,
         }))
     }
+}
 
-    fn directory(
-        root: &std::path::Path,
-        relative: &std::path::Path,
-    ) -> Result<SourceDirectory, String> {
+struct SourceTreeCapture {
+    root: PathBuf,
+}
+
+impl SourceTreeCapture {
+    fn directory(&self, relative: &Path) -> Result<SourceDirectory, String> {
         let path = Location {
-            root: root.into(),
+            root: self.root.clone(),
             relative: relative.into(),
         }
         .resolve()?;
         let metadata = path.metadata().map_err(|error| error.to_string())?;
         let mut children = Vec::new();
         for entry in std::fs::read_dir(&path).map_err(|error| error.to_string())? {
-            Self::cancellation()?;
+            if vmux_job::blocking::BlockingCancellation::canceled() {
+                return Err("CI source capture canceled".into());
+            }
             if children.len() >= 100_000 {
                 return Err("CI directory exceeds capture bound".into());
             }
@@ -194,32 +203,33 @@ impl SourceFacts {
         })
     }
 
-    fn entries(
-        root: &std::path::Path,
-        relative: &std::path::Path,
-    ) -> Result<Vec<SourceEntry>, String> {
+    fn entries(&self, relative: &Path) -> Result<Vec<SourceEntry>, String> {
         let target = Location {
-            root: root.into(),
+            root: self.root.clone(),
             relative: relative.into(),
         }
         .resolve()?;
         let mut queue = vec![target];
         let mut entries = Vec::new();
         while let Some(path) = queue.pop() {
-            Self::cancellation()?;
+            if vmux_job::blocking::BlockingCancellation::canceled() {
+                return Err("CI source capture canceled".into());
+            }
             if !path.exists() {
                 continue;
             }
             Location {
-                root: root.into(),
+                root: self.root.clone(),
                 relative: path
-                    .strip_prefix(root)
+                    .strip_prefix(&self.root)
                     .map_err(|error| error.to_string())?
                     .into(),
             }
             .resolve()?;
             for entry in std::fs::read_dir(&path).map_err(|error| error.to_string())? {
-                Self::cancellation()?;
+                if vmux_job::blocking::BlockingCancellation::canceled() {
+                    return Err("CI source capture canceled".into());
+                }
                 if entries.len() >= 200_000 {
                     return Err("CI compiler inventory exceeds capture bound".into());
                 }
@@ -233,7 +243,7 @@ impl SourceFacts {
                 entries.push(SourceEntry {
                     name: entry
                         .path()
-                        .strip_prefix(root)
+                        .strip_prefix(&self.root)
                         .map_err(|error| error.to_string())?
                         .into(),
                     directory: kind.is_dir(),
@@ -246,9 +256,15 @@ impl SourceFacts {
         }
         Ok(entries)
     }
+}
 
-    fn references(root: &std::path::Path) -> Result<Vec<SourceFile>, String> {
-        let git_directory = root.join(".git");
+struct GitReferenceCapture {
+    root: PathBuf,
+}
+
+impl GitReferenceCapture {
+    fn references(&self, file_capture: &SourceFileCapture) -> Result<Vec<SourceFile>, String> {
+        let git_directory = self.root.join(".git");
         let mut references = Vec::new();
         if !git_directory.is_dir()
             || std::fs::symlink_metadata(&git_directory)
@@ -267,14 +283,14 @@ impl SourceFacts {
             names.push(PathBuf::from(".git").join(reference));
         }
         for relative in names {
-            if let Some(file) = Self::file(root, &relative)? {
+            if let Some(file) = file_capture.capture(&relative)? {
                 references.push(file);
             }
         }
         Ok(references)
     }
 
-    fn read_head_file(path: &std::path::Path) -> Option<String> {
+    fn read_head_file(path: &Path) -> Option<String> {
         let metadata = path.symlink_metadata().ok()?;
         if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() > 4096 {
             return None;
@@ -349,15 +365,15 @@ mod tests {
         let fifo = dir.path().join("HEAD");
         let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
-        assert_eq!(SourceFacts::read_head_file(&fifo), None);
+        assert_eq!(GitReferenceCapture::read_head_file(&fifo), None);
 
         let real = dir.path().join("real-head");
         std::fs::write(&real, "ref: refs/heads/main\n").unwrap();
         let link = dir.path().join("link-head");
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        assert_eq!(SourceFacts::read_head_file(&link), None);
+        assert_eq!(GitReferenceCapture::read_head_file(&link), None);
         assert_eq!(
-            SourceFacts::read_head_file(&real).as_deref(),
+            GitReferenceCapture::read_head_file(&real).as_deref(),
             Some("ref: refs/heads/main\n")
         );
     }

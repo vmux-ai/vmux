@@ -2,6 +2,10 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use vmux_path::{AtomicFile, BoundedFile};
+
+use super::dependencies::CargoEnvironment;
+use super::{Native, NativeCommand};
 use crate::Result;
 use crate::execution::Execution;
 use crate::platform::{DxPlatform, Host};
@@ -9,9 +13,11 @@ use crate::signals::SignalDriver;
 use crate::target_lock::TargetLock;
 use crate::temporary::Temporary;
 
-use super::Native;
+const MAX_RELOCATE_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
-impl Native {
+pub(crate) struct SeedCache(pub(crate) Native);
+
+impl SeedCache {
     pub(super) fn files(path: &Path, output: &mut Vec<PathBuf>) -> Result<()> {
         for entry in fs::read_dir(path)? {
             let entry = entry?;
@@ -32,9 +38,9 @@ impl Native {
         Ok(())
     }
 
-    pub(super) fn seed_key(&self) -> Result<String> {
+    pub(crate) fn seed_key(&self) -> Result<String> {
         let mut paths = Vec::new();
-        Self::files(&self.checkout.root, &mut paths)?;
+        Self::files(&self.0.checkout.root, &mut paths)?;
         paths.retain(|path| {
             matches!(
                 path.file_name().and_then(|name| name.to_str()),
@@ -48,10 +54,11 @@ impl Native {
                 )
         });
         paths.sort();
-        let cargo = self.text(self.get("CARGO_BIN", "cargo"), &[OsStr::new("-V")])?;
-        let rustc = self.text(self.get("RUSTC", "rustc"), &[OsStr::new("-vV")])?;
+        let command_runner = NativeCommand(self.0.clone());
+        let cargo = command_runner.text(self.0.get("CARGO_BIN", "cargo"), &[OsStr::new("-V")])?;
+        let rustc = command_runner.text(self.0.get("RUSTC", "rustc"), &[OsStr::new("-vV")])?;
         let mut input = format!("cargo={}\nrustc={}\n", cargo.trim_end(), rustc.trim_end());
-        if self.env_eq("VMUX_DX_PLATFORM", "web") {
+        if self.0.env_eq("VMUX_DX_PLATFORM", "web") {
             input.push_str("vmux-dx-platform=web\n");
         }
         for (label, key) in [
@@ -65,23 +72,23 @@ impl Native {
         ] {
             input.push_str(&format!(
                 "{label}={}\n",
-                self.get(key, "").to_string_lossy()
+                self.0.get(key, "").to_string_lossy()
             ));
         }
         for path in &paths {
             input.push_str(&format!(
                 "file={}\n",
-                path.strip_prefix(&self.checkout.root)?.display()
+                path.strip_prefix(&self.0.checkout.root)?.display()
             ));
         }
         if !paths.is_empty() {
-            let mut command = self.command("git");
+            let mut command = self.0.command("git");
             command.arg("hash-object").args(paths);
             input.push_str(std::str::from_utf8(
                 &Execution::new(command).output(None)?.stdout,
             )?);
         }
-        let mut command = self.command("git");
+        let mut command = self.0.command("git");
         command.args(["hash-object", "--stdin"]);
         Ok(String::from_utf8(
             Execution::new(command)
@@ -92,33 +99,37 @@ impl Native {
         .into())
     }
 
-    pub fn record_seed(&self) -> Result<()> {
-        if !self.checkout.root.join(".git").exists() {
+    pub(crate) fn record_seed(&self) -> Result<()> {
+        if !self.0.checkout.root.join(".git").exists() {
             return Ok(());
         }
         let key = self.seed_key()?;
-        let marker = self.checkout.target.join(".vmux-seed");
+        let marker = self.0.checkout.target.join(".vmux-seed");
         if marker.is_dir() {
             fs::remove_dir_all(&marker)?;
         }
         fs::create_dir_all(&marker)?;
-        fs::write(marker.join(key), "")?;
+        AtomicFile::write(marker.join(key), b"")?;
         Ok(())
     }
+}
 
-    pub fn seed(&self) -> Result<()> {
-        if self.checkout.target.exists()
-            || self.env_eq("CI", "true")
-            || !self.checkout.root.join(".git").exists()
+pub(crate) struct TargetSeeder(pub(crate) Native);
+
+impl TargetSeeder {
+    pub(crate) fn seed(&self) -> Result<()> {
+        if self.0.checkout.target.exists()
+            || self.0.env_eq("CI", "true")
+            || !self.0.checkout.root.join(".git").exists()
         {
             return Ok(());
         }
-        self.cargo_environment()?;
-        let key = self.seed_key()?;
-        let source = if let Some(source) = self.env_get("VMUX_TARGET_SEED") {
+        CargoEnvironment(self.0.clone()).configure()?;
+        let key = SeedCache(self.0.clone()).seed_key()?;
+        let source = if let Some(source) = self.0.env_get("VMUX_TARGET_SEED") {
             Some(PathBuf::from(source))
         } else {
-            let text = self.text(
+            let text = NativeCommand(self.0.clone()).text(
                 "git",
                 &[
                     OsStr::new("worktree"),
@@ -132,13 +143,14 @@ impl Native {
                     continue;
                 };
                 let relative = self
+                    .0
                     .checkout
                     .target
-                    .strip_prefix(&self.checkout.root)
+                    .strip_prefix(&self.0.checkout.root)
                     .unwrap_or(Path::new("target"));
                 let target = Path::new(path).join(relative);
                 let marker = target.join(".vmux-seed").join(&key);
-                if target == self.checkout.target
+                if target == self.0.checkout.target
                     || fs::symlink_metadata(&target).is_ok_and(|metadata| metadata.is_symlink())
                 {
                     continue;
@@ -158,10 +170,10 @@ impl Native {
             return Ok(());
         }
         let source = source.canonicalize()?;
-        if source == self.checkout.target {
+        if source == self.0.checkout.target {
             return Ok(());
         }
-        let Some(_source_lock) = TargetLock::try_acquire(&self.checkout.root, &source)? else {
+        let Some(_source_lock) = TargetLock::try_acquire(&self.0.checkout.root, &source)? else {
             println!("Compatible target seed is busy; building without seed");
             return Ok(());
         };
@@ -169,34 +181,44 @@ impl Native {
             return Ok(());
         }
         let staging = Temporary::create(
-            self.checkout
+            self.0
+                .checkout
                 .target
                 .parent()
                 .ok_or("Missing target parent")?,
             ".vmux-target-seed",
         )?;
         let clone = staging.path().join("target");
-        let mut command = self.command("cp");
+        let mut command = self.0.command("cp");
         command.args(Host::clone_dir_flags());
         command.arg(&source).arg(&clone);
         Execution::new(command).run()?;
-        self.relocate(&clone, &source, &self.checkout.target)?;
+        TargetRelocator {
+            staging: clone.clone(),
+        }
+        .relocate(&source, &self.0.checkout.target)?;
         SignalDriver::check()?;
-        if self.checkout.target.exists() {
+        if self.0.checkout.target.exists() {
             return Err("Target appeared during seed".into());
         }
-        fs::rename(clone, &self.checkout.target)?;
+        fs::rename(clone, &self.0.checkout.target)?;
         println!(
             "Seeded target: {} -> {}",
             source.display(),
-            self.checkout.target.display()
+            self.0.checkout.target.display()
         );
         Ok(())
     }
+}
 
-    pub(super) fn relocate(&self, staging: &Path, source: &Path, destination: &Path) -> Result<()> {
+pub(crate) struct TargetRelocator {
+    pub(crate) staging: PathBuf,
+}
+
+impl TargetRelocator {
+    pub(crate) fn relocate(&self, source: &Path, destination: &Path) -> Result<()> {
         let mut files = Vec::new();
-        Self::files(staging, &mut files)?;
+        SeedCache::files(&self.staging, &mut files)?;
         let mut prefixes = vec![source.to_string_lossy().into_owned()];
         for path in &files {
             if path.file_name() != Some(OsStr::new("CMakeCache.txt"))
@@ -204,11 +226,12 @@ impl Native {
             {
                 continue;
             }
-            let text = fs::read_to_string(path)?;
+            let text =
+                BoundedFile::read_following_symlinks_to_string(path, MAX_RELOCATE_FILE_BYTES)?;
             let suffix = path
                 .parent()
                 .unwrap()
-                .strip_prefix(staging)?
+                .strip_prefix(&self.staging)?
                 .to_string_lossy();
             for line in text.lines() {
                 if let Some(directory) = line.strip_prefix("CMAKE_CACHEFILE_DIR:INTERNAL=")
@@ -240,15 +263,17 @@ impl Native {
             ) {
                 continue;
             }
-            let Ok(mut text) = fs::read_to_string(&path) else {
+            let Ok(mut text) =
+                BoundedFile::read_following_symlinks_to_string(&path, MAX_RELOCATE_FILE_BYTES)
+            else {
                 continue;
             };
             for prefix in &prefixes {
                 text = text.replace(prefix, &destination.to_string_lossy());
             }
-            fs::write(path, text)?;
+            AtomicFile::write(&path, text.as_bytes())?;
         }
-        Self::remove_incremental(staging)
+        Self::remove_incremental(&self.staging)
     }
 
     fn remove_incremental(path: &Path) -> Result<()> {

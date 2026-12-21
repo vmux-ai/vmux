@@ -4,33 +4,33 @@ use std::process::{Command, Output};
 use crate::Result;
 use crate::execution::Execution;
 
-pub(crate) struct GitChanges {
+pub(super) struct GitChanges {
     root: PathBuf,
 }
 
 impl GitChanges {
-    pub(crate) fn new(root: PathBuf) -> Result<Self> {
+    pub(super) fn new(root: PathBuf) -> Result<Self> {
         Ok(Self {
             root: root.canonicalize()?,
         })
     }
 
-    pub(crate) fn root(&self) -> &Path {
+    pub(super) fn root(&self) -> &Path {
         &self.root
     }
 
-    pub(crate) fn default_base(&self) -> Option<String> {
+    pub(super) fn default_base(&self) -> Option<String> {
         std::env::var("VMUX_CI_BASE")
             .ok()
             .filter(|base| !base.is_empty())
     }
 
-    pub(crate) fn merge_base(&self, base: &str, head: &str) -> Result<String> {
+    pub(super) fn merge_base(&self, base: &str, head: &str) -> Result<String> {
         let output = self.git(&["merge-base", "--", base, head])?;
         Ok(String::from_utf8(output.stdout)?.trim().to_owned())
     }
 
-    pub(crate) fn changed_paths(&self, base: &str, head: &str) -> Result<String> {
+    pub(super) fn changed_paths(&self, base: &str, head: &str) -> Result<String> {
         let output = self.git(&[
             "diff",
             "--name-only",
@@ -43,16 +43,16 @@ impl GitChanges {
         Ok(String::from_utf8(output.stdout)?)
     }
 
-    pub(crate) fn tree_entry(&self, revision: &str, path: &str) -> Result<Vec<u8>> {
+    pub(super) fn tree_entry(&self, revision: &str, path: &str) -> Result<Vec<u8>> {
         Ok(self.git(&["ls-tree", revision, "--", path])?.stdout)
     }
 
-    pub(crate) fn show_text(&self, revision: &str, path: &str) -> Result<String> {
+    pub(super) fn show_text(&self, revision: &str, path: &str) -> Result<String> {
         let output = self.git(&["show", &format!("{revision}:{path}")])?;
         Ok(String::from_utf8(output.stdout)?)
     }
 
-    pub(crate) fn library_metadata(&self) -> Result<String> {
+    pub(super) fn library_metadata(&self) -> Result<String> {
         let mut command =
             Command::new(std::env::var_os("CARGO_BIN").unwrap_or_else(|| "cargo".into()));
         command

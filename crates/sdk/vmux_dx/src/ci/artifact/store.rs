@@ -7,7 +7,7 @@ use super::{
     ArtifactStep, BinarySlot, BinaryWriteSlot, CacheIdentity, CachedManifest, Identity,
     ManifestSlot, ManifestWriteSlot,
 };
-use crate::driver::ci::fs::{
+use crate::ci::io::fs::{
     Bytes, Print, ProbeRead, ProbedBytes, Publish, ReadFile, RemoveLink, Written,
 };
 

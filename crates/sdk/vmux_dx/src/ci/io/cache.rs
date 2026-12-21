@@ -1,9 +1,11 @@
+use std::path::{Path, PathBuf};
+
+use vmux_job::Job;
+
+use super::IoJob;
 use super::fs::{Location, Written};
-use crate::ci::io::IoJob;
 use crate::platform::{DxPlatform, Host};
 use crate::temporary::Temporary;
-use std::path::{Path, PathBuf};
-use vmux_job::Job;
 
 #[derive(Clone)]
 pub(crate) struct StageFiles {
@@ -19,21 +21,24 @@ impl Job for StageFiles {
     type Output = Result<Written, String>;
 
     fn run(self) -> Self::Output {
+        let transfer = CacheTransfer {
+            root: self.destination.root.clone(),
+        };
         let destination = self.destination.resolve()?;
         let parent = destination.parent().ok_or("Missing cache staging parent")?;
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let temporary =
             Temporary::create(parent, ".vmux-cache-stage").map_err(|error| error.to_string())?;
         for source in &self.files {
-            Files::check()?;
+            transfer.check()?;
             if source.root != self.destination.root {
                 return Err("Cache staging roots differ".into());
             }
-            let from = Files::leaf(source)?;
+            let from = transfer.leaf(&source.relative)?;
             let to = temporary.path().join(&source.relative);
-            Files::link(&from, &to, &source.relative)?;
+            transfer.link(&from, &to, &source.relative)?;
         }
-        Files::check()?;
+        transfer.check()?;
         self.destination.resolve()?;
         if destination.exists() {
             std::fs::remove_dir_all(&destination).map_err(|error| error.to_string())?;
@@ -57,59 +62,50 @@ impl Job for RestoreFiles {
     type Output = Result<Written, String>;
 
     fn run(self) -> Self::Output {
+        let transfer = CacheTransfer {
+            root: self.source.root.clone(),
+        };
         let source = self.source.resolve()?;
         let parent = source.parent().ok_or("Missing cache restoration parent")?;
         let temporary =
             Temporary::create(parent, ".vmux-cache-restore").map_err(|error| error.to_string())?;
         for relative in &self.files {
-            Files::check()?;
-            let from = Files::leaf(&Location {
-                root: self.source.root.clone(),
-                relative: self.source.relative.join(relative),
-            })?;
-            let location = Location {
-                root: self.source.root.clone(),
-                relative: relative.clone(),
-            };
-            let to = Files::leaf(&location)?;
+            transfer.check()?;
+            let from = transfer.leaf(&self.source.relative.join(relative))?;
+            let to = transfer.leaf(relative)?;
             let staging = temporary.path().join(relative);
-            Files::link(&from, &staging, relative)?;
+            transfer.link(&from, &staging, relative)?;
             std::fs::create_dir_all(to.parent().ok_or("Missing compiler artifact parent")?)
                 .map_err(|error| error.to_string())?;
-            Files::leaf(&location)?;
+            transfer.leaf(relative)?;
             std::fs::rename(staging, to).map_err(|error| error.to_string())?;
         }
         Ok(Written)
     }
 }
 
-struct Files;
+struct CacheTransfer {
+    root: PathBuf,
+}
 
-impl Files {
-    fn check() -> Result<(), String> {
+impl CacheTransfer {
+    fn check(&self) -> Result<(), String> {
         if vmux_job::blocking::BlockingCancellation::canceled() {
             return Err("Cache transfer canceled".into());
         }
         Ok(())
     }
 
-    fn leaf(location: &Location) -> Result<PathBuf, String> {
-        let name = location
-            .relative
-            .file_name()
-            .ok_or("Missing cache filename")?;
-        let parent = location
-            .relative
-            .parent()
-            .ok_or("Missing cache file parent")?;
+    fn leaf(&self, relative: &Path) -> Result<PathBuf, String> {
+        let name = relative.file_name().ok_or("Missing cache filename")?;
+        let parent = relative.parent().ok_or("Missing cache file parent")?;
         let root = if parent.as_os_str().is_empty() {
-            location
-                .root
+            self.root
                 .canonicalize()
                 .map_err(|error| error.to_string())?
         } else {
             Location {
-                root: location.root.clone(),
+                root: self.root.clone(),
                 relative: parent.into(),
             }
             .resolve()?
@@ -117,7 +113,7 @@ impl Files {
         Ok(root.join(name))
     }
 
-    fn link(source: &Path, destination: &Path, relative: &Path) -> Result<(), String> {
+    fn link(&self, source: &Path, destination: &Path, relative: &Path) -> Result<(), String> {
         let metadata = source
             .symlink_metadata()
             .map_err(|error| error.to_string())?;

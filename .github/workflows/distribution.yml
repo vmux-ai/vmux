@@ -78,10 +78,10 @@ jobs:
               - '.github/workflows/release.yml'
               - '!crates/product/app/vmux_mobile/**'
               - '!packaging/ios/**'
-              - '!crates/sdk/vmux_dx/src/driver/native/ios.rs'
+              - '!crates/sdk/vmux_dx/src/native/ios.rs'
               - '!crates/product/app/vmux_cli/tests/dx.rs'
             macos_main:
-              - 'crates/sdk/vmux_dx/src/driver/native/ios.rs'
+              - 'crates/sdk/vmux_dx/src/native/ios.rs'
               - 'crates/product/app/vmux_cli/tests/dx.rs'
             macos_tooling:
               - '.cargo/**'
@@ -111,7 +111,7 @@ jobs:
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
               - 'tool-versions.env'
-              - 'crates/sdk/vmux_dx/src/driver/native/ios.rs'
+              - 'crates/sdk/vmux_dx/src/native/ios.rs'
               - '.github/actions/**'
               - '.github/workflows/ci.yml'
               - '.github/workflows/distribution.yml'

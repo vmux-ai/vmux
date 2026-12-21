@@ -1,7 +1,3 @@
-pub(crate) mod ci;
-#[cfg(feature = "ci-syntax")]
-#[cfg(feature = "development")]
-pub(crate) mod ci_changes;
 #[cfg(feature = "development")]
 pub(crate) mod cli_package;
 #[cfg(feature = "development")]
@@ -9,8 +5,6 @@ pub(crate) mod compiler_lint;
 #[cfg(feature = "development")]
 pub(crate) mod debug;
 pub(crate) mod fs;
-#[cfg(feature = "development")]
-pub(crate) mod native;
 #[cfg(feature = "development")]
 pub(crate) mod package;
 #[allow(dead_code)]

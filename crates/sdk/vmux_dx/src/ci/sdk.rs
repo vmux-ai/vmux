@@ -1,8 +1,8 @@
 use super::{Arguments, Completed, Context, Io, Root, Sequence, Stage};
 use crate::Settings;
+use crate::ci::io::fs::{Print, Written};
+use crate::ci::io::process::{Capture, Captured, CapturedText};
 use crate::consumer_graph::Graph;
-use crate::driver::ci::fs::{Print, Written};
-use crate::driver::ci::process::{Capture, Captured};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
@@ -242,7 +242,7 @@ fn advance(
             let Some(captured) = captures.get(entity) else {
                 continue;
             };
-            let text = match crate::driver::ci::process::CapturedText(captured).text() {
+            let text = match CapturedText::try_from(captured).map(|text| text.0) {
                 Ok(text) => text,
                 Err(error) => {
                     io.fail(

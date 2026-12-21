@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 pub(crate) use sources::{CapturedSources, SourceFacts};
 use vmux_job::Job;
 
-use crate::ci::io::IoJob;
+use super::IoJob;
 use crate::platform::{DxPlatform, Host};
 
 mod directory;

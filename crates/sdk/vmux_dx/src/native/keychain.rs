@@ -2,6 +2,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
+use vmux_path::AtomicFile;
+
 use crate::Result;
 use crate::environment::Environment;
 use crate::execution::Execution;
@@ -37,20 +39,23 @@ impl Keychain {
     }
 }
 
-pub(super) struct KeychainInstaller;
+pub(super) struct KeychainSetup {
+    pub(super) root: PathBuf,
+    pub(super) environment: Environment,
+}
 
-impl KeychainInstaller {
-    pub(super) fn install(
-        &self,
-        keychain: &mut Keychain,
-        root: &Path,
-        environment: &Environment,
-    ) -> Result<PathBuf> {
-        let certificate = environment.required("APPLE_CERTIFICATE")?.to_os_string();
-        let import_password = environment
+impl KeychainSetup {
+    pub(super) fn install(&self, keychain: &mut Keychain) -> Result<PathBuf> {
+        let certificate = self
+            .environment
+            .required("APPLE_CERTIFICATE")?
+            .to_os_string();
+        let import_password = self
+            .environment
             .required("APPLE_CERTIFICATE_PASSWORD")?
             .to_os_string();
-        let identity = environment
+        let identity = self
+            .environment
             .required("APPLE_SIGNING_IDENTITY")?
             .to_os_string();
         keychain.temporary = Some(Temporary::create(&std::env::temp_dir(), "vmux-build")?);
@@ -62,16 +67,14 @@ impl KeychainInstaller {
         let path = directory.join("signing.keychain-db");
         let certificate_path = directory.join("cert.p12");
         keychain.path = Some(path.clone());
-        let command = environment.command("base64", root);
-        let mut decode = Execution::new({
-            let mut command = command;
-            command.arg("--decode");
-            command
-        });
-        let certificate = decode.output(Some(certificate.as_encoded_bytes()))?.stdout;
-        vmux_path::AtomicFile::write_private(&certificate_path, &certificate)?;
+        let mut decode_command = self.environment.command("base64", &self.root);
+        decode_command.arg("--decode");
+        let certificate = Execution::new(decode_command)
+            .output(Some(certificate.as_encoded_bytes()))?
+            .stdout;
+        AtomicFile::write_private(&certificate_path, &certificate)?;
         let _cert_cleanup = TempCertificate(certificate_path.clone());
-        let command = environment.command("uuidgen", root);
+        let command = self.environment.command("uuidgen", &self.root);
         let password = String::from_utf8(Execution::new(command).output(None)?.stdout)?;
         let password = password.trim();
         for args in [
@@ -113,18 +116,18 @@ impl KeychainInstaller {
                 path.as_os_str().to_owned(),
             ],
         ] {
-            let mut command = environment.command("security", root);
+            let mut command = self.environment.command("security", &self.root);
             command.args(args);
             Execution::new(command).run()?;
         }
         drop(_cert_cleanup);
-        let mut activate = environment.command("security", root);
+        let mut activate = self.environment.command("security", &self.root);
         activate
             .args(["list-keychains", "-d", "user", "-s"])
             .arg(&path)
             .args(&keychain.original);
         Execution::new(activate).run()?;
-        let mut find = environment.command("security", root);
+        let mut find = self.environment.command("security", &self.root);
         find.args(["find-identity", "-v", "-p", "codesigning"])
             .arg(&path);
         let output = String::from_utf8(Execution::new(find).output(None)?.stdout)?;

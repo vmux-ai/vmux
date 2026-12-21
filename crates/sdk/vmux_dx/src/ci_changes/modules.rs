@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use syn::Item;
 
 use super::condition::ModuleAttributes;
-use crate::driver::ci_changes::GitChanges;
+use super::git::GitChanges;
 
 pub(super) struct Modules<'a> {
     git: &'a GitChanges,

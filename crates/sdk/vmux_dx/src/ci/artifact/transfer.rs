@@ -12,8 +12,8 @@ use super::{
     PrintSlot, ToolchainSlot, TreeSlot,
 };
 use crate::Settings;
-use crate::driver::ci::fs::{Bytes, Print, Publish, ReadFile, Written};
-use crate::driver::ci::process::Captured;
+use crate::ci::io::fs::{Bytes, Print, Publish, ReadFile, Written};
+use crate::ci::io::process::{Captured, CapturedText};
 
 pub(super) struct TransferPlugin;
 
@@ -166,7 +166,7 @@ fn identity(requests: IdentityRequests<'_, '_>, mut io: Io, results: Results) {
         let Some(tree) = results
             .tree_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };

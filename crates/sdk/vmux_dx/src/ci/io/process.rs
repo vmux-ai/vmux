@@ -6,10 +6,9 @@ use bevy_ecs::prelude::Component;
 use vmux_job::Job;
 use vmux_job::blocking::Lane;
 
+use super::IoJob;
 use crate::environment::Environment;
 use crate::execution::Execution;
-
-use crate::ci::io::IoJob;
 
 #[derive(Clone)]
 pub(crate) struct Capture {
@@ -44,17 +43,21 @@ impl Job for Capture {
 #[derive(Component, Clone)]
 pub(crate) struct Captured(pub Output);
 
-pub(crate) struct CapturedText<'a>(pub(crate) &'a Captured);
+pub(crate) struct CapturedText<'a>(pub(crate) &'a str);
 
-impl<'a> CapturedText<'a> {
-    pub(crate) fn text(self) -> Result<&'a str, String> {
-        if !self.0.0.status.success() {
+impl<'a> TryFrom<&'a Captured> for CapturedText<'a> {
+    type Error = String;
+
+    fn try_from(captured: &'a Captured) -> Result<Self, String> {
+        if !captured.0.status.success() {
             return Err(format!(
                 "CI subprocess failed: {}",
-                String::from_utf8_lossy(&self.0.0.stderr)
+                String::from_utf8_lossy(&captured.0.stderr)
             ));
         }
-        std::str::from_utf8(&self.0.0.stdout).map_err(|error| error.to_string())
+        std::str::from_utf8(&captured.0.stdout)
+            .map(Self)
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -80,11 +83,13 @@ impl Job for ProbeCapture {
 #[derive(Component, Clone)]
 pub(crate) struct ProbedCapture(pub Result<Output, String>);
 
-pub(crate) struct ProbedText<'a>(pub(crate) &'a ProbedCapture);
+pub(crate) struct ProbedText<'a>(pub(crate) &'a str);
 
-impl<'a> ProbedText<'a> {
-    pub(crate) fn text(self) -> Result<&'a str, String> {
-        match &self.0.0 {
+impl<'a> TryFrom<&'a ProbedCapture> for ProbedText<'a> {
+    type Error = String;
+
+    fn try_from(captured: &'a ProbedCapture) -> Result<Self, String> {
+        match &captured.0 {
             Ok(output) => {
                 if !output.status.success() {
                     return Err(format!(
@@ -92,7 +97,9 @@ impl<'a> ProbedText<'a> {
                         String::from_utf8_lossy(&output.stderr)
                     ));
                 }
-                std::str::from_utf8(&output.stdout).map_err(|error| error.to_string())
+                std::str::from_utf8(&output.stdout)
+                    .map(Self)
+                    .map_err(|error| error.to_string())
             }
             Err(error) => Err(error.clone()),
         }

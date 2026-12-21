@@ -10,7 +10,7 @@ use super::super::{Completed, Context, Io, Reads, Root, Sequence};
 use super::reuse::JobsSlot;
 use super::{Candidate, CandidateOwner, CheckStep, Checks, Evidence, Phase, Profile, ProfileOwner};
 use crate::Settings;
-use crate::driver::ci::process::{Captured, ProbeCapture, ProbedCapture};
+use crate::ci::io::process::{Captured, CapturedText, ProbeCapture, ProbedCapture, ProbedText};
 
 pub(super) struct DiscoveryPlugin;
 
@@ -94,7 +94,7 @@ fn fingerprint(
         let Some(result) = results
             .tree_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
@@ -210,7 +210,7 @@ fn next_run(
             let Some(result) = results
                 .runs_slot_probed_capture
                 .get(entity)
-                .map(|c| crate::driver::ci::process::ProbedText(c).text())
+                .map(|c| ProbedText::try_from(c).map(|text| text.0))
             else {
                 continue;
             };

@@ -1,23 +1,23 @@
 use std::ffi::OsStr;
 
 use crate::Result;
-use crate::driver::native::Native;
 use crate::environment::Environment;
+use crate::native::{Native, NativeCommand};
 use crate::repository::Checkout;
 
 pub(super) struct Simulator {
-    native: Native,
+    command: NativeCommand,
 }
 
 impl Simulator {
     pub(super) fn new(checkout: &Checkout, environment: Environment) -> Self {
         Self {
-            native: Native::new(checkout, environment),
+            command: NativeCommand(Native::new(checkout, environment)),
         }
     }
 
     pub(super) fn prepare(&self) -> Result<()> {
-        let payload = self.native.output(
+        let payload = self.command.output(
             "xcrun",
             &[
                 OsStr::new("simctl"),
@@ -30,7 +30,7 @@ impl Simulator {
         let Some(device) = Self::select_device(&payload)? else {
             return Ok(());
         };
-        self.native.run_command(
+        self.command.run(
             "xcrun",
             &[
                 OsStr::new("simctl"),
@@ -38,7 +38,7 @@ impl Simulator {
                 OsStr::new(&device),
             ],
         )?;
-        self.native.run_command(
+        self.command.run(
             "xcrun",
             &[
                 OsStr::new("simctl"),
@@ -47,7 +47,7 @@ impl Simulator {
                 OsStr::new("-b"),
             ],
         )?;
-        self.native.run_command(
+        self.command.run(
             "open",
             &[
                 OsStr::new("-a"),

@@ -9,6 +9,9 @@ use crate::Settings;
 use crate::driver;
 use crate::host_steps::{NativeReady, NativeRunner};
 use crate::intake;
+use crate::native::Native;
+use crate::native::dependencies::Doctor;
+use crate::native::integration::GitHooks;
 use crate::repository::Checkout;
 use crate::signals::SignalDriver;
 use crate::steps::{SetupHealthStep, SetupHooksStep};
@@ -159,7 +162,7 @@ fn run_hooks(steps: NativeReady<SetupHooksStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Install Git pre-push hook",
-            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).hooks(),
+            |checkout, env, _, _, _| GitHooks(Native::new(checkout, env)).install(),
         ) {
             break;
         }
@@ -178,9 +181,9 @@ fn run_health(steps: NativeReady<SetupHealthStep>, mut runner: NativeRunner) {
             settings,
             "Verify development environment",
             move |checkout, env, _, _, _| {
-                let native = driver::native::Native::new(checkout, env);
-                let checks = native.doctor_checks()?;
-                let hook_installed = native.pre_push_hook_installed();
+                let native = Native::new(checkout, env);
+                let checks = Doctor(native.clone()).checks()?;
+                let hook_installed = GitHooks(native).is_installed();
                 driver::setup::SetupPrompt::verify_environment(
                     &step.platform,
                     &step.profile,

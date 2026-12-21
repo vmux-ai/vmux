@@ -2,21 +2,28 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::PathBuf;
 
-use super::Native;
+use super::{Native, NativeCargo, NativeCommand};
 use crate::Result;
 use crate::project_config::DxProjectConfig;
+use crate::repository::CheckoutOps;
 
-impl Native {
-    pub fn conformance(&self) -> Result<()> {
-        let config = DxProjectConfig::load(&self.checkout.root)?;
+const CHROME_REPORT: &str = "chrome.json";
+const VMUX_REPORT: &str = "vmux.json";
+
+pub(crate) struct ConformanceRunner(pub(crate) Native);
+
+impl ConformanceRunner {
+    pub(crate) fn run(&self) -> Result<()> {
+        let config = DxProjectConfig::load(&self.0.checkout.root)?;
         let conformance = config
             .conformance
             .ok_or("Missing [conformance] section in vmux.toml")?;
-        let chrome = self.env_required("CHROME_BIN")?;
-        let default = crate::repository::CheckoutOps(&self.checkout)
+        let chrome = self.0.env_required("CHROME_BIN")?;
+        let default = CheckoutOps(&self.0.checkout)
             .directory("debug")
             .join(&conformance.desktop_bin);
-        let binary = PathBuf::from(self.get("VMUX_BIN", &default));
+        let binary = PathBuf::from(self.0.get("VMUX_BIN", &default));
+        let cargo = NativeCargo(self.0.clone());
         if binary == default {
             let mut args: Vec<OsString> = vec!["build".into()];
             for pkg in &conformance.build_packages {
@@ -28,9 +35,9 @@ impl Native {
                     OsString::from(&conformance.build_features),
                 ]);
             }
-            self.cargo(&args)?;
+            cargo.cargo(&args)?;
         } else {
-            self.env_required("VMUX_CONFORMANCE_BUILD_PROFILE")?;
+            self.0.env_required("VMUX_CONFORMANCE_BUILD_PROFILE")?;
             let args: Vec<OsString> = vec![
                 "build".into(),
                 "-p".into(),
@@ -40,14 +47,17 @@ impl Native {
                 "--bin".into(),
                 OsString::from(&conformance.harness_bin),
             ];
-            self.cargo(&args)?;
+            cargo.cargo(&args)?;
         }
-        let output = self.checkout.target.join("extension-conformance");
+        let output = self.0.checkout.target.join("extension-conformance");
         fs::create_dir_all(&output)?;
-        let harness = crate::repository::CheckoutOps(&self.checkout)
+        let harness = CheckoutOps(&self.0.checkout)
             .directory("debug")
             .join(&conformance.harness_bin);
-        self.run_command(
+        let chrome_report = output.join(CHROME_REPORT);
+        let vmux_report = output.join(VMUX_REPORT);
+        let command = NativeCommand(self.0.clone());
+        command.run(
             &harness,
             &[
                 OsStr::new("capture"),
@@ -56,10 +66,10 @@ impl Native {
                 OsStr::new("--browser"),
                 &chrome,
                 OsStr::new("--output"),
-                output.join("chrome.json").as_os_str(),
+                chrome_report.as_os_str(),
             ],
         )?;
-        self.run_command(
+        command.run(
             &harness,
             &[
                 OsStr::new("capture"),
@@ -68,17 +78,17 @@ impl Native {
                 OsStr::new("--browser"),
                 binary.as_os_str(),
                 OsStr::new("--output"),
-                output.join("vmux.json").as_os_str(),
+                vmux_report.as_os_str(),
             ],
         )?;
-        self.run_command(
+        command.run(
             &harness,
             &[
                 OsStr::new("compare"),
                 OsStr::new("--baseline"),
-                output.join("chrome.json").as_os_str(),
+                chrome_report.as_os_str(),
                 OsStr::new("--candidate"),
-                output.join("vmux.json").as_os_str(),
+                vmux_report.as_os_str(),
             ],
         )
     }

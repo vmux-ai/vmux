@@ -6,8 +6,8 @@ use vmux_ecs::Order;
 use super::super::{Completed, Context, Io, Reads, Root, Sequence};
 use super::{CheckStep, Checks, Evidence, Phase, Profile, ProfileOwner};
 use crate::Settings;
-use crate::driver::ci::fs::{Print, Written};
-use crate::driver::ci::process::{ProbeCapture, ProbedCapture};
+use crate::ci::io::fs::{Print, Written};
+use crate::ci::io::process::{ProbeCapture, ProbedCapture, ProbedText};
 
 pub(super) struct ReusePlugin;
 
@@ -55,7 +55,7 @@ fn jobs(
         let Some(result) = results
             .jobs_slot_probed_capture
             .get(entity)
-            .map(|c| crate::driver::ci::process::ProbedText(c).text())
+            .map(|c| ProbedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
@@ -148,7 +148,7 @@ fn artifacts(
         let Some(result) = results
             .artifacts_slot_probed_capture
             .get(entity)
-            .map(|c| crate::driver::ci::process::ProbedText(c).text())
+            .map(|c| ProbedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };

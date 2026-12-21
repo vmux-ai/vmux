@@ -270,7 +270,7 @@ impl
     TryFrom<(
         Identity,
         &Settings,
-        &crate::driver::ci::fs::CapturedSources,
+        &crate::ci::io::fs::CapturedSources,
         &str,
         &str,
         &str,
@@ -283,7 +283,7 @@ impl
         (current, settings, facts, compiler, cargo, graph, context): (
             Identity,
             &Settings,
-            &crate::driver::ci::fs::CapturedSources,
+            &crate::ci::io::fs::CapturedSources,
             &str,
             &str,
             &str,

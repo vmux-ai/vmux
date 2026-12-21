@@ -82,6 +82,8 @@ mod local;
 #[cfg(feature = "development")]
 mod manifest;
 #[cfg(feature = "development")]
+mod native;
+#[cfg(feature = "development")]
 mod package;
 mod platform;
 #[cfg(feature = "development")]
