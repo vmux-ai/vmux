@@ -10,11 +10,11 @@ use vmux_ecs::{
     Operation, OperationRetained, OperationState, OperationTarget, OperationTargetRevision,
     PageMetadata, UiEvent,
 };
+use vmux_i18n::translate;
 use vmux_layout::worktree::{
     CancelCheckout, CheckoutFailed, CheckoutPrepared, CheckoutTargetRevision, CommitCheckout,
     ManagedWorktreeRoot, PreparedCheckout, SelectBranchCheckout,
 };
-use vmux_ui::i18n::translate;
 
 use super::WorkspacePhase;
 use super::{Applied, Chosen, LauncherCheckout, PickerRevision, Pinned, Selection};

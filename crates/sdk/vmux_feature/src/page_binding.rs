@@ -1,7 +1,7 @@
 use std::any::TypeId;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
-#[cfg(all(host, feature = "page-binding"))]
+#[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
 use vmux_ecs::page::{PageManifest, PagePlacement, PageReuse, PageSplitAxis, PageSplitPreference};
 
 use crate::FeaturePageBinding;
@@ -55,7 +55,7 @@ impl<M: FeatureManifestSource> FeaturePageBinding<M> {
         Ok(page)
     }
 
-    #[cfg(all(host, feature = "page-binding"))]
+    #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
     pub fn manifest(&self) -> Result<&'static PageManifest, String> {
         let resolved = self.resolved()?;
         match resolved.host.get_or_init(|| resolved.manifest()) {
@@ -69,9 +69,9 @@ struct ResolvedPage {
     #[cfg(feature = "page-binding")]
     declaration: &'static Page,
     permissions: &'static [&'static str],
-    #[cfg(all(host, feature = "page-binding"))]
+    #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
     keywords: &'static [&'static str],
-    #[cfg(all(host, feature = "page-binding"))]
+    #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
     host: OnceLock<Result<PageManifest, String>>,
 }
 
@@ -81,7 +81,7 @@ impl ResolvedPage {
         for permission in &declaration.permissions {
             permissions.push(permission.as_str());
         }
-        #[cfg(all(host, feature = "page-binding"))]
+        #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
         let keywords = {
             let mut keywords = Vec::new();
             for keyword in &declaration.keywords {
@@ -93,14 +93,14 @@ impl ResolvedPage {
             #[cfg(feature = "page-binding")]
             declaration,
             permissions: Box::leak(permissions.into_boxed_slice()),
-            #[cfg(all(host, feature = "page-binding"))]
+            #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
             keywords,
-            #[cfg(all(host, feature = "page-binding"))]
+            #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
             host: OnceLock::new(),
         }
     }
 
-    #[cfg(all(host, feature = "page-binding"))]
+    #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
     fn manifest(&self) -> Result<PageManifest, String> {
         let page = self.declaration;
         let url = if page.manifest_url.is_empty() {
@@ -177,7 +177,7 @@ impl ResolvedPage {
     }
 }
 
-#[cfg(all(test, host, feature = "page"))]
+#[cfg(all(test, not(target_os = "ios"), feature = "page"))]
 mod tests {
     use super::*;
 

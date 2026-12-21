@@ -2,11 +2,11 @@
 
 use sha2::Digest;
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub use core::{GitError, GitRepository, GitRepositoryOps, worktree};
-#[cfg(all(host, feature = "desktop"))]
+#[cfg(all(not(target_os = "ios"), feature = "desktop"))]
 pub use host::GitPlugin;
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(not(target_os = "ios"), feature = "host"))]
 pub use host::{
     FileGit, FileGitOps, GitDiffSource, GitHostPlugin, GitRuntime, GitRuntimeOps, GitTask,
     RepoInfoCache, RepoInfoCacheMut, RepoInfoCacheOps, RepositoryProvisionCompleted,
@@ -184,7 +184,7 @@ impl GitUrl {
         )
     }
 
-    #[cfg(host)]
+    #[cfg(not(target_os = "ios"))]
     pub(crate) fn canonical_legacy(value: &str) -> Option<String> {
         if !value.starts_with(Self::LEGACY_PAGE_URL) {
             return None;
@@ -220,14 +220,17 @@ impl GitUrl {
 #[cfg(feature = "tui")]
 pub mod tui;
 
-#[cfg(any(all(ui, feature = "desktop"), feature = "tui"))]
+#[cfg(any(
+    all(any(target_os = "ios", target_os = "macos"), feature = "desktop"),
+    feature = "tui"
+))]
 pub mod ui;
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 mod core;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 mod driver;
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(not(target_os = "ios"), feature = "host"))]
 mod host;
 
 #[cfg(test)]
@@ -340,7 +343,7 @@ mod tests {
         assert!(!GitUrl::is_page("vmux://projects/"));
     }
 
-    #[cfg(host)]
+    #[cfg(not(target_os = "ios"))]
     #[test]
     fn legacy_workspace_routes_drop_the_embedded_locator_and_branch() {
         let old =

@@ -11804,6 +11804,7 @@ dependencies = [
  "vmux_ecs",
  "vmux_feature",
  "vmux_git",
+ "vmux_i18n",
  "vmux_layout",
  "vmux_page",
  "vmux_runner",

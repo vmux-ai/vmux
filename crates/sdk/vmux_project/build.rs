@@ -8,20 +8,6 @@ fn main() {
         .join("packaging/macos/Vmux.icns")
         .is_file();
     emit_git_env(in_monorepo);
-    emit_platform_cfg();
-}
-
-fn emit_platform_cfg() {
-    println!("cargo::rustc-check-cfg=cfg(host)");
-    println!("cargo::rustc-check-cfg=cfg(ui)");
-    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    let phone = os == "ios";
-    if phone || os == "macos" {
-        println!("cargo::rustc-cfg=ui");
-    }
-    if !phone {
-        println!("cargo::rustc-cfg=host");
-    }
 }
 
 fn emit_git_env(in_monorepo: bool) {

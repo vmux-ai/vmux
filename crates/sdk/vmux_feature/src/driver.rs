@@ -1,4 +1,4 @@
 #[cfg(feature = "cache")]
 pub(crate) mod cache;
-#[cfg(all(feature = "page", host, ui))]
+#[cfg(all(feature = "page", target_os = "macos"))]
 pub(crate) mod native;

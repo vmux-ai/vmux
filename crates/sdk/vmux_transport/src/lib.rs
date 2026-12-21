@@ -11,9 +11,9 @@ pub mod driver;
 pub mod framing;
 pub mod pairing;
 pub mod quic;
-#[cfg(all(host, feature = "service"))]
+#[cfg(all(not(target_os = "ios"), feature = "service"))]
 pub mod service;
-#[cfg(all(host, feature = "service"))]
+#[cfg(all(not(target_os = "ios"), feature = "service"))]
 pub mod service_peer;
-#[cfg(all(host, feature = "service"))]
+#[cfg(all(not(target_os = "ios"), feature = "service"))]
 pub mod service_rpc;

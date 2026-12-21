@@ -55,14 +55,14 @@ fn mounting_a_page_binds_its_host_instead_of_the_callers_context() {
     assert_eq!(inner.0.get(), 1);
 }
 
-#[cfg(ui)]
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 #[derive(Clone, Default)]
 struct AddressClicks {
     url: Rc<Cell<usize>>,
     item: Rc<Cell<usize>>,
 }
 
-#[cfg(ui)]
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 #[component]
 fn ClickableAddress() -> Element {
     let clicks = consume_context::<AddressClicks>();
@@ -78,7 +78,7 @@ fn ClickableAddress() -> Element {
 }
 
 #[test]
-#[cfg(ui)]
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 fn address_background_and_navigation_buttons_have_independent_click_events() {
     let clicks = AddressClicks::default();
     let provided = clicks.clone();

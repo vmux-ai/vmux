@@ -1,4 +1,4 @@
-#[cfg(all(host, ui))]
+#[cfg(target_os = "macos")]
 pub use crate::driver::native::{Endpoint, EndpointOps};
 use bevy_app::{App, Plugin};
 
@@ -11,9 +11,9 @@ impl Plugin for FeaturePagePlugin {
             app.add_plugins(crate::FeaturePlugin);
         }
         app.add_plugins(crate::manifest::FeaturePlugin::<Feature>::default());
-        #[cfg(ui)]
+        #[cfg(any(target_os = "ios", target_os = "macos"))]
         app.add_plugins(crate::ui::FeaturesPage::plugin());
-        #[cfg(all(host, ui))]
+        #[cfg(target_os = "macos")]
         app.add_plugins(
             vmux_ecs::page::PageManifestOps(&Self::manifest())
                 .plugin()
