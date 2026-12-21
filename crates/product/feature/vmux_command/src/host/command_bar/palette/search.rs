@@ -110,7 +110,7 @@ fn update(
         return;
     }
     search.query.clone_from(&request.query);
-    if let Some(query) = super::rows::PaletteDraftRules::parse_completion_query(&search.query) {
+    if let Some(query) = super::rows::PaletteQuery(&search.query).parse_completion_query() {
         commands.trigger(Request::<CompletionSearch>::new(target, query));
     } else {
         commands.trigger(Cancel::<CompletionSearch>::new(target));

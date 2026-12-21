@@ -3,9 +3,7 @@ use std::time::Duration;
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::ExpiresAt;
-use vmux_app::ecs::time::{
-    Clock, Deadline, DeadlinePlugin, DeadlineReached, Debounce, DebounceMut,
-};
+use vmux_app::ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, Debounce};
 use vmux_app::prelude::*;
 
 // Solves deterministic timer testing and scheduling using a controllable fake Clock
@@ -139,8 +137,7 @@ fn DeadlineView() -> Element {
 }
 
 fn spawn_timer_entity(commands: &mut Commands, clock: &Clock, ledger: &mut TimerLedger) {
-    let mut debounce = Debounce::<Autosave>::new(Duration::from_secs(3));
-    DebounceMut(&mut debounce).reset(clock);
+    let debounce = Debounce::<Autosave>::after(clock, Duration::from_secs(3));
     commands.spawn((
         TrackedTimer,
         Deadline::<Refresh>::after(clock, Duration::from_secs(2)),
@@ -156,7 +153,7 @@ fn seed_timers(clock: Res<Clock>, mut ledger: ResMut<TimerLedger>, mut commands:
 }
 
 fn on_advance_clock(trigger: On<UiEvent<AdvanceClockEvent>>, clock: Res<Clock>) {
-    vmux_app::ecs::time::ClockOps(&clock).advance(Duration::from_secs(trigger.event().secs));
+    clock.advance(Duration::from_secs(trigger.event().secs));
 }
 
 fn on_reset_debounce(
@@ -166,10 +163,9 @@ fn on_reset_debounce(
     mut ledger: ResMut<TimerLedger>,
 ) {
     if let Ok(mut debounce) = timers.single_mut() {
-        DebounceMut(&mut debounce).reset(&clock);
+        debounce.due_at = Some(clock.deadline(debounce.window));
         ledger.autosave_fired = false;
-        let elapsed =
-            (vmux_app::ecs::time::ClockOps(&clock).unix_millis() - START_MS).max(0) / 1000;
+        let elapsed = (clock.unix_millis() - START_MS).max(0) / 1000;
         ledger
             .events
             .push(format!("+{elapsed}s  Debounce<Autosave> reset (+3s)"));
@@ -187,7 +183,7 @@ fn on_respawn_timer(
         commands.entity(entity).despawn();
     }
     spawn_timer_entity(&mut commands, &clock, &mut ledger);
-    let elapsed = (vmux_app::ecs::time::ClockOps(&clock).unix_millis() - START_MS).max(0) / 1000;
+    let elapsed = (clock.unix_millis() - START_MS).max(0) / 1000;
     ledger.events.push(format!(
         "+{elapsed}s  Respawned entity (Refresh 2s, Debounce 3s, ExpiresAt 10s)"
     ));
@@ -199,7 +195,7 @@ fn on_refresh_reached(
     mut ledger: ResMut<TimerLedger>,
 ) {
     ledger.refresh_fired = true;
-    let elapsed = (vmux_app::ecs::time::ClockOps(&clock).unix_millis() - START_MS).max(0) / 1000;
+    let elapsed = (clock.unix_millis() - START_MS).max(0) / 1000;
     ledger
         .events
         .push(format!("+{elapsed}s  DeadlineReached<Refresh> fired"));
@@ -211,7 +207,7 @@ fn on_autosave_reached(
     mut ledger: ResMut<TimerLedger>,
 ) {
     ledger.autosave_fired = true;
-    let elapsed = (vmux_app::ecs::time::ClockOps(&clock).unix_millis() - START_MS).max(0) / 1000;
+    let elapsed = (clock.unix_millis() - START_MS).max(0) / 1000;
     ledger
         .events
         .push(format!("+{elapsed}s  DeadlineReached<Autosave> fired"));
@@ -225,8 +221,7 @@ fn publish_state(
     mut writer: UiStateWriter<DeadlineUiState>,
 ) {
     let alive = !timers.is_empty();
-    let elapsed_secs =
-        ((vmux_app::ecs::time::ClockOps(&clock).unix_millis() - START_MS).max(0) / 1000) as u64;
+    let elapsed_secs = ((clock.unix_millis() - START_MS).max(0) / 1000) as u64;
     let refresh_status = if ledger.refresh_fired {
         "Fired".into()
     } else if alive {

@@ -5,12 +5,11 @@
 
 #[cfg(not(target_os = "ios"))]
 pub use core::{
-    BindCommands, Binding, ChordLookup, ChordMatch, CommandArguments, CommandBinding,
-    CommandBindingRegistration, CommandDefinition, CommandDefinitionOps, CommandDispatch,
-    CommandInvocation, CommandMcp, CommandMessage, CommandRuntimePlugin, CommandShortcut,
-    CommandShortcutsOps, DispatchCommandInvocations, KeyCombo, KeyContext, Keymap, KeymapMut,
-    KeymapOps, Modifiers, ReadCommandRequests, ResolvedKey, ResolvedLocale, Shortcut, Source, When,
-    WriteCommandBarSnapshots, WriteCommandRequests,
+    BindCommands, Binding, ChordLookup, ChordMatch, CommandBinding, CommandBindingRegistration,
+    CommandCatalog, CommandDefinition, CommandDispatch, CommandInvocation, CommandMcp,
+    CommandMessage, CommandRuntimePlugin, CommandShortcut, DispatchCommandInvocations, KeyCombo,
+    KeyContext, Keymap, KeymapTable, KeymapView, Modifiers, ReadCommandRequests, ResolvedKey,
+    ResolvedLocale, Shortcut, Source, When, WriteCommandBarSnapshots, WriteCommandRequests,
 };
 #[cfg(all(feature = "host", not(target_os = "ios")))]
 pub use host::{
@@ -32,6 +31,7 @@ pub mod __private {
     #[cfg(not(target_os = "ios"))]
     pub use crate::core::CommandMessageRegistration;
     pub use inventory;
+    pub use serde_json;
 }
 
 extern crate self as vmux_command;

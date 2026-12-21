@@ -197,9 +197,7 @@ fn request_dismissal(
 ) {
     let visible = windows.single().is_ok_and(|window| window.visible);
     for (owner, presented, mut status) in &mut panels {
-        let forced = !visible
-            && vmux_ecs::time::ClockOps(&clock).elapsed_since(presented.0)
-                >= Duration::from_secs(20);
+        let forced = !visible && clock.elapsed_since(presented.0) >= Duration::from_secs(20);
         if !visible && !forced {
             continue;
         }
@@ -462,13 +460,13 @@ mod tests {
             .app
             .world_mut()
             .entity_mut(fixture.status)
-            .insert(PresentedAt(vmux_ecs::time::ClockOps(&clock).now()));
+            .insert(PresentedAt(clock.now()));
         fixture.app.update();
         assert!(!fixture.requested());
-        vmux_ecs::time::ClockOps(&clock).advance(Duration::from_secs(19));
+        clock.advance(Duration::from_secs(19));
         fixture.app.update();
         assert!(!fixture.requested());
-        vmux_ecs::time::ClockOps(&clock).advance(Duration::from_secs(1));
+        clock.advance(Duration::from_secs(1));
         fixture.app.update();
         assert!(fixture.requested());
         fixture.app.update();

@@ -3,9 +3,9 @@ use std::time::{Duration, Instant};
 use bevy::{ecs::system::SystemParam, input::keyboard::Key, prelude::*};
 use vmux_api::input::KeyStroke;
 use vmux_api::protocol::{ClientMessage, CopyModeKey, ProcessId};
-use vmux_command::{ChordLookup, CommandInvocation, Keymap, KeymapOps};
+use vmux_command::{ChordLookup, CommandInvocation, Keymap};
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::time::{Clock, ClockOps};
+use vmux_ecs::time::Clock;
 use vmux_ecs::{JobWake, PageMetadata};
 use vmux_layout::pane::SynchronizePanes;
 use vmux_layout::tab::TabHierarchy;
@@ -205,14 +205,14 @@ impl
             }
         }
         if (combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key)
-            && let Some(cmd) = KeymapOps(map).direct(&combo)
+            && let Some(cmd) = map.direct(&combo)
         {
             return Self {
                 consumed: true,
                 command: Some(cmd),
             };
         }
-        if KeymapOps(map).has_chord_prefix(&combo) {
+        if map.has_chord_prefix(&combo) {
             if let Some(now) = now {
                 state.pending_prefix = Some((combo, now));
             }
@@ -302,7 +302,7 @@ fn term_key(
     let Ok((_, pid, mut mode, mut copy_mode, mut shortcuts, _)) = terminals.get_mut(entity) else {
         return;
     };
-    let now = clock.as_deref().map(|clock| ClockOps(clock).now());
+    let now = clock.as_deref().map(|clock| clock.now());
     let ShortcutResolution { consumed, command } =
         ShortcutResolution::from((&mut *shortcuts, event, *keymap, now));
     if let Some(id) = command {
@@ -437,9 +437,9 @@ mod tests {
     #[test]
     fn web_terminal_repeatable_chord_stays_armed_and_cancels_on_escape() {
         let mut keymap = Keymap::defaults();
-        vmux_command::KeymapMut(&mut keymap).register(["select_pane_left", "close_pane"]);
+        keymap.register(["select_pane_left", "close_pane"]);
         let leader = vmux_command::KeyCombo::parse("Ctrl+b").unwrap();
-        vmux_command::KeymapMut(&mut keymap).extend(
+        keymap.extend(
             vmux_command::Source::Default,
             [
                 vmux_command::Binding {

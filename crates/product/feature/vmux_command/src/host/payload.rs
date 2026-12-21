@@ -1,4 +1,4 @@
-use crate::core::{CommandDefinitionOps, CommandShortcutsOps};
+use crate::core::{Binding, CommandCatalog};
 use crate::host::definition::CommandDefinition;
 use crate::host::snapshot::{
     CommandBarContextSnapshot, CommandBarPagesSnapshot, CommandBarProjectRoots,
@@ -49,15 +49,16 @@ impl CommandBarProjector<'_, '_> {
             }
             entries.push(CommandBarCommandEntry {
                 id: definition.id.clone(),
-                name: CommandDefinitionOps(definition).localized_name(locale.as_str()),
-                shortcut: CommandShortcutsOps(definition).shortcut_label(),
+                name: CommandCatalog::localized_name(definition, locale.as_str()),
+                shortcut: Binding::shortcut_label(definition),
             });
         }
         for command in &self.commands {
-            let mut args = Vec::new();
-            for (name, value) in &command.args {
-                args.push((name.as_str(), TranslationValue::String(value)));
-            }
+            let args: Vec<_> = command
+                .args
+                .iter()
+                .map(|(name, value)| (name.as_str(), TranslationValue::String(value)))
+                .collect();
             entries.push(CommandBarCommandEntry {
                 id: command.id.clone(),
                 name: locale.translate_with(&command.message_id, &args),
@@ -71,7 +72,7 @@ impl CommandBarProjector<'_, '_> {
         self.definitions
             .iter()
             .find(|definition| definition.id == id)
-            .map(|definition| CommandShortcutsOps(definition).shortcut_label())
+            .map(Binding::shortcut_label)
             .unwrap_or_default()
     }
 
@@ -81,9 +82,9 @@ impl CommandBarProjector<'_, '_> {
             let Some(toolbar) = definition.toolbar else {
                 continue;
             };
-            let title = CommandDefinitionOps(definition).localized_name(locale.as_str());
+            let title = CommandCatalog::localized_name(definition, locale.as_str());
             let label = title.rsplit(" > ").next().unwrap_or(&title).to_string();
-            let shortcut = CommandShortcutsOps(definition).shortcut_label();
+            let shortcut = Binding::shortcut_label(definition);
             let title = if shortcut.is_empty() {
                 title
             } else {
@@ -99,28 +100,16 @@ impl CommandBarProjector<'_, '_> {
                 },
             ));
         }
-        controls.sort_by(|(left_rank, left), (right_rank, right)| {
-            left_rank
-                .cmp(right_rank)
-                .then_with(|| left.id.cmp(&right.id))
-        });
+        controls.sort_by(|(lr, l), (rr, r)| lr.cmp(rr).then_with(|| l.id.cmp(&r.id)));
         controls.into_iter().map(|(_, control)| control).collect()
     }
 
     fn agent_catalogs(&self) -> (Vec<AgentModels>, Vec<AgentModes>) {
-        let mut agent_models: Vec<AgentModels> = self
-            .agent_models
-            .iter()
-            .map(|models| models.0.clone())
-            .collect();
-        agent_models.sort_by(|left, right| left.agent_key.cmp(&right.agent_key));
-        let mut agent_modes: Vec<AgentModes> = self
-            .agent_modes
-            .iter()
-            .map(|modes| modes.0.clone())
-            .collect();
-        agent_modes.sort_by(|left, right| left.agent_key.cmp(&right.agent_key));
-        (agent_models, agent_modes)
+        let mut models: Vec<_> = self.agent_models.iter().map(|m| m.0.clone()).collect();
+        models.sort_by(|a, b| a.agent_key.cmp(&b.agent_key));
+        let mut modes: Vec<_> = self.agent_modes.iter().map(|m| m.0.clone()).collect();
+        modes.sort_by(|a, b| a.agent_key.cmp(&b.agent_key));
+        (models, modes)
     }
 
     pub fn project(&self, projection: CommandBarOpenProjection) -> CommandBarOpenEvent {
@@ -128,8 +117,8 @@ impl CommandBarProjector<'_, '_> {
         let mut superseded = Vec::new();
         for entry in &projection.pages.pages {
             let mut page = entry.page.clone();
-            if let Some(message_id) = entry.title_message_id.as_deref() {
-                page.title = projection.locale.translate(message_id);
+            if let Some(id) = entry.title_message_id.as_deref() {
+                page.title = projection.locale.translate(id);
             }
             if let Some(command_id) = entry.replaces_command.as_deref() {
                 page.shortcut = self.shortcut(command_id);
@@ -137,9 +126,7 @@ impl CommandBarProjector<'_, '_> {
             }
             pages.push(page);
         }
-        for entry in self.pages.sorted() {
-            pages.push(entry.page);
-        }
+        pages.extend(self.pages.sorted().into_iter().map(|entry| entry.page));
         let commands = self.entries(&projection.locale, &superseded);
         let controls = self.controls(&projection.locale);
         let (agent_models, agent_modes) = self.agent_catalogs();

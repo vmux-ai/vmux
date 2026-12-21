@@ -363,13 +363,13 @@ fn drain(
     };
     for (_, task, joined) in &tasks {
         if joined.is_none() {
-            vmux_ecs::TokioTaskOps(task).abort();
+            task.abort();
         }
     }
     loan.executor.block_on(async {
         for (entity, mut task, joined) in &mut tasks {
             if joined.is_none() {
-                let _ = vmux_ecs::TokioTaskMut(&mut task).join().await;
+                let _ = task.join().await;
             }
             commands.entity(entity).despawn();
         }

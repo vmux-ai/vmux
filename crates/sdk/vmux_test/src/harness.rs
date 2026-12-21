@@ -88,7 +88,7 @@ mod tests {
     use bevy_ecs::prelude::{On, ResMut, Resource};
     use vmux_api::BinEvent;
     use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
-    use vmux_time::{Clock, ClockOps};
+    use vmux_time::Clock;
 
     #[vmux_api::ui_state(Default, Eq)]
     struct HarnessCounterState {
@@ -136,7 +136,7 @@ mod tests {
         );
         harness.advance(Duration::from_secs(2));
         assert_eq!(
-            ClockOps(harness.app.world().resource::<Clock>()).unix_millis(),
+            harness.app.world().resource::<Clock>().unix_millis(),
             12_000
         );
 

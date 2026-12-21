@@ -123,7 +123,7 @@ pub(super) struct ExplorerTreeTouched;
 impl From<(&mut ExplorerTree, Option<&vmux_ecs::time::Clock>)> for ExplorerTreeTouched {
     fn from((tree, clock): (&mut ExplorerTree, Option<&vmux_ecs::time::Clock>)) -> Self {
         let fallback = vmux_ecs::time::Clock::real();
-        tree.used = vmux_ecs::time::ClockOps(clock.unwrap_or(&fallback)).now();
+        tree.used = (clock.unwrap_or(&fallback)).now();
         Self
     }
 }

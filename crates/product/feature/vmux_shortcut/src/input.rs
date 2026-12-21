@@ -6,7 +6,7 @@ use bevy_input::{ButtonInput, ButtonState};
 use bevy_window::Window;
 use std::time::{Duration, Instant};
 use vmux_command::{Binding, ChordLookup, Source, When};
-use vmux_command::{KeyCombo, Keymap, KeymapMut, KeymapOps, Modifiers, Shortcut};
+use vmux_command::{KeyCombo, Keymap, Modifiers, Shortcut};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{DomainSet, PipelinePlugin};
 use vmux_input::NativeKeyCapture;
@@ -117,7 +117,7 @@ fn sync(
                 repeatable: entry.repeatable,
             });
         }
-        KeymapMut(&mut next).extend(Source::Settings, configured);
+        next.extend(Source::Settings, configured);
     }
 
     keymap.set_if_neq(next);
@@ -453,7 +453,7 @@ fn dispatch(
     let caller = user.single().unwrap_or(Entity::PLACEHOLDER);
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     let timeout_ms = if prefix.bindings.1.repeating {
         prefix.bindings.0.repeat_timeout_ms
     } else {
@@ -480,14 +480,14 @@ fn dispatch(
         });
         if !claimed
             && (has_modifier || !text_entry)
-            && let Some(cmd) = KeymapOps(&prefix.bindings.0).direct(pressed)
+            && let Some(cmd) = prefix.bindings.0.direct(pressed)
         {
             prefix
                 .invocations
                 .write(vmux_command::CommandInvocation::new(caller, cmd));
             return;
         }
-        if !text_entry && KeymapOps(&prefix.bindings.0).has_chord_prefix(pressed) {
+        if !text_entry && prefix.bindings.0.has_chord_prefix(pressed) {
             if let Some(matched) = just_pressed.iter().enumerate().find_map(|(idx, second)| {
                 (idx != index)
                     .then(|| ChordLookup::from((&*prefix.bindings.0, *pressed, *second)).0)

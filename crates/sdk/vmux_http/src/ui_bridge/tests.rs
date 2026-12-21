@@ -5,7 +5,7 @@ use bevy_ecs::prelude::{ChildOf, On, ResMut, Resource};
 use bevy_ecs::system::RunSystemOnce;
 use tokio::sync::oneshot;
 use vmux_api::{BinEvent, PageReady};
-use vmux_ecs::time::{Clock, ClockOps};
+use vmux_ecs::time::Clock;
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter, UiSurface};
 
 use super::ops::TOKEN_HEADER;
@@ -315,7 +315,9 @@ fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
     app.update();
     assert!(timeout_rx.try_recv().is_err());
 
-    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(2001));
+    app.world()
+        .resource::<Clock>()
+        .advance(Duration::from_millis(2001));
     app.update();
     let timed_out = timeout_rx
         .try_recv()

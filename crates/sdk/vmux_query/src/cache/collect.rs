@@ -5,7 +5,7 @@ use std::time::Duration;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, IoTask, TaskError};
-use vmux_time::{Clock, ClockOps, Deadline};
+use vmux_time::{Clock, Deadline};
 
 use crate::{
     QueryGcDeadline, QueryGcTimer, QueryPhase, QueryPolicy, QueryRetryAt, QueryRetryTimer, QuerySet,
@@ -107,7 +107,7 @@ fn resolve_values<
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let now = ClockOps(&clock).unix_millis();
+    let now = clock.unix_millis();
     for (entity, mut meta, mut phase) in &mut entries {
         meta.error = None;
         meta.fetched_at_ms = Some(now);
@@ -128,7 +128,7 @@ fn resolve_errors<
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let now = ClockOps(&clock).unix_millis();
+    let now = clock.unix_millis();
     for (entity, task_error, mut meta, mut phase, policy, pending, has_value) in &mut entries {
         let error = task_error
             .error()
@@ -168,7 +168,7 @@ fn evict<
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let now = ClockOps(&clock).unix_millis();
+    let now = clock.unix_millis();
     for entity in &active_deadlines {
         commands
             .entity(entity)

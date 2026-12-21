@@ -267,7 +267,7 @@ fn begin_shutdown(
         }
         let _ = runtime.shutdown.send(true);
         if let Some(task) = runtime.accept_task.take() {
-            vmux_task::TokioTaskOps(&task).abort();
+            task.abort();
         }
         PeerDriver::stop_endpoint(&runtime.endpoint);
         commands.entity(entity).remove::<QuicServerBound>();
@@ -306,7 +306,7 @@ fn finish_shutdown(
     for (entity, mut runtime) in &mut servers {
         let _ = runtime.shutdown.send(true);
         if let Some(task) = runtime.accept_task.take() {
-            vmux_task::TokioTaskOps(&task).abort();
+            task.abort();
         }
         PeerDriver::stop_endpoint(&runtime.endpoint);
         PeerDriver::close_endpoint(&runtime.endpoint);

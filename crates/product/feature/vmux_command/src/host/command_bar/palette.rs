@@ -8,11 +8,12 @@ use self::pipeline::{
     PaletteContributionRows, PalettePipelinePlugin, PaletteProjection, PublishedQuery,
 };
 use self::request::{OpenVersion, RequestDelay, RequestGeneration};
-pub(super) use self::rows::PaletteOpenMode;
+pub(super) use self::rows::PaletteQuery;
 use self::rows::PaletteRowsSnapshot;
 use crate::CommandPaletteSurface;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use std::time::{Duration, Instant};
 use vmux_api::command_bar::{
     CommandBarOpenEvent, CommandPaletteProjection, CommandPaletteRemoveAttachmentRequest,
@@ -132,55 +133,59 @@ struct PaletteDraftInput {
     result_due: Option<Instant>,
 }
 
-struct PaletteDraftControl<'a>(&'a mut PaletteDraftInput);
+#[derive(SystemParam)]
+struct PaletteDrafts<'w, 's> {
+    palettes: Query<'w, 's, &'static mut PaletteDraftInput>,
+    clock: Option<Res<'w, Clock>>,
+}
 
-impl PaletteDraftControl<'_> {
+impl PaletteDrafts<'_, '_> {
     const START_RESULTS_DEBOUNCE: Duration = Duration::from_millis(120);
 
-    fn replace_query(&mut self, query: &str) {
-        self.0.query.clear();
-        self.0.query.push_str(query);
-        self.0.selected = 0;
-        self.0.navigating = false;
-        self.0.input_revision = self.0.input_revision.wrapping_add(1).max(1);
+    fn replace_query(input: &mut PaletteDraftInput, query: &str) {
+        input.query.clear();
+        input.query.push_str(query);
+        input.selected = 0;
+        input.navigating = false;
+        input.input_revision = input.input_revision.wrapping_add(1).max(1);
     }
 
-    fn bump_close_revision(&mut self) {
-        self.0.close_revision = self.0.close_revision.wrapping_add(1).max(1);
+    fn bump_close_revision(input: &mut PaletteDraftInput) {
+        input.close_revision = input.close_revision.wrapping_add(1).max(1);
     }
 
-    fn synchronize_results(&mut self, now: Instant) {
-        if !self.0.surface.is_start() {
-            self.0.result_query.clone_from(&self.0.query);
-            self.0.result_pending = None;
-            self.0.result_due = None;
+    fn synchronize_results(input: &mut PaletteDraftInput, now: Instant) {
+        if !input.surface.is_start() {
+            input.result_query.clone_from(&input.query);
+            input.result_pending = None;
+            input.result_due = None;
             return;
         }
-        if self.0.result_query == self.0.query {
-            self.0.result_pending = None;
-            self.0.result_due = None;
+        if input.result_query == input.query {
+            input.result_pending = None;
+            input.result_due = None;
             return;
         }
-        if self.0.result_pending.as_ref() == Some(&self.0.query) {
+        if input.result_pending.as_ref() == Some(&input.query) {
             return;
         }
-        self.0.result_pending = Some(self.0.query.clone());
-        self.0.result_due = Some(now + Self::START_RESULTS_DEBOUNCE);
+        input.result_pending = Some(input.query.clone());
+        input.result_due = Some(now + Self::START_RESULTS_DEBOUNCE);
     }
 
-    fn settle_results(&mut self, now: Instant) -> bool {
-        let Some(due) = self.0.result_due else {
+    fn settle_results(input: &mut PaletteDraftInput, now: Instant) -> bool {
+        let Some(due) = input.result_due else {
             return false;
         };
         if now < due {
             return false;
         }
-        let Some(query) = self.0.result_pending.take() else {
-            self.0.result_due = None;
+        let Some(query) = input.result_pending.take() else {
+            input.result_due = None;
             return false;
         };
-        self.0.result_query = query;
-        self.0.result_due = None;
+        input.result_query = query;
+        input.result_due = None;
         true
     }
 
@@ -286,12 +291,13 @@ fn detach(pages: DetachedPalettePages, mut commands: Commands) {
 #[derive(Component)]
 struct PendingPaletteRequest;
 
-fn settle_results(mut palettes: Query<&mut PaletteDraftInput>, clock: Option<Res<Clock>>) {
-    let now = clock
+fn settle_results(mut drafts: PaletteDrafts) {
+    let now = drafts
+        .clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
-    for mut input in &mut palettes {
-        PaletteDraftControl(&mut input).settle_results(now);
+        .map_or_else(Instant::now, |clock| clock.now());
+    for mut input in &mut drafts.palettes {
+        PaletteDrafts::settle_results(&mut input, now);
     }
 }
 

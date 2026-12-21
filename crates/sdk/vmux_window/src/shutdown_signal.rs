@@ -39,12 +39,15 @@ fn install(
     #[cfg(not(target_os = "ios"))]
     let winit_wake = winit_wake.map(|proxy| (**proxy).clone());
     let job_wake = job_wake.map(|wake| wake.0.clone());
-    let task = vmux_task::TokioRuntimeOps(&runtime).spawn(SignalListener::wait(
-        sender.clone(),
-        #[cfg(not(target_os = "ios"))]
-        winit_wake,
-        job_wake,
-    ));
+    let task = TokioTask::spawn(
+        &runtime.handle,
+        SignalListener::wait(
+            sender.clone(),
+            #[cfg(not(target_os = "ios"))]
+            winit_wake,
+            job_wake,
+        ),
+    );
     commands.insert_resource(ShutdownSignal(task));
 }
 

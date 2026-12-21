@@ -72,15 +72,6 @@ impl IoTaskRegistration<'_> {
 #[derive(Resource, Clone)]
 pub struct TaskWake(pub Waker);
 
-pub struct TaskWakeOps<'a>(pub &'a TaskWake);
-
-impl TaskWakeOps<'_> {
-    pub fn poll_once<F: Future + Unpin>(&self, future: &mut F) -> Poll<F::Output> {
-        let mut context = Context::from_waker(&self.0.0);
-        Pin::new(future).poll(&mut context)
-    }
-}
-
 #[derive(Component)]
 #[component(on_insert = prepare::<T, E>)]
 pub struct IoTask<T: Component, E: Send + Sync + 'static = String> {

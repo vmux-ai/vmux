@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use bevy::window::WindowCloseRequested;
 use vmux_browser::OpenRequest;
 use vmux_command::DispatchCommandInvocations;
-use vmux_ecs::time::{Clock, ClockOps};
+use vmux_ecs::time::Clock;
 use vmux_layout::stack::CloseRequest;
 use vmux_layout::tab::TabClosed;
 use vmux_menu::{Entry, MenuSet};
@@ -52,7 +52,7 @@ fn remember_stack_close_commands(
     let real = Clock::real();
     let clock = clock.as_deref().unwrap_or(&real);
     for _ in reader.read() {
-        state.last_stack_close_at = Some(ClockOps(clock).now());
+        state.last_stack_close_at = Some(clock.now());
     }
 }
 
@@ -63,7 +63,7 @@ fn remember_tab_close(
 ) {
     let real = Clock::real();
     let clock = clock.as_deref().unwrap_or(&real);
-    state.last_tab_close_at = Some(ClockOps(clock).now());
+    state.last_tab_close_at = Some(clock.now());
 }
 
 fn remember_page_open(
@@ -79,7 +79,7 @@ fn remember_page_open(
             .as_deref()
             .is_some_and(|url| url.starts_with("vmux://"))
         {
-            state.last_hosted_page_open_at = Some(ClockOps(clock).now());
+            state.last_hosted_page_open_at = Some(clock.now());
         }
     }
 }
@@ -96,16 +96,16 @@ fn hide_window_on_close_request(
     let clock = clock.as_deref().unwrap_or(&real);
     let from_menu_key_equivalent = state
         .last_menu_command_at
-        .is_some_and(|t| ClockOps(clock).elapsed_since(t) < OsMenuState::WINDOW_CLOSE_SUPPRESSION);
+        .is_some_and(|t| clock.elapsed_since(t) < OsMenuState::WINDOW_CLOSE_SUPPRESSION);
     let from_tab_close = state
         .last_tab_close_at
-        .is_some_and(|t| ClockOps(clock).elapsed_since(t) < OsMenuState::WINDOW_CLOSE_SUPPRESSION);
+        .is_some_and(|t| clock.elapsed_since(t) < OsMenuState::WINDOW_CLOSE_SUPPRESSION);
     let from_stack_close = state
         .last_stack_close_at
-        .is_some_and(|t| ClockOps(clock).elapsed_since(t) < OsMenuState::WINDOW_CLOSE_SUPPRESSION);
-    let from_hosted_page_open = state.last_hosted_page_open_at.is_some_and(|t| {
-        ClockOps(clock).elapsed_since(t) < OsMenuState::HOSTED_PAGE_OPEN_SUPPRESSION
-    });
+        .is_some_and(|t| clock.elapsed_since(t) < OsMenuState::WINDOW_CLOSE_SUPPRESSION);
+    let from_hosted_page_open = state
+        .last_hosted_page_open_at
+        .is_some_and(|t| clock.elapsed_since(t) < OsMenuState::HOSTED_PAGE_OPEN_SUPPRESSION);
     let window_count = windows.iter().count();
     for event in closed.read() {
         if from_menu_key_equivalent || from_stack_close || from_tab_close || from_hosted_page_open {

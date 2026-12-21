@@ -183,7 +183,7 @@ fn show_pairing(
     if state.phase == RemotePhase::Enabled && pairing.is_some() {
         let now = clock
             .as_deref()
-            .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+            .map_or_else(Instant::now, |clock| clock.now());
         visibility.0 = Some(now + PairingVisibility::DURATION);
         if let Some(clock) = clock.as_deref() {
             commands.entity(entity).insert((
@@ -226,7 +226,7 @@ fn poll_authorizations(
     };
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     let elapsed = now.saturating_duration_since(state.authorization_checked_at);
     if elapsed < Duration::from_secs(1) {
         if state.phase == RemotePhase::Enabled
@@ -309,7 +309,7 @@ fn expire_pairing(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     let Some(deadline) = visibility.1.0 else {
         return;
     };
@@ -352,7 +352,7 @@ fn project(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     let flag_enabled = decision.single().is_ok_and(|decision| decision.value);
     let signed_in = account.signed_in();
     let available = flag_enabled && signed_in;

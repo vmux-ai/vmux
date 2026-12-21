@@ -4,6 +4,7 @@ use bevy_app::AppExit;
 use tokio::sync::oneshot;
 use vmux_ecs::{ShutdownRequest, ShutdownTimeout};
 use vmux_runner::HeadlessTokioRunner;
+use vmux_time::Clock;
 use vmux_transport::quic::{ALPN, MessageType};
 
 use super::*;
@@ -266,7 +267,7 @@ async fn rate_limit_sheds_excess_connections_from_same_ip_deterministically() {
             "third burst connection must be rate-limited"
         );
 
-        vmux_time::ClockOps(&test_clock).advance(Duration::from_secs(1));
+        test_clock.advance(Duration::from_secs(1));
 
         let c4 = test_client(&client_identity, addr);
         let conn4 = c4.connect(addr, "localhost").unwrap().await.unwrap();

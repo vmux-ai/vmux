@@ -234,7 +234,7 @@ impl TestAppExt for App {
 
     fn advance(&mut self, duration: Duration) {
         if let Some(clock) = self.world().get_resource::<Clock>().cloned() {
-            vmux_time::ClockOps(&clock).advance(duration);
+            clock.advance(duration);
         }
         self.update();
     }
@@ -466,7 +466,7 @@ mod tests {
         );
 
         app.advance(Duration::from_secs(2));
-        assert_eq!(vmux_time::ClockOps(&clock).unix_millis(), 1_700_000_002_000);
+        assert_eq!(clock.unix_millis(), 1_700_000_002_000);
 
         let op = app.spawn_test_operation("demo.work");
         app.world_mut().trigger(OperationCompleted {

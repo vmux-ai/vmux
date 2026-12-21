@@ -8,7 +8,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_ecs::world::DeferredWorld;
 use diagnostics::Ticket;
 use serde_json::Value;
-use vmux_ecs::time::{Clock, Deadline, DeadlineOps, DeadlinePlugin, DeadlineReached};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{
     OperationBundle, OperationCompleted, OperationState, OperationTarget, OperationTargetRevision,
 };
@@ -410,7 +410,7 @@ fn cancel(
             || clock
                 .as_deref()
                 .zip(deadline)
-                .is_some_and(|(clock, deadline)| DeadlineOps(deadline).is_due(clock));
+                .is_some_and(|(clock, deadline)| clock.now() >= deadline.at);
         let active = matches!(state, OperationState::Pending | OperationState::Running);
         if current && !expired && active {
             continue;

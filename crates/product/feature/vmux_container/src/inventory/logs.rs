@@ -65,7 +65,7 @@ fn select(
     }
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     commands
         .entity(event.page)
         .remove::<Deadline<LogPollDeadline>>()
@@ -100,7 +100,7 @@ fn begin(
     }
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     for (page, selection, task) in &pages {
         if !selection.logs || selection.id.is_empty() || task.is_some() || now < selection.next {
             continue;
@@ -130,7 +130,7 @@ fn poll(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     let poll = TaskPoll(wake.as_deref());
     for (page, mut selection, mut output, mut task) in &mut pages {
         let Some(result) = poll.poll(&mut task.task) else {

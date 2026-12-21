@@ -100,13 +100,15 @@ mod tests {
 
         assert!(!output.contains("# [command"));
         assert!(output.contains("origin : invocation . caller"));
-        assert!(
-            output.contains(
-                "url : :: vmux_command :: CommandArguments (invocation) . get (\"url\") ,"
-            )
-        );
-        assert!(output.contains("count : :: vmux_command :: CommandArguments (invocation) . get (\"count\") . ok_or (()) ?"));
-        assert!(output.contains("target : :: vmux_command :: CommandArguments (invocation) . get (\"target\") . unwrap_or_else (|| PaneTarget :: NewSplit)"));
+        assert!(output.contains(
+            "url : invocation . arguments . 0 . get (\"url\") . and_then (| value | :: vmux_command :: __private :: serde_json :: from_value (value . clone ()) . ok ()) ,"
+        ));
+        assert!(output.contains(
+            "count : invocation . arguments . 0 . get (\"count\") . and_then (| value | :: vmux_command :: __private :: serde_json :: from_value (value . clone ()) . ok ()) . ok_or (()) ?"
+        ));
+        assert!(output.contains(
+            "target : invocation . arguments . 0 . get (\"target\") . and_then (| value | :: vmux_command :: __private :: serde_json :: from_value (value . clone ()) . ok ()) . unwrap_or_else (|| PaneTarget :: NewSplit)"
+        ));
         assert!(output.contains("policy : OpenPolicy :: ReplaceStartup"));
     }
 

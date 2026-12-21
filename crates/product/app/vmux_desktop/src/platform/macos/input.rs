@@ -9,7 +9,7 @@ use objc2::MainThreadMarker;
 use objc2::runtime::{AnyClass, NSObjectProtocol};
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSEventType, NSWindow};
 use vmux_api::input::KeyModifiers;
-use vmux_ecs::time::{Clock, ClockOps};
+use vmux_ecs::time::Clock;
 use vmux_input::{
     NativeWheelInput, PointerInbox, PointerInboxHandle, PointerInput, WheelInbox, WheelInboxHandle,
     WheelPhase,
@@ -66,41 +66,37 @@ impl InputMonitorOps for InputMonitor {
         let task_pending_interval_ns = Arc::clone(&pending_interval_ns);
         let notify = Arc::new(tokio::sync::Notify::new());
         let task_notify = Arc::clone(&notify);
-        vmux_ecs::TokioRuntimeOps(runtime)
-            .handle()
-            .spawn(async move {
-                let mut last_fire: Option<Instant> = None;
+        runtime.handle.spawn(async move {
+            let mut last_fire: Option<Instant> = None;
+            loop {
+                task_notify.notified().await;
+                let mut interval_ns = task_pending_interval_ns.swap(u64::MAX, Ordering::AcqRel);
+                if interval_ns == u64::MAX {
+                    continue;
+                }
                 loop {
-                    task_notify.notified().await;
-                    let mut interval_ns = task_pending_interval_ns.swap(u64::MAX, Ordering::AcqRel);
-                    if interval_ns == u64::MAX {
-                        continue;
+                    let interval = Duration::from_nanos(interval_ns);
+                    if let Some(last) = last_fire {
+                        let elapsed = Clock::real().now().saturating_duration_since(last);
+                        if elapsed < interval
+                            && tokio::time::timeout(interval - elapsed, task_notify.notified())
+                                .await
+                                .is_ok()
+                        {
+                            interval_ns = interval_ns
+                                .min(task_pending_interval_ns.swap(u64::MAX, Ordering::AcqRel));
+                            continue;
+                        }
                     }
-                    loop {
-                        let interval = Duration::from_nanos(interval_ns);
-                        if let Some(last) = last_fire {
-                            let elapsed = ClockOps(&Clock::real())
-                                .now()
-                                .saturating_duration_since(last);
-                            if elapsed < interval
-                                && tokio::time::timeout(interval - elapsed, task_notify.notified())
-                                    .await
-                                    .is_ok()
-                            {
-                                interval_ns = interval_ns
-                                    .min(task_pending_interval_ns.swap(u64::MAX, Ordering::AcqRel));
-                                continue;
-                            }
-                        }
-                        callback();
-                        last_fire = Some(ClockOps(&Clock::real()).now());
-                        interval_ns = task_pending_interval_ns.swap(u64::MAX, Ordering::AcqRel);
-                        if interval_ns == u64::MAX {
-                            break;
-                        }
+                    callback();
+                    last_fire = Some(Clock::real().now());
+                    interval_ns = task_pending_interval_ns.swap(u64::MAX, Ordering::AcqRel);
+                    if interval_ns == u64::MAX {
+                        break;
                     }
                 }
-            });
+            }
+        });
         Arc::new(move |min_interval: Duration| {
             let min_interval = min_interval.as_nanos().min(u64::MAX as u128) as u64;
             pending_interval_ns.fetch_min(min_interval, Ordering::Relaxed);
@@ -367,7 +363,7 @@ impl HistoryScrollOps for HistoryScroll {
             position,
             delta,
             phase,
-            at: ClockOps(&Clock::real()).now(),
+            at: Clock::real().now(),
             has_native_event: source.is_some(),
             precise: event.hasPreciseScrollingDeltas(),
             modifiers: KeyModifiers {
@@ -385,7 +381,7 @@ impl HistoryScrollOps for HistoryScroll {
             position: Vec2::ZERO,
             delta: Vec2::ZERO,
             phase: WheelPhase::Cancel,
-            at: ClockOps(&Clock::real()).now(),
+            at: Clock::real().now(),
             has_native_event: false,
             precise: false,
             modifiers: KeyModifiers::default(),

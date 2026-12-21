@@ -283,10 +283,8 @@ fn reap_clients(
             .ok()
             .map(|wake| std::task::Waker::from(Arc::new(DaemonWaker(wake.0.clone()))));
         let finished = match waker.as_ref() {
-            Some(waker) => vmux_ecs::TokioTaskMut(&mut task)
-                .poll_outcome(waker)
-                .is_some(),
-            None => vmux_ecs::TokioTaskOps(&task).is_finished(),
+            Some(waker) => task.poll_outcome(waker).is_some(),
+            None => task.is_finished(),
         };
         if finished {
             commands.entity(entity).despawn();

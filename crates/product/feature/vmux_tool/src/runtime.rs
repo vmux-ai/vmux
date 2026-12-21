@@ -4,8 +4,8 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
 use vmux_ecs::{
-    Operation, OperationCompleted, OperationState, OperationTarget, TaskPlugin, TaskResult,
-    TaskResultMut, TaskResultOps, TaskSet, TaskToken, TaskTokenOps,
+    Operation, OperationCompleted, OperationState, OperationTarget, TaskApply, TaskPlugin,
+    TaskResult, TaskSet, TaskToken,
 };
 
 use crate::state::{
@@ -166,7 +166,7 @@ fn cancel(
     for (entity, mut state, token, target) in &mut operations {
         let active = matches!(*state, OperationState::Pending | OperationState::Running);
         if active
-            && (token.is_some_and(|token| TaskTokenOps(token).is_canceled())
+            && (token.is_some_and(|token| token.is_canceled())
                 || target.is_some_and(|target| {
                     !stores.contains(vmux_ecs::EntityTargetOps(*target).entity())
                 }))
@@ -175,7 +175,7 @@ fn cancel(
         }
         if *state == OperationState::Canceled {
             if let Some(token) = token {
-                TaskTokenOps(token).cancel();
+                token.cancel();
             }
             commands
                 .entity(entity)
@@ -187,8 +187,7 @@ fn cancel(
                     ToolOperationSucceeded,
                     ToolOperationFailed,
                 )>();
-        } else if *state == OperationState::Pending
-            && token.is_some_and(|token| TaskTokenOps(token).is_active())
+        } else if *state == OperationState::Pending && token.is_some_and(|token| token.is_active())
         {
             *state = OperationState::Running;
         }
@@ -255,15 +254,16 @@ fn finish_operation<T: Component>(
     mut commands: Commands,
 ) {
     for (entity, mut completion) in &mut operations {
-        let Some(result) = TaskResultMut(&mut completion).take() else {
+        let Some(result) = completion.value.take() else {
             continue;
         };
         let result = match result {
             Ok(result) => result,
             Err(error) => Err(error.to_string()),
         };
-        commands.queue(TaskResultOps(&completion).guard(
+        commands.queue(TaskApply::for_result(
             entity,
+            &completion,
             StoreCompletion {
                 entity,
                 result: Some(result),

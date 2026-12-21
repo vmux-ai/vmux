@@ -6,7 +6,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, OperationBundle};
 use vmux_job::{JobPlugin, JobReady, JobRequest, JobResult};
-use vmux_time::{Clock, ClockOps, Deadline};
+use vmux_time::{Clock, Deadline};
 
 use crate::{
     QueryGcTimer, QueryPhase, QueryPolicy, QueryRetryTimer, QueryRuntimePlugin, QuerySet, QueryTags,
@@ -122,7 +122,7 @@ fn dispatch<Q: QueryFetch>(
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let now = ClockOps(&clock).unix_millis();
+    let now = clock.unix_millis();
     let (mut spawned_keys, mut dispatched) = (HashSet::<Q::Key>::new(), HashSet::<Entity>::new());
     for request in requests.read() {
         let mut matched = false;
@@ -226,7 +226,7 @@ fn retry_due<Q: QueryFetch>(
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let now = ClockOps(&clock).unix_millis();
+    let now = clock.unix_millis();
     for (entity, entry_key, snapshot, mut phase, policy, scheduled) in &mut entries {
         if now < scheduled.retry_at_ms {
             continue;
@@ -263,7 +263,7 @@ fn collect<Q: QueryFetch>(
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let now = ClockOps(&clock).unix_millis();
+    let now = clock.unix_millis();
     for event in ready.read() {
         let Ok(result) = results.get(event.entity) else {
             continue;
@@ -325,7 +325,7 @@ fn evict<Q: QueryFetch>(
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let now = ClockOps(&clock).unix_millis();
+    let now = clock.unix_millis();
     for entity in &active_deadlines {
         commands
             .entity(entity)

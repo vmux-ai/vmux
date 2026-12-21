@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_cef::prelude::WebviewSource;
 use bevy_ecs::prelude::*;
 use vmux_api::input::{KeyClaimsUiState, KeyContextRequest};
-use vmux_command::{KeyContext, Keymap, KeymapOps};
+use vmux_command::{KeyContext, Keymap};
 use vmux_ecs::page::HostsPage;
 use vmux_ecs::{UiEvent, UiState, UiStatePlugin, UiStateWrite};
 
@@ -59,7 +59,7 @@ fn publish(
         if !keymap.is_changed() && !context.is_changed() {
             continue;
         }
-        let claims: KeyClaimsUiState = KeymapOps(&keymap).in_context(&context).claims();
+        let claims: KeyClaimsUiState = keymap.in_context(&context).claims();
         commands.trigger(UiStateWrite::<KeyClaimsUiState>::from_event(
             entity, &claims,
         ));
@@ -72,7 +72,7 @@ mod tests {
     use bevy_cef::prelude::Browsers;
     use bevy_input::keyboard::KeyCode;
     use vmux_api::{BinEvent, UiState as UiStateContract, UiStateFrame};
-    use vmux_command::{Binding, KeyCombo, KeymapMut, Modifiers, Shortcut, Source, When};
+    use vmux_command::{Binding, KeyCombo, Modifiers, Shortcut, Source, When};
 
     #[derive(Resource, Default)]
     struct Pushed(Vec<(Entity, KeyClaimsUiState)>);
@@ -131,8 +131,8 @@ mod tests {
     impl Seam {
         fn app() -> App {
             let mut keymap = Keymap::default();
-            KeymapMut(&mut keymap).register(["stack_close", "close_pane"]);
-            KeymapMut(&mut keymap).extend(
+            keymap.register(["stack_close", "close_pane"]);
+            keymap.extend(
                 Source::Settings,
                 [
                     Binding {

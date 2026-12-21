@@ -59,7 +59,9 @@ fn answer(
     for request in queries.read() {
         let mut tools = commands
             .iter()
-            .filter_map(|definition| crate::CommandDefinitionOps(definition).agent_tool())
+            .filter_map(|definition| {
+                vmux_api::protocol::AgentCommandTool::try_from(definition).ok()
+            })
             .collect::<Vec<_>>();
         tools.sort_by(|left, right| left.name.cmp(&right.name));
         let result = serde_json::to_string(&tools).map_err(|error| error.to_string());

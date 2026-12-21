@@ -99,14 +99,12 @@ fn retry_requested(
     }
     let failure = OperationError::from_message(&event.error, "Operation failed");
     if let Some(mut retry) = retry {
-        let mut tracker = match backoff {
+        let tracker = match backoff {
             Some(existing) => *existing,
             None => RetryBackoff::<RetryDeadline>::new(retry.policy),
-        };
-        if vmux_time::RetryBackoffMut(&mut tracker)
-            .record_failure(&clock)
-            .is_some()
-        {
+        }
+        .with_failure(&clock);
+        if tracker.next_retry.is_some() {
             retry.attempts = tracker.attempts;
             *state = OperationState::Pending;
             commands

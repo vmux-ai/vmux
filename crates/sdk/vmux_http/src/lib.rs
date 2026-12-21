@@ -222,7 +222,7 @@ fn start_servers(
         } else if let Some(runtime) = default_runtime.as_deref() {
             Ok(runtime.0.clone())
         } else if let Some(runtime) = shared_runtime.as_deref() {
-            Ok(vmux_task::TokioRuntimeOps(runtime).handle().clone())
+            Ok(runtime.handle.clone())
         } else {
             Handle::try_current()
                 .map_err(|_| "no tokio runtime available for HTTP server".to_string())
@@ -312,7 +312,7 @@ fn begin_shutdown(
         }
         let _ = runtime.shutdown.send(true);
         if let Some(task) = runtime.accept_task.take() {
-            vmux_task::TokioTaskOps(&task).abort();
+            task.abort();
         }
         if let Some(receiver) = receiver {
             vmux_channel::SpawnReceiverOps(receiver).close();

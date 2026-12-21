@@ -136,15 +136,21 @@ fn start_results_wait_for_the_latest_query_to_settle() {
         ..Default::default()
     };
 
-    PaletteDraftControl(&mut input).synchronize_results(now);
+    PaletteDrafts::synchronize_results(&mut input, now);
     input.query = "co".to_string();
-    PaletteDraftControl(&mut input).synchronize_results(now);
+    PaletteDrafts::synchronize_results(&mut input, now);
     input.query = "codex".to_string();
-    PaletteDraftControl(&mut input).synchronize_results(now + Duration::from_millis(1));
+    PaletteDrafts::synchronize_results(&mut input, now + Duration::from_millis(1));
 
     assert_eq!(input.result_query, "");
-    assert!(!PaletteDraftControl(&mut input).settle_results(now + Duration::from_millis(120)));
-    assert!(PaletteDraftControl(&mut input).settle_results(now + Duration::from_millis(121)));
+    assert!(!PaletteDrafts::settle_results(
+        &mut input,
+        now + Duration::from_millis(120)
+    ));
+    assert!(PaletteDrafts::settle_results(
+        &mut input,
+        now + Duration::from_millis(121)
+    ));
     assert_eq!(input.result_query, "codex");
 }
 
@@ -157,7 +163,7 @@ fn modal_results_follow_input_without_debounce() {
     };
 
     input.query = ">close".to_string();
-    PaletteDraftControl(&mut input).synchronize_results(Instant::now());
+    PaletteDrafts::synchronize_results(&mut input, Instant::now());
 
     assert_eq!(input.result_query, ">close");
     assert!(input.result_pending.is_none());
@@ -954,7 +960,7 @@ fn start_results_debounce_rearms_on_shift_and_settles_on_fake_clock() {
         .get::<Deadline<StartResultsDebounce>>(page)
         .expect("debounce deadline should be armed")
         .at;
-    vmux_ecs::time::ClockOps(&clock).advance(Duration::from_millis(60));
+    clock.advance(Duration::from_millis(60));
     app.world_mut()
         .get_mut::<PaletteDraftInput>(page)
         .unwrap()
@@ -966,7 +972,7 @@ fn start_results_debounce_rearms_on_shift_and_settles_on_fake_clock() {
         .expect("debounce deadline should be re-armed")
         .at;
     assert!(shifted_due > first_due);
-    vmux_ecs::time::ClockOps(&clock).advance(Duration::from_millis(120));
+    clock.advance(Duration::from_millis(120));
     app.update();
     assert_eq!(
         app.world()

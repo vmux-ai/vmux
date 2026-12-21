@@ -2,7 +2,10 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use std::sync::Arc;
 use uuid::Uuid;
-use vmux_api::control::{ControlCredentialSet, ControlReady, CredentialOutcome, CredentialReply};
+use vmux_api::control::{
+    ControlCredentialSet, ControlHello, ControlReady, CredentialOffer, CredentialOutcome,
+    CredentialReply, CredentialWithdraw,
+};
 use vmux_ecs::service::{Protocols, Register, Wake};
 use vmux_ecs::{Operation, Revision, TokioTask};
 use vmux_feature::http::{Credential, CredentialSource, Endpoint};
@@ -129,7 +132,7 @@ struct Current<'w, 's> {
     providers: Query<'w, 's, (Entity, &'static Name, &'static Endpoint), With<ReleaseProvider>>,
 }
 
-struct OfferCheck<'a>(&'a vmux_api::control::CredentialOffer);
+struct OfferCheck<'a>(&'a CredentialOffer);
 
 impl OfferCheck<'_> {
     fn validate(&self, now: u64) -> Result<(), CredentialOutcome> {
@@ -153,131 +156,111 @@ impl OfferCheck<'_> {
     }
 }
 
+type ControlResult<T> = Result<T, CredentialOutcome>;
+
 impl Current<'_, '_> {
     fn hello(
         &self,
-        client: Option<u64>,
-        daemon: Entity,
-        request: &vmux_api::control::ControlHello,
-    ) -> Result<(Entity, Binding), CredentialOutcome> {
-        (request.version == 1)
-            .then_some(())
-            .ok_or(CredentialOutcome::Unsupported)?;
-        (!request.operation_id.is_nil())
-            .then_some(())
-            .ok_or(CredentialOutcome::Invalid)?;
+        c: Option<u64>,
+        d: Entity,
+        r: &ControlHello,
+    ) -> ControlResult<(Entity, Binding)> {
+        if r.version != 1 {
+            return Err(CredentialOutcome::Unsupported);
+        }
+        if r.operation_id.is_nil() {
+            return Err(CredentialOutcome::Invalid);
+        }
         Ok((
-            self.client(client, daemon)?,
-            self.binding(request.installation, &request.environment)?,
+            self.client(c, d)?,
+            self.binding(r.installation, &r.environment)?,
         ))
     }
 
     fn offer(
         &self,
-        client: Option<u64>,
-        daemon: Entity,
-        request: &vmux_api::control::CredentialOffer,
+        c: Option<u64>,
+        d: Entity,
+        r: &CredentialOffer,
         now: u64,
         epoch: u64,
-    ) -> Result<&Session, CredentialOutcome> {
-        OfferCheck(request).validate(now)?;
-        self.session(
-            client,
-            daemon,
-            request.nonce,
-            request.installation,
-            &request.lease.environment,
-            epoch,
-        )
+    ) -> ControlResult<&Session> {
+        OfferCheck(r).validate(now)?;
+        let env = &r.lease.environment;
+        self.session(c, d, r.nonce, r.installation, env, epoch)
     }
 
     fn withdraw(
         &self,
-        client: Option<u64>,
-        daemon: Entity,
-        r: &vmux_api::control::CredentialWithdraw,
+        c: Option<u64>,
+        d: Entity,
+        r: &CredentialWithdraw,
         epoch: u64,
-    ) -> Result<&Session, CredentialOutcome> {
+    ) -> ControlResult<&Session> {
         if r.version != 1 {
             return Err(CredentialOutcome::Unsupported);
         }
         if r.operation_id.is_nil() || r.source_generation == 0 || r.source_revision == 0 {
             return Err(CredentialOutcome::Invalid);
         }
-        self.session(
-            client,
-            daemon,
-            r.nonce,
-            r.installation,
-            &r.environment,
-            epoch,
-        )
+        let env = &r.environment;
+        self.session(c, d, r.nonce, r.installation, env, epoch)
     }
 
-    fn client(&self, client: Option<u64>, daemon: Entity) -> Result<Entity, CredentialOutcome> {
-        let client = Entity::from_bits(client.ok_or(CredentialOutcome::Refused)?);
-        let (parent, peer, task, admitted) = self
-            .clients
-            .get(client)
-            .map_err(|_| CredentialOutcome::Refused)?;
-        if parent.parent() != daemon || !admitted || vmux_ecs::TokioTaskOps(task).is_finished() {
-            return Err(CredentialOutcome::Refused);
+    fn client(&self, c: Option<u64>, d: Entity) -> ControlResult<Entity> {
+        let refused = CredentialOutcome::Refused;
+        let id = Entity::from_bits(c.ok_or(refused)?);
+        let (parent, peer, task, ok) = self.clients.get(id).map_err(|_| refused)?;
+        let policy = self.policies.get(d).map_err(|_| refused)?;
+        if parent.parent() != d
+            || !ok
+            || task.is_finished()
+            || peer.0.uid() != policy.uid
+            || !peer.0.verified_code()
+        {
+            return Err(refused);
         }
-        let policy = self
-            .policies
-            .get(daemon)
-            .map_err(|_| CredentialOutcome::Refused)?;
-        if peer.0.uid() != policy.uid || !peer.0.verified_code() {
-            return Err(CredentialOutcome::Refused);
-        }
-        Ok(client)
+        Ok(id)
     }
 
-    fn binding(&self, installation: Uuid, environment: &str) -> Result<Binding, CredentialOutcome> {
-        let context = self
-            .scopes
-            .single()
-            .map_err(|_| CredentialOutcome::Unavailable)?;
-        if vmux_feature::flag::ContextOps(context).validate().is_err()
-            || Uuid::parse_str(&context.subject.key).ok() != Some(installation)
+    fn binding(&self, inst: Uuid, env: &str) -> ControlResult<Binding> {
+        let unavail = CredentialOutcome::Unavailable;
+        let ctx = self.scopes.single().map_err(|_| unavail)?;
+        if vmux_feature::flag::ContextOps(ctx).validate().is_err()
+            || Uuid::parse_str(&ctx.subject.key).ok() != Some(inst)
         {
             return Err(CredentialOutcome::Invalid);
         }
-        let (provider, name, endpoint) = self
-            .providers
-            .single()
-            .map_err(|_| CredentialOutcome::Unavailable)?;
-        (name.as_str() == environment)
-            .then(|| Binding {
-                provider,
-                installation,
-                environment: environment.into(),
-                endpoint: endpoint.clone(),
-            })
-            .ok_or(CredentialOutcome::Invalid)
+        let (provider, name, ep) = self.providers.single().map_err(|_| unavail)?;
+        if name.as_str() != env {
+            return Err(CredentialOutcome::Invalid);
+        }
+        Ok(Binding {
+            provider,
+            installation: inst,
+            environment: env.into(),
+            endpoint: ep.clone(),
+        })
     }
 
     fn session(
         &self,
-        client: Option<u64>,
-        daemon: Entity,
+        c: Option<u64>,
+        d: Entity,
         nonce: Uuid,
-        installation: Uuid,
-        environment: &str,
+        inst: Uuid,
+        env: &str,
         epoch: u64,
-    ) -> Result<&Session, CredentialOutcome> {
-        let client = self.client(client, daemon)?;
-        let session = self
+    ) -> ControlResult<&Session> {
+        let id = self.client(c, d)?;
+        let s = self
             .sessions
-            .get(client)
+            .get(id)
             .map_err(|_| CredentialOutcome::Refused)?;
-        if session.nonce != nonce
-            || session.epoch != epoch
-            || session.binding != self.binding(installation, environment)?
-        {
+        if s.nonce != nonce || s.epoch != epoch || s.binding != self.binding(inst, env)? {
             return Err(CredentialOutcome::Stale);
         }
-        Ok(session)
+        Ok(s)
     }
 }
 

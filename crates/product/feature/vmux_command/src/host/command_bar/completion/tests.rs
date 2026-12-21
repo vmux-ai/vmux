@@ -36,7 +36,7 @@ impl WalkFixture {
         for path in paths {
             result
                 .paths
-                .push(RootWalkScanner::entry((*path).to_string(), false));
+                .push(WalkedPath::new((*path).to_string(), false));
         }
         result
     }
@@ -70,7 +70,7 @@ impl WalkFixture {
             let module = (at / 7) % 60;
             let kind = kinds[(at / 3) % kinds.len()];
             let extension = extensions[(at / 11) % extensions.len()];
-            result.paths.push(RootWalkScanner::entry(
+            result.paths.push(WalkedPath::new(
                 format!(
                     "{area}/pkg_{package:03}/src/module_{module:02}/{kind}Impl{at}.{extension}"
                 ),
@@ -141,7 +141,7 @@ fn a_monorepo_sized_index_ranks_a_late_best_hit_over_the_matches_before_it() {
     let mut walked = WalkFixture::synthetic(300_000);
     walked
         .paths
-        .push(RootWalkScanner::entry("handler.rs".to_string(), false));
+        .push(WalkedPath::new("handler.rs".to_string(), false));
     let ranked = CompletionRanker(&[(Path::new("/code/monorepo"), &walked)])
         .rank(None, &[], "handler", 1)
         .unwrap()
@@ -158,14 +158,13 @@ fn a_monorepo_sized_index_ranks_a_late_best_hit_over_the_matches_before_it() {
 fn the_ranker_reports_how_many_matched_even_though_it_ships_only_the_best() {
     let mut walked = RootWalkResult::default();
     for at in 0..(CompletionRanker::MAX_RESULTS + 25) {
-        walked.paths.push(RootWalkScanner::entry(
-            format!("src/dir_{at:03}/main.rs"),
-            false,
-        ));
+        walked
+            .paths
+            .push(WalkedPath::new(format!("src/dir_{at:03}/main.rs"), false));
     }
     walked
         .paths
-        .push(RootWalkScanner::entry("docs/readme.md".to_string(), false));
+        .push(WalkedPath::new("docs/readme.md".to_string(), false));
 
     let ranked = CompletionRanker(&[(Path::new("/code/monorepo"), &walked)])
         .rank(None, &[], "main.rs", 1)
@@ -347,10 +346,10 @@ fn ranked_entries_carry_an_absolute_path_for_opening() {
 fn a_folder_named_by_the_query_outranks_every_file_inside_it() {
     let walked = RootWalkResult {
         paths: vec![
-            RootWalkScanner::entry("apps/mobile".to_string(), true),
-            RootWalkScanner::entry("apps/mobile/index.ts".to_string(), false),
-            RootWalkScanner::entry("apps/mobile/src/mobile_shell.ts".to_string(), false),
-            RootWalkScanner::entry("apps/web/mobile_breakpoints.css".to_string(), false),
+            WalkedPath::new("apps/mobile".to_string(), true),
+            WalkedPath::new("apps/mobile/index.ts".to_string(), false),
+            WalkedPath::new("apps/mobile/src/mobile_shell.ts".to_string(), false),
+            WalkedPath::new("apps/web/mobile_breakpoints.css".to_string(), false),
         ],
         partial: false,
     };
@@ -372,7 +371,7 @@ fn the_walk_indexes_folders_beside_the_files_they_hold() {
     std::fs::write(dir.path().join("apps/mobile/index.ts"), "").unwrap();
 
     let mut named = Vec::new();
-    for path in &RootWalkScanner::scan(dir.path()).paths {
+    for path in &RootWalkResult::scan(dir.path()).paths {
         let suffix = if path.is_dir { "/" } else { "" };
         named.push(format!("{}{suffix}", path.relative));
     }
@@ -400,7 +399,7 @@ fn the_walk_obeys_gitignore_instead_of_a_hardcoded_name_list() {
     std::fs::write(dir.path().join("src/main.rs"), "").unwrap();
 
     let mut named = Vec::new();
-    for path in &RootWalkScanner::scan(dir.path()).paths {
+    for path in &RootWalkResult::scan(dir.path()).paths {
         let suffix = if path.is_dir { "/" } else { "" };
         named.push(format!("{}{suffix}", path.relative));
     }
@@ -418,12 +417,12 @@ fn the_walk_obeys_gitignore_instead_of_a_hardcoded_name_list() {
 
 #[test]
 fn a_walk_that_hits_its_ceiling_drops_the_rest_and_owns_up_to_it() {
-    let mut walk = RootWalkResult::default();
-    RootWalkScanner(&mut walk).push_capped("apps/mobile".to_string(), true, 2);
-    RootWalkScanner(&mut walk).push_capped("apps/mobile/index.ts".to_string(), false, 2);
+    let walk = RootWalkResult::default()
+        .with_capped_entry("apps/mobile".to_string(), true, 2)
+        .with_capped_entry("apps/mobile/index.ts".to_string(), false, 2);
     assert!(!walk.partial);
 
-    RootWalkScanner(&mut walk).push_capped("apps/mobile/late.ts".to_string(), false, 2);
+    let walk = walk.with_capped_entry("apps/mobile/late.ts".to_string(), false, 2);
     assert!(walk.partial);
     assert_eq!(walk.paths.len(), 2);
 }

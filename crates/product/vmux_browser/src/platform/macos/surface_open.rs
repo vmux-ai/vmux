@@ -8,7 +8,7 @@ use bevy_cef::core::prelude::{
 };
 use bevy_cef::prelude::BinIpcEventRawSender;
 use vmux_ecs::page::PageReady;
-use vmux_ecs::time::{Clock, ClockOps};
+use vmux_ecs::time::Clock;
 use vmux_ecs::{PageMetadata, ResolvedColorScheme};
 use vmux_layout::hosted_page::{SurfaceHandoffMut, SurfaceHandoffOps};
 use vmux_layout::presentation::Layer as PresentationLayer;
@@ -335,7 +335,7 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
                     "browser_platform: hosting {} for {entity:?} as {placement:?}, {appearance:?}",
                     page.url
                 );
-                let now = ClockOps(&self.clock).now();
+                let now = self.clock.now();
                 let (mut views, mut renderer, _) = self.state.p1();
                 renderer.install_page(&mut views, entity, surface, now, self.proxy.as_deref());
                 self.commands.entity(entity).insert((
@@ -465,7 +465,7 @@ fn retire_released_surfaces(
     if released.is_empty() {
         return;
     }
-    let now = ClockOps(&clock).now();
+    let now = clock.now();
     for entity in &released {
         renderer.retire_page(&mut views, *entity, now, proxy.as_deref());
         browsers.unset_externally_hosted(*entity);

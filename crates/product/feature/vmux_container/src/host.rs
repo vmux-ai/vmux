@@ -168,7 +168,7 @@ fn spawn(source: Res<Source>, clock: Option<Res<vmux_ecs::time::Clock>>, mut com
     };
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     let mut entity = commands.spawn((
         Name::new("Container engine view"),
         EngineView,

@@ -252,9 +252,7 @@ fn push_to_page(
     }
     let now = clock
         .as_deref()
-        .map_or_else(std::time::Instant::now, |clock| {
-            vmux_ecs::time::ClockOps(clock).now()
-        });
+        .map_or_else(std::time::Instant::now, |clock| clock.now());
     let updates = world.collect_updates(&mut pushes, &changed_transcripts, &loading_changes, now);
     world.publish_updates(updates, &mut pushes, &mut commands);
     for (session, _, _, _, _, _, _, _, _, _, _) in &world.sessions {

@@ -63,9 +63,7 @@ fn schedule_refresh(
     let Ok((source, auth, epoch, deadline, active_handle)) = sources.single() else {
         return;
     };
-    if *auth != AuthStage::Paired
-        || deadline.is_some_and(|deadline| !vmux_ecs::time::DeadlineOps(deadline).is_due(&clock))
-    {
+    if *auth != AuthStage::Paired || deadline.is_some_and(|deadline| clock.now() < deadline.at) {
         return;
     }
     if refreshes
@@ -416,7 +414,7 @@ mod tests {
         assert!(pending_jobs::<ReadAgentsJob>(&mut app).is_empty());
         assert!(pending_jobs::<ReadUpgradedCredentialJob>(&mut app).is_empty());
 
-        vmux_ecs::time::ClockOps(&clock).advance(CatalogRefresh::INTERVAL);
+        clock.advance(CatalogRefresh::INTERVAL);
         app.update();
         let reconnect_read = pending_jobs::<ReadSessionsJob>(&mut app)[0];
         app.world_mut()
@@ -447,7 +445,7 @@ mod tests {
             .insert(ReadUpgradedCredentialReceipt(None));
         app.update();
 
-        vmux_ecs::time::ClockOps(&clock).advance(CatalogRefresh::INTERVAL);
+        clock.advance(CatalogRefresh::INTERVAL);
         app.update();
         let next_read = pending_jobs::<ReadSessionsJob>(&mut app)[0];
         app.world_mut()

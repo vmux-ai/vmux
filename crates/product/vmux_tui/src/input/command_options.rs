@@ -1,7 +1,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Entity, MessageWriter, Query, ResMut, With};
 use serde_json::{Value, json};
-use vmux_command::{CommandDefinition, CommandInvocation, Keymap, KeymapOps};
+use vmux_command::{CommandDefinition, CommandInvocation, Keymap};
 use vmux_terminal::ProcessExited;
 
 use crate::driver::io::TuiFs;
@@ -80,7 +80,7 @@ impl PromptOptionsExec<'_, '_> {
     pub(crate) fn list_keys(&mut self) -> String {
         let mut rows = Vec::new();
         for keymap in &self.keymaps {
-            for b in KeymapOps(keymap).bindings() {
+            for b in keymap.bindings() {
                 rows.push(format!("{} -> {}", b.shortcut.display(), b.command));
             }
         }

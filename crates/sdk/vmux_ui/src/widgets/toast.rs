@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::time::{Clock, ClockOps, Deadline, DeadlinePlugin, DeadlineReached};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 
 use vmux_ecs::Order;
 
@@ -111,7 +111,7 @@ fn push(
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let now = ClockOps(&clock).unix_millis();
+    let now = clock.unix_millis();
     let mut existing_ttl = HashMap::<Entity, Option<(i64, u64)>>::new();
     let mut spawned = HashMap::<String, (Entity, ToastEntry, u32, Option<(i64, u64)>)>::new();
     for request in requests.read() {
@@ -197,7 +197,7 @@ fn pause(
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let now = ClockOps(&clock).unix_millis();
+    let now = clock.unix_millis();
     for request in requests.read() {
         for (entity, entry, expires) in &toasts {
             if entry.id != request.id {
@@ -220,7 +220,7 @@ fn resume(
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let now = ClockOps(&clock).unix_millis();
+    let now = clock.unix_millis();
     for request in requests.read() {
         for (entity, entry, paused) in &toasts {
             if entry.id != request.id {
@@ -282,7 +282,7 @@ fn expire(
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let now = ClockOps(&clock).unix_millis();
+    let now = clock.unix_millis();
     for (entity, expires) in &toasts {
         if now >= expires.expires_at_ms {
             commands.entity(entity).try_despawn();

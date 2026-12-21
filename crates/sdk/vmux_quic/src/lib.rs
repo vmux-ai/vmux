@@ -23,8 +23,8 @@ use vmux_channel::{AsyncChannelPlugin, ChannelWake, MessageSender};
 use vmux_ecs::{ShutdownBarrier, ShutdownPhase, ShutdownPlugin, ShutdownState};
 use vmux_task::TokioTask;
 pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
-use vmux_time::{Clock, RateLimitPlugin};
 pub use vmux_time::{RateLimitDecision, RateLimitPolicy, RateLimiter};
+use vmux_time::{RateLimitPlugin, RateLimiters};
 pub use vmux_transport::framing::{Frame, FrameError, FrameStream, LengthPrefixed};
 pub use vmux_transport::quic::endpoint::{SelfSignedIdentity, Trust};
 
@@ -239,7 +239,7 @@ fn start_servers(
         } else if let Some(runtime) = default_runtime.as_deref() {
             Ok(runtime.0.clone())
         } else if let Some(runtime) = shared_runtime.as_deref() {
-            Ok(vmux_task::TokioRuntimeOps(runtime).handle().clone())
+            Ok(runtime.handle.clone())
         } else {
             Handle::try_current()
                 .map_err(|_| "no tokio runtime available for QUIC server".to_string())
@@ -299,9 +299,9 @@ fn start_servers(
 
 fn accept_incoming(
     mut attempts: MessageMutator<IncomingAttempt>,
-    mut servers: Query<(&ServerRuntime, Option<&mut RateLimiter<IpAddr>>)>,
+    servers: Query<&ServerRuntime>,
     slots: PeerSlots,
-    clock: Res<Clock>,
+    mut rate_limiters: RateLimiters<IpAddr>,
     handshake_tx: Res<MessageSender<HandshakeOutcome>>,
     shutdown: Option<Res<ShutdownState>>,
     mut commands: Commands,
@@ -320,16 +320,12 @@ fn accept_incoming(
             PeerDriver::refuse_incoming(incoming);
             continue;
         }
-        let Ok((runtime, limiter)) = servers.get_mut(attempt.server) else {
+        let Ok(runtime) = servers.get(attempt.server) else {
             PeerDriver::refuse_incoming(incoming);
             continue;
         };
         let remote_ip = PeerDriver::incoming_remote_ip(&incoming);
-        if let Some(mut limiter) = limiter
-            && vmux_time::RateLimiterMut(&mut limiter)
-                .check(remote_ip, &clock)
-                .is_limited()
-        {
+        if rate_limiters.check(attempt.server, remote_ip).is_limited() {
             tracing::debug!(%remote_ip, "QUIC connection refused: rate limit exceeded");
             PeerDriver::refuse_incoming(incoming);
             continue;

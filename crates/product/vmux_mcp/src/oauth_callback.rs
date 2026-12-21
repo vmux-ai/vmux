@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use bevy::prelude::Component;
 use url::Url;
-use vmux_ecs::time::{Clock, ClockOps};
+use vmux_ecs::time::Clock;
 use vmux_job::Job;
 
 const MAX_REQUEST_LINE_BYTES: u64 = 16 * 1024;
@@ -172,12 +172,12 @@ impl OauthCallbackPoller {
 
     pub(crate) fn wait(self, expected_state: &str) -> Result<String, String> {
         let clock = Clock::real();
-        let deadline = ClockOps(&clock).now() + WAIT_TIMEOUT;
+        let deadline = clock.now() + WAIT_TIMEOUT;
         loop {
             if let Some(code) = self.receive_once(expected_state)? {
                 return Ok(code);
             }
-            if ClockOps(&clock).now() >= deadline {
+            if clock.now() >= deadline {
                 return Err("Authentication timed out".to_string());
             }
             std::thread::sleep(Duration::from_millis(50));
@@ -192,12 +192,12 @@ pub(crate) struct CancelledWait {
 impl CancelledWait {
     pub(crate) fn run(self, cancelled: &AtomicBool) -> Result<(), String> {
         let clock = Clock::real();
-        let deadline = ClockOps(&clock).now() + self.duration;
+        let deadline = clock.now() + self.duration;
         loop {
             if cancelled.load(Ordering::Acquire) {
                 return Err("Authentication cancelled".to_string());
             }
-            let remaining = deadline.saturating_duration_since(ClockOps(&clock).now());
+            let remaining = deadline.saturating_duration_since(clock.now());
             if remaining.is_zero() {
                 return Ok(());
             }

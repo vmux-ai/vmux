@@ -369,7 +369,7 @@ fn receive(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     for (entity, owner, context, step, device, mut reply) in &mut peers {
         if !matches!(step, Step::Assert) {
             continue;
@@ -442,7 +442,7 @@ fn refresh(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     for (entity, step, next) in &peers {
         if matches!(step, Step::Retry) {
             commands.entity(entity).remove::<PollReady>();
@@ -495,7 +495,7 @@ fn fail(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     for (entity, owner, rejected) in &peers {
         commands
             .entity(owner.parent())

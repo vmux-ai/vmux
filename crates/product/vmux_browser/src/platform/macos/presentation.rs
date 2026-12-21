@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::prelude::HostWindow;
 use vmux_ecs::page::{HostsPage, PageReady};
-use vmux_ecs::time::{Clock, ClockOps, Deadline, DeadlinePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_layout::LayoutCef;
 use vmux_layout::hosted_page::SurfaceHandoffOps;
 use vmux_layout::presentation::Layer as PresentationLayer;
@@ -226,7 +226,7 @@ fn collect(
     let (Some(mut views), Some(mut renderer)) = (views, renderer) else {
         return;
     };
-    let now = ClockOps(&clock).now();
+    let now = clock.now();
     let stale = views
         .active
         .keys()
@@ -260,7 +260,7 @@ fn place(
     let Some(views) = views else {
         return;
     };
-    let now = ClockOps(&clock).now();
+    let now = clock.now();
     for (
         entity,
         mut history,
@@ -475,7 +475,7 @@ fn confirm(
             SurfacePresentation::Visible { opacity, .. } if opacity >= 1.0
         )
     {
-        let now = ClockOps(&clock).now();
+        let now = clock.now();
         renderer.commit_replacement(&mut views, entity, now, proxy.as_deref());
     }
 }

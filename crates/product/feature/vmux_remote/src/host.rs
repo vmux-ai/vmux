@@ -103,7 +103,7 @@ pub(super) struct ObservedAvailability(pub(super) bool);
 fn spawn_runtime(clock: Option<Res<Clock>>, mut commands: Commands) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
+        .map_or_else(Instant::now, |clock| clock.now());
     let authorizations = RemoteAuthorizationStore::current();
     let devices = RemoteAuthorizationStoreIo(&authorizations)
         .devices()

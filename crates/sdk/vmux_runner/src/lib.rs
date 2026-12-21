@@ -499,7 +499,7 @@ impl DrainDeadline {
             || world
                 .query_filtered::<&TokioTask, With<ShutdownPending>>()
                 .iter(world)
-                .any(|task| !vmux_task::TokioTaskOps(task).is_finished())
+                .any(|task| !task.is_finished())
     }
 }
 

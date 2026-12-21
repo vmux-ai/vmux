@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use vmux_ecs::{TaskWaker, TaskWakerMut, TaskWakerOps, UiIpcEventPlugin, UiStatePlugin};
+use vmux_ecs::{TaskWaker, UiIpcEventPlugin, UiStatePlugin};
 
 use vmux_tool::catalog::ProjectionSet;
 use vmux_tool::state::{
@@ -86,8 +86,10 @@ fn wake(
         vmux_tool::ToolStoreOps(store).bind_waker(notification.0.clone());
     }
     for mut waker in &mut tasks {
-        if !TaskWakerOps(&waker).is_bound() {
-            TaskWakerMut(&mut waker).bind(notification.0.clone());
+        if waker.0.is_none() {
+            let bound = notification.0.clone();
+            bound.wake_by_ref();
+            waker.0 = Some(bound);
         }
     }
 }

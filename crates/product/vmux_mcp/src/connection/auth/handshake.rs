@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use vmux_api::mcp::McpAuthorization;
-use vmux_ecs::time::{Clock, ClockOps};
+use vmux_ecs::time::Clock;
 use vmux_ecs::{IoTask, TaskError};
 
 use super::super::{Cancellation, McpAuthorizationUrl, McpCatalogServer};
@@ -97,7 +97,7 @@ fn device_authorize(
                 }
             };
             let interval = device.interval.unwrap_or(5).clamp(1, 900);
-            let now = ClockOps(&clock).now();
+            let now = clock.now();
             let deadline = now + Duration::from_secs(device.expires_in.min(900));
             commands.entity(entity).insert((
                 ClientRegistration {
@@ -189,7 +189,7 @@ fn consent(requests: ConsentRequests<'_, '_>, clock: Res<Clock>, mut commands: C
         commands.entity(entity).insert((
             Pkce {
                 verifier: verifier.0,
-                deadline: ClockOps(&clock).now() + Duration::from_secs(300),
+                deadline: clock.now() + Duration::from_secs(300),
             },
             CallbackState(state),
             McpAuthorizationUrl {
@@ -234,7 +234,7 @@ fn callback(requests: CallbackRequests<'_, '_>, clock: Res<Clock>, mut commands:
             ));
             continue;
         }
-        if ClockOps(&clock).now() >= pkce.deadline {
+        if clock.now() >= pkce.deadline {
             commands.entity(entity).insert((
                 PrimaryFailure("OAuth authorization timed out".into()),
                 PhaseState(Phase::Complete),
@@ -313,7 +313,7 @@ fn device_poll(
             ));
             continue;
         }
-        if ClockOps(&clock).now() >= polling.deadline {
+        if clock.now() >= polling.deadline {
             commands.entity(entity).insert((
                 PrimaryFailure("Authentication timed out".into()),
                 PhaseState(Phase::Complete),
@@ -337,7 +337,7 @@ fn device_poll(
                     continue;
                 }
                 Ok(None) => {
-                    polling.next_poll = ClockOps(&clock)
+                    polling.next_poll = clock
                         .now()
                         .checked_add(Duration::from_secs(polling.interval.clamp(1, 900)))
                         .unwrap_or(polling.deadline);
@@ -350,7 +350,7 @@ fn device_poll(
                 }
             }
         }
-        let now = ClockOps(&clock).now();
+        let now = clock.now();
         let wait = polling
             .next_poll
             .saturating_duration_since(now)
@@ -364,7 +364,7 @@ fn device_poll(
         let cancellation = cancellation.cloned().unwrap_or_default();
         commands.entity(entity).insert(IoTask::spawn(async move {
             CancelledWait { duration: wait }.run(&cancellation.0)?;
-            if ClockOps(&task_clock).now() >= deadline {
+            if task_clock.now() >= deadline {
                 return Err("Authentication timed out".to_string());
             }
             OauthDeviceClient { client }

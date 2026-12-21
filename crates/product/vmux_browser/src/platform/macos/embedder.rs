@@ -10,7 +10,7 @@ use bevy_cef::core::prelude::{
     BinIpcEventRaw, CefRequest, CefResponse, Requester, Responser, asset_load_path_from_request_url,
 };
 use bevy_cef::prelude::BinIpcEventRawSender;
-use vmux_ecs::time::{Clock, ClockOps};
+use vmux_ecs::time::Clock;
 use vmux_page::{
     AssetReply, Assets as RendererAssets, Embedding, LifecycleSink, LifecycleUpdate,
     Outbox as RendererOutbox, Wake as RendererWake,
@@ -119,7 +119,7 @@ impl LifecycleSink for PageLifecycleOutbox {
     fn update(&self, update: LifecycleUpdate) {
         let clock = Clock::real();
         self.sender.0.send(PageLifecycleEnvelope {
-            at: ClockOps(&clock).now(),
+            at: clock.now(),
             webview: self.webview,
             generation: self.generation,
             navigation_revision: self.navigation_revision.get(),
