@@ -5,7 +5,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{HostsPage, PageReady};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineSet, TimeWake};
+use vmux_ecs::time::{Clock, ClockOps, Deadline, DeadlinePlugin, DeadlineSet, TimeWake};
 use vmux_ecs::{Active, PagePresented, PageTransition};
 use vmux_flex::prelude::*;
 
@@ -116,11 +116,8 @@ fn expire(
     mut activated: Query<&mut LastActivatedAt>,
     mut commit: TransitionCommit,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(std::time::Instant::now, |clock| {
-            vmux_ecs::time::ClockOps(clock).now()
-        });
+    let fallback = Clock::real();
+    let now = ClockOps(clock.as_deref().unwrap_or(&fallback)).now();
     let mut retired = HashSet::new();
     for (incoming, transition) in &pending {
         if now < transition.deadline {
@@ -163,11 +160,8 @@ fn schedule_deadline_wake(
     mut removed: RemovedComponents<Transition>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(std::time::Instant::now, |clock| {
-            vmux_ecs::time::ClockOps(clock).now()
-        });
+    let fallback = Clock::real();
+    let now = ClockOps(clock.as_deref().unwrap_or(&fallback)).now();
     for entity in removed.read() {
         commands
             .entity(entity)
