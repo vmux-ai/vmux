@@ -129,7 +129,7 @@ impl Plugin for PageBackendPlugin {
             .add_message::<PageEvalDispatch>()
             .add_message::<PageEvalCompleted>()
             .configure_sets(
-                Update,
+                PostUpdate,
                 (
                     PageAutomationSet::Prepare,
                     PageAutomationSet::Dispatch,
@@ -139,17 +139,16 @@ impl Plugin for PageBackendPlugin {
                 )
                     .chain()
                     .in_set(crate::BrowserSystemSet::Snapshot)
-                    .after(crate::BrowserSystemSet::Scroll)
-                    .after(vmux_command::WriteCommandRequests),
+                    .after(crate::BrowserSystemSet::Scroll),
             )
             .add_systems(
-                Update,
+                PostUpdate,
                 clear_claimed
                     .before(PageAutomationSet::Dispatch)
                     .in_set(crate::BrowserSystemSet::Snapshot),
             )
             .add_systems(
-                Update,
+                PostUpdate,
                 (reject_unclaimed, reject_unclaimed_evals)
                     .in_set(PageAutomationSet::RejectUnclaimed),
             )

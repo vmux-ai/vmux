@@ -3,12 +3,11 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use bevy_cef::prelude::{RequestReload, WebviewRendererTerminatedReceiver};
 use resolve::PageResolvePlugin;
-use vmux_command::ReadCommandRequests;
 use vmux_ecs::store::PageRestore;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{
-    CefPageAttachRequest, PageMetadata, PageNavigation, PageOpenError, PageOpenHandled,
-    PageOpenRequest, PageOpenSet, PageOpenTask,
+    CefPageAttachRequest, DomainSet, PageMetadata, PageNavigation, PageOpenError, PageOpenHandled,
+    PageOpenRequest, PageOpenSet, PageOpenTask, PipelinePlugin,
 };
 
 use crate::host::{
@@ -30,6 +29,7 @@ impl Plugin for PagePlugin {
             app.add_plugins(TimePlugin);
         }
         app.add_plugins((
+            PipelinePlugin,
             DeadlinePlugin::<PageOpenDeadline>::default(),
             DeadlinePlugin::<RendererRecoveryDeadline>::default(),
         ))
@@ -46,7 +46,7 @@ impl Plugin for PagePlugin {
                 PageOpenSet::Respond,
             )
                 .chain()
-                .after(ReadCommandRequests),
+                .in_set(DomainSet::Reconcile),
         )
         .add_plugins((PageResolvePlugin, PageAttachPlugin))
         .add_systems(Update, respond_open_tasks.in_set(PageOpenSet::Respond))

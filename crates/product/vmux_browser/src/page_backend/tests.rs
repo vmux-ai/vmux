@@ -47,7 +47,7 @@ impl Plugin for FakePageBackendPlugin {
             .add_message::<PageEvalDispatch>()
             .add_message::<PageEvalCompleted>()
             .configure_sets(
-                Update,
+                PostUpdate,
                 (
                     PageAutomationSet::Prepare,
                     PageAutomationSet::Dispatch,
@@ -60,7 +60,7 @@ impl Plugin for FakePageBackendPlugin {
                     .after(crate::BrowserSystemSet::Scroll),
             )
             .add_systems(
-                Update,
+                PostUpdate,
                 (
                     fake_clear_claimed.before(PageAutomationSet::Dispatch),
                     (

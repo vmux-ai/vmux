@@ -6,7 +6,7 @@ use vmux_ecs::browser::{
 };
 use vmux_ecs::service::ServiceRequest;
 use vmux_layout::active_pane::ActivatePane;
-use vmux_tool::{ToolQueryMessage, ToolQueryRouteSet};
+use vmux_tool::ToolQueryMessage;
 
 use super::super::agent_pane::AgentBrowserResolve;
 use super::{AgentBrowserEvaluate, AgentBrowserNetworkRequests};
@@ -16,11 +16,9 @@ pub(super) struct DevToolsQueriesPlugin;
 impl Plugin for DevToolsQueriesPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
-            Update,
+            PostUpdate,
             (
-                (route_network_requests, route_evaluate)
-                    .after(ToolQueryRouteSet)
-                    .before(crate::BrowserSystemSet::Scroll),
+                (route_network_requests, route_evaluate).before(crate::BrowserSystemSet::Scroll),
                 (forward_network_responses, forward_evaluate_responses)
                     .after(crate::BrowserSystemSet::Snapshot),
             ),

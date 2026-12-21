@@ -34,11 +34,11 @@ impl Plugin for PageWaitPlugin {
         .add_observer(on_poll_deadline)
         .add_observer(on_timeout_deadline)
         .add_systems(
-            Update,
+            PostUpdate,
             (start, drive).chain().in_set(PageAutomationSet::Prepare),
         )
         .add_systems(
-            Update,
+            PostUpdate,
             (observe, cancel_missing)
                 .chain()
                 .in_set(PageAutomationSet::Complete),

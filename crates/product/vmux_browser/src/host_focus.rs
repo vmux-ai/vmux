@@ -2,10 +2,10 @@ use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use bevy_cef::prelude::{Browsers, HostWindow, WebviewWindowed};
-use vmux_ecs::KeyboardOwner;
 use vmux_ecs::overlay::{Overlay, OverlayState, WindowOverlay};
 use vmux_ecs::terminal::Terminal;
-use vmux_input::{KeyboardContext, KeyboardContextSet};
+use vmux_ecs::{IngressSet, KeyboardOwner, PipelinePlugin};
+use vmux_input::KeyboardContext;
 use vmux_layout::Header;
 use vmux_layout::side_sheet::SideSheet;
 use vmux_layout::stack::FocusedStack;
@@ -22,8 +22,12 @@ pub(crate) struct HostFocusPlugin;
 
 impl bevy::prelude::Plugin for HostFocusPlugin {
     fn build(&self, app: &mut bevy::prelude::App) {
-        app.add_systems(Startup, spawn)
-            .add_systems(Update, sync_keyboard_context.in_set(KeyboardContextSet))
+        app.add_plugins(PipelinePlugin)
+            .add_systems(Startup, spawn)
+            .add_systems(
+                PreUpdate,
+                sync_keyboard_context.in_set(IngressSet::UiIpcDispatch),
+            )
             .add_systems(
                 PostUpdate,
                 (initialize, compute_intent, apply_windowed)

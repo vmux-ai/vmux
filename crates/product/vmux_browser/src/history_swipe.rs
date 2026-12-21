@@ -6,7 +6,7 @@ use bevy::prelude::{
 };
 use bevy_cef::core::prelude::{HistorySwipeDirection, HistorySwipeRaw};
 use bevy_cef::prelude::{BinIpcBlocked, Browsers, HistorySwipeEventReceiver};
-use vmux_command::ReadCommandRequests;
+use vmux_ecs::{DomainSet, PipelinePlugin};
 use vmux_page::HistorySwipe;
 
 use crate::{NavigationOperation, NavigationRequest, WebviewLoadCompleted};
@@ -18,14 +18,16 @@ impl Plugin for HistorySwipePlugin {
         if !app.is_plugin_added::<crate::native_bridge::NativeHistoryPlugin>() {
             app.add_plugins(crate::native_bridge::NativeHistoryPlugin);
         }
-        app.add_message::<HistorySwipeRaw>()
+        app.add_plugins(PipelinePlugin)
+            .add_message::<HistorySwipeRaw>()
             .add_observer(retire)
             .add_systems(
                 Update,
                 (initialize, receive, sync)
                     .chain()
                     .after(crate::BrowserLoadSet)
-                    .before(ReadCommandRequests),
+                    .after(crate::native_bridge::NativeHistoryReceiveSet)
+                    .before(DomainSet::Domain),
             );
     }
 }

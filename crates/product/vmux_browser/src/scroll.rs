@@ -89,7 +89,7 @@ impl Plugin for ScrollPlugin {
             .add_message::<BrowserHoverRequest>()
             .add_message::<BrowserSelectRequest>()
             .add_systems(
-                Update,
+                PostUpdate,
                 (
                     run_scrolls,
                     run_clicks,
@@ -99,9 +99,7 @@ impl Plugin for ScrollPlugin {
                     run_selects,
                     auto_reject_banners,
                 )
-                    .in_set(crate::BrowserSystemSet::Scroll)
-                    .after(crate::BrowserSystemSet::DrivePendingNavigationSnapshots)
-                    .after(vmux_command::WriteCommandRequests),
+                    .in_set(crate::BrowserSystemSet::Scroll),
             );
     }
 }

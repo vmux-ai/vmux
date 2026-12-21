@@ -5,10 +5,14 @@ use bevy::prelude::{
     Without,
 };
 use std::time::{Duration, Instant};
-use vmux_input::{NativeWheelInput, WheelInputSet, WheelPhase, WheelPlugin};
+use vmux_ecs::{DomainSet, PipelinePlugin};
+use vmux_input::{NativeWheelInput, WheelPhase, WheelPlugin};
 
 use crate::NavigationOperation;
 use crate::present::{PaneFrame, WindowedFrameRect};
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct NativeHistoryReceiveSet;
 
 pub(crate) struct NativeHistoryPlugin;
 
@@ -17,18 +21,22 @@ impl Plugin for NativeHistoryPlugin {
         if !app.is_plugin_added::<WheelPlugin>() {
             app.add_plugins(WheelPlugin);
         }
-        app.add_systems(
-            PreUpdate,
-            (initialize, validate, receive).chain().after(WheelInputSet),
-        )
-        .add_systems(
-            PostUpdate,
-            publish
-                .after(crate::BrowserSystemSet::SyncWindowedFrames)
-                .after(vmux_layout::presentation::NativePresentationSet::Sync),
-        )
-        .add_observer(retire_surface)
-        .add_observer(retire_window);
+        app.add_plugins(PipelinePlugin)
+            .add_systems(
+                Update,
+                (initialize, validate, receive)
+                    .chain()
+                    .in_set(NativeHistoryReceiveSet)
+                    .in_set(DomainSet::Command),
+            )
+            .add_systems(
+                PostUpdate,
+                publish
+                    .after(crate::BrowserSystemSet::SyncWindowedFrames)
+                    .after(crate::present::NativeSyncSet::WindowedFrames),
+            )
+            .add_observer(retire_surface)
+            .add_observer(retire_window);
     }
 }
 

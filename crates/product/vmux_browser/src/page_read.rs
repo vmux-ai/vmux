@@ -31,9 +31,9 @@ impl Plugin for PageReadPlugin {
             .add_message::<PageReadRequest>()
             .add_message::<ServiceRequest>()
             .add_observer(on_timeout)
-            .add_systems(Update, start.in_set(PageAutomationSet::Prepare))
+            .add_systems(PostUpdate, start.in_set(PageAutomationSet::Prepare))
             .add_systems(
-                Update,
+                PostUpdate,
                 (step, cancel_missing)
                     .chain()
                     .in_set(PageAutomationSet::Complete),

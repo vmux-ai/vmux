@@ -11,7 +11,10 @@ impl Plugin for HistoryFixturePlugin {
             .add_message::<Claim>()
             .add_message::<Invalidate>()
             .add_message::<NavigationRequest>()
-            .add_systems(Update, (invalidate, claim).chain());
+            .add_systems(
+                Update,
+                (invalidate, claim).chain().in_set(DomainSet::Domain),
+            );
     }
 }
 
