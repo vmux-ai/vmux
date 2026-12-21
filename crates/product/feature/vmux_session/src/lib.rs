@@ -80,20 +80,20 @@ impl Plugin for SessionDomainPlugin {
 #[vmux_feature::manifest]
 pub struct Feature;
 
-#[cfg(feature = "app")]
+#[cfg(any(feature = "app", feature = "ui"))]
 pub mod activity;
 #[cfg(any(
     feature = "preferences",
     all(host, any(feature = "app", feature = "thumbnail"))
 ))]
 mod driver;
-#[cfg(feature = "app")]
+#[cfg(any(feature = "app", feature = "ui"))]
 pub mod event;
 #[cfg(feature = "app")]
 pub mod host;
-#[cfg(feature = "app")]
+#[cfg(any(feature = "app", feature = "ui"))]
 pub mod manager;
-#[cfg(feature = "app")]
+#[cfg(any(feature = "app", feature = "ui"))]
 pub mod onboarding;
 #[cfg(feature = "preferences")]
 pub mod preferences;
@@ -102,12 +102,12 @@ pub mod run_state;
 #[cfg(feature = "app")]
 pub mod selector;
 pub mod session;
-#[cfg(feature = "app")]
+#[cfg(any(feature = "app", feature = "ui"))]
 pub mod state;
-#[cfg(feature = "app")]
+#[cfg(any(feature = "app", feature = "ui"))]
 pub mod tab;
 
-#[cfg(all(ui, feature = "app"))]
+#[cfg(all(ui, feature = "ui"))]
 pub mod ui;
 
 mod catalog;
@@ -122,7 +122,7 @@ pub mod mutation;
 pub mod plan;
 #[cfg(any(
     all(host, any(feature = "app", feature = "thumbnail")),
-    all(ui, feature = "app")
+    all(ui, feature = "ui")
 ))]
 mod platform;
 #[cfg(host)]

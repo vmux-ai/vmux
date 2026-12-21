@@ -14,6 +14,7 @@ mod activity;
 mod conversation;
 mod format;
 
+#[cfg(feature = "host")]
 #[vmux_page::page(
     component = Page,
     states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::state::ChatUiState, crate::state::SessionCatalogUiState, crate::state::SessionDetailUiState, crate::onboarding::OnboardingUiState, crate::onboarding::KeyEntryUiState, vmux_api::input::KeyClaimsUiState, vmux_api::mcp::McpServersUiState],
@@ -26,6 +27,7 @@ mod format;
 )]
 pub(crate) struct ChatPage;
 
+#[cfg(feature = "host")]
 #[vmux_page::page(
     page = "agent-onboarding",
     component = Page,
@@ -206,7 +208,7 @@ impl FilePlacement {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "host"))]
 mod page_routing_tests {
     #[test]
     fn setup_and_connected_conversations_preserve_the_same_document_and_dom() {

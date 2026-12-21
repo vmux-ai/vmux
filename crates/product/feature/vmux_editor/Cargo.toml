@@ -17,6 +17,7 @@ tool = [
     "dep:bevy_ecs",
     "dep:serde_json",
     "dep:url",
+    "dep:vmux_ecs",
     "dep:vmux_layout",
     "vmux_layout/host",
     "dep:vmux_tool",
@@ -81,25 +82,6 @@ regex.workspace = true
 serde = { workspace = true }
 rkyv = { workspace = true }
 unicode-width = "0.2"
-vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"] }
-vmux_markdown = { version = "=0.0.35", path = "../../../sdk/vmux_markdown", optional = true }
-vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job", optional = true }
-vmux_artifact = { version = "=0.0.35", path = "../../../sdk/vmux_artifact", features = ["jobs"], optional = true }
-vmux_lsp = { version = "=0.0.35", path = "../../../sdk/vmux_lsp", optional = true }
-vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
-vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = true }
-vmux_project = { version = "=0.0.35", path = "../../../sdk/vmux_project", features = ["contracts", "filesystem"], optional = true }
-vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }
-vmux_knowledge = { version = "=0.0.35", path = "../vmux_knowledge", optional = true }
-vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
-vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, features = ["product"], optional = true }
-vmux_setting = { version = "=0.0.35", path = "../vmux_setting", optional = true }
-vmux_session = { version = "=0.0.35", path = "../vmux_session", optional = true }
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
-[target.'cfg(not(target_os = "ios"))'.dependencies]
 base64 = { version = "0.22", optional = true }
 bevy_app = { workspace = true, optional = true }
 bevy_cef = { workspace = true, optional = true }
@@ -111,42 +93,57 @@ bevy_time = { workspace = true, optional = true }
 bevy_transform = { workspace = true, optional = true }
 chardetng = { version = "1", optional = true }
 crossbeam-channel = { workspace = true, optional = true }
+dioxus = { workspace = true, optional = true }
 encoding_rs = { version = "0.8", optional = true }
 flate2 = { version = "1", optional = true }
 ignore = { version = "0.4", optional = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"], optional = true }
 lsp-types = { version = "0.97", optional = true }
-vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"], optional = true }
 ron = { workspace = true, optional = true }
 ropey = { version = "1", optional = true }
 serde_json = { workspace = true, optional = true }
-toml = { workspace = true, optional = true }
-yaml-rust2 = { version = "0.13", default-features = false, optional = true }
 sha2 = { version = "0.10", optional = true }
 syntect = { workspace = true, optional = true }
 tempfile = { version = "3", optional = true }
+toml = { workspace = true, optional = true }
 tracing = { version = "0.1", optional = true }
 unicode-segmentation = { version = "1", optional = true }
 url = { workspace = true, optional = true }
+vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
+vmux_artifact = { version = "=0.0.35", path = "../../../sdk/vmux_artifact", features = ["jobs"], optional = true }
 vmux_command = { version = "=0.0.35", path = "../vmux_command", optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }
+vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }
+vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job", optional = true }
+vmux_knowledge = { version = "=0.0.35", path = "../vmux_knowledge", optional = true }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", optional = true }
+vmux_lsp = { version = "=0.0.35", path = "../../../sdk/vmux_lsp", optional = true }
+vmux_markdown = { version = "=0.0.35", path = "../../../sdk/vmux_markdown", optional = true }
+vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
+vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = true }
 vmux_process = { version = "=0.0.35", path = "../../vmux_process", optional = true }
+vmux_project = { version = "=0.0.35", path = "../../../sdk/vmux_project", features = ["contracts", "filesystem"], optional = true }
 vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"], optional = true }
+vmux_session = { version = "=0.0.35", path = "../vmux_session", optional = true }
+vmux_setting = { version = "=0.0.35", path = "../vmux_setting", optional = true }
+vmux_space = { version = "=0.0.35", path = "../vmux_space", optional = true }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport", optional = true }
-vmux_space = { version = "=0.0.35", path = "../vmux_space", optional = true }
+vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, features = ["product"], optional = true }
+vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"], optional = true }
+yaml-rust2 = { version = "0.13", default-features = false, optional = true }
 zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
 
-[target.'cfg(not(target_os = "ios"))'.dev-dependencies]
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
 url = { workspace = true }
 vmux_artifact = { version = "=0.0.35", path = "../../../sdk/vmux_artifact", features = ["test-loopback"] }
 dioxus-ssr = "=0.7.9"
 dioxus-html = { version = "=0.7.9", features = ["serialize"] }
 tokio = { workspace = true, features = ["rt", "time"] }
-
-[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
-dioxus = { workspace = true, optional = true }
 
 [[bin]]
 name = "vmux_mock_lsp"

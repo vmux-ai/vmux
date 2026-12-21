@@ -65,7 +65,7 @@ impl SessionPlatform for Host {
         !cfg!(target_os = "android")
     }
 
-    #[cfg(all(ui, feature = "app"))]
+    #[cfg(all(ui, feature = "ui"))]
     fn onboarding_setup_url() -> Option<&'static str> {
         (!cfg!(target_os = "ios")).then_some("vmux://start/onboarding/agent")
     }

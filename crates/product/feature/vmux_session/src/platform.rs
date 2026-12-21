@@ -40,6 +40,6 @@ pub(crate) trait SessionPlatform {
     #[cfg(all(host, feature = "app"))]
     fn supports_local_host() -> bool;
 
-    #[cfg(all(ui, feature = "app"))]
+    #[cfg(all(ui, feature = "ui"))]
     fn onboarding_setup_url() -> Option<&'static str>;
 }

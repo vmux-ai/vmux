@@ -1,15 +1,15 @@
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use host::{
     ContractPlugin, EditorPlugin, FileView, FileViewModeRequest, GlobalSearchRequest, LspPlugin,
     StackExplorerVisibility, contract, edit, encoding, fold, keymap, lsp, markdown, shape,
 };
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use project::ProjectRoute;
 pub use settings::{
     EXPLORER_DEFAULT_WIDTH, EXPLORER_MAX_WIDTH, EXPLORER_MIN_WIDTH, EditorSettings,
     ExplorerSettings, LspServerOverride, LspSettings,
 };
-#[cfg(all(any(feature = "tool", feature = "host"), not(target_os = "ios")))]
+#[cfg(any(feature = "tool", feature = "host"))]
 pub use tool::FileToolPlugin;
 
 #[cfg(any(feature = "tool", feature = "host"))]
@@ -33,11 +33,11 @@ mod text;
 ))]
 pub mod ui;
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub(crate) mod driver;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub mod host;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub(crate) mod platform;
-#[cfg(all(any(feature = "tool", feature = "host"), not(target_os = "ios")))]
+#[cfg(any(feature = "tool", feature = "host"))]
 pub mod tool;
