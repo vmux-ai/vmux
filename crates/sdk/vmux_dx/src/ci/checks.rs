@@ -532,7 +532,7 @@ mod tests {
     fn canceling_a_process_keeps_ownership_until_pipes_and_children_drain() {
         let mut runs = Runs::new();
         runs.fixture
-            .mock_gh("#!/bin/sh\necho $$ > owned-pid\nsleep 30 &\nwait\n");
+            .mock_gh("#!/bin/sh\necho $$ > owned-pid.pending && mv owned-pid.pending owned-pid\nsleep 30 &\nwait\n");
         let (mut app, entity) = runs.fixture.app("checks-plan", &[]);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let path = runs.fixture.root().join("owned-pid");

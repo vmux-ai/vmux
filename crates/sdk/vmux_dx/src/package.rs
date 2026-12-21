@@ -422,7 +422,7 @@ mod tests {
         for (name, body) in [
             (
                 "worker",
-                "printf '%s' \"$$\" > \"$TEST_ROOT/pid\"\nprintf started > \"$TEST_ROOT/started\"\nexec sleep 60\n",
+                "printf '%s' \"$$\" > \"$TEST_ROOT/pid.pending\" && mv \"$TEST_ROOT/pid.pending\" \"$TEST_ROOT/pid\"\nprintf started > \"$TEST_ROOT/started\"\nexec sleep 60\n",
             ),
             (
                 "security",
