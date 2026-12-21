@@ -20,8 +20,7 @@ fn branch_operations_create_and_delete_a_branch() {
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "initial"]);
 
-    let repository = GitRepository::at(repo.path());
-    crate::core::repository::operations::GitRepositoryActions(&repository)
+    crate::core::repository::operations::GitRepositoryActions(repo.path())
         .create_branch("feature", "main")
         .unwrap();
     assert!(
@@ -31,7 +30,7 @@ fn branch_operations_create_and_delete_a_branch() {
             .any(|branch| branch.name == "feature")
     );
 
-    crate::core::repository::operations::GitRepositoryActions(&repository)
+    crate::core::repository::operations::GitRepositoryActions(repo.path())
         .delete_branch("feature")
         .unwrap();
     assert!(
@@ -72,8 +71,7 @@ fn stash_operations_preserve_and_restore_tracked_and_untracked_changes() {
     test_repo::write(repo.path(), "tracked.txt", "two\n");
     test_repo::write(repo.path(), "untracked.txt", "new\n");
 
-    let git = GitRepository::at(repo.path());
-    crate::core::repository::operations::GitRepositoryActions(&git)
+    crate::core::repository::operations::GitRepositoryActions(repo.path())
         .stash_push()
         .unwrap();
 
@@ -82,7 +80,7 @@ fn stash_operations_preserve_and_restore_tracked_and_untracked_changes() {
     assert_eq!(repository.stashes.len(), 1);
     let reference = repository.stashes[0].reference.clone();
 
-    crate::core::repository::operations::GitRepositoryActions(&git)
+    crate::core::repository::operations::GitRepositoryActions(repo.path())
         .stash_pop(&reference)
         .unwrap();
 
@@ -101,13 +99,13 @@ fn stash_operations_preserve_and_restore_tracked_and_untracked_changes() {
             .is_empty()
     );
 
-    crate::core::repository::operations::GitRepositoryActions(&git)
+    crate::core::repository::operations::GitRepositoryActions(repo.path())
         .stash_push()
         .unwrap();
     let reference = GitRepositorySnapshot::load(repo.path()).unwrap().stashes[0]
         .reference
         .clone();
-    crate::core::repository::operations::GitRepositoryActions(&git)
+    crate::core::repository::operations::GitRepositoryActions(repo.path())
         .stash_drop(&reference)
         .unwrap();
     assert!(
@@ -133,8 +131,7 @@ fn cherry_pick_and_revert_apply_selected_commit() {
     let commit = commit.trim().to_string();
     test_repo::run(repo.path(), &["switch", "main"]);
 
-    let repository = GitRepository::at(repo.path());
-    crate::core::repository::operations::GitRepositoryActions(&repository)
+    crate::core::repository::operations::GitRepositoryActions(repo.path())
         .cherry_pick(&commit)
         .unwrap();
     assert_eq!(
@@ -142,7 +139,7 @@ fn cherry_pick_and_revert_apply_selected_commit() {
         "feature\n"
     );
 
-    crate::core::repository::operations::GitRepositoryActions(&repository)
+    crate::core::repository::operations::GitRepositoryActions(repo.path())
         .revert(&commit)
         .unwrap();
     assert!(!repo.path().join("feature.txt").exists());
@@ -163,7 +160,7 @@ fn rebase_moves_current_branch_onto_selected_branch() {
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "feature"]);
 
-    crate::core::repository::operations::GitRepositoryActions(&GitRepository::at(repo.path()))
+    crate::core::repository::operations::GitRepositoryActions(repo.path())
         .rebase("main")
         .unwrap();
 
@@ -189,11 +186,9 @@ fn merge_and_fast_forward_integrate_selected_branch() {
     test_repo::run(merge_repo.path(), &["commit", "-qm", "feature"]);
     test_repo::run(merge_repo.path(), &["switch", "main"]);
 
-    crate::core::repository::operations::GitRepositoryActions(&GitRepository::at(
-        merge_repo.path(),
-    ))
-    .merge("feature")
-    .unwrap();
+    crate::core::repository::operations::GitRepositoryActions(merge_repo.path())
+        .merge("feature")
+        .unwrap();
     assert!(merge_repo.path().join("feature.txt").exists());
 
     let ff_repo = test_repo::init();
@@ -208,7 +203,7 @@ fn merge_and_fast_forward_integrate_selected_branch() {
     assert!(ok);
     test_repo::run(ff_repo.path(), &["switch", "main"]);
 
-    crate::core::repository::operations::GitRepositoryActions(&GitRepository::at(ff_repo.path()))
+    crate::core::repository::operations::GitRepositoryActions(ff_repo.path())
         .fast_forward("feature")
         .unwrap();
     let (head, _, ok) = GitCommand::read(ff_repo.path(), &["rev-parse", "HEAD"]).unwrap();
@@ -273,9 +268,9 @@ fn status_batch_reports_each_requested_path() {
     let modified_path = modified.to_string_lossy().into_owned();
     let staged_path = staged.to_string_lossy().into_owned();
 
-    let events = crate::core::repository::GitRepositoryCatalog(&GitRepository::at(repo.path()))
-        .statuses(&[modified, staged])
-        .unwrap();
+    let events =
+        crate::core::repository::GitCatalogPage::statuses(repo.path(), &[modified, staged])
+            .unwrap();
 
     assert_eq!(events.len(), 2);
     assert_eq!(events[0].path, modified_path);

@@ -20,7 +20,9 @@ pub(super) struct BranchBase {
 impl GitRepositoryOps<'_> {
     pub fn branch_diff_lines(&self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
         let stdout = self.branch_diff_text(reference, 3, Path::new(""))?;
-        Ok(super::branch_highlight::GitRepositoryHighlight(self.0).highlight_diff(&stdout))
+        Ok(super::review_diff::DiffSource::highlight_diff(
+            &self.0.0, &stdout,
+        ))
     }
 
     #[cfg(test)]
@@ -47,7 +49,7 @@ impl GitRepositoryOps<'_> {
     }
 
     pub(super) fn branch_base(&self, reference: &str) -> Result<BranchBase, GitError> {
-        let reference = GitRepositoryCmd(self.0).revision(reference)?;
+        let reference = GitRepositoryCmd(&self.0.0).revision(reference)?;
         let base = BaseRef::resolve_for(&self.0.0, reference)
             .ok_or_else(|| GitError("no base branch found".to_string()))?;
         let (merge_base, stderr, ok) =
@@ -67,7 +69,7 @@ impl GitRepositoryOps<'_> {
         context: u32,
         prefix: &Path,
     ) -> Result<String, GitError> {
-        let reference = GitRepositoryCmd(self.0).revision(reference)?;
+        let reference = GitRepositoryCmd(&self.0.0).revision(reference)?;
         if let Some(checkout) = self.branch_checkout(reference) {
             return GitRepositoryOps(&checkout).branch_diff_text(reference, context, prefix);
         }
@@ -82,7 +84,7 @@ impl GitRepositoryOps<'_> {
         prefix: &Path,
         output: &mut std::fs::File,
     ) -> Result<(), GitError> {
-        let reference = GitRepositoryCmd(self.0).revision(reference)?;
+        let reference = GitRepositoryCmd(&self.0.0).revision(reference)?;
         if let Some(checkout) = self.branch_checkout(reference) {
             return GitRepositoryOps(&checkout)
                 .branch_diff_spool_at(reference, context, prefix, output);
@@ -112,7 +114,7 @@ impl GitRepositoryOps<'_> {
         reference: &str,
         merge_base: String,
     ) -> BranchDiffContext {
-        let current = GitRepositoryCmd(self.0).branch_is_current(reference);
+        let current = GitRepositoryCmd(&self.0.0).branch_is_current(reference);
         BranchDiffContext {
             merge_base,
             selected: (!current).then(|| reference.to_string()),

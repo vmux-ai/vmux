@@ -22,17 +22,7 @@ impl Staging {
     }
 }
 
-pub(super) struct StagingHandle<'a>(pub(super) &'a Staging);
-
-impl StagingHandle<'_> {
-    pub(super) fn path(&self) -> &Path {
-        &self.0.0.0
-    }
-
-    pub(super) fn lifetime(&self) -> Arc<dyn Send + Sync> {
-        self.0.0.clone()
-    }
-
+impl StagingDirectory {
     #[cfg(test)]
     pub(super) fn await_removal(path: &Path) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -105,7 +95,7 @@ impl ResolvedInstall {
             .join(&id)
             .join(operation.to_bits().to_string());
         let staging = Staging::new(staging);
-        let crx_path = StagingHandle(&staging).path().join("download.crx");
+        let crx_path = staging.0.0.join("download.crx");
         let download_url = ChromeWebStore::crx_url(&id, "120.0.0.0");
         Ok(Self {
             id,
@@ -120,7 +110,7 @@ impl ResolvedInstall {
         self,
         progress: impl FnMut(u64, Option<u64>),
     ) -> Result<DownloadedInstall, String> {
-        driver::fs::ExtensionFsIo::create_dir_all(StagingHandle(&self.staging).path())
+        driver::fs::ExtensionFsIo::create_dir_all(&self.staging.0.0)
             .map_err(|error| error.to_string())?;
         download::Downloader::fetch(&self.download_url, &self.crx_path, progress)?;
         Ok(DownloadedInstall {
@@ -137,7 +127,7 @@ impl PackageInstaller {
         let archive = CrxArchive::new(bytes);
         let public_key = archive.verify_for(&self.id)?;
         let public_key_b64 = Some(base64::engine::general_purpose::STANDARD.encode(public_key));
-        let unpack_dir = StagingHandle(&self.staging).path().join("unpacked");
+        let unpack_dir = self.staging.0.0.join("unpacked");
         archive.unpack(&unpack_dir)?;
         let manifest_json =
             driver::fs::ExtensionFsIo::read_to_string(unpack_dir.join("manifest.json"))

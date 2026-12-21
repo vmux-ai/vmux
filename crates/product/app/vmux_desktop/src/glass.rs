@@ -50,31 +50,16 @@ struct WindowGlassState {
     active_confirmed: bool,
 }
 
-struct GlassStateView<'a>(&'a WindowGlassState);
+const ACTIVATION_RETRY_BUDGET: Duration = Duration::from_secs(3);
 
-impl GlassStateView<'_> {
-    const ACTIVATION_RETRY_BUDGET: Duration = Duration::from_secs(3);
+#[derive(bevy::ecs::system::SystemParam)]
+struct GlassAppearance<'w, 's> {
+    appearance: Single<'w, 's, &'static vmux_setting::ResolvedColorScheme>,
+}
 
-    fn should_attempt_activation(&self, now: Instant) -> bool {
-        if !self.0.revealed || self.0.active_confirmed {
-            return false;
-        }
-        match self
-            .0
-            .revealed_at
-            .map(|at| now.saturating_duration_since(at))
-        {
-            Some(elapsed) => elapsed < Self::ACTIVATION_RETRY_BUDGET,
-            None => true,
-        }
-    }
-
-    fn focus_shadow_visible(focused: bool, visible: bool, fullscreen: bool) -> bool {
-        focused && visible && !fullscreen
-    }
-
-    fn fullscreen_background(appearance: vmux_setting::ResolvedScheme) -> [f32; 3] {
-        match appearance {
+impl GlassAppearance<'_, '_> {
+    fn fullscreen_background(&self) -> [f32; 3] {
+        match self.appearance.0 {
             vmux_setting::ResolvedScheme::Light => {
                 vmux_layout::window::WINDOW_BACKGROUND_LIGHT_SRGB
             }
@@ -182,7 +167,12 @@ fn activate_revealed_window(
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
     for (entity, mut state) in &mut windows {
-        if !GlassStateView(&state).should_attempt_activation(now) {
+        let should_attempt = state.revealed
+            && !state.active_confirmed
+            && state
+                .revealed_at
+                .is_none_or(|at| now.saturating_duration_since(at) < ACTIVATION_RETRY_BUDGET);
+        if !should_attempt {
             continue;
         }
         if Host::focus_window(entity) {
@@ -218,7 +208,7 @@ fn toggle_fullscreen(
 fn sync_window_visibility(
     mut handles: NonSendMut<WindowGlassHandles>,
     mut clear_color: ResMut<vmux_layout::window::WindowBackground>,
-    appearance: Single<&vmux_setting::ResolvedColorScheme>,
+    appearance: GlassAppearance,
     mut window_q: Query<(
         Entity,
         &mut bevy::window::Window,
@@ -262,11 +252,7 @@ fn sync_window_visibility(
         let visible = !fullscreen;
         if native.has_backdrop() {
             native.sync_backdrop_frame();
-            let shadowed = GlassStateView::focus_shadow_visible(
-                focused_window.entity() == Some(entity),
-                window.visible,
-                fullscreen,
-            );
+            let shadowed = focused_window.entity() == Some(entity) && window.visible && !fullscreen;
             if state.shadowed != shadowed {
                 native.set_backdrop_shadow(shadowed);
                 state.shadowed = shadowed;
@@ -279,7 +265,7 @@ fn sync_window_visibility(
         state.visible = visible;
     }
 
-    let [r, g, b] = GlassStateView::fullscreen_background(appearance.0);
+    let [r, g, b] = appearance.fullscreen_background();
     let solid = focused_fullscreen || Host::background_enabled();
     let want_clear = if solid {
         Color::srgb(r, g, b)
@@ -296,9 +282,9 @@ fn keep_surface_background(
         (Entity, &vmux_ecs::WindowFullscreen),
         (With<Window>, Without<vmux_ecs::TuiWindow>),
     >,
-    appearance: Single<&vmux_setting::ResolvedColorScheme>,
+    appearance: GlassAppearance,
 ) {
-    let background = GlassStateView::fullscreen_background(appearance.0);
+    let background = appearance.fullscreen_background();
     let background_mode = Host::background_enabled();
     let wallpaper = background_mode
         .then(|| std::env::var("VMUX_BACKGROUND_WALLPAPER").ok())
@@ -340,6 +326,13 @@ mod tests {
             });
             app
         }
+        fn activation_test_app(clock: Clock, state: WindowGlassState) -> (App, Entity) {
+            let mut app = App::new();
+            app.insert_resource(clock)
+                .add_systems(Update, activate_revealed_window);
+            let entity = app.world_mut().spawn((Window::default(), state)).id();
+            (app, entity)
+        }
     }
 
     #[test]
@@ -372,70 +365,101 @@ mod tests {
 
     #[test]
     fn no_activation_before_reveal() {
-        let state = WindowGlassState::default();
-        assert!(!GlassStateView(&state).should_attempt_activation(Instant::now()));
+        let clock = Clock::fake(1_000);
+        let (mut app, entity) =
+            GlassFixture::activation_test_app(clock, WindowGlassState::default());
+        app.update();
+        assert!(
+            !app.world()
+                .entity(entity)
+                .contains::<Deadline<RevealActivationRetry>>()
+        );
     }
 
     #[test]
     fn activates_immediately_after_reveal() {
-        let now = Instant::now();
-        let immediate = WindowGlassState {
-            revealed: true,
-            ..default()
-        };
-        let fresh = WindowGlassState {
-            revealed: true,
-            revealed_at: Some(now),
-            ..default()
-        };
-        assert!(GlassStateView(&immediate).should_attempt_activation(now));
-        assert!(GlassStateView(&fresh).should_attempt_activation(now));
+        let clock = Clock::fake(1_000);
+        let now = vmux_ecs::time::ClockOps(&clock).now();
+        for state in [
+            WindowGlassState {
+                revealed: true,
+                ..default()
+            },
+            WindowGlassState {
+                revealed: true,
+                revealed_at: Some(now),
+                ..default()
+            },
+        ] {
+            let (mut app, entity) = GlassFixture::activation_test_app(clock.clone(), state);
+            app.update();
+            assert!(
+                app.world()
+                    .entity(entity)
+                    .contains::<Deadline<RevealActivationRetry>>()
+            );
+        }
     }
 
     #[test]
     fn stops_once_confirmed() {
-        let now = Instant::now();
-        let state = WindowGlassState {
-            revealed: true,
-            revealed_at: Some(now),
-            active_confirmed: true,
-            ..default()
-        };
-        assert!(!GlassStateView(&state).should_attempt_activation(now));
+        let clock = Clock::fake(1_000);
+        let now = vmux_ecs::time::ClockOps(&clock).now();
+        let (mut app, entity) = GlassFixture::activation_test_app(
+            clock,
+            WindowGlassState {
+                revealed: true,
+                revealed_at: Some(now),
+                active_confirmed: true,
+                ..default()
+            },
+        );
+        app.update();
+        assert!(
+            !app.world()
+                .entity(entity)
+                .contains::<Deadline<RevealActivationRetry>>()
+        );
     }
 
     #[test]
     fn retries_within_budget_then_gives_up() {
-        let now = Instant::now();
-        let within = WindowGlassState {
-            revealed: true,
-            revealed_at: Some(
-                now.checked_sub(
-                    GlassStateView::ACTIVATION_RETRY_BUDGET - Duration::from_millis(50),
-                )
-                .unwrap(),
-            ),
-            ..default()
-        };
-        let expired = WindowGlassState {
-            revealed: true,
-            revealed_at: Some(
-                now.checked_sub(
-                    GlassStateView::ACTIVATION_RETRY_BUDGET + Duration::from_millis(10),
-                )
-                .unwrap(),
-            ),
-            ..default()
-        };
-        assert!(GlassStateView(&within).should_attempt_activation(now));
-        assert!(!GlassStateView(&expired).should_attempt_activation(now));
-    }
+        let clock = Clock::fake(10_000);
+        let start = vmux_ecs::time::ClockOps(&clock).now();
+        let (mut app, within) = GlassFixture::activation_test_app(
+            clock.clone(),
+            WindowGlassState {
+                revealed: true,
+                revealed_at: Some(start),
+                ..default()
+            },
+        );
+        vmux_ecs::time::ClockOps(&clock)
+            .advance(ACTIVATION_RETRY_BUDGET - Duration::from_millis(50));
+        app.update();
+        assert!(
+            app.world()
+                .entity(within)
+                .contains::<Deadline<RevealActivationRetry>>()
+        );
 
-    #[test]
-    fn only_the_focused_visible_window_gets_the_emphasis_shadow() {
-        assert!(GlassStateView::focus_shadow_visible(true, true, false));
-        assert!(!GlassStateView::focus_shadow_visible(false, true, false));
-        assert!(!GlassStateView::focus_shadow_visible(true, false, false));
-        assert!(!GlassStateView::focus_shadow_visible(true, true, true));
+        let clock = Clock::fake(10_000);
+        let start = vmux_ecs::time::ClockOps(&clock).now();
+        let (mut app, expired) = GlassFixture::activation_test_app(
+            clock.clone(),
+            WindowGlassState {
+                revealed: true,
+                revealed_at: Some(start),
+                ..default()
+            },
+        );
+        vmux_ecs::time::ClockOps(&clock)
+            .advance(ACTIVATION_RETRY_BUDGET + Duration::from_millis(10));
+        app.update();
+        assert!(
+            !app.world()
+                .entity(expired)
+                .contains::<Deadline<RevealActivationRetry>>()
+        );
     }
 }

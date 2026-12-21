@@ -9,13 +9,11 @@ use crate::protocol::ExtensionApiError;
 use super::super::method::{
     ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
 };
-use super::super::model::{
-    ExtensionModel, ExtensionModelEvent, ExtensionWindowId, VirtualWindowModelEvent,
-};
+use super::super::model::{ExtensionModel, ExtensionModelEvent, VirtualWindowModelEvent};
 use super::resolve::WindowLookup;
 use super::{
     CloseExtensionWindowRequest, LastFocusedExtensionWindow, VirtualExtensionWindow,
-    VirtualPopupUrl, VirtualWindowHost, VirtualWindowTabSync, VirtualWindowTabs,
+    VirtualPopupUrl, VirtualWindowHost, VirtualWindowTabsAccess,
 };
 
 pub(super) struct RemovePlugin;
@@ -39,16 +37,11 @@ fn remove(
     model: Single<&ExtensionModel>,
     mut last_focused: Single<&mut LastFocusedExtensionWindow>,
     lookup: WindowLookup,
-    mut window_tabs: Query<
-        (
-            Entity,
-            &ExtensionWindowId,
-            Option<&VirtualWindowHost>,
-            Option<&VirtualPopupUrl>,
-            &mut VirtualWindowTabs,
-        ),
+    window_meta: Query<
+        (Option<&VirtualWindowHost>, Option<&VirtualPopupUrl>),
         With<VirtualExtensionWindow>,
     >,
+    mut window_tabs: VirtualWindowTabsAccess,
     mut close_window: MessageWriter<CloseExtensionWindowRequest>,
     mut virtual_events: MessageWriter<VirtualWindowModelEvent>,
     mut commands: Commands,
@@ -65,11 +58,7 @@ fn remove(
                 continue;
             }
         };
-        let mut claimed: HashSet<i32> = window_tabs
-            .iter()
-            .filter(|(window_entity, wid, ..)| wid.0 != id && !removed.contains(window_entity))
-            .flat_map(|(_, _, _, _, tabs)| tabs.0.iter().copied())
-            .collect();
+        let mut claimed = window_tabs.claimed_except(id, &removed);
         let caller_id = pending.request.caller_context.extension_id();
         let Some((target, _, snapshot, urls, _)) =
             lookup
@@ -89,12 +78,14 @@ fn remove(
                 ))));
             continue;
         };
-        let Ok((_, _, host, popup_url, mut tabs)) = window_tabs.get_mut(target) else {
+        let Ok((host, popup_url)) = window_meta.get(target) else {
             continue;
         };
         let has_popup = popup_url.is_some();
-        VirtualWindowTabSync(&mut tabs).refresh(id, &urls.0, has_popup, &model, &mut claimed);
-        let tab_ids = tabs.0.clone();
+        if !window_tabs.refresh(target, id, &urls.0, has_popup, &model, &mut claimed) {
+            continue;
+        }
+        let tab_ids = window_tabs.tab_ids(target);
         let caller_prefix = format!("chrome-extension://{caller_id}/");
         let remaining_urls = urls
             .0

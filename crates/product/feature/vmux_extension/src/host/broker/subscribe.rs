@@ -3,13 +3,14 @@ use std::collections::BinaryHeap;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use crossbeam_channel::RecvTimeoutError;
 use vmux_ecs::JobWake;
 
 use crate::protocol::{EventSubscribe, ExtensionApiError, ExtensionCallerContext};
 
-use super::super::bridge::{ExtensionBridge, ExtensionBridgeServer};
+use super::super::bridge::Bridge;
 use super::super::method::ExtensionApiSet;
 use super::super::model::ExtensionModel;
 use super::caller::ValidatedCaller;
@@ -66,13 +67,22 @@ impl Default for ConformanceWakeScheduler {
     }
 }
 
-pub(super) struct WakeSchedulerMut<'a>(pub(super) &'a mut ConformanceWakeScheduler);
+#[derive(SystemParam)]
+struct WakeScheduler<'w, 's> {
+    timer: Option<Single<'w, 's, &'static mut ConformanceWakeScheduler>>,
+    wake: Option<Res<'w, JobWake>>,
+}
 
-impl WakeSchedulerMut<'_> {
-    pub(super) fn schedule(&mut self, wake: Option<&JobWake>) -> Option<Instant> {
-        let deadline = Instant::now() + self.0.delay;
-        if self.0.scheduler.is_none() {
-            let Some(wake) = wake else {
+impl WakeScheduler<'_, '_> {
+    fn is_enabled(&self) -> bool {
+        self.timer.is_some()
+    }
+
+    fn schedule(&mut self) -> Option<Instant> {
+        let timer = self.timer.as_deref_mut()?;
+        let deadline = Instant::now() + timer.delay;
+        if timer.scheduler.is_none() {
+            let Some(wake) = self.wake.as_deref() else {
                 bevy::log::warn!("extension conformance wake has no job wake");
                 return None;
             };
@@ -105,8 +115,8 @@ impl WakeSchedulerMut<'_> {
                     }
                 }) {
                 Ok(worker) => {
-                    self.0.scheduler = Some(sender);
-                    self.0.worker = Some(worker);
+                    timer.scheduler = Some(sender);
+                    timer.worker = Some(worker);
                 }
                 Err(error) => {
                     bevy::log::warn!(
@@ -116,10 +126,10 @@ impl WakeSchedulerMut<'_> {
                 }
             }
         }
-        let sender = self.0.scheduler.as_ref()?;
+        let sender = timer.scheduler.as_ref()?;
         if let Err(error) = sender.send(deadline) {
-            self.0.scheduler = None;
-            if let Some(worker) = self.0.worker.take() {
+            timer.scheduler = None;
+            if let Some(worker) = timer.worker.take() {
                 let _ = worker.join();
             }
             bevy::log::warn!("failed to schedule extension conformance wake: {error}");
@@ -141,19 +151,18 @@ impl Drop for ConformanceWakeScheduler {
 #[allow(clippy::too_many_arguments)]
 fn subscribe(
     requests: Query<(Entity, &SubscribeRequest), Added<SubscribeRequest>>,
-    server: Option<Single<&ExtensionBridgeServer>>,
+    bridge: Bridge,
     model: Single<&ExtensionModel>,
-    mut wake_timer: Option<Single<&mut ConformanceWakeScheduler>>,
-    wake: Option<Res<JobWake>>,
+    mut wake_scheduler: WakeScheduler,
     mut subscriptions: Query<(&crate::Id, &mut BridgeSubscription)>,
     wakes: Query<&crate::Id, With<ConformanceWake>>,
     mut fatals: MessageWriter<BridgeFatalReply>,
     mut resends: MessageWriter<ResendPendingEvents>,
     mut commands: Commands,
 ) {
-    let Some(server) = server else {
+    if !bridge.is_available() {
         return;
-    };
+    }
     for (entity, item) in &requests {
         commands.entity(entity).despawn();
         let extension_id = item.extension_id.as_str();
@@ -173,8 +182,8 @@ fn subscribe(
             };
         let conformance_subscription = subscription.namespace == CONFORMANCE_NAMESPACE
             && subscription.event == MODEL_CHANGED_EVENT
-            && wake_timer.is_some()
-            && ExtensionBridge(&server)
+            && wake_scheduler.is_enabled()
+            && bridge
                 .authorization(extension_id)
                 .is_some_and(|authorization| authorization.conformance);
         let windows_subscription = subscription.namespace == "windows"
@@ -233,9 +242,7 @@ fn subscribe(
         if !conformance_subscription || wakes.iter().any(|id| id.0 == extension_id) {
             continue;
         }
-        if let Some(timer) = wake_timer.as_deref_mut()
-            && let Some(deadline) = WakeSchedulerMut(timer).schedule(wake.as_deref())
-        {
+        if let Some(deadline) = wake_scheduler.schedule() {
             commands.spawn((
                 Name::new("Extension conformance wake"),
                 crate::Id(extension_id.into()),

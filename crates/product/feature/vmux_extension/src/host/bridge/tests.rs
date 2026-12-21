@@ -38,10 +38,7 @@ impl BridgeTest {
         WebSocket<MaybeTlsStream<std::net::TcpStream>>,
         tungstenite::handshake::client::Response,
     )> {
-        let mut request = ExtensionBridge(server)
-            .endpoint()
-            .into_client_request()
-            .unwrap();
+        let mut request = server.endpoint.as_str().into_client_request().unwrap();
         request
             .headers_mut()
             .insert("origin", HeaderValue::from_str(origin).unwrap());
@@ -85,7 +82,7 @@ impl BridgeTest {
     fn recv_inbound(server: &ExtensionBridgeServer) -> BridgeInbound {
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
-            if let Ok(inbound) = ExtensionBridge(server).try_recv() {
+            if let Ok(inbound) = server.inbound_rx.try_recv() {
                 return inbound;
             }
             assert!(
@@ -100,8 +97,11 @@ impl BridgeTest {
 #[test]
 fn authenticates_and_routes_bidirectionally() {
     let server = ExtensionBridgeServer::start("personal", [BridgeTest::EXTENSION_ID]).unwrap();
-    let bridge = ExtensionBridge(&server);
-    let identity = bridge.identity(BridgeTest::EXTENSION_ID).unwrap().clone();
+    let identity = server
+        .identities
+        .get(BridgeTest::EXTENSION_ID)
+        .unwrap()
+        .clone();
     let mut socket = BridgeTest::connect_bridge(&server);
     BridgeTest::send_json(
         &mut socket,
@@ -133,15 +133,15 @@ fn authenticates_and_routes_bidirectionally() {
     let inbound = BridgeTest::recv_inbound(&server);
     assert_eq!(inbound.extension_id, BridgeTest::EXTENSION_ID);
     assert_eq!(inbound.message, BridgeClientMessage::ApiRequest(request));
-    bridge
-        .send(
-            BridgeTest::EXTENSION_ID,
-            BridgeServerMessage::Response(ApiResponse::success(
-                "r1",
-                serde_json::json!({ "ok": true }),
-            )),
-        )
-        .unwrap();
+    Bridge::send_on(
+        &server,
+        BridgeTest::EXTENSION_ID,
+        BridgeServerMessage::Response(ApiResponse::success(
+            "r1",
+            serde_json::json!({ "ok": true }),
+        )),
+    )
+    .unwrap();
     let response: BridgeServerMessage = BridgeTest::read_json(&mut socket);
     assert_eq!(
         response,
@@ -155,8 +155,9 @@ fn authenticates_and_routes_bidirectionally() {
 #[test]
 fn inbound_message_wakes_host() {
     let server = ExtensionBridgeServer::start("personal", [BridgeTest::EXTENSION_ID]).unwrap();
-    let identity = ExtensionBridge(&server)
-        .identity(BridgeTest::EXTENSION_ID)
+    let identity = server
+        .identities
+        .get(BridgeTest::EXTENSION_ID)
         .unwrap()
         .clone();
     let mut socket = BridgeTest::connect_bridge(&server);
@@ -191,8 +192,9 @@ fn inbound_message_wakes_host() {
 #[test]
 fn rejects_wrong_token_and_closes_socket() {
     let server = ExtensionBridgeServer::start("personal", [BridgeTest::EXTENSION_ID]).unwrap();
-    let identity = ExtensionBridge(&server)
-        .identity(BridgeTest::EXTENSION_ID)
+    let identity = server
+        .identities
+        .get(BridgeTest::EXTENSION_ID)
         .unwrap()
         .clone();
     let mut socket = BridgeTest::connect_bridge(&server);
@@ -226,8 +228,9 @@ fn rejects_non_extension_websocket_origin() {
 #[test]
 fn rejects_client_selected_context_authority() {
     let server = ExtensionBridgeServer::start("personal", [BridgeTest::EXTENSION_ID]).unwrap();
-    let identity = ExtensionBridge(&server)
-        .identity(BridgeTest::EXTENSION_ID)
+    let identity = server
+        .identities
+        .get(BridgeTest::EXTENSION_ID)
         .unwrap()
         .clone();
     let mut socket = BridgeTest::connect_bridge(&server);
@@ -267,8 +270,11 @@ fn connection_counter_enforces_limit() {
 #[test]
 fn replacement_session_cancels_old_inbound_route() {
     let server = ExtensionBridgeServer::start("personal", [BridgeTest::EXTENSION_ID]).unwrap();
-    let bridge = ExtensionBridge(&server);
-    let identity = bridge.identity(BridgeTest::EXTENSION_ID).unwrap().clone();
+    let identity = server
+        .identities
+        .get(BridgeTest::EXTENSION_ID)
+        .unwrap()
+        .clone();
     let mut first = BridgeTest::connect_bridge(&server);
     BridgeTest::send_json(
         &mut first,
@@ -299,8 +305,14 @@ fn replacement_session_cancels_old_inbound_route() {
             .into(),
     ));
     std::thread::sleep(Duration::from_millis(20));
-    if let Ok(stale) = bridge.try_recv() {
-        assert!(!bridge.is_current_session(&stale.extension_id, stale.session_id));
+    if let Ok(stale) = server.inbound_rx.try_recv() {
+        let is_current = server
+            .sessions
+            .lock()
+            .unwrap()
+            .get(&stale.extension_id)
+            .is_some_and(|session| session.session_id == stale.session_id);
+        assert!(!is_current);
     }
 
     BridgeTest::send_json(

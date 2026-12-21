@@ -7,7 +7,7 @@ use crate::{Catalog, CatalogStore, CorePlugin, ExtensionSchedule, Root, Seed};
 use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
 pub(crate) use load::{
-    CatalogPermissionsMigration, PreparedExtensions, PreparedRuntimeLoader, PreparedRuntimeView,
+    CatalogPermissionsMigration, PreparedExtensions, PreparedRuntimeLoader, PreparedRuntimeState,
 };
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
@@ -116,8 +116,13 @@ impl Plugin for ExtensionPlugin {
         app.add_plugins(FilesystemPlugin);
         let profile = String::from(vmux_ecs::profile::Profile::current());
         let conformance_extension = std::env::var("VMUX_EXTENSION_CONFORMANCE_ID").ok();
-        let registrations =
-            PreparedRuntimeView(&prepared).registrations(conformance_extension.as_deref());
+        let registrations = prepared
+            .0
+            .iter()
+            .map(|runtime| {
+                bridge::BridgeRegistration::from((runtime, conformance_extension.as_deref()))
+            })
+            .collect();
         app.world_mut().spawn((Name::new("Extensions"), prepared));
         app.add_agent_request::<AgentBrowserInstallExtension>()
             .add_plugins((

@@ -2,17 +2,47 @@ use std::path::Path;
 
 use crate::filesystem::FileStore;
 use crate::{Catalog, Evidence, PreparedEvidence, driver, snapshot};
-use bevy::prelude::Component;
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::{Component, Query};
 
+use super::bridge::{BridgeAuthorization, BridgeRegistration};
 use super::runtime::{self, PreparedRuntime};
 use super::service_worker_cache::ServiceWorkerCache;
 
 #[derive(Component, Clone, Debug, Default)]
 pub struct PreparedExtensions(pub Vec<PreparedRuntime>);
 
-pub(crate) struct PreparedRuntimeView<'a>(pub(crate) &'a PreparedExtensions);
+impl From<(&PreparedRuntime, Option<&str>)> for BridgeRegistration {
+    fn from((runtime, conformance): (&PreparedRuntime, Option<&str>)) -> Self {
+        let mut host_permissions = Vec::new();
+        for pattern in &runtime.granted_host_permissions {
+            match crate::match_pattern::ExtensionMatchPattern::parse(pattern) {
+                Ok(pattern) => host_permissions.push(pattern),
+                Err(error) => {
+                    bevy::log::warn!(
+                        "ignoring invalid stored host permission for extension {}: {error}",
+                        runtime.extension_id
+                    );
+                }
+            }
+        }
+        Self {
+            extension_id: runtime.extension_id.clone(),
+            authorization: BridgeAuthorization {
+                permissions: runtime.granted_permissions.iter().cloned().collect(),
+                host_permissions,
+                conformance: conformance == Some(runtime.extension_id.as_str()),
+            },
+        }
+    }
+}
 
-impl PreparedRuntimeView<'_> {
+#[derive(SystemParam)]
+pub(crate) struct PreparedRuntimeState<'w, 's> {
+    prepared: Query<'w, 's, &'static PreparedExtensions>,
+}
+
+impl PreparedRuntimeState<'_, '_> {
     pub(crate) fn snapshot(
         &self,
         index: &snapshot::Index,
@@ -20,12 +50,14 @@ impl PreparedRuntimeView<'_> {
         loaded: &[String],
     ) -> vmux_api::extension::ExtensionsUiState {
         let mut state = Catalog::project_ui_state(index, profile, loaded);
+        let Ok(prepared) = self.prepared.single() else {
+            return state;
+        };
         for entry in &index.entries {
             if !entry.enabled_for(profile) {
                 continue;
             }
-            let Some(runtime) = self
-                .0
+            let Some(runtime) = prepared
                 .0
                 .iter()
                 .find(|runtime| runtime.extension_id == entry.id)
@@ -42,36 +74,6 @@ impl PreparedRuntimeView<'_> {
             }
         }
         state
-    }
-
-    pub(super) fn registrations(
-        &self,
-        conformance: Option<&str>,
-    ) -> Vec<super::bridge::BridgeRegistration> {
-        let mut registrations = Vec::new();
-        for runtime in &self.0.0 {
-            let mut host_permissions = Vec::new();
-            for pattern in &runtime.granted_host_permissions {
-                match crate::match_pattern::ExtensionMatchPattern::parse(pattern) {
-                    Ok(pattern) => host_permissions.push(pattern),
-                    Err(error) => {
-                        bevy::log::warn!(
-                            "ignoring invalid stored host permission for extension {}: {error}",
-                            runtime.extension_id
-                        );
-                    }
-                }
-            }
-            registrations.push(super::bridge::BridgeRegistration {
-                extension_id: runtime.extension_id.clone(),
-                authorization: super::bridge::BridgeAuthorization {
-                    permissions: runtime.granted_permissions.iter().cloned().collect(),
-                    host_permissions,
-                    conformance: conformance == Some(runtime.extension_id.as_str()),
-                },
-            });
-        }
-        registrations
     }
 }
 
@@ -248,16 +250,27 @@ mod tests {
             source_hash: "source-hash".to_string(),
             ..Default::default()
         });
-        let prepared = PreparedExtensions(vec![PreparedRuntime::fixture(id, "runtime-hash")]);
+        let mut world = bevy::prelude::World::new();
+        let entity = world
+            .spawn(PreparedExtensions(vec![PreparedRuntime::fixture(
+                id,
+                "runtime-hash",
+            )]))
+            .id();
+        let mut state = SystemState::<PreparedRuntimeState>::new(&mut world);
         let loaded = vec![id.to_string()];
         assert!(
-            !PreparedRuntimeView(&prepared)
+            !state
+                .get(&world)
+                .unwrap()
                 .snapshot(&index, "personal", &loaded)
                 .pending
         );
         index.entries[0].source_hash = "updated-source-hash".into();
         assert!(
-            PreparedRuntimeView(&prepared)
+            state
+                .get(&world)
+                .unwrap()
                 .snapshot(&index, "personal", &loaded)
                 .pending
         );
@@ -270,15 +283,21 @@ mod tests {
             },
         );
         assert!(
-            PreparedRuntimeView(&prepared)
+            state
+                .get(&world)
+                .unwrap()
                 .snapshot(&index, "personal", &loaded)
                 .pending
         );
         let mut updated = PreparedRuntime::fixture(id, "runtime-hash");
         updated.granted_permissions = vec!["storage".into()];
-        let refreshed = PreparedExtensions(vec![updated]);
+        world
+            .entity_mut(entity)
+            .insert(PreparedExtensions(vec![updated]));
         assert!(
-            !PreparedRuntimeView(&refreshed)
+            !state
+                .get(&world)
+                .unwrap()
                 .snapshot(&index, "personal", &loaded)
                 .pending
         );

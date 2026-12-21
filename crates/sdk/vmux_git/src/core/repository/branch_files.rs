@@ -34,7 +34,7 @@ impl GitRepositoryOps<'_> {
         prefix: &Path,
         merge_base: &str,
     ) -> Result<Vec<GitBranchFileEntry>, GitError> {
-        let current = GitRepositoryCmd(self.0).branch_is_current(reference);
+        let current = GitRepositoryCmd(&self.0.0).branch_is_current(reference);
         let submodules = if current {
             self.branch_submodules()
         } else {

@@ -3,11 +3,11 @@ use vmux_capture::recording::{
     CaptureRecordingFinishRequest, CaptureRecordingPauseRequest, CaptureRecordingResumeRequest,
     RecordingStatus,
 };
-use vmux_command::{ReadCommandRequests, ResolvedLocale};
+use vmux_command::{CommandDefinition, ReadCommandRequests, ResolvedLocale};
 use vmux_i18n::Locale;
 use vmux_window::tray::{TrayIconData, TrayIconUpdate, TrayItem, TrayItemUpdate, TraySet};
 
-use crate::tray::{DefaultTrayIcon, DesktopTrayAssets, LocalizedTrayItem};
+use crate::tray::{DefaultTrayIcon, LocalizedTrayItem};
 
 const ITEM_PAUSE: &str = "tray_pause_recording";
 const ITEM_RESUME: &str = "tray_resume_recording";
@@ -65,7 +65,10 @@ fn contribute_items(locale: Option<Res<ResolvedLocale>>, mut commands: Commands)
         )
         .with_separator_before(),
         LocalizedTrayItem("tray-pause-recording"),
-        DesktopTrayAssets::command::<PauseRecordingRequest>(ITEM_PAUSE, "Pause Recording"),
+        CommandDefinition::new(ITEM_PAUSE, "Pause Recording", "Tray")
+            .hidden()
+            .native_menu(false)
+            .message::<PauseRecordingRequest>(),
     ));
     commands.spawn((
         Name::new("Tray item resume"),
@@ -76,7 +79,10 @@ fn contribute_items(locale: Option<Res<ResolvedLocale>>, mut commands: Commands)
             3,
         ),
         LocalizedTrayItem("tray-resume-recording"),
-        DesktopTrayAssets::command::<ResumeRecordingRequest>(ITEM_RESUME, "Resume Recording"),
+        CommandDefinition::new(ITEM_RESUME, "Resume Recording", "Tray")
+            .hidden()
+            .native_menu(false)
+            .message::<ResumeRecordingRequest>(),
     ));
     commands.spawn((
         Name::new("Tray item finish"),
@@ -87,7 +93,10 @@ fn contribute_items(locale: Option<Res<ResolvedLocale>>, mut commands: Commands)
             4,
         ),
         LocalizedTrayItem("tray-finish-recording"),
-        DesktopTrayAssets::command::<FinishRecordingRequest>(ITEM_FINISH, "Finish Recording"),
+        CommandDefinition::new(ITEM_FINISH, "Finish Recording", "Tray")
+            .hidden()
+            .native_menu(false)
+            .message::<FinishRecordingRequest>(),
     ));
     commands.spawn((
         Name::new("Recording tray state"),

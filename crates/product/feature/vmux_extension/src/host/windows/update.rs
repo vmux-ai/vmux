@@ -13,8 +13,8 @@ use super::super::model::{
 use super::resolve::WindowLookup;
 use super::{
     LastFocusedExtensionWindow, UpdateHostWindowRequest, VirtualExtensionWindow,
-    VirtualWindowOwner, VirtualWindowSnapshot, VirtualWindowTabView, VirtualWindowTabs,
-    VirtualWindowView, WINDOW_ID_NONE, WindowUpdateInfo, WindowUpdatePatch,
+    VirtualWindowOwner, VirtualWindowSnapshot, VirtualWindowTabs, WINDOW_ID_NONE, WindowUpdateInfo,
+    WindowUpdatePatch,
 };
 
 pub(super) struct UpdatePlugin;
@@ -79,11 +79,11 @@ impl<'a>
             &'a ExtensionRequest,
         ),
     ) -> Self {
-        let before = ExtensionWindowSnapshot::from((VirtualWindowView(snapshot), id));
+        let before = ExtensionWindowSnapshot::from((&*snapshot, id));
         let was_focused = before.focused;
         WindowUpdatePatch(patch).apply_to_virtual(snapshot);
-        let mut after = ExtensionWindowSnapshot::from((VirtualWindowView(snapshot), id));
-        let mut events = VirtualWindowView::events_since(&before, &after);
+        let mut after = ExtensionWindowSnapshot::from((&*snapshot, id));
+        let mut events = before.events_since(&after, WINDOW_ID_NONE);
         let mut fallback_focus = None;
         if patch.focused == Some(false) && was_focused {
             snapshot.focused = false;
@@ -95,9 +95,13 @@ impl<'a>
                 window_id: fallback,
             });
         }
-        let result = VirtualWindowView::disclosed_value(
-            &after,
-            VirtualWindowTabView(tabs).snapshots(model),
+        let tab_snapshots = tabs
+            .0
+            .iter()
+            .filter_map(|tab_id| model.tabs.iter().find(|tab| tab.id == *tab_id).cloned())
+            .collect();
+        let result = after.disclosed_value(
+            tab_snapshots,
             true,
             &pending.request,
             &pending.authorization,
@@ -142,20 +146,14 @@ impl<'a>
             .ok_or_else(|| ExtensionApiError::new("window_not_found", "window is unavailable"))?;
         let mut after = before.clone();
         WindowUpdatePatch(patch).apply_to(&mut after);
-        let events = VirtualWindowView::events_since(&before, &after);
+        let events = before.events_since(&after, WINDOW_ID_NONE);
         let tabs = model
             .tabs
             .iter()
             .filter(|tab| tab.window_id == id)
             .cloned()
             .collect();
-        let value = VirtualWindowView::disclosed_value(
-            &after,
-            tabs,
-            true,
-            &pending.request,
-            &pending.authorization,
-        );
+        let value = after.disclosed_value(tabs, true, &pending.request, &pending.authorization);
         Ok(Self {
             _request: pending,
             value,

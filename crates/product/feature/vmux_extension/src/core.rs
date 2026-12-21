@@ -398,32 +398,6 @@ struct Clock {
     order: u64,
 }
 
-struct ClockTick<'a>(&'a mut Clock);
-
-impl ClockTick<'_> {
-    fn ticket(&mut self, owner: Entity, directory: &std::path::Path) -> Ticket {
-        self.0.generation = self
-            .0
-            .generation
-            .checked_add(1)
-            .expect("extension generation exhausted");
-        Ticket {
-            owner,
-            directory: directory.to_path_buf(),
-            generation: self.0.generation,
-        }
-    }
-
-    fn order(&mut self) -> u64 {
-        self.0.order = self
-            .0
-            .order
-            .checked_add(1)
-            .expect("extension order exhausted");
-        self.0.order
-    }
-}
-
 #[derive(Component)]
 struct Queued(u64);
 

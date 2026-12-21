@@ -5,10 +5,7 @@ use super::{
     WindowEffect, WindowGestureFinished, WindowInput, WindowInputKind, WindowInputPhase,
     WindowNativeDrag,
 };
-use crate::window_interaction::{
-    TitlebarClick, TitlebarClicks, TitlebarClicksControl, WindowResizeDrag,
-    WindowResizeDragControl, WindowTitlebarGesture, WindowZoom, WindowZoomControl,
-};
+use crate::window_interaction::{TitlebarClick, WindowGestures, WindowTitlebarGesture};
 
 pub(super) struct WindowInputGesturesPlugin;
 
@@ -21,11 +18,9 @@ impl Plugin for WindowInputGesturesPlugin {
 
 fn gestures(
     mut inputs: MessageReader<WindowInput>,
+    mut window_gestures: WindowGestures,
     mut windows: Query<
         (
-            &mut WindowResizeDrag,
-            &mut TitlebarClicks,
-            &mut WindowZoom,
             &mut PointerCapture,
             &mut WindowGesture,
             &mut WindowNativeDrag,
@@ -37,15 +32,8 @@ fn gestures(
     mut effects: MessageWriter<WindowEffect>,
 ) {
     for input in inputs.read() {
-        let Ok((
-            mut resize,
-            mut clicks,
-            mut zoom,
-            mut capture,
-            mut gesture,
-            mut native_drag,
-            pointer,
-        )) = windows.get_mut(input.window)
+        let Ok((mut capture, mut gesture, mut native_drag, pointer)) =
+            windows.get_mut(input.window)
         else {
             continue;
         };
@@ -55,9 +43,8 @@ fn gestures(
         let mut capture = PointerCaptureMut(&mut capture);
         match input.kind {
             WindowInputKind::Cancel => {
-                resize.active = false;
+                window_gestures.cancel(input.window);
                 native_drag.0 = None;
-                TitlebarClicksControl(&mut clicks).forget();
                 capture.clear();
                 gesture.live_resize = false;
             }
@@ -65,7 +52,8 @@ fn gestures(
             WindowInputKind::LiveResizeEnd => gesture.live_resize = false,
             WindowInputKind::Down => {
                 native_drag.0 = None;
-                if WindowResizeDragControl(&mut resize).begin(
+                if window_gestures.begin_resize(
+                    input.window,
                     input.frame,
                     input.cursor,
                     input.minimum,
@@ -74,14 +62,14 @@ fn gestures(
                     capture.claim(input.window, MouseButton::Left);
                     capture.consume(input.token);
                     gesture.live_resize = true;
-                    TitlebarClicksControl(&mut clicks).forget();
                     continue;
                 }
                 if !regions.contains(input.window, input.position) {
-                    TitlebarClicksControl(&mut clicks).forget();
+                    window_gestures.forget_titlebar_click(input.window);
                     continue;
                 }
-                let count = TitlebarClicksControl(&mut clicks).count(
+                let count = window_gestures.count_titlebar_click(
+                    input.window,
                     TitlebarClick {
                         at: input.timestamp,
                         x: input.position.x,
@@ -92,7 +80,7 @@ fn gestures(
                 );
                 let kind = WindowTitlebarGesture::resolve(count, input.preference.as_deref());
                 let frame = (kind == WindowTitlebarGesture::Zoom)
-                    .then(|| WindowZoomControl(&mut zoom).toggled(input.frame, input.screen));
+                    .then(|| window_gestures.toggle_zoom(input.window, input.frame, input.screen));
                 capture.claim(input.window, MouseButton::Left);
                 capture.consume(input.token);
                 if kind == WindowTitlebarGesture::Drag {
@@ -110,10 +98,13 @@ fn gestures(
                 if up {
                     native_drag.0 = None;
                 }
-                if resize.active {
+                if let Some(frame) = window_gestures.drag_resize(
+                    input.window,
+                    input.cursor.x as f64,
+                    input.cursor.y as f64,
+                    up,
+                ) {
                     capture.consume(input.token);
-                    let frame = WindowResizeDragControl(&mut resize)
-                        .resized_frame(input.cursor.x as f64, input.cursor.y as f64);
                     effects.write(WindowEffect {
                         window: input.window,
                         token: input.token,
@@ -121,7 +112,6 @@ fn gestures(
                         frame: Some(frame),
                     });
                     if up {
-                        resize.active = false;
                         capture.release(MouseButton::Left);
                         gesture.live_resize = false;
                     }

@@ -1,4 +1,10 @@
-use bevy::prelude::Component;
+use bevy::ecs::system::SystemParam;
+#[cfg(target_os = "macos")]
+use bevy::prelude::Vec2;
+use bevy::prelude::{Component, Entity, Query, Window, With};
+
+#[cfg(target_os = "macos")]
+pub(super) const RESIZE_GRIP_PX: f64 = 8.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct WindowFrame {
@@ -30,6 +36,40 @@ impl WindowFrame {
             top: within_x && (cursor_y - top).abs() <= grip,
         }
     }
+
+    fn resized(
+        self,
+        edges: ResizeEdges,
+        delta_x: f64,
+        delta_y: f64,
+        min_width: f64,
+        min_height: f64,
+    ) -> Self {
+        let mut frame = self;
+        if edges.left {
+            let right = self.x + self.width;
+            frame.x = self.x + delta_x;
+            frame.width = self.width - delta_x;
+            if frame.width < min_width {
+                frame.width = min_width;
+                frame.x = right - min_width;
+            }
+        } else if edges.right {
+            frame.width = (self.width + delta_x).max(min_width);
+        }
+        if edges.bottom {
+            let top = self.y + self.height;
+            frame.y = self.y + delta_y;
+            frame.height = self.height - delta_y;
+            if frame.height < min_height {
+                frame.height = min_height;
+                frame.y = top - min_height;
+            }
+        } else if edges.top {
+            frame.height = (self.height + delta_y).max(min_height);
+        }
+        frame
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -57,91 +97,6 @@ pub(super) struct WindowResizeDrag {
     pub(super) edges: ResizeEdges,
 }
 
-pub(super) struct WindowResizeDragControl<'a>(pub(super) &'a mut WindowResizeDrag);
-
-impl WindowResizeDragControl<'_> {
-    #[cfg(target_os = "macos")]
-    pub(super) const GRIP_PX: f64 = 8.0;
-
-    #[cfg(target_os = "macos")]
-    pub(super) fn begin(
-        &mut self,
-        frame: WindowFrame,
-        cursor: bevy::prelude::Vec2,
-        minimum: bevy::prelude::Vec2,
-        fullscreen: bool,
-    ) -> bool {
-        let edges = frame.resize_edges(cursor.x as f64, cursor.y as f64, Self::GRIP_PX);
-        if fullscreen || !edges.any() {
-            return false;
-        }
-        *self.0 = WindowResizeDrag {
-            active: true,
-            frame,
-            cursor_x: cursor.x as f64,
-            cursor_y: cursor.y as f64,
-            min_width: minimum.x as f64,
-            min_height: minimum.y as f64,
-            edges,
-        };
-        true
-    }
-
-    pub(super) fn motion_should_wake(
-        dragging: bool,
-        over_windowed_page: bool,
-        was_over_windowed_page: bool,
-        key_window: bool,
-        page_changed: bool,
-    ) -> bool {
-        dragging || page_changed || !over_windowed_page || !was_over_windowed_page || !key_window
-    }
-
-    pub(super) fn scroll_should_wake(
-        layout_pointer_inside: bool,
-        sampled_over_windowed_page: bool,
-        native_webview: bool,
-    ) -> bool {
-        if native_webview {
-            return false;
-        }
-        layout_pointer_inside || !sampled_over_windowed_page
-    }
-
-    pub(super) fn resized_frame(&self, cursor_x: f64, cursor_y: f64) -> WindowFrame {
-        let drag = *self.0;
-        if !drag.active {
-            return drag.frame;
-        }
-        let mut frame = drag.frame;
-        let delta_x = cursor_x - drag.cursor_x;
-        let delta_y = cursor_y - drag.cursor_y;
-        if drag.edges.left {
-            let right = drag.frame.x + drag.frame.width;
-            frame.x = drag.frame.x + delta_x;
-            frame.width = drag.frame.width - delta_x;
-            if frame.width < drag.min_width {
-                frame.width = drag.min_width;
-                frame.x = right - drag.min_width;
-            }
-        } else if drag.edges.right {
-            frame.width = (drag.frame.width + delta_x).max(drag.min_width);
-        }
-        if drag.edges.bottom {
-            let top = drag.frame.y + drag.frame.height;
-            frame.y = drag.frame.y + delta_y;
-            frame.height = drag.frame.height - delta_y;
-            if frame.height < drag.min_height {
-                frame.height = drag.min_height;
-                frame.y = top - drag.min_height;
-            }
-        } else if drag.edges.top {
-            frame.height = (drag.frame.height + delta_y).max(drag.min_height);
-        }
-        frame
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WindowTitlebarGesture {
     Drag,
@@ -161,6 +116,24 @@ impl WindowTitlebarGesture {
             _ => Self::Zoom,
         }
     }
+
+    pub(super) fn motion_should_wake(
+        dragging: bool,
+        over_windowed_page: bool,
+        was_over_windowed_page: bool,
+        key_window: bool,
+        page_changed: bool,
+    ) -> bool {
+        dragging || page_changed || !over_windowed_page || !was_over_windowed_page || !key_window
+    }
+
+    pub(super) fn scroll_should_wake(
+        layout_pointer_inside: bool,
+        sampled_over_windowed_page: bool,
+        native_webview: bool,
+    ) -> bool {
+        !native_webview && (layout_pointer_inside || !sampled_over_windowed_page)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -177,46 +150,140 @@ impl TitlebarClick {
             && (self.x - earlier.x).abs() <= slop_px
             && (self.y - earlier.y).abs() <= slop_px
     }
+
+    fn count_in(self, slot: &mut Option<Self>, interval: f64, slop_px: f32) -> isize {
+        let Some(earlier) = *slot else {
+            *slot = Some(self);
+            return 1;
+        };
+        if !self.repeats(earlier, interval, slop_px) {
+            *slot = Some(self);
+            return 1;
+        }
+        *slot = None;
+        2
+    }
 }
 
 #[derive(Component, Default)]
-pub(super) struct TitlebarClicks(Option<TitlebarClick>);
-
-pub(super) struct TitlebarClicksControl<'a>(pub(super) &'a mut TitlebarClicks);
-
-impl TitlebarClicksControl<'_> {
-    pub(super) fn count(&mut self, click: TitlebarClick, interval: f64, slop_px: f32) -> isize {
-        let Some(earlier) = self.0.0 else {
-            self.0.0 = Some(click);
-            return 1;
-        };
-        if !click.repeats(earlier, interval, slop_px) {
-            self.0.0 = Some(click);
-            return 1;
-        }
-        self.0.0 = None;
-        2
-    }
-
-    pub(super) fn forget(&mut self) {
-        self.0.0 = None;
-    }
-}
+pub(super) struct TitlebarClicks(pub(super) Option<TitlebarClick>);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct WindowZoom(Option<WindowFrame>);
+pub(super) struct WindowZoom(pub(super) Option<WindowFrame>);
 
-pub(super) struct WindowZoomControl<'a>(pub(super) &'a mut WindowZoom);
+#[derive(SystemParam)]
+pub(super) struct WindowGestures<'w, 's> {
+    windows: Query<
+        'w,
+        's,
+        (
+            &'static mut WindowResizeDrag,
+            &'static mut TitlebarClicks,
+            &'static mut WindowZoom,
+        ),
+        With<Window>,
+    >,
+}
 
-impl WindowZoomControl<'_> {
-    pub(super) fn toggled(&mut self, current: WindowFrame, zoomed: WindowFrame) -> WindowFrame {
-        if let Some(restore) = self.0.0
+impl WindowGestures<'_, '_> {
+    #[cfg(target_os = "macos")]
+    pub(super) fn cancel(&mut self, window: Entity) {
+        if let Ok((mut resize, mut clicks, _)) = self.windows.get_mut(window) {
+            resize.active = false;
+            clicks.0 = None;
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn begin_resize(
+        &mut self,
+        window: Entity,
+        frame: WindowFrame,
+        cursor: Vec2,
+        minimum: Vec2,
+        fullscreen: bool,
+    ) -> bool {
+        let edges = frame.resize_edges(cursor.x as f64, cursor.y as f64, RESIZE_GRIP_PX);
+        if fullscreen || !edges.any() {
+            return false;
+        }
+        let Ok((mut resize, mut clicks, _)) = self.windows.get_mut(window) else {
+            return false;
+        };
+        *resize = WindowResizeDrag {
+            active: true,
+            frame,
+            cursor_x: cursor.x as f64,
+            cursor_y: cursor.y as f64,
+            min_width: minimum.x as f64,
+            min_height: minimum.y as f64,
+            edges,
+        };
+        clicks.0 = None;
+        true
+    }
+
+    pub(super) fn drag_resize(
+        &mut self,
+        window: Entity,
+        cursor_x: f64,
+        cursor_y: f64,
+        end: bool,
+    ) -> Option<WindowFrame> {
+        let Ok((mut resize, _, _)) = self.windows.get_mut(window) else {
+            return None;
+        };
+        if !resize.active {
+            return None;
+        }
+        let frame = resize.frame.resized(
+            resize.edges,
+            cursor_x - resize.cursor_x,
+            cursor_y - resize.cursor_y,
+            resize.min_width,
+            resize.min_height,
+        );
+        if end {
+            resize.active = false;
+        }
+        Some(frame)
+    }
+
+    pub(super) fn count_titlebar_click(
+        &mut self,
+        window: Entity,
+        click: TitlebarClick,
+        interval: f64,
+        slop_px: f32,
+    ) -> isize {
+        let Ok((_, mut clicks, _)) = self.windows.get_mut(window) else {
+            return 1;
+        };
+        click.count_in(&mut clicks.0, interval, slop_px)
+    }
+
+    pub(super) fn forget_titlebar_click(&mut self, window: Entity) {
+        if let Ok((_, mut clicks, _)) = self.windows.get_mut(window) {
+            clicks.0 = None;
+        }
+    }
+
+    pub(super) fn toggle_zoom(
+        &mut self,
+        window: Entity,
+        current: WindowFrame,
+        zoomed: WindowFrame,
+    ) -> WindowFrame {
+        let Ok((_, _, mut zoom)) = self.windows.get_mut(window) else {
+            return zoomed;
+        };
+        if let Some(restore) = zoom.0
             && current.matches(zoomed)
         {
-            self.0.0 = None;
+            zoom.0 = None;
             return restore;
         }
-        self.0.0 = Some(current);
+        zoom.0 = Some(current);
         zoomed
     }
 }
@@ -224,16 +291,31 @@ impl WindowZoomControl<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::SystemState;
+    use bevy::prelude::World;
+
+    fn gesture_world(drag: WindowResizeDrag) -> (World, Entity) {
+        let mut world = World::new();
+        let entity = world
+            .spawn((
+                Window::default(),
+                drag,
+                TitlebarClicks::default(),
+                WindowZoom::default(),
+            ))
+            .id();
+        (world, entity)
+    }
 
     #[test]
     fn native_pane_drag_wakes_while_ordinary_pointer_motion_stays_asleep() {
-        assert!(WindowResizeDragControl::motion_should_wake(
+        assert!(WindowTitlebarGesture::motion_should_wake(
             true, true, true, true, false
         ));
-        assert!(!WindowResizeDragControl::motion_should_wake(
+        assert!(!WindowTitlebarGesture::motion_should_wake(
             false, true, true, true, false
         ));
-        assert!(WindowResizeDragControl::motion_should_wake(
+        assert!(WindowTitlebarGesture::motion_should_wake(
             false, true, true, true, true
         ));
         for (over, previous, key) in [
@@ -241,7 +323,7 @@ mod tests {
             (true, false, true),
             (true, true, false),
         ] {
-            assert!(WindowResizeDragControl::motion_should_wake(
+            assert!(WindowTitlebarGesture::motion_should_wake(
                 false, over, previous, key, false
             ));
         }
@@ -284,7 +366,7 @@ mod tests {
 
     #[test]
     fn corner_resize_updates_both_axes_and_clamps_minimum() {
-        let mut drag = WindowResizeDrag {
+        let (mut world, window) = gesture_world(WindowResizeDrag {
             active: true,
             frame: WindowFrame {
                 x: 100.0,
@@ -301,25 +383,27 @@ mod tests {
                 bottom: true,
                 ..Default::default()
             },
-        };
+        });
+        let mut state = SystemState::<WindowGestures>::new(&mut world);
+        let mut gestures = state.get_mut(&mut world).unwrap();
 
         assert_eq!(
-            WindowResizeDragControl(&mut drag).resized_frame(150.0, 150.0),
-            WindowFrame {
+            gestures.drag_resize(window, 150.0, 150.0, false),
+            Some(WindowFrame {
                 x: 150.0,
                 y: 150.0,
                 width: 750.0,
                 height: 550.0,
-            }
+            })
         );
         assert_eq!(
-            WindowResizeDragControl(&mut drag).resized_frame(850.0, 650.0),
-            WindowFrame {
+            gestures.drag_resize(window, 850.0, 650.0, false),
+            Some(WindowFrame {
                 x: 700.0,
                 y: 580.0,
                 width: 200.0,
                 height: 120.0,
-            }
+            })
         );
     }
 
@@ -336,7 +420,7 @@ mod tests {
             (true, true, true, false),
         ] {
             assert_eq!(
-                WindowResizeDragControl::scroll_should_wake(layout, windowed, native),
+                WindowTitlebarGesture::scroll_should_wake(layout, windowed, native),
                 wake
             );
         }
@@ -344,7 +428,9 @@ mod tests {
 
     #[test]
     fn a_quick_second_click_in_the_same_spot_is_a_double_and_a_third_is_not() {
-        let mut clicks = TitlebarClicks::default();
+        let (mut world, window) = gesture_world(WindowResizeDrag::default());
+        let mut state = SystemState::<WindowGestures>::new(&mut world);
+        let mut gestures = state.get_mut(&mut world).unwrap();
         let first = TitlebarClick {
             at: 10.0,
             x: 400.0,
@@ -358,9 +444,9 @@ mod tests {
         let third = TitlebarClick { at: 10.3, ..again };
 
         let counts = [
-            TitlebarClicksControl(&mut clicks).count(first, 0.5, 8.0),
-            TitlebarClicksControl(&mut clicks).count(again, 0.5, 8.0),
-            TitlebarClicksControl(&mut clicks).count(third, 0.5, 8.0),
+            gestures.count_titlebar_click(window, first, 0.5, 8.0),
+            gestures.count_titlebar_click(window, again, 0.5, 8.0),
+            gestures.count_titlebar_click(window, third, 0.5, 8.0),
         ];
 
         assert_eq!(counts, [1, 2, 1]);
@@ -373,17 +459,22 @@ mod tests {
             x: 400.0,
             y: 20.0,
         };
-        let mut late = TitlebarClicks::default();
-        TitlebarClicksControl(&mut late).count(first, 0.5, 8.0);
-        let mut far = TitlebarClicks::default();
-        TitlebarClicksControl(&mut far).count(first, 0.5, 8.0);
-
+        let (mut late_world, late) = gesture_world(WindowResizeDrag::default());
+        let mut late_state = SystemState::<WindowGestures>::new(&mut late_world);
+        let mut late_gestures = late_state.get_mut(&mut late_world).unwrap();
+        late_gestures.count_titlebar_click(late, first, 0.5, 8.0);
         assert_eq!(
-            TitlebarClicksControl(&mut late).count(TitlebarClick { at: 10.9, ..first }, 0.5, 8.0),
+            late_gestures.count_titlebar_click(late, TitlebarClick { at: 10.9, ..first }, 0.5, 8.0),
             1
         );
+
+        let (mut far_world, far) = gesture_world(WindowResizeDrag::default());
+        let mut far_state = SystemState::<WindowGestures>::new(&mut far_world);
+        let mut far_gestures = far_state.get_mut(&mut far_world).unwrap();
+        far_gestures.count_titlebar_click(far, first, 0.5, 8.0);
         assert_eq!(
-            TitlebarClicksControl(&mut far).count(
+            far_gestures.count_titlebar_click(
+                far,
                 TitlebarClick {
                     at: 10.2,
                     x: 440.0,
@@ -422,18 +513,20 @@ mod tests {
 
     #[test]
     fn leaving_the_drag_region_forgets_the_first_titlebar_click() {
-        let mut clicks = TitlebarClicks::default();
+        let (mut world, window) = gesture_world(WindowResizeDrag::default());
+        let mut state = SystemState::<WindowGestures>::new(&mut world);
+        let mut gestures = state.get_mut(&mut world).unwrap();
         let first = TitlebarClick {
             at: 10.0,
             x: 400.0,
             y: 20.0,
         };
 
-        TitlebarClicksControl(&mut clicks).count(first, 0.5, 8.0);
-        TitlebarClicksControl(&mut clicks).forget();
+        gestures.count_titlebar_click(window, first, 0.5, 8.0);
+        gestures.forget_titlebar_click(window);
 
         assert_eq!(
-            TitlebarClicksControl(&mut clicks).count(TitlebarClick { at: 10.2, ..first }, 0.5, 8.0),
+            gestures.count_titlebar_click(window, TitlebarClick { at: 10.2, ..first }, 0.5, 8.0),
             1
         );
     }
@@ -452,10 +545,12 @@ mod tests {
             width: 1512.0,
             height: 944.0,
         };
-        let mut zoom = WindowZoom::default();
+        let (mut world, window) = gesture_world(WindowResizeDrag::default());
+        let mut state = SystemState::<WindowGestures>::new(&mut world);
+        let mut gestures = state.get_mut(&mut world).unwrap();
 
-        let zoomed = WindowZoomControl(&mut zoom).toggled(windowed, visible);
-        let restored = WindowZoomControl(&mut zoom).toggled(zoomed, visible);
+        let zoomed = gestures.toggle_zoom(window, windowed, visible);
+        let restored = gestures.toggle_zoom(window, zoomed, visible);
 
         assert_eq!(zoomed, visible);
         assert_eq!(restored, windowed);
@@ -475,16 +570,18 @@ mod tests {
             width: 1512.0,
             height: 944.0,
         };
-        let mut zoom = WindowZoom::default();
         let moved = WindowFrame {
             x: 40.0,
             y: 60.0,
             ..visible
         };
-        WindowZoomControl(&mut zoom).toggled(windowed, visible);
+        let (mut world, window) = gesture_world(WindowResizeDrag::default());
+        let mut state = SystemState::<WindowGestures>::new(&mut world);
+        let mut gestures = state.get_mut(&mut world).unwrap();
+        gestures.toggle_zoom(window, windowed, visible);
 
-        let rezoomed = WindowZoomControl(&mut zoom).toggled(moved, visible);
-        let restored = WindowZoomControl(&mut zoom).toggled(rezoomed, visible);
+        let rezoomed = gestures.toggle_zoom(window, moved, visible);
+        let restored = gestures.toggle_zoom(window, rezoomed, visible);
 
         assert_eq!(rezoomed, visible);
         assert_eq!(restored, moved);

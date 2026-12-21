@@ -1,3 +1,4 @@
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::{Monitor, Window};
 use bevy::winit::{EventLoopProxyWrapper, WinitSettings, WinitUserEvent};
@@ -125,6 +126,8 @@ fn start_quit_confirmation(
     }
 }
 
+const MIN_FOREGROUND_CEF_WAKE_INTERVAL: Duration = Host::MIN_FOREGROUND_CEF_WAKE_INTERVAL;
+
 #[derive(Resource, Clone, Copy, Debug)]
 pub struct WakePolicy {
     reactive: ReactiveWakePolicy,
@@ -134,42 +137,37 @@ pub struct WakePolicy {
 
 impl Default for WakePolicy {
     fn default() -> Self {
-        WakePolicyControl::DEFAULT
+        Self {
+            reactive: ReactiveWakePolicy::DEFAULT,
+            background_cef_wake_interval: Duration::from_secs(1),
+            min_foreground_cef_wake_interval: MIN_FOREGROUND_CEF_WAKE_INTERVAL,
+        }
     }
 }
 
-pub struct WakePolicyControl<'a>(pub &'a WakePolicy);
+#[derive(SystemParam)]
+struct WakePolicyState<'w> {
+    policy: Res<'w, WakePolicy>,
+}
 
-impl WakePolicyControl<'_> {
-    const DEFAULT: WakePolicy = WakePolicy {
-        reactive: ReactiveWakePolicy::DEFAULT,
-        background_cef_wake_interval: Duration::from_secs(1),
-        min_foreground_cef_wake_interval: Self::MIN_FOREGROUND_CEF_WAKE_INTERVAL,
-    };
-    const MIN_FOREGROUND_CEF_WAKE_INTERVAL: Duration = Host::MIN_FOREGROUND_CEF_WAKE_INTERVAL;
-
-    pub fn foreground(live_resize: bool, pointer_inside_windowed_page: bool) -> WinitSettings {
-        WakePolicyControl(&Self::DEFAULT)
-            .foreground_settings(live_resize, pointer_inside_windowed_page)
-    }
-
+impl WakePolicyState<'_> {
     fn foreground_settings(
         &self,
         live_resize: bool,
         pointer_inside_windowed_page: bool,
     ) -> WinitSettings {
-        WakeSettings(&self.0.reactive).foreground(live_resize, pointer_inside_windowed_page)
+        WakeSettings(&self.policy.reactive).foreground(live_resize, pointer_inside_windowed_page)
     }
 
     fn hidden(&self) -> WinitSettings {
-        WakeSettings(&self.0.reactive).hidden()
+        WakeSettings(&self.policy.reactive).hidden()
     }
 
     fn foreground_cef(&self, refresh_rates: impl IntoIterator<Item = Option<u32>>) -> Duration {
         let display = windowless_frame_interval_from_refresh_millihertz(
             refresh_rates.into_iter().flatten().max(),
         );
-        display.max(self.0.min_foreground_cef_wake_interval)
+        display.max(self.policy.min_foreground_cef_wake_interval)
     }
 
     fn cef(
@@ -180,7 +178,7 @@ impl WakePolicyControl<'_> {
         foreground_interval: Duration,
     ) -> Duration {
         if all_hidden || !any_visible || !any_focused {
-            self.0.background_cef_wake_interval
+            self.policy.background_cef_wake_interval
         } else {
             foreground_interval
         }
@@ -188,7 +186,7 @@ impl WakePolicyControl<'_> {
 }
 
 fn sync_winit_power_mode(
-    policy: Res<WakePolicy>,
+    policy: WakePolicyState,
     mut settings: ResMut<WinitSettings>,
     wake_policy: Option<Res<MessageLoopWakePolicy>>,
     windows: Query<&Window>,
@@ -208,7 +206,6 @@ fn sync_winit_power_mode(
     let pointer_inside_windowed_page = pointers.iter().any(|(window, _, regions)| {
         window.focused && regions.is_some_and(|regions| regions.layout || regions.windowed)
     });
-    let policy = WakePolicyControl(&policy);
     let next = if all_hidden {
         policy.hidden()
     } else {
@@ -368,6 +365,7 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     use bevy::ecs::schedule::{NodeId, Schedules};
+    use bevy::ecs::system::SystemState;
     use bevy::winit::UpdateMode;
     use std::path::Path;
 
@@ -476,7 +474,11 @@ mod tests {
 
     #[test]
     fn foreground_power_mode_is_reactive_when_focused() {
-        let settings = WakePolicyControl::foreground(false, false);
+        let mut world = World::new();
+        world.init_resource::<WakePolicy>();
+        let mut state = SystemState::<WakePolicyState>::new(&mut world);
+        let control = state.get(&world).unwrap();
+        let settings = control.foreground_settings(false, false);
 
         let UpdateMode::Reactive {
             wait,
@@ -503,14 +505,14 @@ mod tests {
             wait: resize_wait,
             react_to_window_events: resize_window,
             ..
-        } = WakePolicyControl::foreground(true, false).focused_mode
+        } = control.foreground_settings(true, false).focused_mode
         else {
             panic!("focused mode must be Reactive");
         };
         assert_eq!(resize_wait, Duration::from_millis(16));
         assert!(!resize_window);
 
-        let layout_hover = WakePolicyControl::foreground(false, true);
+        let layout_hover = control.foreground_settings(false, true);
         let UpdateMode::Reactive {
             react_to_window_events: layout_window,
             ..
@@ -576,8 +578,10 @@ mod tests {
 
     #[test]
     fn hidden_power_mode_ignores_stale_window_focus() {
-        let policy = WakePolicy::default();
-        let settings = WakePolicyControl(&policy).hidden();
+        let mut world = World::new();
+        world.init_resource::<WakePolicy>();
+        let mut state = SystemState::<WakePolicyState>::new(&mut world);
+        let settings = state.get(&world).unwrap().hidden();
 
         assert_eq!(
             settings.focused_mode,
@@ -591,31 +595,30 @@ mod tests {
 
     #[test]
     fn cef_wake_policy_uses_the_platform_foreground_cap() {
-        let policy = WakePolicy::default();
-        let control = WakePolicyControl(&policy);
+        let mut world = World::new();
+        world.init_resource::<WakePolicy>();
+        let mut state = SystemState::<WakePolicyState>::new(&mut world);
+        let control = state.get(&world).unwrap();
         assert_eq!(
             control.foreground_cef([Some(60_000)]),
-            WakePolicyControl::MIN_FOREGROUND_CEF_WAKE_INTERVAL
+            MIN_FOREGROUND_CEF_WAKE_INTERVAL
         );
         assert_eq!(
             control.foreground_cef([Some(144_000)]),
-            WakePolicyControl::MIN_FOREGROUND_CEF_WAKE_INTERVAL,
+            MIN_FOREGROUND_CEF_WAKE_INTERVAL,
             "a faster panel must not make the app wake faster"
         );
         #[cfg(target_os = "macos")]
         assert_eq!(
             control.foreground_cef([Some(20_000)]),
-            WakePolicyControl::MIN_FOREGROUND_CEF_WAKE_INTERVAL
+            MIN_FOREGROUND_CEF_WAKE_INTERVAL
         );
         #[cfg(not(target_os = "macos"))]
         assert_eq!(
             control.foreground_cef([Some(20_000)]),
             Duration::from_millis(50)
         );
-        assert!(
-            control.foreground_cef([Some(2_000)])
-                > WakePolicyControl::MIN_FOREGROUND_CEF_WAKE_INTERVAL
-        );
+        assert!(control.foreground_cef([Some(2_000)]) > MIN_FOREGROUND_CEF_WAKE_INTERVAL);
         assert_eq!(
             control.cef(false, true, true, Duration::from_millis(7)),
             Duration::from_millis(7)
@@ -624,17 +627,24 @@ mod tests {
 
     #[test]
     fn cef_wake_policy_throttles_visible_unfocused() {
-        let policy = WakePolicy::default();
+        let mut world = World::new();
+        world.init_resource::<WakePolicy>();
+        let mut state = SystemState::<WakePolicyState>::new(&mut world);
         assert_eq!(
-            WakePolicyControl(&policy).cef(false, true, false, Duration::from_millis(7)),
+            state
+                .get(&world)
+                .unwrap()
+                .cef(false, true, false, Duration::from_millis(7)),
             Duration::from_secs(1)
         );
     }
 
     #[test]
     fn cef_wake_policy_throttles_hidden() {
-        let policy = WakePolicy::default();
-        let control = WakePolicyControl(&policy);
+        let mut world = World::new();
+        world.init_resource::<WakePolicy>();
+        let mut state = SystemState::<WakePolicyState>::new(&mut world);
+        let control = state.get(&world).unwrap();
         assert_eq!(
             control.cef(false, false, true, Duration::from_millis(7)),
             Duration::from_secs(1)

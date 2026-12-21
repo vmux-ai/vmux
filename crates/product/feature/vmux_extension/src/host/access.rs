@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
 
-use super::bridge::{BridgeAuthorization, ExtensionBridgeServer};
+use super::bridge::{BridgeAuthorization, BridgeMut};
 use super::load::PreparedExtensions;
 use super::{Binding, RuntimeBinding, RuntimeGeneration};
 use crate::{Catalog, ExtensionSet, ProfileId};
@@ -27,7 +27,7 @@ fn project(
     prepared: Query<&PreparedExtensions>,
     bindings: Query<(&crate::Id, &ChildOf), With<RuntimeBinding>>,
     catalog: Catalog,
-    mut servers: Query<&mut ExtensionBridgeServer>,
+    mut bridges: BridgeMut,
     mut revoked: MessageWriter<BridgeAuthorizationRevoked>,
 ) {
     let mut projected = HashMap::new();
@@ -92,17 +92,14 @@ fn project(
             );
         }
     }
-    for mut server in &mut servers {
-        for id in
-            super::bridge::ExtensionBridgeMut(&mut server).project_authorizations(projected.clone())
-        {
-            revoked.write(BridgeAuthorizationRevoked(id));
-        }
+    for id in bridges.project_authorizations(&projected) {
+        revoked.write(BridgeAuthorizationRevoked(id));
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::bridge::ExtensionBridgeServer;
     use super::super::runtime::PreparedRuntime;
     use super::*;
     use crate::snapshot::{ExtEntry, ExtensionGrants, Index};
@@ -191,13 +188,12 @@ mod tests {
         }
 
         fn authorization(&self) -> Option<&BridgeAuthorization> {
-            super::super::bridge::ExtensionBridge(
-                self.app
-                    .world()
-                    .get::<ExtensionBridgeServer>(self.server)
-                    .unwrap(),
-            )
-            .authorization(ID)
+            self.app
+                .world()
+                .get::<ExtensionBridgeServer>(self.server)
+                .unwrap()
+                .authorizations
+                .get(ID)
         }
 
         fn apply<B: Bundle>(&mut self, request: B) {

@@ -45,40 +45,9 @@ impl CapabilityMatrix {
         let Some(policy) = FeatureManifestOps(manifest).policy::<BrowserFeaturePolicy>()? else {
             return Ok(None);
         };
-        CapabilityIndex(&policy.extension).validate()?;
-        Ok(Some(policy.extension))
-    }
-
-    #[cfg(test)]
-    pub fn embedded() -> Result<Self, String> {
-        FeatureManifestOps(FeatureManifestOps::of::<crate::Feature>())
-            .policy::<BrowserFeaturePolicy>()?
-            .map(|policy| policy.extension)
-            .ok_or_else(|| "browser feature manifest has no extension policy".to_string())
-    }
-}
-
-pub struct CapabilityIndex<'a>(pub &'a CapabilityMatrix);
-
-impl CapabilityIndex<'_> {
-    pub fn lookup(
-        &self,
-        platform: &str,
-        namespace: &str,
-        member: &str,
-        kind: CapabilityKind,
-    ) -> Option<&CapabilityEntry> {
-        self.0.entries.iter().find(|entry| {
-            entry.platform == platform
-                && entry.namespace == namespace
-                && entry.member == member
-                && entry.kind == kind
-        })
-    }
-
-    pub fn validate(&self) -> Result<(), String> {
+        let matrix = policy.extension;
         let mut keys = HashSet::new();
-        for entry in &self.0.entries {
+        for entry in &matrix.entries {
             let key = (
                 entry.platform.as_str(),
                 entry.namespace.as_str(),
@@ -102,7 +71,13 @@ impl CapabilityIndex<'_> {
                 ));
             }
         }
-        Ok(())
+        Ok(Some(matrix))
+    }
+
+    #[cfg(test)]
+    pub fn embedded() -> Result<Self, String> {
+        Self::from_manifest(FeatureManifestOps::of::<crate::Feature>())?
+            .ok_or_else(|| "browser feature manifest has no extension policy".to_string())
     }
 }
 
@@ -112,13 +87,12 @@ impl From<(&CapabilityMatrix, &crate::protocol::ApiRequest)>
     fn from((matrix, request): (&CapabilityMatrix, &crate::protocol::ApiRequest)) -> Self {
         let platform = super::broker::ExtensionEnvironment::platform();
         let member = format!("{}.{}", request.namespace, request.method);
-        let index = CapabilityIndex(matrix);
-        let Some(capability) = index.lookup(
-            platform,
-            &request.namespace,
-            &request.method,
-            CapabilityKind::Method,
-        ) else {
+        let Some(capability) = matrix.entries.iter().find(|entry| {
+            entry.platform == platform
+                && entry.namespace == request.namespace
+                && entry.member == request.method
+                && entry.kind == CapabilityKind::Method
+        }) else {
             return Self::new(
                 "unsupported_api",
                 format!(
@@ -153,32 +127,44 @@ mod tests {
     fn embedded_matrix_has_unique_entries_for_chromium_148() {
         let matrix = CapabilityMatrix::embedded().unwrap();
         assert_eq!(matrix.chromium_major, 148);
-        assert_eq!(
-            CapabilityIndex(&matrix)
-                .lookup("macos", "runtime", "sendMessage", CapabilityKind::Method)
-                .unwrap()
-                .status,
-            CapabilityStatus::Untested
-        );
-        CapabilityIndex(&matrix).validate().unwrap();
+        let entry = matrix
+            .entries
+            .iter()
+            .find(|entry| {
+                entry.platform == "macos"
+                    && entry.namespace == "runtime"
+                    && entry.member == "sendMessage"
+                    && entry.kind == CapabilityKind::Method
+            })
+            .unwrap();
+        assert_eq!(entry.status, CapabilityStatus::Untested);
     }
 
     #[test]
     fn advertised_entries_require_scenarios() {
-        let matrix = CapabilityMatrix {
-            chromium_major: 148,
-            entries: vec![CapabilityEntry {
-                platform: "macos".into(),
-                namespace: "runtime".into(),
-                member: "sendMessage".into(),
-                kind: CapabilityKind::Method,
-                status: CapabilityStatus::Native,
-                owner: Some("cef".into()),
-                scenario: None,
-            }],
-        };
+        let manifest = FeatureManifest::parse(
+            r#"(
+                name: "test",
+                policy: Some((
+                    extension: (
+                        chromium_major: 148,
+                        entries: [
+                            (
+                                platform: "macos",
+                                namespace: "runtime",
+                                member: "sendMessage",
+                                kind: Method,
+                                status: Native,
+                                owner: Some("cef"),
+                                scenario: None,
+                            ),
+                        ],
+                    ),
+                )),
+            )"#,
+        );
         assert_eq!(
-            CapabilityIndex(&matrix).validate().unwrap_err(),
+            CapabilityMatrix::from_manifest(&manifest).unwrap_err(),
             "runtime.sendMessage on macos is Native without a scenario"
         );
     }

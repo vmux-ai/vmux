@@ -16,6 +16,61 @@ pub struct ExtensionWindowSnapshot {
     pub always_on_top: bool,
 }
 
+impl ExtensionWindowSnapshot {
+    pub(crate) fn fallback(id: i32) -> Self {
+        Self {
+            id,
+            focused: true,
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+            incognito: false,
+            window_type: "normal".into(),
+            state: "normal".into(),
+            always_on_top: false,
+        }
+    }
+
+    pub(crate) fn disclosed_value(
+        &self,
+        tabs: Vec<ExtensionTabSnapshot>,
+        populate: bool,
+        request: &crate::protocol::ApiRequest,
+        authorization: &super::bridge::BridgeAuthorization,
+    ) -> serde_json::Value {
+        let mut value = serde_json::to_value(self).expect("extension window serializes");
+        if populate {
+            let mut entries = Vec::with_capacity(tabs.len());
+            for (index, tab) in tabs.into_iter().enumerate() {
+                entries.push(tab.disclosed_value(self.id, index as u32, request, authorization));
+            }
+            value
+                .as_object_mut()
+                .expect("window object")
+                .insert("tabs".into(), serde_json::Value::Array(entries));
+        }
+        value
+    }
+
+    pub(crate) fn events_since(&self, after: &Self, none_id: i32) -> Vec<ExtensionModelEvent> {
+        let mut events = Vec::new();
+        if self.left != after.left
+            || self.top != after.top
+            || self.width != after.width
+            || self.height != after.height
+        {
+            events.push(ExtensionModelEvent::WindowBoundsChanged(after.clone()));
+        }
+        if self.focused != after.focused {
+            events.push(ExtensionModelEvent::WindowFocusChanged {
+                window_id: if after.focused { after.id } else { none_id },
+            });
+        }
+        events
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtensionTabSnapshot {
@@ -75,8 +130,8 @@ pub struct ExtensionModel {
 
 #[derive(Component)]
 pub struct ExtensionIdSequence {
-    next_window: i32,
-    next_tab: i32,
+    pub(crate) next_window: i32,
+    pub(crate) next_tab: i32,
 }
 
 impl Default for ExtensionIdSequence {
@@ -93,22 +148,6 @@ pub struct ExtensionWindowId(pub i32);
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExtensionTabId(pub i32);
-
-pub(crate) struct ExtensionIdCounter<'a>(pub(crate) &'a mut ExtensionIdSequence);
-
-impl ExtensionIdCounter<'_> {
-    pub(crate) fn next_window(&mut self) -> ExtensionWindowId {
-        let id = ExtensionWindowId(self.0.next_window);
-        self.0.next_window += 1;
-        id
-    }
-
-    pub(crate) fn next_tab(&mut self) -> ExtensionTabId {
-        let id = ExtensionTabId(self.0.next_tab);
-        self.0.next_tab += 1;
-        id
-    }
-}
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct VirtualWindowModelEvent {

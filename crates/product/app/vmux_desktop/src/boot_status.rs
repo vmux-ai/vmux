@@ -118,19 +118,17 @@ pub(super) struct Closed;
 
 #[derive(Component, Default)]
 pub(super) struct PageCounts {
-    ready: usize,
-    total: usize,
+    pub(super) ready: usize,
+    pub(super) total: usize,
 }
 
-pub(super) struct SplashStatusView<'a>(pub(super) &'a SplashStatus);
-
-impl SplashStatusView<'_> {
-    pub(super) fn display(&self, pages: &PageCounts) -> String {
-        match self.0.phase {
-            BootPhase::Starting => "Starting...".to_string(),
-            BootPhase::RestoringSpace => "Restoring space...".to_string(),
-            BootPhase::LoadingInterface => "Loading interface...".to_string(),
-            BootPhase::LoadingPages => format!("Loading page {}/{}...", pages.ready, pages.total),
+impl BootPhase {
+    pub(super) fn display(self, ready: usize, total: usize) -> String {
+        match self {
+            Self::Starting => "Starting...".to_string(),
+            Self::RestoringSpace => "Restoring space...".to_string(),
+            Self::LoadingInterface => "Loading interface...".to_string(),
+            Self::LoadingPages => format!("Loading page {ready}/{total}..."),
         }
     }
 }
@@ -161,7 +159,7 @@ fn update(
         status.reveal_ready = true;
     }
     if changed {
-        info!("boot: {}", SplashStatusView(&status).display(&pages));
+        info!("boot: {}", status.phase.display(pages.ready, pages.total));
     }
 }
 

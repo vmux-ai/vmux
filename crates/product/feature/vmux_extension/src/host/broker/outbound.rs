@@ -7,13 +7,12 @@ use vmux_ecs::{PipelinePlugin, PresentSet, SequenceCounter};
 
 use crate::protocol::{ApiEvent, BridgeServerMessage, ExtensionApiError};
 
-use super::super::bridge::{ExtensionBridge, ExtensionBridgeServer};
+use super::super::bridge::Bridge;
 use super::super::model::{ExtensionModel, ExtensionModelEvent};
 use super::super::project::ExtensionProjectionSet;
 use super::{
     BridgeEvent, BridgeFatalReply, BridgeSubscription, CONFORMANCE_NAMESPACE, ConformanceWake,
     MAX_PENDING_EVENTS, MODEL_CHANGED_EVENT, PendingBridgeEvent, ResendPendingEvents,
-    WindowEventPayload,
 };
 
 pub(super) struct OutboundPlugin;
@@ -36,14 +35,10 @@ impl Plugin for OutboundPlugin {
     }
 }
 
-fn send_fatal(
-    mut fatals: MessageReader<BridgeFatalReply>,
-    server: Option<Single<&ExtensionBridgeServer>>,
-) {
-    let Some(server) = server else {
+fn send_fatal(mut fatals: MessageReader<BridgeFatalReply>, bridge: Bridge) {
+    if !bridge.is_available() {
         return;
-    };
-    let bridge = ExtensionBridge(&server);
+    }
     for fatal in fatals.read() {
         if let Err(error) = bridge.send_to_session(
             &fatal.extension_id,
@@ -58,12 +53,11 @@ fn send_fatal(
 fn resend_pending(
     mut requests: MessageReader<ResendPendingEvents>,
     pending: Query<(&crate::Id, &PendingBridgeEvent)>,
-    server: Option<Single<&ExtensionBridgeServer>>,
+    bridge: Bridge,
 ) {
-    let Some(server) = server else {
+    if !bridge.is_available() {
         return;
-    };
-    let bridge = ExtensionBridge(&server);
+    }
     for request in requests.read() {
         let mut events: Vec<_> = pending
             .iter()
@@ -84,15 +78,35 @@ fn resend_pending(
 
 #[derive(SystemParam)]
 struct PendingEventDispatch<'w, 's> {
+    bridge: Bridge<'w, 's>,
     sequence: Single<'w, 's, &'static mut SequenceCounter<BridgeEvent>>,
     pending: Query<'w, 's, &'static crate::Id, With<PendingBridgeEvent>>,
     commands: Commands<'w, 's>,
 }
 
 impl PendingEventDispatch<'_, '_> {
+    fn window_payload(event: &ExtensionModelEvent) -> Option<(&'static str, serde_json::Value)> {
+        match event {
+            ExtensionModelEvent::WindowCreated(window) => Some((
+                "onCreated",
+                serde_json::json!([serde_json::to_value(window).expect("window serializes")]),
+            )),
+            ExtensionModelEvent::WindowRemoved { window_id } => {
+                Some(("onRemoved", serde_json::json!([window_id])))
+            }
+            ExtensionModelEvent::WindowFocusChanged { window_id } => {
+                Some(("onFocusChanged", serde_json::json!([window_id])))
+            }
+            ExtensionModelEvent::WindowBoundsChanged(window) => Some((
+                "onBoundsChanged",
+                serde_json::json!([serde_json::to_value(window).expect("window serializes")]),
+            )),
+            _ => None,
+        }
+    }
+
     fn queue(
         &mut self,
-        server: &ExtensionBridgeServer,
         extension_id: &str,
         namespace: &str,
         event_name: &str,
@@ -107,7 +121,7 @@ impl PendingEventDispatch<'_, '_> {
             + queued.get(extension_id).copied().unwrap_or(0);
         if count >= MAX_PENDING_EVENTS {
             bevy::log::error!("extension bridge event queue overflow for extension {extension_id}");
-            if let Err(error) = ExtensionBridge(server).send(
+            if let Err(error) = self.bridge.send(
                 extension_id,
                 BridgeServerMessage::Fatal(ExtensionApiError::new(
                     "event_queue_overflow",
@@ -136,8 +150,9 @@ impl PendingEventDispatch<'_, '_> {
             },
         ));
         *queued.entry(extension_id.to_owned()).or_insert(0) += 1;
-        if let Err(error) =
-            ExtensionBridge(server).send(extension_id, BridgeServerMessage::Event(event))
+        if let Err(error) = self
+            .bridge
+            .send(extension_id, BridgeServerMessage::Event(event))
         {
             bevy::log::warn!("failed to send extension bridge event: {error}");
         }
@@ -148,12 +163,11 @@ fn forward_model_events(
     mut events: MessageReader<ExtensionModelEvent>,
     mut virtual_events: MessageReader<super::super::model::VirtualWindowModelEvent>,
     subscriptions: Query<(&crate::Id, &BridgeSubscription)>,
-    server: Option<Single<&ExtensionBridgeServer>>,
     mut pending: PendingEventDispatch,
 ) {
-    let Some(server) = server else {
+    if !pending.bridge.is_available() {
         return;
-    };
+    }
     let mut queued = HashMap::new();
     let scoped: Vec<(Option<&str>, &ExtensionModelEvent)> = events
         .read()
@@ -167,17 +181,13 @@ fn forward_model_events(
     for (owner, event) in scoped {
         let mut conformance_sent = HashSet::new();
         let mut window_sent = HashSet::new();
-        let window_payload =
-            Option::<(&'static str, serde_json::Value)>::from(WindowEventPayload(event));
+        let window_payload = PendingEventDispatch::window_payload(event);
         for (id, subscription) in &subscriptions {
             let extension_id = id.0.as_str();
             if owner.is_some_and(|allowed| allowed != extension_id) {
                 continue;
             }
-            if ExtensionBridge(&server)
-                .authorization(extension_id)
-                .is_none()
-            {
+            if pending.bridge.authorization(extension_id).is_none() {
                 continue;
             }
             if subscription.namespace == CONFORMANCE_NAMESPACE
@@ -189,7 +199,6 @@ fn forward_model_events(
                     continue;
                 };
                 pending.queue(
-                    &server,
                     extension_id,
                     CONFORMANCE_NAMESPACE,
                     MODEL_CHANGED_EVENT,
@@ -203,7 +212,6 @@ fn forward_model_events(
                 && window_sent.insert(extension_id)
             {
                 pending.queue(
-                    &server,
                     extension_id,
                     "windows",
                     event_name,
@@ -218,12 +226,11 @@ fn forward_model_events(
 fn fire_conformance_wake_timer(
     mut wakes: Query<(&crate::Id, &mut ConformanceWake)>,
     model: Single<&ExtensionModel>,
-    server: Option<Single<&ExtensionBridgeServer>>,
     mut pending: PendingEventDispatch,
 ) {
-    let Some(server) = server else {
+    if !pending.bridge.is_available() {
         return;
-    };
+    }
     let now = Instant::now();
     let mut queued = HashMap::new();
     for (id, mut wake) in &mut wakes {
@@ -239,7 +246,6 @@ fn fire_conformance_wake_timer(
             continue;
         };
         pending.queue(
-            &server,
             &id.0,
             CONFORMANCE_NAMESPACE,
             MODEL_CHANGED_EVENT,

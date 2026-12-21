@@ -1,93 +1,91 @@
 use std::collections::HashMap;
 
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::{MessageWriter, Single};
+
 use super::super::model::{ExtensionModel, ExtensionModelEvent};
 
-pub(super) struct ExtensionModelDiff<'a>(pub(super) &'a ExtensionModel);
+#[derive(SystemParam)]
+pub(super) struct ModelDiffWriter<'w, 's> {
+    current: Single<'w, 's, &'static mut ExtensionModel>,
+    events: MessageWriter<'w, ExtensionModelEvent>,
+}
 
-impl ExtensionModelDiff<'_> {
-    pub(super) fn events(&self, current: &ExtensionModel) -> Vec<ExtensionModelEvent> {
-        let old_windows = self
-            .0
-            .windows
-            .iter()
-            .map(|window| (window.id, window))
-            .collect::<HashMap<_, _>>();
-        let new_windows = current
-            .windows
-            .iter()
-            .map(|window| (window.id, window))
-            .collect::<HashMap<_, _>>();
-        let old_tabs = self
-            .0
-            .tabs
-            .iter()
-            .map(|tab| (tab.id, tab))
-            .collect::<HashMap<_, _>>();
-        let new_tabs = current
-            .tabs
-            .iter()
-            .map(|tab| (tab.id, tab))
-            .collect::<HashMap<_, _>>();
-        let mut events = Vec::new();
-        for old in &self.0.windows {
+impl ModelDiffWriter<'_, '_> {
+    pub(super) fn previous(&self) -> ExtensionModel {
+        (*self.current).clone()
+    }
+
+    pub(super) fn commit(&mut self, next: ExtensionModel) {
+        let old_windows: HashMap<_, _> = self.current.windows.iter().map(|w| (w.id, w)).collect();
+        let new_windows: HashMap<_, _> = next.windows.iter().map(|w| (w.id, w)).collect();
+        let old_tabs: HashMap<_, _> = self.current.tabs.iter().map(|t| (t.id, t)).collect();
+        let new_tabs: HashMap<_, _> = next.tabs.iter().map(|t| (t.id, t)).collect();
+        for old in &self.current.windows {
             if !new_windows.contains_key(&old.id) {
-                events.push(ExtensionModelEvent::WindowRemoved { window_id: old.id });
+                self.events
+                    .write(ExtensionModelEvent::WindowRemoved { window_id: old.id });
             }
         }
-        for new in &current.windows {
+        for new in &next.windows {
             match old_windows.get(&new.id) {
-                None => events.push(ExtensionModelEvent::WindowCreated(new.clone())),
+                None => {
+                    self.events
+                        .write(ExtensionModelEvent::WindowCreated(new.clone()));
+                }
                 Some(old)
-                    if old.left != new.left
-                        || old.top != new.top
-                        || old.width != new.width
-                        || old.height != new.height =>
+                    if (old.left, old.top, old.width, old.height)
+                        != (new.left, new.top, new.width, new.height) =>
                 {
-                    events.push(ExtensionModelEvent::WindowBoundsChanged(new.clone()));
+                    self.events
+                        .write(ExtensionModelEvent::WindowBoundsChanged(new.clone()));
                 }
                 Some(_) => {}
             }
         }
         let old_focused = self
-            .0
+            .current
             .windows
             .iter()
-            .find(|window| window.focused)
-            .map_or(-1, |window| window.id);
-        let new_focused = current
-            .windows
-            .iter()
-            .find(|window| window.focused)
-            .map_or(-1, |window| window.id);
+            .find(|w| w.focused)
+            .map_or(-1, |w| w.id);
+        let new_focused = next.windows.iter().find(|w| w.focused).map_or(-1, |w| w.id);
         if old_focused != new_focused {
-            events.push(ExtensionModelEvent::WindowFocusChanged {
+            self.events.write(ExtensionModelEvent::WindowFocusChanged {
                 window_id: new_focused,
             });
         }
-        for old in &self.0.tabs {
+        for old in &self.current.tabs {
             if !new_tabs.contains_key(&old.id) {
-                events.push(ExtensionModelEvent::TabRemoved {
+                self.events.write(ExtensionModelEvent::TabRemoved {
                     tab_id: old.id,
                     window_id: old.window_id,
                 });
             }
         }
-        for new in &current.tabs {
+        for new in &next.tabs {
             match old_tabs.get(&new.id) {
-                None => events.push(ExtensionModelEvent::TabCreated(new.clone())),
-                Some(old) if *old != new => events.push(ExtensionModelEvent::TabUpdated {
-                    old: (*old).clone(),
-                    new: new.clone(),
-                }),
+                None => {
+                    self.events
+                        .write(ExtensionModelEvent::TabCreated(new.clone()));
+                }
+                Some(old) if *old != new => {
+                    self.events.write(ExtensionModelEvent::TabUpdated {
+                        old: (*old).clone(),
+                        new: new.clone(),
+                    });
+                }
                 Some(_) => {}
             }
             if new.active && !old_tabs.get(&new.id).is_some_and(|old| old.active) {
-                events.push(ExtensionModelEvent::TabActivated {
+                self.events.write(ExtensionModelEvent::TabActivated {
                     tab_id: new.id,
                     window_id: new.window_id,
                 });
             }
         }
-        events
+        if **self.current != next {
+            **self.current = next;
+        }
     }
 }

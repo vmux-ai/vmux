@@ -48,13 +48,19 @@ fn despawning_monitor_keeps_linked_window() {
 
 #[test]
 fn off_all_monitors_detects_stranded_window() {
-    let monitor = IRect::from_corners(IVec2::ZERO, IVec2::new(1920, 1080));
     let stranded = IRect::from_corners(IVec2::new(5000, 5000), IVec2::new(6280, 5720));
     let overlapping = IRect::from_corners(IVec2::new(100, 100), IVec2::new(1380, 820));
 
-    assert!(MonitorBounds::off_all_monitors(stranded, &[monitor]));
-    assert!(!MonitorBounds::off_all_monitors(overlapping, &[monitor]));
-    assert!(MonitorBounds::off_all_monitors(stranded, &[]));
+    let mut empty = World::new();
+    let mut empty_state = SystemState::<LiveMonitors>::new(&mut empty);
+    assert!(empty_state.get(&empty).unwrap().off_all(stranded));
+
+    let mut world = World::new();
+    world.spawn(test_monitor(0, 0, 1920, 1080));
+    let mut state = SystemState::<LiveMonitors>::new(&mut world);
+    let monitors = state.get(&world).unwrap();
+    assert!(monitors.off_all(stranded));
+    assert!(!monitors.off_all(overlapping));
 }
 
 #[test]

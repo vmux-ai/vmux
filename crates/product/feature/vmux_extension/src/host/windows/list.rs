@@ -12,9 +12,8 @@ use super::read::WindowRead;
 use super::resolve::WindowLookup;
 use super::{
     FALLBACK_HOST_WINDOW_ID, LastFocusedExtensionWindow, VirtualExtensionWindow, VirtualPopupUrl,
-    VirtualWindowHost, VirtualWindowOwner, VirtualWindowSnapshot, VirtualWindowTabSync,
-    VirtualWindowTabView, VirtualWindowTabs, VirtualWindowUrls, VirtualWindowView,
-    WindowQueryOptions,
+    VirtualWindowHost, VirtualWindowOwner, VirtualWindowSnapshot, VirtualWindowTabsAccess,
+    VirtualWindowUrls, WindowQueryOptions,
 };
 
 pub(super) struct ListPlugin;
@@ -84,7 +83,7 @@ fn get_last_focused(
 fn get_all(
     requests: Query<(Entity, &ExtensionRequest, &GetAllMethod), Added<GetAllMethod>>,
     model: Single<&ExtensionModel>,
-    mut windows: Query<
+    windows: Query<
         (
             Entity,
             &ExtensionWindowId,
@@ -92,11 +91,11 @@ fn get_all(
             Option<&VirtualWindowHost>,
             &VirtualWindowUrls,
             Option<&VirtualPopupUrl>,
-            &mut VirtualWindowTabs,
             Option<&VirtualWindowOwner>,
         ),
         With<VirtualExtensionWindow>,
     >,
+    mut tabs: VirtualWindowTabsAccess,
     mut commands: Commands,
 ) {
     for (entity, pending, method) in &requests {
@@ -104,7 +103,7 @@ fn get_all(
         let caller_id = pending.request.caller_context.extension_id();
         let mut ordered: Vec<_> = windows
             .iter()
-            .filter(|(_, _, _, _, _, _, _, owner)| owner.is_some_and(|owner| owner.0 == caller_id))
+            .filter(|(_, _, _, _, _, _, owner)| owner.is_some_and(|owner| owner.0 == caller_id))
             .map(|(entity, wid, ..)| (wid.0, entity))
             .collect();
         ordered.sort_unstable_by_key(|(id, _)| *id);
@@ -112,12 +111,12 @@ fn get_all(
         let mut focused_hosts = HashSet::new();
         let mut virtual_values = Vec::new();
         for (_, window_entity) in ordered {
-            let Ok((_, wid, snapshot, host, urls, popup_url, mut tabs, _)) =
-                windows.get_mut(window_entity)
+            let Ok((_, wid, snapshot, host, urls, popup_url, _)) = windows.get(window_entity)
             else {
                 continue;
             };
-            VirtualWindowTabSync(&mut tabs).refresh(
+            tabs.refresh(
+                window_entity,
                 wid.0,
                 &urls.0,
                 popup_url.is_some(),
@@ -129,11 +128,10 @@ fn get_all(
             {
                 focused_hosts.insert(host.0);
             }
-            let materialized = ExtensionWindowSnapshot::from((VirtualWindowView(snapshot), wid.0));
-            if VirtualWindowView::matches_type(&materialized, Some(options)) {
-                virtual_values.push(VirtualWindowView::disclosed_value(
-                    &materialized,
-                    VirtualWindowTabView(&tabs).snapshots(&model),
+            let materialized = ExtensionWindowSnapshot::from((snapshot, wid.0));
+            if options.matches_window(&materialized) {
+                virtual_values.push(materialized.disclosed_value(
+                    tabs.snapshots(window_entity, &model),
                     options.populate,
                     &pending.request,
                     &pending.authorization,
@@ -142,22 +140,21 @@ fn get_all(
         }
         let mut values = Vec::new();
         for window in &model.windows {
-            if !VirtualWindowView::matches_type(window, Some(options)) {
+            if !options.matches_window(window) {
                 continue;
             }
             let mut window = window.clone();
             if focused_hosts.contains(&window.id) {
                 window.focused = true;
             }
-            let mut tabs = Vec::new();
+            let mut window_tabs = Vec::new();
             for tab in &model.tabs {
                 if tab.window_id == window.id && !claimed.contains(&tab.id) {
-                    tabs.push(tab.clone());
+                    window_tabs.push(tab.clone());
                 }
             }
-            values.push(VirtualWindowView::disclosed_value(
-                &window,
-                tabs,
+            values.push(window.disclosed_value(
+                window_tabs,
                 options.populate,
                 &pending.request,
                 &pending.authorization,

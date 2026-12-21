@@ -14,8 +14,8 @@ use vmux_layout::tab::Tab;
 
 use super::bridge_page::ExtensionBridgeWebview;
 use super::model::{
-    ExtensionIdCounter, ExtensionIdSequence, ExtensionModel, ExtensionModelEvent, ExtensionPopup,
-    ExtensionTabId, ExtensionTabSnapshot, ExtensionWindowId,
+    ExtensionIdSequence, ExtensionModel, ExtensionModelEvent, ExtensionPopup, ExtensionTabId,
+    ExtensionTabSnapshot, ExtensionWindowId,
 };
 use candidate::{PageCandidate, ProjectedTab, WindowCandidate};
 
@@ -133,24 +133,23 @@ fn assign_ids(
     mut commands: Commands,
 ) {
     for entity in &windows {
-        commands
-            .entity(entity)
-            .insert(ExtensionIdCounter(&mut sequence).next_window());
+        let id = ExtensionWindowId(sequence.next_window);
+        sequence.next_window += 1;
+        commands.entity(entity).insert(id);
     }
     for entity in &tabs {
-        commands
-            .entity(entity)
-            .insert(ExtensionIdCounter(&mut sequence).next_tab());
+        let id = ExtensionTabId(sequence.next_tab);
+        sequence.next_tab += 1;
+        commands.entity(entity).insert(id);
     }
 }
 
 fn rebuild_model(
     projection: ProjectionData,
     focused_stack: FocusedStack,
-    mut current: Single<&mut ExtensionModel>,
-    mut events: MessageWriter<ExtensionModelEvent>,
+    mut diff_writer: diff::ModelDiffWriter,
 ) {
-    let previous = (**current).clone();
+    let previous = diff_writer.previous();
     let focused_stack = focused_stack.as_ref().and_then(|focused| focused.stack);
     let windows = projection.windows();
     let primary_window = windows
@@ -208,12 +207,7 @@ fn rebuild_model(
     let mut windows = projected_windows;
     projection.append_browser_popups(&mut windows, &mut tabs);
     let model = ExtensionModel { windows, tabs };
-    for event in diff::ExtensionModelDiff(&previous).events(&model) {
-        events.write(event);
-    }
-    if previous != model {
-        **current = model;
-    }
+    diff_writer.commit(model);
 }
 
 impl ProjectionData<'_, '_> {

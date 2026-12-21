@@ -19,7 +19,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 pub use diff::GitDiffSource;
 pub use read::SourceIdentity as RepositorySource;
-pub use repository::{GitError, GitRepository};
+pub use repository::GitError;
 pub use repository_provision::{
     RepositoryProvisionCompleted, RepositoryProvisionOperation, RepositoryProvisionRequest,
 };
@@ -142,10 +142,26 @@ fn config_edit_request(
         .and_then(|stack| child_of.get(stack.parent()).ok())
         .map(|pane| PageOpenTarget::NewStackInPane(pane.parent()))
         .unwrap_or(PageOpenTarget::ActiveStack);
-    let repository = GitRepository::at(trigger.event().payload.repo_root.clone());
+    let repo_root = std::path::PathBuf::from(trigger.event().payload.repo_root.clone());
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     let Some(task) = GitRuntimeOps(&runtime).spawn(wake, move || {
-        repository::GitRepositoryIgnore(&repository).config_path()
+        let (stdout, stderr, ok) = crate::driver::GitCommand::read(
+            &repo_root,
+            &[
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-path",
+                "config",
+            ],
+        )?;
+        if !ok {
+            return Err(crate::driver::GitCommand::error(&stdout, &stderr));
+        }
+        let path = stdout.trim();
+        if path.is_empty() {
+            return Err(GitError("git config path is empty".to_string()));
+        }
+        Ok(std::path::PathBuf::from(path))
     }) else {
         return;
     };

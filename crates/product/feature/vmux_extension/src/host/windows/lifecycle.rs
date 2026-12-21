@@ -12,10 +12,9 @@ use super::super::model::{ExtensionModel, ExtensionTabId, ExtensionWindowId};
 use super::super::project::ExtensionProjectionSet;
 use super::super::{DrainBridgeSet, SyncWindowsSet};
 use super::{
-    CloseExtensionWindowRequest, CloseWindowMatch, ExtensionWindowSequence,
-    LastFocusedExtensionWindow, OpenExtensionWindowRequest, UpdateHostWindowRequest,
-    VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowTabSync, VirtualWindowTabs,
-    VirtualWindowUrls, WindowRequestSet,
+    CloseExtensionWindowRequest, ExtensionWindowSequence, LastFocusedExtensionWindow,
+    OpenExtensionWindowRequest, UpdateHostWindowRequest, VirtualExtensionWindow, VirtualPopupUrl,
+    VirtualWindowTabsAccess, VirtualWindowUrls, WindowRequestSet, WindowUrlMatch,
 };
 
 pub(super) struct LifecyclePlugin;
@@ -113,7 +112,10 @@ fn route_close(
         if targets.is_empty() {
             for (entity, metadata, _) in &stacks {
                 if metadata.url.starts_with("chrome-extension://")
-                    && CloseWindowMatch(request).matches_document(&metadata.url)
+                    && request
+                        .urls
+                        .iter()
+                        .any(|expected| WindowUrlMatch(expected).same_document(&metadata.url))
                 {
                     targets.insert(entity);
                 }
@@ -124,7 +126,10 @@ fn route_close(
                 .iter()
                 .filter(|(_, metadata, _)| {
                     metadata.url.starts_with("chrome-extension://")
-                        && CloseWindowMatch(request).matches_page(&metadata.url)
+                        && request
+                            .urls
+                            .iter()
+                            .any(|expected| WindowUrlMatch(expected).page_matches(&metadata.url))
                 })
                 .max_by_key(|(_, _, activated)| activated.map_or(0, |activated| activated.0))
                 .map(|(entity, _, _)| entity)
@@ -139,16 +144,16 @@ fn route_close(
 
 fn sync(
     model: Single<Ref<ExtensionModel>>,
-    mut windows: Query<
+    windows: Query<
         (
             Entity,
             &ExtensionWindowId,
             &VirtualWindowUrls,
             Option<&VirtualPopupUrl>,
-            &mut VirtualWindowTabs,
         ),
         With<VirtualExtensionWindow>,
     >,
+    mut tabs: VirtualWindowTabsAccess,
 ) {
     if !model.is_changed() {
         return;
@@ -160,10 +165,11 @@ fn sync(
     ordered.sort_unstable_by_key(|(id, _)| *id);
     let mut claimed = HashSet::new();
     for (_, entity) in ordered {
-        let Ok((_, wid, urls, popup_url, mut tabs)) = windows.get_mut(entity) else {
+        let Ok((_, wid, urls, popup_url)) = windows.get(entity) else {
             continue;
         };
-        VirtualWindowTabSync(&mut tabs).refresh(
+        tabs.refresh(
+            entity,
             wid.0,
             &urls.0,
             popup_url.is_some(),

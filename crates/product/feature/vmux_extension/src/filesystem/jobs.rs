@@ -1,4 +1,5 @@
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Cwd, OperationBundle};
 use vmux_job::Job;
 
@@ -10,16 +11,19 @@ use super::{FileStore, MaterializeRequest};
 #[derive(Resource, Default)]
 pub(super) struct Clock(pub(super) u64);
 
-pub(super) struct ClockTick<'a>(pub(super) &'a mut Clock);
+#[derive(SystemParam)]
+pub(super) struct QueueClock<'w> {
+    clock: ResMut<'w, Clock>,
+}
 
-impl ClockTick<'_> {
+impl QueueClock<'_> {
     pub(super) fn next(&mut self) -> u64 {
-        self.0.0 = self
-            .0
+        self.clock.0 = self
+            .clock
             .0
             .checked_add(1)
             .expect("extension IO order exhausted");
-        self.0.0
+        self.clock.0
     }
 }
 
