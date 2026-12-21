@@ -11,6 +11,7 @@ categories = ["authentication", "gui"]
 [features]
 default = []
 local = ["dep:rusqlite"]
+profile-binding = ["local", "vmux_ecs/headless-host"]
 cloud = ["dep:quinn", "dep:tokio", "dep:vmux_transport", "dep:vmux_feature", "vmux_feature/http", "dep:vmux_api"]
 
 profile-sync = ["cloud", "local"]

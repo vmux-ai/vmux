@@ -10312,6 +10312,7 @@ dependencies = [
  "vmux_feature",
  "vmux_flex",
  "vmux_git",
+ "vmux_i18n",
  "vmux_job",
  "vmux_layout",
  "vmux_path",
@@ -10323,7 +10324,6 @@ dependencies = [
  "vmux_team",
  "vmux_tool",
  "vmux_transport",
- "vmux_ui",
 ]
 
 [[package]]
@@ -10414,6 +10414,7 @@ dependencies = [
  "vmux_quic",
  "vmux_remote",
  "vmux_runner",
+ "vmux_sdk",
  "vmux_service",
  "vmux_session",
  "vmux_setting",
@@ -10476,11 +10477,11 @@ dependencies = [
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
+ "vmux_i18n",
  "vmux_menu",
  "vmux_path",
  "vmux_setting",
  "vmux_tool",
- "vmux_ui",
 ]
 
 [[package]]
@@ -10690,6 +10691,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_demo"
+version = "0.0.35"
+dependencies = [
+ "base64",
+ "bevy_app",
+ "bevy_ecs",
+ "flate2",
+ "libc",
+ "ron",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "vmux_ecs",
+ "vmux_job",
+ "vmux_path",
+ "vmux_profile",
+]
+
+[[package]]
 name = "vmux_desktop"
 version = "0.0.35"
 dependencies = [
@@ -10715,6 +10736,7 @@ dependencies = [
  "vmux_ecs",
  "vmux_editor",
  "vmux_flex",
+ "vmux_i18n",
  "vmux_input",
  "vmux_job",
  "vmux_layout",
@@ -10727,7 +10749,6 @@ dependencies = [
  "vmux_simulator",
  "vmux_tool",
  "vmux_tui_app",
- "vmux_ui",
  "vmux_window",
 ]
 
@@ -10757,6 +10778,7 @@ dependencies = [
  "tar",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
+ "vmux_demo",
  "vmux_ecs",
  "vmux_feature",
  "vmux_job",
@@ -11072,6 +11094,18 @@ dependencies = [
  "vmux_runner",
  "vmux_task",
  "webpki-roots",
+]
+
+[[package]]
+name = "vmux_i18n"
+version = "0.0.35"
+dependencies = [
+ "fluent-bundle",
+ "sys-locale",
+ "tracing",
+ "unic-langid",
+ "vmux_api",
+ "vmux_path",
 ]
 
 [[package]]
@@ -11672,6 +11706,7 @@ dependencies = [
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
+ "vmux_i18n",
  "vmux_input",
  "vmux_layout",
  "vmux_page",
@@ -12059,22 +12094,20 @@ dependencies = [
  "dioxus",
  "dioxus-html",
  "dioxus-ssr",
- "fluent-bundle",
  "gloo-timers",
  "js-sys",
- "libc",
  "rkyv",
  "serde",
  "serde_json",
  "sha2",
  "syntect",
- "sys-locale",
  "tokio",
  "tracing",
  "two-face",
  "unic-langid",
  "vmux_api",
  "vmux_ecs",
+ "vmux_i18n",
  "vmux_markdown",
 ]
 

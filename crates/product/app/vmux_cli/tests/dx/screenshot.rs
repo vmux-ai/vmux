@@ -1,11 +1,16 @@
+#[cfg(feature = "demo")]
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::Command;
+#[cfg(feature = "demo")]
+use std::process::Output;
 
+#[cfg(feature = "demo")]
 struct ScreenshotWorkspace {
     directory: tempfile::TempDir,
     root: PathBuf,
 }
 
+#[cfg(feature = "demo")]
 impl ScreenshotWorkspace {
     fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
@@ -80,6 +85,7 @@ fn dx_screenshot_help_describes_studio_options() {
     }
 }
 
+#[cfg(feature = "demo")]
 #[test]
 fn dx_screenshot_list_presets_prints_catalog_without_capturing() {
     let workspace = ScreenshotWorkspace::new();
@@ -128,6 +134,7 @@ fn dx_screenshot_list_presets_prints_catalog_without_capturing() {
     assert_eq!(rows, expected, "unexpected catalog:\n{stdout}");
 }
 
+#[cfg(feature = "demo")]
 #[test]
 fn dx_screenshot_rejects_invalid_option_combinations_before_capture() {
     let workspace = ScreenshotWorkspace::new();

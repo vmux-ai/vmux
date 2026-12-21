@@ -5,9 +5,9 @@ use bevy::prelude::*;
 use vmux_command::{
     BindCommands, CommandDefinition, CommandDefinitionOps, CommandShortcutsOps, ResolvedLocale,
 };
+use vmux_i18n::{DEFAULT_LOCALE, Locale, TranslationValue};
 use vmux_menu::{About, Entry, MenuBar, Predefined, Separator, Submenu};
 use vmux_setting::SettingsLoadSet;
-use vmux_ui::i18n::{DEFAULT_LOCALE, Locale, TranslationValue};
 
 #[cfg(feature = "tray")]
 use super::QuitAppMenuEntry;

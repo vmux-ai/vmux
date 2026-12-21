@@ -8,8 +8,6 @@ pub(crate) mod cli_package;
 pub(crate) mod compiler_lint;
 #[cfg(feature = "development")]
 pub(crate) mod debug;
-#[cfg(feature = "development")]
-pub(crate) mod demo;
 pub(crate) mod fs;
 #[cfg(feature = "development")]
 pub(crate) mod native;
@@ -22,8 +20,6 @@ pub(crate) mod product;
 pub(crate) mod repository;
 #[cfg(feature = "development")]
 pub(crate) mod reset;
-#[cfg(feature = "development")]
-pub(crate) mod screenshot;
 #[cfg(feature = "development")]
 pub(crate) mod setup;
 #[cfg(all(test, feature = "development"))]
