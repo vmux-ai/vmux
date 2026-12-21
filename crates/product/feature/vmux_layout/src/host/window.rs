@@ -1,5 +1,6 @@
 use crate::{
     LayoutStartupSet, TabLayoutSpawnContent, TabLayoutSpawnRequest,
+    platform::{Host, LayoutPlatform},
     settings::LayoutSettings,
     side_sheet::{SideSheet, SideSheetPosition},
     tab::Tab,
@@ -127,11 +128,7 @@ pub struct WindowBackground(pub Color);
 
 impl Default for WindowBackground {
     fn default() -> Self {
-        if cfg!(target_os = "macos") {
-            Self(Color::NONE)
-        } else {
-            Self(Color::BLACK)
-        }
+        Self(Host::default_window_background())
     }
 }
 

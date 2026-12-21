@@ -1,5 +1,4 @@
 use std::fs::File;
-use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -164,7 +163,7 @@ impl From<(&StorageRoot, &CheckoutInfo)> for StorageDirectory {
             .or_else(|| repository.root.file_name())
             .and_then(|name| name.to_str())
             .unwrap_or("repository");
-        let digest = Sha256::digest(repository.common_dir.as_os_str().as_bytes());
+        let digest = Sha256::digest(repository.common_dir.as_os_str().as_encoded_bytes());
         let hash = format!("{digest:x}");
         Self(storage.0.join(format!(
             "{}-{}",

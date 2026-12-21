@@ -1,9 +1,6 @@
 use bevy::prelude::*;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
-use std::os::fd::AsRawFd;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,6 +8,8 @@ use vmux_git::worktree::{CheckoutInfo, WorktreeCommand};
 use vmux_job::blocking::Lane;
 use vmux_job::process::{BoundedOutput, BoundedProcess, BoundedProcessOptions, ProcessError};
 use vmux_job::{Job, JobPlugin};
+
+use crate::platform::{Host, LayoutPlatform};
 
 pub(crate) struct IoPlugin;
 
@@ -187,18 +186,10 @@ impl Job for Acquire {
             .truncate(false)
             .open(self.0.join("vmux-worktrees.lock"))
             .map_err(|error| error.to_string())?;
-        loop {
-            if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-                return Ok(Some(Arc::new(file)));
-            }
-            let error = std::io::Error::last_os_error();
-            if error.kind() == ErrorKind::Interrupted {
-                continue;
-            }
-            if error.kind() == ErrorKind::WouldBlock {
-                return Ok(None);
-            }
-            return Err(error.to_string());
+        if Host::try_lock_exclusive(&file).map_err(|error| error.to_string())? {
+            Ok(Some(Arc::new(file)))
+        } else {
+            Ok(None)
         }
     }
 }
@@ -300,8 +291,7 @@ impl Job for ReadFile {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Host::apply_regular_read_flags(&mut options);
         let file = options
             .open(&self.path)
             .map_err(|error| error.to_string())?;

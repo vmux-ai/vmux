@@ -5,9 +5,7 @@ use vmux_api::bookmark::{
     BookmarkFolderEditOpenRequest, BookmarkMenuRootRequest, BookmarkTextInputRequest,
 };
 use vmux_ecs::PageMetadata;
-#[cfg(not(target_os = "macos"))]
-use vmux_ui::components::context_menu::ContextMenuTrigger;
-use vmux_ui::components::context_menu::{ContextMenu, ContextMenuContent};
+use vmux_ui::components::context_menu::{ContextMenu, ContextMenuContent, ContextMenuTrigger};
 use vmux_ui::components::dropdown::{Dropdown, DropdownAlign, DropdownOption, DropdownPopup};
 use vmux_ui::components::icon::Icon;
 use vmux_ui::components::motion::Collapsible;
@@ -18,6 +16,7 @@ use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView, PageIconView};
 
 use crate::event::{BookmarkTreeState, BookmarkUiState, SideSheetSectionRequest};
+use crate::platform::{Host, LayoutPlatform};
 use drag::BookmarkDragTarget;
 pub(super) use drag::{BookmarkDragItem, BookmarkDragState};
 use entry::BookmarkEntry;
@@ -432,9 +431,7 @@ pub(super) fn SideSheetContextMenuContent(children: Element) -> Element {
 
 #[component]
 fn BookmarkContextMenu(on_open: EventHandler<()>, trigger: Element, menu: Element) -> Element {
-    #[cfg(target_os = "macos")]
-    {
-        let _ = menu;
+    if Host::uses_native_bookmark_context_menu() {
         return rsx! {
             div {
                 role: "button",
@@ -449,14 +446,10 @@ fn BookmarkContextMenu(on_open: EventHandler<()>, trigger: Element, menu: Elemen
             }
         };
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = on_open;
-        rsx! {
-            LayoutContextMenu {
-                ContextMenuTrigger { {trigger} }
-                {menu}
-            }
+    rsx! {
+        LayoutContextMenu {
+            ContextMenuTrigger { {trigger} }
+            {menu}
         }
     }
 }

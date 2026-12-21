@@ -1,4 +1,5 @@
 use super::Open;
+use crate::platform::{Host, LayoutPlatform};
 #[cfg(test)]
 use crate::settings::LayoutSettings;
 use bevy::prelude::*;
@@ -10,8 +11,9 @@ impl Plugin for SideSheetLayoutPlugin {
         app.register_stored::<SideSheetSectionsExpanded>()
             .register_type::<SideSheetPaneExpanded>()
             .add_systems(PostUpdate, sync_visibility.before(LayoutSystems::Layout));
-        #[cfg(target_os = "macos")]
-        app.add_plugins(super::window_buttons::WindowButtonsPlugin);
+        if Host::supports_window_buttons() {
+            app.add_plugins(super::window_buttons::WindowButtonsPlugin);
+        }
     }
 }
 
