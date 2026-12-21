@@ -26,7 +26,7 @@ pub enum VmuxPlugin {
     )]
     AccountCloud(vmux_account::cloud::AccountCloudPlugin),
     #[plugin(feature = "profile-account", desktop, requires(account_local, runtime))]
-    ProfileAccount(crate::profile_account::ProfileAccountPlugin),
+    ProfileAccount(vmux_account::ProfileBindingPlugin),
     #[plugin(feature = "cli", cli, mcp, requires(ecs))]
     CliTools(crate::VmuxToolPlugin),
     #[plugin(feature = "daemon", daemon, requires(ecs, release_flags))]

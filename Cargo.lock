@@ -10414,6 +10414,7 @@ dependencies = [
  "vmux_quic",
  "vmux_remote",
  "vmux_runner",
+ "vmux_sdk",
  "vmux_service",
  "vmux_session",
  "vmux_setting",

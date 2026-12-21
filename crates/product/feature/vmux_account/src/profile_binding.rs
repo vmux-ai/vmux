@@ -1,20 +1,24 @@
-use bevy_app::{App, Startup, Update};
+use std::net::IpAddr;
+
+use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories};
 use vmux_ecs::{Active, ProfileId, Ready};
 
-pub(crate) struct ProfileAccountPlugin;
+use crate::{Account, Owner, Profile, Root, Server, Set};
 
-impl bevy_app::Plugin for ProfileAccountPlugin {
+pub struct ProfileBindingPlugin;
+
+impl Plugin for ProfileBindingPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, configure)
-            .add_systems(Update, bind.in_set(vmux_account::Set::Publish));
+            .add_systems(Update, bind.in_set(Set::Publish));
     }
 }
 
 fn configure(
     profiles: Query<(&ActiveProfile, &ProfileDirectories)>,
-    roots: Query<(), With<vmux_account::Root>>,
+    roots: Query<(), With<Root>>,
     mut commands: Commands,
 ) {
     if !roots.is_empty() {
@@ -42,7 +46,7 @@ fn configure(
     };
     let default_port = if host == "localhost"
         || host
-            .parse::<std::net::IpAddr>()
+            .parse::<IpAddr>()
             .is_ok_and(|address| address.is_loopback())
     {
         8788
@@ -58,9 +62,9 @@ fn configure(
         default_port
     };
     commands.spawn((
-        vmux_account::Root::at(directories.0.shared_data(), profile.0.id()),
+        Root::at(directories.0.shared_data(), profile.0.id()),
         Active,
-        vmux_account::Server { host, port },
+        Server { host, port },
     ));
 }
 
@@ -71,17 +75,17 @@ type BoundProfiles<'w, 's> = Query<
         Entity,
         &'static ProfileId,
         &'static Name,
-        &'static vmux_account::Owner,
+        &'static Owner,
         Has<Active>,
     ),
-    With<vmux_account::Profile>,
+    With<Profile>,
 >;
 
 fn bind(
     roots: ReadyRoots,
-    accounts: Query<&ChildOf, With<vmux_account::Account>>,
+    accounts: Query<&ChildOf, With<Account>>,
     profiles: BoundProfiles,
-    mut active: Query<(&ActiveProfile, &mut Name), Without<vmux_account::Profile>>,
+    mut active: Query<(&ActiveProfile, &mut Name), Without<Profile>>,
     mut commands: Commands,
 ) {
     let Ok(root) = roots.single() else { return };
@@ -107,5 +111,63 @@ fn bind(
     }
 }
 
-type ReadyRoots<'w, 's> =
-    Query<'w, 's, Entity, (With<vmux_account::Root>, With<Active>, With<Ready>)>;
+type ReadyRoots<'w, 's> = Query<'w, 's, Entity, (With<Root>, With<Active>, With<Ready>)>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vmux_ecs::profile::{Profile as HostProfile, ProfilePaths};
+
+    #[test]
+    fn profile_binding_spawns_root_and_syncs_active_profile_label() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = HostProfile::named("personal");
+        let paths = ProfilePaths::at(profile.clone(), dir.path().to_path_buf());
+        let active_profile = ActiveProfile(profile);
+        let mut app = App::new();
+        app.add_plugins((crate::AccountPlugin, ProfileBindingPlugin));
+        let active_entity = app
+            .world_mut()
+            .spawn((
+                active_profile,
+                ProfileDirectories(paths),
+                Name::new("Initial"),
+            ))
+            .id();
+        app.update();
+
+        let world = app.world_mut();
+        let root = world
+            .query_filtered::<Entity, With<Root>>()
+            .single(world)
+            .unwrap();
+        let account = world.spawn((Account, ChildOf(root))).id();
+        let personal = world
+            .spawn((
+                Profile,
+                ProfileId("personal".into()),
+                Name::new("Personal Workspace"),
+                Owner(account),
+            ))
+            .id();
+        let other = world
+            .spawn((
+                Profile,
+                ProfileId("work".into()),
+                Name::new("Work"),
+                Owner(account),
+                Active,
+            ))
+            .id();
+        world.entity_mut(root).insert(Ready);
+
+        app.update();
+
+        assert_eq!(
+            app.world().get::<Name>(active_entity).unwrap().as_str(),
+            "Personal Workspace"
+        );
+        assert!(app.world().get::<Active>(personal).is_some());
+        assert!(app.world().get::<Active>(other).is_none());
+    }
+}
