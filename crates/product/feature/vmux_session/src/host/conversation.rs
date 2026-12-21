@@ -20,7 +20,7 @@ pub struct ChatConversationPlugin;
 
 impl Plugin for ChatConversationPlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(all(ui, host))]
+        #[cfg(all(ui, host, feature = "ui"))]
         app.add_plugins((
             crate::ui::ChatPage::plugin(),
             crate::ui::AgentOnboardingPage::plugin(),

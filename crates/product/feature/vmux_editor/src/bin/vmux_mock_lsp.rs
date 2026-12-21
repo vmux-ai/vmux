@@ -1,22 +1,15 @@
-#[cfg(not(target_os = "ios"))]
 use serde_json::{Value, json};
-#[cfg(not(target_os = "ios"))]
 use std::fs::OpenOptions;
-#[cfg(not(target_os = "ios"))]
 use std::io::{self, BufReader, Write};
-#[cfg(not(target_os = "ios"))]
 use vmux_ecs::event::DiagSeverity;
-#[cfg(not(target_os = "ios"))]
 use vmux_editor::lsp::framing::LspFrame;
 
-#[cfg(not(target_os = "ios"))]
 struct MockLsp {
     probe_uri: String,
     recording: bool,
     severity: DiagSeverity,
 }
 
-#[cfg(not(target_os = "ios"))]
 impl MockLsp {
     fn diagnostic(&self, uri: &str, message: String) -> Value {
         let severity = match self.severity {
@@ -116,39 +109,36 @@ impl MockLsp {
 }
 
 fn main() {
-    #[cfg(not(target_os = "ios"))]
-    {
-        let stdin = io::stdin();
-        let mut reader = BufReader::new(stdin.lock());
-        let mut stdout = io::stdout();
-        let recording = std::env::args().any(|arg| arg == "--record");
-        let mut record = if recording {
-            Some(
-                OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open("lsp-wire.jsonl")
-                    .expect("open LSP wire recording"),
-            )
-        } else {
-            None
-        };
-        let mut server = MockLsp {
-            probe_uri: String::new(),
-            recording,
-            severity: DiagSeverity::Error,
-        };
-        while let Ok(Some(frame)) = LspFrame::read(&mut reader) {
-            let msg = Value::from(frame);
-            if let Some(record) = &mut record {
-                let mut line = serde_json::to_vec(&msg).expect("encode LSP recording line");
-                line.push(b'\n');
-                record.write_all(&line).expect("record LSP message");
-            }
-            if !server.handle(msg, &mut stdout) {
-                break;
-            }
-            let _ = stdout.flush();
+    let stdin = io::stdin();
+    let mut reader = BufReader::new(stdin.lock());
+    let mut stdout = io::stdout();
+    let recording = std::env::args().any(|arg| arg == "--record");
+    let mut record = if recording {
+        Some(
+            OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("lsp-wire.jsonl")
+                .expect("open LSP wire recording"),
+        )
+    } else {
+        None
+    };
+    let mut server = MockLsp {
+        probe_uri: String::new(),
+        recording,
+        severity: DiagSeverity::Error,
+    };
+    while let Ok(Some(frame)) = LspFrame::read(&mut reader) {
+        let msg = Value::from(frame);
+        if let Some(record) = &mut record {
+            let mut line = serde_json::to_vec(&msg).expect("encode LSP recording line");
+            line.push(b'\n');
+            record.write_all(&line).expect("record LSP message");
         }
+        if !server.handle(msg, &mut stdout) {
+            break;
+        }
+        let _ = stdout.flush();
     }
 }

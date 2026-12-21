@@ -38,7 +38,7 @@ impl SessionPlatform for Host {
         true
     }
 
-    #[cfg(all(ui, feature = "app"))]
+    #[cfg(all(ui, feature = "ui"))]
     fn onboarding_setup_url() -> Option<&'static str> {
         Some("vmux://start/onboarding/agent")
     }

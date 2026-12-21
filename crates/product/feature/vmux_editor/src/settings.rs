@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 use vmux_feature::settings::SettingsSection;
 
 pub const EXPLORER_DEFAULT_WIDTH: u32 = vmux_api::editor::TreeWidth::DEFAULT;
@@ -9,10 +9,7 @@ pub const EXPLORER_MIN_WIDTH: u32 = vmux_api::editor::TreeWidth::MIN;
 pub const EXPLORER_MAX_WIDTH: u32 = vmux_api::editor::TreeWidth::MAX;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(
-    all(feature = "host", not(target_os = "ios")),
-    derive(bevy_ecs::prelude::Resource)
-)]
+#[cfg_attr(feature = "host", derive(bevy_ecs::prelude::Resource))]
 #[serde(default)]
 pub struct EditorSettings {
     pub keymap: vmux_api::editor::KeymapKind,
@@ -38,7 +35,7 @@ impl Default for EditorSettings {
     }
 }
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 impl SettingsSection for EditorSettings {
     const KEY: Option<&'static str> = Some("editor");
 
@@ -120,7 +117,7 @@ pub struct LspServerOverride {
     pub root_markers: Vec<String>,
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
     use vmux_api::editor::{KeymapKind, WordWrap};

@@ -12,26 +12,38 @@ categories = ["gui", "asynchronous"]
 default = ["app"]
 preferences = ["dep:vmux_job", "dep:vmux_path"]
 thumbnail = ["dep:base64", "dep:image"]
-app = [
+ui = [
+    "dep:base64",
+    "dep:chrono",
+    "dep:dioxus",
+    "dep:vmux_command",
+    "vmux_command?/ui",
+    "dep:vmux_markdown",
+    "dep:vmux_ui",
+    "vmux_ecs/ui",
+]
+host = [
     "vmux_feature/page-binding",
     "preferences",
     "thumbnail",
     "dep:bevy_tasks",
     "dep:bevy_time",
     "dep:chrono",
-    "dep:dioxus",
-    "dep:vmux_markdown",
-    "dep:vmux_window",
+    "dep:ignore",
     "dep:similar",
-    "vmux_ecs/clipboard",
     "dep:vmux_command",
+    "vmux_command?/host",
     "dep:vmux_git",
+    "dep:vmux_markdown",
     "dep:vmux_page",
     "dep:vmux_path",
     "dep:vmux_tool",
     "dep:vmux_ui",
+    "dep:vmux_window",
+    "vmux_ecs/clipboard",
     "vmux_ecs/host",
 ]
+app = ["host", "ui"]
 
 [lib]
 path = "src/lib.rs"
@@ -42,12 +54,16 @@ base64 = { version = "0.22", optional = true }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
+bevy_tasks = { workspace = true, optional = true }
+bevy_time = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
 dioxus = { version = "=0.7.9", default-features = false, features = [
     "minimal",
     "document",
     "mounted",
 ], optional = true }
+ignore = { version = "0.4", optional = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "tiff"], optional = true }
 vmux_markdown = { version = "=0.0.35", path = "../../../sdk/vmux_markdown", features = ["html"], optional = true }
 moonshine-save = { workspace = true }
 percent-encoding = "2"
@@ -61,21 +77,15 @@ unicode-segmentation = "1"
 url = { workspace = true }
 uuid = { workspace = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["contracts", "product", "store"] }
+vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job", optional = true }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = true }
-vmux_command = { version = "=0.0.35", path = "../vmux_command", optional = true }
+vmux_command = { version = "=0.0.35", path = "../vmux_command", default-features = false, optional = true }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
-vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", optional = true, features = ["product"] }
-vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["bevy", "product"] }
-
-[target.'cfg(not(target_os = "ios"))'.dependencies]
-bevy_tasks = { workspace = true, optional = true }
-bevy_time = { workspace = true, optional = true }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "tiff"], optional = true }
-ignore = "0.4"
-vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"], optional = true }
-vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
+vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", optional = true, features = ["product"] }
+vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"], optional = true }
+vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["bevy", "product"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
