@@ -13,6 +13,27 @@ pub struct TestHttpBridge {
     pub token: String,
 }
 
+impl TestHttpBridge {
+    fn request(method: Method, uri: &str, token: Option<&str>, body: Vec<u8>) -> HttpRequest {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            http::header::HOST,
+            HeaderValue::from_static("127.0.0.1:3030"),
+        );
+        if let Some(token) = token {
+            let value = HeaderValue::from_str(token).expect("valid token header");
+            headers.insert(HeaderName::from_static("x-vmux-token"), value);
+        }
+        HttpRequest {
+            method,
+            uri: uri.parse().expect("valid uri"),
+            headers,
+            body,
+            remote_addr: Some("127.0.0.1:42424".parse().unwrap()),
+        }
+    }
+}
+
 pub struct TestHttpApp<'a>(pub &'a mut TestApp);
 
 impl TestHttpApp<'_> {
@@ -31,14 +52,11 @@ impl TestHttpApp<'_> {
             self.0.app.add_plugins(WebPlugin::default());
         }
         let world = self.0.app.world_mut();
-        let page = world
-            .spawn(UiSurface::new(url, "Test HTTP Bridge", permissions).json())
-            .id();
-        let bridge_component = WebSessionOps::new(page, url);
-        let token = bridge_component.token.clone();
-        let bridge = world
-            .spawn((bridge_component, WebSessionOutbox::default()))
-            .id();
+        let surface = UiSurface::new(url, "Test HTTP Bridge", permissions).json();
+        let page = world.spawn(surface).id();
+        let session = WebSessionOps::new(page, url);
+        let token = session.token.clone();
+        let bridge = world.spawn((session, WebSessionOutbox::default())).id();
         self.0.app.update();
         TestHttpBridge {
             bridge,
@@ -76,23 +94,8 @@ impl TestHttpApp<'_> {
         token: Option<&str>,
         body: Vec<u8>,
     ) -> HttpResponse {
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            http::header::HOST,
-            HeaderValue::from_static("127.0.0.1:3030"),
-        );
-        if let Some(token) = token {
-            let value = HeaderValue::from_str(token).expect("valid token header");
-            headers.insert(HeaderName::from_static("x-vmux-token"), value);
-        }
         let (responder, mut rx) = HttpReply::channel();
-        let request = HttpRequest {
-            method,
-            uri: uri.parse().expect("valid uri"),
-            headers,
-            body,
-            remote_addr: Some("127.0.0.1:42424".parse().unwrap()),
-        };
+        let request = TestHttpBridge::request(method, uri, token, body);
         let mut entity = self.0.app.world_mut().spawn((request, responder));
         if let Some(parent) = bridge {
             entity.insert(ChildOf(parent));
