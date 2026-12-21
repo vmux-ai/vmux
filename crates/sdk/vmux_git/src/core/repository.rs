@@ -1,7 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsString;
-#[cfg(unix)]
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
@@ -13,6 +10,7 @@ use crate::event::{
     FileGitBranch, FileStatus, GitBranchEntry, GitBranchFileEntry, GitCatalog, GitCommitEntry,
     GitFileStatus, GitPathChange, GitStashEntry, GitTagEntry,
 };
+use crate::platform::{GitPlatform, Host};
 
 use catalog::CatalogPage;
 #[cfg(feature = "host")]
@@ -407,14 +405,7 @@ impl GitRepositoryCmd<'_> {
     }
 
     fn index_text(self, target: &Path) -> Result<String, GitError> {
-        #[cfg(unix)]
-        let spec = {
-            let mut bytes = vec![b':'];
-            bytes.extend_from_slice(target.as_os_str().as_bytes());
-            OsString::from_vec(bytes)
-        };
-        #[cfg(not(unix))]
-        let spec = OsString::from(format!(":{}", target.to_string_lossy()));
+        let spec = Host::index_path_spec(target);
 
         let mut command = GitCommand::command(&self.0.0);
         command.arg("show").arg(spec);

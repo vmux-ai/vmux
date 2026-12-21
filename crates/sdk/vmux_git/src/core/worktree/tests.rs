@@ -1,4 +1,7 @@
+#[cfg(unix)]
 use std::fs::OpenOptions;
+#[cfg(unix)]
+use std::os::fd::AsRawFd;
 
 use super::*;
 use crate::core::repository::test_repo;
@@ -567,6 +570,7 @@ fn common_dir_identifies_repository_across_worktrees() {
     assert!(CheckoutInfo::try_from(not_repo.path()).is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn worktree_mutation_lock_is_shared_across_checkouts() {
     let repo = test_repo::init();

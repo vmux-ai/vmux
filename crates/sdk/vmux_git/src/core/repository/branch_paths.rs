@@ -1,7 +1,5 @@
 use std::collections::HashSet;
-use std::ffi::OsString;
 use std::io::{Seek, SeekFrom};
-use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -18,7 +16,7 @@ impl GitRepositoryOps<'_> {
     ) -> Result<DiffSource, GitError> {
         let paths = paths
             .iter()
-            .map(|path| PathBuf::from(OsString::from_vec(path.clone())))
+            .map(|path| GitCommand::path_from_bytes(path))
             .collect::<Vec<_>>();
         self.branch_diff_source_for_paths_at(reference, Path::new(""), &paths)
     }
@@ -31,7 +29,7 @@ impl GitRepositoryOps<'_> {
     ) -> Result<DiffSource, GitError> {
         let paths = paths
             .iter()
-            .map(|path| PathBuf::from(OsString::from_vec(path.clone())))
+            .map(|path| GitCommand::path_from_bytes(path))
             .collect::<Vec<_>>();
         let mut file = tempfile::NamedTempFile::new()
             .map_err(|error| GitError(format!("failed to create diff spool: {error}")))?;
@@ -82,14 +80,8 @@ impl GitRepositoryOps<'_> {
         let mut command = GitCommand::command(&self.0.0);
         command
             .env("GIT_LITERAL_PATHSPECS", "1")
-            .arg("ls-files")
-            .arg("--others")
-            .arg("--exclude-standard")
-            .arg("-z")
-            .arg("--");
-        for path in paths {
-            command.arg(path);
-        }
+            .args(["ls-files", "--others", "--exclude-standard", "-z", "--"])
+            .args(paths);
         let output = GitCommand::output(&mut command)?;
         if !output.status.success() {
             return Err(GitCommand::error(

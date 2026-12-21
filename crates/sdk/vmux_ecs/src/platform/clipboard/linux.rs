@@ -1,16 +1,21 @@
-use tracing::warn;
-
 use std::io::Write;
+use std::path::Path;
 use std::process::{Command, Stdio};
 
-impl super::Clipboard {
-    pub fn write_blocking(text: &str) -> bool {
+use tracing::warn;
+
+use super::ClipboardPlatform;
+
+pub(crate) struct Host;
+
+impl ClipboardPlatform for Host {
+    fn write_blocking(text: &str) -> bool {
         let candidates: &[(&str, &[&str])] = &[
             ("/usr/bin/wl-copy", &[]),
             ("/usr/bin/xclip", &["-selection", "clipboard"]),
         ];
         for (bin, args) in candidates {
-            if std::path::Path::new(bin).exists() {
+            if Path::new(bin).exists() {
                 match Command::new(bin)
                     .args(*args)
                     .stdin(Stdio::piped())
@@ -35,13 +40,13 @@ impl super::Clipboard {
         false
     }
 
-    pub fn read_text() -> Option<String> {
+    fn read_text() -> Option<String> {
         let candidates: &[(&str, &[&str])] = &[
             ("/usr/bin/wl-paste", &[]),
             ("/usr/bin/xclip", &["-selection", "clipboard", "-o"]),
         ];
         for (bin, args) in candidates {
-            if std::path::Path::new(bin).exists()
+            if Path::new(bin).exists()
                 && let Ok(output) = Command::new(bin).args(*args).output()
                 && output.status.success()
             {
@@ -51,19 +56,19 @@ impl super::Clipboard {
         None
     }
 
-    pub fn has_image() -> bool {
+    fn has_image() -> bool {
         false
     }
 
-    pub fn read_image_png() -> Option<Vec<u8>> {
+    fn read_image_png() -> Option<Vec<u8>> {
         None
     }
 
-    pub fn read_image_tiff() -> Option<Vec<u8>> {
+    fn read_image_tiff() -> Option<Vec<u8>> {
         None
     }
 
-    pub fn image_file_path() -> Option<String> {
+    fn image_file_path() -> Option<String> {
         None
     }
 }

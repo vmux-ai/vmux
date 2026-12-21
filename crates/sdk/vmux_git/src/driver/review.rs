@@ -1,11 +1,11 @@
 use std::io::{ErrorKind, Read, Write};
-#[cfg(unix)]
-use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use vmux_job::blocking::BlockingCancellation;
+
+use crate::platform::{GitPlatform, Host};
 
 pub(crate) struct GitReviewDriver;
 
@@ -70,13 +70,7 @@ impl GitReviewDriver {
     }
 
     fn kill_group(child: &mut Child) {
-        #[cfg(unix)]
-        {
-            let pid = child.id() as libc::pid_t;
-            if pid > 0 {
-                let _ = unsafe { libc::killpg(pid, libc::SIGKILL) };
-            }
-        }
+        Host::kill_process_group(child);
         let _ = child.kill();
         let _ = child.wait();
     }
@@ -86,8 +80,7 @@ impl GitReviewDriver {
         payload: Option<&str>,
         timeout: Duration,
     ) -> Result<Vec<u8>, String> {
-        #[cfg(unix)]
-        command.process_group(0);
+        Host::configure_process_group(&mut command);
         let mut child = command
             .spawn()
             .map_err(|error| format!("failed to launch gh CLI: {error}"))?;

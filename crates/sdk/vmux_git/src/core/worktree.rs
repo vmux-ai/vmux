@@ -1,8 +1,8 @@
 use std::fs::File;
-use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
 use crate::core::repository::{GitCommand, GitError};
+use crate::platform::{GitPlatform, Host};
 
 pub(crate) use branches::SubmoduleCheckout;
 pub use branches::{BaseRef, BranchChange, BranchHolder};
@@ -59,7 +59,7 @@ struct RepositoryWorktreeLock(File);
 
 impl Drop for RepositoryWorktreeLock {
     fn drop(&mut self) {
-        let _ = unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
+        Host::unlock_worktree_file(&self.0);
     }
 }
 

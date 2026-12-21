@@ -220,6 +220,8 @@ mod core;
 mod driver;
 #[cfg(all(not(target_os = "ios"), feature = "host"))]
 mod host;
+#[cfg(not(target_os = "ios"))]
+mod platform;
 
 #[cfg(test)]
 mod tests {
