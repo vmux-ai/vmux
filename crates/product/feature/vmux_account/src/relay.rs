@@ -32,12 +32,18 @@ impl bevy_app::Plugin for RelayAssertionPlugin {
 }
 
 #[derive(Component, Clone, PartialEq, Eq)]
+#[relationship(relationship_target = RelayAssertions)]
 pub struct RelayAssertion {
-    pub account_id: Uuid,
+    #[relationship]
+    pub account: Entity,
     pub device_id: Uuid,
     pub compact: String,
-    pub refresh_at: Instant,
+    pub refresh_at: Option<Instant>,
 }
+
+#[derive(Component)]
+#[relationship_target(relationship = RelayAssertion)]
+pub struct RelayAssertions(Vec<Entity>);
 
 impl RelayAssertion {
     const MIN_REFRESH_SECONDS: u64 = 60;
@@ -141,8 +147,7 @@ fn retire(
         if has_assertion && current.context(root).is_none() {
             commands
                 .entity(root)
-                .remove::<RelayAssertion>()
-                .remove::<RelayAssertionUnavailable>();
+                .remove::<(RelayAssertion, RelayAssertionUnavailable)>();
         }
     }
     for (entity, owner, context, server, certificate) in &peers {
@@ -159,8 +164,7 @@ fn retire(
         }
         commands.entity(entity).despawn();
         if let Ok(mut root) = commands.get_entity(owner.parent()) {
-            root.remove::<RelayAssertion>()
-                .remove::<RelayAssertionUnavailable>();
+            root.remove::<(RelayAssertion, RelayAssertionUnavailable)>();
         }
     }
 }
@@ -407,10 +411,10 @@ fn receive(
         commands
             .entity(owner.parent())
             .insert(RelayAssertion {
-                account_id: context.remote,
+                account: context.account,
                 device_id: device.0,
                 compact,
-                refresh_at,
+                refresh_at: Some(refresh_at),
             })
             .remove::<RelayAssertionUnavailable>();
         commands
@@ -501,9 +505,7 @@ fn fail(
             .insert(RelayAssertionUnavailable(rejected.0.clone()));
         commands
             .entity(entity)
-            .remove::<Rejected>()
-            .remove::<Reply>()
-            .remove::<PollReady>()
+            .remove::<(Rejected, Reply, PollReady)>()
             .insert((
                 Step::Retry,
                 NextAt(now + Duration::from_secs(RelayAssertion::RETRY_SECONDS)),
@@ -632,5 +634,76 @@ mod tests {
         app.update();
         assert!(app.world().get_entity(peer).is_err());
         assert_eq!(counter.0.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn relay_assertion_links_to_account_and_clears_on_account_despawn() {
+        let mut app = App::new();
+        app.add_message::<StoredKeyRequest>()
+            .add_message::<OpenRequest>()
+            .add_message::<SendRequest>()
+            .add_message::<PollRequest>()
+            .add_message::<crate::cloud::transport::CloseRequest>()
+            .add_plugins(RelayAssertionPlugin);
+        let server = Server {
+            host: "account.vmux.test".into(),
+            port: 443,
+        };
+        let data = PathBuf::from("/tmp/vmux-relay-rel-test");
+        let root = app
+            .world_mut()
+            .spawn((
+                Root::at(data.clone(), "default"),
+                server.clone(),
+                SecureCredentials,
+            ))
+            .id();
+        let local = Uuid::new_v4();
+        let remote = Uuid::new_v4();
+        let device_id = Uuid::new_v4();
+        let account = app
+            .world_mut()
+            .spawn((
+                Account::bundle(local),
+                Binding {
+                    server: server.to_string(),
+                    account_id: Some(remote.to_string()),
+                    credential_generation: 1,
+                },
+                ChildOf(root),
+            ))
+            .id();
+        app.world_mut().spawn((
+            Peer,
+            ChildOf(root),
+            Context {
+                account,
+                local,
+                remote,
+                generation: 1,
+                data,
+            },
+            server,
+            Step::Assert,
+            ProvenDevice(device_id),
+            Reply(Some(Ok(Response::Asserted {
+                assertion: crate::wire::WireAssertion {
+                    claims: "deadbeef".into(),
+                    signature: "cafebabe".into(),
+                },
+                refresh_in_seconds: 120,
+            }))),
+        ));
+
+        app.update();
+        let assertion = app.world().get::<RelayAssertion>(root).unwrap();
+        assert_eq!(assertion.account, account);
+        assert_eq!(assertion.device_id, device_id);
+        assert_eq!(assertion.compact, "a1.deadbeef.cafebabe");
+        let linked = app.world().get::<RelayAssertions>(account).unwrap();
+        assert_eq!(linked.0, vec![root]);
+
+        app.world_mut().despawn(account);
+        assert!(app.world().get::<RelayAssertion>(root).is_none());
     }
 }

@@ -14,9 +14,8 @@ use vmux_ecs::{CreatedAt, Cwd, Order};
 use vmux_session::host::Agents;
 use vmux_start::roster::Roster;
 
-use crate::client::connection::{
-    ConnectionInvalidateSet, ConnectionSource, MobileRoot, SourceEpoch, SourceInvalidated,
-};
+use crate::client::connection::{ConnectionSource, MobileRoot, SourceEpoch, SourceInvalidated};
+use crate::client::session::SessionInvalidateSet;
 use crate::client::{InvalidateSet, MaterializeCatalogSet, ProjectSet};
 
 pub(crate) struct MobileCatalogPlugin;
@@ -28,7 +27,7 @@ impl BevyPlugin for MobileCatalogPlugin {
             .add_message::<UpdateSessionItem>()
             .add_systems(
                 PreUpdate,
-                clear.in_set(InvalidateSet).after(ConnectionInvalidateSet),
+                clear.in_set(InvalidateSet).after(SessionInvalidateSet),
             )
             .add_systems(
                 PreUpdate,

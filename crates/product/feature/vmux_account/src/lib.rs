@@ -19,7 +19,7 @@ pub use availability::AccountCloudFlag;
 #[cfg(all(feature = "profile-binding", not(target_os = "ios")))]
 pub use profile_binding::ProfileBindingPlugin;
 #[cfg(feature = "cloud")]
-pub use relay::{RelayAssertion, RelayAssertionUnavailable};
+pub use relay::{RelayAssertion, RelayAssertionUnavailable, RelayAssertions};
 
 #[cfg(feature = "profile-sync")]
 pub use sync::{CheckpointChange, ExpectedScope, Origin as SyncOrigin, Pending as ProfileOutbox};
