@@ -1,14 +1,20 @@
 #[cfg(feature = "runtime")]
+pub(crate) use buffer_picker::TuiBufferPicker;
+#[cfg(feature = "runtime")]
 pub(crate) use command_exec::PromptExecContext;
 #[cfg(feature = "runtime")]
-pub(crate) use copy_mode::CopyModeInput;
+pub(crate) use copy_mode::{TuiCopyModePrompt, TuiCopyModePromptKind, TuiCopyModeState};
 #[cfg(feature = "runtime")]
 pub use decoded_key::DecodedKey;
 pub use keys::MouseEvent;
 pub(crate) use keys::{CsiInput, RawKeyInput};
 #[cfg(feature = "runtime")]
+pub(crate) use mouse::TuiMouseRouter;
+#[cfg(feature = "runtime")]
 pub(crate) use tree_picker::PowerModalInput;
 
+#[cfg(feature = "runtime")]
+mod buffer_picker;
 #[cfg(feature = "runtime")]
 mod click;
 #[cfg(feature = "runtime")]

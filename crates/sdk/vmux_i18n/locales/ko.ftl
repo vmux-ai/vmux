@@ -499,6 +499,13 @@ schema-confirm-close = 닫기 확인
 schema-confirm-close-detail = 실행 중인 프로세스가 있는 터미널을 닫기 전에 확인합니다.
 schema-remain-on-exit = 종료 후 패인 유지
 schema-remain-on-exit-detail = 프로세스가 종료된 후에도 터미널 패인을 열어 둡니다.
+schema-history-limit = 스크롤백 기록 제한
+schema-osc52-clipboard = OSC 52 클립보드 쓰기 허용
+schema-osc52-clipboard-detail = 터미널 앱이 OSC 52로 클립보드에 쓰도록 허용합니다(읽기는 항상 비활성화됨).
+schema-monitor-activity = 탭 활동 모니터링
+schema-monitor-activity-detail = 백그라운드 탭에 터미널 출력이 도착하면 배지를 표시합니다.
+schema-monitor-silence-secs = 무활동 모니터링 시간
+schema-monitor-silence-secs-detail = 백그라운드 탭을 표시하기 전 비활성 시간(초, 0은 비활성화).
 schema-default-theme = 기본 테마
 schema-default-theme-detail = 테마 목록에서 활성화할 테마 이름입니다.
 

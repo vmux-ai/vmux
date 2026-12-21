@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use vmux_api::protocol::ProcessId;
 use vmux_ecs::{PageMetadata, UiState};
 use vmux_layout::state::LayoutUiState;
 use vmux_setting::state::SettingsUiState;
@@ -75,6 +76,23 @@ impl TuiModalCloseFlush<'_> {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SidebarResizeDrag {
     pub active: Option<u16>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TuiTextSelectAnchor {
+    pub terminal: Entity,
+    pub process_id: ProcessId,
+    pub pane_rect: Rect,
+    pub inset: u16,
+    pub start_col: u16,
+    pub start_row: u16,
+    pub dragged: bool,
+    pub entered_copy_mode: bool,
+}
+
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TuiTextSelectDrag {
+    pub active: Option<TuiTextSelectAnchor>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -200,6 +218,10 @@ pub(crate) struct RenameTabModal {
     pub draft: String,
 }
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PasteBufferPickerModal {
+    pub selected: usize,
+}
 #[derive(SystemParam)]
 pub(crate) struct TuiModals<'w, 's> {
     pub(crate) navigators: Query<'w, 's, (Entity, &'static mut FileNavigator)>,

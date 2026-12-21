@@ -5,7 +5,8 @@ use vmux_api::input::{KeyModifiers, KeyStroke};
 use vmux_api::protocol::{CopyModeKey as K, ProcessId};
 
 use super::input::CopyModeKeyInput;
-use super::{CopyModeBinding, CopyModeKeyMapper, TerminalInput};
+use super::input_codec::{BracketedPaste, KeyStrokeCodec};
+use super::{CopyModeBinding, CopyModeKeyMapper};
 use crate::host::state::{TerminalCopyMode, TerminalMode};
 
 pub(super) fn process_id(byte: u8) -> ProcessId {
@@ -19,7 +20,7 @@ pub(super) fn test_settings() -> TerminalSettings {
 #[test]
 fn bracketed_paste_wraps_payload() {
     assert_eq!(
-        TerminalInput::bracketed(b"hi"),
+        Vec::from(BracketedPaste(b"hi")),
         b"\x1b[200~hi\x1b[201~".to_vec()
     );
 }
@@ -33,7 +34,7 @@ fn web_terminal_key_events_delegate_text_to_pty_bytes() {
         ..Default::default()
     };
 
-    assert_eq!(TerminalInput::bytes(&event), b"a".to_vec());
+    assert_eq!(KeyStrokeCodec(&event).bytes(), b"a".to_vec());
 }
 
 #[test]
@@ -48,7 +49,7 @@ fn web_terminal_key_events_delegate_control_sequences() {
         ..Default::default()
     };
 
-    assert_eq!(TerminalInput::bytes(&event), vec![3]);
+    assert_eq!(KeyStrokeCodec(&event).bytes(), vec![3]);
 }
 
 #[test]
@@ -63,7 +64,7 @@ fn web_terminal_key_events_ignore_modifier_keys() {
         ..Default::default()
     };
 
-    assert!(TerminalInput::bytes(&event).is_empty());
+    assert!(KeyStrokeCodec(&event).bytes().is_empty());
 }
 
 #[test]
@@ -220,9 +221,57 @@ fn exiting_copy_mode_clears_local_latch() {
     let mut copy_mode = TerminalCopyMode::default();
     crate::host::state::CopyModeState(&mut copy_mode).set(true);
 
-    if CopyModeKeyMapper::key_exits(K::Exit) {
+    if CopyModeKeyMapper::key_exits(&K::Exit) {
         crate::host::state::CopyModeState(&mut copy_mode).set(false);
     }
 
     assert!(!copy_mode.active);
+}
+
+#[test]
+fn copy_mode_maps_block_selection_search_prompt_and_goto_line() {
+    assert_eq!(
+        CopyModeBinding::map_key(&Key::Character("v".into()), true),
+        Some(K::ToggleBlockSelection)
+    );
+    assert_eq!(
+        CopyModeBinding::map_key(&Key::Character("n".into()), false),
+        Some(K::SearchNext)
+    );
+    assert_eq!(
+        CopyModeBinding::map_key(&Key::Character("N".into()), false),
+        Some(K::SearchPrev)
+    );
+
+    let mut copy_mode = TerminalCopyMode::default();
+    let mut mapper = CopyModeKeyMapper(&mut copy_mode);
+    assert_eq!(
+        mapper.map_key_with_state(&Key::Character("/".into()), false),
+        None
+    );
+    assert_eq!(
+        mapper.map_key_with_state(&Key::Character("f".into()), false),
+        None
+    );
+    assert_eq!(
+        mapper.map_key_with_state(&Key::Character("o".into()), false),
+        None
+    );
+    assert_eq!(
+        mapper.map_key_with_state(&Key::Enter, false),
+        Some(K::SearchForward("fo".into()))
+    );
+
+    assert_eq!(
+        mapper.map_key_with_state(&Key::Character(":".into()), false),
+        None
+    );
+    assert_eq!(
+        mapper.map_key_with_state(&Key::Character("9".into()), false),
+        None
+    );
+    assert_eq!(
+        mapper.map_key_with_state(&Key::Enter, false),
+        Some(K::GotoLine(9))
+    );
 }

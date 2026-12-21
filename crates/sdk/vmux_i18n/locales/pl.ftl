@@ -499,6 +499,13 @@ schema-confirm-close = Potwierdzaj zamknięcie
 schema-confirm-close-detail = Pytaj przed zamknięciem terminala z uruchomionym procesem.
 schema-remain-on-exit = Pozostaw po zakończeniu
 schema-remain-on-exit-detail = Pozostawiaj panele terminala otwarte po zakończeniu procesu.
+schema-history-limit = Limit historii przewijania
+schema-osc52-clipboard = Zezwalaj na zapis do schowka OSC 52
+schema-osc52-clipboard-detail = Pozwala aplikacjom terminala zapisywać do schowka przez OSC 52 (odczyt zawsze wyłączony).
+schema-monitor-activity = Monitoruj aktywność kart
+schema-monitor-activity-detail = Wyświetla znacznik na kartach w tle po pojawieniu się wyjścia terminala.
+schema-monitor-silence-secs = Limit czasu ciszy
+schema-monitor-silence-secs-detail = Sekundy bezczynności przed oznaczeniem karty w tle (0 wyłącza).
 schema-default-theme = Motyw domyślny
 schema-default-theme-detail = Nazwa aktywnego motywu z listy motywów.
 

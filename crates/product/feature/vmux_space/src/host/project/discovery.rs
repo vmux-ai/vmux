@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_command::CommandBarProjectRoots;
 use vmux_ecs::Cwd;
 #[cfg(test)]
@@ -184,28 +183,23 @@ fn finish_repository_scans(
     }
 }
 
-#[derive(SystemParam)]
-struct SpaceOfTab<'w, 's> {
-    hierarchy: SpaceHierarchy<'w, 's>,
-}
-
-impl SpaceOfTab<'_, '_> {
-    fn find(&self, tab: Entity) -> Option<String> {
-        self.hierarchy.id(tab)
-    }
-}
-
 #[derive(Component, Default)]
 struct RepoRoots(HashMap<String, Option<String>>);
 
 #[derive(Component, Clone)]
+#[relationship(relationship_target = PendingSpaceRepoRoots)]
 pub(super) struct PendingRepoRoot {
-    space_id: String,
-    dir: String,
+    #[relationship]
+    pub(super) space: Entity,
+    pub(super) dir: String,
 }
 
 #[derive(Component)]
-pub(super) struct RepoRootTask(GitTask<Option<String>>);
+#[relationship_target(relationship = PendingRepoRoot)]
+pub(super) struct PendingSpaceRepoRoots(Vec<Entity>);
+
+#[derive(Component)]
+pub(super) struct RepoRootTask(pub(super) GitTask<Option<String>>);
 
 fn remember(
     bound: Query<(
@@ -214,7 +208,7 @@ fn remember(
         Option<Ref<TabWorktree>>,
         Option<&Tab>,
     )>,
-    space_of_tab: SpaceOfTab,
+    spaces: SpaceHierarchy,
     roots: Single<&RepoRoots>,
     mut settings: SpaceConfigWrite,
     mut saves: MessageWriter<SettingsSaveRequest>,
@@ -235,7 +229,10 @@ fn remember(
         if dir.is_empty() {
             continue;
         }
-        let Some(space_id) = space_of_tab.find(tab_entity) else {
+        let Some(space) = spaces.get(tab_entity) else {
+            continue;
+        };
+        let Some(space_id) = spaces.id(space) else {
             continue;
         };
         let project = match worktree.as_ref() {
@@ -261,7 +258,7 @@ fn remember(
                         .entity(tab_entity)
                         .remove::<RepoRootTask>()
                         .insert(PendingRepoRoot {
-                            space_id,
+                            space,
                             dir: dir.to_string(),
                         });
                     continue;
@@ -299,16 +296,20 @@ fn start_repo_root_resolutions(
 }
 
 fn finish_repo_root_resolutions(
-    mut tasks: Query<(Entity, &PendingRepoRoot, &mut RepoRootTask)>,
+    mut tasks: Query<(Entity, Option<&PendingRepoRoot>, &mut RepoRootTask)>,
     workspaces: Query<&TabWorkspace>,
     worktrees: Query<(), With<TabWorktree>>,
-    space_of_tab: SpaceOfTab,
+    spaces: SpaceHierarchy,
     mut roots: Single<&mut RepoRoots>,
     mut settings: SpaceConfigWrite,
     mut saves: MessageWriter<SettingsSaveRequest>,
     mut commands: Commands,
 ) {
     for (entity, pending, mut task) in &mut tasks {
+        let Some(pending) = pending else {
+            commands.entity(entity).remove::<RepoRootTask>();
+            continue;
+        };
         let Some(output) = task.0.poll() else {
             continue;
         };
@@ -321,13 +322,16 @@ fn finish_repo_root_resolutions(
             .get(entity)
             .is_ok_and(|workspace| workspace.project_dir.trim() == pending.dir)
             && !worktrees.contains(entity)
-            && space_of_tab.find(entity).as_deref() == Some(pending.space_id.as_str());
-        if current && settings.config.is_some() {
+            && spaces.get(entity) == Some(pending.space);
+        if current
+            && settings.config.is_some()
+            && let Some(space_id) = spaces.id(pending.space)
+        {
             let project = match root {
                 Some(root) => SpaceProject::checked_out(&root, &pending.dir),
                 None => SpaceProject::at(&pending.dir),
             };
-            if settings.remember_space_project(&pending.space_id, project) {
+            if settings.remember_space_project(&space_id, project) {
                 saves.write(SettingsSaveRequest);
             }
         }

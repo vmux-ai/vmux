@@ -50,7 +50,7 @@ impl Plugin for BookmarkStorePlugin {
         app.add_systems(
             Startup,
             sync_defaults
-                .after(vmux_setting::SettingsLoadSet)
+                .in_set(LayoutStartupSet::Window)
                 .before(LayoutStartupSet::Store),
         )
         .add_systems(Update, sync_defaults);

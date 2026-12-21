@@ -317,9 +317,10 @@ impl Args {
             .unwrap_or_default();
         let alias_registrations = self.aliases.registrations(owner, &permissions);
         quote! {
-            #[cfg_attr(target_os = "ios", allow(dead_code))]
+            #[allow(dead_code)]
             #input
 
+            #[allow(unexpected_cfgs)]
             impl #ident {
                 pub fn url() -> &'static str {
                     Self::__vmux_binding().declaration().expect("valid page selector").url.as_str()

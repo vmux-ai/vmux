@@ -353,6 +353,7 @@ mod tests {
                     flags: FLAG_BOLD,
                     col: 0,
                     grid_cols: 2,
+                    underline_color: None,
                 }],
                 links: Vec::new(),
             },

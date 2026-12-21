@@ -99,7 +99,7 @@ pub struct BrowserSettingsPlugin;
 impl Plugin for BrowserSettingsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(SettingsSectionPlugin::<BrowserSettings>::default())
-            .init_resource::<vmux_space::GlobalStartupUrl>()
+            .init_resource::<vmux_ecs::GlobalStartupUrl>()
             .add_systems(Startup, init_entities.after(vmux_setting::SettingsLoadSet))
             .add_systems(Update, sync_entities);
     }
@@ -107,7 +107,7 @@ impl Plugin for BrowserSettingsPlugin {
 
 fn init_entities(
     settings: Res<BrowserSettings>,
-    mut startup_url: ResMut<vmux_space::GlobalStartupUrl>,
+    mut startup_url: ResMut<vmux_ecs::GlobalStartupUrl>,
     mut commands: Commands,
 ) {
     commands.spawn((
@@ -123,7 +123,7 @@ fn sync_entities(
     settings: Res<BrowserSettings>,
     mut search_engines: Query<&mut SearchEngineSetting>,
     mut auto_reject: Query<&mut AutoRejectCookiesSetting>,
-    mut startup_url: ResMut<vmux_space::GlobalStartupUrl>,
+    mut startup_url: ResMut<vmux_ecs::GlobalStartupUrl>,
 ) {
     if !settings.is_changed() {
         return;

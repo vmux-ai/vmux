@@ -8,21 +8,23 @@ use vmux_api::space::{ProjectRow, ProjectRowKind};
 use vmux_ecs::event::TermResizeEvent;
 #[cfg(test)]
 use vmux_ecs::event::TerminalViewportState;
-use vmux_ecs::{UiEvent, UiState};
+use vmux_ecs::{Order, UiEvent, UiState};
 use vmux_layout::settings::LayoutSettings;
 #[cfg(test)]
 use vmux_layout::state::LayoutUiState;
 use vmux_setting::Settings;
 use vmux_setting::state::SettingsUiState;
 use vmux_shortcut::PendingPrefix;
+use vmux_terminal::{PasteBuffer, PasteBufferContent};
 
 use crate::driver::terminal::{TerminalDriver, TerminalIo};
+use crate::input::TuiCopyModeState;
 use crate::navigator::FileNavigator;
 #[cfg(test)]
 use crate::session::PaneDragTarget;
 use crate::session::{
-    CommandPromptModal, FindWindowModal, PaneResizeDrag, RenameTabModal, SidebarResizeDrag,
-    SpacePickerModal, TreePickerModal, TuiDisplay, TuiDisplayLayout,
+    CommandPromptModal, FindWindowModal, PaneResizeDrag, PasteBufferPickerModal, RenameTabModal,
+    SidebarResizeDrag, SpacePickerModal, TreePickerModal, TuiDisplay, TuiDisplayLayout,
 };
 use crate::settings::SettingsModal;
 #[cfg(test)]
@@ -42,6 +44,7 @@ pub(crate) use sidebar::SanitizedTerminalText;
 
 mod bars;
 mod boxed_pane;
+mod buffer_picker;
 mod command_prompt;
 mod dividers;
 pub(crate) mod frame;
@@ -109,6 +112,7 @@ type SurfaceWindow<'w, 's> = Query<
         &'static mut RenderedFrame,
         &'static SidebarResizeDrag,
         &'static PaneResizeDrag,
+        &'static TuiCopyModeState,
     ),
     With<PrimaryWindow>,
 >;
@@ -149,23 +153,66 @@ impl RenderPowerOverlays<'_, '_> {
     }
 }
 
+#[derive(SystemParam)]
+struct TuiPaneSync<'w, 's> {
+    pty_sizes: Query<'w, 's, &'static TerminalPtySize>,
+    existing_rects: Query<'w, 's, Entity, With<PaneRect>>,
+    commands: Commands<'w, 's>,
+}
+
+impl TuiPaneSync<'_, '_> {
+    fn sync(&mut self, panes: &[crate::world::PaneView], pane_gap: bool) {
+        for view in panes {
+            if let Some(terminal) = view.terminal {
+                let size = view.rect.pty_size(pane_gap);
+                if self.pty_sizes.get(terminal).ok().map(|s| (s.0, s.1)) != Some(size) {
+                    self.commands
+                        .entity(terminal)
+                        .insert(TerminalPtySize(size.0, size.1));
+                    self.commands.trigger(UiEvent {
+                        page: terminal,
+                        payload: TermResizeEvent {
+                            char_width: 1.0,
+                            char_height: 1.0,
+                            viewport_width: f32::from(size.0),
+                            viewport_height: f32::from(size.1),
+                        },
+                    });
+                }
+            }
+        }
+        for entity in &self.existing_rects {
+            if !panes.iter().any(|p| p.pane == entity) {
+                self.commands.entity(entity).remove::<PaneRect>();
+            }
+        }
+        for view in panes {
+            self.commands.entity(view.pane).insert(PaneRect {
+                rect: view.rect,
+                terminal: view.terminal,
+                focused: view.focused,
+            });
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn compose(
     mut windows: SurfaceWindow,
     layout_settings: Res<LayoutSettings>,
     projection: LayoutProjection,
     power_overlays: RenderPowerOverlays,
-    pty_sizes: Query<&TerminalPtySize>,
-    existing_rects: Query<Entity, With<PaneRect>>,
+    mut pane_sync: TuiPaneSync,
     prefixes: Query<&PendingPrefix>,
     space_pickers: Query<&SpacePickerModal>,
     command_prompts: Query<&CommandPromptModal>,
+    buffer_pickers: Query<&PasteBufferPickerModal>,
+    paste_buffers: Query<(&Name, &Order, &PasteBufferContent), With<PasteBuffer>>,
     settings_modals: Query<&SettingsModal>,
     settings_states: Query<&UiState<SettingsUiState>, With<Settings>>,
     navigators: Query<&FileNavigator>,
-    mut commands: Commands,
 ) {
-    let Ok((mut display, mut hit_map, mut rendered, sidebar_drag, pane_drag)) =
+    let Ok((mut display, mut hit_map, mut rendered, sidebar_drag, pane_drag, copy_state)) =
         windows.single_mut()
     else {
         return;
@@ -181,39 +228,9 @@ fn compose(
         (Vec::new(), Vec::new())
     } else {
         let (views, divs, _) = projection.pane_views(workspace, pane_gap);
-        for view in &views {
-            if let Some(terminal) = view.terminal {
-                let size = view.rect.pty_size(pane_gap);
-                if pty_sizes.get(terminal).ok().map(|s| (s.0, s.1)) != Some(size) {
-                    commands
-                        .entity(terminal)
-                        .insert(TerminalPtySize(size.0, size.1));
-                    commands.trigger(UiEvent {
-                        page: terminal,
-                        payload: TermResizeEvent {
-                            char_width: 1.0,
-                            char_height: 1.0,
-                            viewport_width: f32::from(size.0),
-                            viewport_height: f32::from(size.1),
-                        },
-                    });
-                }
-            }
-        }
         (views, divs)
     };
-    for entity in &existing_rects {
-        if !panes.iter().any(|p| p.pane == entity) {
-            commands.entity(entity).remove::<PaneRect>();
-        }
-    }
-    for view in &panes {
-        commands.entity(view.pane).insert(PaneRect {
-            rect: view.rect,
-            terminal: view.terminal,
-            focused: view.focused,
-        });
-    }
+    pane_sync.sync(&panes, pane_gap);
     let palette = (!display.explicit_theme)
         .then(|| projection.terminal_palette())
         .flatten();
@@ -224,6 +241,27 @@ fn compose(
     });
     let settings_modal = settings_modals.iter().next().zip(settings_ui.as_ref());
     let power = power_overlays.snapshot();
+    let buffer_rows = if buffer_pickers.is_empty() {
+        Vec::new()
+    } else {
+        buffer_picker::PasteBufferRow::from_ordered(
+            paste_buffers
+                .iter()
+                .map(|(name, order, content)| (order.0, name.as_str(), content.0.as_str())),
+        )
+    };
+    let overlays = frame::FrameOverlays {
+        space_picker: space_pickers.iter().next(),
+        command_prompt: command_prompts.iter().next(),
+        copy_mode_prompt: copy_state.parser.prompt.as_ref(),
+        buffer_picker: buffer_pickers
+            .iter()
+            .next()
+            .map(|picker| (picker, buffer_rows.as_slice())),
+        settings_modal,
+        navigator: navigators.iter().next(),
+        power,
+    };
     let (frame, hits) = FrameRenderer::build(
         &ui,
         &panes,
@@ -240,11 +278,7 @@ fn compose(
         display.cols,
         display.rows,
         prefixes.iter().any(|prefix| prefix.accepted.is_some()),
-        space_pickers.iter().next(),
-        command_prompts.iter().next(),
-        settings_modal,
-        navigators.iter().next(),
-        &power,
+        overlays,
     );
     *hit_map = hits;
     FrameRenderer(&mut rendered).commit(&mut display, frame);
@@ -299,11 +333,7 @@ mod tests {
             18,
             5,
             false,
-            None,
-            None,
-            None,
-            None,
-            &FramePowerOverlays::default(),
+            frame::FrameOverlays::default(),
         );
         assert!(frame.contains("Resize terminal"));
     }
@@ -318,6 +348,7 @@ mod tests {
                 fg: TermColor::Default,
                 bg: TermColor::Default,
                 flags: 0,
+                underline_color: None,
             }],
             links: Vec::new(),
         };
@@ -466,11 +497,7 @@ mod tests {
             120,
             30,
             false,
-            None,
-            None,
-            None,
-            None,
-            &FramePowerOverlays::default(),
+            frame::FrameOverlays::default(),
         );
         assert_eq!(hits.sidebar_x_end, 32);
         let expected_edge = format!("\x1b[1;32H{}", theme.fg_bg(p.gold, p.header, "│"));
@@ -506,11 +533,7 @@ mod tests {
             100,
             8,
             false,
-            None,
-            None,
-            None,
-            None,
-            &FramePowerOverlays::default(),
+            frame::FrameOverlays::default(),
         );
         let files_row = hits.sidebar_files_row.expect("files footer row must exist");
         let settings_row = hits

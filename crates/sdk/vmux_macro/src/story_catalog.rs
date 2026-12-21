@@ -83,10 +83,16 @@ impl Catalog {
     }
 
     pub(crate) fn expand(self) -> TokenStream {
-        let item = self.item;
+        TokenStream::from(self)
+    }
+}
+
+impl From<Catalog> for TokenStream {
+    fn from(catalog: Catalog) -> Self {
+        let item = catalog.item;
         let ident = &item.ident;
-        let state = self.state;
-        let count = self.entries.len();
+        let state = catalog.state;
+        let count = catalog.entries.len();
         let mut variants = Vec::new();
         let mut names = Vec::new();
         let mut ids = Vec::new();
@@ -97,8 +103,8 @@ impl Catalog {
         let mut metadata_paths = Vec::new();
         let mut arg_checks = Vec::new();
         let mut category_names = Vec::new();
-        let mut categories = self.categories;
-        for entry in self.entries {
+        let mut categories = catalog.categories;
+        for entry in catalog.entries {
             if !categories
                 .iter()
                 .any(|value| value.value() == entry.category.value())
@@ -137,7 +143,7 @@ impl Catalog {
                     Self::ALL.into_iter().find(|story| slug == story.slug())
                 }
             }
-            #[cfg(ui)]
+            #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
             #[dioxus::prelude::component]
             #[allow(non_snake_case)]
             pub(crate) fn RegisteredStory(state: #state) -> ::dioxus::prelude::Element {

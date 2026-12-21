@@ -484,6 +484,13 @@ schema-confirm-close = 閉じる前に確認
 schema-confirm-close-detail = 実行中のプロセスがあるターミナルを閉じる前に確認します。
 schema-remain-on-exit = 終了後もペインを残す
 schema-remain-on-exit-detail = プロセス終了後もターミナルペインを閉じずに残します。
+schema-history-limit = スクロールバック履歴の上限
+schema-osc52-clipboard = OSC 52 クリップボード書き込みを許可
+schema-osc52-clipboard-detail = ターミナルアプリから OSC 52 でクリップボードへ書き込むことを許可します（読み取りは常に無効）。
+schema-monitor-activity = タブのアクティビティを監視
+schema-monitor-activity-detail = バックグラウンドタブで出力があったときにバッジを表示します。
+schema-monitor-silence-secs = 無出力監視のタイムアウト
+schema-monitor-silence-secs-detail = バックグラウンドタブに通知するまでの無出力秒数（0で無効）。
 schema-default-theme = デフォルトテーマ
 schema-default-theme-detail = テーマ一覧から使用するテーマ名。
 

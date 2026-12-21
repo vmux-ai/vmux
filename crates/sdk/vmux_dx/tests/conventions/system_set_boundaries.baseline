@@ -30,16 +30,10 @@ crates/product/feature/vmux_acp/src/host/runtime.rs -> vmux_session::TranscriptR
 crates/product/feature/vmux_annotation/src/host/intake.rs -> vmux_command::ReadCommandRequests
 crates/product/feature/vmux_annotation/src/host/tool.rs -> vmux_tool::ToolDispatchSet
 crates/product/feature/vmux_annotation/src/host/tool.rs -> vmux_tool::ToolQueryRouteSet
-crates/product/feature/vmux_bookmark/src/host/cli.rs -> vmux_tool::CliToolSet
 crates/product/feature/vmux_bookmark/src/host/tool.rs -> vmux_tool::ToolDispatchSet
-crates/product/feature/vmux_bookmark/src/host/tool.rs -> vmux_tool::ToolQueryRouteSet
-crates/product/feature/vmux_bookmark/src/store.rs -> vmux_setting::SettingsLoadSet
 crates/product/feature/vmux_command/src/host/tool.rs -> vmux_tool::CliToolSet
 crates/product/feature/vmux_command/src/host/tool.rs -> vmux_tool::ToolDispatchSet
 crates/product/feature/vmux_command/src/host/tool.rs -> vmux_tool::ToolQueryRouteSet
-crates/product/feature/vmux_editor/src/host/address.rs -> vmux_layout::LayoutUiProjectionSet
-crates/product/feature/vmux_editor/src/host/app_key.rs -> vmux_command::WriteCommandBarRequests
-crates/product/feature/vmux_editor/src/host/editing.rs -> vmux_command::WriteCommandBarRequests
 crates/product/feature/vmux_editor/src/host/lsp/catalog_runtime.rs -> vmux_tool::ObservationSet
 crates/product/feature/vmux_editor/src/host/lsp/inventory.rs -> vmux_tool::ObservationSet
 crates/product/feature/vmux_editor/src/host/lsp/tool_runtime/lifecycle.rs -> vmux_tool::ToolOperationCancelSet
@@ -73,11 +67,6 @@ crates/product/feature/vmux_setting/src/host.rs -> vmux_command::ReadCommandRequ
 crates/product/feature/vmux_setting/src/host/tool.rs -> vmux_tool::CliToolSet
 crates/product/feature/vmux_setting/src/host/tool.rs -> vmux_tool::ToolDispatchSet
 crates/product/feature/vmux_setting/src/host/tool.rs -> vmux_tool::ToolQueryRouteSet
-crates/product/feature/vmux_shortcut/src/host.rs -> vmux_layout::PrewarmPageOpenSet
-crates/product/feature/vmux_shortcut/src/host/intercept.rs -> vmux_input::NativeKeyInputSet
-crates/product/feature/vmux_shortcut/src/input.rs -> vmux_command::BindCommands
-crates/product/feature/vmux_shortcut/src/input.rs -> vmux_command::WriteCommandRequests
-crates/product/feature/vmux_shortcut/src/input.rs -> vmux_setting::SettingsLoadSet
 crates/product/feature/vmux_simulator/src/host.rs -> vmux_input::NativeKeyClaimSet
 crates/product/feature/vmux_simulator/src/host.rs -> vmux_input::NativeKeyInputSet
 crates/product/feature/vmux_simulator/src/host.rs -> vmux_tool::ToolQueryRouteSet
@@ -104,7 +93,6 @@ crates/product/feature/vmux_terminal/src/host/snapshot.rs -> vmux_command::Write
 crates/product/feature/vmux_terminal/src/host/theme.rs -> vmux_command::ReadCommandRequests
 crates/product/feature/vmux_terminal/src/host/tool.rs -> vmux_tool::ToolDispatchSet
 crates/product/feature/vmux_terminal/src/settings.rs -> vmux_setting::SettingsLoadSet
-crates/product/feature/vmux_vault/src/agent.rs -> vmux_tool::ToolQueryRouteSet
 crates/product/feature/vmux_vault/src/tool.rs -> vmux_tool::ToolDispatchSet
 crates/product/vmux_browser/src/command/bar.rs -> vmux_command::ReadCommandRequests
 crates/product/vmux_browser/src/command/dispatch.rs -> vmux_command::ReadCommandRequests
@@ -119,7 +107,6 @@ crates/product/vmux_browser/src/host/agent/queries.rs -> vmux_tool::ToolQueryRou
 crates/product/vmux_browser/src/host/authentication.rs -> vmux_input::KeyboardContextSet
 crates/product/vmux_browser/src/host_focus.rs -> vmux_input::KeyboardContextSet
 crates/product/vmux_browser/src/input.rs -> vmux_input::PointerSet
-crates/product/vmux_browser/src/lib.rs -> vmux_command::ReadCommandRequests
 crates/product/vmux_browser/src/native_bridge/history.rs -> vmux_input::WheelInputSet
 crates/product/vmux_browser/src/native_bridge/history.rs -> vmux_layout::NativePresentationSet
 crates/product/vmux_browser/src/navigation.rs -> vmux_command::ReadCommandRequests

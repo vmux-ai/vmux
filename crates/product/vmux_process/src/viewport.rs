@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 use alacritty_terminal::term::TermMode;
 use bevy_ecs::prelude::*;
 use tokio::sync::broadcast;
-use vmux_api::protocol::{CommandLifecycleKind, ProcessId, ServiceMessage};
 use vmux_ecs::event::{
     CursorShape, MOD_ALT, MOD_CTRL, MOD_SHIFT, TermCursor, TermLine, TermSelectionRange,
     TermViewportPatch,
@@ -22,57 +21,9 @@ pub enum ProcessUpdate {
     Title(String),
     Directory { cwd: String, ready: bool },
     Bell,
+    ClipboardWrite(String),
     CommandLifecycle(ProcessCommandLifecycle),
     Mode(ProcessMode),
-}
-
-impl ProcessUpdate {
-    pub fn into_service_message(self, process_id: ProcessId) -> ServiceMessage {
-        match self {
-            Self::Viewport(patch) => ServiceMessage::ViewportPatch {
-                process_id,
-                changed_lines: patch.changed_lines,
-                cursor: patch.cursor,
-                cols: patch.cols,
-                rows: patch.rows,
-                selection: patch.selection,
-                copy_mode: patch.copy_mode,
-                full: patch.full,
-                first_row: patch.first_row,
-                total_rows: patch.total_rows,
-                alt: patch.alt,
-                mouse: patch.mouse,
-                evicted_total: patch.evicted_total,
-            },
-            Self::Exited { exit_code } => ServiceMessage::ProcessExited {
-                process_id,
-                exit_code,
-            },
-            Self::Title(title) => ServiceMessage::ProcessTitle { process_id, title },
-            Self::Directory { cwd, ready } => ServiceMessage::ProcessDirectory {
-                process_id,
-                cwd,
-                ready,
-            },
-            Self::Bell => ServiceMessage::Bell { process_id },
-            Self::CommandLifecycle(lifecycle) => ServiceMessage::CommandLifecycle {
-                process_id,
-                kind: match lifecycle {
-                    ProcessCommandLifecycle::Started => CommandLifecycleKind::Started,
-                    ProcessCommandLifecycle::Ended { exit_code } => {
-                        CommandLifecycleKind::Ended { exit_code }
-                    }
-                },
-            },
-            Self::Mode(mode) => ServiceMessage::TerminalMode {
-                process_id,
-                mouse_capture: mode.mouse_capture,
-                copy_mode: mode.copy_mode,
-                alt_screen: mode.alt_screen,
-                focus_reporting: mode.focus_reporting,
-            },
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,18 +57,6 @@ pub struct ProcessSnapshot {
     pub cursor: TermCursor,
     pub cols: u16,
     pub rows: u16,
-}
-
-impl ProcessSnapshot {
-    pub fn into_service_message(self, process_id: ProcessId) -> ServiceMessage {
-        ServiceMessage::Snapshot {
-            process_id,
-            lines: self.lines,
-            cursor: self.cursor,
-            cols: self.cols,
-            rows: self.rows,
-        }
-    }
 }
 
 #[derive(Component, Default)]

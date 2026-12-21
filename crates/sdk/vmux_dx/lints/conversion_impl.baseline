@@ -109,8 +109,6 @@ conversion_impl|vmux_layout::host::agent::AgentPaneDirection::into_pane_directio
 conversion_impl|vmux_path::PathIdentity::into_path_buf
 conversion_impl|vmux_path::ScopedPath::into_path_buf
 conversion_impl|vmux_process::browser_command::BrowserCommand::into_string
-conversion_impl|vmux_process::viewport::ProcessSnapshot::into_service_message
-conversion_impl|vmux_process::viewport::ProcessUpdate::into_service_message
 conversion_impl|vmux_profile::Profile::into_id
 conversion_impl|vmux_profile::ProjectsDirectory::into_path
 conversion_impl|vmux_profile::mcp_credentials::storage::McpCredentialStorage::decode

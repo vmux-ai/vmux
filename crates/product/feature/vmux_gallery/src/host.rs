@@ -69,7 +69,7 @@ impl Plugin for GalleryPlugin {
             )>::default(),
             PreviewPlugin,
         ));
-        #[cfg(ui)]
+        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
         app.add_plugins(crate::ui::GalleryPage::plugin());
     }
 }

@@ -62,15 +62,11 @@ impl AgentBrowserResolve<'_, '_> {
     }
 
     pub fn working_directory(&self, anchor: vmux_ecs::ProcessId) -> Option<std::path::PathBuf> {
-        let pane = self.agent_pane(anchor)?;
-        self.working_directory_for_pane(pane)
+        self.working_directory_for_pane(self.agent_pane(anchor)?)
     }
 
     pub fn working_directory_for_pane(&self, pane: Entity) -> Option<std::path::PathBuf> {
-        let path = self.tabs.startup_dir(pane)?;
-        vmux_space::StartupDir::from_tab(&path)
-            .ok()
-            .map(|dir| dir.path)
+        BrowserPaneLookup(self).working_directory_for_pane(pane)
     }
 
     pub(super) fn claim_browser_pane(
@@ -160,6 +156,15 @@ impl AgentBrowserResolve<'_, '_> {
 struct BrowserPaneLookup<'a, 'w, 's>(&'a AgentBrowserResolve<'w, 's>);
 
 impl BrowserPaneLookup<'_, '_, '_> {
+    fn working_directory_for_pane(&self, pane: Entity) -> Option<std::path::PathBuf> {
+        let path = std::path::PathBuf::from(self.0.tabs.startup_dir(pane)?.trim());
+        if !path.is_absolute() {
+            return None;
+        }
+        let canonical = path.canonicalize().ok()?;
+        canonical.is_dir().then_some(canonical)
+    }
+
     fn profile_key(&self, anchor: vmux_ecs::ProcessId) -> String {
         if let Some((_, id)) = self
             .0

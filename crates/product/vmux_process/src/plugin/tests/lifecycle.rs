@@ -157,6 +157,7 @@ fn pty_reader_notifies_when_output_arrives() {
             cols: 80,
             rows: 24,
             keep_after_exit: false,
+            history_limit: None,
         })
         .expect("process should spawn");
     while fixture.wake_rx.try_recv().is_ok() {}
@@ -195,6 +196,7 @@ fn process_starts_in_requested_cwd_without_typing_cd() {
             cols: 120,
             rows: 24,
             keep_after_exit: false,
+            history_limit: None,
         })
         .expect("process should spawn");
 
@@ -233,6 +235,7 @@ fn process_rejects_invalid_cwd_at_spawn() {
         cols: 80,
         rows: 24,
         keep_after_exit: false,
+        history_limit: None,
     });
     assert!(result.is_err());
     let runtime = fixture.runtime.clone();
@@ -253,6 +256,7 @@ fn process_rejects_invalid_cwd_at_spawn() {
         cols: 80,
         rows: 24,
         keep_after_exit: false,
+        history_limit: None,
     });
     let _ = std::fs::remove_file(file);
     assert!(result.is_err());
@@ -279,6 +283,7 @@ fn process_with_cwd_rejects_missing_executable_at_spawn() {
         cols: 80,
         rows: 24,
         keep_after_exit: false,
+        history_limit: None,
     });
     assert!(result.is_err());
     let runtime = fixture.runtime.clone();
@@ -295,6 +300,7 @@ fn process_with_cwd_rejects_missing_executable_at_spawn() {
         cols: 80,
         rows: 24,
         keep_after_exit: false,
+        history_limit: None,
     });
     let _ = std::fs::remove_dir_all(cwd);
     assert!(result.is_err());
@@ -316,6 +322,7 @@ fn full_text_includes_scrolled_off_history() {
             cols: 80,
             rows: 24,
             keep_after_exit: false,
+            history_limit: None,
         })
         .expect("process should spawn");
 
@@ -374,6 +381,7 @@ fn poll_broadcasts_command_lifecycle_from_osc133() {
             cols: 80,
             rows: 24,
             keep_after_exit: true,
+            history_limit: None,
         })
         .expect("spawn")
         .updates;
@@ -466,6 +474,7 @@ fn pty_eof_before_process_exit_schedules_retry_wake_and_reaps() {
             cols: 80,
             rows: 24,
             keep_after_exit: false,
+            history_limit: None,
         })
         .expect("process should spawn");
     let mut updates = fixture
@@ -511,6 +520,7 @@ fn subscribe_replays_current_terminal_mode_immediately() {
             cols: 80,
             rows: 24,
             keep_after_exit: false,
+            history_limit: None,
         })
         .expect("process should spawn");
     let mut initial = fixture

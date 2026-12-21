@@ -186,14 +186,7 @@ fn projection_receipts_keep_all_payload_families_independent() {
     let writes = pages.update();
     assert_eq!(
         writes.families(page.layout),
-        [
-            "bookmarks",
-            "geometry",
-            "pane_tree",
-            "projects",
-            "stacks",
-            "tabs"
-        ]
+        ["bookmarks", "geometry", "pane_tree", "stacks", "tabs"]
     );
     assert!(pages.update().0.is_empty());
     pages
@@ -214,7 +207,7 @@ fn projection_receipts_retire_before_a_readded_layout_becomes_available() {
     let page = pages.page("first");
     pages.focus(&page);
     let families = pages.update().families(page.layout);
-    assert_eq!(families.len(), 6);
+    assert_eq!(families.len(), 5);
     pages.available(&page, false);
     pages
         .app
@@ -239,9 +232,9 @@ fn projection_receipts_preserve_each_window_when_focus_returns() {
     let first = pages.page("first");
     let second = pages.page("second");
     pages.focus(&first);
-    assert_eq!(pages.update().families(first.layout).len(), 6);
+    assert_eq!(pages.update().families(first.layout).len(), 5);
     pages.focus(&second);
-    assert_eq!(pages.update().families(second.layout).len(), 6);
+    assert_eq!(pages.update().families(second.layout).len(), 5);
     pages.focus(&first);
     assert!(pages.update().0.is_empty());
     pages
@@ -283,7 +276,7 @@ fn projection_receipts_do_not_acknowledge_an_unavailable_layout() {
     );
     assert!(pages.update().0.is_empty());
     pages.available(&page, true);
-    assert_eq!(pages.update().families(page.layout).len(), 6);
+    assert_eq!(pages.update().families(page.layout).len(), 5);
     assert!(pages.update().0.is_empty());
 }
 

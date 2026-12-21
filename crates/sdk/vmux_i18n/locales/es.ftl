@@ -499,6 +499,13 @@ schema-confirm-close = Confirmar cierre
 schema-confirm-close-detail = Preguntar antes de cerrar una terminal con un proceso en ejecución.
 schema-remain-on-exit = Permanecer al salir
 schema-remain-on-exit-detail = Mantener abiertos los paneles de terminal cuando termine el proceso.
+schema-history-limit = Límite del historial
+schema-osc52-clipboard = Permitir escritura en portapapeles OSC 52
+schema-osc52-clipboard-detail = Permite a las aplicaciones de terminal escribir en el portapapeles mediante OSC 52 (la lectura siempre está desactivada).
+schema-monitor-activity = Supervisar actividad de pestañas
+schema-monitor-activity-detail = Muestra una insignia en las pestañas en segundo plano cuando llega salida de terminal.
+schema-monitor-silence-secs = Tiempo de espera de silencio
+schema-monitor-silence-secs-detail = Segundos de inactividad antes de marcar una pestaña en segundo plano (0 desactiva).
 schema-default-theme = Tema predeterminado
 schema-default-theme-detail = Nombre del tema activo de la lista de temas.
 

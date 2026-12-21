@@ -1,22 +1,22 @@
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub use driver::{KnowledgeVault, RawNote, RawSnapshot, VaultIo};
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub use graph::{
     KnowledgeBacklink, KnowledgeBrokenLink, KnowledgeGraph, KnowledgeGraphPlugin, KnowledgeIndex,
     KnowledgeReady, KnowledgeResolvedLink, KnowledgeSearchHit, LiveKnowledge, MaterializeKnowledge,
     RetireKnowledge,
 };
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub use host::KnowledgePlugin;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 pub use markdown::Frontmatter;
 pub use markdown::MarkdownMetadata;
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub use rename::{
     ApplyKnowledgeRename, KnowledgeRenameComplete, KnowledgeRenamePlugin, KnowledgeRenamePrepared,
     PrepareKnowledgeRename,
 };
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub use tool::KnowledgeToolPlugin;
 pub use vmux_api::knowledge::{KnowledgeProperty, KnowledgePropertyKind, KnowledgeReference};
 pub use vmux_markdown::{DocumentLink, LinkSyntax};
@@ -24,16 +24,16 @@ pub use vmux_markdown::{DocumentLink, LinkSyntax};
 #[vmux_feature::manifest]
 pub struct Feature;
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 mod driver;
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod host;
 mod markdown;
 pub mod outline;
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod tool;
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 mod graph;
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod rename;

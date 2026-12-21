@@ -1,7 +1,10 @@
 use std::fmt::Write;
 
-use crate::event::{FLAG_BOLD, FLAG_DIM, FLAG_INVERSE, FLAG_ITALIC, FLAG_STRIKETHROUGH};
-use crate::event::{FLAG_UNDERLINE, TermColor, TermSpan};
+use crate::event::{
+    FLAG_BLINK, FLAG_BOLD, FLAG_DASHED_UNDERLINE, FLAG_DIM, FLAG_DOTTED_UNDERLINE,
+    FLAG_DOUBLE_UNDERLINE, FLAG_HIDDEN, FLAG_INVERSE, FLAG_ITALIC, FLAG_STRIKETHROUGH,
+    FLAG_UNDERCURL, FLAG_UNDERLINE, TermColor, TermSpan,
+};
 use vmux_api::terminal::CursorStyle;
 use vmux_ui::cn::cn;
 
@@ -42,8 +45,14 @@ impl TermSpanPresentation {
             (FLAG_BOLD, "font-bold"),
             (FLAG_ITALIC, "italic"),
             (FLAG_UNDERLINE, "underline"),
+            (FLAG_UNDERCURL, "underline decoration-wavy"),
+            (FLAG_DOUBLE_UNDERLINE, "underline decoration-double"),
+            (FLAG_DOTTED_UNDERLINE, "underline decoration-dotted"),
+            (FLAG_DASHED_UNDERLINE, "underline decoration-dashed"),
             (FLAG_STRIKETHROUGH, "line-through"),
             (FLAG_DIM, "opacity-50"),
+            (FLAG_BLINK, "animate-pulse"),
+            (FLAG_HIDDEN, "opacity-0"),
         ] {
             if span.flags & flag != 0 {
                 if !classes.is_empty() {
@@ -52,10 +61,21 @@ impl TermSpanPresentation {
                 classes.push_str(name);
             }
         }
-        let style = match foreground {
-            TermColor::Rgb(red, green, blue) => format!("color:rgb({red},{green},{blue})"),
+        let mut style = match foreground {
+            TermColor::Rgb(red, green, blue) => format!("color:rgb({red},{green},{blue});"),
             _ => String::new(),
         };
+        if let Some(ul_color) = &span.underline_color {
+            match ul_color {
+                TermColor::Rgb(red, green, blue) => {
+                    let _ = write!(style, "text-decoration-color:rgb({red},{green},{blue});");
+                }
+                TermColor::Indexed(index) => {
+                    let _ = write!(style, "text-decoration-color:var(--ansi-{index});");
+                }
+                TermColor::Default => {}
+            }
+        }
         Self {
             classes,
             style,
@@ -253,6 +273,7 @@ mod tests {
                 flags: FLAG_BOLD | FLAG_ITALIC | FLAG_UNDERLINE | FLAG_STRIKETHROUGH | FLAG_DIM,
                 col: 5,
                 grid_cols: 6,
+                underline_color: None,
             },
             TermSpan {
                 text: "inverted".into(),
@@ -261,6 +282,7 @@ mod tests {
                 flags: FLAG_INVERSE,
                 col: 2,
                 grid_cols: 8,
+                underline_color: None,
             },
         ];
 
@@ -279,5 +301,20 @@ mod tests {
                 .is_empty()
         );
         assert!(TermSpanPresentation::foreground(&cases[0]).style.is_empty());
+    }
+
+    #[test]
+    fn renders_undercurl_colored_underline_blink_and_hidden_flags() {
+        let span = TermSpan {
+            text: "diag".into(),
+            flags: FLAG_UNDERCURL | FLAG_BLINK | FLAG_HIDDEN,
+            underline_color: Some(TermColor::Rgb(220, 40, 60)),
+            ..TermSpan::default()
+        };
+        let pres = TermSpanPresentation::foreground(&span);
+        assert!(pres.classes.contains("decoration-wavy"));
+        assert!(pres.classes.contains("animate-pulse"));
+        assert!(pres.classes.contains("opacity-0"));
+        assert!(pres.style.contains("text-decoration-color:rgb(220,40,60);"));
     }
 }

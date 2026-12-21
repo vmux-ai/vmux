@@ -63,8 +63,7 @@ impl Plugin for ShortcutPlugin {
             Update,
             normalize_alias
                 .after(PageOpenSet::ResolveTarget)
-                .before(PageOpenSet::HandleKnownPages)
-                .before(vmux_layout::warm_page::PrewarmPageOpenSet),
+                .before(PageOpenSet::HandleKnownPages),
         )
         .add_systems(Update, publish_state.after(ProbeExpireSet));
     }

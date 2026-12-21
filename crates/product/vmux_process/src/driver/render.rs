@@ -5,10 +5,9 @@ use alacritty_terminal::{
     term::{Term, cell::Flags as CellFlags},
     vte::ansi::{Color, NamedColor},
 };
-use vmux_ecs::event::{
-    FLAG_BOLD, FLAG_DIM, FLAG_INVERSE, FLAG_ITALIC, FLAG_STRIKETHROUGH, FLAG_UNDERLINE, TermColor,
-    TermLine, TermSpan,
-};
+use vmux_ecs::event::{TermColor, TermLine};
+
+use crate::cell_format::{TermCellFlags, TermLineBuilder, TermLineCell};
 
 pub(crate) struct TermRow;
 
@@ -24,6 +23,20 @@ impl TermRow {
             Self::mix_color(&mut hash, &cell.fg);
             Self::mix_color(&mut hash, &cell.bg);
             Self::mix_hash(&mut hash, cell.flags.bits() as u64);
+            if let Some(ul) = cell.underline_color() {
+                Self::mix_hash(&mut hash, 1);
+                Self::mix_color(&mut hash, &ul);
+            } else {
+                Self::mix_hash(&mut hash, 0);
+            }
+            if let Some(link) = cell.hyperlink() {
+                Self::mix_hash(&mut hash, 1);
+                for byte in link.uri().as_bytes() {
+                    Self::mix_hash(&mut hash, u64::from(*byte));
+                }
+            } else {
+                Self::mix_hash(&mut hash, 0);
+            }
         }
         hash
     }
@@ -37,54 +50,24 @@ impl TermRow {
         let grid = term.grid();
         let num_cols = grid.columns();
         let row = &grid[Line(row_idx as i32 - offset)];
-        let (mut spans, mut text) = (Vec::new(), String::new());
-        let (mut cur_fg, mut cur_bg, mut cur_flags) =
-            (TermColor::Default, TermColor::Default, 0u16);
-        let (mut span_col_start, mut span_grid_cols) = (0u16, 0u16);
-
+        let mut builder = TermLineBuilder::default();
         for col_idx in 0..num_cols {
             let cell = &row[Column(col_idx)];
-            if cell.flags.contains(CellFlags::WIDE_CHAR_SPACER) {
-                span_grid_cols += 1;
-                continue;
-            }
-            let fg = Self::color_to_term_color(&cell.fg, preserve_indexed);
-            let bg = Self::color_to_term_color(&cell.bg, preserve_indexed);
-            let flags = Self::cell_flags_to_u16(cell.flags);
-            if fg != cur_fg || bg != cur_bg || flags != cur_flags {
-                if !text.is_empty() {
-                    spans.push(TermSpan {
-                        text: std::mem::take(&mut text),
-                        fg: cur_fg,
-                        bg: cur_bg,
-                        flags: cur_flags,
-                        col: span_col_start,
-                        grid_cols: span_grid_cols,
-                    });
-                    span_col_start = col_idx as u16;
-                    span_grid_cols = 0;
-                }
-                cur_fg = fg;
-                cur_bg = bg;
-                cur_flags = flags;
-            }
-            text.push(cell.c);
-            span_grid_cols += 1;
-        }
-        if !text.is_empty() {
-            spans.push(TermSpan {
-                text,
-                fg: cur_fg,
-                bg: cur_bg,
-                flags: cur_flags,
-                col: span_col_start,
-                grid_cols: span_grid_cols,
+            let link = cell.hyperlink();
+            builder.push(TermLineCell {
+                col_idx,
+                ch: cell.c,
+                fg: Self::color_to_term_color(&cell.fg, preserve_indexed),
+                bg: Self::color_to_term_color(&cell.bg, preserve_indexed),
+                flags: u16::from(TermCellFlags(cell.flags)),
+                underline_color: cell
+                    .underline_color()
+                    .map(|color| Self::color_to_term_color(&color, preserve_indexed)),
+                wide_spacer: cell.flags.contains(CellFlags::WIDE_CHAR_SPACER),
+                hyperlink: link.as_ref().map(|h| h.uri()),
             });
         }
-        TermLine {
-            spans,
-            links: Vec::new(),
-        }
+        builder.finish()
     }
 
     fn mix_hash(hash: &mut u64, value: u64) {
@@ -152,29 +135,6 @@ impl TermRow {
         }
     }
 
-    pub(crate) fn cell_flags_to_u16(flags: CellFlags) -> u16 {
-        let mut f = 0u16;
-        if flags.contains(CellFlags::BOLD) {
-            f |= FLAG_BOLD;
-        }
-        if flags.contains(CellFlags::ITALIC) {
-            f |= FLAG_ITALIC;
-        }
-        if flags.contains(CellFlags::UNDERLINE) {
-            f |= FLAG_UNDERLINE;
-        }
-        if flags.contains(CellFlags::STRIKEOUT) {
-            f |= FLAG_STRIKETHROUGH;
-        }
-        if flags.contains(CellFlags::DIM) {
-            f |= FLAG_DIM;
-        }
-        if flags.contains(CellFlags::INVERSE) {
-            f |= FLAG_INVERSE;
-        }
-        f
-    }
-
     fn ansi_256_to_rgb(idx: u8) -> [u8; 3] {
         const CUBE: [u8; 6] = [0, 95, 135, 175, 215, 255];
         if idx < 16 {
@@ -187,5 +147,55 @@ impl TermRow {
             let v = 8 + (idx - 232) * 10;
             [v, v, v]
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use tokio::sync::broadcast;
+    use vmux_ecs::event::{FLAG_HIDDEN, FLAG_UNDERCURL};
+
+    use super::*;
+    use crate::driver::emulator::{TerminalEmulator, TerminalEmulatorMut};
+    use crate::pty::PtyInputWriter;
+
+    #[test]
+    fn extracts_osc8_hyperlinks_and_filters_disallowed_schemes() {
+        let (tx, _) = broadcast::channel(8);
+        let writer = PtyInputWriter::new(Box::new(io::sink()));
+        let mut emu = TerminalEmulator::new(60, 4, writer, tx);
+        TerminalEmulatorMut(&mut emu).advance_term_only(
+            b"\x1b]8;;https://vmux.ai/docs\x1b\\docs\x1b]8;;\x1b\\ \x1b]8;;javascript:alert(1)\x1b\\bad\x1b]8;;\x1b\\",
+        );
+        let line = emu.row_line(0, 0);
+        assert_eq!(line.links.len(), 1);
+        assert_eq!(line.links[0].url, "https://vmux.ai/docs");
+        assert_eq!(line.links[0].start_col, 0);
+        assert_eq!(line.links[0].end_col, 3);
+    }
+
+    #[test]
+    fn extracts_undercurl_colored_underline_and_hidden_sgr_flags() {
+        let (tx, _) = broadcast::channel(8);
+        let writer = PtyInputWriter::new(Box::new(io::sink()));
+        let mut emu = TerminalEmulator::new(40, 4, writer, tx);
+        TerminalEmulatorMut(&mut emu)
+            .advance_term_only(b"\x1b[4:3;58;2;255;0;128merr\x1b[0m \x1b[8msec\x1b[0m");
+        let line = emu.row_line(0, 0);
+        let err_span = line
+            .spans
+            .iter()
+            .find(|span| span.text.contains("err"))
+            .unwrap();
+        assert_ne!(err_span.flags & FLAG_UNDERCURL, 0);
+        assert_eq!(err_span.underline_color, Some(TermColor::Rgb(255, 0, 128)));
+        let sec_span = line
+            .spans
+            .iter()
+            .find(|span| span.text.contains("sec"))
+            .unwrap();
+        assert_ne!(sec_span.flags & FLAG_HIDDEN, 0);
     }
 }

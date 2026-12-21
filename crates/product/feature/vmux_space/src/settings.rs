@@ -15,14 +15,12 @@ pub use policy::{
     SpaceSettingKey, SpaceSettings, SpaceSettingsPolicyPlugin, SpaceSettingsPolicySet,
     SpaceStartupUrl,
 };
+pub use vmux_ecs::GlobalStartupUrl;
 
 mod access;
 mod policy;
 #[cfg(test)]
 mod tests;
-
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
-pub struct GlobalStartupUrl(pub String);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, Resource)]
 #[serde(default)]

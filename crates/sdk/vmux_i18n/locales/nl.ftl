@@ -499,6 +499,13 @@ schema-confirm-close = Sluiten bevestigen
 schema-confirm-close-detail = Vragen vóór het sluiten van een terminal met een actief proces.
 schema-remain-on-exit = Open laten na afsluiten
 schema-remain-on-exit-detail = Terminalpanelen open houden nadat het proces is gestopt.
+schema-history-limit = Scrollback-geschiedenislimiet
+schema-osc52-clipboard = OSC 52-klembord schrijven toestaan
+schema-osc52-clipboard-detail = Staat terminalapps toe naar het klembord te schrijven via OSC 52 (lezen is altijd uitgeschakeld).
+schema-monitor-activity = Tabbladactiviteit bewaken
+schema-monitor-activity-detail = Toont een badge op achtergrondtabbladen bij nieuwe terminaluitvoer.
+schema-monitor-silence-secs = Stilte-time-out bewaken
+schema-monitor-silence-secs-detail = Seconden inactiviteit voordat een achtergrondtabblad wordt gemarkeerd (0 schakelt uit).
 schema-default-theme = Standaardthema
 schema-default-theme-detail = Naam van het actieve thema uit de themalijst.
 

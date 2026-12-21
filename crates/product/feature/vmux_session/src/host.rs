@@ -15,7 +15,9 @@ use vmux_feature::manifest::FeaturePlugin;
 pub use SessionClientPlugin as SessionPlugin;
 #[cfg(host)]
 pub use catalog::{ScopeProjectionRequest, SessionCatalogView, SessionManagerView};
-pub use conversation::{Agents, Conversation, LiveTurn, Log, Reported, Submitted};
+pub use conversation::{
+    Agents, Conversation, LiveTurn, Log, LogSession, Reported, SessionConversationLogs, Submitted,
+};
 #[cfg(host)]
 pub use handoff::{HandoffEvent, HandoffMessages, ImportedConversation};
 #[cfg(host)]

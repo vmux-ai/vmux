@@ -15,7 +15,7 @@ use vmux_layout::stack::CloseStackRequest;
 use vmux_layout::tab::TabHierarchy;
 use vmux_space::SpaceConfigRead;
 
-use crate::settings::TerminalSettings;
+use crate::settings::{MAX_HISTORY_LIMIT, TerminalSettings};
 use vmux_space::model::BOOTSTRAP_SPACE_ID;
 
 use super::bundles::{
@@ -30,6 +30,7 @@ use crate::host::directory::DirectoryPlugin;
 use crate::host::input_queue::{ProcessIndexLookup, TerminalProcessIndex};
 use crate::host::link::LinkDetector;
 use crate::host::mouse::TerminalMouseState;
+use crate::host::paste_buffer::PushPasteBuffer;
 use crate::host::process_control::{PendingTerminalSnapshot, TerminalGridSize};
 use crate::host::service::{
     ServiceIngressPlugin, TerminalProcessCreateFailed, TerminalProcessCreated,
@@ -219,6 +220,7 @@ fn send_service_requests(
             );
         }
         env.push(("VMUX_PROCESS_ID".into(), process_id.to_string()));
+        let history_limit = Some(settings.history_limit.min(MAX_HISTORY_LIMIT) as u32);
         service_requests.write(ServiceRequest(ClientMessage::CreateProcess {
             process_id: *process_id,
             command: launch.command.clone(),
@@ -228,6 +230,7 @@ fn send_service_requests(
             cols: grids.get(entity).map(|grid| grid.cols).unwrap_or(80),
             rows: grids.get(entity).map(|grid| grid.rows).unwrap_or(24),
             persistent,
+            history_limit,
         }));
         commands
             .entity(entity)
@@ -454,6 +457,7 @@ fn apply_service_errors(
                 .env
                 .push(("VMUX_PROCESS_ID".into(), new_id.to_string()));
             restarted_missing_processes.push(stale_pid);
+            let history_limit = Some(settings.history_limit.min(MAX_HISTORY_LIMIT) as u32);
             service_requests.write(ServiceRequest(ClientMessage::CreateProcess {
                 process_id: new_id,
                 command: launch.command,
@@ -463,6 +467,7 @@ fn apply_service_errors(
                 cols: grids.get(entity).map(|grid| grid.cols).unwrap_or(80),
                 rows: grids.get(entity).map(|grid| grid.rows).unwrap_or(24),
                 persistent,
+                history_limit,
             }));
             commands.entity(entity).insert(new_id);
             commands.trigger(TerminalRestartRequest { terminal: entity });
@@ -474,6 +479,7 @@ fn apply_service_errors(
 fn copy_service_selection(
     mut selections: MessageReader<TerminalSelectionText>,
     process_index: Single<&TerminalProcessIndex>,
+    mut paste_buffers: Option<MessageWriter<PushPasteBuffer>>,
 ) {
     for selection in selections.read() {
         if ProcessIndexLookup(&process_index)
@@ -482,6 +488,11 @@ fn copy_service_selection(
             && !selection.text.is_empty()
         {
             Clipboard::write(selection.text.clone());
+            if let Some(ref mut writer) = paste_buffers {
+                writer.write(PushPasteBuffer {
+                    text: selection.text.clone(),
+                });
+            }
         }
     }
 }
