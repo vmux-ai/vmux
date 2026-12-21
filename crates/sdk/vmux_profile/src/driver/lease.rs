@@ -1,11 +1,9 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
-#[cfg(unix)]
-use std::os::fd::AsRawFd;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
+
+use crate::platform::{Platform, ProfilePlatform};
 
 pub(crate) struct LeaseFsDriver;
 
@@ -19,8 +17,7 @@ impl LeaseFsDriver {
         }
         let mut options = OpenOptions::new();
         options.create(true).read(true).write(true).truncate(false);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Platform::apply_nofollow_nonblock(&mut options);
         let file = options.open(path)?;
         if !file.metadata()?.is_file() {
             return Err(std::io::Error::new(
@@ -149,28 +146,11 @@ impl LeaseFsDriver {
             .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
     }
 
-    #[cfg(unix)]
     fn downgrade_to_shared(file: &File) -> std::io::Result<()> {
-        loop {
-            let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) };
-            if rc == 0 {
-                return Ok(());
-            }
-            let error = std::io::Error::last_os_error();
-            if error.kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            if error.kind() == std::io::ErrorKind::WouldBlock {
-                return Self::lock_shared_with_retry(file);
-            }
-            return Err(error);
+        if !Platform::downgrade_lock_to_shared(file)? {
+            return Self::lock_shared_with_retry(file);
         }
-    }
-
-    #[cfg(not(unix))]
-    fn downgrade_to_shared(file: &File) -> std::io::Result<()> {
-        file.unlock()?;
-        Self::lock_shared_with_retry(file)
+        Ok(())
     }
 
     fn lock_shared_with_retry(file: &File) -> std::io::Result<()> {

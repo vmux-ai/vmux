@@ -4,7 +4,7 @@ use bevy_ecs::prelude::*;
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use zeroize::Zeroizing;
 
-use super::KeyStore;
+use super::keys::KeyStore;
 
 #[derive(Component, Clone)]
 pub(crate) struct KeyPort {

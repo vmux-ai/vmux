@@ -1,3 +1,5 @@
+use crate::platform::{Platform, VaultPlatform};
+
 #[cfg(feature = "host")]
 pub(crate) mod reconcile;
 #[cfg(feature = "host")]
@@ -11,11 +13,7 @@ impl VaultFileIo {
     pub(crate) fn read_regular_bounded(path: &std::path::Path) -> Result<Vec<u8>, String> {
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::custom_flags(
-            &mut options,
-            libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        );
+        Platform::apply_regular_read_flags(&mut options);
         let file = options.open(path).map_err(|error| error.to_string())?;
         let meta = file.metadata().map_err(|error| error.to_string())?;
         if !meta.file_type().is_file() || meta.len() > Self::MAX_FILE_BYTES {
@@ -41,11 +39,7 @@ impl VaultFileIo {
     ) -> Result<Option<String>, String> {
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::custom_flags(
-            &mut options,
-            libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        );
+        Platform::apply_regular_read_flags(&mut options);
         let file = match options.open(path) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),

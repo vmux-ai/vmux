@@ -16,6 +16,8 @@ mod agent;
 mod driver;
 #[cfg(all(feature = "host", not(target_os = "ios")))]
 mod host;
+#[cfg(not(target_os = "ios"))]
+mod platform;
 pub mod state;
 #[cfg(not(target_os = "ios"))]
 pub mod storage;

@@ -3,12 +3,10 @@ use std::path::PathBuf;
 use zeroize::Zeroizing;
 
 #[cfg(feature = "host")]
-pub(crate) mod port;
+pub(crate) use super::key_port as port;
 
-#[cfg(target_os = "macos")]
-mod macos;
-#[cfg(not(target_os = "macos"))]
-mod other;
+use super::snapshot::{KEY_LEN, VaultCrypto};
+use crate::platform::{Platform, VaultKeyContext, VaultKeyPlatform};
 
 pub(crate) const LOCKED: &str = "This Vault is locked on this device. Unlock it with a passkey.";
 
@@ -19,8 +17,7 @@ pub(super) trait KeyStore {
 #[derive(Clone)]
 pub(crate) struct NativeKeyAccess {
     directory: PathBuf,
-    #[cfg(target_os = "macos")]
-    context: vmux_profile::safe_storage::SafeStorageContext,
+    context: VaultKeyContext,
     #[cfg(test)]
     fixture: Option<std::sync::Arc<dyn NativeKeyFixture>>,
 }
@@ -37,8 +34,7 @@ impl NativeKeyAccess {
         );
         Self {
             directory,
-            #[cfg(target_os = "macos")]
-            context: vmux_profile::safe_storage::SafeStorageContext::at(application_data),
+            context: Platform::create_key_context(application_data),
             #[cfg(test)]
             fixture: None,
         }
@@ -56,14 +52,52 @@ impl NativeKeyAccess {
         self.directory.join("vault").join(format!("{name}.bin"))
     }
 
+    pub(crate) fn read(&self, vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
+        #[cfg(test)]
+        if let Some(fixture) = &self.fixture {
+            return fixture.read(vault_id);
+        }
+        let key = Platform::read_key(&self.context, vault_id)?;
+        VaultCrypto::new(&key)?;
+        Ok(key)
+    }
+
+    pub(crate) fn observe(&self, vault_id: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+        #[cfg(test)]
+        if let Some(fixture) = &self.fixture {
+            return fixture.observe(vault_id);
+        }
+        let Some(key) = Platform::observe_key(&self.context, vault_id)? else {
+            return Ok(None);
+        };
+        VaultCrypto::new(&key)?;
+        Ok(Some(key))
+    }
+
+    pub(crate) fn generate(&self) -> Result<Zeroizing<Vec<u8>>, String> {
+        #[cfg(test)]
+        if let Some(fixture) = &self.fixture {
+            return fixture.generate();
+        }
+        Platform::generate_key(KEY_LEN)
+    }
+
+    pub(crate) fn write(&self, vault_id: &str, key: &[u8]) -> Result<KeyWriteReceipt, String> {
+        #[cfg(test)]
+        if let Some(fixture) = &self.fixture {
+            return fixture.write(vault_id, key);
+        }
+        VaultCrypto::new(key)?;
+        Platform::write_key(&self.context, vault_id, key)
+    }
+
     #[cfg(test)]
     pub(crate) fn fixture(
         directory: PathBuf,
         fixture: std::sync::Arc<dyn NativeKeyFixture>,
     ) -> Self {
         Self {
-            #[cfg(target_os = "macos")]
-            context: vmux_profile::safe_storage::SafeStorageContext::at(directory.clone()),
+            context: Platform::create_key_context(directory.clone()),
             directory,
             fixture: Some(fixture),
         }

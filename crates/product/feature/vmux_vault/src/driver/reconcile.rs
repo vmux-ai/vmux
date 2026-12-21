@@ -1,9 +1,8 @@
 use std::io::Write;
-#[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::Path;
 use std::process::Command;
 
+use crate::platform::{Platform, VaultPlatform};
 use crate::storage::{
     EntryKind, FileAttributes, FileTimestamp, Hex, LocalEntry, LocalFingerprint, LocalPath,
     SnapshotPath,
@@ -13,34 +12,7 @@ pub(crate) struct ReconcileIo;
 
 impl ReconcileIo {
     pub(crate) fn conflict_label() -> String {
-        let device = Command::new("/bin/hostname")
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
-            .filter(|device| !device.is_empty())
-            .unwrap_or_else(|| "device".to_string());
-        let cleaned = device
-            .chars()
-            .map(|character| {
-                if character.is_ascii_alphanumeric() || matches!(character, '-' | '_') {
-                    character
-                } else {
-                    '-'
-                }
-            })
-            .collect::<String>();
-        let trimmed = cleaned.trim_matches('-');
-        let label_host = if trimmed.is_empty() {
-            "device"
-        } else {
-            trimmed
-        };
-        format!(
-            "{} {}",
-            label_host,
-            chrono::Local::now().format("%Y-%m-%d %H-%M-%S")
-        )
+        Platform::conflict_label()
     }
 
     pub(crate) fn merge_text(
@@ -56,13 +28,7 @@ impl ReconcileIo {
             return Err("Vault text merge requires UTF-8 files".to_string());
         }
         let directory = std::env::temp_dir().join(format!("vmux-vault-merge-{}", Hex::random(8)?));
-        #[cfg(unix)]
-        std::fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&directory)
-            .map_err(|error| error.to_string())?;
-        #[cfg(not(unix))]
-        std::fs::create_dir(&directory).map_err(|error| error.to_string())?;
+        Platform::create_private_dir(&directory)?;
         let baseline_path = directory.join("baseline");
         let local_path = directory.join("local");
         let remote_path = directory.join("remote");
@@ -94,8 +60,7 @@ impl ReconcileIo {
     fn write_private_temp(path: &Path, bytes: &[u8]) -> Result<(), String> {
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
-        #[cfg(unix)]
-        options.mode(0o600);
+        Platform::apply_private_file_mode(&mut options);
         let mut file = options.open(path).map_err(|error| error.to_string())?;
         file.write_all(bytes).map_err(|error| error.to_string())
     }

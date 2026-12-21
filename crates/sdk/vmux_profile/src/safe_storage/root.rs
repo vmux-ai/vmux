@@ -4,6 +4,7 @@ use ring::rand::SecureRandom;
 use zeroize::Zeroizing;
 
 use super::{ROOT_KEY_LENGTH, RootKey, SafeStorageContext, SafeStorageError};
+use crate::platform::{Platform, ProfilePlatform};
 
 const ROOT_HEADER: &[u8] = b"vmux-safe-storage-root-v1\0";
 const STATE_VERSION: &[u8] = b"1\n";
@@ -93,12 +94,7 @@ impl SafeStorageContext {
         if let Some(fixture) = &self.access.root_fixture {
             return fixture.exists_silently();
         }
-        #[cfg(target_os = "macos")]
-        {
-            RootKeyStore::exists_silently()
-        }
-        #[cfg(not(target_os = "macos"))]
-        false
+        Platform::safe_storage_root_exists_silently()
     }
 
     fn read_root(&self, silent: bool) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
@@ -106,12 +102,7 @@ impl SafeStorageContext {
         if let Some(fixture) = &self.access.root_fixture {
             return fixture.read(silent);
         }
-        #[cfg(target_os = "macos")]
-        {
-            RootKeyStore::read(self, silent)
-        }
-        #[cfg(not(target_os = "macos"))]
-        Err(SafeStorageError::DesktopProcessRequired)
+        Platform::read_safe_storage_root(self, silent)
     }
 
     fn write_root(&self, payload: &[u8]) -> Result<(), SafeStorageError> {
@@ -119,12 +110,7 @@ impl SafeStorageContext {
         if let Some(fixture) = &self.access.root_fixture {
             return fixture.write(payload);
         }
-        #[cfg(target_os = "macos")]
-        {
-            RootKeyStore::write(self, payload)
-        }
-        #[cfg(not(target_os = "macos"))]
-        Err(SafeStorageError::DesktopProcessRequired)
+        Platform::write_safe_storage_root(self, payload)
     }
 
     #[cfg(test)]

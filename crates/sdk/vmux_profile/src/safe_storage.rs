@@ -16,8 +16,6 @@ use std::fmt::Write;
 mod cipher;
 #[cfg(any(target_os = "macos", all(test, unix)))]
 mod file;
-#[cfg(target_os = "macos")]
-mod macos;
 #[cfg(any(target_os = "macos", all(test, unix)))]
 mod root;
 

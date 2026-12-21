@@ -13,6 +13,7 @@ mod capture;
 mod cell_format;
 mod driver;
 mod login_shell;
+mod platform;
 mod plugin;
 mod pty;
 mod run_marker;

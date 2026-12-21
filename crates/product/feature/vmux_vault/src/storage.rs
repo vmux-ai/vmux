@@ -18,6 +18,8 @@ pub(crate) use sync::{LocalPath, RonMap, VaultLocalState, VaultLocalStateFile, V
 
 mod connect;
 mod files;
+#[cfg(feature = "host")]
+pub(crate) mod key_port;
 pub(crate) mod keys;
 mod recovery;
 mod repository;
