@@ -30,9 +30,6 @@ impl SessionControl<'_> {
 
 impl Plugin for ChatPromptInputPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::QueuePlugin>() {
-            app.add_plugins(crate::QueuePlugin);
-        }
         app.add_message::<ServiceRequest>()
             .add_message::<RecoverPrompt>()
             .add_plugins(vmux_ecs::UiIpcEventPlugin::<(

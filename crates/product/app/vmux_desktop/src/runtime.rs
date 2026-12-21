@@ -30,35 +30,35 @@ impl Plugin for RuntimePlugin {
         #[cfg(target_os = "macos")]
         app.add_plugins(crate::macos::RuntimePlatformPlugin);
 
-        if !app.is_plugin_added::<DeadlinePlugin<RevealWakeTick>>() {
-            app.add_plugins(DeadlinePlugin::<RevealWakeTick>::default());
-        }
-        app.add_plugins(vmux_window::ShutdownSignalPlugin)
-            .init_resource::<WakePolicy>()
-            .add_systems(Startup, spawn_reveal_wake_owner)
-            .add_message::<HideAllWindowsRequest>()
-            .add_message::<ShowAllWindowsRequest>()
-            .add_message::<vmux_input::HideWindowsShortcut>()
-            .add_systems(
-                Update,
-                hide_all_windows
-                    .after(vmux_command::ReadCommandRequests)
-                    .after(crate::window::CloseWindowSet),
-            )
-            .add_systems(
-                Update,
-                show_all_windows
-                    .in_set(ShowAllWindowsSet)
-                    .after(hide_all_windows),
-            )
-            .add_systems(
-                Update,
-                keep_awake_while_revealing.run_if(not(on_message::<AppExit>)),
-            )
-            .configure_sets(
-                Last,
-                vmux_ecs::store::AutoSaveSet::Flush.before(bevy_cef::prelude::CefSystems::Shutdown),
-            );
+        app.add_plugins((
+            DeadlinePlugin::<RevealWakeTick>::default(),
+            vmux_window::ShutdownSignalPlugin,
+        ))
+        .init_resource::<WakePolicy>()
+        .add_systems(Startup, spawn_reveal_wake_owner)
+        .add_message::<HideAllWindowsRequest>()
+        .add_message::<ShowAllWindowsRequest>()
+        .add_message::<vmux_input::HideWindowsShortcut>()
+        .add_systems(
+            Update,
+            hide_all_windows
+                .after(vmux_command::ReadCommandRequests)
+                .after(crate::window::CloseWindowSet),
+        )
+        .add_systems(
+            Update,
+            show_all_windows
+                .in_set(ShowAllWindowsSet)
+                .after(hide_all_windows),
+        )
+        .add_systems(
+            Update,
+            keep_awake_while_revealing.run_if(not(on_message::<AppExit>)),
+        )
+        .configure_sets(
+            Last,
+            vmux_ecs::store::AutoSaveSet::Flush.before(bevy_cef::prelude::CefSystems::Shutdown),
+        );
         #[cfg(feature = "tray")]
         app.add_plugins(NativeDialogPlugin)
             .add_message::<QuitRequest>()

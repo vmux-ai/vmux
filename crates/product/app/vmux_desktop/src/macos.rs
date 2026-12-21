@@ -23,11 +23,11 @@ pub(super) struct RuntimePlatformPlugin;
 
 impl Plugin for RuntimePlatformPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<DeadlinePlugin<ActivationRetry>>() {
-            app.add_plugins(DeadlinePlugin::<ActivationRetry>::default());
-        }
         app.init_non_send::<NativeInputHandles>()
-            .add_plugins(crate::window_input::WindowInputPlugin)
+            .add_plugins((
+                DeadlinePlugin::<ActivationRetry>::default(),
+                crate::window_input::WindowInputPlugin,
+            ))
             .add_systems(PostStartup, seed)
             .add_message::<vmux_ecs::overlay::PopupDismissRequest>()
             .add_message::<KeyWindowRequest>()

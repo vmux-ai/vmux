@@ -76,7 +76,7 @@ impl ProviderFixture {
 #[test]
 fn imported_provider_aliases_remain_hidden_without_deleting_entries() {
     let mut app = App::new();
-    app.add_plugins(DomainPlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, DomainPlugin));
     let _source = ProviderFixture::new(
         &mut app,
         ProviderSession {
@@ -119,7 +119,7 @@ fn imported_provider_aliases_remain_hidden_without_deleting_entries() {
 #[test]
 fn catalog_tracks_session_metadata() {
     let mut app = App::new();
-    app.add_plugins(DomainPlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, DomainPlugin));
     let request = CreateRequest::new("Task", "Description", "/tmp/project".into(), None);
     let id = request.id.clone();
     app.world_mut()
@@ -185,7 +185,7 @@ fn catalog_tracks_session_metadata() {
 #[test]
 fn catalog_applies_provider_stage_override_without_importing_the_session() {
     let mut app = App::new();
-    app.add_plugins(DomainPlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, DomainPlugin));
     let _source_fixture = ProviderFixture::new(
         &mut app,
         ProviderSession {
@@ -227,7 +227,7 @@ fn catalog_applies_provider_stage_override_without_importing_the_session() {
 #[test]
 fn provider_removal_hides_the_session_across_source_updates() {
     let mut app = App::new();
-    app.add_plugins(DomainPlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, DomainPlugin));
     let mut source_fixture = ProviderFixture::new(
         &mut app,
         ProviderSession {
@@ -269,7 +269,7 @@ fn provider_removal_hides_the_session_across_source_updates() {
 #[test]
 fn provider_archive_state_is_independent_from_stage_state() {
     let mut app = App::new();
-    app.add_plugins(DomainPlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, DomainPlugin));
     app.update();
     let mut source_fixture = ProviderFixture::new(
         &mut app,
@@ -325,7 +325,7 @@ fn provider_archive_state_is_independent_from_stage_state() {
 #[test]
 fn provider_archive_override_is_fallback_until_native_state_catches_up() {
     let mut app = App::new();
-    app.add_plugins(DomainPlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, DomainPlugin));
     let mut source_fixture = ProviderFixture::new(
         &mut app,
         ProviderSession {
@@ -370,7 +370,7 @@ fn provider_archive_override_is_fallback_until_native_state_catches_up() {
 #[test]
 fn provider_activity_after_archive_returns_to_the_default_stage() {
     let mut app = App::new();
-    app.add_plugins(DomainPlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, DomainPlugin));
     let mut source_fixture = ProviderFixture::new(
         &mut app,
         ProviderSession {
@@ -422,7 +422,7 @@ fn provider_activity_after_archive_returns_to_the_default_stage() {
 #[test]
 fn legacy_provider_stage_uses_transition_time_as_source_fallback() {
     let mut app = App::new();
-    app.add_plugins(DomainPlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, DomainPlugin));
     let mut source_fixture = ProviderFixture::new(
         &mut app,
         ProviderSession {
@@ -463,7 +463,7 @@ fn legacy_provider_stage_uses_transition_time_as_source_fallback() {
 #[test]
 fn provider_source_timestamp_remains_authoritative() {
     let mut app = App::new();
-    app.add_plugins(DomainPlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, DomainPlugin));
     let _source_fixture = ProviderFixture::new(
         &mut app,
         ProviderSession {
@@ -513,7 +513,11 @@ fn legacy_session_without_task_components_remains_in_catalog() {
 )"#;
     let mut app = App::new();
     app.add_plugins((TimePlugin, AssetPlugin::default()))
-        .add_plugins((vmux_ecs::PrimitivesPlugin, DomainPlugin))
+        .add_plugins((
+            vmux_ecs::PrimitivesPlugin,
+            vmux_ecs::OperationPlugin,
+            DomainPlugin,
+        ))
         .add_observer(load_on_default_event);
     app.update();
     app.world_mut()

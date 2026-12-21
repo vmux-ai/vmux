@@ -11,7 +11,9 @@ use vmux_command::CommandBarWorkDirectory;
 use vmux_ecs::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
 use vmux_ecs::{Cwd, PageMetadata, UiIpcEventPlugin, UiStateWrite};
 use vmux_layout::tab::{Tab, TabWorkspace};
-use vmux_layout::worktree::{CancelCheckout, CheckoutPlugin, ManagedWorktreeRoot};
+#[cfg(test)]
+use vmux_layout::worktree::CheckoutPlugin;
+use vmux_layout::worktree::{CancelCheckout, ManagedWorktreeRoot};
 
 mod checkout;
 mod dialog;
@@ -28,9 +30,6 @@ enum WorkspacePhase {
 
 impl bevy_app::Plugin for WorkspacePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<CheckoutPlugin>() {
-            app.add_plugins(CheckoutPlugin);
-        }
         app.init_resource::<ManagedWorktreeRoot>()
             .init_resource::<vmux_git::GitRuntime>()
             .add_plugins((

@@ -29,8 +29,13 @@ fn removing_manager_authority_revokes_catalog_state_without_navigation() {
 #[test]
 fn selecting_another_session_requests_the_full_open_lifecycle_in_the_current_stack() {
     let mut app = App::new();
-    app.add_plugins(CatalogPlugin)
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        crate::SessionHostPlugin,
+        CatalogPlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     let old_session = app
         .world_mut()
         .spawn((Session, SessionId("old".into())))
@@ -188,7 +193,12 @@ fn session_view_cannot_create_sessions() {
 #[test]
 fn stage_changes_use_the_canonical_target_instead_of_client_identity_fields() {
     let mut app = App::new();
-    app.add_plugins((crate::DomainPlugin, CatalogPlugin));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        crate::DomainPlugin,
+        CatalogPlugin,
+    ));
     let directory = tempfile::tempdir().unwrap();
     let profile = vmux_ecs::profile::Profile::named("stage-fixture");
     app.world_mut().spawn((
@@ -302,10 +312,15 @@ fn manager_creation_uses_the_requested_agent() {
 #[test]
 fn page_ready_limits_full_catalog_to_manager_views() {
     let mut app = App::new();
-    app.add_plugins(CatalogPlugin)
-        .init_resource::<Published>()
-        .add_observer(Published::record)
-        .add_observer(Published::record_detail);
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        crate::SessionHostPlugin,
+        CatalogPlugin,
+    ))
+    .init_resource::<Published>()
+    .add_observer(Published::record)
+    .add_observer(Published::record_detail);
     let manager = app.world_mut().spawn(SessionManagerView).id();
     let session = app
         .world_mut()
@@ -332,7 +347,12 @@ fn page_ready_limits_full_catalog_to_manager_views() {
 #[test]
 fn transitioning_manager_route_gains_ownership_before_activation() {
     let mut app = App::new();
-    app.add_plugins(CatalogPlugin);
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        crate::SessionHostPlugin,
+        CatalogPlugin,
+    ));
     let session = app.world_mut().spawn_empty().id();
     let stack = app
         .world_mut()
@@ -383,7 +403,12 @@ fn transitioning_manager_route_gains_ownership_before_activation() {
 #[test]
 fn leaving_manager_drops_global_authority_before_the_new_page_paints() {
     let mut app = App::new();
-    app.add_plugins(CatalogPlugin);
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        crate::SessionHostPlugin,
+        CatalogPlugin,
+    ));
     let session = app.world_mut().spawn_empty().id();
     let stack = app
         .world_mut()
@@ -420,7 +445,12 @@ fn leaving_manager_drops_global_authority_before_the_new_page_paints() {
 #[test]
 fn hidden_prewarm_manager_route_stays_unclaimed() {
     let mut app = App::new();
-    app.add_plugins(CatalogPlugin);
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        crate::SessionHostPlugin,
+        CatalogPlugin,
+    ));
     let webview = app
         .world_mut()
         .spawn((

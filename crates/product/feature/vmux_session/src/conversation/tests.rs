@@ -56,7 +56,7 @@ fn read_lifecycle_children_do_not_rewrite_the_transcript_cache() {
 #[test]
 fn a_session_created_with_its_first_message_is_materialized_in_one_update() {
     let mut app = App::new();
-    app.add_plugins(crate::DomainPlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, crate::DomainPlugin));
     let request = crate::CreateRequest::new("Task", "", std::path::PathBuf::from("/tmp"), None);
     let id = request.id.clone();
     app.world_mut().write_message(request);

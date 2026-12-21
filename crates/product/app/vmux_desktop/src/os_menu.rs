@@ -14,7 +14,7 @@ use vmux_ecs::team::User;
 use vmux_i18n::Locale;
 use vmux_layout::stack::CloseRequest;
 use vmux_layout::tab::TabClosed;
-use vmux_menu::{Entry, MenuPlugin, MenuSet, MenuWake, NativeMenuPlugin, Selection};
+use vmux_menu::{Entry, MenuSet, MenuWake, Selection};
 use vmux_runner::WinitWake;
 
 use entries::OsMenuEntriesPlugin;
@@ -31,12 +31,6 @@ pub struct OsMenuPlugin;
 
 impl Plugin for OsMenuPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<MenuPlugin>() {
-            app.add_plugins(MenuPlugin);
-        }
-        if !app.is_plugin_added::<NativeMenuPlugin>() {
-            app.add_plugins(NativeMenuPlugin);
-        }
         app.add_plugins(OsMenuEntriesPlugin)
             .add_systems(PreStartup, spawn_state)
             .add_systems(PreUpdate, sync_wake)

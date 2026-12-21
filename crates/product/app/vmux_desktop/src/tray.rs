@@ -1,9 +1,9 @@
 use bevy::prelude::*;
 
 use crate::runtime::{HideAllWindowsRequest, QuitRequest, ShowAllWindowsRequest};
-use vmux_command::{
-    CommandDefinition, CommandInvocation, CommandRuntimePlugin, ReadCommandRequests, ResolvedLocale,
-};
+#[cfg(test)]
+use vmux_command::CommandRuntimePlugin;
+use vmux_command::{CommandDefinition, CommandInvocation, ReadCommandRequests, ResolvedLocale};
 use vmux_ecs::team::User;
 use vmux_i18n::Locale;
 use vmux_menu::MenuSet;
@@ -19,9 +19,6 @@ pub(crate) struct TrayPlugin;
 
 impl Plugin for TrayPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<CommandRuntimePlugin>() {
-            app.add_plugins(CommandRuntimePlugin);
-        }
         app.add_plugins(vmux_window::tray::TrayPlugin::default())
             .add_message::<ToggleWindowsRequest>()
             .add_systems(

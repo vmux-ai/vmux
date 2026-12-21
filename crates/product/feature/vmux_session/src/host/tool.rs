@@ -341,7 +341,11 @@ mod tests {
     #[test]
     fn session_status_query_reports_canonical_state_and_transcript_counts() {
         let mut app = App::new();
-        app.add_plugins((crate::DomainPlugin, ChatToolPlugin));
+        app.add_plugins((
+            vmux_ecs::OperationPlugin,
+            crate::DomainPlugin,
+            ChatToolPlugin,
+        ));
         let session = app
             .world_mut()
             .spawn((

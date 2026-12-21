@@ -33,7 +33,12 @@ fn agent_clients_share_their_provider_family() {
 #[test]
 fn creation_uses_configured_default_stage_and_common_components() {
     let mut app = App::new();
-    app.add_plugins((EntityPlugin, MetadataPlugin, StagePlugin));
+    app.add_plugins((
+        crate::mutation::MutationPlugin,
+        EntityPlugin,
+        MetadataPlugin,
+        StagePlugin,
+    ));
     let request = CreateRequest::new(
         "Task",
         "Description",
@@ -63,7 +68,7 @@ fn creation_uses_configured_default_stage_and_common_components() {
 #[test]
 fn provider_import_preserves_time_without_marking_a_local_task() {
     let mut app = App::new();
-    app.add_plugins((EntityPlugin, StagePlugin));
+    app.add_plugins((crate::mutation::MutationPlugin, EntityPlugin, StagePlugin));
     let request = CreateRequest::imported(
         "Imported",
         "Provider session",
@@ -90,7 +95,7 @@ fn provider_import_preserves_time_without_marking_a_local_task() {
 #[test]
 fn stage_definitions_are_available_after_update() {
     let mut app = App::new();
-    app.add_plugins(StagePlugin);
+    app.add_plugins((crate::mutation::MutationPlugin, StagePlugin));
 
     app.update();
     app.update();
@@ -116,7 +121,7 @@ fn stage_definitions_are_available_after_update() {
 #[test]
 fn archive_is_independent_from_stage() {
     let mut app = App::new();
-    app.add_plugins((EntityPlugin, StagePlugin));
+    app.add_plugins((crate::mutation::MutationPlugin, EntityPlugin, StagePlugin));
     let session = app
         .world_mut()
         .spawn((Session, SessionId("session-1".into())))
@@ -144,7 +149,7 @@ fn archive_is_independent_from_stage() {
 #[test]
 fn stage_change_rejects_unknown_stage_and_records_transition_time() {
     let mut app = App::new();
-    app.add_plugins(StagePlugin);
+    app.add_plugins((crate::mutation::MutationPlugin, StagePlugin));
     let session = app
         .world_mut()
         .spawn((
@@ -183,7 +188,7 @@ fn stage_change_rejects_unknown_stage_and_records_transition_time() {
 #[test]
 fn provider_stage_change_creates_and_updates_one_durable_override() {
     let mut app = App::new();
-    app.add_plugins((EntityPlugin, StagePlugin));
+    app.add_plugins((crate::mutation::MutationPlugin, EntityPlugin, StagePlugin));
     app.update();
 
     app.world_mut()
@@ -243,7 +248,7 @@ fn provider_stage_change_creates_and_updates_one_durable_override() {
 #[test]
 fn provider_stage_requests_in_one_frame_keep_one_identity_and_the_latest_selection() {
     let mut app = App::new();
-    app.add_plugins((EntityPlugin, StagePlugin));
+    app.add_plugins((crate::mutation::MutationPlugin, EntityPlugin, StagePlugin));
     app.update();
     for (stage, updated_at) in [("done", 10), ("in_progress", 20)] {
         app.world_mut().write_message(ProviderStageChangeRequest {
@@ -266,7 +271,7 @@ fn provider_stage_requests_in_one_frame_keep_one_identity_and_the_latest_selecti
 #[test]
 fn provider_archive_change_creates_and_updates_one_durable_override() {
     let mut app = App::new();
-    app.add_plugins((EntityPlugin, StagePlugin));
+    app.add_plugins((crate::mutation::MutationPlugin, EntityPlugin, StagePlugin));
     let request = ProviderArchiveRequest {
         kind: ProviderKind("acp:codex".into()),
         id: ProviderSessionId("provider-session".into()),
@@ -308,7 +313,7 @@ fn provider_archive_change_creates_and_updates_one_durable_override() {
 #[test]
 fn native_provider_archive_persists_before_the_provider_write_finishes() {
     let mut app = App::new();
-    app.add_plugins((EntityPlugin, StagePlugin));
+    app.add_plugins((crate::mutation::MutationPlugin, EntityPlugin, StagePlugin));
     app.world_mut()
         .resource_mut::<Messages<ProviderArchiveRequest>>()
         .write(ProviderArchiveRequest {
@@ -339,7 +344,7 @@ fn native_provider_archive_persists_before_the_provider_write_finishes() {
 #[test]
 fn native_archive_coalesces_latest_intent_and_ignores_duplicate_completions() {
     let mut app = App::new();
-    app.add_plugins(crate::DomainPlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, crate::DomainPlugin));
     let kind = ProviderKind("acp:codex".into());
     let id = ProviderSessionId("provider-session".into());
     app.world_mut().write_message(ProviderArchiveRequest {
@@ -415,7 +420,7 @@ fn native_archive_coalesces_latest_intent_and_ignores_duplicate_completions() {
 #[test]
 fn removing_an_archive_owner_discards_its_late_write_completion() {
     let mut app = App::new();
-    app.add_plugins(crate::DomainPlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, crate::DomainPlugin));
     let kind = ProviderKind("acp:codex".into());
     let id = ProviderSessionId("provider-session".into());
     app.world_mut().write_message(ProviderArchiveRequest {
@@ -466,7 +471,7 @@ fn removing_an_archive_owner_discards_its_late_write_completion() {
 #[test]
 fn duplicate_creation_requests_create_one_session() {
     let mut app = App::new();
-    app.add_plugins((EntityPlugin, StagePlugin));
+    app.add_plugins((crate::mutation::MutationPlugin, EntityPlugin, StagePlugin));
     let request = CreateRequest::new("Task", "", PathBuf::new(), None);
     app.world_mut()
         .resource_mut::<Messages<CreateRequest>>()
@@ -485,7 +490,7 @@ fn duplicate_creation_requests_create_one_session() {
 #[test]
 fn cleanup_request_targets_the_canonical_session() {
     let mut app = App::new();
-    app.add_plugins((EntityPlugin, StagePlugin))
+    app.add_plugins((crate::mutation::MutationPlugin, EntityPlugin, StagePlugin))
         .init_resource::<Cleaned>()
         .add_observer(Cleaned::record);
     let session = app
@@ -508,7 +513,7 @@ fn cleanup_request_targets_the_canonical_session() {
 #[test]
 fn cleanup_removes_linked_provider_copies_and_can_restore_visibility() {
     let mut app = App::new();
-    app.add_plugins((EntityPlugin, StagePlugin));
+    app.add_plugins((crate::mutation::MutationPlugin, EntityPlugin, StagePlugin));
     for id in ["canonical", "duplicate"] {
         app.world_mut().spawn((
             Session,
@@ -593,7 +598,7 @@ fn reserved_id_creation_is_idempotent_with_matching_operation_id() {
 #[test]
 fn domain_plugin_registers_its_durable_components() {
     let mut app = App::new();
-    app.add_plugins(crate::DomainPlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, crate::DomainPlugin));
     let registry = app.world().resource::<AppTypeRegistry>().read();
     let filter = vmux_ecs::store::WorkspaceStored::filter(&registry);
 
@@ -618,7 +623,7 @@ fn domain_plugin_registers_its_durable_components() {
 #[test]
 fn activating_a_session_view_updates_the_session_timestamp() {
     let mut app = App::new();
-    app.add_plugins(EntityPlugin);
+    app.add_plugins((crate::mutation::MutationPlugin, EntityPlugin));
     let session = app.world_mut().spawn((Session, LastActivatedAt(1))).id();
     let stack = app
         .world_mut()
@@ -708,6 +713,7 @@ fn domain_rename_preserves_unrelated_page_projection() {
 fn binding_and_renaming_a_setup_session_preserves_its_topic_and_guide_title() {
     let mut app = App::new();
     app.add_plugins((
+        crate::mutation::MutationPlugin,
         EntityPlugin,
         MetadataPlugin,
         MetadataClientPlugin,

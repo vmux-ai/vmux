@@ -32,12 +32,6 @@ struct ReplySet;
 
 impl bevy_app::Plugin for ControlPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_feature::FeaturePlugin>() {
-            app.add_plugins(vmux_feature::FeaturePlugin);
-        }
-        if !app.is_plugin_added::<vmux_feature::clock::ClockPlugin>() {
-            app.add_plugins(vmux_feature::clock::ClockPlugin);
-        }
         app.init_resource::<ControlTime>()
             .add_plugins((OperationPlugin, ReplyPlugin))
             .configure_sets(

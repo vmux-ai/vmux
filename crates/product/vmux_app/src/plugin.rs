@@ -135,10 +135,8 @@ pub struct VmuxEcsPlugin;
 #[cfg(feature = "ecs")]
 impl Plugin for VmuxEcsPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_ecs::ScheduleExecutorPlugin>() {
-            app.add_plugins(vmux_ecs::ScheduleExecutorPlugin::default());
-        }
         app.add_plugins((
+            vmux_ecs::ScheduleExecutorPlugin::default(),
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::ShutdownPlugin,

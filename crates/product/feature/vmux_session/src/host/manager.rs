@@ -27,9 +27,6 @@ pub(super) struct ManagerPlugin;
 
 impl Plugin for ManagerPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::SessionHostPlugin>() {
-            app.add_plugins(crate::SessionHostPlugin);
-        }
         app.add_plugins((
             super::manager_operations::ManagerOperationsPlugin,
             InputPlugin,

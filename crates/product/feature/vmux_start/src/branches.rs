@@ -25,9 +25,6 @@ enum BranchPhase {
 
 impl Plugin for BranchesPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_ecs::OperationPlugin>() {
-            app.add_plugins(vmux_ecs::OperationPlugin);
-        }
         app.add_plugins(vmux_runner::WinitWakePlugin)
             .init_resource::<GitRuntime>()
             .add_plugins((

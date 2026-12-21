@@ -536,9 +536,14 @@ mod tests {
     impl StartFocusFixture {
         fn start() -> Self {
             let mut app = App::new();
-            app.add_plugins((bevy_app::TaskPoolPlugin::default(), StartPlugin))
-                .init_resource::<EmittedIds>()
-                .add_observer(capture_state);
+            app.add_plugins((
+                bevy_app::TaskPoolPlugin::default(),
+                vmux_ecs::OperationPlugin,
+                vmux_layout::worktree::CheckoutPlugin,
+                StartPlugin,
+            ))
+            .init_resource::<EmittedIds>()
+            .add_observer(capture_state);
             Self(app)
         }
 
@@ -553,7 +558,11 @@ mod tests {
     #[test]
     fn start_plugin_registers_manifest_before_startup() {
         let mut app = App::new();
-        app.add_plugins(StartPlugin);
+        app.add_plugins((
+            vmux_ecs::OperationPlugin,
+            vmux_layout::worktree::CheckoutPlugin,
+            StartPlugin,
+        ));
         let mut q = app.world_mut().query::<&PageManifest>();
         assert!(q.iter(app.world()).any(|m| m.url == StartPlugin::url()));
     }
@@ -561,7 +570,12 @@ mod tests {
     #[test]
     fn completed_session_transitions_release_the_hidden_launcher() {
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), StartPlugin));
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::OperationPlugin,
+            vmux_layout::worktree::CheckoutPlugin,
+            StartPlugin,
+        ));
         let page = app
             .world_mut()
             .spawn((
@@ -600,7 +614,11 @@ mod tests {
     #[cfg(target_os = "macos")]
     fn start_page_allows_keyboard_routing() {
         let mut app = App::new();
-        app.add_plugins(StartPlugin);
+        app.add_plugins((
+            vmux_ecs::OperationPlugin,
+            vmux_layout::worktree::CheckoutPlugin,
+            StartPlugin,
+        ));
         app.world_mut().run_schedule(PreStartup);
         let mut permissions = app.world_mut().query::<&UiEventPermissions>();
 
@@ -640,9 +658,14 @@ mod tests {
     #[test]
     fn presented_start_reclaims_prompt_focus_once_without_focusing_prewarmed_pages() {
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), StartPlugin))
-            .init_resource::<EmittedIds>()
-            .add_observer(capture_state);
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::OperationPlugin,
+            vmux_layout::worktree::CheckoutPlugin,
+            StartPlugin,
+        ))
+        .init_resource::<EmittedIds>()
+        .add_observer(capture_state);
         let metadata = PageMetadata {
             url: StartPlugin::url().to_string(),
             ..Default::default()

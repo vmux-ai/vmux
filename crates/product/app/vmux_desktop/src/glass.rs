@@ -9,10 +9,8 @@ pub(crate) struct GlassPlugin;
 
 impl Plugin for GlassPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<DeadlinePlugin<RevealActivationRetry>>() {
-            app.add_plugins(DeadlinePlugin::<RevealActivationRetry>::default());
-        }
-        app.init_non_send::<WindowGlassHandles>()
+        app.add_plugins(DeadlinePlugin::<RevealActivationRetry>::default())
+            .init_non_send::<WindowGlassHandles>()
             .add_message::<vmux_input::ExitFullscreenShortcut>()
             .add_systems(PreUpdate, install_window)
             .add_systems(

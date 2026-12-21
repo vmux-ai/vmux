@@ -33,10 +33,8 @@ impl Plugin for DaemonInspectPlugin {
                 RuntimeIdentity::local_service(),
             ));
         }
-        if !app.is_plugin_added::<InspectProbePlugin>() {
-            app.add_plugins(InspectProbePlugin);
-        }
-        app.init_resource::<InspectCorrelationSeq>()
+        app.add_plugins(InspectProbePlugin)
+            .init_resource::<InspectCorrelationSeq>()
             .add_systems(Update, register.in_set(Register))
             .add_systems(Update, receive.before(InspectProbeUpdateSet))
             .add_systems(

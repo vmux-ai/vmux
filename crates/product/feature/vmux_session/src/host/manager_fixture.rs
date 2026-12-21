@@ -1,7 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::UiStateWrite;
+use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 
+use crate::provider::{
+    ArchiveObservedAt, Capability, ConversationTitle, Entry, Generation, LastPrompt, Origin, Source,
+};
 use crate::state::ManagerUiState;
 
 pub(crate) struct ManagerFixture {
@@ -10,22 +14,24 @@ pub(crate) struct ManagerFixture {
     pub directory: tempfile::TempDir,
 }
 
-impl ManagerFixture {
-    pub fn new() -> Self {
+impl Default for ManagerFixture {
+    fn default() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let mut app = App::new();
         app.add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            crate::SessionHostPlugin,
             ManagerFixturePlugin,
         ));
-        let profile = vmux_ecs::profile::Profile::named("manager-fixture");
+        let profile = Profile::named("manager-fixture");
+        let paths = ProfilePaths::at(profile.clone(), directory.path().to_path_buf());
         app.world_mut().spawn((
-            vmux_ecs::profile::ActiveProfile(profile.clone()),
+            ActiveProfile(profile),
             Name::new("Fixture profile"),
-            vmux_ecs::profile::ProfileDirectories(vmux_ecs::profile::ProfilePaths::at(
-                profile,
-                directory.path().to_path_buf(),
-            )),
+            ProfileDirectories(paths),
         ));
         app.update();
         let view = app
@@ -41,6 +47,12 @@ impl ManagerFixture {
             view,
             directory,
         }
+    }
+}
+
+impl ManagerFixture {
+    pub fn new() -> Self {
+        Self::default()
     }
 
     pub fn session(&mut self, id: &str, name: &str, activated: i64) -> Entity {
@@ -66,10 +78,10 @@ impl ManagerFixture {
             .app
             .world_mut()
             .spawn((
-                crate::provider::Source,
-                crate::provider::Origin::Native,
-                crate::provider::Capability::Supported,
-                crate::provider::Generation(0),
+                Source,
+                Origin::Native,
+                Capability::Supported,
+                Generation(0),
                 crate::AgentId("codex".into()),
                 Name::new("Codex"),
             ))
@@ -77,7 +89,7 @@ impl ManagerFixture {
         self.app
             .world_mut()
             .spawn((
-                crate::provider::Entry,
+                Entry,
                 ChildOf(source),
                 crate::ProviderKind("acp:codex".into()),
                 crate::ProviderSessionId(id.into()),
@@ -87,9 +99,9 @@ impl ManagerFixture {
                 vmux_ecs::Cwd(self.directory.path().to_path_buf()),
                 vmux_ecs::CreatedAt(1),
                 crate::SourceUpdatedAt(vmux_ecs::UnixMillis::now().0),
-                crate::provider::ArchiveObservedAt(0),
-                crate::provider::ConversationTitle::default(),
-                crate::provider::LastPrompt::default(),
+                ArchiveObservedAt(0),
+                ConversationTitle::default(),
+                LastPrompt::default(),
             ))
             .id()
     }

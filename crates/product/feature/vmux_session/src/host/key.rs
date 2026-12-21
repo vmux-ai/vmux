@@ -15,7 +15,9 @@ use crate::event::{
 };
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_command::{CommandDispatch, CommandRuntimePlugin};
+use vmux_command::CommandDispatch;
+#[cfg(test)]
+use vmux_command::CommandRuntimePlugin;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -38,9 +40,6 @@ pub struct ChatKeyPlugin;
 
 impl Plugin for ChatKeyPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<CommandRuntimePlugin>() {
-            app.add_plugins(CommandRuntimePlugin);
-        }
         app.add_plugins((
             vmux_ecs::UiIpcEventPlugin::<(
                 ChatListSelectionChanged,
