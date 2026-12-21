@@ -458,7 +458,8 @@ fn window_mode_restore_marks_geometry_capture_ready() {
     app.world_mut()
         .entity_mut(primary)
         .insert(PendingFullscreenRestore(false));
-    app.add_systems(Update, restore_fullscreen);
+    app.add_message::<ExitFullscreenRequest>()
+        .add_plugins(WindowFullscreenPlatformPlugin);
     app.update();
 
     assert!(

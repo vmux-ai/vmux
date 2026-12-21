@@ -7,6 +7,7 @@ use vmux_window::macos_glass::{NativeSplashPanel, SplashPanelHandle};
 use crate::boot_status::{
     Closed, Dismissal, PageCounts, PresentedAt, SplashRequestSet, SplashStatus,
 };
+use crate::platform::{DesktopPlatform, Host};
 
 pub(crate) struct SplashPlugin;
 
@@ -36,7 +37,7 @@ fn show(
         return;
     }
     let (owner, boot, pages) = *boot;
-    if crate::driver::macos_window::BackgroundWindow::enabled() {
+    if Host::background_enabled() {
         commands.entity(owner).insert(Closed);
         return;
     }

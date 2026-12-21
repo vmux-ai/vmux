@@ -15,14 +15,8 @@ impl PluginGroup for DesktopPluginGroup {
             .add(crate::permission::PermissionsPlugin)
             .add(crate::os_menu::OsMenuPlugin)
             .add(crate::relaunch::RelaunchPlugin)
+            .add(crate::platform::SurfacePlatformPlugin)
             .add(vmux_tui::TuiWindowPlugin);
-
-        #[cfg(all(target_os = "macos", feature = "native-glass"))]
-        {
-            builder = builder
-                .add(crate::glass::GlassPlugin)
-                .add(crate::splash::SplashPlugin);
-        }
 
         #[cfg(feature = "native-notifications")]
         {

@@ -13,6 +13,9 @@ use crate::runtime::ShowAllWindowsSet;
 
 const BRIDGE_DEEP_LINK_CHANNEL: &str = "vmux-deep-link";
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct DeepLinkProcessSet;
+
 pub struct DeepLinkPlugin;
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
@@ -41,32 +44,20 @@ struct BridgeDeepLinkRequest {
 impl Plugin for DeepLinkPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ExternalUrlOpened>()
-            .add_plugins(JsEmitEventPlugin::<BridgeDeepLinkRequest>::default())
+            .add_plugins((
+                JsEmitEventPlugin::<BridgeDeepLinkRequest>::default(),
+                crate::platform::DeepLinkPlatformPlugin,
+            ))
             .add_observer(receive_bridge)
-            .add_systems(Startup, read_launch_args);
-        #[cfg(target_os = "macos")]
-        {
-            if let Some(handler) = crate::driver::macos_url::MacOsUrlHandler::install(None) {
-                app.world_mut().insert_non_send(handler);
-            }
-            app.add_systems(Startup, attach_macos_proxy).add_systems(
-                Update,
-                (drain_macos, enqueue, ApplyDeferred, dispatch, ApplyDeferred)
-                    .chain()
-                    .before(ReadCommandRequests)
-                    .before(ShowAllWindowsSet),
-            );
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            app.add_systems(
+            .add_systems(Startup, read_launch_args)
+            .add_systems(
                 Update,
                 (enqueue, ApplyDeferred, dispatch, ApplyDeferred)
                     .chain()
+                    .in_set(DeepLinkProcessSet)
                     .before(ReadCommandRequests)
                     .before(ShowAllWindowsSet),
             );
-        }
     }
 }
 
@@ -75,30 +66,6 @@ fn read_launch_args(mut opened: MessageWriter<ExternalUrlOpened>) {
         if let Ok(url) = ExternalUrlOpened::try_from(arg) {
             opened.write(url);
         }
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn attach_macos_proxy(
-    proxy: Option<Res<EventLoopProxyWrapper>>,
-    handler: Option<NonSend<crate::driver::macos_url::MacOsUrlHandler>>,
-) {
-    let (Some(proxy), Some(handler)) = (proxy, handler) else {
-        return;
-    };
-    handler.attach_proxy((**proxy).clone());
-}
-
-#[cfg(target_os = "macos")]
-fn drain_macos(
-    handler: Option<NonSend<crate::driver::macos_url::MacOsUrlHandler>>,
-    mut opened: MessageWriter<ExternalUrlOpened>,
-) {
-    let Some(handler) = handler else {
-        return;
-    };
-    for url in handler.drain() {
-        opened.write(ExternalUrlOpened(url));
     }
 }
 

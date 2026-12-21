@@ -10,6 +10,7 @@ pub use boot_status::BootStatusPlugin;
 pub use deep_link::{DeepLinkPlugin, ExternalUrlOpened, PendingDeepLink};
 pub use os_menu::OsMenuPlugin;
 pub use permission::PermissionsPlugin;
+pub use platform::{DesktopEntry, Host as DesktopHost};
 pub use plugin::DesktopPluginGroup;
 pub use relaunch::RelaunchPlugin;
 #[cfg(feature = "tray")]
@@ -36,10 +37,9 @@ mod disabled_features;
 mod driver;
 #[cfg(all(target_os = "macos", feature = "native-glass"))]
 mod glass;
-#[cfg(target_os = "macos")]
-mod macos;
 mod os_menu;
 mod permission;
+mod platform;
 mod plugin;
 mod relaunch;
 mod runtime;

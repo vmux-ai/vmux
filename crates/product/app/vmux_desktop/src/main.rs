@@ -1,16 +1,12 @@
 use bevy::prelude::*;
-#[cfg(not(target_os = "macos"))]
-use bevy_cef::prelude::early_exit_if_subprocess;
-use vmux_desktop::VmuxPlugin;
+use vmux_desktop::{DesktopEntry, DesktopHost, VmuxPlugin};
 
 fn main() {
-    #[cfg(target_os = "macos")]
-    vmux_simulator::SimulatorPlugin::exit_helper_if_requested();
+    DesktopHost::before_panic_hook();
 
     vmux_window::diagnostics::PanicHook::install();
 
-    #[cfg(not(target_os = "macos"))]
-    early_exit_if_subprocess();
+    DesktopHost::after_panic_hook();
 
     println!(
         "\n\

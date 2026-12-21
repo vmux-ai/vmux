@@ -3,16 +3,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::Waker;
 
 use super::entries::LocalizedSubmenu;
-#[cfg(target_os = "macos")]
-use super::macos::EditMenuHandles;
 use super::*;
+#[cfg(target_os = "macos")]
+use crate::platform::{EditMenuControl, EditMenuHandles};
 use bevy::ecs::message::Messages;
 use bevy::window::Window;
 #[cfg(target_os = "macos")]
 use vmux_browser::HostFocusIntent;
 use vmux_command::CommandPlugin;
 use vmux_command::ResolvedLocale;
-use vmux_menu::{EventSender, MenuPlugin, NativeMenuPlugin, Submenu};
+use vmux_layout::tab::TabClosed;
+use vmux_menu::{Entry, EventSender, MenuPlugin, NativeMenuPlugin, Submenu};
 
 #[cfg(target_os = "macos")]
 #[test]

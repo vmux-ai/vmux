@@ -5,16 +5,13 @@ use bevy::window::{
 };
 use bevy_cef::prelude::HostWindow;
 use vmux_ecs::WindowFullscreen;
-#[cfg(not(all(target_os = "macos", feature = "native-glass")))]
-use vmux_ecs::WindowFullscreenSet;
 use vmux_ecs::store::WorkspaceRestore;
 use vmux_layout::window::{
     CloseFocusedWindowRequest, FocusedWindow, NewWindowRequest, NewWindowWorkspace, VmuxWindow,
     WindowGeometry,
 };
 
-#[cfg(not(all(target_os = "macos", feature = "native-glass")))]
-use bevy::window::WindowMode;
+use crate::platform::{DesktopPlatform, Host, WindowFullscreenPlatformPlugin};
 
 pub(crate) const DEFAULT_WINDOW_WIDTH: u32 = 1400;
 pub(crate) const DEFAULT_WINDOW_HEIGHT: u32 = 860;
@@ -40,20 +37,12 @@ impl DesktopWindow {
         }
     }
 
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub(crate) fn background_enabled_for(value: Option<&str>) -> bool {
         matches!(value, Some("1") | Some("true") | Some("yes"))
     }
 
     pub(crate) fn background_enabled() -> bool {
-        #[cfg(target_os = "macos")]
-        {
-            crate::driver::macos_window::BackgroundWindow::enabled()
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            Self::background_enabled_for(std::env::var("VMUX_BACKGROUND").ok().as_deref())
-        }
+        Host::background_enabled()
     }
 
     pub(crate) fn config(secondary: bool) -> Window {
@@ -72,7 +61,7 @@ impl DesktopWindow {
             resizable: true,
             ime_enabled: true,
             focused,
-            visible: !cfg!(all(target_os = "macos", feature = "native-glass")),
+            visible: !Host::STARTS_HIDDEN_FOR_NATIVE_GLASS,
             position: if secondary {
                 WindowPosition::Automatic
             } else {
@@ -120,18 +109,8 @@ impl Plugin for WindowPlugin {
                 )
                     .chain(),
             )
-            .add_systems(Update, relocate_to_live_display);
-        #[cfg(not(all(target_os = "macos", feature = "native-glass")))]
-        app.add_message::<vmux_layout::window::ToggleFullscreenRequest>()
-            .add_message::<vmux_input::ExitFullscreenShortcut>()
-            .add_systems(
-                Update,
-                toggle_fullscreen.in_set(vmux_command::ReadCommandRequests),
-            )
-            .add_systems(
-                Update,
-                (fullscreen, restore_fullscreen).in_set(WindowFullscreenSet),
-            );
+            .add_systems(Update, relocate_to_live_display)
+            .add_plugins(WindowFullscreenPlatformPlugin);
     }
 }
 
@@ -420,76 +399,6 @@ fn capture_geometry(
     if next != *geom {
         *geom = next;
     }
-}
-
-#[cfg(not(all(target_os = "macos", feature = "native-glass")))]
-fn toggle_fullscreen(
-    mut toggles: MessageReader<vmux_layout::window::ToggleFullscreenRequest>,
-    mut exits: MessageReader<ExitFullscreenRequest>,
-    mut shortcuts: MessageReader<vmux_input::ExitFullscreenShortcut>,
-    mut windows: Query<&mut Window>,
-) {
-    let toggle_count = toggles.read().count();
-    let exit = exits.read().count() > 0 || shortcuts.read().count() > 0;
-    if toggle_count == 0 && !exit {
-        return;
-    }
-    let mut target = None;
-    for window in &mut windows {
-        if window.focused {
-            target = Some(window);
-            break;
-        }
-        if target.is_none() {
-            target = Some(window);
-        }
-    }
-    let Some(mut window) = target else {
-        return;
-    };
-    if exit {
-        window.mode = WindowMode::Windowed;
-    } else if toggle_count % 2 == 1 {
-        let is_fullscreen = matches!(
-            window.mode,
-            WindowMode::BorderlessFullscreen(_) | WindowMode::Fullscreen(..)
-        );
-        window.mode = if is_fullscreen {
-            WindowMode::Windowed
-        } else {
-            WindowMode::BorderlessFullscreen(MonitorSelection::Current)
-        };
-    }
-}
-
-#[cfg(not(all(target_os = "macos", feature = "native-glass")))]
-fn fullscreen(mut windows: Query<(&Window, &mut WindowFullscreen)>) {
-    for (window, mut fullscreen) in &mut windows {
-        let is_fullscreen = matches!(
-            window.mode,
-            WindowMode::BorderlessFullscreen(_) | WindowMode::Fullscreen(..)
-        );
-        if fullscreen.0 != is_fullscreen {
-            fullscreen.0 = is_fullscreen;
-        }
-    }
-}
-
-#[cfg(not(all(target_os = "macos", feature = "native-glass")))]
-fn restore_fullscreen(
-    mut window: Query<(Entity, &mut Window, &PendingFullscreenRestore), With<PrimaryWindow>>,
-    mut commands: Commands,
-) {
-    let Ok((entity, mut window, pending)) = window.single_mut() else {
-        return;
-    };
-    if pending.0 {
-        window.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Primary);
-    }
-    commands
-        .entity(entity)
-        .remove::<PendingFullscreenRestore>()
-        .insert(WindowRestoreComplete);
 }
 
 #[cfg(test)]

@@ -87,13 +87,8 @@ pub enum BootPhase {
 
 #[derive(Component)]
 #[require(PageCounts)]
-#[cfg_attr(target_os = "macos", require(crate::macos::Activation))]
 pub struct SplashStatus {
     pub phase: BootPhase,
-    #[cfg_attr(
-        not(all(target_os = "macos", feature = "native-glass")),
-        allow(dead_code)
-    )]
     pub reveal_ready: bool,
 }
 

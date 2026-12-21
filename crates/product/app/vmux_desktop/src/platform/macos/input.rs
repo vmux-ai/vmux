@@ -4,27 +4,61 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy_cef::core::prelude::MessageLoopWakePolicy;
+use bevy_cef::core::prelude::{MessageLoopWakePolicy, NativeMouseButtons};
+use objc2::MainThreadMarker;
 use objc2::runtime::{AnyClass, NSObjectProtocol};
-use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSEventType};
+use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSEventType, NSWindow};
 use vmux_api::input::KeyModifiers;
+use vmux_ecs::time::{Clock, ClockOps};
+use vmux_input::{
+    NativeWheelInput, PointerInbox, PointerInboxHandle, PointerInput, WheelInbox, WheelInboxHandle,
+    WheelPhase,
+};
 
-use crate::driver::window_input::WindowInputInbox;
+use super::window_input::{WindowInputInbox, WindowInputInboxOps};
 use crate::window_interaction::WindowResizeDragControl;
 
-pub(crate) struct InputMonitor {
-    pub(crate) pointer: vmux_input::PointerInbox,
-    pub(crate) wheel: vmux_input::WheelInbox,
-    pub(crate) windows: WindowInputInbox,
-    pub(crate) cef_wake_policy: MessageLoopWakePolicy,
-    pub(crate) wake: Arc<dyn Fn(Duration) + Send + Sync>,
+pub(super) struct InputMonitor {
+    pub(super) pointer: PointerInbox,
+    pub(super) wheel: WheelInbox,
+    pub(super) windows: WindowInputInbox,
+    pub(super) cef_wake_policy: MessageLoopWakePolicy,
+    pub(super) wake: Arc<dyn Fn(Duration) + Send + Sync>,
 }
 
-impl InputMonitor {
-    pub(crate) const MOUSE_MOVE_WAKE_INTERVAL: Duration = Duration::from_millis(33);
+pub(super) trait InputMonitorOps {
+    const MOUSE_MOVE_WAKE_INTERVAL: Duration = Duration::from_millis(33);
+
+    fn wake_throttle(
+        runtime: &vmux_ecs::TokioRuntime,
+        callback: impl Fn() + Send + 'static,
+    ) -> Arc<dyn Fn(Duration) + Send + Sync>;
+
+    fn mouse_buttons() -> NativeMouseButtons;
+
+    fn local(&self, event: NonNull<NSEvent>) -> *mut NSEvent;
+}
+
+trait InputMonitorDetail {
     const MOUSE_DRAG_WAKE_INTERVAL: Duration = Duration::from_millis(16);
 
-    pub(crate) fn wake_throttle(
+    fn event_window_is_key(event: &NSEvent) -> bool;
+
+    fn pointer(&self, event: &NSEvent, source: Entity, position: Option<Vec2>, token: u64) -> bool;
+
+    fn wake(
+        &self,
+        event: &NSEvent,
+        source: Entity,
+        previous: Option<Vec2>,
+        position: Option<Vec2>,
+        native_webview: bool,
+        motion: bool,
+    );
+}
+
+impl InputMonitorOps for InputMonitor {
+    fn wake_throttle(
         runtime: &vmux_ecs::TokioRuntime,
         callback: impl Fn() + Send + 'static,
     ) -> Arc<dyn Fn(Duration) + Send + Sync> {
@@ -45,7 +79,9 @@ impl InputMonitor {
                     loop {
                         let interval = Duration::from_nanos(interval_ns);
                         if let Some(last) = last_fire {
-                            let elapsed = Instant::now().saturating_duration_since(last);
+                            let elapsed = ClockOps(&Clock::real())
+                                .now()
+                                .saturating_duration_since(last);
                             if elapsed < interval
                                 && tokio::time::timeout(interval - elapsed, task_notify.notified())
                                     .await
@@ -57,7 +93,7 @@ impl InputMonitor {
                             }
                         }
                         callback();
-                        last_fire = Some(Instant::now());
+                        last_fire = Some(ClockOps(&Clock::real()).now());
                         interval_ns = task_pending_interval_ns.swap(u64::MAX, Ordering::AcqRel);
                         if interval_ns == u64::MAX {
                             break;
@@ -72,44 +108,37 @@ impl InputMonitor {
         })
     }
 
-    fn event_window_is_key(event: &NSEvent) -> bool {
-        let Some(mtm) = objc2::MainThreadMarker::new() else {
-            return false;
-        };
-        event.window(mtm).is_some_and(|window| window.isKeyWindow())
-    }
-
-    pub(crate) fn mouse_buttons() -> bevy_cef::core::prelude::NativeMouseButtons {
+    fn mouse_buttons() -> NativeMouseButtons {
         let pressed = NSEvent::pressedMouseButtons();
-        bevy_cef::core::prelude::NativeMouseButtons {
+        NativeMouseButtons {
             left: pressed & 1 != 0,
             right: pressed & (1 << 1) != 0,
             middle: pressed & (1 << 2) != 0,
         }
     }
 
-    pub(crate) fn local(&self, event: NonNull<NSEvent>) -> *mut NSEvent {
-        let input = WindowInput(unsafe { event.as_ref() });
-        let Some((source, direct)) = input.origin(&self.pointer) else {
+    fn local(&self, event: NonNull<NSEvent>) -> *mut NSEvent {
+        let native = unsafe { event.as_ref() };
+        let Some((source, direct)) = native.origin(&self.pointer) else {
             (self.wake)(Self::MOUSE_DRAG_WAKE_INTERVAL);
             return event.as_ptr();
         };
-        let event_type = input.0.r#type();
+        let event_type = native.r#type();
         let scroll = event_type == NSEventType::ScrollWheel;
-        let native_webview = input.targets_webview();
+        let native_webview = native.targets_webview();
         if !scroll || !native_webview {
             self.cef_wake_policy.begin_interaction();
         }
-        let location = WindowInputInbox::physical_position(input.0);
+        let location = WindowInputInbox::physical_position(native);
         let position = location.map(|(x, y)| Vec2::new(x, y));
-        let capture = direct && self.windows.suppress(source, input.0, position);
+        let capture = direct && self.windows.suppress(source, native, position);
         let token = if direct {
-            self.windows.queue(source, input.0)
+            self.windows.queue(source, native)
         } else {
             0
         };
         if scroll {
-            HistoryScroll::record(input.0, source, &self.wheel);
+            HistoryScroll::record(native, source, &self.wheel);
         } else if matches!(
             event_type,
             NSEventType::Magnify
@@ -119,23 +148,26 @@ impl InputMonitor {
         ) {
             HistoryScroll::cancel(Some(source), &self.wheel);
         }
-        let previous = vmux_input::PointerInboxHandle(&self.pointer).position(source);
-        let motion = self.pointer(&input, source, position, token);
-        self.wake(&input, source, previous, position, native_webview, motion);
+        let previous = PointerInboxHandle(&self.pointer).position(source);
+        let motion = self.pointer(native, source, position, token);
+        self.wake(native, source, previous, position, native_webview, motion);
         if capture {
             return std::ptr::null_mut();
         }
         event.as_ptr()
     }
+}
 
-    fn pointer(
-        &self,
-        input: &WindowInput<'_>,
-        source: Entity,
-        position: Option<Vec2>,
-        token: u64,
-    ) -> bool {
-        let event_type = input.0.r#type();
+impl InputMonitorDetail for InputMonitor {
+    fn event_window_is_key(event: &NSEvent) -> bool {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return false;
+        };
+        event.window(mtm).is_some_and(|window| window.isKeyWindow())
+    }
+
+    fn pointer(&self, event: &NSEvent, source: Entity, position: Option<Vec2>, token: u64) -> bool {
+        let event_type = event.r#type();
         let motion = matches!(
             event_type,
             NSEventType::MouseMoved
@@ -155,42 +187,40 @@ impl InputMonitor {
         let buttons = Self::mouse_buttons();
         if motion || button_event || event_type == NSEventType::FlagsChanged {
             let mut sample = match position {
-                Some(position) => {
-                    vmux_input::PointerInput::sample(source, position, buttons, motion)
-                }
-                None => vmux_input::PointerInput::buttons(source, buttons),
+                Some(position) => PointerInput::sample(source, position, buttons, motion),
+                None => PointerInput::buttons(source, buttons),
             };
             sample.native_token = token;
-            let flags = input.0.modifierFlags();
+            let flags = event.modifierFlags();
             sample.modifiers = Some(KeyModifiers {
                 shift: flags.contains(NSEventModifierFlags::Shift),
                 ctrl: flags.contains(NSEventModifierFlags::Control),
                 alt: flags.contains(NSEventModifierFlags::Option),
                 super_key: flags.contains(NSEventModifierFlags::Command),
             });
-            vmux_input::PointerInboxHandle(&self.pointer).send(sample);
+            PointerInboxHandle(&self.pointer).send(sample);
         }
         motion
     }
 
     fn wake(
         &self,
-        input: &WindowInput<'_>,
+        event: &NSEvent,
         source: Entity,
         previous: Option<Vec2>,
         position: Option<Vec2>,
         native_webview: bool,
         motion: bool,
     ) {
-        let event_type = input.0.r#type();
+        let event_type = event.r#type();
         let page_changed = match (previous, position) {
             (Some(previous), Some(position)) => {
                 vmux_browser::NativeBridge::windowed_page_changed(previous, position)
             }
             _ => false,
         };
-        let scale = objc2::MainThreadMarker::new()
-            .and_then(|marker| input.0.window(marker))
+        let scale = MainThreadMarker::new()
+            .and_then(|marker| event.window(marker))
             .map_or(1.0, |window| window.backingScaleFactor() as f32);
         let near_edge = position.is_some_and(|position| {
             vmux_browser::NativeBridge::windowed_page_edge_contains(
@@ -212,7 +242,7 @@ impl InputMonitor {
                 event_type != NSEventType::MouseMoved,
                 sampled,
                 self.windows.was_windowed(source),
-                Self::event_window_is_key(input.0),
+                Self::event_window_is_key(event),
                 page_changed,
             ) || near_edge
                 || over_grip
@@ -233,15 +263,19 @@ impl InputMonitor {
     }
 }
 
-struct WindowInput<'a>(&'a NSEvent);
+trait NativeEventInput {
+    fn origin(&self, pointer: &PointerInbox) -> Option<(Entity, bool)>;
 
-impl WindowInput<'_> {
-    fn origin(&self, pointer: &vmux_input::PointerInbox) -> Option<(Entity, bool)> {
-        let pointer = vmux_input::PointerInboxHandle(pointer);
-        let native_window = objc2::MainThreadMarker::new().and_then(|mtm| self.0.window(mtm));
-        let direct = native_window.as_ref().and_then(|window| {
-            pointer.source((&**window as *const objc2_app_kit::NSWindow) as isize)
-        });
+    fn targets_webview(&self) -> bool;
+}
+
+impl NativeEventInput for NSEvent {
+    fn origin(&self, pointer: &PointerInbox) -> Option<(Entity, bool)> {
+        let pointer = PointerInboxHandle(pointer);
+        let native_window = MainThreadMarker::new().and_then(|mtm| self.window(mtm));
+        let direct = native_window
+            .as_ref()
+            .and_then(|window| pointer.source((&**window as *const NSWindow) as isize));
         let mut source = direct;
         let mut parent = native_window;
         for _ in 0..8 {
@@ -250,18 +284,18 @@ impl WindowInput<'_> {
             }
             let window = parent?;
             parent = window.parentWindow();
-            source = parent.as_ref().and_then(|window| {
-                pointer.source((&**window as *const objc2_app_kit::NSWindow) as isize)
-            });
+            source = parent
+                .as_ref()
+                .and_then(|window| pointer.source((&**window as *const NSWindow) as isize));
         }
         source.map(|source| (source, direct.is_some()))
     }
 
     fn targets_webview(&self) -> bool {
-        let Some(marker) = objc2::MainThreadMarker::new() else {
+        let Some(marker) = MainThreadMarker::new() else {
             return false;
         };
-        let Some(window) = self.0.window(marker) else {
+        let Some(window) = self.window(marker) else {
             return false;
         };
         let Some(root) = window.contentView() else {
@@ -271,8 +305,8 @@ impl WindowInput<'_> {
             return false;
         };
         let position = match unsafe { root.superview() } {
-            Some(parent) => parent.convertPoint_fromView(self.0.locationInWindow(), None),
-            None => self.0.locationInWindow(),
+            Some(parent) => parent.convertPoint_fromView(self.locationInWindow(), None),
+            None => self.locationInWindow(),
         };
         let mut target = root.hitTest(position);
         while let Some(view) = target {
@@ -285,10 +319,20 @@ impl WindowInput<'_> {
     }
 }
 
-pub(crate) struct HistoryScroll;
+pub(super) struct HistoryScroll;
 
-impl HistoryScroll {
-    fn record(event: &NSEvent, window: Entity, inbox: &vmux_input::WheelInbox) {
+pub(super) trait HistoryScrollOps {
+    fn record(event: &NSEvent, window: Entity, inbox: &WheelInbox);
+
+    fn cancel(window: Option<Entity>, inbox: &WheelInbox);
+}
+
+trait HistoryScrollDetail {
+    fn position(event: &NSEvent) -> Option<Vec2>;
+}
+
+impl HistoryScrollOps for HistoryScroll {
+    fn record(event: &NSEvent, window: Entity, inbox: &WheelInbox) {
         let source = event.CGEvent();
         let flags = event.modifierFlags();
         let Some(position) = Self::position(event) else {
@@ -296,34 +340,34 @@ impl HistoryScroll {
             return;
         };
         let phase = if event.momentumPhase() != NSEventPhase::None {
-            vmux_input::WheelPhase::Momentum
+            WheelPhase::Momentum
         } else if event.phase().intersects(NSEventPhase::Cancelled) {
-            vmux_input::WheelPhase::Cancel
+            WheelPhase::Cancel
         } else if event.phase().intersects(NSEventPhase::Ended) {
-            vmux_input::WheelPhase::End
+            WheelPhase::End
         } else if event
             .phase()
             .intersects(NSEventPhase::Began | NSEventPhase::MayBegin)
         {
-            vmux_input::WheelPhase::Begin
+            WheelPhase::Begin
         } else if event
             .phase()
             .intersects(NSEventPhase::Changed | NSEventPhase::Stationary)
         {
-            vmux_input::WheelPhase::Changed
+            WheelPhase::Changed
         } else {
-            vmux_input::WheelPhase::Unsupported
+            WheelPhase::Unsupported
         };
         let delta = Vec2::new(
             -event.scrollingDeltaX() as f32,
             -event.scrollingDeltaY() as f32,
         );
-        vmux_input::WheelInboxHandle(inbox).record(vmux_input::NativeWheelInput {
+        WheelInboxHandle(inbox).record(NativeWheelInput {
             window: Some(window),
             position,
             delta,
             phase,
-            at: Instant::now(),
+            at: ClockOps(&Clock::real()).now(),
             has_native_event: source.is_some(),
             precise: event.hasPreciseScrollingDeltas(),
             modifiers: KeyModifiers {
@@ -335,8 +379,23 @@ impl HistoryScroll {
         });
     }
 
+    fn cancel(window: Option<Entity>, inbox: &WheelInbox) {
+        WheelInboxHandle(inbox).record(NativeWheelInput {
+            window,
+            position: Vec2::ZERO,
+            delta: Vec2::ZERO,
+            phase: WheelPhase::Cancel,
+            at: ClockOps(&Clock::real()).now(),
+            has_native_event: false,
+            precise: false,
+            modifiers: KeyModifiers::default(),
+        });
+    }
+}
+
+impl HistoryScrollDetail for HistoryScroll {
     fn position(event: &NSEvent) -> Option<Vec2> {
-        let mtm = objc2::MainThreadMarker::new()?;
+        let mtm = MainThreadMarker::new()?;
         let mut window = event.window(mtm)?;
         let screen = window.convertPointToScreen(event.locationInWindow());
         for _ in 0..8 {
@@ -358,18 +417,5 @@ impl HistoryScroll {
             return None;
         }
         Some(position)
-    }
-
-    pub(crate) fn cancel(window: Option<Entity>, inbox: &vmux_input::WheelInbox) {
-        vmux_input::WheelInboxHandle(inbox).record(vmux_input::NativeWheelInput {
-            window,
-            position: Vec2::ZERO,
-            delta: Vec2::ZERO,
-            phase: vmux_input::WheelPhase::Cancel,
-            at: Instant::now(),
-            has_native_event: false,
-            precise: false,
-            modifiers: KeyModifiers::default(),
-        });
     }
 }

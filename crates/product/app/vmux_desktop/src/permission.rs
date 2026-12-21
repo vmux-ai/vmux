@@ -7,12 +7,7 @@ use std::path::PathBuf;
 use vmux_command::ResolvedLocale;
 use vmux_i18n::{Locale, TranslationValue};
 
-#[cfg(target_os = "macos")]
-use objc2::MainThreadMarker;
-#[cfg(target_os = "macos")]
-use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSImage};
-#[cfg(target_os = "macos")]
-use objc2_foundation::NSString;
+use crate::platform::{DesktopPlatform, Host};
 
 pub struct PermissionsPlugin;
 
@@ -159,7 +154,6 @@ impl RequestCategories {
         (title, description)
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn symbol(&self) -> &'static str {
         if self.camera {
             "video.fill"
@@ -170,38 +164,17 @@ impl RequestCategories {
         }
     }
 
-    #[cfg(target_os = "macos")]
-    fn prompt_native(self, origin: &str, locale: &Locale) -> Option<bool> {
-        let mtm = MainThreadMarker::new()?;
-        let (title, description) = self.prompt_copy(origin, locale);
-        let alert = NSAlert::new(mtm);
-        alert.setAlertStyle(NSAlertStyle::Informational);
-        alert.setMessageText(&NSString::from_str(&title));
-        alert.setInformativeText(&NSString::from_str(&description));
-        if let Some(icon) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-            &NSString::from_str(self.symbol()),
-            None,
-        ) {
-            unsafe { alert.setIcon(Some(&icon)) };
-        }
-        alert.addButtonWithTitle(&NSString::from_str(
-            &locale.translate("media-permission-allow"),
-        ));
-        alert.addButtonWithTitle(&NSString::from_str(
-            &locale.translate("media-permission-block"),
-        ));
-        Some(alert.runModal() == NSAlertFirstButtonReturn)
-    }
-
-    #[cfg(not(target_os = "macos"))]
     fn prompt_native(self, origin: &str, locale: &Locale) -> Option<bool> {
         let (title, description) = self.prompt_copy(origin, locale);
-        let request = vmux_window::dialog::MessageDialogRequest::new(title, description)
-            .level(vmux_window::dialog::DialogLevel::Info)
-            .buttons(vmux_window::dialog::DialogButtons::YesNo);
-        Some(vmux_window::dialog::NativeDialog::show_message_blocking(
-            request,
-        ))
+        let allow_label = locale.translate("media-permission-allow");
+        let block_label = locale.translate("media-permission-block");
+        Host::prompt_media_permission(
+            &title,
+            &description,
+            &allow_label,
+            &block_label,
+            self.symbol(),
+        )
     }
 }
 

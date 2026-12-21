@@ -1,7 +1,8 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use bevy::winit::{EventLoopProxy, WinitUserEvent};
+use bevy::prelude::*;
+use bevy::winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
 use objc2::rc::Retained;
 use objc2::runtime::NSObject;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
@@ -9,10 +10,43 @@ use objc2_foundation::{
     MainThreadMarker, NSAppleEventDescriptor, NSAppleEventManager, NSObjectProtocol,
 };
 
+use crate::deep_link::{DeepLinkProcessSet, ExternalUrlOpened};
+
 const K_INTERNET_EVENT_CLASS: u32 = 0x4755_524c;
 const K_AE_GET_URL: u32 = 0x4755_524c;
 const KEY_DIRECT_OBJECT: u32 = 0x2d2d_2d2d;
 const MAX_QUEUED_URLS: usize = 32;
+
+pub(crate) struct MacosDeepLinkPlugin;
+
+impl Plugin for MacosDeepLinkPlugin {
+    fn build(&self, app: &mut App) {
+        if let Some(handler) = MacOsUrlHandler::install(None) {
+            app.world_mut().insert_non_send(handler);
+        }
+        app.add_systems(Startup, attach_proxy)
+            .add_systems(Update, drain.before(DeepLinkProcessSet));
+    }
+}
+
+fn attach_proxy(
+    proxy: Option<Res<EventLoopProxyWrapper>>,
+    handler: Option<NonSend<MacOsUrlHandler>>,
+) {
+    let (Some(proxy), Some(handler)) = (proxy, handler) else {
+        return;
+    };
+    handler.attach_proxy((**proxy).clone());
+}
+
+fn drain(handler: Option<NonSend<MacOsUrlHandler>>, mut opened: MessageWriter<ExternalUrlOpened>) {
+    let Some(handler) = handler else {
+        return;
+    };
+    for url in handler.drain() {
+        opened.write(ExternalUrlOpened(url));
+    }
+}
 
 struct UrlBuffer<W> {
     queue: Arc<Mutex<VecDeque<String>>>,
@@ -28,8 +62,18 @@ impl<W> Clone for UrlBuffer<W> {
     }
 }
 
-impl<W: Clone> UrlBuffer<W> {
-    fn new(proxy: Option<W>) -> Self {
+trait UrlBufferOps<W> {
+    fn create(proxy: Option<W>) -> Self;
+
+    fn push(&self, url: String, wake: impl FnOnce(&W));
+
+    fn attach(&self, proxy: W, wake: impl FnOnce(&W));
+
+    fn drain(&self) -> Vec<String>;
+}
+
+impl<W: Clone> UrlBufferOps<W> for UrlBuffer<W> {
+    fn create(proxy: Option<W>) -> Self {
         Self {
             queue: Arc::new(Mutex::new(VecDeque::new())),
             proxy: Arc::new(Mutex::new(proxy)),
@@ -74,7 +118,7 @@ impl<W: Clone> UrlBuffer<W> {
     }
 }
 
-pub(crate) struct UrlHandlerIvars {
+struct UrlHandlerIvars {
     buffer: UrlBuffer<EventLoopProxy<WinitUserEvent>>,
 }
 
@@ -108,15 +152,23 @@ define_class!(
     }
 );
 
-pub(crate) struct MacOsUrlHandler {
+struct MacOsUrlHandler {
     handler: Retained<VmuxUrlEventHandler>,
     buffer: UrlBuffer<EventLoopProxy<WinitUserEvent>>,
 }
 
-impl MacOsUrlHandler {
-    pub(crate) fn install(proxy: Option<EventLoopProxy<WinitUserEvent>>) -> Option<Self> {
+trait MacOsUrlHandlerOps: Sized {
+    fn install(proxy: Option<EventLoopProxy<WinitUserEvent>>) -> Option<Self>;
+
+    fn attach_proxy(&self, proxy: EventLoopProxy<WinitUserEvent>);
+
+    fn drain(&self) -> Vec<String>;
+}
+
+impl MacOsUrlHandlerOps for MacOsUrlHandler {
+    fn install(proxy: Option<EventLoopProxy<WinitUserEvent>>) -> Option<Self> {
         let mtm = MainThreadMarker::new()?;
-        let buffer = UrlBuffer::new(proxy);
+        let buffer = UrlBuffer::create(proxy);
         let allocated = mtm
             .alloc::<VmuxUrlEventHandler>()
             .set_ivars(UrlHandlerIvars {
@@ -136,13 +188,13 @@ impl MacOsUrlHandler {
         Some(Self { handler, buffer })
     }
 
-    pub(crate) fn attach_proxy(&self, proxy: EventLoopProxy<WinitUserEvent>) {
+    fn attach_proxy(&self, proxy: EventLoopProxy<WinitUserEvent>) {
         self.buffer.attach(proxy, |proxy| {
             let _ = proxy.send_event(WinitUserEvent::WakeUp);
         });
     }
 
-    pub(crate) fn drain(&self) -> Vec<String> {
+    fn drain(&self) -> Vec<String> {
         self.buffer.drain()
     }
 }
@@ -169,7 +221,7 @@ mod tests {
 
     #[test]
     fn cold_start_urls_wake_when_proxy_attaches() {
-        let buffer: UrlBuffer<Arc<AtomicUsize>> = UrlBuffer::new(None);
+        let buffer: UrlBuffer<Arc<AtomicUsize>> = UrlBuffer::create(None);
         let wakes = Arc::new(AtomicUsize::new(0));
         buffer.push("vmux://run?prompt=ColdStart".to_string(), |count| {
             count.fetch_add(1, Ordering::SeqCst);
@@ -188,7 +240,7 @@ mod tests {
 
     #[test]
     fn attaching_proxy_with_empty_queue_does_not_wake_spuriously() {
-        let buffer: UrlBuffer<Arc<AtomicUsize>> = UrlBuffer::new(None);
+        let buffer: UrlBuffer<Arc<AtomicUsize>> = UrlBuffer::create(None);
         let wakes = Arc::new(AtomicUsize::new(0));
 
         buffer.attach(Arc::clone(&wakes), |count| {
@@ -204,7 +256,7 @@ mod tests {
 
     #[test]
     fn queue_drops_oldest_entries_beyond_capacity_and_ignores_empty_urls() {
-        let buffer: UrlBuffer<Arc<AtomicUsize>> = UrlBuffer::new(None);
+        let buffer: UrlBuffer<Arc<AtomicUsize>> = UrlBuffer::create(None);
         buffer.push(String::new(), |_| {});
         for index in 0..(MAX_QUEUED_URLS + 2) {
             buffer.push(format!("vmux://run?prompt={index}"), |_| {});
