@@ -260,6 +260,7 @@ impl bevy::prelude::Plugin for BrowserPlugin {
             host::AgentBrowserPlugin,
             vmux_command::CommandBarPlugin,
             BrowserToolPlugin,
+            native_bridge::NativeHistoryPlugin,
             platform::BrowserPlatformPlugin,
         ));
         for authority in BridgeOrigin::BUILTIN {

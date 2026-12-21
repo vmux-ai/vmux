@@ -6,7 +6,7 @@ use bevy::prelude::{
 };
 use std::time::{Duration, Instant};
 use vmux_ecs::{DomainSet, PipelinePlugin};
-use vmux_input::{NativeWheelInput, WheelPhase, WheelPlugin};
+use vmux_input::{NativeWheelInput, WheelPhase};
 
 use crate::NavigationOperation;
 use crate::present::{PaneFrame, WindowedFrameRect};
@@ -18,10 +18,8 @@ pub(crate) struct NativeHistoryPlugin;
 
 impl Plugin for NativeHistoryPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<WheelPlugin>() {
-            app.add_plugins(WheelPlugin);
-        }
         app.add_plugins(PipelinePlugin)
+            .add_message::<NativeWheelInput>()
             .add_systems(
                 Update,
                 (initialize, validate, receive)

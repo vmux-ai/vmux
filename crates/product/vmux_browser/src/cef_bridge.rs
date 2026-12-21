@@ -12,11 +12,13 @@ use bevy_cef::prelude::{
 #[cfg(test)]
 use vmux_api::BinEvent;
 use vmux_api::address::PageAddressRequest;
+#[cfg(test)]
+use vmux_ecs::UiIpcPlugin;
 use vmux_ecs::page::{PageActivated, PageManifest};
 use vmux_ecs::{
     UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin, UiIpcGeneration,
-    UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiIpcSet, UiPageActivated, UiReceiveRaw,
-    UiStateEmitSet, UiStateFlushSet, UiWireFormat,
+    UiIpcNavigationRevision, UiIpcReady, UiIpcSet, UiPageActivated, UiReceiveRaw, UiStateEmitSet,
+    UiStateFlushSet, UiWireFormat,
 };
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -35,9 +37,6 @@ impl CefUiBridgePlugin {
 
 impl Plugin for CefUiBridgePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<UiIpcPlugin>() {
-            app.add_plugins(UiIpcPlugin);
-        }
         app.add_plugins(UiIpcEventPlugin::<(PageAddressRequest,)>::default())
             .add_observer(mirror_blocked_added)
             .add_observer(mirror_blocked_removed)
@@ -272,9 +271,13 @@ mod tests {
     #[test]
     fn cef_inbound_events_bridge_to_ui_ipc_input_with_authority_and_permissions() {
         let mut app = App::new();
-        app.add_plugins((CefUiBridgePlugin, UiPlugin::events::<SampleRequest>()))
-            .init_resource::<Received>()
-            .add_observer(capture);
+        app.add_plugins((
+            UiIpcPlugin,
+            CefUiBridgePlugin,
+            UiPlugin::events::<SampleRequest>(),
+        ))
+        .init_resource::<Received>()
+        .add_observer(capture);
         let page = app
             .world_mut()
             .spawn((
@@ -342,9 +345,13 @@ mod tests {
     #[test]
     fn cef_outbound_ui_state_bridges_to_bin_host_emit_event() {
         let mut app = App::new();
-        app.add_plugins((CefUiBridgePlugin, UiPlugin::<SampleState>::default()))
-            .init_resource::<Emitted>()
-            .add_observer(capture_emit);
+        app.add_plugins((
+            UiIpcPlugin,
+            CefUiBridgePlugin,
+            UiPlugin::<SampleState>::default(),
+        ))
+        .init_resource::<Emitted>()
+        .add_observer(capture_emit);
         let page = app
             .world_mut()
             .spawn((

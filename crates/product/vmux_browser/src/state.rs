@@ -8,9 +8,10 @@ pub(crate) struct StatePlugin;
 
 impl Plugin for StatePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<LayoutStateSourcePlugin>() {
-            app.add_plugins(LayoutStateSourcePlugin);
-        }
+        assert!(
+            app.is_plugin_added::<LayoutStateSourcePlugin>(),
+            "StatePlugin requires LayoutStateSourcePlugin"
+        );
     }
 }
 

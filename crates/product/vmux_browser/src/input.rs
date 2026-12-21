@@ -439,6 +439,7 @@ mod tests {
         app.add_plugins((
             MinimalPlugins,
             bevy::input::InputPlugin,
+            vmux_ecs::time::TimePlugin,
             InputPlugin,
             crate::frame_rate::FrameRatePlugin,
         ))

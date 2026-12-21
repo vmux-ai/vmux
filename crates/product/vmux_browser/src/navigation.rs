@@ -4,9 +4,8 @@ use bevy::prelude::*;
 use bevy::prelude::{App, Changed, Plugin};
 use bevy_cef::prelude::*;
 use vmux_api::VmuxRoute;
-use vmux_command::CommandRuntimePlugin;
 #[cfg(test)]
-use vmux_command::{CommandDefinition, CommandInvocation};
+use vmux_command::{CommandDefinition, CommandInvocation, CommandRuntimePlugin};
 use vmux_ecs::page::{HostHistory, HostHistoryDelta, HostHistoryStep};
 use vmux_ecs::{CreatedAt, DomainSet, LastActivatedAt, PipelinePlugin, Visit};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
@@ -32,11 +31,8 @@ impl Plugin for NavigationPlugin {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
         app.add_message::<vmux_ecs::service::ServiceRequest>()
             .add_message::<WebviewCommittedNavigationEvent>()
-            .add_message::<HostHistoryStep>();
-        if !app.is_plugin_added::<CommandRuntimePlugin>() {
-            app.add_plugins(CommandRuntimePlugin);
-        }
-        app.add_plugins(PipelinePlugin)
+            .add_message::<HostHistoryStep>()
+            .add_plugins(PipelinePlugin)
             .add_message::<OpenHistoryRequest>()
             .configure_sets(
                 Update,
@@ -434,7 +430,7 @@ mod visit_tests {
         fn new() -> Self {
             let mut app = App::new();
             let (_, receiver) = async_channel::unbounded();
-            app.add_plugins((MinimalPlugins, NavigationPlugin))
+            app.add_plugins((MinimalPlugins, CommandRuntimePlugin, NavigationPlugin))
                 .insert_resource(WebviewCommittedNavigationReceiver(receiver))
                 .add_message::<PageOpenRequest>()
                 .add_message::<vmux_layout::BrowserNavigateRequest>()

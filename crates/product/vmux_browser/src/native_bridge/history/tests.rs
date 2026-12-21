@@ -7,7 +7,7 @@ struct HistoryFixturePlugin;
 
 impl Plugin for HistoryFixturePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(NativeHistoryPlugin)
+        app.add_plugins((vmux_input::WheelPlugin, NativeHistoryPlugin))
             .add_message::<Claim>()
             .add_message::<Invalidate>()
             .add_message::<NavigationRequest>()

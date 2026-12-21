@@ -53,7 +53,10 @@ fn first_paint_survives_an_interaction_epoch_change_before_mount_delivery() {
     let mut app = App::new();
     app.init_resource::<ReadyEvents>()
         .init_resource::<OpenPageDropdown>()
-        .add_plugins(PageLifecyclePlugin)
+        .add_plugins((
+            crate::native_bridge::NativeHistoryPlugin,
+            PageLifecyclePlugin,
+        ))
         .add_observer(record_ready);
     let lifecycle = PageLifecycleMailbox::default();
     app.world_mut()
@@ -120,7 +123,10 @@ fn stale_ready_does_not_activate_a_new_navigation() {
     let mut app = App::new();
     app.init_resource::<ReadyEvents>()
         .init_resource::<OpenPageDropdown>()
-        .add_plugins(PageLifecyclePlugin)
+        .add_plugins((
+            crate::native_bridge::NativeHistoryPlugin,
+            PageLifecyclePlugin,
+        ))
         .add_observer(record_ready);
     let lifecycle = PageLifecycleMailbox::default();
     app.world_mut()
@@ -163,7 +169,10 @@ fn document_reload_advances_the_authoritative_navigation_revision() {
     let mut app = App::new();
     app.init_resource::<ReadyEvents>()
         .init_resource::<OpenPageDropdown>()
-        .add_plugins(PageLifecyclePlugin)
+        .add_plugins((
+            crate::native_bridge::NativeHistoryPlugin,
+            PageLifecyclePlugin,
+        ))
         .add_observer(record_ready);
     let lifecycle = PageLifecycleMailbox::default();
     app.world_mut()
@@ -222,7 +231,10 @@ fn newer_navigation_rejects_stale_lifecycle_in_the_same_batch() {
     let mut app = App::new();
     app.init_resource::<ReadyEvents>()
         .init_resource::<OpenPageDropdown>()
-        .add_plugins(PageLifecyclePlugin)
+        .add_plugins((
+            crate::native_bridge::NativeHistoryPlugin,
+            PageLifecyclePlugin,
+        ))
         .add_observer(record_ready);
     let lifecycle = PageLifecycleMailbox::default();
     app.world_mut()
@@ -273,8 +285,10 @@ fn newer_navigation_rejects_stale_lifecycle_in_the_same_batch() {
 #[test]
 fn exhausted_frame_recovery_fails_the_surface_handoff() {
     let mut app = App::new();
-    app.init_resource::<OpenPageDropdown>()
-        .add_plugins(PageLifecyclePlugin);
+    app.init_resource::<OpenPageDropdown>().add_plugins((
+        crate::native_bridge::NativeHistoryPlugin,
+        PageLifecyclePlugin,
+    ));
     let lifecycle = PageLifecycleMailbox::default();
     app.world_mut()
         .spawn(PageLifecycleReceiver(lifecycle.clone()));
@@ -348,7 +362,10 @@ fn ready_waits_for_the_surface_components_queued_in_the_same_frame() {
         .init_resource::<OpenPageDropdown>()
         .insert_resource(LifecycleSender(lifecycle.clone()))
         .add_observer(record_ready)
-        .add_plugins(PageLifecyclePlugin)
+        .add_plugins((
+            crate::native_bridge::NativeHistoryPlugin,
+            PageLifecyclePlugin,
+        ))
         .add_systems(
             Update,
             (queue_ready_surface, bevy::ecs::schedule::ApplyDeferred)
@@ -500,7 +517,11 @@ fn native_navigation_and_document_batches_keep_history_correlated_to_the_new_rev
 #[test]
 fn metadata_from_a_previous_subtree_route_is_rejected() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageLifecyclePlugin));
+    app.add_plugins((
+        MinimalPlugins,
+        crate::native_bridge::NativeHistoryPlugin,
+        PageLifecyclePlugin,
+    ));
     let mailbox = PageMetadataMailbox::default();
     app.world_mut().spawn(PageMetadataReceiver(mailbox.clone()));
     let page = app
@@ -540,7 +561,11 @@ fn metadata_from_a_previous_subtree_route_is_rejected() {
 #[test]
 fn metadata_from_a_previous_interaction_epoch_is_rejected() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageLifecyclePlugin));
+    app.add_plugins((
+        MinimalPlugins,
+        crate::native_bridge::NativeHistoryPlugin,
+        PageLifecyclePlugin,
+    ));
     let mailbox = PageMetadataMailbox::default();
     app.world_mut().spawn(PageMetadataReceiver(mailbox.clone()));
     let page = app
@@ -589,8 +614,11 @@ impl HistoryLifecycleFixture {
     fn new() -> Self {
         let mailbox = PageLifecycleMailbox::default();
         let mut app = App::new();
-        app.add_plugins(PageLifecyclePlugin)
-            .add_message::<crate::NavigationRequest>();
+        app.add_plugins((
+            crate::native_bridge::NativeHistoryPlugin,
+            PageLifecyclePlugin,
+        ))
+        .add_message::<crate::NavigationRequest>();
         app.world_mut()
             .spawn(PageLifecycleReceiver(mailbox.clone()));
         let window = app.world_mut().spawn(bevy::window::Window::default()).id();

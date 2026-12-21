@@ -346,7 +346,7 @@ mod tests {
     #[test]
     fn superseded_page_open_never_snapshots_the_replacement_page() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, PendingNavPlugin))
+        app.add_plugins((MinimalPlugins, vmux_ecs::time::TimePlugin, PendingNavPlugin))
             .add_message::<BrowserSnapshotRequest>()
             .add_message::<vmux_ecs::service::ServiceRequest>();
         let stale = vmux_ecs::PageOpenId::new();

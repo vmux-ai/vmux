@@ -79,7 +79,7 @@ struct ProjectionPages {
 impl ProjectionPages {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatePlugin))
+        app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin, StatePlugin))
             .insert_resource(LayoutSettings::default())
             .init_non_send::<Browsers>()
             .init_resource::<ProjectionWrites>()
@@ -432,7 +432,7 @@ struct UpdatePages {
 impl UpdatePages {
     fn new(state: UpdateState) -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatePlugin))
+        app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin, StatePlugin))
             .insert_resource(LayoutSettings::default())
             .init_non_send::<Browsers>()
             .init_resource::<PublishedUpdates>()
@@ -603,7 +603,7 @@ fn update_notice_does_not_acknowledge_an_unavailable_browser() {
 #[test]
 fn dormant_stack_keeps_its_favicon_without_a_loading_indicator() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, StatePlugin))
+    app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin, StatePlugin))
         .insert_resource(LayoutSettings::default())
         .init_non_send::<Browsers>();
     app.world_mut().spawn(UpdateState::idle());
@@ -690,7 +690,7 @@ fn dormant_stack_keeps_its_favicon_without_a_loading_indicator() {
 #[test]
 fn retiring_state_invalidates_layout_projection() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, StatePlugin))
+    app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin, StatePlugin))
         .insert_resource(LayoutSettings::default());
     app.world_mut().insert_non_send(Browsers::default());
     app.world_mut().spawn(UpdateState::idle());
@@ -745,7 +745,7 @@ fn pending_stack_metadata_wins_before_the_surface_commits() {
 #[test]
 fn pending_workspace_selection_does_not_invalidate_unrelated_projections() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, StatePlugin))
+    app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin, StatePlugin))
         .insert_resource(LayoutSettings::default());
     app.world_mut().insert_non_send(Browsers::default());
     app.world_mut().spawn(UpdateState::idle());

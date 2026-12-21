@@ -5,7 +5,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentQueryResult, AgentRequestId, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_layout::Browser;
 
 use crate::dom_snapshot::{PageDigest, RawSnapshot};
@@ -24,9 +24,6 @@ pub(crate) struct PageReadPlugin;
 
 impl Plugin for PageReadPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(DeadlinePlugin::<PageReadDeadline>::default())
             .add_message::<PageReadRequest>()
             .add_message::<ServiceRequest>()

@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use vmux_ecs::browser::BrowserSnapshotRequest;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{DomainSet, PipelinePlugin};
 use vmux_layout::{Browser, Loading};
 
@@ -14,9 +14,6 @@ pub(super) struct PendingNavPlugin;
 
 impl Plugin for PendingNavPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins((
             PipelinePlugin,
             DeadlinePlugin::<NavSnapshotDeadline>::default(),

@@ -230,7 +230,7 @@ fn renderer_recovery_resets_after_a_stable_window() {
 fn exhausted_renderer_under_non_stack_parent_does_not_attach_error_page() {
     let (tx, rx) = async_channel::unbounded();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin))
+    app.add_plugins((MinimalPlugins, vmux_ecs::time::TimePlugin, PagePlugin))
         .insert_resource(WebviewRendererTerminatedReceiver(rx));
 
     let non_stack_parent = app.world_mut().spawn_empty().id();
@@ -277,7 +277,7 @@ fn exhausted_renderer_under_non_stack_parent_does_not_attach_error_page() {
 #[test]
 fn cef_attach_request_for_despawned_stack_does_not_panic_or_spawn_browser() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin));
+    app.add_plugins((MinimalPlugins, vmux_ecs::time::TimePlugin, PagePlugin));
 
     let stack = app.world_mut().spawn(Stack::default()).id();
     app.world_mut().entity_mut(stack).despawn();
