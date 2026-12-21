@@ -99,7 +99,7 @@ fn open_scan(
     let permitted = vmux_app::host::Product::camera();
     for event in opened.read() {
         let copy = MobileQrCopy::localized().0;
-        if let Err(message) = QrScannerHost.start_scan(event.ticket.pack(), permitted, copy) {
+        if let Err(message) = QrScannerHost::start_scan(event.ticket.pack(), permitted, copy) {
             completed.write(ScanCompleted {
                 ticket: event.ticket,
                 result: Err(message),
@@ -110,7 +110,7 @@ fn open_scan(
 
 fn cancel_scan(_main_thread: NonSendMarker, mut cancels: MessageReader<ScanCanceled>) {
     if cancels.read().count() > 0 {
-        QrScannerHost.cancel_active();
+        QrScannerHost::cancel_active();
     }
 }
 

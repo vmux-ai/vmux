@@ -3,8 +3,10 @@ use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_tasks::{IoTaskPool, Task};
-use std::path::Path;
-use vmux_api::command_bar::{CommandBarUiState, PathCompleteRequest, PathCompleteResponse};
+use std::path::{Path, PathBuf};
+use vmux_api::command_bar::{
+    CommandBarUiState, PathCompleteRequest, PathCompleteResponse, PathEntry,
+};
 use vmux_ecs::{JobWake, TaskPoll, UiStateWrite};
 
 use super::{
@@ -252,11 +254,65 @@ fn start_paths(
         let request_id = request.request_id;
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
-            let result = crate::driver::CommandBarFsIo::list_directory(
-                &query,
+            let home = std::env::var("HOME").unwrap_or_else(|_| "/".to_string());
+            let (parent, prefix) = match query.rfind('/') {
+                Some(pos) => query
+                    .split_at_checked(pos + 1)
+                    .unwrap_or(("", query.as_str())),
+                None => ("", query.as_str()),
+            };
+            let resolved_parent = if let Some(rest) = parent.strip_prefix("~/") {
+                PathBuf::from(&home).join(rest)
+            } else if parent.starts_with('/') {
+                PathBuf::from(parent)
+            } else if parent.is_empty() || parent.starts_with("./") || parent.starts_with("../") {
+                let base = std::env::current_dir().unwrap_or_else(|_| PathBuf::from(&home));
+                if parent.is_empty() {
+                    base
+                } else {
+                    base.join(parent)
+                }
+            } else {
+                PathBuf::from(&home).join(parent)
+            };
+            let mut results = Vec::new();
+            if let Ok(entries) = std::fs::read_dir(&resolved_parent) {
+                let prefix_lower = prefix.to_lowercase();
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
+                    if !prefix.is_empty() && !name.to_lowercase().starts_with(&prefix_lower) {
+                        continue;
+                    }
+                    let child = resolved_parent.join(&name);
+                    let (display_name, full_path) = if is_dir {
+                        (format!("{name}/"), format!("{}/", child.display()))
+                    } else {
+                        (name, child.display().to_string())
+                    };
+                    results.push(PathEntry {
+                        name: display_name,
+                        is_dir,
+                        full_path,
+                        project: String::new(),
+                    });
+                }
+                results.sort_by(|a, b| {
+                    let (a_hidden, b_hidden) = (a.name.starts_with('.'), b.name.starts_with('.'));
+                    b.is_dir
+                        .cmp(&a.is_dir)
+                        .then(a_hidden.cmp(&b_hidden))
+                        .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+                });
+            }
+            let total_count = results.len();
+            results.truncate(CompletionRanker::MAX_RESULTS);
+            let result = PathCompleteResponse {
                 request_id,
-                CompletionRanker::MAX_RESULTS,
-            );
+                truncated: total_count > results.len(),
+                total: u32::try_from(total_count).unwrap_or(u32::MAX),
+                completions: results,
+            };
             if let Some(wake) = wake {
                 wake.wake();
             }

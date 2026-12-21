@@ -8,7 +8,8 @@ use bevy_ecs::world::DeferredWorld;
 pub use clock::{Clock, ClockHandle};
 pub use deadline::{
     BackoffPolicy, Deadline, DeadlinePlugin, DeadlineReached, DeadlineScheduler,
-    DeadlineSchedulerOps, DeadlineSet, DeadlineSync, Debounce, RetryBackoff,
+    DeadlineSchedulerHandle, DeadlineSchedulerOps, DeadlineSet, DeadlineSync, Debounce,
+    RetryBackoff,
 };
 pub use rate_limit::{
     RateLimitDecision, RateLimitPlugin, RateLimitPolicy, RateLimiter, RateLimiters,
@@ -16,8 +17,8 @@ pub use rate_limit::{
 
 mod clock;
 mod deadline;
-mod driver;
 mod rate_limit;
+mod scheduler;
 
 #[vmux_macro::plugin(resources(Clock, DeadlineScheduler), configure)]
 pub struct TimePlugin;

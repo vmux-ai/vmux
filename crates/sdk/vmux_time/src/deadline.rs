@@ -6,8 +6,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use web_time::{Duration, Instant};
 
-use crate::driver::Key;
-pub use crate::driver::{DeadlineScheduler, DeadlineSchedulerOps};
+use crate::scheduler::Key;
+pub use crate::scheduler::{DeadlineScheduler, DeadlineSchedulerHandle, DeadlineSchedulerOps};
 use crate::{Clock, TimePlugin};
 
 #[vmux_macro::phantom_default]

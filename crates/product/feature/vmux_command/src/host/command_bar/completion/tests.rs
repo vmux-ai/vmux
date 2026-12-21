@@ -89,16 +89,49 @@ fn path_query_lists_directories_then_visible_files_then_hidden_files() {
     std::fs::write(root.path().join("file"), "").unwrap();
     std::fs::write(root.path().join(".hidden"), "").unwrap();
 
-    let response = crate::driver::CommandBarFsIo::list_directory(
-        &format!("{}/", root.path().display()),
-        1,
-        CompletionRanker::MAX_RESULTS,
-    );
-    let names = response
-        .completions
-        .into_iter()
-        .map(|entry| entry.name)
-        .collect::<Vec<_>>();
+    let mut app = App::new();
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), CompletionPlugin))
+        .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
+        .init_resource::<RecordedResponses>()
+        .add_observer(RecordedResponses::capture);
+    app.insert_non_send(Browsers::default());
+    app.world_mut()
+        .spawn(CommandBarWorkspaceSnapshot::default());
+    app.world_mut().spawn(CommandBarWorkSnapshot::default());
+    app.world_mut().spawn(CommandBarProjectRoots::default());
+    let surface = app.world_mut().spawn_empty().id();
+    app.world_mut()
+        .non_send_mut::<Browsers>()
+        .set_externally_hosted(surface);
+    app.update();
+
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: surface,
+        payload: PathCompleteRequest {
+            request_id: 1,
+            query: format!("{}/", root.path().display()),
+        },
+    });
+    let mut names = Vec::new();
+    for _ in 0..200 {
+        app.update();
+        if let Some((_, response)) = app
+            .world()
+            .resource::<RecordedResponses>()
+            .0
+            .iter()
+            .rev()
+            .find(|(entity, response)| *entity == surface && response.request_id == 1)
+        {
+            names = response
+                .completions
+                .iter()
+                .map(|entry| entry.name.clone())
+                .collect();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 
     assert_eq!(names, ["folder/", "file", ".hidden"]);
 }

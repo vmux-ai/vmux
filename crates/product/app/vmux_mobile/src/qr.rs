@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-pub use crate::driver::QrScannerHost;
+pub(crate) use crate::platform::QrScannerHost;
 
 #[allow(dead_code)]
 pub type QrResultCallback = Arc<dyn Fn(QrScanResult) + Send + Sync>;
@@ -89,7 +89,7 @@ pub struct QrScannerSupport(pub Option<String>);
 
 impl QrScannerSupport {
     pub fn detect_with_copy(permitted: bool, copy: &QrScannerCopy) -> Self {
-        Self(QrScannerHost.detect_unavailable(
+        Self(QrScannerHost::detect_unavailable(
             permitted,
             &copy.camera_unavailable,
             &copy.unsupported,

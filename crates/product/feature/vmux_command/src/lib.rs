@@ -49,7 +49,4 @@ mod palette_surface;
 mod core;
 
 #[cfg(all(feature = "host", not(target_os = "ios")))]
-mod driver;
-
-#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod host;

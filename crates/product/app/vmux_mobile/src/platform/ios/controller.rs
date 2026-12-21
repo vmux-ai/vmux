@@ -73,6 +73,12 @@ impl ScannerHost {
         self.root_generation = self.root_generation.wrapping_add(1).max(1);
         self.root_generation
     }
+
+    pub(super) fn report(result: QrScanResult) {
+        if let Some(on_result) = Self::with(|host| host.on_result.clone()) {
+            on_result(result);
+        }
+    }
 }
 
 pub(super) struct ScannerIvars {
@@ -215,92 +221,85 @@ define_class!(
     }
 );
 
-pub(super) fn new_controller(
-    marker: MainThreadMarker,
-    ticket_id: u64,
-    root_generation: u64,
-    capture: Option<Capture>,
-    message: &str,
-    copy: &QrScannerCopy,
-) -> Retained<ScannerController> {
-    let denied = capture.is_none();
-    let title = UILabel::initWithFrame(UILabel::alloc(marker), CGRect::ZERO);
-    title.setText(Some(&NSString::from_str(message)));
-    unsafe {
-        title.setTextColor(Some(&UIColor::whiteColor()));
-        title.setFont(Some(&UIFont::boldSystemFontOfSize(17.0)));
-    }
-    title.setTextAlignment(NSTextAlignment(1));
-    title.setNumberOfLines(if denied { 0 } else { 2 });
+impl ScannerController {
+    pub(super) fn new(
+        marker: MainThreadMarker,
+        ticket_id: u64,
+        root_generation: u64,
+        capture: Option<Capture>,
+        message: &str,
+        copy: &QrScannerCopy,
+    ) -> Retained<Self> {
+        let denied = capture.is_none();
+        let title = UILabel::initWithFrame(UILabel::alloc(marker), CGRect::ZERO);
+        title.setText(Some(&NSString::from_str(message)));
+        unsafe {
+            title.setTextColor(Some(&UIColor::whiteColor()));
+            title.setFont(Some(&UIFont::boldSystemFontOfSize(17.0)));
+        }
+        title.setTextAlignment(NSTextAlignment(1));
+        title.setNumberOfLines(if denied { 0 } else { 2 });
 
-    let cancel = UIButton::buttonWithType(UIButtonType::System, marker);
-    cancel.setTitle_forState(
-        Some(&NSString::from_str(&copy.cancel)),
-        UIControlState::Normal,
-    );
-    cancel.setTitleColor_forState(Some(&UIColor::whiteColor()), UIControlState::Normal);
-    cancel.setBackgroundColor(Some(&UIColor::colorWithWhite_alpha(0.0, 0.45)));
-    cancel.layer().setCornerRadius(16.0);
-
-    let settings = UIButton::buttonWithType(UIButtonType::System, marker);
-    settings.setTitle_forState(
-        Some(&NSString::from_str(&copy.open_settings)),
-        UIControlState::Normal,
-    );
-    settings.setTitleColor_forState(Some(&UIColor::blackColor()), UIControlState::Normal);
-    settings.setBackgroundColor(Some(&UIColor::whiteColor()));
-    settings.layer().setCornerRadius(16.0);
-
-    let this = ScannerController::alloc(marker).set_ivars(ScannerIvars {
-        ticket_id,
-        root_generation,
-        capture,
-        session_error: copy.session_error.clone(),
-        title,
-        cancel,
-        settings,
-    });
-    let this: Retained<ScannerController> = unsafe { msg_send![super(this), init] };
-    bind_controller(&this);
-    this
-}
-
-fn bind_controller(controller: &ScannerController) {
-    unsafe {
-        controller.ivars().cancel.addTarget_action_forControlEvents(
-            Some(controller),
-            sel!(cancel),
-            UIControlEvents::TouchUpInside,
+        let cancel = UIButton::buttonWithType(UIButtonType::System, marker);
+        cancel.setTitle_forState(
+            Some(&NSString::from_str(&copy.cancel)),
+            UIControlState::Normal,
         );
-        controller
-            .ivars()
-            .settings
-            .addTarget_action_forControlEvents(
-                Some(controller),
+        cancel.setTitleColor_forState(Some(&UIColor::whiteColor()), UIControlState::Normal);
+        cancel.setBackgroundColor(Some(&UIColor::colorWithWhite_alpha(0.0, 0.45)));
+        cancel.layer().setCornerRadius(16.0);
+
+        let settings = UIButton::buttonWithType(UIButtonType::System, marker);
+        settings.setTitle_forState(
+            Some(&NSString::from_str(&copy.open_settings)),
+            UIControlState::Normal,
+        );
+        settings.setTitleColor_forState(Some(&UIColor::blackColor()), UIControlState::Normal);
+        settings.setBackgroundColor(Some(&UIColor::whiteColor()));
+        settings.layer().setCornerRadius(16.0);
+
+        let this = Self::alloc(marker).set_ivars(ScannerIvars {
+            ticket_id,
+            root_generation,
+            capture,
+            session_error: copy.session_error.clone(),
+            title,
+            cancel,
+            settings,
+        });
+        let this: Retained<Self> = unsafe { msg_send![super(this), init] };
+        unsafe {
+            this.ivars().cancel.addTarget_action_forControlEvents(
+                Some(&*this),
+                sel!(cancel),
+                UIControlEvents::TouchUpInside,
+            );
+            this.ivars().settings.addTarget_action_forControlEvents(
+                Some(&*this),
                 sel!(openSettings),
                 UIControlEvents::TouchUpInside,
             );
-        if let Some(capture) = &controller.ivars().capture {
-            NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
-                controller,
-                sel!(sessionRuntimeError:),
-                Some(AVCaptureSessionRuntimeErrorNotification),
-                Some(&capture.session),
-            );
+            if let Some(capture) = &this.ivars().capture {
+                NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                    &*this,
+                    sel!(sessionRuntimeError:),
+                    Some(AVCaptureSessionRuntimeErrorNotification),
+                    Some(&capture.session),
+                );
+            }
+        }
+        this
+    }
+
+    pub(super) fn stop_capture(&self) {
+        if let Some(capture) = &self.ivars().capture {
+            unsafe {
+                NSNotificationCenter::defaultCenter().removeObserver(self);
+                capture.session.stopRunning();
+            }
         }
     }
-}
 
-pub(super) fn stop_capture(controller: &ScannerController) {
-    if let Some(capture) = &controller.ivars().capture {
-        unsafe {
-            NSNotificationCenter::defaultCenter().removeObserver(controller);
-            capture.session.stopRunning();
-        }
-    }
-}
-
-impl ScannerController {
     fn close_with(&self, result: QrScanResult) {
         let ticket_id = self.ivars().ticket_id;
         let root_generation = self.ivars().root_generation;
@@ -312,16 +311,10 @@ impl ScannerController {
             let retained = host.controller.take();
             (host.root_generation == root_generation, retained)
         });
-        stop_capture(self);
+        self.stop_capture();
         if deliver {
-            report(result);
+            ScannerHost::report(result);
         }
         self.dismissViewControllerAnimated_completion(true, None);
-    }
-}
-
-pub(super) fn report(result: QrScanResult) {
-    if let Some(on_result) = ScannerHost::with(|host| host.on_result.clone()) {
-        on_result(result);
     }
 }

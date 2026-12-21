@@ -67,14 +67,31 @@ fn directories(
 
     let mut entries = Vec::new();
     for cwd in &cwds {
-        for entry in crate::driver::CommandBarFsIo::read_work_entries(cwd) {
+        let Ok(read) = std::fs::read_dir(cwd) else {
+            continue;
+        };
+        let mut rows = Vec::new();
+        for entry in read.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let is_dir = entry.file_type().is_ok_and(|file_type| file_type.is_dir());
+            let path = entry.path().to_string_lossy().to_string();
+            rows.push((name, is_dir, path));
+        }
+        rows.sort_by(|a, b| {
+            let a_hidden = a.0.starts_with('.');
+            let b_hidden = b.0.starts_with('.');
+            b.1.cmp(&a.1)
+                .then(a_hidden.cmp(&b_hidden))
+                .then(a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+        });
+        for (_, is_dir, path) in rows {
             if entries
                 .iter()
-                .any(|existing: &CommandBarWorkDir| existing.path == entry.path)
+                .any(|existing: &CommandBarWorkDir| existing.path == path)
             {
                 continue;
             }
-            entries.push(entry);
+            entries.push(CommandBarWorkDir { path, is_dir });
             if entries.len() >= WORK_ENTRIES_CAP {
                 break;
             }
