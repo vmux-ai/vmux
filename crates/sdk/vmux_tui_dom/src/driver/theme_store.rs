@@ -1,10 +1,9 @@
 use std::fs;
 use std::io::{self, Read, Write};
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::platform::{Host, TuiDomPlatform};
 use crate::theme::preferences::{SharedSettings, StoredPreferences};
 use crate::theme::{BarPosition, ThemePreset};
 
@@ -156,10 +155,7 @@ impl ThemeStore {
         }
         let mut options = fs::OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        {
-            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        }
+        Host::apply_regular_read_flags(&mut options);
         let file = options.open(path)?;
         let opened = file.metadata()?;
         if !opened.file_type().is_file() {

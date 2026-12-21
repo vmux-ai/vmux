@@ -1,3 +1,6 @@
+#[cfg(feature = "hot-reload")]
+use crate::platform::{Host, PagePlatform};
+
 #[cfg(native_host)]
 pub(crate) use renderer::{NativeRenderer, NativeRendererDriver, NativeUpdate};
 
@@ -19,11 +22,7 @@ pub(crate) fn read_stylesheet(path: &std::path::Path) -> Result<String, std::io:
     }
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::custom_flags(
-        &mut options,
-        libc::O_NONBLOCK | libc::O_NOFOLLOW,
-    );
+    Host::apply_regular_read_flags(&mut options);
     let file = options.open(path)?;
     let opened = file.metadata()?;
     if !opened.file_type().is_file() || opened.len() > MAX_STYLESHEET_BYTES {

@@ -1,11 +1,20 @@
+#[cfg(any(feature = "hot-reload", native_host))]
+use std::fs::OpenOptions;
+
 use tracing::error;
 
-use super::Appearance;
+use super::PagePlatform;
+use crate::webview::Appearance;
 
-pub(super) struct Gtk;
+pub(crate) struct Host;
 
-impl Gtk {
-    pub(super) fn ensure_initialized(&self) -> Result<(), wry::Error> {
+impl PagePlatform for Host {
+    #[cfg(any(feature = "hot-reload", native_host))]
+    fn apply_regular_read_flags(options: &mut OpenOptions) {
+        super::unix::UnixPlatform::apply_regular_read_flags(options);
+    }
+
+    fn ensure_webview_runtime() -> Result<(), wry::Error> {
         if gtk::is_initialized() {
             return Ok(());
         }
@@ -13,7 +22,7 @@ impl Gtk {
         gtk::init().map_err(|_| wry::Error::UnsupportedWindowHandle)
     }
 
-    pub(super) fn pump_events(&self) {
+    fn pump_webview_events() {
         if !gtk::is_initialized() {
             return;
         }

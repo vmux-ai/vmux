@@ -46,6 +46,8 @@ mod input;
 #[cfg(feature = "runtime")]
 mod navigator;
 #[cfg(feature = "runtime")]
+mod platform;
+#[cfg(feature = "runtime")]
 mod render;
 #[cfg(feature = "runtime")]
 mod service;

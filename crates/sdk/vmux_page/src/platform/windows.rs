@@ -1,7 +1,35 @@
+use std::borrow::Cow;
+#[cfg(any(feature = "hot-reload", native_host))]
+use std::fs::OpenOptions;
+
 use tracing::error;
 use wry::{Theme, WebViewExtWindows};
 
-use super::Appearance;
+use super::PagePlatform;
+use crate::webview::Appearance;
+
+pub(crate) struct Host;
+
+impl PagePlatform for Host {
+    const CROSS_HOST_CSP: &'static str = " http://vmux.favicon http://vmux.map";
+
+    #[cfg(any(feature = "hot-reload", native_host))]
+    fn apply_regular_read_flags(_options: &mut OpenOptions) {}
+
+    fn platform_document_url(document_url: &str) -> String {
+        if let Some((scheme, rest)) = document_url.split_once("://")
+            && !scheme.eq_ignore_ascii_case("http")
+            && !scheme.eq_ignore_ascii_case("https")
+        {
+            return format!("http://{scheme}.{rest}");
+        }
+        document_url.to_string()
+    }
+
+    fn normalize_webview_url<'a>(url: &'a str, document_url: &str) -> Cow<'a, str> {
+        Self::normalize_webview2_url(url, document_url)
+    }
+}
 
 pub struct WindowsWebView<'a>(pub &'a wry::WebView);
 
