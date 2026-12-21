@@ -1,10 +1,9 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::BinEvent;
 use vmux_api::protocol::{AgentQueryResult, AgentRequestId, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{AtGeneration, Generation, GenerationSet, OperationTarget, Stale};
-use vmux_tool::{ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet};
+use vmux_tool::{ToolQueryAppExt, ToolQueryMessage};
 
 use crate::host::key::VaultNamespace;
 use crate::tool::{AgentVaultStatus, VaultToolPlugin};
@@ -14,48 +13,13 @@ pub(super) struct VaultAgentPlugin;
 impl Plugin for VaultAgentPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(VaultToolPlugin)
-            .add_message::<VaultStatusRequest>()
-            .add_systems(Update, route_queries.in_set(ToolQueryRouteSet))
+            .add_tool_query::<AgentVaultStatus>()
             .add_systems(
-                Update,
+                PostUpdate,
                 (collect_queries, answer_queries)
                     .chain()
-                    .after(ToolQueryRouteSet)
-                    .after(crate::host::RuntimeSet)
                     .after(GenerationSet::of::<VaultNamespace>()),
             );
-    }
-}
-
-#[derive(Message)]
-struct VaultStatusRequest {
-    request_id: AgentRequestId,
-}
-
-fn route_queries(
-    mut queries: MessageReader<ToolQueryRequest>,
-    mut handled: MessageWriter<ToolQueryHandled>,
-    mut vault: MessageWriter<VaultStatusRequest>,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
-    for request in queries.read() {
-        if request.query.id != AgentVaultStatus::id() {
-            continue;
-        }
-        handled.write(ToolQueryHandled(request.request_id));
-        match request.query.decode::<AgentVaultStatus>() {
-            Ok(Some(_)) => {
-                vault.write(VaultStatusRequest {
-                    request_id: request.request_id,
-                });
-            }
-            Err(message) => {
-                service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                    AgentQueryResult::text(request.request_id, Err(message)),
-                )));
-            }
-            Ok(None) => {}
-        }
     }
 }
 
@@ -63,7 +27,7 @@ fn route_queries(
 struct PendingVaultStatus(AgentRequestId);
 
 fn collect_queries(
-    mut requests: MessageReader<VaultStatusRequest>,
+    mut requests: MessageReader<ToolQueryMessage<AgentVaultStatus>>,
     registry: Query<(Entity, &Generation<VaultNamespace>), With<crate::host::VaultRegistry>>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
@@ -155,8 +119,9 @@ mod tests {
         }
 
         fn query(&mut self, id: u8) {
-            self.app.world_mut().write_message(VaultStatusRequest {
+            self.app.world_mut().write_message(ToolQueryMessage {
                 request_id: AgentRequestId([id; 16]),
+                payload: AgentVaultStatus,
             });
             self.app.update();
         }

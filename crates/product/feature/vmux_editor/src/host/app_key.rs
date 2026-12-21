@@ -7,14 +7,12 @@ use bevy_ecs::prelude::{
 };
 use vmux_api::command_bar::{CommandBarPick, CommandBarPicker, PickRequest};
 use vmux_command::CommandDispatch;
-use vmux_command::{
-    CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale, WriteCommandBarRequests,
-};
+use vmux_command::{CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale};
 use vmux_ecs::event::{
     ExplorerGoto, FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest, FileIndent,
     FileLineEnding, FileShapeSet, FileStatusPickerOpen,
 };
-use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent, UiIpcEventPlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -38,16 +36,14 @@ impl Plugin for KeyPlugin {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
         app.add_plugins((
+            PipelinePlugin,
             UiIpcEventPlugin::<(FileStatusPickerOpen,)>::default(),
             UiIpcEventPlugin::<(PickRequest,)>::default(),
         ))
         .add_message::<CommandBarOpenRequest>()
         .add_message::<FileStatusPicked>()
         .add_message::<OpenStatusPickerRequest>()
-        .add_systems(
-            Update,
-            open_bound_status_picker.in_set(WriteCommandBarRequests),
-        )
+        .add_systems(Update, open_bound_status_picker.in_set(DomainSet::Domain))
         .add_systems(Update, apply_status_picks)
         .add_observer(toggle_explorer)
         .add_observer(reveal_in_explorer)

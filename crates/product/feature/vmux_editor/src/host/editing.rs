@@ -17,10 +17,10 @@ use bevy_ecs::prelude::{
 use vmux_api::command_bar::ExRequest;
 use vmux_api::editor::KeymapKind;
 use vmux_api::input::KeyStroke;
-use vmux_command::{CommandBarDismiss, CommandBarOpenRequest, WriteCommandBarRequests};
+use vmux_command::{CommandBarDismiss, CommandBarOpenRequest};
 use vmux_command::{KeyCombo, KeyContext, Keymap, KeymapOps};
 use vmux_ecs::event::*;
-use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent, UiIpcEventPlugin};
 
 use crate::edit::{EditCommand, Motion, Selection};
 use crate::host::explorer::{OpenEditorsDirty, OutlineDirty};
@@ -47,7 +47,7 @@ pub(super) struct EditorPlugin;
 
 impl Plugin for EditorPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(EditExecutionPlugin)
+        app.add_plugins((PipelinePlugin, EditExecutionPlugin))
             .add_message::<CommandBarOpenRequest>()
             .add_plugins(UiIpcEventPlugin::<(
                 FileOpenEvent,
@@ -64,7 +64,7 @@ impl Plugin for EditorPlugin {
             .add_plugins(UiIpcEventPlugin::<(ExRequest,)>::default())
             .add_message::<ExLineSubmitted>()
             .add_message::<OpenExRequest>()
-            .add_systems(Update, open_ex.in_set(WriteCommandBarRequests))
+            .add_systems(Update, open_ex.in_set(DomainSet::Domain))
             .add_observer(file_key)
             .add_observer(document_key)
             .add_observer(file_text_input)

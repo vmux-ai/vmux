@@ -22,7 +22,7 @@ impl Plugin for AddressPlugin {
             .add_observer(forward)
             .add_systems(
                 PostUpdate,
-                publish.before(vmux_layout::projection::LayoutUiProjectionSet::SourceFlush),
+                publish.in_set(vmux_ecs::address::AddressProjectionSet),
             );
     }
 }

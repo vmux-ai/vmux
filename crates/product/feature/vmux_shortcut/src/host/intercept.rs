@@ -4,9 +4,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_input::keyboard::KeyCode;
 use bevy_window::Window;
-use vmux_ecs::JobWake;
 use vmux_ecs::workspace::ComputeFocusSet;
-use vmux_input::{NativeKeyCapture, NativeKeyInput, NativeKeyInputSet, NativeKeyRelease};
+use vmux_ecs::{DomainSet, JobWake, PipelinePlugin};
+use vmux_input::{NativeKeyCapture, NativeKeyInput, NativeKeyRelease};
 use vmux_layout::stack::{CloseStackRequest, FocusedStack};
 use vmux_layout::window::WindowHierarchy;
 
@@ -17,13 +17,14 @@ pub(super) struct ShortcutInterceptPlugin;
 
 impl Plugin for ShortcutInterceptPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            sync_capture
-                .in_set(ShortcutCaptureSet)
-                .after(ComputeFocusSet),
-        )
-        .add_systems(Update, capture_native_keys.after(NativeKeyInputSet));
+        app.add_plugins(PipelinePlugin)
+            .add_systems(
+                Update,
+                sync_capture
+                    .in_set(ShortcutCaptureSet)
+                    .after(ComputeFocusSet),
+            )
+            .add_systems(Update, capture_native_keys.in_set(DomainSet::Domain));
     }
 }
 
