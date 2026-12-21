@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use tracing::warn;
 use vmux_api::JsonSchema;
-use vmux_ecs::JsonArguments;
+use vmux_ecs::{DomainSet, JsonArguments, PipelinePlugin};
 use vmux_feature::manifest::{self, FeatureId, FeatureManifest};
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -20,7 +20,8 @@ pub struct CommandRuntimePlugin;
 
 impl Plugin for CommandRuntimePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<CommandInvocation>()
+        app.add_plugins(PipelinePlugin)
+            .add_message::<CommandInvocation>()
             .add_systems(PreStartup, validate_bindings)
             .configure_sets(
                 Startup,
@@ -37,13 +38,14 @@ impl Plugin for CommandRuntimePlugin {
             .configure_sets(
                 Update,
                 (
-                    WriteCommandRequests,
-                    DispatchCommandInvocations,
+                    WriteCommandRequests.in_set(DomainSet::Command),
+                    DispatchCommandInvocations.after(DomainSet::Command),
                     WriteCommandBarSnapshots,
                     ReadCommandRequests,
                 )
                     .chain(),
             )
+            .configure_sets(Update, WriteCommandBarSnapshots.before(DomainSet::Domain))
             .add_systems(Startup, (bind, bind_message).in_set(BindCommands))
             .add_systems(
                 Update,

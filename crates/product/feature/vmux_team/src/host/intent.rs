@@ -18,7 +18,10 @@ use vmux_ecs::event::team::{
 };
 use vmux_ecs::profile::{ActiveProfile, Profile as StoredProfile, ProfileId, ProfileLabel};
 use vmux_ecs::team::Agent;
-use vmux_ecs::{ActivateRequest, Active, EntityTarget, PageMetadata, UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{
+    ActivateRequest, Active, DomainSet, EntityTarget, PageMetadata, PipelinePlugin, UiEvent,
+    UiIpcEventPlugin,
+};
 use vmux_layout::space::{CurrentSpace, SpaceHierarchy};
 use vmux_layout::stack::{OpenRequest, Stack};
 
@@ -27,17 +30,20 @@ pub(super) struct IntentPlugin;
 impl Plugin for IntentPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ProfileSwitchRequested>()
-            .add_plugins(UiIpcEventPlugin::<(
-                TeamOpenRequest,
-                TeamMemberFocusRequest,
-                TeamProfileCreateRequest,
-                TeamProfileSwitchRequest,
-                TeamProfileUpdateRequest,
-                TeamProfileFormOpenRequest,
-                TeamProfileFormInputRequest,
-                TeamProfileFormCloseRequest,
-                TeamProfilesRetryRequest,
-            )>::default())
+            .add_plugins((
+                PipelinePlugin,
+                UiIpcEventPlugin::<(
+                    TeamOpenRequest,
+                    TeamMemberFocusRequest,
+                    TeamProfileCreateRequest,
+                    TeamProfileSwitchRequest,
+                    TeamProfileUpdateRequest,
+                    TeamProfileFormOpenRequest,
+                    TeamProfileFormInputRequest,
+                    TeamProfileFormCloseRequest,
+                    TeamProfilesRetryRequest,
+                )>::default(),
+            ))
             .add_observer(open_request)
             .add_observer(member_focus_request)
             .add_observer(profile_create_request)
@@ -50,7 +56,7 @@ impl Plugin for IntentPlugin {
             .add_systems(Update, rename_from_agent.after(AgentRequestRouteSet))
             .add_systems(
                 Update,
-                (complete_profile, complete_agent).after(vmux_account::Set::Reply),
+                (complete_profile, complete_agent).in_set(DomainSet::Reconcile),
             );
     }
 }

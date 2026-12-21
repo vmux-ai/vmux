@@ -3,7 +3,7 @@ use bevy_cef::prelude::HostWindow;
 use bevy_ecs::prelude::*;
 #[cfg(test)]
 use vmux_command::CommandInvocation;
-use vmux_command::{CommandRuntimePlugin, ReadCommandRequests};
+use vmux_command::CommandRuntimePlugin;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::event::ProjectNavigation;
@@ -12,16 +12,16 @@ use vmux_ecs::page::{SpacesPageSpawnRequest, StartupPageUrl};
 use vmux_ecs::profile::CurrentProfile;
 use vmux_ecs::store::WorkspaceRestore;
 use vmux_ecs::{
-    Active, EffectiveStartupUrl, Order, OrderPlugin, PageOpenRequest, PageOpenTarget, RenamePlugin,
-    UiStatePlugin,
+    Active, DomainSet, EffectiveStartupUrl, LayoutStartupSet, Order, OrderPlugin, PageOpenRequest,
+    PageOpenTarget, PipelinePlugin, RenamePlugin, UiStatePlugin,
 };
 use vmux_layout::profile::Profile;
 use vmux_layout::space::{
     CurrentSpaceSet, EffectiveStartupDir, EffectiveStartupSet, Space, SpaceId, SpaceOfflineMode,
 };
 use vmux_layout::window::{FocusedWindow, Main, WindowHierarchy};
-use vmux_layout::{LayoutContractPlugin, LayoutRestoreRequest, LayoutStartupSet};
-use vmux_setting::{SettingsLoadSet, SettingsSectionPlugin};
+use vmux_layout::{LayoutContractPlugin, LayoutRestoreRequest};
+use vmux_setting::SettingsSectionPlugin;
 
 use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceConfigRead, SpaceSettingsPolicyPlugin};
 
@@ -57,6 +57,9 @@ mod sync;
 #[cfg(test)]
 mod tests;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct SpaceStartupSyncSet;
+
 #[vmux_page::page]
 pub struct SpacePlugin;
 
@@ -74,6 +77,7 @@ impl Plugin for SpacePlugin {
             app.add_plugins(OrderPlugin);
         }
         app.add_plugins((
+            PipelinePlugin,
             SpaceAgentPlugin,
             SpaceComposerPlugin,
             WorkspaceStorePlugin,
@@ -116,20 +120,20 @@ impl Plugin for SpacePlugin {
             Update,
             update_effective_startup
                 .in_set(EffectiveStartupSet)
-                .after(CurrentSpaceSet)
-                .before(ReadCommandRequests),
+                .in_set(SpaceStartupSyncSet)
+                .in_set(DomainSet::Command)
+                .after(CurrentSpaceSet),
         )
         .add_systems(
             Startup,
             (ensure_bootstrap, ApplyDeferred, update_effective_startup)
                 .chain()
-                .after(SettingsLoadSet)
                 .after(LayoutStartupSet::Window)
                 .after(LayoutStartupSet::Store)
                 .before(LayoutStartupSet::DefaultTab),
         )
         .add_message::<SpacesPageSpawnRequest>()
-        .add_systems(Update, respond_spaces_spawn.in_set(ReadCommandRequests))
+        .add_systems(Update, respond_spaces_spawn.in_set(DomainSet::Domain))
         .add_plugins((
             HostedUiPlugin::<Spaces>::new(Self::manifest()),
             SpaceKeyPlugin,

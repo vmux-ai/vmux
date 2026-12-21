@@ -4,11 +4,13 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_command::{ResolvedLocale, WriteCommandRequests};
+use vmux_command::ResolvedLocale;
 use vmux_ecs::agent::{AgentContinuationRequest, AgentSessionRoot};
 use vmux_ecs::profile::Projects;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
-use vmux_ecs::{JobWake, OperationBundle, OperationState, OperationTarget};
+use vmux_ecs::{
+    DomainSet, JobWake, OperationBundle, OperationState, OperationTarget, PipelinePlugin,
+};
 use vmux_git::worktree::CheckoutInfo;
 use vmux_layout::tab::Tab;
 use vmux_session::event::ChatChoiceSelected;
@@ -25,14 +27,14 @@ pub(super) struct WorkspaceSelectionPlugin;
 
 impl Plugin for WorkspaceSelectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(NativeDialogPlugin)
+        app.add_plugins((PipelinePlugin, NativeDialogPlugin))
             .add_observer(initialize_git_agent_choice)
             .add_systems(
                 Update,
                 drain_picker_tasks
                     .after(NativeDialogSet::Collect)
                     .after(AgentWorkspaceRequestSet)
-                    .in_set(WriteCommandRequests)
+                    .in_set(DomainSet::Command)
                     .after(ServiceMessageSet),
             );
     }

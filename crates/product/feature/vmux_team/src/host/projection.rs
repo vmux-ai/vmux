@@ -15,7 +15,10 @@ use vmux_ecs::notify::AgentDoneUnseen;
 use vmux_ecs::profile::{ActiveProfile, ProfileId, ProfileLabel};
 use vmux_ecs::team::TeamProjection as LayoutTeamProjection;
 use vmux_ecs::team::{Agent, Profile, User};
-use vmux_ecs::{Active, EntityTarget, PageMetadata, UiPageReady, UiStatePlugin, UiStateWrite};
+use vmux_ecs::{
+    Active, DomainSet, EntityTarget, PageMetadata, PipelinePlugin, UiPageReady, UiStatePlugin,
+    UiStateWrite,
+};
 use vmux_layout::cef::LayoutCef;
 use vmux_layout::profile::Profile as SpaceProfile;
 use vmux_layout::space::{CurrentSpace, Space, SpaceHierarchy};
@@ -27,13 +30,13 @@ pub(super) struct ProjectionPlugin;
 
 impl Plugin for ProjectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiStatePlugin::<TeamUiState>::default())
+        app.add_plugins((PipelinePlugin, UiStatePlugin::<TeamUiState>::default()))
             .add_observer(replay)
             .add_systems(
                 Update,
                 (sync_profiles, sync_user_profile_name, project, publish)
                     .chain()
-                    .after(vmux_account::Set::Publish),
+                    .after(DomainSet::Reconcile),
             )
             .add_systems(Update, list.after(AgentRequestRouteSet))
             .add_agent_request::<AgentListTeam>();

@@ -5,14 +5,17 @@ use uuid::Uuid;
 use vmux_account::{
     Account, Authorization, Binding, CancelConnectRequest, CloudAvailable, ConnectRequest,
     Connection, ConnectionError, DisconnectRequest, Disconnecting, Failure, FailureKind,
-    MutationCompleted, Owner, Phase, Profile, Root, Set, SyncEnabled, SyncRequest,
+    MutationCompleted, Owner, Phase, Profile, Root, SyncEnabled, SyncRequest,
 };
 use vmux_api::team::{
     ProfileRow, TeamAccountCancelRequest, TeamAccountConnectRequest, TeamAccountDisconnectRequest,
     TeamAccountError, TeamAccountState, TeamProfileImportRequest, TeamProfileKeepLocalRequest,
     TeamProfileSyncRequest, TeamProfileUseRemoteRequest,
 };
-use vmux_ecs::{Active, ProfileId, Ready, Revision, UiEvent, UiIpcEventPlugin, Uuid as Id};
+use vmux_ecs::{
+    Active, DomainSet, PipelinePlugin, ProfileId, Ready, Revision, UiEvent, UiIpcEventPlugin,
+    Uuid as Id,
+};
 
 use crate::host::Team;
 
@@ -20,20 +23,23 @@ pub(crate) struct AccountLinkPlugin;
 
 impl bevy_app::Plugin for AccountLinkPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<(
-            TeamAccountConnectRequest,
-            TeamAccountDisconnectRequest,
-            TeamAccountCancelRequest,
-            TeamProfileSyncRequest,
-            TeamProfileImportRequest,
-            TeamProfileKeepLocalRequest,
-            TeamProfileUseRemoteRequest,
-        )>::default())
-            .add_observer(connect)
-            .add_observer(disconnect)
-            .add_observer(cancel)
-            .add_observer(select)
-            .add_systems(Update, complete.after(Set::Reply).before(Set::Publish));
+        app.add_plugins((
+            PipelinePlugin,
+            UiIpcEventPlugin::<(
+                TeamAccountConnectRequest,
+                TeamAccountDisconnectRequest,
+                TeamAccountCancelRequest,
+                TeamProfileSyncRequest,
+                TeamProfileImportRequest,
+                TeamProfileKeepLocalRequest,
+                TeamProfileUseRemoteRequest,
+            )>::default(),
+        ))
+        .add_observer(connect)
+        .add_observer(disconnect)
+        .add_observer(cancel)
+        .add_observer(select)
+        .add_systems(Update, complete.in_set(DomainSet::Reconcile));
         #[cfg(feature = "profile-sync")]
         app.add_observer(import_profile)
             .add_observer(keep_local)

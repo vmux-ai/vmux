@@ -1,5 +1,6 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::{DomainSet, PipelinePlugin};
 use vmux_job::JobSet;
 
 pub struct AccountPlugin;
@@ -15,6 +16,7 @@ impl bevy_app::Plugin for AccountPlugin {
             app.add_plugins(vmux_ecs::OperationPlugin);
         }
         app.add_plugins((
+            PipelinePlugin,
             crate::catalog::CatalogPlugin,
             crate::mutations::MutationsPlugin,
             crate::connection::ConnectionPlugin,
@@ -36,7 +38,8 @@ impl bevy_app::Plugin for AccountPlugin {
                 Set::Reply,
                 Set::Publish,
             )
-                .chain(),
+                .chain()
+                .in_set(DomainSet::Domain),
         );
     }
 }

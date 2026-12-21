@@ -5,6 +5,7 @@ use bevy_ecs::prelude::*;
 #[cfg(test)]
 use bevy_window::Window;
 use vmux_command::CommandBarContextSnapshot;
+use vmux_ecs::{DomainSet, PipelinePlugin};
 use vmux_layout::space::Space;
 #[cfg(test)]
 use vmux_layout::space::SpaceId;
@@ -13,10 +14,9 @@ pub struct SnapshotPlugin;
 
 impl Plugin for SnapshotPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn).add_systems(
-            Update,
-            update.in_set(vmux_command::WriteCommandBarSnapshots),
-        );
+        app.add_plugins(PipelinePlugin)
+            .add_systems(Startup, spawn)
+            .add_systems(Update, update.in_set(DomainSet::Command));
     }
 }
 

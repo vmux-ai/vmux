@@ -3,10 +3,11 @@ use bevy_ecs::prelude::*;
 use vmux_api::command_bar::{
     CommandBarPicker, CommandBarResultItem, OpenRequest as CommandBarOpenUrlRequest,
 };
-use vmux_command::{
-    CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale, WriteCommandBarRequests,
+use vmux_command::{CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale};
+use vmux_ecs::{
+    CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged, DomainSet,
+    PipelinePlugin,
 };
-use vmux_ecs::{CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged};
 use vmux_path::NavigationText;
 use vmux_ui::i18n::{Locale, TranslationValue, translate, translate_with};
 
@@ -18,8 +19,9 @@ pub(super) struct SpacePalettePlugin;
 
 impl Plugin for SpacePalettePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<CommandBarOpenRequest>()
-            .add_systems(Update, open_command_bar.in_set(WriteCommandBarRequests))
+        app.add_plugins(PipelinePlugin)
+            .add_message::<CommandBarOpenRequest>()
+            .add_systems(Update, open_command_bar.in_set(DomainSet::Domain))
             .add_observer(contribute)
             .add_observer(activate_contribution);
     }
