@@ -9,6 +9,22 @@ pub enum CliSet {
     Parse,
 }
 
+#[crate::system_set]
+pub enum CliToolSet {
+    Decode,
+    DecodeFlush,
+    Route,
+    RouteFlush,
+    Start,
+    Poll,
+    PollFlush,
+    Format,
+    FormatFlush,
+    FormatFallback,
+    FormatFallbackFlush,
+    Finish,
+}
+
 #[derive(Clone, Resource)]
 pub struct CliWake(thread::Thread);
 
