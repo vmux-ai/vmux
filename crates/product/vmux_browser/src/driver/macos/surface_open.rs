@@ -6,6 +6,7 @@ use bevy_cef::core::prelude::{
 };
 use bevy_cef::prelude::BinIpcEventRawSender;
 use vmux_ecs::PageMetadata;
+use vmux_ecs::ResolvedColorScheme;
 use vmux_ecs::page::PageReady;
 use vmux_layout::hosted_page::{SurfaceHandoffMut, SurfaceHandoffOps};
 use vmux_page::{
@@ -13,7 +14,6 @@ use vmux_page::{
     PageRegistrationOps, PageRouteState, PageSurfaceAppearance, PlatformWebView, WryWebViewBuilder,
     WryWebViews,
 };
-use vmux_setting::ResolvedColorScheme;
 
 use super::MacosUpdateSet;
 use super::embedder::PageEmbedder;

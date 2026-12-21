@@ -8,7 +8,7 @@ use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
     CommandOrigin,
 };
-use vmux_ecs::browser::BrowserOpenRequest;
+use vmux_ecs::browser::{BrowserAuthTarget, BrowserOpenRequest, BrowserSource};
 use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiEvent, UiIpcEventPlugin};
 use vmux_flex::prelude::ComputedNode;
 use vmux_layout::OpenBesideRequest;
@@ -44,7 +44,7 @@ struct OpenResolver<'w, 's> {
         (
             Entity,
             &'static vmux_ecs::PageMetadata,
-            Option<&'static vmux_ecs::EntityTarget<vmux_session::Session>>,
+            Option<&'static BrowserSource>,
         ),
         With<Stack>,
     >,
@@ -52,8 +52,7 @@ struct OpenResolver<'w, 's> {
         'w,
         's,
         (
-            &'static vmux_session::SessionId,
-            Has<vmux_session::SetupPending>,
+            &'static vmux_api::session::SessionId,
             Option<&'static vmux_ecs::ProcessAnchor>,
         ),
     >,
@@ -63,9 +62,8 @@ struct OpenResolver<'w, 's> {
     views: Query<
         'w,
         's,
-        &'static vmux_ecs::PageMetadata,
+        (&'static BrowserAuthTarget, &'static vmux_ecs::PageMetadata),
         (
-            With<vmux_session::host::SessionView>,
             Without<vmux_ecs::page::PrewarmedPage>,
             Without<vmux_layout::hosted_page::SurfaceBlocked>,
         ),
@@ -81,7 +79,7 @@ struct OpenResolver<'w, 's> {
 
 impl OpenResolver<'_, '_> {
     fn accepts_launch(&self, source: &str, anchor: vmux_api::ProcessId) -> bool {
-        self.sessions.iter().any(|(id, _, current)| {
+        self.sessions.iter().any(|(id, current)| {
             id.0 == source && current.is_some_and(|current| current.0 == anchor)
         })
     }
@@ -94,12 +92,9 @@ impl OpenResolver<'_, '_> {
                 .expect("path segments")
                 .push(source);
             let url = route.as_str();
-            self.stacks.iter().find_map(|(stack, metadata, target)| {
-                let matches = match target {
-                    Some(target) => self
-                        .sessions
-                        .get(vmux_ecs::EntityTargetOps(*target).entity())
-                        .is_ok_and(|(id, _, _)| id.0 == source),
+            self.stacks.iter().find_map(|(stack, metadata, binding)| {
+                let matches = match binding {
+                    Some(binding) => binding.id == source,
                     None => metadata.url == url,
                 };
                 matches.then_some(stack)
@@ -149,10 +144,9 @@ impl OpenResolver<'_, '_> {
         let Some(source) = source else {
             return Ok(None);
         };
-        let Some((stack, session)) = self.stacks.iter().find_map(|(stack, _, target)| {
-            let target = vmux_ecs::EntityTargetOps(*target?).entity();
-            let (candidate, setup, _) = self.sessions.get(target).ok()?;
-            (setup && candidate.0 == source).then_some((stack, target))
+        let Some((stack, source_entity)) = self.stacks.iter().find_map(|(stack, _, binding)| {
+            let binding = binding?;
+            (binding.auth_pending && binding.id == source).then_some((stack, binding.entity))
         }) else {
             return Ok(None);
         };
@@ -162,7 +156,10 @@ impl OpenResolver<'_, '_> {
             .ok()
             .and_then(|children| {
                 children.iter().find_map(|v| {
-                    let metadata = self.views.get(v).ok()?;
+                    let (auth_target, metadata) = self.views.get(v).ok()?;
+                    if auth_target.source != source_entity {
+                        return None;
+                    }
                     let window = self.hierarchy.get(v)?;
                     Some((v, metadata, window))
                 })
@@ -177,7 +174,7 @@ impl OpenResolver<'_, '_> {
             id,
             owner,
             window,
-            session,
+            source: source_entity,
             view,
             url: url.to_string(),
             title: metadata.title.clone(),

@@ -282,14 +282,14 @@ fn appearance_change_updates_cef_color_scheme() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .insert_resource(test_layout_settings_with_radius(0.0))
-        .init_resource::<vmux_setting::AppearanceSettings>()
+        .init_resource::<vmux_ecs::AppearanceState>()
         .init_resource::<CefColorScheme>()
         .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
         .add_plugins(crate::appearance::AppearancePlugin);
     app.update();
     app.world_mut()
-        .resource_mut::<vmux_setting::AppearanceSettings>()
-        .mode = vmux_setting::ColorScheme::Light;
+        .resource_mut::<vmux_ecs::AppearanceState>()
+        .mode = vmux_ecs::ColorScheme::Light;
     app.update();
     assert_eq!(
         app.world().resource::<CefColorScheme>().0,

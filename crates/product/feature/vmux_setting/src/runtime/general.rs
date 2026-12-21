@@ -38,14 +38,7 @@ impl SettingsSection for GeneralSettings {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ColorScheme {
-    Light,
-    Dark,
-    #[default]
-    Device,
-}
+pub use vmux_ecs::ColorScheme;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, bevy_ecs::prelude::Resource)]
 #[serde(default)]

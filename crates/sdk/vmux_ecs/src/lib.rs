@@ -25,6 +25,9 @@ pub use vmux_task::{
 };
 pub use vmux_time as time;
 
+#[cfg(feature = "contracts")]
+pub use appearance::AppearanceState;
+pub use appearance::{ColorScheme, ResolvedColorScheme, ResolvedScheme};
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use archive::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PaneStep, SplitAxis,
@@ -140,6 +143,7 @@ pub use workspace::{ComputeFocusSet, LayoutStartupSet, StackCommandSet, TabComma
 pub mod address;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod agent;
+pub mod appearance;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 mod archive;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]

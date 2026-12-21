@@ -46,24 +46,18 @@ impl ModalFixture {
         let pane = app.world_mut().spawn(ComputedNode::default()).id();
         let session = app
             .world_mut()
-            .spawn((
-                vmux_session::Session,
-                vmux_session::SessionId("source".into()),
-                vmux_session::SetupPending,
-                vmux_session::RunState::Idle,
-                vmux_session::Authentication {
-                    active: true,
-                    pending: true,
-                    ..Default::default()
-                },
-            ))
+            .spawn(vmux_api::session::SessionId("source".into()))
             .id();
         let stack = app
             .world_mut()
             .spawn((
                 Stack::bundle(),
                 ChildOf(pane),
-                vmux_ecs::EntityTarget::<vmux_session::Session>::new(session),
+                vmux_ecs::browser::BrowserSource {
+                    entity: session,
+                    id: "source".into(),
+                    auth_pending: true,
+                },
             ))
             .insert(vmux_ecs::PageMetadata {
                 url: "vmux://start/onboarding/agent".into(),
@@ -73,7 +67,7 @@ impl ModalFixture {
         let view = app
             .world_mut()
             .spawn((
-                vmux_session::host::SessionView,
+                vmux_ecs::browser::BrowserAuthTarget { source: session },
                 ChildOf(stack),
                 bevy_cef::prelude::HostWindow(window),
                 vmux_ecs::PageMetadata {
@@ -330,35 +324,47 @@ fn setup_sign_in_opens_a_source_window_modal_without_replacing_the_conversation(
 
 #[test]
 #[cfg(target_os = "macos")]
-fn setup_sign_in_stays_open_during_preparation_and_closes_on_failure() {
+fn setup_sign_in_stays_open_while_target_active_and_closes_when_dismissed_or_cleared() {
+    #[derive(Resource, Default)]
+    struct Dismissed(Vec<Entity>);
+
+    fn record_dismissed(
+        trigger: On<vmux_ecs::browser::BrowserAuthDismissed>,
+        mut dismissed: ResMut<Dismissed>,
+    ) {
+        dismissed.0.push(trigger.event().view);
+    }
+
     let mut fixture = ModalFixture::new();
-    *fixture
+    fixture
         .app
-        .world_mut()
-        .get_mut::<vmux_session::Preparation>(fixture.session)
-        .unwrap() = vmux_session::Preparation {
-        phase: vmux_session::PreparationPhase::Preparing,
-        ..Default::default()
-    };
+        .init_resource::<Dismissed>()
+        .add_observer(record_dismissed);
     let popup = fixture.open("https://example.test/auth");
     fixture.app.update();
     assert!(fixture.app.world().get_entity(popup).is_ok());
-    *fixture
-        .app
-        .world_mut()
-        .get_mut::<vmux_session::Authentication>(fixture.session)
-        .unwrap() = vmux_session::Authentication {
-        active: true,
-        pending: true,
-        ..Default::default()
-    };
+
+    fixture.app.world_mut().trigger(UiEvent {
+        page: fixture.owner,
+        payload: vmux_api::browser::BrowserModalCloseRequest {
+            id: fixture.request_id.clone(),
+        },
+    });
+    fixture.app.world_mut().flush();
+    assert!(fixture.app.world().get_entity(popup).is_err());
+    assert_eq!(
+        fixture.app.world().resource::<Dismissed>().0,
+        vec![fixture.view]
+    );
+
+    let popup = fixture.open("https://example.test/auth?retry=1");
     fixture.app.update();
     assert!(fixture.app.world().get_entity(popup).is_ok());
-    *fixture
+    fixture
         .app
         .world_mut()
-        .get_mut::<vmux_session::RunState>(fixture.session)
-        .unwrap() = vmux_session::RunState::Errored;
+        .entity_mut(fixture.view)
+        .remove::<vmux_ecs::browser::BrowserAuthTarget>();
     fixture.app.update();
     assert!(fixture.app.world().get_entity(popup).is_err());
 }
@@ -417,8 +423,8 @@ fn modal_bounds_and_close_intents_are_scoped_to_the_current_window_and_request()
     fixture
         .app
         .world_mut()
-        .entity_mut(fixture.session)
-        .remove::<vmux_session::SetupPending>();
+        .entity_mut(fixture.view)
+        .remove::<vmux_ecs::browser::BrowserAuthTarget>();
     fixture.app.update();
     assert!(fixture.app.world().get_entity(popup).is_err());
 }
@@ -453,19 +459,15 @@ fn account_pages_preserve_the_source_and_choose_layout_from_logical_width() {
         let source_url = "vmux://start/onboarding/agent";
         let session = app
             .world_mut()
-            .spawn((
-                vmux_session::Session,
-                vmux_session::SessionId(source.into()),
-            ))
+            .spawn(vmux_api::session::SessionId(source.into()))
             .id();
-        if !cfg!(target_os = "macos") {
-            app.world_mut()
-                .entity_mut(session)
-                .insert(vmux_session::SetupPending);
-        }
         let stack = app.world_mut().spawn((Stack::bundle(), ChildOf(pane))).id();
         app.world_mut().entity_mut(stack).insert((
-            vmux_ecs::EntityTarget::<vmux_session::Session>::new(session),
+            vmux_ecs::browser::BrowserSource {
+                entity: session,
+                id: source.into(),
+                auth_pending: !cfg!(target_os = "macos"),
+            },
             vmux_ecs::PageMetadata {
                 url: source_url.into(),
                 ..Default::default()

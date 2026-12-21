@@ -248,7 +248,7 @@ impl bevy::prelude::Plugin for BrowserPlugin {
     fn build(&self, app: &mut bevy::prelude::App) {
         let startup_locale_raw = app
             .world()
-            .get_resource::<vmux_setting::AppearanceSettings>()
+            .get_resource::<vmux_ecs::AppearanceState>()
             .map(|appearance| appearance.locale.as_str())
             .unwrap_or("system");
         let startup_locale = appearance::BrowserLocale::requested(startup_locale_raw);

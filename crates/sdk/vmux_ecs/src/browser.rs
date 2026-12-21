@@ -1,4 +1,4 @@
-use bevy_ecs::prelude::{Component, Entity, Message};
+use bevy_ecs::prelude::{Component, Entity, Event, Message};
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SensitivePaneMask;
@@ -172,4 +172,21 @@ pub struct BrowserEvaluateResponse {
 pub struct BrowserOpenRequest {
     pub source: Entity,
     pub url: String,
+}
+
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub struct BrowserSource {
+    pub entity: Entity,
+    pub id: String,
+    pub auth_pending: bool,
+}
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BrowserAuthTarget {
+    pub source: Entity,
+}
+
+#[derive(Event, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BrowserAuthDismissed {
+    pub view: Entity,
 }

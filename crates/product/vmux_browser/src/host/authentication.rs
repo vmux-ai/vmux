@@ -5,11 +5,10 @@ use bevy::{
 use bevy_cef::prelude::{Browsers, HostWindow, JsEmitEventPlugin, Receive};
 use vmux_api::PageIcon;
 use vmux_api::browser::{BrowserModalBoundsRequest, BrowserModalCloseRequest, BrowserModalState};
-use vmux_ecs::{EntityTarget, PageMetadata, UiEvent, UiIpcEventPlugin, UiStateWriter};
+use vmux_ecs::browser::{BrowserAuthDismissed, BrowserAuthTarget};
+use vmux_ecs::{PageMetadata, UiEvent, UiIpcEventPlugin, UiStateWriter};
 use vmux_flex::prelude::Visibility;
 use vmux_layout::state::LayoutUiState;
-use vmux_session::host::{SessionView, SessionViews};
-use vmux_session::{RunState, Session, SetupPending};
 
 pub(super) struct AuthenticationPlugin;
 
@@ -49,7 +48,7 @@ pub(super) struct Open {
     pub id: String,
     pub owner: Entity,
     pub window: Entity,
-    pub session: Entity,
+    pub source: Entity,
     pub view: Entity,
     pub url: String,
     pub title: String,
@@ -59,6 +58,8 @@ pub(super) struct Open {
 #[derive(Component)]
 struct AuthenticationPopup {
     id: String,
+    source: Entity,
+    view: Entity,
 }
 
 #[derive(Component)]
@@ -91,13 +92,10 @@ struct AuthenticationHost<'w, 's> {
             Entity,
             &'static AuthenticationPopup,
             &'static ChildOf,
-            &'static EntityTarget<Session>,
-            &'static EntityTarget<SessionView>,
             &'static PageMetadata,
         ),
     >,
-    sessions: Query<'w, 's, (Has<SetupPending>, Option<&'static RunState>), With<Session>>,
-    views: SessionViews<'w, 's>,
+    auth_targets: Query<'w, 's, &'static BrowserAuthTarget>,
     commands: EcsCommands<'w, 's>,
 }
 
@@ -123,18 +121,17 @@ fn open(world: &mut World, state: &mut SystemState<(MessageReader<Open>, Authent
             let Ok((_, mut host)) = state.get_mut(world) else {
                 continue;
             };
-            if host.views.session(request.view) != Some(request.session)
-                || !host
-                    .sessions
-                    .get(request.session)
-                    .is_ok_and(|(pending, _)| pending)
+            if !host
+                .auth_targets
+                .get(request.view)
+                .is_ok_and(|target| target.source == request.source)
             {
                 continue;
             }
             let previous: Vec<_> = host
                 .popups
                 .iter()
-                .filter(|(_, _, parent, ..)| parent.parent() == request.owner)
+                .filter(|(_, _, parent, _)| parent.parent() == request.owner)
                 .map(|(entity, ..)| entity)
                 .collect();
             for entity in previous {
@@ -148,6 +145,8 @@ fn open(world: &mut World, state: &mut SystemState<(MessageReader<Open>, Authent
             };
             let popup = AuthenticationPopup {
                 id: request.id.clone(),
+                source: request.source,
+                view: request.view,
             };
             host.commands
                 .spawn(vmux_layout::Browser::new_with_title(
@@ -160,8 +159,6 @@ fn open(world: &mut World, state: &mut SystemState<(MessageReader<Open>, Authent
                     popup,
                     ChildOf(request.owner),
                     HostWindow(request.window),
-                    EntityTarget::<Session>::new(request.session),
-                    EntityTarget::<SessionView>::new(request.view),
                     vmux_ecs::WindowOverlay,
                     vmux_ecs::FixedWindowOverlay,
                     crate::PopupWebview,
@@ -229,23 +226,14 @@ fn close(input: On<UiEvent<BrowserModalCloseRequest>>, mut host: AuthenticationH
     let target = host
         .popups
         .iter()
-        .find(|(_, popup, parent, ..)| {
+        .find(|(_, popup, parent, _)| {
             popup.id == input.event().payload.id && parent.parent() == input.event_target()
         })
-        .map(|(entity, _, parent, _, view, _)| {
-            (
-                entity,
-                parent.parent(),
-                vmux_ecs::EntityTargetOps(*view).entity(),
-            )
-        });
-    let Some((entity, _owner, view)) = target else {
+        .map(|(entity, popup, _, _)| (entity, popup.view));
+    let Some((entity, view)) = target else {
         return;
     };
-    host.commands.trigger(UiEvent {
-        page: view,
-        payload: vmux_session::onboarding::ChatCancelSetup,
-    });
+    host.commands.trigger(BrowserAuthDismissed { view });
     host.retire(entity);
 }
 
@@ -253,21 +241,15 @@ fn dispose(mut host: AuthenticationHost) {
     let stale: Vec<_> = host
         .popups
         .iter()
-        .filter(|(_, _, _, session, view, _)| {
-            let session_entity = vmux_ecs::EntityTargetOps(**session).entity();
-            host.views
-                .session(vmux_ecs::EntityTargetOps(**view).entity())
-                != Some(session_entity)
-                || !host
-                    .sessions
-                    .get(session_entity)
-                    .is_ok_and(|(pending, state)| {
-                        pending && !matches!(state, Some(RunState::Errored))
-                    })
+        .filter(|(_, popup, _, _)| {
+            !host
+                .auth_targets
+                .get(popup.view)
+                .is_ok_and(|target| target.source == popup.source)
         })
-        .map(|(entity, _, parent, ..)| (entity, parent.parent()))
+        .map(|(entity, ..)| entity)
         .collect();
-    for (entity, _owner) in stale {
+    for entity in stale {
         host.retire(entity);
     }
 }
@@ -307,20 +289,11 @@ fn dismiss(input: On<Receive<Dismiss>>, mut host: AuthenticationHost) {
         .popups
         .get(input.webview)
         .ok()
-        .map(|(entity, _, parent, _, view, _)| {
-            (
-                entity,
-                parent.parent(),
-                vmux_ecs::EntityTargetOps(*view).entity(),
-            )
-        });
-    let Some((entity, _owner, view)) = target else {
+        .map(|(entity, popup, _, _)| (entity, popup.view));
+    let Some((entity, view)) = target else {
         return;
     };
-    host.commands.trigger(UiEvent {
-        page: view,
-        payload: vmux_session::onboarding::ChatCancelSetup,
-    });
+    host.commands.trigger(BrowserAuthDismissed { view });
     host.retire(entity);
 }
 

@@ -6,6 +6,7 @@ use bevy_ecs::system::SystemParam;
 use serde_json::{Map, Value};
 use tracing::warn;
 use vmux_ecs::watch::FileWatchPlugin;
+pub use vmux_feature::settings::SettingsLoadSet;
 use vmux_feature::settings::{RawRonFields, SettingsPath, SettingsRegistry, SettingsSectionPlugin};
 
 pub use general::{
@@ -41,6 +42,7 @@ impl Plugin for SettingsRuntimePlugin {
         .init_resource::<SettingsDefaults>()
         .init_resource::<DefaultShell>()
         .init_resource::<MonospaceFont>()
+        .init_resource::<vmux_ecs::AppearanceState>()
         .init_resource::<vmux_command::ResolvedLocale>()
         .configure_sets(
             Startup,
@@ -56,6 +58,7 @@ impl Plugin for SettingsRuntimePlugin {
                 .chain(),
         )
         .add_systems(Startup, spawn_settings_runtime.before(SettingsLoadSet))
+        .add_systems(Startup, sync_appearance_state.after(SettingsLoadSet))
         .add_systems(
             Update,
             pull_sections_into_document.in_set(SettingsSyncSet::Pull),
@@ -63,12 +66,10 @@ impl Plugin for SettingsRuntimePlugin {
         .add_systems(
             Update,
             push_document_to_sections.in_set(SettingsSyncSet::Push),
-        );
+        )
+        .add_systems(Update, sync_appearance_state.after(SettingsPersistenceSet));
     }
 }
-
-#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SettingsLoadSet;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SettingsSyncSet {
@@ -254,6 +255,24 @@ fn spawn_settings_runtime(mut commands: Commands) {
         LastSelfWriteHash::default(),
         SettingsSaveDebounce::default(),
     ));
+}
+
+fn sync_appearance_state(
+    appearance: Option<Res<AppearanceSettings>>,
+    mut state: ResMut<vmux_ecs::AppearanceState>,
+) {
+    let Some(appearance) = appearance else {
+        return;
+    };
+    let next = vmux_ecs::AppearanceState {
+        mode: appearance.mode,
+        preset: appearance.preset.as_str().to_string(),
+        project_icon: appearance.project_icon,
+        locale: appearance.locale.clone(),
+    };
+    if *state != next {
+        *state = next;
+    }
 }
 
 fn pull_sections_into_document(world: &mut World) {
