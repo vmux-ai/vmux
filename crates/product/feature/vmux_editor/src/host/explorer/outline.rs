@@ -52,10 +52,6 @@ impl OutlineRows {
         Self(rows)
     }
 
-    pub(crate) fn into_vec(self) -> Vec<OutlineRow> {
-        self.0
-    }
-
     fn push_lsp(item: &serde_json::Value, depth: u16, rows: &mut Vec<OutlineRow>) {
         let name = item
             .get("name")
@@ -110,6 +106,12 @@ impl OutlineRows {
     }
 }
 
+impl From<OutlineRows> for Vec<OutlineRow> {
+    fn from(rows: OutlineRows) -> Self {
+        rows.0
+    }
+}
+
 type DirtyOutline = (
     With<OutlineDirty>,
     With<vmux_ecs::page::PageReady>,
@@ -129,10 +131,9 @@ fn emit_markdown(
         if !browsers.can_emit_to(&entity) {
             continue;
         }
-        let items = OutlineRows::from_markdown(
+        let items = Vec::from(OutlineRows::from_markdown(
             &crate::host::edit::buffer::TextBufferOps(edit.core.buffer).text(),
-        )
-        .into_vec();
+        ));
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
             entity,
             &OutlineEvent { items },
@@ -295,7 +296,7 @@ mod tests {
     #[test]
     fn markdown_outline_tracks_heading_ranges() {
         let markdown = "# One\na\n## Sub\nb\n## Sub2\nc\n# Two\nd\n";
-        let rows = OutlineRows::from_markdown(markdown).into_vec();
+        let rows = Vec::from(OutlineRows::from_markdown(markdown));
         let actual = rows
             .into_iter()
             .map(|row| (row.name, row.line, row.end_line))
@@ -313,7 +314,9 @@ mod tests {
 
     #[test]
     fn markdown_outline_ignores_fenced_headings() {
-        let rows = OutlineRows::from_markdown("# Real\n```\n# Fake\n```\n## After\n").into_vec();
+        let rows = Vec::from(OutlineRows::from_markdown(
+            "# Real\n```\n# Fake\n```\n## After\n",
+        ));
         let names = rows.into_iter().map(|row| row.name).collect::<Vec<_>>();
         assert_eq!(names, vec!["Real".to_string(), "After".to_string()]);
     }
@@ -331,7 +334,7 @@ mod tests {
                 ]
             }
         ]);
-        let rows = OutlineRows::from_lsp(&value).into_vec();
+        let rows = Vec::from(OutlineRows::from_lsp(&value));
         let actual = rows
             .iter()
             .map(|row| {
@@ -360,7 +363,7 @@ mod tests {
                 "selectionRange": { "start": { "line": 3 } }
             }
         ]);
-        let rows = OutlineRows::from_lsp(&value).into_vec();
+        let rows = Vec::from(OutlineRows::from_lsp(&value));
         assert_eq!(rows[0].line, 3);
         assert_eq!(rows[0].end_line, OutlineRow::OPEN_END);
     }

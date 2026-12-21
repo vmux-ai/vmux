@@ -58,7 +58,11 @@ impl SectionProjector<'_> {
                     });
                 }
                 other => {
-                    if let Some(field) = ScalarField(other).into_entry(key, path) {
+                    if let Ok(field) = ConfigFieldEntry::try_from(ScalarField {
+                        key,
+                        path,
+                        node: other,
+                    }) {
                         general_fields.push(field);
                     }
                 }
@@ -95,7 +99,11 @@ impl FieldCollector<'_> {
             match value {
                 ConfigNode::Map(nested) => Self(nested).collect(&path, &label, out),
                 other => {
-                    if let Some(field) = ScalarField(other).into_entry(&label, path) {
+                    if let Ok(field) = ConfigFieldEntry::try_from(ScalarField {
+                        key: &label,
+                        path,
+                        node: other,
+                    }) {
                         out.push(field);
                     }
                 }
@@ -104,17 +112,23 @@ impl FieldCollector<'_> {
     }
 }
 
-struct ScalarField<'a>(&'a ConfigNode);
+struct ScalarField<'a> {
+    key: &'a str,
+    path: Vec<ConfigPathSegment>,
+    node: &'a ConfigNode,
+}
 
-impl ScalarField<'_> {
-    fn into_entry(self, key: &str, path: Vec<ConfigPathSegment>) -> Option<ConfigFieldEntry> {
-        let value = match self.0 {
+impl TryFrom<ScalarField<'_>> for ConfigFieldEntry {
+    type Error = ();
+
+    fn try_from(field: ScalarField<'_>) -> Result<Self, Self::Error> {
+        let value = match field.node {
             ConfigNode::Bool(b) => ConfigFieldValue::Bool(*b),
             ConfigNode::Int(i) => ConfigFieldValue::Integer(*i),
             ConfigNode::Float(f) => ConfigFieldValue::Float(f.clone()),
             ConfigNode::Null => ConfigFieldValue::Null,
             ConfigNode::Str(s) => {
-                let lower = key.to_ascii_lowercase();
+                let lower = field.key.to_ascii_lowercase();
                 if s.contains('\n')
                     || s.len() > 72
                     || lower.ends_with("prompt")
@@ -133,16 +147,16 @@ impl ScalarField<'_> {
                         ConfigNode::Str(s) => strings.push(s.clone()),
                         ConfigNode::Int(i) => strings.push(i.to_string()),
                         ConfigNode::Bool(b) => strings.push(b.to_string()),
-                        _ => return None,
+                        _ => return Err(()),
                     }
                 }
                 ConfigFieldValue::StringList(strings)
             }
-            ConfigNode::Map(_) => return None,
+            ConfigNode::Map(_) => return Err(()),
         };
-        Some(ConfigFieldEntry {
-            key: key.to_string(),
-            path,
+        Ok(ConfigFieldEntry {
+            key: field.key.to_string(),
+            path: field.path,
             value,
         })
     }

@@ -59,7 +59,7 @@ impl Reader {
     pub fn run(self, stdout: ChildStdout) {
         let mut r = BufReader::new(stdout);
         while let Ok(Some(frame)) = LspFrame::read(&mut r) {
-            self.dispatch(frame.into_message());
+            self.dispatch(Value::from(frame));
         }
         self.pending
             .lock()
@@ -85,18 +85,15 @@ impl Reader {
     }
 
     fn resolve(&self, id: RequestId, body: Value) {
-        let Some(key) = id.to_key() else {
-            return;
-        };
-        let Some(tx) = self
-            .pending
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(&key)
-        else {
-            return;
-        };
-        let _ = tx.send(body);
+        if let Ok(key) = i64::try_from(&id)
+            && let Some(tx) = self
+                .pending
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .remove(&key)
+        {
+            let _ = tx.send(body);
+        }
     }
 
     fn answer(&self, id: RequestId, method: &str, params: Value) {

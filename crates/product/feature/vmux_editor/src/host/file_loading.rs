@@ -430,9 +430,9 @@ fn read(
         };
         let decoded = match encoding {
             Some(encoding) => crate::encoding::DecodedText::forced(bytes, encoding),
-            None => match crate::encoding::DecodedText::decode(bytes) {
-                Some(decoded) => decoded,
-                None => {
+            None => match crate::encoding::DecodedText::try_from(bytes.as_slice()) {
+                Ok(decoded) => decoded,
+                Err(()) => {
                     failures.write(Failed {
                         operation,
                         reason: LoadFailure::Undecodable,

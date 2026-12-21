@@ -169,7 +169,13 @@ fn apply<T: Intent>(
         && let Some(text) = request.accepted_text()
         && let Some(parser) = parser.as_mut()
     {
-        crate::keymap::vim::VimKeymapMut(parser).record(before_mode, text);
+        crate::keymap::Keymap::record_text(
+            &mut crate::keymap::vim::VimInput {
+                parser,
+                mode: before_mode,
+            },
+            text,
+        );
         commands.trigger(super::WikiCompletionRequest::from(entity));
     }
     core.transaction.in_sweep = false;

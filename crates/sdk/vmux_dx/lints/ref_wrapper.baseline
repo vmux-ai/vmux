@@ -220,8 +220,6 @@ ref_wrapper|vmux_editor::host::explorer::search::ExplorerSearchQueryOps
 ref_wrapper|vmux_editor::host::explorer::search::PendingGlobalSearchMut
 ref_wrapper|vmux_editor::host::fold::FoldStateMut
 ref_wrapper|vmux_editor::host::fold::FoldStateOps
-ref_wrapper|vmux_editor::host::keymap::vim::VimKeymapMut
-ref_wrapper|vmux_editor::host::keymap::vim::VimKeymapOps
 ref_wrapper|vmux_editor::host::lsp::install_runtime::SourceOps
 ref_wrapper|vmux_editor::host::lsp::registry::LspRegistryOps
 ref_wrapper|vmux_editor::host::panel::FilePanelMut

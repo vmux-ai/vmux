@@ -279,7 +279,10 @@ impl LspResponseDecoder<'_> {
             .iter()
             .filter_map(|n| n.as_u64().and_then(|n| u32::try_from(n).ok()))
             .collect();
-        legend.decode(&data)
+        Vec::from(crate::lsp::semantic::DeltaTokens {
+            legend,
+            data: &data,
+        })
     }
 
     #[allow(clippy::mutable_key_type)]

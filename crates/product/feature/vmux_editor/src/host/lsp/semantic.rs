@@ -48,12 +48,19 @@ impl SemanticLegend {
             .collect();
         Some(Self { kinds })
     }
+}
 
-    pub fn decode(&self, data: &[u32]) -> Vec<SemanticToken> {
-        let mut out = Vec::with_capacity(data.len() / 5);
+pub struct DeltaTokens<'a> {
+    pub legend: &'a SemanticLegend,
+    pub data: &'a [u32],
+}
+
+impl From<DeltaTokens<'_>> for Vec<SemanticToken> {
+    fn from(input: DeltaTokens<'_>) -> Self {
+        let mut out = Vec::with_capacity(input.data.len() / 5);
         let mut line = 0u32;
         let mut start = 0u32;
-        for entry in data.chunks_exact(5) {
+        for entry in input.data.chunks_exact(5) {
             let (delta_line, delta_start, length, kind) = (entry[0], entry[1], entry[2], entry[3]);
             let Some(next_line) = line.checked_add(delta_line) else {
                 break;
@@ -70,7 +77,7 @@ impl SemanticLegend {
             if length == 0 {
                 continue;
             }
-            let Some(Some(kind)) = self.kinds.get(kind as usize).copied() else {
+            let Some(Some(kind)) = input.legend.kinds.get(kind as usize).copied() else {
                 continue;
             };
             out.push(SemanticToken {
@@ -282,7 +289,10 @@ mod tests {
     #[test]
     fn deltas_expand_to_absolute_positions() {
         let legend = SemanticLegend::sample(&["struct", "function"]);
-        let tokens = legend.decode(&[0, 4, 3, 0, 0, 0, 6, 2, 1, 0, 2, 1, 5, 0, 0]);
+        let tokens = Vec::from(DeltaTokens {
+            legend: &legend,
+            data: &[0, 4, 3, 0, 0, 0, 6, 2, 1, 0, 2, 1, 5, 0, 0],
+        });
         let at: Vec<_> = tokens
             .iter()
             .map(|t| (t.line, t.utf16_start, t.utf16_len, t.kind))
@@ -300,13 +310,25 @@ mod tests {
     #[test]
     fn a_type_the_legend_does_not_name_is_dropped() {
         let legend = SemanticLegend::sample(&["comment"]);
-        assert!(legend.decode(&[0, 0, 4, 0, 0]).is_empty());
+        assert!(
+            Vec::from(DeltaTokens {
+                legend: &legend,
+                data: &[0, 0, 4, 0, 0],
+            })
+            .is_empty()
+        );
     }
 
     #[test]
     fn a_token_type_beyond_the_legend_is_dropped_rather_than_panicking() {
         let legend = SemanticLegend::sample(&["struct"]);
-        assert!(legend.decode(&[0, 0, 4, 9, 0]).is_empty());
+        assert!(
+            Vec::from(DeltaTokens {
+                legend: &legend,
+                data: &[0, 0, 4, 9, 0],
+            })
+            .is_empty()
+        );
     }
 
     #[test]

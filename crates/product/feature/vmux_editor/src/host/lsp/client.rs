@@ -341,11 +341,6 @@ impl ServerClient {
         self.capabilities.allows(method)
     }
 
-    pub(crate) fn into_transport(self) -> vmux_lsp::Transport {
-        let identity = self.identity;
-        vmux_lsp::Transport::with_identity(self, identity)
-    }
-
     pub fn semantic_legend(&self) -> Option<&crate::lsp::semantic::SemanticLegend> {
         self.capabilities.semantic_legend()
     }
@@ -418,6 +413,13 @@ impl ServerClient {
             let _ = child.kill();
             let _ = child.wait();
         }
+    }
+}
+
+impl From<ServerClient> for vmux_lsp::Transport {
+    fn from(client: ServerClient) -> Self {
+        let identity = client.identity;
+        Self::with_identity(client, identity)
     }
 }
 

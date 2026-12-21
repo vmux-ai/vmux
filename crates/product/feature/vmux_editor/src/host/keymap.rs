@@ -47,6 +47,7 @@ pub trait Keymap: Send + Sync {
     fn handle(&mut self, k: &KeyInput) -> Vec<EditCommand>;
     fn mode(&self) -> EditMode;
     fn record_text(&mut self, _text: &str) {}
+    fn reject(&mut self) {}
 
     fn pointer_selection_mode(&mut self, _extend: bool) -> Option<EditCommand> {
         None
