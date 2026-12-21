@@ -129,9 +129,9 @@ impl DirectionalFocus<'_, '_> {
                     continue;
                 }
                 let overlaps = if direction.x.abs() > 0.5 {
-                    vmux_flex::ComputedNodeOps(&current_layout).overlaps_rows(candidate_layout)
+                    current_layout.overlaps_rows(candidate_layout)
                 } else {
-                    vmux_flex::ComputedNodeOps(&current_layout).overlaps_columns(candidate_layout)
+                    current_layout.overlaps_columns(candidate_layout)
                 };
                 if overlaps {
                     let gap = (delta
@@ -317,8 +317,8 @@ fn from_pointer(
             continue;
         }
         if let Ok(layout) = leaf_panes.get(pane)
-            && !vmux_flex::ComputedNodeOps(layout).is_empty()
-            && vmux_flex::ComputedNodeOps(layout).contains(position)
+            && !layout.is_empty()
+            && layout.contains(position)
         {
             target = Some(pane);
             break;
@@ -355,7 +355,7 @@ fn warp_cursor_to_active(
     mut commands: Commands,
 ) {
     for (target, layout) in &pane_layout {
-        if vmux_flex::ComputedNodeOps(layout).is_empty() {
+        if layout.is_empty() {
             continue;
         }
         let Some(window_entity) = hierarchy.get(target) else {

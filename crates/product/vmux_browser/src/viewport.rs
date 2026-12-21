@@ -37,7 +37,7 @@ pub(crate) struct ViewportSet;
 
 #[derive(Component, Default)]
 struct Receipt {
-    applied: Option<(Vec2, f32, Option<Entity>)>,
+    applied: Option<Resize>,
     pending: Option<Entity>,
     waiting: bool,
 }
@@ -52,17 +52,15 @@ struct Resize {
     window: Option<Entity>,
 }
 
-struct ResizeOps<'a>(&'a Resize);
+trait ResizeMatch {
+    fn matches(&self, previous: Resize) -> bool;
+}
 
-impl ResizeOps<'_> {
-    fn matches(&self, previous: (Vec2, f32, Option<Entity>)) -> bool {
-        self.0.size == previous.0
-            && (self.0.scale - previous.1).abs() < 0.01
-            && self.0.window == previous.2
-    }
-
-    fn snapshot(&self) -> (Vec2, f32, Option<Entity>) {
-        (self.0.size, self.0.scale, self.0.window)
+impl ResizeMatch for Resize {
+    fn matches(&self, previous: Resize) -> bool {
+        self.size == previous.size
+            && (self.scale - previous.scale).abs() < 0.01
+            && self.window == previous.window
     }
 }
 
@@ -177,14 +175,14 @@ fn request(
         let target = windows.target(owner, size.0);
         if receipt
             .applied
-            .is_some_and(|previous| ResizeOps(&target).matches(previous))
+            .is_some_and(|previous| target.matches(previous))
         {
             continue;
         }
         if let Some(attempt) = receipt.pending {
             if attempts
                 .get(attempt)
-                .is_ok_and(|previous| ResizeOps(&target).matches(ResizeOps(previous).snapshot()))
+                .is_ok_and(|previous| target.matches(*previous))
             {
                 continue;
             }
@@ -258,11 +256,8 @@ fn confirm(
             continue;
         }
         receipt.pending = None;
-        if event.submitted
-            && available.0
-            && ResizeOps(&windows.target(owner, size.0)).matches(ResizeOps(target).snapshot())
-        {
-            receipt.applied = Some(ResizeOps(target).snapshot());
+        if event.submitted && available.0 && windows.target(owner, size.0).matches(*target) {
+            receipt.applied = Some(*target);
         }
     }
     if submitted_any {

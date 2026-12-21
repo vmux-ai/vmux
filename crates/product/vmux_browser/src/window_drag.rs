@@ -63,19 +63,19 @@ impl WindowDragRegion {
     }
 
     fn from_report(reported: WindowDragRegionEvent, header: ComputedNode) -> Option<Self> {
-        if vmux_flex::ComputedNodeOps(&header).is_empty() || !reported.is_finite() {
+        if vmux_flex::NodeGeometry::is_empty(&header) || !reported.is_finite() {
             return None;
         }
-        let scale = vmux_flex::ComputedNodeOps(&header).scale();
+        let scale = vmux_flex::NodeGeometry::scale(&header);
         let left_px = reported.left * scale;
         let top_px = reported.top * scale;
         let region = Self {
-            left_px: left_px.max(vmux_flex::ComputedNodeOps(&header).min().x),
-            top_px: top_px.max(vmux_flex::ComputedNodeOps(&header).min().y),
+            left_px: left_px.max(vmux_flex::NodeGeometry::min(&header).x),
+            top_px: top_px.max(vmux_flex::NodeGeometry::min(&header).y),
             right_px: (left_px + reported.width * scale)
-                .min(vmux_flex::ComputedNodeOps(&header).max().x),
+                .min(vmux_flex::NodeGeometry::max(&header).x),
             bottom_px: (top_px + reported.height * scale)
-                .min(vmux_flex::ComputedNodeOps(&header).max().y),
+                .min(vmux_flex::NodeGeometry::max(&header).y),
         };
         if region.right_px <= region.left_px || region.bottom_px <= region.top_px {
             return None;
@@ -101,15 +101,17 @@ impl WindowDragRegion {
 #[derive(Component, Default)]
 struct ReportedWindowDragRegions(std::collections::BTreeMap<String, WindowDragRegionEvent>);
 
-struct ReportedWindowDragRegionsMut<'a>(&'a mut ReportedWindowDragRegions);
+trait DragRegionStore {
+    fn update(&mut self, region: WindowDragRegionEvent);
+}
 
-impl ReportedWindowDragRegionsMut<'_> {
+impl DragRegionStore for ReportedWindowDragRegions {
     fn update(&mut self, region: WindowDragRegionEvent) {
         let key = region.id.clone();
         if region.removed {
-            self.0.0.remove(&key);
+            self.0.remove(&key);
         } else {
-            self.0.0.insert(key, region);
+            self.0.insert(key, region);
         }
     }
 }
@@ -138,7 +140,7 @@ fn region(
     let Ok(mut reported) = reported.get_mut(trigger.event_target()) else {
         return;
     };
-    ReportedWindowDragRegionsMut(&mut reported).update(trigger.event().payload.clone());
+    reported.update(trigger.event().payload.clone());
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -355,7 +357,7 @@ mod tests {
     fn removing_a_reported_region_preserves_the_same_region_in_another_window() {
         let mut reported = ReportedWindowDragRegions::default();
         let mut other = ReportedWindowDragRegions::default();
-        ReportedWindowDragRegionsMut(&mut reported).update(WindowDragRegionEvent {
+        reported.update(WindowDragRegionEvent {
             id: "leading".to_string(),
             removed: false,
             blocked: false,
@@ -364,7 +366,7 @@ mod tests {
             width: 20.0,
             height: 40.0,
         });
-        ReportedWindowDragRegionsMut(&mut other).update(WindowDragRegionEvent {
+        other.update(WindowDragRegionEvent {
             id: "leading".to_string(),
             removed: false,
             blocked: false,
@@ -374,7 +376,7 @@ mod tests {
             height: 40.0,
         });
 
-        ReportedWindowDragRegionsMut(&mut reported).update(WindowDragRegionEvent {
+        reported.update(WindowDragRegionEvent {
             id: "leading".to_string(),
             removed: true,
             ..Default::default()
@@ -427,7 +429,7 @@ mod tests {
                 HeaderNode::at(Vec2::ZERO, Vec2::new(500.0, 40.0), 1.0),
             ));
             let mut reports = ReportedWindowDragRegions::default();
-            ReportedWindowDragRegionsMut(&mut reports).update(WindowDragRegionEvent {
+            reports.update(WindowDragRegionEvent {
                 id: "titlebar".into(),
                 left: 0.0,
                 top: 0.0,

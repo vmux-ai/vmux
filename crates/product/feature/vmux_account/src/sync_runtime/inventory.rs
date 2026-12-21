@@ -239,7 +239,7 @@ fn receive_load(
     mut commands: Commands,
 ) {
     for (operation, mut result, owner, parent) in &mut results {
-        if !vmux_job::JobOwnerOps(owner).accepts(parent) {
+        if !vmux_job::JobOwnership::accepts(owner, parent) {
             continue;
         }
         let Some(parent) = parent else {

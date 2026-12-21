@@ -42,7 +42,7 @@ fn dispatch_transcript(
     mut commands: Commands,
 ) {
     let handled = matches!(
-        vmux_ecs::channel::ChannelReceivedOps(trigger.event()).get(),
+        trigger.event().item.as_ref(),
         Some(
             AcpProjectionEvent::BeginHistoryReplay
                 | AcpProjectionEvent::SessionUpdate(_)
@@ -55,7 +55,7 @@ fn dispatch_transcript(
         return;
     }
     let session = trigger.event().entity;
-    let Some(event) = vmux_ecs::channel::ChannelReceivedMut(trigger.event_mut()).take() else {
+    let Some(event) = trigger.event_mut().item.take() else {
         return;
     };
     match event {

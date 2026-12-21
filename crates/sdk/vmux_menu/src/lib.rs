@@ -1,6 +1,7 @@
 extern crate self as vmux_menu;
 
 use std::ffi::c_void;
+use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 use std::task::Waker;
 
@@ -31,7 +32,7 @@ impl Plugin for MenuPlugin {
         if !app.world().contains_resource::<EventSender>() {
             let (sender, receiver) = crossbeam_channel::unbounded();
             let wake = Arc::new(Mutex::new(None));
-            app.insert_resource(EventSender { sender, wake })
+            app.insert_resource(EventSender(EventQueue { sender, wake }))
                 .insert_resource(EventInbox(receiver));
         }
         app.add_message::<Selection>()
@@ -65,25 +66,23 @@ pub enum MenuSet {
 #[derive(Resource, Clone)]
 pub struct MenuWake(pub Waker);
 
-#[derive(Resource, Clone)]
-pub struct EventSender {
+#[derive(Clone)]
+pub struct EventQueue {
     sender: Sender<String>,
     wake: Arc<Mutex<Option<Waker>>>,
 }
 
-pub struct EventDispatch<'a>(pub &'a EventSender);
-
-impl EventDispatch<'_> {
+impl EventQueue {
     pub fn send(&self, id: impl Into<String>) {
-        let _ = self.0.sender.send(id.into());
-        let waker = self.0.wake.lock().ok().and_then(|slot| slot.clone());
+        let _ = self.sender.send(id.into());
+        let waker = self.wake.lock().ok().and_then(|slot| slot.clone());
         if let Some(waker) = waker {
             waker.wake();
         }
     }
 
     fn bind_waker(&self, waker: &Waker) {
-        let Ok(mut slot) = self.0.wake.lock() else {
+        let Ok(mut slot) = self.wake.lock() else {
             return;
         };
         if slot
@@ -93,6 +92,17 @@ impl EventDispatch<'_> {
             return;
         }
         *slot = Some(waker.clone());
+    }
+}
+
+#[derive(Resource, Clone)]
+pub struct EventSender(pub EventQueue);
+
+impl Deref for EventSender {
+    type Target = EventQueue;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
     }
 }
 
@@ -243,7 +253,7 @@ fn sync_wake(wake: Option<Res<MenuWake>>, sender: Res<EventSender>) {
     let Some(wake) = wake else {
         return;
     };
-    EventDispatch(&sender).bind_waker(&wake.0);
+    sender.bind_waker(&wake.0);
 }
 
 fn forward_events(
@@ -383,9 +393,9 @@ mod tests {
 
         app.update();
         let sender = app.world().resource::<EventSender>().clone();
-        EventDispatch(&sender).send("file_open");
-        EventDispatch(&sender).send("unknown_id");
-        EventDispatch(&sender).send("ctx_ephemeral");
+        sender.send("file_open");
+        sender.send("unknown_id");
+        sender.send("ctx_ephemeral");
         assert_eq!(wakes.count(), 3);
 
         app.update();
@@ -420,8 +430,8 @@ mod tests {
         assert_eq!(predefined_count, 7);
 
         let sender = app.world().resource::<EventSender>().clone();
-        EventDispatch(&sender).send(SampleMenu::Open.id());
-        EventDispatch(&sender).send(SampleMenu::Quit.id());
+        sender.send(SampleMenu::Open.id());
+        sender.send(SampleMenu::Quit.id());
 
         app.update();
         assert_eq!(

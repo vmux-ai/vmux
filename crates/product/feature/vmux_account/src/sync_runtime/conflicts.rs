@@ -361,7 +361,7 @@ fn import_remote(
 
 fn receive_resolution(mut replaced: Results<Replace>, mut commands: Commands) {
     for (entity, result, owner, parent) in &mut replaced {
-        if !vmux_job::JobOwnerOps(owner).accepts(parent) {
+        if !vmux_job::JobOwnership::accepts(owner, parent) {
             continue;
         }
         if let Some(parent) = parent {

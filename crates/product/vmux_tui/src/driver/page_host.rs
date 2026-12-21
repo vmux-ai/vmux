@@ -493,23 +493,23 @@ mod tests {
             let mut query = world.query::<&UiEventPermissions>();
             query.iter(world).copied().collect()
         };
-        assert!(vmux_api::page::UiPermissionCheck::allows_page(
+        assert!(vmux_api::page::UiPagePermissions::allows_page(
             &permissions,
             url,
             vmux_git::state::GitUiState::PERMISSION
         ));
-        assert!(vmux_api::page::UiPermissionCheck::allows_page(
+        assert!(vmux_api::page::UiPagePermissions::allows_page(
             &permissions,
             url,
             vmux_git::event::GitStageRequest::PERMISSION
         ));
-        assert!(vmux_api::page::UiPermissionCheck::allows_page(
+        assert!(vmux_api::page::UiPagePermissions::allows_page(
             &permissions,
             url,
             vmux_git::event::RepositorySummaryRequest::PERMISSION
         ));
         assert!(
-            !vmux_api::page::UiPermissionCheck::allows_page(
+            !vmux_api::page::UiPagePermissions::allows_page(
                 &permissions,
                 url,
                 vmux_git::event::FileGitBranchesRequest::PERMISSION
@@ -517,7 +517,7 @@ mod tests {
             "git:// must not receive editor-only permissions excluded from git feature.ron"
         );
         assert!(
-            !vmux_api::page::UiPermissionCheck::allows_page(
+            !vmux_api::page::UiPagePermissions::allows_page(
                 &permissions,
                 url,
                 StartInitRequest::PERMISSION
@@ -539,13 +539,13 @@ mod tests {
             let mut query = world.query::<&UiEventPermissions>();
             query.iter(world).copied().collect()
         };
-        assert!(vmux_api::page::UiPermissionCheck::allows_page(
+        assert!(vmux_api::page::UiPagePermissions::allows_page(
             &permissions,
             EDITOR_PAGE_URL,
             crate::workspace_tui::contract::EditorTuiKeyRequest::PERMISSION
         ));
         assert!(
-            !vmux_api::page::UiPermissionCheck::allows_page(
+            !vmux_api::page::UiPagePermissions::allows_page(
                 &permissions,
                 EDITOR_PAGE_URL,
                 crate::workspace_tui::contract::ContainersTuiKeyRequest::PERMISSION
@@ -553,7 +553,7 @@ mod tests {
             "editor page must not receive sibling workspace page permissions"
         );
         assert!(
-            !vmux_api::page::UiPermissionCheck::allows_page(
+            !vmux_api::page::UiPagePermissions::allows_page(
                 &permissions,
                 EDITOR_PAGE_URL,
                 vmux_git::event::GitStageRequest::PERMISSION

@@ -1,7 +1,7 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, Operation};
-use vmux_job::{JobOwner, JobOwnerOps, JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_job::{JobOwner, JobOwnership, JobPlugin, JobRequest, JobResult, JobSet};
 
 use crate::{
     Location, ReadCompleted, ReadRequest, Root, Set, WriteCompleted, WriteFailure, WriteRequest,
@@ -100,7 +100,7 @@ fn receive_read(
     mut commands: Commands,
 ) {
     for (entity, mut result, owner, parent) in &mut results {
-        if !JobOwnerOps(owner).accepts(parent) {
+        if !owner.accepts(parent) {
             continue;
         }
         let value = std::mem::replace(&mut result.0, Err("read result consumed".into()));
@@ -125,7 +125,7 @@ fn receive_write(
     mut commands: Commands,
 ) {
     for (entity, mut result, owner, parent) in &mut results {
-        if !JobOwnerOps(owner).accepts(parent) {
+        if !owner.accepts(parent) {
             continue;
         }
         let value = std::mem::replace(&mut result.0, Err("write result consumed".into()));

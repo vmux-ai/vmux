@@ -8,7 +8,7 @@ use vmux_layout::window::FocusedWindow;
 use vmux_page::Page;
 use vmux_page::PagePlacement;
 
-use crate::host_focus::HostFocusIntent;
+use crate::host_focus::{HostFocusIntent, HostFocusQuery};
 
 pub(crate) struct NativeFocusPlugin;
 
@@ -51,14 +51,16 @@ pub(crate) struct HostedSurface {
     pub(crate) url: String,
 }
 
-struct HostedSurfaceOps<'a>(&'a HostedSurface);
+trait HostedSurfaceFocus {
+    fn requested(&self, entity: Entity, intent: HostFocusIntent, window: Option<Entity>) -> bool;
+}
 
-impl HostedSurfaceOps<'_> {
+impl HostedSurfaceFocus for HostedSurface {
     fn requested(&self, entity: Entity, intent: HostFocusIntent, window: Option<Entity>) -> bool {
-        if crate::HostFocusIntentOps(&intent).is_layout_view() {
-            self.0.placement == PagePlacement::Layout
-                && window.is_none_or(|window| self.0.window == window)
-        } else if let Some(target) = crate::HostFocusIntentOps(&intent).hosted_pane_entity() {
+        if intent.is_layout_view() {
+            self.placement == PagePlacement::Layout
+                && window.is_none_or(|window| self.window == window)
+        } else if let Some(target) = intent.hosted_pane_entity() {
             entity == target
         } else {
             false
@@ -114,15 +116,15 @@ fn select(
     }
     let intent = intent.single().copied().unwrap_or_default();
     let active_window = focused_window.entity();
-    let wanted = if let Some(entity) = crate::HostFocusIntentOps(&intent).hosted_pane_entity() {
+    let wanted = if let Some(entity) = intent.hosted_pane_entity() {
         match hosted.get(entity) {
             Ok((entity, surface, generation)) => Some((surface.window, entity, generation.0)),
             Err(_) => None,
         }
-    } else if crate::HostFocusIntentOps(&intent).is_layout_view() {
+    } else if intent.is_layout_view() {
         let mut wanted = None;
         for (entity, surface, generation) in &hosted {
-            if HostedSurfaceOps(surface).requested(entity, intent, active_window) {
+            if surface.requested(entity, intent, active_window) {
                 wanted = Some((surface.window, entity, generation.0));
                 break;
             }
@@ -185,11 +187,7 @@ fn confirm(
         };
         if surface.window != owner.parent()
             || generation.0 != attempt.generation
-            || !HostedSurfaceOps(surface).requested(
-                attempt.surface,
-                intent,
-                focused_window.entity(),
-            )
+            || !surface.requested(attempt.surface, intent, focused_window.entity())
         {
             continue;
         }

@@ -21,12 +21,9 @@ pub use host::AgentBrowserResolve;
 #[cfg(feature = "host")]
 pub use host::WebviewLoadCompleted;
 #[cfg(feature = "host")]
-pub use host_focus::{HostFocusIntent, HostFocusIntentOps, HostFocusTarget};
+pub use host_focus::{HostFocusIntent, HostFocusQuery, HostFocusTarget};
 #[cfg(feature = "host")]
-pub use infrastructure::{
-    InfrastructureWebview, PopupWebview, RetiredInfrastructureWebview,
-    RetiredInfrastructureWebviewOps,
-};
+pub use infrastructure::{InfrastructureWebview, PopupWebview, RetiredInfrastructureWebview};
 #[cfg(feature = "host")]
 pub use input::WindowPointerRegions;
 #[cfg(feature = "host")]
@@ -189,13 +186,15 @@ pub struct HostedPageLifecycle {
 }
 
 #[cfg(feature = "host")]
-pub struct HostedPageLifecycleOps<'a>(pub &'a HostedPageLifecycle);
+pub trait HostedPageLifecycleState {
+    fn painted_after(&self, navigation_revision: u64) -> bool;
+}
 
 #[cfg(feature = "host")]
-impl HostedPageLifecycleOps<'_> {
-    pub fn painted_after(&self, navigation_revision: u64) -> bool {
-        self.0.navigation_revision > navigation_revision
-            && self.0.frame_revision_painted >= self.0.navigation_revision
+impl HostedPageLifecycleState for HostedPageLifecycle {
+    fn painted_after(&self, navigation_revision: u64) -> bool {
+        self.navigation_revision > navigation_revision
+            && self.frame_revision_painted >= self.navigation_revision
     }
 }
 

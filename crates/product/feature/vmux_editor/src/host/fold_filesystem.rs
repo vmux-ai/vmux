@@ -5,7 +5,7 @@ use std::task::Waker;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationState};
-use vmux_job::blocking::{BlockingRuntime, BlockingRuntimeOps, BlockingTask, Lane, SpawnError};
+use vmux_job::blocking::{BlockingRuntime, BlockingTask, Lane, SpawnError};
 
 use crate::host::fold_preferences::{
     FileId, FoldSet, LoadCompleted, LoadRequest, Root, SaveCompleted, SaveRequest, Scope, Snapshot,
@@ -157,7 +157,7 @@ fn load(
             continue;
         }
         let path = path.0.clone();
-        match BlockingRuntimeOps(&runtime).try_spawn(
+        match runtime.try_spawn(
             Lane::Short,
             wake.as_ref().map(|wake| wake.0.clone()),
             move || {
@@ -220,7 +220,7 @@ fn save(
         }
         let path = path.0.clone();
         let snapshot = request.snapshot.clone();
-        match BlockingRuntimeOps(&runtime).try_spawn(
+        match runtime.try_spawn(
             Lane::Short,
             wake.as_ref().map(|wake| wake.0.clone()),
             move || {

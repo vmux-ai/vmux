@@ -115,12 +115,14 @@ pub(crate) struct OpenScratch {
     pub(crate) active_waiting: bevy::ecs::entity::EntityHashSet,
 }
 
-pub(crate) struct OpenScratchMut<'a>(pub(crate) &'a mut OpenScratch);
+pub(crate) trait WaitingReport {
+    fn report_waiting(&mut self, reason: &str);
+}
 
-impl OpenScratchMut<'_> {
-    pub(crate) fn report_waiting(&mut self, reason: &str) {
-        if !self.0.reported_waiting {
-            self.0.reported_waiting = true;
+impl WaitingReport for OpenScratch {
+    fn report_waiting(&mut self, reason: &str) {
+        if !self.reported_waiting {
+            self.reported_waiting = true;
             info!("browser_platform: waiting, {reason}");
         }
     }

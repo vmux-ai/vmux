@@ -48,28 +48,16 @@ struct PlacementSet;
 
 #[derive(Component, Default)]
 struct History {
-    raised: Option<(Entity, Vec2, f32, u64)>,
+    raised: Option<Placement>,
     pending: Option<Entity>,
 }
 
-#[derive(Component, Clone, Copy)]
+#[derive(Component, Clone, Copy, PartialEq)]
 struct Placement {
     window: Entity,
     size: Vec2,
     scale: f32,
     generation: u64,
-}
-
-struct PlacementOps<'a>(&'a Placement);
-
-impl PlacementOps<'_> {
-    fn geometry(&self) -> (Entity, Vec2, f32, u64) {
-        (self.0.window, self.0.size, self.0.scale, self.0.generation)
-    }
-
-    fn matches(&self, previous: (Entity, Vec2, f32, u64)) -> bool {
-        self.geometry() == previous
-    }
 }
 
 #[derive(SystemParam)]
@@ -228,9 +216,9 @@ fn place(
             continue;
         }
         if !event.matched
-            || windows.target(owner).is_none_or(|current| {
-                !PlacementOps(&current).matches(PlacementOps(target).geometry())
-            })
+            || windows
+                .target(owner)
+                .is_none_or(|current| current != *target)
         {
             history.pending = None;
             history.raised = None;
@@ -258,10 +246,7 @@ fn apply(
         };
         let owner = parent.parent();
         let current = windows.target(owner);
-        let valid = active
-            && current.is_some_and(|current| {
-                PlacementOps(&current).matches(PlacementOps(target).geometry())
-            });
+        let valid = active && current.is_some_and(|current| current == *target);
         let bound = valid && native.matches(&browsers, owner, target.window);
         if bound {
             browsers.set_windowed_hidden(&owner, false);
@@ -305,18 +290,12 @@ fn confirm(
             continue;
         }
         let current = windows.target(owner);
-        if current
-            .is_none_or(|current| !PlacementOps(&current).matches(PlacementOps(target).geometry()))
-        {
+        if current.is_none_or(|current| current != *target) {
             history.pending = None;
             commands.entity(event.attempt).try_despawn();
             continue;
         }
-        if !event.ready
-            || history
-                .raised
-                .is_some_and(|previous| PlacementOps(target).matches(previous))
-        {
+        if !event.ready || history.raised.is_some_and(|previous| *target == previous) {
             if !event.ready {
                 history.raised = None;
             }
@@ -344,10 +323,7 @@ fn raise(
             continue;
         };
         let current = windows.target(parent.parent());
-        let valid = active
-            && current.is_some_and(|current| {
-                PlacementOps(&current).matches(PlacementOps(target).geometry())
-            });
+        let valid = active && current.is_some_and(|current| current == *target);
         completed.write(RaiseCompleted {
             attempt: request.0,
             raised: valid
@@ -379,11 +355,11 @@ fn finish(
         }
         history.pending = None;
         if event.raised
-            && windows.target(owner).is_some_and(|current| {
-                PlacementOps(&current).matches(PlacementOps(target).geometry())
-            })
+            && windows
+                .target(owner)
+                .is_some_and(|current| current == *target)
         {
-            history.raised = Some(PlacementOps(target).geometry());
+            history.raised = Some(*target);
         }
     }
 }
@@ -410,7 +386,9 @@ fn retire_window(
 ) {
     let window = removed.event_target();
     for mut history in &mut owners {
-        let raised_here = history.raised.is_some_and(|previous| previous.0 == window);
+        let raised_here = history
+            .raised
+            .is_some_and(|previous| previous.window == window);
         let pending_here = history.pending.is_some_and(|attempt| {
             attempts
                 .get(attempt)

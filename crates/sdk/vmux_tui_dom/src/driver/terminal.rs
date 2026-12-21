@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::Waker;
 
-use vmux_ecs::channel::{AsyncChannel, AsyncChannelOps};
+use vmux_ecs::channel::AsyncChannel;
 
 pub use crate::parser::InputParser;
 
@@ -78,7 +78,7 @@ impl TerminalDriver {
     }
 
     pub fn drain_inputs(&self) -> Vec<TuiTerminalInput> {
-        AsyncChannelOps(&self.inputs).drain()
+        self.inputs.drain()
     }
 
     pub fn write_frame(&self, bytes: &[u8]) -> io::Result<()> {

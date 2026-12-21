@@ -61,19 +61,14 @@ impl ResizeGripOps<'_> {
         12.0 * scale
     }
 
-    pub fn bounds(self) -> ComputedNode {
-        self.0.bounds
-    }
-
     pub fn contains(self, point: Vec2) -> bool {
-        vmux_flex::ComputedNodeOps(&self.0.bounds).contains(point)
+        self.0.bounds.contains(point)
     }
 }
 
 impl ResizeGrip {
     fn between(direction: PaneSplitDirection, previous: ComputedNode, next: ComputedNode) -> Self {
-        let prev = vmux_flex::ComputedNodeOps(&previous);
-        let next = vmux_flex::ComputedNodeOps(&next);
+        let prev = previous;
         let scale = prev.scale().max(next.scale());
         let (mut min, mut max) = match direction {
             PaneSplitDirection::Row => (
@@ -163,11 +158,9 @@ fn publish_masks(
                     else {
                         continue;
                     };
-                    if !vmux_flex::ComputedNodeOps(previous).is_empty()
-                        && !vmux_flex::ComputedNodeOps(next).is_empty()
-                    {
+                    if !previous.is_empty() && !next.is_empty() {
                         let grip = ResizeGrip::between(direction.direction, *previous, *next);
-                        masks.0.push(ResizeGripOps(&grip).bounds());
+                        masks.0.push(grip.bounds);
                     }
                 }
             }

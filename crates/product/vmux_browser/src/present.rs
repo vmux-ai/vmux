@@ -414,7 +414,7 @@ fn sync_windowed_frames(
         let host_window = queries.hierarchy.get(entity);
         let header_frame = queries.header_frame(host_window);
         let visible_pane_count = queries.visible_pane_count(tab);
-        let scale = vmux_flex::ComputedNodeOps(computed).scale();
+        let scale = vmux_flex::NodeGeometry::scale(computed);
         let Some((frame, logical)) =
             WindowedFrameRect::from_node(computed).and_then(|pane_frame| {
                 let frame =

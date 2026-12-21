@@ -45,7 +45,7 @@ impl UnixPlatform {
             _ = tokio::signal::ctrl_c() => {}
             _ = terminate.recv() => {}
         }
-        let _ = vmux_ecs::channel::MessageSenderOps(&sender).send(ShutdownRequested);
+        let _ = sender.send(ShutdownRequested);
         wake();
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {}

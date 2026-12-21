@@ -107,7 +107,7 @@ fn start(world: &mut World) {
     };
     let watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
         if let Some(event) = FileWatchEvent::from_notify(result) {
-            let _ = vmux_channel::MessageSenderOps(&sender).send(event);
+            let _ = sender.send(event);
         }
     });
     match watcher {

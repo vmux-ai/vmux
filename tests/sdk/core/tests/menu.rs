@@ -6,7 +6,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_app::VmuxPlugin;
 use vmux_app::menu::{
-    About, Entry, EventDispatch, EventSender, MenuAction, MenuActionPlugin, MenuSet, MenuWake,
+    About, Entry, EventSender, MenuAction, MenuActionPlugin, MenuSet, MenuWake,
     Selected, Transient,
 };
 
@@ -92,9 +92,9 @@ fn custom_app_declares_menu_via_macro_receives_typed_actions_and_cleans_up_trans
     app.update();
 
     let sender = app.world().resource::<EventSender>().clone();
-    EventDispatch(&sender).send(StudioMenu::Open.id());
-    EventDispatch(&sender).send("studio_quick");
-    EventDispatch(&sender).send(StudioMenu::Quit.id());
+    sender.send(StudioMenu::Open.id());
+    sender.send("studio_quick");
+    sender.send(StudioMenu::Quit.id());
     assert_eq!(wake.count(), 3);
 
     app.update();

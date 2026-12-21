@@ -24,7 +24,7 @@ use super::presentation::Placement;
 use super::renderer::{PageRenderer, PageSurfaceLifecycle};
 use crate::HostedPageLifecycle;
 use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
-use crate::page_discovery::{OpenScratch, OpenScratchMut, PageClaims};
+use crate::page_discovery::{OpenScratch, PageClaims, WaitingReport};
 use crate::page_mailbox::{PageConsoleSender, PageLifecycleSender, PageMetadataSender};
 use crate::present::WindowFrameQueries;
 
@@ -150,7 +150,8 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
         let entities = self.state.p0();
         let Some(window_entity) = entities.host_window(entity).or(primary_window) else {
             self.scratch.discovery.retry(entity);
-            OpenScratchMut(&mut self.scratch).report_waiting("page has no host window entity");
+            self.scratch
+                .report_waiting("page has no host window entity");
             return None;
         };
         let candidate = entities.get(entity).ok()?;
@@ -315,7 +316,7 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
         match built {
             None => {
                 self.scratch.discovery.retry(entity);
-                OpenScratchMut(&mut self.scratch)
+                self.scratch
                     .report_waiting("primary window has no winit window yet");
             }
             Some(Ok((surface, mut webview_state))) => {
@@ -395,7 +396,7 @@ fn open_wanted(
         Ok(embedder) => embedder,
         Err(reason) => {
             open.scratch.discovery.retry_wanted();
-            OpenScratchMut(&mut open.scratch).report_waiting(reason);
+            open.scratch.report_waiting(reason);
             return;
         }
     };

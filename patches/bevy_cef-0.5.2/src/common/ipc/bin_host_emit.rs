@@ -269,7 +269,7 @@ fn bin_host_emit(
     let Some(page_url) = browsers.page_url(&trigger.webview()) else {
         return;
     };
-    if !vmux_api::page::UiPermissionCheck::allows_page(
+    if !vmux_api::page::UiPagePermissions::allows_page(
         permissions.iter(),
         &page_url,
         trigger.permission(),

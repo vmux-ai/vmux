@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::DeadlineReached;
-use vmux_job::{JobOwner, JobOwnerOps, JobRequest, JobResult, JobSet};
+use vmux_job::{JobOwner, JobOwnership, JobRequest, JobResult, JobSet};
 
 use super::{NativePeer, Open, PollDelay, Reply, RoundTrip, Transport};
 use crate::connection::{
@@ -26,7 +26,7 @@ impl bevy_app::Plugin for ApplyPlugin {
 
 fn receive_open(mut results: Results<Open>, mut commands: Commands) {
     for (entity, mut result, owner, parent) in &mut results {
-        if !JobOwnerOps(owner).accepts(parent) {
+        if !owner.accepts(parent) {
             continue;
         }
         let value = std::mem::replace(&mut result.0, Err("connection result consumed".into()));
@@ -50,7 +50,7 @@ fn receive_open(mut results: Results<Open>, mut commands: Commands) {
 
 fn receive(mut results: Results<RoundTrip>, mut commands: Commands) {
     for (entity, mut result, owner, parent) in &mut results {
-        if !JobOwnerOps(owner).accepts(parent) {
+        if !owner.accepts(parent) {
             continue;
         }
         let value = std::mem::replace(&mut result.0, Err("request result consumed".into()));

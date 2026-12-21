@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, Once};
 use std::task::Waker;
 
 #[cfg(feature = "dom")]
-use vmux_ecs::channel::{AsyncChannelOps, ChannelSender};
+use vmux_ecs::channel::ChannelSender;
 
 #[cfg(feature = "dom")]
 use super::OpenedTerminal;
@@ -88,7 +88,7 @@ impl TuiDomPlatform for Host {
         }
 
         let size = Self::query_terminal_size().unwrap_or((80, 24));
-        let (tx, rx) = AsyncChannelOps::unbounded_with_waker(wake);
+        let (tx, rx) = ChannelSender::unbounded_with_waker(wake);
         let stop = Arc::new(AtomicBool::new(false));
         let stop_reader = Arc::clone(&stop);
         bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)

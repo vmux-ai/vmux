@@ -190,7 +190,7 @@ impl QuicPlatform for QuicHost {
                     let Some(incoming) = accepted else {
                         break;
                     };
-                    match vmux_channel::MessageSenderOps(&sender).send(IncomingAttempt {
+                    match sender.send(IncomingAttempt {
                         server,
                         incoming: Some(incoming),
                     }) {
@@ -222,7 +222,7 @@ impl QuicPlatform for QuicHost {
                 Ok(Err(error)) => Err(error.to_string()),
                 Err(_) => Err("QUIC handshake timed out".to_string()),
             };
-            let _ = vmux_channel::MessageSenderOps(&sender).send(HandshakeOutcome {
+            let _ = sender.send(HandshakeOutcome {
                 server: config.server,
                 peer: config.peer,
                 result: Some(result),
@@ -345,7 +345,7 @@ impl QuicStreamLoops for QuicHost {
             registry.clear();
         }
         tasks.abort_all();
-        let _ = vmux_channel::MessageSenderOps(&closed).send(PeerClosed {
+        let _ = closed.send(PeerClosed {
             server,
             peer,
             reason: Self::close_reason(&connection),
@@ -360,7 +360,7 @@ impl QuicStreamLoops for QuicHost {
         _guard: TaskGuard,
     ) {
         let error = connection.closed().await;
-        let _ = vmux_channel::MessageSenderOps(&closed).send(PeerClosed {
+        let _ = closed.send(PeerClosed {
             server,
             peer,
             reason: error.to_string(),
@@ -426,7 +426,7 @@ impl QuicStreamLoops for QuicHost {
             };
             let mut failed = false;
             loop {
-                match vmux_channel::MessageSenderOps(&frames).send(pending) {
+                match frames.send(pending) {
                     Ok(()) => break,
                     Err(error) if error.kind() == vmux_channel::ChannelSendErrorKind::Full => {
                         pending = error.into_inner();

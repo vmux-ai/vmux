@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
-use vmux_menu::{EventDispatch, EventSender};
+use vmux_menu::EventSender;
 
 use crate::platform::{Host, WindowPlatform};
 use crate::tray::{TrayConfig, TrayIconData, TrayItem};
@@ -83,7 +83,7 @@ impl TrayDriver {
         if !runtime.handler_installed {
             let sender = sender.clone();
             MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-                EventDispatch(&sender).send(event.id.0);
+                sender.send(event.id.0);
             }));
             runtime.handler_installed = true;
         }

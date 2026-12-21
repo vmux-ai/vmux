@@ -4,7 +4,7 @@ use ring::rand::SecureRandom;
 use uuid::Uuid;
 use vmux_ecs::JobWake;
 use vmux_job::{
-    BlockingCancellation, Job, JobOwner, JobOwnerOps, JobPlugin, JobRequest, JobResult, JobSet,
+    BlockingCancellation, Job, JobOwner, JobOwnership, JobPlugin, JobRequest, JobResult, JobSet,
 };
 use zeroize::Zeroizing;
 
@@ -119,7 +119,7 @@ type StoredResults<'w, 's> = Query<
 
 fn receive_stored(mut results: StoredResults, mut commands: Commands) {
     for (entity, mut result, owner, parent) in &mut results {
-        if !JobOwnerOps(owner).accepts(parent) {
+        if !owner.accepts(parent) {
             continue;
         }
         let value = match std::mem::replace(&mut result.0, Err("credential result consumed".into()))
@@ -193,7 +193,7 @@ fn read(
 
 fn receive(mut ready: Results, mut commands: Commands) {
     for (entity, mut result, owner, parent) in &mut ready {
-        if !JobOwnerOps(owner).accepts(parent) {
+        if !owner.accepts(parent) {
             continue;
         }
         let value = std::mem::replace(&mut result.0, Err("credential result consumed".into()));

@@ -1,3 +1,4 @@
+use std::ops::Deref;
 use std::task::Waker;
 
 use bevy_app::{App, Plugin, PreUpdate};
@@ -26,7 +27,7 @@ impl<M: Message> Plugin for AsyncChannelPlugin<M, MessageMode> {
             && !app.world().contains_resource::<MessageSender<M>>()
         {
             let (sender, receiver) = Channel::<M>::open(self.capacity, None);
-            app.insert_resource(MessageSender { sender })
+            app.insert_resource(MessageSender(MessageSenderHandle { sender }))
                 .insert_resource(MessageChannel { receiver });
         }
         app.add_systems(
@@ -41,12 +42,11 @@ impl<M: Message> Plugin for AsyncChannelPlugin<M, MessageMode> {
     }
 }
 
-#[derive(Resource)]
-pub struct MessageSender<M: Message> {
+pub struct MessageSenderHandle<M: Message> {
     pub(crate) sender: RawSender<M>,
 }
 
-impl<M: Message> Clone for MessageSender<M> {
+impl<M: Message> Clone for MessageSenderHandle<M> {
     fn clone(&self) -> Self {
         Self {
             sender: self.sender.clone(),
@@ -54,29 +54,44 @@ impl<M: Message> Clone for MessageSender<M> {
     }
 }
 
-pub struct MessageSenderOps<'a, M: Message>(pub &'a MessageSender<M>);
-
-impl<M: Message> MessageSenderOps<'_, M> {
+impl<M: Message> MessageSenderHandle<M> {
     pub fn send(&self, message: M) -> Result<(), ChannelSendError<M>> {
-        self.0.sender.send(message)
+        self.sender.send(message)
     }
 
     pub fn callback<E>(
         &self,
         map: impl Fn(E) -> M + Send + Sync + 'static,
     ) -> impl Fn(E) + Send + Sync + 'static {
-        let sender = self.0.clone();
+        let sender = self.clone();
         move |event| {
-            let _ = MessageSenderOps(&sender).send(map(event));
+            let _ = sender.send(map(event));
         }
     }
 
     pub fn is_closed(&self) -> bool {
-        self.0.sender.is_closed()
+        self.sender.is_closed()
     }
 
     pub fn bind_waker(&self, waker: Waker) {
-        self.0.sender.bind_custom_waker(waker);
+        self.sender.bind_custom_waker(waker);
+    }
+}
+
+#[derive(Resource)]
+pub struct MessageSender<M: Message>(pub MessageSenderHandle<M>);
+
+impl<M: Message> Clone for MessageSender<M> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<M: Message> Deref for MessageSender<M> {
+    type Target = MessageSenderHandle<M>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
     }
 }
 

@@ -95,7 +95,7 @@ fn project_config(
     mut sessions: Query<(&SessionId, &AcpSessionShared, &mut AcpSessionConfigs)>,
 ) {
     let handled = matches!(
-        vmux_ecs::channel::ChannelReceivedOps(trigger.event()).get(),
+        trigger.event().item.as_ref(),
         Some(
             AcpProjectionEvent::ConfigState(_)
                 | AcpProjectionEvent::SelectedConfig(_)
@@ -106,7 +106,7 @@ fn project_config(
         return;
     }
     let entity = trigger.event().entity;
-    let Some(event) = vmux_ecs::channel::ChannelReceivedMut(trigger.event_mut()).take() else {
+    let Some(event) = trigger.event_mut().item.take() else {
         return;
     };
     let Ok((sid, shared, mut configs)) = sessions.get_mut(entity) else {
@@ -188,7 +188,7 @@ fn project_status(
     mut commands: Commands,
 ) {
     let handled = matches!(
-        vmux_ecs::channel::ChannelReceivedOps(trigger.event()).get(),
+        trigger.event().item.as_ref(),
         Some(
             AcpProjectionEvent::AgentInfo(_)
                 | AcpProjectionEvent::Status(_)
@@ -199,7 +199,7 @@ fn project_status(
         return;
     }
     let entity = trigger.event().entity;
-    let Some(event) = vmux_ecs::channel::ChannelReceivedMut(trigger.event_mut()).take() else {
+    let Some(event) = trigger.event_mut().item.take() else {
         return;
     };
     if let AcpProjectionEvent::Startup(ready) = event {
@@ -255,14 +255,14 @@ fn project_approval(
     mut sessions: Query<(&SessionId, &AcpSessionShared, &mut AcpApprovalState)>,
 ) {
     let handled = matches!(
-        vmux_ecs::channel::ChannelReceivedOps(trigger.event()).get(),
+        trigger.event().item.as_ref(),
         Some(AcpProjectionEvent::ApprovalRequested(_) | AcpProjectionEvent::ApprovalResolved(_))
     );
     if !handled {
         return;
     }
     let entity = trigger.event().entity;
-    let Some(event) = vmux_ecs::channel::ChannelReceivedMut(trigger.event_mut()).take() else {
+    let Some(event) = trigger.event_mut().item.take() else {
         return;
     };
     let Ok((sid, shared, mut approval)) = sessions.get_mut(entity) else {

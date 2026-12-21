@@ -51,7 +51,7 @@ pub use vmux_http::{WebPlugin, WebRequest, WebResponder};
 pub use vmux_job::process::{BoundedOutput, BoundedProcess, BoundedProcessOptions, ProcessError};
 #[cfg(feature = "jobs")]
 pub use vmux_job::{
-    Job, JobOwner, JobOwnerOps, JobPlugin, JobReady, JobRequest, JobResult, JobSet, JobWake,
+    Job, JobOwner, JobOwnership, JobPlugin, JobReady, JobRequest, JobResult, JobSet, JobWake,
 };
 #[cfg(feature = "lsp")]
 pub use vmux_lsp::LspPlugin;

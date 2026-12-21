@@ -89,11 +89,13 @@ impl TryFrom<&str> for PageReadRequestId {
     }
 }
 
-struct PageReadOperationOps<'a>(&'a PageReadOperation);
+trait ReadScrollStep {
+    fn next_scroll_delta(&self, raw: &RawSnapshot) -> Option<i32>;
+}
 
-impl PageReadOperationOps<'_> {
+impl ReadScrollStep for PageReadOperation {
     fn next_scroll_delta(&self, raw: &RawSnapshot) -> Option<i32> {
-        if self.0.step + 1 >= self.0.max_steps {
+        if self.step + 1 >= self.max_steps {
             return None;
         }
         let viewport = raw.viewport.as_ref()?;
@@ -102,7 +104,7 @@ impl PageReadOperationOps<'_> {
         {
             return None;
         }
-        if self.0.last_scroll_y == Some(viewport.scroll_y) {
+        if self.last_scroll_y == Some(viewport.scroll_y) {
             return None;
         }
         let delta = ((viewport.height as f32) * 0.85).round() as i32;
@@ -245,7 +247,7 @@ fn step(
             operation.initial_scroll_y = raw.viewport.as_ref().map(|vp| vp.scroll_y);
         }
         operation.digest.merge_snapshot(&raw);
-        if let Some(delta) = PageReadOperationOps(&operation).next_scroll_delta(&raw) {
+        if let Some(delta) = operation.next_scroll_delta(&raw) {
             operation.last_scroll_y = raw.viewport.as_ref().map(|vp| vp.scroll_y);
             operation.step = operation.step.saturating_add(1);
             responder.scripts.write(PageScriptDispatch {

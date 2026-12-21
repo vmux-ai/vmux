@@ -13,10 +13,10 @@ pub(crate) struct WindowedFrameRect {
 
 impl WindowedFrameRect {
     pub(super) fn from_node(rect: &ComputedNode) -> Option<Self> {
-        if vmux_flex::ComputedNodeOps(rect).is_empty() {
+        if vmux_flex::NodeGeometry::is_empty(rect) {
             return None;
         }
-        let min = vmux_flex::ComputedNodeOps(rect).min();
+        let min = vmux_flex::NodeGeometry::min(rect);
         Some(Self {
             left: min.x,
             top: min.y,

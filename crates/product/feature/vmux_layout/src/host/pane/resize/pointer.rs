@@ -148,9 +148,7 @@ impl ResizeScene<'_, '_> {
                 ) else {
                     continue;
                 };
-                if vmux_flex::ComputedNodeOps(previous).is_empty()
-                    || vmux_flex::ComputedNodeOps(next).is_empty()
-                {
+                if previous.is_empty() || next.is_empty() {
                     continue;
                 }
                 let grip = ResizeGrip::between(split.direction, *previous, *next);
@@ -322,10 +320,7 @@ impl ResizeSizes<'_, '_> {
                 .get(drag.previous)
                 .ok()
                 .zip(scene.layouts.get(drag.next).ok())
-                .filter(|(p, n)| {
-                    !vmux_flex::ComputedNodeOps(p).is_empty()
-                        && !vmux_flex::ComputedNodeOps(n).is_empty()
-                })
+                .filter(|(p, n)| !p.is_empty() && !n.is_empty())
             else {
                 control.commands.entity(entity).remove::<PaneDrag>();
                 if let Ok(mut capture) = control.captures.get_mut(window) {

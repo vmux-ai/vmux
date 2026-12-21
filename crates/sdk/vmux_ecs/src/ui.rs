@@ -72,7 +72,7 @@ fn dispatch(world: &mut World) {
             }) && {
                 let mut query = world.query::<&UiEventPermissions>();
                 query.iter(world).any(|page| {
-                    vmux_api::page::UiPermissionCheck(page).answers_for(&event.page_url)
+                    vmux_api::page::UiPermissionMatch::answers_for(page, &event.page_url)
                 })
             };
             let decoded = UiEvent::<PageReady>::try_from(&event).is_ok();

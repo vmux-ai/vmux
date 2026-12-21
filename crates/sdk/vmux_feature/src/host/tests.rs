@@ -797,7 +797,7 @@ fn the_registered_features_page_permits_its_typed_intents_only_for_its_route() {
         FeatureAssignmentRetireRequest::PERMISSION,
     ] {
         assert!(
-            vmux_api::page::UiPermissionCheck::allows_page(
+            vmux_api::page::UiPagePermissions::allows_page(
                 permissions.iter(),
                 "vmux://features/",
                 event
@@ -805,7 +805,7 @@ fn the_registered_features_page_permits_its_typed_intents_only_for_its_route() {
             "{event}"
         );
         assert!(
-            !vmux_api::page::UiPermissionCheck::allows_page(
+            !vmux_api::page::UiPagePermissions::allows_page(
                 permissions.iter(),
                 "vmux://settings/",
                 event

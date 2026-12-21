@@ -137,16 +137,22 @@ impl BrowserRequestTarget<'_, '_> {
 #[derive(Component, Default)]
 pub(super) struct HistoryGestureCooldown(pub(super) Option<std::time::Instant>);
 
-struct HistoryGestureCooldownMut<'a>(&'a mut HistoryGestureCooldown);
+#[derive(SystemParam)]
+struct HistoryGestures<'w, 's> {
+    cooldowns: Query<'w, 's, &'static mut HistoryGestureCooldown, With<Stack>>,
+}
 
-impl HistoryGestureCooldownMut<'_> {
-    fn accepts(&mut self, now: std::time::Instant) -> bool {
-        if let Some(last) = self.0.0
+impl HistoryGestures<'_, '_> {
+    fn accept(&mut self, stack: Entity, now: std::time::Instant) -> bool {
+        let Ok(mut gesture) = self.cooldowns.get_mut(stack) else {
+            return false;
+        };
+        if let Some(last) = gesture.0
             && now.saturating_duration_since(last) < std::time::Duration::from_millis(650)
         {
             return false;
         }
-        self.0.0 = Some(now);
+        gesture.0 = Some(now);
         true
     }
 }
@@ -179,7 +185,7 @@ fn handle_navigation_requests(
     mut host_history_steps: MessageWriter<HostHistoryStep>,
     mut pane_restarts: MessageWriter<PaneRestartRequest>,
     mut commands: Commands,
-    mut gestures: Query<&mut HistoryGestureCooldown, With<Stack>>,
+    mut gestures: HistoryGestures,
 ) {
     for request in navigation_requests.read() {
         if request.target_kind == NavigationTargetKind::Surface && blocked.contains(request.target)
@@ -202,16 +208,9 @@ fn handle_navigation_requests(
                 request.operation,
                 NavigationOperation::Back | NavigationOperation::Forward
             )
+            && (is_terminal || !gestures.accept(active, std::time::Instant::now()))
         {
-            if is_terminal {
-                continue;
-            }
-            let Ok(mut gesture) = gestures.get_mut(active) else {
-                continue;
-            };
-            if !HistoryGestureCooldownMut(&mut gesture).accepts(std::time::Instant::now()) {
-                continue;
-            }
+            continue;
         }
         match request.operation {
             NavigationOperation::Back => {
@@ -290,13 +289,17 @@ fn handle_open_requests(
         let Some(active) = target.stack(request.origin) else {
             continue;
         };
-        let resolved =
-            super::OpenRequestOps(request).resolved_url(target.startup_url(request.origin));
+        let startup_url = target.startup_url(request.origin);
+        let resolved = [request.url.as_deref(), startup_url]
+            .into_iter()
+            .flatten()
+            .find(|url| !url.is_empty())
+            .unwrap_or_default();
         if resolved.is_empty() {
             continue;
         }
         let resolved =
-            VmuxRoute::canonical(&resolved).unwrap_or_else(|| resolved.trim().to_string());
+            VmuxRoute::canonical(resolved).unwrap_or_else(|| resolved.trim().to_string());
         page_open_requests.write(PageOpenRequest {
             target: PageOpenTarget::Stack(active),
             url: resolved,

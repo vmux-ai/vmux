@@ -7,7 +7,7 @@ use uuid::Uuid;
 use vmux_ecs::Operation;
 use vmux_feature::flag::{Attribute, Context, ContextFailure as Failure, Value};
 use vmux_feature::{InstallationScope, Set};
-use vmux_job::{Job, JobOwner, JobOwnerOps, JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_job::{Job, JobOwner, JobOwnership, JobPlugin, JobRequest, JobResult, JobSet};
 use vmux_path::{AtomicFile, BoundedFile, FileLock};
 
 use super::Configured;
@@ -141,7 +141,7 @@ fn read(
             commands.entity(entity).despawn();
             continue;
         };
-        if !JobOwnerOps(accepted).accepts(Some(owner)) || request.path != location.0 {
+        if !accepted.accepts(Some(owner)) || request.path != location.0 {
             commands.entity(entity).despawn();
             continue;
         }
@@ -236,7 +236,7 @@ fn created(
             commands.entity(entity).despawn();
             continue;
         };
-        if !JobOwnerOps(accepted).accepts(Some(owner)) || request.path != location.0 {
+        if !accepted.accepts(Some(owner)) || request.path != location.0 {
             commands.entity(entity).despawn();
             continue;
         }

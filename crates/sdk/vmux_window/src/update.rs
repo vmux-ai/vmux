@@ -276,7 +276,7 @@ impl UpdateSchedule<'_> {
 }
 
 fn spawn_checker(mut commands: Commands, config: Res<UpdateConfig>) {
-    let (sender, channel) = vmux_ecs::channel::AsyncChannelOps::unbounded();
+    let (sender, channel) = ChannelSender::unbounded();
     commands.spawn((
         Name::new("Update checker"),
         channel,
@@ -308,7 +308,7 @@ fn apply_progress(
     let (mut checker, channel) = checker.into_inner();
     let mut progress_items = Vec::new();
     let mut completions = Vec::new();
-    for event in vmux_ecs::channel::AsyncChannelOps(channel).drain() {
+    for event in channel.drain() {
         match event {
             UpdateEvent::Progress(progress) => progress_items.push(progress),
             UpdateEvent::Done(done) => completions.push(done),
