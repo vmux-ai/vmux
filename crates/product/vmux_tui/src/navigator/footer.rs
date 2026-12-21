@@ -45,30 +45,70 @@ impl NavigatorEntryFormat<'_> {
     }
 }
 
-pub(super) struct NavigatorFooter<'a>(pub(super) &'a FileNavigator);
+pub(super) struct NavigatorFooterCanvas<'a> {
+    pub(super) out: &'a mut String,
+    pub(super) rect: Rect,
+    pub(super) theme: Theme,
+}
 
-impl NavigatorFooter<'_> {
-    pub(super) fn draw_footer(
-        self,
-        out: &mut String,
-        rect: Rect,
-        inner_w: usize,
-        total: usize,
-        theme: Theme,
-    ) {
+impl NavigatorFooterCanvas<'_> {
+    pub(super) fn draw_header(self, nav: &FileNavigator, inner_w: usize) {
+        let theme = self.theme;
+        let rect = self.rect;
+        let p = theme.palette();
+        let mode_label = match &nav.mode {
+            NavigatorMode::Explore => "Files",
+            NavigatorMode::PickProject => "Add Project",
+            NavigatorMode::PickSettingPath { .. } => "Select Path",
+        };
+        let clean_filter = SanitizedTerminalText(&nav.filter).clean();
+        let filter_tag = if nav.filtering {
+            format!(" /{clean_filter}_")
+        } else if !clean_filter.is_empty() {
+            format!(" /{clean_filter}")
+        } else {
+            String::new()
+        };
+        let right = " Esc close ";
+        let path_budget = inner_w
+            .saturating_sub(mode_label.len() + filter_tag.len() + right.len() + 8)
+            .max(8);
+        let dir_raw = nav.current_dir.to_string_lossy();
+        let clean_dir = SanitizedTerminalText(&dir_raw).clean();
+        let dir_text = Theme::fit_title(&clean_dir, path_budget);
+        let raw_title = format!(" ⌕ {mode_label} · {dir_text}{filter_tag} ");
+        let max_title = inner_w.saturating_sub(1 + Theme::display_width(right));
+        let title = Theme::truncate_ellipsis(&raw_title, max_title);
+        let used = 1 + Theme::display_width(&title) + Theme::display_width(right);
+        let fill = inner_w.saturating_sub(used);
+        let _ = write!(
+            self.out,
+            "\x1b[{};{}H{}{}{}{}",
+            rect.y,
+            rect.x,
+            theme.fg_bg(p.primary, p.header, "╭─"),
+            theme.fg_bg_bold(p.fg, p.header, &title),
+            theme.fg_bg(p.primary, p.header, &"─".repeat(fill)),
+            theme.fg_bg(p.muted, p.header, &format!("{right}╮"))
+        );
+    }
+
+    pub(super) fn draw_footer(self, nav: &FileNavigator, inner_w: usize, total: usize) {
+        let theme = self.theme;
+        let rect = self.rect;
         let p = theme.palette();
         let help_y = rect.y + rect.h.saturating_sub(2);
         let bottom_y = rect.y + rect.h.saturating_sub(1);
         let pos = if total == 0 {
             "0/0".to_owned()
         } else {
-            format!("{}/{total}", self.0.selected + 1)
+            format!("{}/{total}", nav.selected + 1)
         };
-        let hidden = if self.0.show_hidden { "on" } else { "off" };
-        let help = if self.0.filtering {
+        let hidden = if nav.show_hidden { "on" } else { "off" };
+        let help = if nav.filtering {
             "Type to filter · Enter apply · Esc clear".to_owned()
         } else {
-            match &self.0.mode {
+            match &nav.mode {
                 NavigatorMode::Explore => {
                     format!(
                         " hjkl/↑↓ move · ↵ open · c cd · p project · . hidden({hidden}) · ~ home · / filter · {pos}"
@@ -89,14 +129,14 @@ impl NavigatorFooter<'_> {
         let right_x = rect.x + rect.w.saturating_sub(1);
         let help_line = theme.header_row(&theme.muted(&help), inner_w);
         let _ = write!(
-            out,
+            self.out,
             "\x1b[{help_y};{}H{}{help_line}\x1b[{help_y};{right_x}H{}",
             rect.x,
             theme.fg_bg(p.primary, p.header, "│"),
             theme.fg_bg(p.primary, p.header, "│")
         );
         let _ = write!(
-            out,
+            self.out,
             "\x1b[{bottom_y};{}H{}",
             rect.x,
             theme.fg_bg(p.primary, p.header, &format!("╰{}╯", "─".repeat(inner_w)))

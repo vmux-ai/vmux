@@ -6,14 +6,14 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::{PageMetadata, UiState};
-use vmux_layout::state::LayoutUiState;
 use vmux_setting::state::SettingsUiState;
 use vmux_setting::{Settings, SettingsPlugin};
 
 use crate::input::DecodedKey;
-use crate::navigator::{FileNavigator, NavigatorMode};
-use crate::render::FrameRenderer;
-use crate::settings::SettingsModal;
+use crate::navigator::{
+    FileNavigator, NavigatorKeyInput, NavigatorMode, NavigatorNavigation, NavigatorPointerInput,
+};
+use crate::settings::{SettingsModal, SettingsPointerInput};
 use crate::theme::{BarPosition, ThemePreset};
 use crate::world::{PaneRect, Rect, SplitAxis};
 
@@ -32,45 +32,6 @@ pub(crate) struct TuiDisplay {
     pub last_render: Instant,
     pub seen_pane: bool,
     pub exit: Option<Result<(), String>>,
-}
-
-pub(crate) struct TuiDisplayLayout<'a>(pub(crate) &'a TuiDisplay);
-
-impl TuiDisplayLayout<'_> {
-    pub(crate) fn workspace_rect(self, ui: &LayoutUiState) -> Rect {
-        let sidebar_open = ui.layout.map(|l| l.side_sheet_open).unwrap_or(true);
-        let header_open = ui.layout.map(|l| l.header_open).unwrap_or(true);
-        FrameRenderer::layout_rects(
-            self.0.cols,
-            self.0.rows,
-            sidebar_open,
-            header_open,
-            self.0.bar_position,
-            self.0.sidebar_width,
-        )
-        .2
-    }
-}
-
-pub(crate) struct TuiModalCloseFlush<'a>(pub(crate) &'a mut TuiDisplay);
-
-impl TuiModalCloseFlush<'_> {
-    pub(crate) fn requeue_tail(
-        self,
-        queue: &mut TuiInputQueue,
-        bytes: &[u8],
-        idx: usize,
-        flush: bool,
-    ) -> bool {
-        if !self.0.modal_closed {
-            return false;
-        }
-        self.0.modal_closed = false;
-        if idx < bytes.len() {
-            queue.chunks.push_front((bytes[idx..].to_vec(), flush));
-        }
-        true
-    }
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -224,8 +185,16 @@ pub(crate) struct PasteBufferPickerModal {
 }
 #[derive(SystemParam)]
 pub(crate) struct TuiModals<'w, 's> {
-    pub(crate) navigators: Query<'w, 's, (Entity, &'static mut FileNavigator)>,
-    pub(crate) settings_modals: Query<'w, 's, (Entity, &'static mut SettingsModal)>,
+    pub(crate) navigators: ParamSet<
+        'w,
+        's,
+        (
+            NavigatorKeyInput<'w, 's>,
+            NavigatorPointerInput<'w, 's>,
+            NavigatorNavigation<'w, 's>,
+        ),
+    >,
+    pub(crate) settings_modals: SettingsPointerInput<'w, 's>,
     pub(crate) settings_entities:
         Query<'w, 's, (Entity, &'static UiState<SettingsUiState>), With<Settings>>,
     pub(crate) space_pickers: Query<'w, 's, (Entity, &'static mut SpacePickerModal)>,
@@ -269,10 +238,10 @@ impl TuiModals<'_, '_> {
         for (entity, _) in &self.space_pickers {
             self.commands.entity(entity).try_despawn();
         }
-        for (entity, _) in &self.navigators {
+        for (entity, _) in &self.navigators.p2().navigators {
             self.commands.entity(entity).try_despawn();
         }
-        for (entity, _) in &self.settings_modals {
+        for (entity, _) in &self.settings_modals.modals {
             self.commands.entity(entity).try_despawn();
         }
         self.ensure_settings_entity();
@@ -289,11 +258,11 @@ impl TuiModals<'_, '_> {
         for (entity, _) in &self.space_pickers {
             self.commands.entity(entity).try_despawn();
         }
-        for (entity, _) in &self.navigators {
+        for (entity, _) in &self.navigators.p2().navigators {
             self.commands.entity(entity).try_despawn();
         }
         if !matches!(mode, NavigatorMode::PickSettingPath { .. }) {
-            for (entity, _) in &self.settings_modals {
+            for (entity, _) in &self.settings_modals.modals {
                 self.commands.entity(entity).try_despawn();
             }
         }
@@ -302,7 +271,7 @@ impl TuiModals<'_, '_> {
     }
 
     pub(crate) fn open_space_picker(&mut self, selected: usize, display: &mut TuiDisplay) {
-        for (entity, _) in &self.settings_modals {
+        for (entity, _) in &self.settings_modals.modals {
             self.commands.entity(entity).try_despawn();
         }
         for (entity, _) in &self.command_prompts {
@@ -322,10 +291,10 @@ impl TuiModals<'_, '_> {
         for (entity, _) in &self.space_pickers {
             self.commands.entity(entity).try_despawn();
         }
-        for (entity, _) in &self.settings_modals {
+        for (entity, _) in &self.settings_modals.modals {
             self.commands.entity(entity).try_despawn();
         }
-        for (entity, _) in &self.navigators {
+        for (entity, _) in &self.navigators.p2().navigators {
             self.commands.entity(entity).try_despawn();
         }
         for (entity, _) in &self.command_prompts {

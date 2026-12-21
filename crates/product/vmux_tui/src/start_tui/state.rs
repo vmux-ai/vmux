@@ -101,43 +101,18 @@ impl StartSession {
             last_service_connected: None,
             dirty: true,
         };
-        if let Some(prompt) = request.initial_prompt.as_ref() {
-            StartSessionMut(&mut session).record_prompt(prompt);
+        if let Some(prompt) = request.initial_prompt.as_deref() {
+            let trimmed = prompt.trim();
+            if !trimmed.is_empty() {
+                session.prompt_history.push(trimmed.to_string());
+                session.messages.push(TranscriptEntry {
+                    kind: TranscriptKind::User,
+                    title: String::new(),
+                    body: trimmed.to_string(),
+                    is_error: false,
+                });
+            }
         }
         session
-    }
-}
-
-pub(crate) struct StartSessionMut<'a>(pub(crate) &'a mut StartSession);
-
-impl StartSessionMut<'_> {
-    pub(crate) fn selected_agent(&self) -> Option<&ConfiguredAgent> {
-        self.0
-            .agents
-            .iter()
-            .find(|agent| agent.id == self.0.selected_agent_id)
-            .or_else(|| self.0.agents.first())
-    }
-
-    pub(crate) fn next_id(&mut self) -> u64 {
-        let id = self.0.next_request_id;
-        self.0.next_request_id = self.0.next_request_id.saturating_add(1);
-        id
-    }
-
-    pub(crate) fn record_prompt(&mut self, text: &str) {
-        let trimmed = text.trim();
-        if trimmed.is_empty() {
-            return;
-        }
-        if self.0.prompt_history.last().map(String::as_str) != Some(trimmed) {
-            self.0.prompt_history.push(trimmed.to_string());
-        }
-        self.0.messages.push(TranscriptEntry {
-            kind: TranscriptKind::User,
-            title: String::new(),
-            body: trimmed.to_string(),
-            is_error: false,
-        });
     }
 }

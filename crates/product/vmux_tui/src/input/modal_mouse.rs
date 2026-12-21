@@ -25,18 +25,17 @@ impl TuiModals<'_, '_> {
             pane_drag.targets.clear();
             return true;
         }
-        if let Ok((nav_entity, mut nav)) = self.navigators.single_mut() {
+        if !self.navigators.p1().navigators.is_empty() {
             sidebar_drag.active = None;
             pane_drag.targets.clear();
             if mouse.button == 64 || mouse.button == 65 {
-                crate::navigator::NavigatorKeys(&mut nav).handle_scroll(if mouse.button == 64 {
-                    -1
-                } else {
-                    1
-                });
+                let delta = if mouse.button == 64 { -1 } else { 1 };
+                self.navigators.p1().handle_scroll(delta);
             } else if mouse.pressed
                 && mouse.button == 0
-                && let Some(action) = crate::navigator::NavigatorClick(&mut nav)
+                && let Some((nav_entity, Some(action))) = self
+                    .navigators
+                    .p1()
                     .handle_click(mouse.col, mouse.row, hits)
             {
                 self.apply_navigator_action(
@@ -50,19 +49,20 @@ impl TuiModals<'_, '_> {
             display.full_clear = true;
             return true;
         }
-        let settings_state = (!self.settings_modals.is_empty()).then(|| self.settings_state());
-        if let Some(state) = settings_state
-            && let Ok((modal_entity, mut modal)) = self.settings_modals.single_mut()
-        {
+        if !self.settings_modals.modals.is_empty() {
+            let state = self.settings_state();
             sidebar_drag.active = None;
             pane_drag.targets.clear();
             if mouse.button == 64 || mouse.button == 65 {
-                crate::settings::SettingsMouse(&mut modal)
-                    .handle_scroll(if mouse.button == 64 { -1 } else { 1 }, &state);
+                let delta = if mouse.button == 64 { -1 } else { 1 };
+                self.settings_modals.handle_scroll(delta, &state);
                 display.full_clear = true;
-            } else if mouse.pressed && mouse.button == 0 {
-                let (close, mutation) = crate::settings::SettingsMouse(&mut modal)
-                    .handle_click(mouse.col, mouse.row, hits, &state);
+            } else if mouse.pressed
+                && mouse.button == 0
+                && let Some((modal_entity, close, mutation)) = self
+                    .settings_modals
+                    .handle_click(mouse.col, mouse.row, hits, &state)
+            {
                 if let Some(mutation) = mutation {
                     self.apply_settings_mutation(mutation, display, boot, projection);
                 }

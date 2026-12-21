@@ -15,8 +15,7 @@ use crate::driver::tui_raster::TuiWindowPresenter;
 use crate::{AgentTuiWindowOpen, ThemePreset, TuiWindowHost, TuiWindowHostMut};
 use input::{TuiPointerState, TuiWindowInputPlugin};
 use raster::{
-    TuiCellMetrics, TuiCellMetricsMut, TuiCellMetricsOps, TuiFramebuffer, TuiGlyphAtlas,
-    TuiGridRenderer,
+    BASE_FONT_PT, TuiCellMetrics, TuiFramebuffer, TuiGlyphAtlas, TuiGridDims, TuiGridRenderer,
 };
 
 mod input;
@@ -91,7 +90,7 @@ fn open_windows(
         let phys_w = (width_logical as f32 * scale) as u32;
         let phys_h = (height_logical as f32 * scale) as u32;
         let metrics = TuiCellMetrics::for_scale(&atlas, scale);
-        let (cols, rows) = TuiCellMetricsOps(&metrics).grid_dims(phys_w, phys_h);
+        let TuiGridDims(cols, rows) = TuiGridDims::from((&metrics, phys_w, phys_h));
         let cwd = request
             .cwd
             .clone()
@@ -148,8 +147,11 @@ fn tick(
         let scale = window.resolution.scale_factor().max(1.0);
         let phys_w = window.resolution.physical_width().max(1);
         let phys_h = window.resolution.physical_height().max(1);
-        TuiCellMetricsMut(&mut metrics).sync_scale(&renderer.atlas, scale);
-        let (cols, rows) = TuiCellMetricsOps(&metrics).grid_dims(phys_w, phys_h);
+        let target_px = (BASE_FONT_PT * scale.clamp(1.0, 4.0)).round();
+        if (metrics.font_size_px - target_px).abs() >= 0.25 {
+            *metrics = TuiCellMetrics::for_scale(&renderer.glyphs.atlas, scale);
+        }
+        let TuiGridDims(cols, rows) = TuiGridDims::from((&*metrics, phys_w, phys_h));
         TuiWindowHostMut(host).resize(cols, rows);
         let changed = TuiWindowHostMut(host).step();
         let resized = framebuffer.presented_size != (phys_w, phys_h);

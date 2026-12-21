@@ -11,24 +11,29 @@ use crate::world::{
     PowerOverlayState, TreeEntry, TreeEntryKind, WorkspaceTreeQuery, WorkspaceWindowQuery,
 };
 
-struct ModalKeyDecoder<'a>(&'a [u8]);
+#[derive(Clone, Copy)]
+struct ModalKeyInput<'a>(&'a [u8]);
 
-impl ModalKeyDecoder<'_> {
-    fn decode(self) -> Option<(u8, usize)> {
-        if let Some(decoded) = CsiInput(self.0).modal_byte() {
-            return Some(decoded);
+impl TryFrom<ModalKeyInput<'_>> for (u8, usize) {
+    type Error = ();
+
+    fn try_from(input: ModalKeyInput<'_>) -> Result<Self, Self::Error> {
+        if let Some(decoded) = CsiInput(input.0).modal_byte() {
+            return Ok(decoded);
         }
-        if let Some(len) = CsiInput(self.0).csi_len() {
-            return Some((0, len));
+        if let Some(len) = CsiInput(input.0).csi_len() {
+            return Ok((0, len));
         }
-        if matches!(self.0, [0x1b, b'O', _, ..]) {
-            return Some((0, 3));
+        if matches!(input.0, [0x1b, b'O', _, ..]) {
+            return Ok((0, 3));
         }
-        self.0
+        input
+            .0
             .first()
             .copied()
             .filter(|b| *b < 0x80)
             .map(|b| (b, 1))
+            .ok_or(())
     }
 }
 
@@ -126,7 +131,7 @@ impl TreePickerHandler<'_, '_> {
             }
             _ => {}
         }
-        let (byte, consumed) = ModalKeyDecoder(bytes).decode().unwrap_or((0, 1));
+        let (byte, consumed) = <(u8, usize)>::try_from(ModalKeyInput(bytes)).unwrap_or((0, 1));
         match byte {
             0x1b | 0x03 | b'q' => {
                 self.commands.entity(entity).try_despawn();
@@ -218,7 +223,7 @@ impl FindWindowHandler<'_, '_> {
             }
             _ => {}
         }
-        let Some((byte, consumed)) = ModalKeyDecoder(bytes).decode() else {
+        let Ok((byte, consumed)) = <(u8, usize)>::try_from(ModalKeyInput(bytes)) else {
             if let Some((event, consumed)) = RawKeyInput(bytes).parse() {
                 if let Some(ch) = event.ch {
                     modal.query.push(ch);
@@ -287,7 +292,7 @@ impl RenameTabHandler<'_, '_> {
         let Ok((entity, mut modal)) = self.modals.single_mut() else {
             return None;
         };
-        let Some((byte, consumed)) = ModalKeyDecoder(bytes).decode() else {
+        let Ok((byte, consumed)) = <(u8, usize)>::try_from(ModalKeyInput(bytes)) else {
             if let Some((event, consumed)) = RawKeyInput(bytes).parse() {
                 if let Some(ch) = event.ch {
                     modal.draft.push(ch);

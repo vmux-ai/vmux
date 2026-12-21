@@ -1,11 +1,14 @@
 use std::path::PathBuf;
 
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::{Entity, Query};
+
 use crate::driver::io::TuiFs;
 use crate::input::CsiInput;
 use crate::render::HitMap;
 
-use super::actions::NavigatorActionsMut;
-use super::browse::NavigatorBrowseMut;
+use super::actions::NavigatorNavigation;
+use super::browse::NavigatorSnapshot;
 use super::{FileNavigator, NavigatorAction, NavigatorMode};
 
 impl FileNavigator {
@@ -17,59 +20,80 @@ impl FileNavigator {
         } else {
             TuiFs::home_dir()
         };
-        let mut nav = Self {
+        let snap = NavigatorSnapshot::load(&dir, false, "", None);
+        Self {
             mode,
             current_dir: dir,
             show_hidden: false,
             filter: String::new(),
             filtering: false,
-            parent_entries: Vec::new(),
-            entries: Vec::new(),
-            selected: 0,
+            parent_entries: snap.parent_entries,
+            entries: snap.entries,
+            selected: snap.selected,
             scroll: 0,
-            preview_lines: Vec::new(),
-            preview_is_dir: false,
-        };
-        NavigatorBrowseMut(&mut nav).reload(None);
-        nav
+            preview_lines: snap.preview.lines,
+            preview_is_dir: snap.preview.is_dir,
+        }
     }
 }
 
-pub struct NavigatorClick<'a>(pub &'a mut FileNavigator);
+#[derive(SystemParam)]
+pub struct NavigatorPointerInput<'w, 's> {
+    pub(crate) navigators: Query<'w, 's, (Entity, &'static mut FileNavigator)>,
+}
 
-impl NavigatorClick<'_> {
-    pub fn handle_click(self, col: u16, row: u16, hits: &HitMap) -> Option<NavigatorAction> {
+impl NavigatorPointerInput<'_, '_> {
+    pub fn handle_scroll(&mut self, delta: i32) -> bool {
+        let Ok((_, mut nav)) = self.navigators.single_mut() else {
+            return false;
+        };
+        NavigatorNavigation::move_selection(&mut nav, if delta < 0 { -3 } else { 3 });
+        true
+    }
+
+    pub fn handle_click(
+        &mut self,
+        col: u16,
+        row: u16,
+        hits: &HitMap,
+    ) -> Option<(Entity, Option<NavigatorAction>)> {
+        let Ok((entity, mut nav)) = self.navigators.single_mut() else {
+            return None;
+        };
         if let Some(modal) = hits.nav_modal_rect
             && !modal.contains(col, row)
         {
-            return Some(NavigatorAction::Close);
+            return Some((entity, Some(NavigatorAction::Close)));
         }
         for &(y, parent_idx) in &hits.nav_parent_rows {
             if y == row && col < hits.nav_center_x {
-                if let Some((_, path, is_dir)) = self.0.parent_entries.get(parent_idx)
+                if let Some((_, path, is_dir)) = nav.parent_entries.get(parent_idx)
                     && *is_dir
                 {
-                    self.0.current_dir = path.clone();
-                    self.0.filter.clear();
-                    NavigatorBrowseMut(self.0).reload(None);
+                    nav.current_dir = path.clone();
+                    nav.filter.clear();
+                    NavigatorNavigation::reload(&mut nav, None);
                 }
-                return None;
+                return Some((entity, None));
             }
         }
         for &(y, vis_idx) in &hits.nav_center_rows {
             if y == row && col >= hits.nav_center_x && col < hits.nav_preview_x {
-                if vis_idx == self.0.selected {
-                    return NavigatorActionsMut(self.0).handle_enter();
+                if vis_idx == nav.selected {
+                    return Some((entity, NavigatorNavigation::enter(&mut nav)));
                 }
-                self.0.selected = vis_idx;
-                NavigatorBrowseMut(self.0).refresh_preview();
-                return None;
+                nav.selected = vis_idx;
+                NavigatorNavigation::refresh_preview(&mut nav);
+                return Some((entity, None));
             }
         }
-        None
+        Some((entity, None))
     }
 
-    pub(super) fn handle_filter_key(self, bytes: &[u8]) -> (usize, Option<NavigatorAction>) {
+    pub(super) fn apply_filter_key(
+        nav: &mut FileNavigator,
+        bytes: &[u8],
+    ) -> (usize, Option<NavigatorAction>) {
         let (byte, consumed) = if let Some(decoded) = CsiInput(bytes).modal_byte() {
             decoded
         } else if let Some(len) = CsiInput(bytes).csi_len() {
@@ -83,32 +107,32 @@ impl NavigatorClick<'_> {
         };
         let changed = match byte {
             0x1b => {
-                self.0.filtering = false;
-                self.0.filter.clear();
+                nav.filtering = false;
+                nav.filter.clear();
                 true
             }
             b'\r' | b'\n' => {
-                self.0.filtering = false;
+                nav.filtering = false;
                 false
             }
             0x15 => {
-                self.0.filter.clear();
+                nav.filter.clear();
                 true
             }
             0x7f | 0x08 => {
-                self.0.filter.pop();
+                nav.filter.pop();
                 true
             }
             0x20..=0x7e => {
-                self.0.filter.push(byte as char);
+                nav.filter.push(byte as char);
                 true
             }
             _ => false,
         };
         if changed {
-            self.0.selected = 0;
-            self.0.scroll = 0;
-            NavigatorBrowseMut(self.0).refresh_preview();
+            nav.selected = 0;
+            nav.scroll = 0;
+            NavigatorNavigation::refresh_preview(nav);
         }
         (consumed, None)
     }

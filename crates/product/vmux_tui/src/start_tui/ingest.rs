@@ -1,13 +1,15 @@
 use bevy::prelude::*;
 use vmux_api::protocol::{
-    AgentRunStatus, ClientMessage, ServiceMessage, SharedEvent, SharedMessage,
+    AcpSessionConfig, AgentRunStatus, ClientMessage, ServiceMessage, SharedEvent, SharedMessage,
 };
 use vmux_ecs::service::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
 
 use super::contract::{
-    PendingApproval, RecentSessionEntry, RunStatusKind, StartPhase, TranscriptEntry, TranscriptKind,
+    ConfigOption, PendingApproval, RecentSessionEntry, RunStatusKind, StartPhase, TranscriptEntry,
+    TranscriptKind,
 };
-use super::state::{StartSession, StartSessionMut};
+use super::protocol::StartSessionSender;
+use super::state::StartSession;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct StartIngestSet;
@@ -27,7 +29,7 @@ impl Plugin for StartIngestPlugin {
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct StartServiceIngest<'w> {
-    requests: MessageWriter<'w, ServiceRequest>,
+    sender: StartSessionSender<'w>,
 }
 
 impl StartServiceIngest<'_> {
@@ -43,11 +45,7 @@ impl StartServiceIngest<'_> {
                 if session.active_session_id.as_deref() != Some(sid.as_str()) {
                     return;
                 }
-                let mut outbound = Vec::new();
-                StartSessionMut(session).apply_configs(configs, &mut outbound);
-                for message in outbound {
-                    self.requests.write(ServiceRequest(message));
-                }
+                self.apply_configs(session, configs);
             }
             ServiceMessage::AcpProposedDiff {
                 sid,
@@ -82,11 +80,51 @@ impl StartServiceIngest<'_> {
             _ => {}
         }
     }
+
+    fn apply_configs(&mut self, session: &mut StartSession, configs: &[AcpSessionConfig]) {
+        session.models.clear();
+        session.modes.clear();
+        for config in configs {
+            let category = config
+                .category
+                .as_deref()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let name = config.name.to_ascii_lowercase();
+            let options: Vec<ConfigOption> = config
+                .values
+                .iter()
+                .map(|v| ConfigOption {
+                    value: v.value.clone(),
+                    name: v.name.clone(),
+                    description: v.description.clone().unwrap_or_default(),
+                })
+                .collect();
+            if category == "model" || name.contains("model") {
+                session.models = options;
+                session.selected_model = config.current_value.clone();
+                session.model_config_id = config.config_id.clone();
+                if let Some(wanted) = session.requested_model.take() {
+                    self.sender
+                        .send_config(session, config.config_id.clone(), wanted);
+                }
+            } else if category == "mode" || name.contains("mode") {
+                session.modes = options;
+                session.selected_mode = config.current_value.clone();
+                session.mode_config_id = config.config_id.clone();
+                if let Some(wanted) = session.requested_mode.take() {
+                    self.sender
+                        .send_config(session, config.config_id.clone(), wanted);
+                }
+            }
+        }
+        session.dirty = true;
+    }
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct StartSessionIngest<'w> {
-    requests: MessageWriter<'w, ServiceRequest>,
+    sender: StartSessionSender<'w>,
 }
 
 impl StartSessionIngest<'_> {
@@ -117,9 +155,7 @@ impl StartSessionIngest<'_> {
         if session.resume_latest && session.active_session_id.is_none() {
             session.resume_latest = false;
             let latest = session.recent_sessions.first().map(|item| item.id.clone());
-            if let Some(spawn) = StartSessionMut(session).spawn_message(latest) {
-                self.requests.write(ServiceRequest(spawn));
-            }
+            self.sender.send_spawn(session, latest);
         }
         session.dirty = true;
     }
@@ -140,15 +176,17 @@ impl StartSessionIngest<'_> {
             session.run_status = RunStatusKind::Streaming;
             let preferred_mode =
                 (!session.selected_mode.is_empty()).then(|| session.selected_mode.clone());
-            self.requests.write(ServiceRequest(ClientMessage::Shared(
-                SharedMessage::AgentInput {
-                    sid: sid.to_string(),
-                    text: prompt,
-                    context: None,
-                    attachments: Vec::new(),
-                    preferred_mode,
-                },
-            )));
+            self.sender
+                .requests
+                .write(ServiceRequest(ClientMessage::Shared(
+                    SharedMessage::AgentInput {
+                        sid: sid.to_string(),
+                        text: prompt,
+                        context: None,
+                        attachments: Vec::new(),
+                        preferred_mode,
+                    },
+                )));
         }
         session.dirty = true;
     }

@@ -283,7 +283,7 @@ impl TuiModals<'_, '_> {
             }
             TuiPromptCommand::Detach => display.exit = Some(Ok(())),
             other => {
-                if let Some(inv) = other.into_invocation() {
+                if let Ok(inv) = CommandInvocation::try_from(other) {
                     command_invocations.write(inv);
                 }
             }

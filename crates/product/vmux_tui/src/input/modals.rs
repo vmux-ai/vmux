@@ -4,7 +4,6 @@ use vmux_ecs::service::ServiceRequest;
 use vmux_setting::SettingsSaveRequest;
 use vmux_space::SpaceConfig;
 
-use crate::navigator::NavigatorKeys;
 use crate::session::{TuiDisplay, TuiModals};
 use crate::world::{BootConfig, LayoutProjection};
 
@@ -37,8 +36,7 @@ impl TuiModals<'_, '_> {
         ) {
             return Some(consumed);
         }
-        if let Ok((nav_entity, mut nav)) = self.navigators.single_mut() {
-            let (consumed, action) = NavigatorKeys(&mut nav).handle_key(bytes);
+        if let Some((nav_entity, consumed, action)) = self.navigators.p0().handle_key(bytes) {
             if let Some(action) = action {
                 self.apply_navigator_action(
                     nav_entity,
@@ -51,9 +49,9 @@ impl TuiModals<'_, '_> {
             display.full_clear = true;
             return Some(consumed);
         }
-        if !self.settings_modals.is_empty() {
+        if !self.settings_modals.modals.is_empty() {
             let state = self.settings_state();
-            if let Ok((modal_entity, mut modal)) = self.settings_modals.single_mut() {
+            if let Ok((modal_entity, mut modal)) = self.settings_modals.modals.single_mut() {
                 let (consumed, close, mutation) =
                     crate::settings::SettingsKeys(&mut modal).close_requested_on_key(bytes, &state);
                 if let Some(mutation) = mutation {
