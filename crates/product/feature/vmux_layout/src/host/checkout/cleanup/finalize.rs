@@ -1,4 +1,3 @@
-use std::os::fd::AsRawFd;
 use std::sync::Arc;
 
 use bevy::prelude::*;
@@ -12,6 +11,7 @@ use super::super::{
 };
 use super::FinalizeSet;
 use crate::driver;
+use crate::platform::{Host, LayoutPlatform};
 
 pub(super) struct FinalizePlugin;
 
@@ -133,7 +133,7 @@ fn reference_results(
             continue;
         }
         let own_pid = std::process::id();
-        let own_fd = directory._directory.as_raw_fd().to_string();
+        let own_fd = Host::file_descriptor_id(&directory._directory);
         let mut pid = None;
         let mut descriptor = None;
         let mut referenced = false;
@@ -152,7 +152,7 @@ fn reference_results(
             } else if let Some(value) = field.strip_prefix('f') {
                 descriptor = Some(value);
             } else if field.starts_with('n') {
-                if pid == Some(own_pid) && descriptor == Some(own_fd.as_str()) {
+                if pid == Some(own_pid) && descriptor.is_some() && descriptor == own_fd.as_deref() {
                     observed_guard = true;
                 } else {
                     referenced = true;

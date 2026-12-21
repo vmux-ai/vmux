@@ -1,9 +1,10 @@
 use bevy::prelude::*;
 use std::fs::Metadata;
-use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 use vmux_ecs::{Cwd, OperationTarget};
 use vmux_git::state::CheckedOutBranch;
+
+use crate::platform::{Host, LayoutPlatform};
 
 #[derive(Component)]
 pub(super) struct Checkout;
@@ -52,10 +53,8 @@ pub(super) struct Identity {
 
 impl Identity {
     pub(super) fn from_metadata(metadata: &Metadata) -> Self {
-        Self {
-            device: metadata.dev(),
-            inode: metadata.ino(),
-        }
+        let (device, inode) = Host::metadata_identity(metadata).unwrap_or((0, 0));
+        Self { device, inode }
     }
 }
 
@@ -63,7 +62,8 @@ pub(super) struct IdentityOps(pub(super) Identity);
 
 impl IdentityOps {
     pub(super) fn matches(self, metadata: &Metadata) -> bool {
-        metadata.is_dir() && self.0.device == metadata.dev() && self.0.inode == metadata.ino()
+        metadata.is_dir()
+            && Host::metadata_identity(metadata) == Some((self.0.device, self.0.inode))
     }
 }
 

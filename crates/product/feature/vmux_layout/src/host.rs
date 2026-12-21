@@ -45,7 +45,6 @@ pub mod toggle;
 pub mod tool;
 pub mod warm_page;
 pub mod window;
-#[cfg(any(target_os = "macos", test))]
 mod window_buttons;
 pub mod workspace_snapshot;
 pub mod workspace_snapshot_publish;

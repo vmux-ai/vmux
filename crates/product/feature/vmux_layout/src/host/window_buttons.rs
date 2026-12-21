@@ -1,8 +1,8 @@
-use bevy::ecs::system::Commands;
+use bevy::ecs::system::{Commands, NonSendMarker};
 use bevy::prelude::*;
 use bevy::window::Window;
-#[cfg(target_os = "macos")]
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+use crate::platform::{Host, LayoutPlatform};
 
 pub(super) struct WindowButtonsPlugin;
 
@@ -10,9 +10,13 @@ impl Plugin for WindowButtonsPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<WindowButtonsEffect>()
             .add_observer(retire_applied_visibility)
-            .add_systems(PostUpdate, project_visibility);
-        #[cfg(target_os = "macos")]
-        app.add_systems(PostUpdate, apply_visibility.after(project_visibility));
+            .add_systems(
+                PostUpdate,
+                (
+                    project_visibility,
+                    apply_visibility.after(project_visibility),
+                ),
+            );
     }
 }
 
@@ -67,91 +71,19 @@ fn retire_applied_visibility(removed: On<Remove<Window>>, mut commands: Commands
         .try_remove::<WindowButtonsApplied>();
 }
 
-#[cfg(target_os = "macos")]
 fn apply_visibility(
     mut effects: MessageReader<WindowButtonsEffect>,
     windows: Query<(), With<Window>>,
     mut commands: Commands,
-    _non_send: bevy::ecs::system::NonSendMarker,
+    _non_send: NonSendMarker,
 ) {
     for effect in effects.read() {
-        if windows.contains(effect.window) && NativeWindowButtons::apply(*effect) {
+        if windows.contains(effect.window)
+            && Host::set_window_buttons_visible(effect.window, effect.visible)
+        {
             commands.entity(effect.window).insert(WindowButtonsApplied {
                 visible: effect.visible,
             });
-        }
-    }
-}
-
-#[cfg(target_os = "macos")]
-struct NativeWindowButtons;
-
-#[cfg(target_os = "macos")]
-impl NativeWindowButtons {
-    fn apply(effect: WindowButtonsEffect) -> bool {
-        bevy::winit::WINIT_WINDOWS.with_borrow(|windows| {
-            let Some(window) = windows.get_window(effect.window) else {
-                return false;
-            };
-            let Ok(handle) = window.window_handle() else {
-                return false;
-            };
-            let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
-                return false;
-            };
-            unsafe {
-                let send_no_args: unsafe extern "C" fn(
-                    *mut libc::c_void,
-                    *const libc::c_void,
-                ) -> *mut libc::c_void = std::mem::transmute(objc_ffi::objc_msgSend as *const ());
-                let send_u64: unsafe extern "C" fn(
-                    *mut libc::c_void,
-                    *const libc::c_void,
-                    u64,
-                ) -> *mut libc::c_void = std::mem::transmute(objc_ffi::objc_msgSend as *const ());
-                let send_bool: unsafe extern "C" fn(
-                    *mut libc::c_void,
-                    *const libc::c_void,
-                    libc::c_schar,
-                ) = std::mem::transmute(objc_ffi::objc_msgSend as *const ());
-                let ns_window =
-                    send_no_args(appkit.ns_view.as_ptr(), objc_ffi::Selector::get(c"window"));
-                if ns_window.is_null() {
-                    return false;
-                }
-                let hidden: libc::c_schar = if effect.visible { 0 } else { 1 };
-                for button_type in 0u64..=2 {
-                    let button = send_u64(
-                        ns_window,
-                        objc_ffi::Selector::get(c"standardWindowButton:"),
-                        button_type,
-                    );
-                    if !button.is_null() {
-                        send_bool(button, objc_ffi::Selector::get(c"setHidden:"), hidden);
-                    }
-                }
-            }
-            true
-        })
-    }
-}
-
-#[cfg(target_os = "macos")]
-mod objc_ffi {
-    unsafe extern "C" {
-        pub fn objc_msgSend(
-            obj: *mut libc::c_void,
-            sel: *const libc::c_void,
-            ...
-        ) -> *mut libc::c_void;
-        fn sel_registerName(name: *const libc::c_char) -> *const libc::c_void;
-    }
-
-    pub(super) struct Selector;
-
-    impl Selector {
-        pub(super) fn get(name: &std::ffi::CStr) -> *const libc::c_void {
-            unsafe { sel_registerName(name.as_ptr()) }
         }
     }
 }

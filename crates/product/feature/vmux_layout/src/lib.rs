@@ -79,3 +79,5 @@ pub mod settings;
 mod driver;
 #[cfg(all(host, feature = "host"))]
 pub mod host;
+#[cfg(feature = "host")]
+mod platform;

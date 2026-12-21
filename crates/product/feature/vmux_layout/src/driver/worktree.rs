@@ -1,19 +1,16 @@
-#[cfg(unix)]
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use vmux_git::worktree::CheckoutInfo;
 use vmux_path::BoundedFile;
 
+use crate::platform::{Host, LayoutPlatform};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PathFingerprint {
     len: u64,
     modified: Option<SystemTime>,
-    #[cfg(unix)]
-    device: u64,
-    #[cfg(unix)]
-    inode: u64,
+    identity: Option<(u64, u64)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,10 +29,7 @@ impl PathFingerprint {
         Some(Self {
             len: metadata.len(),
             modified: metadata.modified().ok(),
-            #[cfg(unix)]
-            device: metadata.dev(),
-            #[cfg(unix)]
-            inode: metadata.ino(),
+            identity: Host::metadata_identity(&metadata),
         })
     }
 }
