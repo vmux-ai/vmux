@@ -8,28 +8,40 @@ use crate::driver::fs::DxFsIo;
 
 #[cfg(any(feature = "ci-syntax", test))]
 pub use cross_crate_system_sets::CrossCrateSystemSetsScanner;
+#[cfg(any(feature = "ci-syntax", test))]
+pub use entity_relationships::EntityRelationshipsScanner;
 pub use forbid_build_script_cfgs::ForbidBuildScriptCfgsScanner;
 pub use forbid_cfg_features::ForbidCfgFeaturesScanner;
 pub use forbid_deps::ForbidDepsScanner;
+pub use forbid_inventory::{ForbidInventoryScanner, InventoryUsageCounts};
 #[cfg(any(feature = "ci-syntax", test))]
 pub use plugin_bootstrap::PluginBootstrapScanner;
 pub use ratchet::{
     BaselineCounts, BaselineSet, Ratchet, RatchetConfig, RatchetOutcome, RatchetViolation,
     RatchetViolationKind,
 };
+#[cfg(any(feature = "ci-syntax", test))]
+pub use resource_hygiene::ResourceHygieneScanner;
 pub use spec::{
-    ArchitectureRule, ArchitectureSpec, CrossCrateSystemSetsRule, ForbidBuildScriptCfgsRule,
-    ForbidCfgFeaturesRule, ForbidDepsRule, LayerKind, LayerMatcher, LayerSpec, RuleSpec,
+    ArchitectureRule, ArchitectureSpec, CrossCrateSystemSetsRule, EntityRelationshipRule,
+    ForbidBuildScriptCfgsRule, ForbidCfgFeaturesRule, ForbidDepsRule, ForbidInventoryRule,
+    LayerKind, LayerMatcher, LayerSpec, ResourceHygieneRule, RuleSpec,
 };
 
 #[cfg(any(feature = "ci-syntax", test))]
 mod cross_crate_system_sets;
+#[cfg(any(feature = "ci-syntax", test))]
+mod entity_relationships;
 mod forbid_build_script_cfgs;
 mod forbid_cfg_features;
 mod forbid_deps;
+mod forbid_inventory;
 #[cfg(any(feature = "ci-syntax", test))]
 mod plugin_bootstrap;
 mod ratchet;
+#[cfg(any(feature = "ci-syntax", test))]
+mod resource_hygiene;
+mod scope;
 mod spec;
 #[cfg(any(feature = "ci-syntax", test))]
 mod syntax;
@@ -191,11 +203,30 @@ impl RuleRunner<'_> {
                     ForbidBuildScriptCfgsScanner::new(self.root, &self.spec.layers, inner)?;
                 Ok(ratchet.evaluate_workspace(self.root, |_| scanner.scan()))
             }
+            ArchitectureRule::ForbidInventory(inner) => {
+                let ratchet =
+                    self.build_ratchet(&inner.rule_id, inner.baseline.as_deref(), inner.retired);
+                let scanner = ForbidInventoryScanner::new(self.root, &self.spec.layers, inner)?;
+                let current = scanner.scan()?;
+                Ok(ratchet.evaluate_counted_workspace(self.root, |_| current))
+            }
             ArchitectureRule::CrossCrateSystemSets(inner) => {
                 let ratchet =
                     self.build_ratchet(&inner.rule_id, inner.baseline.as_deref(), inner.retired);
                 SyntaxRuleDispatch::new(self.root, &self.spec.layers)
-                    .run_cross_crate_system_sets(inner, &ratchet)
+                    .run_architecture_rule(rule, &ratchet)
+            }
+            ArchitectureRule::EntityRelationships(inner) => {
+                let ratchet =
+                    self.build_ratchet(&inner.rule_id, inner.baseline.as_deref(), inner.retired);
+                SyntaxRuleDispatch::new(self.root, &self.spec.layers)
+                    .run_architecture_rule(rule, &ratchet)
+            }
+            ArchitectureRule::ResourceHygiene(inner) => {
+                let ratchet =
+                    self.build_ratchet(&inner.rule_id, inner.baseline.as_deref(), inner.retired);
+                SyntaxRuleDispatch::new(self.root, &self.spec.layers)
+                    .run_architecture_rule(rule, &ratchet)
             }
         }
     }
@@ -242,21 +273,40 @@ impl<'a> SyntaxRuleDispatch<'a> {
     }
 
     #[cfg(any(feature = "ci-syntax", test))]
-    fn run_cross_crate_system_sets(
+    fn run_architecture_rule(
         &self,
-        rule: &CrossCrateSystemSetsRule,
+        rule: &ArchitectureRule,
         ratchet: &Ratchet,
     ) -> Result<RatchetOutcome> {
-        let scanner = CrossCrateSystemSetsScanner::new(self.root, self.layers, rule)?;
-        Ok(ratchet.evaluate_workspace(self.root, |_| scanner.scan()))
+        match rule {
+            ArchitectureRule::CrossCrateSystemSets(inner) => {
+                let scanner = CrossCrateSystemSetsScanner::new(self.root, self.layers, inner)?;
+                Ok(ratchet.evaluate_workspace(self.root, |_| scanner.scan()))
+            }
+            ArchitectureRule::EntityRelationships(inner) => {
+                let scanner = EntityRelationshipsScanner::new(self.root, self.layers, inner)?;
+                Ok(ratchet.evaluate_workspace(self.root, |_| scanner.scan()))
+            }
+            ArchitectureRule::ResourceHygiene(inner) => {
+                let scanner = ResourceHygieneScanner::new(self.root, self.layers, inner)?;
+                Ok(ratchet.evaluate_workspace(self.root, |_| scanner.scan()))
+            }
+            _ => Err("Unsupported syntax architecture rule".into()),
+        }
     }
 
     #[cfg(not(any(feature = "ci-syntax", test)))]
-    fn run_cross_crate_system_sets(
+    fn run_architecture_rule(
         &self,
-        _rule: &CrossCrateSystemSetsRule,
+        rule: &ArchitectureRule,
         _ratchet: &Ratchet,
     ) -> Result<RatchetOutcome> {
-        Err("Rule `CrossCrateSystemSets` requires the `ci-syntax` feature on `vmux_dx`".into())
+        let name = match rule {
+            ArchitectureRule::CrossCrateSystemSets(_) => "CrossCrateSystemSets",
+            ArchitectureRule::EntityRelationships(_) => "EntityRelationships",
+            ArchitectureRule::ResourceHygiene(_) => "ResourceHygiene",
+            _ => "Syntax",
+        };
+        Err(format!("Rule `{name}` requires the `ci-syntax` feature on `vmux_dx`").into())
     }
 }

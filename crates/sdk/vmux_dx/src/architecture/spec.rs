@@ -1,10 +1,12 @@
 use std::collections::BTreeSet;
 use std::str::FromStr;
 
-use globset::{Glob, GlobSet, GlobSetBuilder};
 use serde::{Deserialize, Serialize};
 
 use crate::Result as DxResult;
+
+pub use super::scope::LayerMatcher;
+pub(super) use super::scope::PathScope;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
@@ -98,6 +100,46 @@ pub struct CrossCrateSystemSetsRule {
     pub retired: bool,
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct EntityRelationshipRule {
+    pub rule_id: String,
+    pub crate_globs: Vec<String>,
+    pub layers: Vec<LayerKind>,
+    pub exclude_globs: Vec<String>,
+    pub forbidden_field_names: Vec<String>,
+    pub forbidden_field_suffixes: Vec<String>,
+    pub forbidden_type_names: Vec<String>,
+    pub exempt_derives: Vec<String>,
+    pub baseline: Option<String>,
+    pub retired: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct ResourceHygieneRule {
+    pub rule_id: String,
+    pub crate_globs: Vec<String>,
+    pub layers: Vec<LayerKind>,
+    pub exclude_globs: Vec<String>,
+    pub allowlist: Vec<String>,
+    pub baseline: Option<String>,
+    pub retired: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct ForbidInventoryRule {
+    pub rule_id: String,
+    pub crate_globs: Vec<String>,
+    pub layers: Vec<LayerKind>,
+    pub exclude_globs: Vec<String>,
+    pub check_manifests: bool,
+    pub check_sources: bool,
+    pub baseline: Option<String>,
+    pub retired: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub enum ArchitectureRule {
@@ -106,6 +148,9 @@ pub enum ArchitectureRule {
     ForbidCfgFeatures(ForbidCfgFeaturesRule),
     ForbidBuildScriptCfgs(ForbidBuildScriptCfgsRule),
     CrossCrateSystemSets(CrossCrateSystemSetsRule),
+    EntityRelationships(EntityRelationshipRule),
+    ResourceHygiene(ResourceHygieneRule),
+    ForbidInventory(ForbidInventoryRule),
 }
 
 impl FromStr for ArchitectureSpec {
@@ -258,6 +303,65 @@ impl CrossCrateSystemSetsRule {
     }
 }
 
+impl EntityRelationshipRule {
+    fn validate<'a>(&'a self, seen_ids: &mut BTreeSet<&'a str>) -> DxResult<()> {
+        RuleValidator::new(&self.rule_id, self.baseline.as_deref())
+            .check_id_and_baseline(seen_ids)?;
+        if self
+            .forbidden_field_names
+            .iter()
+            .chain(&self.forbidden_field_suffixes)
+            .chain(&self.forbidden_type_names)
+            .chain(&self.exempt_derives)
+            .any(|name| name.trim().is_empty())
+        {
+            return Err(format!(
+                "EntityRelationships rule `{}` contains an empty field, suffix, type, or derive name",
+                self.rule_id
+            )
+            .into());
+        }
+        LayerMatcher::compile_globs(&self.crate_globs)?;
+        LayerMatcher::compile_globs(&self.exclude_globs)?;
+        Ok(())
+    }
+}
+
+impl ResourceHygieneRule {
+    fn validate<'a>(&'a self, seen_ids: &mut BTreeSet<&'a str>) -> DxResult<()> {
+        RuleValidator::new(&self.rule_id, self.baseline.as_deref())
+            .check_id_and_baseline(seen_ids)?;
+        if self.allowlist.iter().any(|entry| entry.trim().is_empty()) {
+            return Err(format!(
+                "ResourceHygiene rule `{}` contains an empty allowlist entry",
+                self.rule_id
+            )
+            .into());
+        }
+        LayerMatcher::compile_globs(&self.crate_globs)?;
+        LayerMatcher::compile_globs(&self.exclude_globs)?;
+        Ok(())
+    }
+}
+
+impl ForbidInventoryRule {
+    pub fn checks_manifests(&self) -> bool {
+        self.check_manifests || !self.check_sources
+    }
+
+    pub fn checks_sources(&self) -> bool {
+        self.check_sources || !self.check_manifests
+    }
+
+    fn validate<'a>(&'a self, seen_ids: &mut BTreeSet<&'a str>) -> DxResult<()> {
+        RuleValidator::new(&self.rule_id, self.baseline.as_deref())
+            .check_id_and_baseline(seen_ids)?;
+        LayerMatcher::compile_globs(&self.crate_globs)?;
+        LayerMatcher::compile_globs(&self.exclude_globs)?;
+        Ok(())
+    }
+}
+
 impl ArchitectureRule {
     fn validate<'a>(&'a self, seen_ids: &mut BTreeSet<&'a str>) -> DxResult<()> {
         match self {
@@ -266,6 +370,9 @@ impl ArchitectureRule {
             Self::ForbidCfgFeatures(rule) => rule.validate(seen_ids),
             Self::ForbidBuildScriptCfgs(rule) => rule.validate(seen_ids),
             Self::CrossCrateSystemSets(rule) => rule.validate(seen_ids),
+            Self::EntityRelationships(rule) => rule.validate(seen_ids),
+            Self::ResourceHygiene(rule) => rule.validate(seen_ids),
+            Self::ForbidInventory(rule) => rule.validate(seen_ids),
         }
     }
 }
@@ -297,114 +404,5 @@ impl<'a> RuleValidator<'a> {
             .into());
         }
         Ok(())
-    }
-}
-
-pub struct LayerMatcher {
-    sdk: GlobSet,
-    features: GlobSet,
-    apps: GlobSet,
-    drivers: GlobSet,
-    has_any_pattern: bool,
-}
-
-impl LayerMatcher {
-    pub fn new(spec: &LayerSpec) -> DxResult<Self> {
-        let has_any_pattern = !spec.sdk.is_empty()
-            || !spec.features.is_empty()
-            || !spec.apps.is_empty()
-            || !spec.drivers.is_empty();
-        Ok(Self {
-            sdk: Self::compile_globs(&spec.sdk)?,
-            features: Self::compile_globs(&spec.features)?,
-            apps: Self::compile_globs(&spec.apps)?,
-            drivers: Self::compile_globs(&spec.drivers)?,
-            has_any_pattern,
-        })
-    }
-
-    pub fn matches_layer(&self, rel_path: &str, layer: LayerKind) -> bool {
-        let normalized = rel_path.replace('\\', "/");
-        match layer {
-            LayerKind::Sdk => self.sdk.is_match(&normalized),
-            LayerKind::Features => self.features.is_match(&normalized),
-            LayerKind::Apps => self.apps.is_match(&normalized),
-            LayerKind::Drivers => self.drivers.is_match(&normalized),
-        }
-    }
-
-    pub fn matches_any(&self, rel_path: &str, layers: &[LayerKind]) -> bool {
-        if layers.is_empty() {
-            if !self.has_any_pattern {
-                return true;
-            }
-            return [
-                LayerKind::Sdk,
-                LayerKind::Features,
-                LayerKind::Apps,
-                LayerKind::Drivers,
-            ]
-            .into_iter()
-            .any(|layer| self.matches_layer(rel_path, layer));
-        }
-        layers
-            .iter()
-            .any(|layer| self.matches_layer(rel_path, *layer))
-    }
-
-    pub(super) fn compile_globs(patterns: &[String]) -> DxResult<GlobSet> {
-        let mut builder = GlobSetBuilder::new();
-        for raw in patterns {
-            let trimmed = raw.trim().trim_end_matches('/');
-            if trimmed.is_empty() {
-                return Err("Glob pattern must not be empty".into());
-            }
-            builder.add(Glob::new(trimmed)?);
-            if !trimmed.ends_with("/**") {
-                builder.add(Glob::new(&format!("{trimmed}/**"))?);
-            }
-        }
-        Ok(builder.build()?)
-    }
-}
-
-pub(super) struct PathScope {
-    matcher: LayerMatcher,
-    include: GlobSet,
-    exclude: GlobSet,
-    layers: Vec<LayerKind>,
-    has_include: bool,
-    has_exclude: bool,
-}
-
-impl PathScope {
-    pub(super) fn new(
-        layer_spec: &LayerSpec,
-        crate_globs: &[String],
-        layers: &[LayerKind],
-        exclude_globs: &[String],
-    ) -> DxResult<Self> {
-        Ok(Self {
-            matcher: LayerMatcher::new(layer_spec)?,
-            include: LayerMatcher::compile_globs(crate_globs)?,
-            exclude: LayerMatcher::compile_globs(exclude_globs)?,
-            layers: layers.to_vec(),
-            has_include: !crate_globs.is_empty(),
-            has_exclude: !exclude_globs.is_empty(),
-        })
-    }
-
-    pub(super) fn matches(&self, rel_path: &str) -> bool {
-        let normalized = rel_path.replace('\\', "/");
-        if self.has_exclude && self.exclude.is_match(&normalized) {
-            return false;
-        }
-        if !self.has_include && self.layers.is_empty() {
-            return self.matcher.matches_any(&normalized, &[]);
-        }
-        let glob_hit = self.has_include && self.include.is_match(&normalized);
-        let layer_hit =
-            !self.layers.is_empty() && self.matcher.matches_any(&normalized, &self.layers);
-        glob_hit || layer_hit
     }
 }

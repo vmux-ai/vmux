@@ -79,7 +79,7 @@ fn workspace_matches_root_architecture_ron() {
         "root architecture.ron violations:\n{}",
         report.format_summary()
     );
-    assert_eq!(report.outcomes.len(), 12);
+    assert_eq!(report.outcomes.len(), 14);
 }
 
 #[cfg(not(feature = "ci-syntax"))]
@@ -588,6 +588,229 @@ pub fn draw() {
         ".arch/system_sets.baseline",
         "crates/modules/acme_browser/src/lib.rs -> acme_layout::LayoutSyncSet\n\
          crates/modules/acme_browser/src/present.rs -> acme_layout::LayoutPhaseSet\n",
+    );
+    let growth = WorkspaceAuditor::load(repo.root())
+        .expect("load")
+        .with_base_ref("main")
+        .verify()
+        .expect("verify growth");
+    assert!(!growth.is_ok());
+    assert_eq!(growth.violations().len(), 1);
+    assert_eq!(
+        growth.violations()[0].kind,
+        RatchetViolationKind::BaselineGrowth
+    );
+}
+
+#[cfg(feature = "ci-syntax")]
+#[test]
+fn entity_relationships_and_resource_hygiene_reject_regressions_and_baseline_growth() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        "crates/modules/acme_party/src/lib.rs",
+        r#"
+#[derive(Component)]
+pub struct LegacyPartyLink {
+    pub party_id: PartyId,
+}
+
+#[derive(Component, Serialize, Deserialize)]
+pub struct PartyDto {
+    pub party_id: String,
+}
+
+#[derive(Resource, Default)]
+pub struct AllowedEntityIndex {
+    pub slots: EntityHashSet,
+}
+
+#[derive(Resource, Default)]
+pub struct LegacyEntityMap {
+    pub names: HashMap<Entity, String>,
+}
+"#,
+    );
+    repo.write(
+        ".arch/entity_relationships.baseline",
+        "crates/modules/acme_party/src/lib.rs|LegacyPartyLink|party_id\n",
+    );
+    repo.write(
+        ".arch/resource_hygiene.baseline",
+        "crates/modules/acme_party/src/lib.rs|LegacyEntityMap\n",
+    );
+    repo.write(
+        "architecture.ron",
+        r#"
+(
+    layers: (features: ["crates/modules/*"]),
+    baselines_dir: ".arch",
+    architecture_rules: [
+        EntityRelationships((
+            rule_id: "no_party_fk",
+            layers: [Features],
+            forbidden_field_names: ["party_id"],
+            forbidden_type_names: ["String", "PartyId"],
+            baseline: Some("entity_relationships.baseline"),
+            retired: false,
+        )),
+        ResourceHygiene((
+            rule_id: "no_entity_resources",
+            layers: [Features],
+            allowlist: ["crates/modules/acme_party/src/lib.rs|AllowedEntityIndex"],
+            baseline: Some("resource_hygiene.baseline"),
+            retired: false,
+        )),
+    ],
+)
+"#,
+    );
+    repo.init_git_with_base_commit();
+
+    let baseline_ok = WorkspaceAuditor::load(repo.root())
+        .expect("load")
+        .with_base_ref("main")
+        .verify()
+        .expect("verify baseline");
+    assert!(baseline_ok.is_ok(), "{}", baseline_ok.format_summary());
+
+    repo.write(
+        "crates/modules/acme_party/src/extra.rs",
+        r#"
+#[derive(Component)]
+pub struct SneakyLink {
+    pub party_id: String,
+}
+
+#[derive(Resource)]
+pub struct SneakyCache(BTreeSet<Entity>);
+"#,
+    );
+    let regression = WorkspaceAuditor::load(repo.root())
+        .expect("load")
+        .with_base_ref("main")
+        .verify()
+        .expect("verify regression");
+    assert!(!regression.is_ok());
+    assert_eq!(regression.violations().len(), 2);
+    assert!(
+        regression
+            .violations()
+            .iter()
+            .all(|v| v.kind == RatchetViolationKind::NewViolation)
+    );
+
+    repo.write(
+        ".arch/entity_relationships.baseline",
+        "crates/modules/acme_party/src/extra.rs|SneakyLink|party_id\n\
+         crates/modules/acme_party/src/lib.rs|LegacyPartyLink|party_id\n",
+    );
+    repo.write(
+        ".arch/resource_hygiene.baseline",
+        "crates/modules/acme_party/src/extra.rs|SneakyCache\n\
+         crates/modules/acme_party/src/lib.rs|LegacyEntityMap\n",
+    );
+    let growth = WorkspaceAuditor::load(repo.root())
+        .expect("load")
+        .with_base_ref("main")
+        .verify()
+        .expect("verify growth");
+    assert!(!growth.is_ok());
+    assert_eq!(growth.violations().len(), 2);
+    assert!(
+        growth
+            .violations()
+            .iter()
+            .all(|v| v.kind == RatchetViolationKind::BaselineGrowth)
+    );
+}
+
+#[test]
+fn forbid_inventory_manifest_ratchet_rejects_new_dep_and_baseline_growth() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        "crates/modules/acme_legacy/Cargo.toml",
+        r#"
+[package]
+name = "acme_legacy"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+inventory = "0.3"
+"#,
+    );
+    repo.write(
+        "crates/modules/acme_clean/Cargo.toml",
+        r#"
+[package]
+name = "acme_clean"
+version = "0.1.0"
+edition = "2024"
+"#,
+    );
+    repo.write(
+        ".arch/inventory_manifests.baseline",
+        "crates/modules/acme_legacy/Cargo.toml\n",
+    );
+    repo.write(
+        "architecture.ron",
+        r#"
+(
+    layers: (features: ["crates/modules/*"]),
+    baselines_dir: ".arch",
+    architecture_rules: [
+        ForbidInventory((
+            rule_id: "no_inventory_manifests",
+            layers: [Features],
+            check_manifests: true,
+            check_sources: false,
+            baseline: Some("inventory_manifests.baseline"),
+            retired: false,
+        )),
+    ],
+)
+"#,
+    );
+    repo.init_git_with_base_commit();
+
+    let baseline_ok = WorkspaceAuditor::load(repo.root())
+        .expect("load")
+        .with_base_ref("main")
+        .verify()
+        .expect("verify baseline");
+    assert!(baseline_ok.is_ok(), "{}", baseline_ok.format_summary());
+
+    repo.write(
+        "crates/modules/acme_clean/Cargo.toml",
+        r#"
+[package]
+name = "acme_clean"
+version = "0.1.0"
+edition = "2024"
+
+[target.'cfg(unix)'.dependencies]
+reg = { package = "inventory", version = "0.3" }
+"#,
+    );
+    let regression = WorkspaceAuditor::load(repo.root())
+        .expect("load")
+        .with_base_ref("main")
+        .verify()
+        .expect("verify regression");
+    assert!(!regression.is_ok());
+    assert_eq!(regression.violations().len(), 1);
+    assert_eq!(
+        regression.violations()[0].kind,
+        RatchetViolationKind::NewViolation
+    );
+    assert_eq!(
+        regression.violations()[0].key,
+        "crates/modules/acme_clean/Cargo.toml"
+    );
+
+    repo.write(
+        ".arch/inventory_manifests.baseline",
+        "crates/modules/acme_clean/Cargo.toml\ncrates/modules/acme_legacy/Cargo.toml\n",
     );
     let growth = WorkspaceAuditor::load(repo.root())
         .expect("load")
