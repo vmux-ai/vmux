@@ -2,14 +2,13 @@ use crate::settings::{TerminalSettings, TerminalTheme};
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_command::ReadCommandRequests;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::PaneRestartRequest;
 use vmux_ecs::service::{
     ServiceConnected, ServiceDetaching, ServiceMessageSet, ServicePersistent, ServiceRequest,
 };
 use vmux_ecs::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
-use vmux_ecs::{KeyboardOwner, PageMetadata};
+use vmux_ecs::{DomainSet, KeyboardOwner, PageMetadata, PipelinePlugin, PresentSet};
 use vmux_feature::manifest::FeatureManifestOps;
 use vmux_layout::pane::Pane;
 use vmux_layout::stack::Stack;
@@ -32,15 +31,15 @@ pub(super) struct TerminalServicePlugin;
 
 impl Plugin for TerminalServicePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(TerminalUpdatePlugin)
+        app.add_plugins((PipelinePlugin, TerminalUpdatePlugin))
             .add_systems(
                 Update,
                 respond_stack_spawn
                     .in_set(TerminalStackSpawnSet)
                     .after(ServiceMessageSet),
             )
-            .add_systems(Update, respond_spawn.in_set(ReadCommandRequests))
-            .add_systems(Update, forward_pane_restart.after(ReadCommandRequests))
+            .add_systems(Update, respond_spawn.in_set(DomainSet::Domain))
+            .add_systems(PostUpdate, forward_pane_restart.in_set(PresentSet::Layout))
             .add_systems(Update, prewarm.run_if(resource_added::<TerminalSettings>))
             .add_systems(Update, (sync_launch_to_stack, sync_process_to_stack))
             .add_observer(seed_renderer)

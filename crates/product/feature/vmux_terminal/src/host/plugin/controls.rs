@@ -3,10 +3,10 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_cef::prelude::Browsers;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_command::{KeyCombo, Keymap, Modifiers, ReadCommandRequests};
+use vmux_command::{KeyCombo, Keymap, Modifiers};
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
-use vmux_ecs::{KeyboardOwner, PageIdentity, UiStateWrite};
+use vmux_ecs::{DomainSet, KeyboardOwner, PageIdentity, PipelinePlugin, UiStateWrite};
 use vmux_layout::stack::{CloseRequest as StackCloseRequest, FocusRequest, FocusedStack};
 
 use super::bundles::{OscTitleChanged, ProcessExitedEvent, RestartPty};
@@ -24,7 +24,8 @@ pub(super) struct TerminalControlsPlugin;
 
 impl Plugin for TerminalControlsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, apply_osc_title.after(ServiceMessageSet))
+        app.add_plugins(PipelinePlugin)
+            .add_systems(Update, apply_osc_title.after(ServiceMessageSet))
             .add_systems(Update, clear_osc_title_on_exit.after(ServiceMessageSet))
             .add_systems(
                 Update,
@@ -36,7 +37,7 @@ impl Plugin for TerminalControlsPlugin {
                     respawn_pane,
                 )
                     .chain()
-                    .in_set(ReadCommandRequests)
+                    .in_set(DomainSet::Domain)
                     .after(ServiceSyncSet),
             );
     }

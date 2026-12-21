@@ -9,7 +9,7 @@ use crate::AgentSettings;
 use super::acp::registry::RegistryAgent;
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::{TaskPoll, UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{DomainSet, PipelinePlugin, TaskPoll, UiEvent, UiIpcEventPlugin};
 use vmux_session::onboarding::{ChatAuthenticate, ChatCancelSetup};
 use vmux_session::{AgentId, RunState, Session, SessionId};
 
@@ -19,10 +19,13 @@ impl bevy_app::Plugin for OnboardingPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ProvidersChanged>()
             .add_message::<ServiceRequest>()
-            .add_plugins((UiIpcEventPlugin::<(ChatAuthenticate, ChatCancelSetup)>::default(),))
+            .add_plugins((
+                PipelinePlugin,
+                UiIpcEventPlugin::<(ChatAuthenticate, ChatCancelSetup)>::default(),
+            ))
             .add_observer(authenticate)
             .add_observer(cancel)
-            .add_systems(Startup, capture.after(vmux_setting::SettingsLoadSet))
+            .add_systems(PostStartup, capture)
             .add_systems(
                 Update,
                 (
@@ -30,7 +33,7 @@ impl bevy_app::Plugin for OnboardingPlugin {
                     (support, publish).in_set(ProjectionSet),
                 )
                     .chain()
-                    .after(vmux_command::WriteCommandBarSnapshots),
+                    .in_set(DomainSet::Domain),
             );
     }
 }

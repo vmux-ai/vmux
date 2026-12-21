@@ -2,15 +2,14 @@ use crate::Terminal;
 use crate::launch::TerminalLaunch;
 use bevy::prelude::*;
 use vmux_command::CommandBarWorkDirectory;
+use vmux_ecs::{DomainSet, PipelinePlugin};
 
 pub struct SnapshotPlugin;
 
 impl bevy::app::Plugin for SnapshotPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            sync_work_directories.in_set(vmux_command::WriteCommandBarSnapshots),
-        );
+        app.add_plugins(PipelinePlugin)
+            .add_systems(Update, sync_work_directories.in_set(DomainSet::Command));
     }
 }
 

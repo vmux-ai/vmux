@@ -3,22 +3,23 @@ use bevy_ecs::prelude::*;
 #[cfg(test)]
 use vmux_api::protocol::ClientMessage;
 use vmux_api::protocol::SharedMessage;
-use vmux_command::WriteCommandRequests;
 use vmux_ecs::agent::AgentContinuationRequest;
 use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
+use vmux_ecs::{DomainSet, PipelinePlugin};
 use vmux_session::{RunState, SessionId};
 
 pub(super) struct ContinuationPlugin;
 
 impl Plugin for ContinuationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<AgentContinuationRequest>()
+        app.add_plugins(PipelinePlugin)
+            .add_message::<AgentContinuationRequest>()
             .add_message::<ServiceRequest>()
             .add_systems(
                 Update,
                 (queue_continuations, send_continuations)
                     .chain()
-                    .in_set(WriteCommandRequests)
+                    .in_set(DomainSet::Command)
                     .after(ServiceMessageSet),
             );
     }

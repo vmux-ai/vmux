@@ -2,10 +2,10 @@ use crate::host::event::CommandOrigin;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentNotify};
-use vmux_command::WriteCommandRequests;
 use vmux_ecs::agent::AgentRequestReady;
 use vmux_ecs::agent::{AgentCommandResponse, AgentReply};
 use vmux_ecs::service::ServiceMessageSet;
+use vmux_ecs::{DomainSet, PipelinePlugin};
 
 mod operation;
 mod tool_call;
@@ -23,21 +23,25 @@ impl bevy_app::prelude::Plugin for CommandPlugin {
         if !app.is_plugin_added::<vmux_ecs::agent::AgentRequestDispatchPlugin>() {
             app.add_plugins(vmux_ecs::agent::AgentRequestDispatchPlugin);
         }
-        app.add_plugins((operation::OperationPlugin, tool_call::ToolCallPlugin))
-            .add_message::<AgentCommandResponse>()
-            .configure_sets(
-                Update,
-                (CommandSet::ToolCalls, CommandSet::Commands)
-                    .chain()
-                    .in_set(WriteCommandRequests)
-                    .after(ServiceMessageSet),
-            )
-            .add_systems(
-                Update,
-                notify
-                    .in_set(CommandSet::Commands)
-                    .after(vmux_ecs::agent::AgentRequestDispatchSet),
-            );
+        app.add_plugins((
+            PipelinePlugin,
+            operation::OperationPlugin,
+            tool_call::ToolCallPlugin,
+        ))
+        .add_message::<AgentCommandResponse>()
+        .configure_sets(
+            Update,
+            (CommandSet::ToolCalls, CommandSet::Commands)
+                .chain()
+                .in_set(DomainSet::Command)
+                .after(ServiceMessageSet),
+        )
+        .add_systems(
+            Update,
+            notify
+                .in_set(CommandSet::Commands)
+                .after(vmux_ecs::agent::AgentRequestDispatchSet),
+        );
     }
 }
 

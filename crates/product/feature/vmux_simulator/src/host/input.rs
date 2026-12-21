@@ -31,7 +31,7 @@ pub(super) struct SimulatorInputPlugin;
 impl Plugin for SimulatorInputPlugin {
     fn build(&self, app: &mut App) {
         app.configure_sets(
-            Update,
+            PostUpdate,
             (DirectInputSet, ControlInputSet, DispatchInputSet)
                 .chain()
                 .in_set(SimulatorInputSet),
@@ -40,13 +40,13 @@ impl Plugin for SimulatorInputPlugin {
         .add_message::<SimulatorClipboardInputRequest>()
         .add_plugins((SimulatorNativeKeyPlugin, SimulatorControlPlugin))
         .add_systems(
-            Update,
+            PostUpdate,
             (handle_button_requests, handle_clipboard_requests)
                 .chain()
                 .in_set(DirectInputSet),
         )
         .add_systems(
-            Update,
+            PostUpdate,
             (send_clipboard_requests, send_key_requests)
                 .chain()
                 .in_set(DispatchInputSet),

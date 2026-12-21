@@ -2,9 +2,10 @@ use std::str::FromStr;
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
+use vmux_ecs::LayoutStartupSet;
 use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps};
 use vmux_feature::settings::{SettingsSection, SettingsSectionPlugin};
-use vmux_setting::{DefaultShell, MonospaceFont, SettingsLoadSet};
+use vmux_setting::{DefaultShell, MonospaceFont};
 
 use crate::themes::{TerminalColorScheme, TerminalColorSchemes, TerminalColorSchemesManifest};
 
@@ -15,7 +16,7 @@ impl Plugin for TerminalSettingsPlugin {
         app.add_plugins(SettingsSectionPlugin::<TerminalSettings>::default())
             .init_resource::<TerminalColorSchemes>()
             .add_systems(Startup, load_color_schemes)
-            .add_systems(Startup, sync_contracts.after(SettingsLoadSet))
+            .add_systems(Startup, sync_contracts.after(LayoutStartupSet::Window))
             .add_systems(Update, (sync_contracts, sync_close_confirmation));
     }
 }

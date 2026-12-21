@@ -5,7 +5,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_artifact::http::Get;
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{
+    DomainSet, Operation, OperationRetained, OperationState, OperationTarget, PipelinePlugin,
+};
 use vmux_job::{JobRequest, JobResult};
 use vmux_tool::io::{ReadFile, WriteFile};
 
@@ -19,7 +21,8 @@ impl Plugin for RegistryPlugin {
         if !app.is_plugin_added::<vmux_tool::io::ObservationIoPlugin>() {
             app.add_plugins(vmux_tool::io::ObservationIoPlugin);
         }
-        app.add_message::<RefreshRequest>()
+        app.add_plugins(PipelinePlugin)
+            .add_message::<RefreshRequest>()
             .add_systems(PostUpdate, wake)
             .add_systems(PostUpdate, restart.after(vmux_job::JobSet::Cleanup))
             .add_systems(Startup, spawn.after(PolicyLoaded))
@@ -27,8 +30,7 @@ impl Plugin for RegistryPlugin {
                 Update,
                 (request, retire, start, downloaded, cached, written, publish)
                     .chain()
-                    .after(vmux_layout::space::CurrentSpaceSet)
-                    .after(vmux_layout::space::EffectiveStartupSet)
+                    .after(DomainSet::Command)
                     .after(vmux_tool::observation::ObservationSet)
                     .before(vmux_job::JobSet::Submit),
             );

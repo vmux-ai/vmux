@@ -21,7 +21,7 @@ pub(super) struct CoreSimulatorPlugin;
 impl Plugin for CoreSimulatorPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(clear_hardware_keyboard).add_systems(
-            Update,
+            PostUpdate,
             (
                 initialize_hardware_keyboard,
                 ApplyDeferred,

@@ -10,11 +10,10 @@ use stream::StreamServer;
 pub use tool::SimulatorToolPlugin;
 use vmux_ecs::page::{HostedPage, PageReady};
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::{EntityTarget, PageMetadata};
+use vmux_ecs::{EntityTarget, PageMetadata, PipelinePlugin};
 use vmux_ecs::{UiState, UiStatePlugin, UiStateWrite};
-use vmux_input::{NativeKeyClaimSet, NativeKeyInputSet};
 use vmux_layout::stack::{ComputeFocusSet, FocusedStack};
-use vmux_tool::{ToolQueryAppExt, ToolQueryRouteSet};
+use vmux_tool::ToolQueryAppExt;
 
 mod attachment;
 mod bridge;
@@ -102,29 +101,20 @@ impl Plugin for SimulatorPlugin {
                 .plugin()
                 .hosted(HostedPage::subtree(Self::url(), Self::manifest().title)),
         )
+        .add_plugins(PipelinePlugin)
         .add_plugins(UiStatePlugin::<SimulatorUiState>::default())
         .add_plugins(SimulatorToolPlugin)
         .add_plugins(attachment::AttachmentPlugin)
         .configure_sets(
-            Update,
-            (NativeKeyClaimSet, NativeKeyInputSet, SimulatorInputSet).chain(),
-        )
-        .configure_sets(
-            Update,
+            PostUpdate,
             (
-                ToolQueryRouteSet,
                 SimulatorQueryRouteSet,
                 SimulatorToolHandleSet,
                 SimulatorResponseForwardSet,
             )
                 .chain(),
         )
-        .configure_sets(
-            Update,
-            SimulatorInputSet
-                .after(SimulatorFocusSet)
-                .in_set(SimulatorToolHandleSet),
-        )
+        .configure_sets(PostUpdate, SimulatorInputSet.in_set(SimulatorToolHandleSet))
         .add_message::<HardwareButtonRequest>()
         .add_message::<SimulatorClipboardRequest>()
         .add_message::<SimulatorSoftwareKeyboardRequest>()
@@ -167,10 +157,8 @@ impl Plugin for SimulatorPlugin {
                 .after(sync_active_view),
         )
         .add_systems(
-            Update,
-            handle_screenshot_requests
-                .after(sync_active_view)
-                .in_set(SimulatorToolHandleSet),
+            PostUpdate,
+            handle_screenshot_requests.in_set(SimulatorToolHandleSet),
         )
         .add_plugins(bridge::SimulatorQueryBridgePlugin)
         .add_plugins(media::SimulatorMediaPlugin)

@@ -25,7 +25,7 @@ impl Plugin for SimulatorMediaToolsPlugin {
             .add_message::<SimulatorConsoleLogsToolRequest>()
             .add_message::<SimulatorUiConfigToolRequest>()
             .add_systems(
-                Update,
+                PostUpdate,
                 (
                     handle_record_tool,
                     handle_visual_diff_tool,

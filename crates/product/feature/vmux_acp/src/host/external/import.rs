@@ -5,12 +5,12 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::chat::ResumeSession;
 use vmux_api::open_target::{OpenTarget, PaneOpenMode};
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{PageOpenRequest, PageOpenTarget};
+use vmux_ecs::{PageOpenRequest, PageOpenTarget, PipelinePlugin, PresentSet};
 use vmux_layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 use vmux_session::host::SessionView;
 use vmux_session::provider::{
     Destination as ResumeDestination, Entries as ProviderEntries, Import, ImportRequested,
-    Imported, Opened, Opening, Ready as CatalogReady,
+    Imported, Opened, Opening,
 };
 use vmux_session::{
     AgentFamily, AgentId, ProviderKind, ProviderSessionId, ProviderSessionTombstones, Route,
@@ -28,17 +28,18 @@ impl bevy_app::prelude::Plugin for ImportPlugin {
         if !app.is_plugin_added::<vmux_session::provider::ProviderPlugin>() {
             app.add_plugins(vmux_session::provider::ProviderPlugin);
         }
-        app.init_resource::<AgentSettings>()
+        app.add_plugins(PipelinePlugin)
+            .init_resource::<AgentSettings>()
             .add_message::<PageOpenRequest>()
             .add_message::<TabLayoutSpawnRequest>()
             .add_observer(open)
             .add_observer(opening)
             .add_observer(imported)
             .add_systems(
-                Update,
+                PostUpdate,
                 (resume_sources, publish_provider_status)
                     .chain()
-                    .after(CatalogReady),
+                    .in_set(PresentSet::ProjectUi),
             );
     }
 }

@@ -2,10 +2,10 @@ use std::collections::HashSet;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::EntityTarget;
+use vmux_ecs::{EntityTarget, PipelinePlugin, PresentSet};
 use vmux_session::history::{
-    Committed as HistoryCommitted, Read as HistoryRead, Ready as HistoryReady,
-    Received as HistoryReceived, Versions as HistoryVersions,
+    Committed as HistoryCommitted, Read as HistoryRead, Received as HistoryReceived,
+    Versions as HistoryVersions,
 };
 use vmux_session::{SessionId, TranscriptLoading};
 
@@ -21,8 +21,9 @@ pub(super) struct FinishPlugin;
 
 impl bevy_app::prelude::Plugin for FinishPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, finish.in_set(HistoryPhase::Finish))
-            .add_systems(Update, commit.after(HistoryReady));
+        app.add_plugins(PipelinePlugin)
+            .add_systems(Update, finish.in_set(HistoryPhase::Finish))
+            .add_systems(PostUpdate, commit.in_set(PresentSet::Layout));
     }
 }
 

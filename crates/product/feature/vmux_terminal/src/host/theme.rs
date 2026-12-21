@@ -3,6 +3,7 @@ use std::hash::{Hash, Hasher};
 use bevy::prelude::*;
 use bevy_cef::prelude::*;
 use vmux_ecs::page::{HandlesPaneFontZoom, PageReady, PaneFontZoomChange, PaneFontZoomRequest};
+use vmux_ecs::{PipelinePlugin, PresentSet};
 use vmux_setting::SettingsSaveRequest;
 
 use crate::settings::{TerminalSettings, TerminalTheme};
@@ -13,9 +14,11 @@ pub struct TerminalThemePlugin;
 
 impl Plugin for TerminalThemePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(crate::contract::TerminalContractPlugin)
-            .add_systems(Update, font_size.after(vmux_command::ReadCommandRequests))
-            .add_systems(Update, sync.after(font_size));
+        app.add_plugins((PipelinePlugin, crate::contract::TerminalContractPlugin))
+            .add_systems(
+                PostUpdate,
+                (font_size, sync).chain().in_set(PresentSet::ProjectUi),
+            );
     }
 }
 
