@@ -4698,7 +4698,6 @@ dependencies = [
  "vmux_api",
  "vmux_ecs",
  "vmux_feature",
- "vmux_macro",
  "vmux_ui",
 ]
 
@@ -4756,7 +4755,6 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "chrono",
- "inventory",
  "ron",
  "semver",
  "serde",
@@ -4765,6 +4763,18 @@ dependencies = [
  "vmux_api",
  "vmux_ecs",
  "vmux_macro",
+]
+
+[[package]]
+name = "vmux_i18n"
+version = "0.0.35"
+dependencies = [
+ "fluent-bundle",
+ "sys-locale",
+ "tracing",
+ "unic-langid",
+ "vmux_api",
+ "vmux_path",
 ]
 
 [[package]]
@@ -4865,20 +4875,18 @@ version = "0.0.35"
 dependencies = [
  "base64 0.22.1",
  "dioxus",
- "fluent-bundle",
  "gloo-timers",
  "js-sys",
- "libc",
  "rkyv",
  "serde",
  "serde_json",
  "sha2",
- "sys-locale",
  "tokio",
  "tracing",
  "unic-langid",
  "vmux_api",
  "vmux_ecs",
+ "vmux_i18n",
  "vmux_markdown",
 ]
 
