@@ -4,8 +4,8 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
 use vmux_ecs::{
-    Operation, OperationCompleted, OperationPlugin, OperationState, OperationTarget, TaskPlugin,
-    TaskResult, TaskResultMut, TaskResultOps, TaskSet, TaskToken, TaskTokenOps,
+    Operation, OperationCompleted, OperationState, OperationTarget, TaskPlugin, TaskResult,
+    TaskResultMut, TaskResultOps, TaskSet, TaskToken, TaskTokenOps,
 };
 
 use crate::state::{
@@ -20,15 +20,7 @@ pub struct ToolRuntimePlugin;
 
 impl Plugin for ToolRuntimePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<storage::StoragePlugin>() {
-            app.add_plugins(storage::StoragePlugin);
-        }
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
-        if !app.is_plugin_added::<ToolRegistryPlugin>() {
-            app.add_plugins(ToolRegistryPlugin);
-        }
+        app.add_plugins((storage::StoragePlugin, ToolRegistryPlugin));
         #[cfg(host)]
         app.add_plugins((
             tool_inventory::InventoryPlugin,

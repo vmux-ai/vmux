@@ -14,7 +14,7 @@ use vmux_api::command_bar::{
 };
 use vmux_api::open_target::OpenTarget;
 use vmux_ecs::launcher::{LauncherDismissRequest, RendersLauncherPanel, RestoreKeyboardToStack};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{DomainSet, KeyboardOwner, PipelinePlugin};
 use vmux_flex::prelude::*;
 
@@ -36,9 +36,6 @@ pub(super) struct ControllerPlugin;
 
 impl bevy_app::Plugin for ControllerPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_message::<CommandBarToggleRequest>()
             .add_plugins((
                 PipelinePlugin,

@@ -23,10 +23,8 @@ pub(super) struct PopupPlugin;
 
 impl Plugin for PopupPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_browser::PopupWebviewsPlugin>() {
-            app.add_plugins(vmux_browser::PopupWebviewsPlugin);
-        }
-        app.add_message::<OpenRequest>()
+        app.add_plugins(vmux_browser::PopupWebviewsPlugin)
+            .add_message::<OpenRequest>()
             .add_message::<CloseRequest>()
             .add_plugins((
                 UiIpcEventPlugin::<(

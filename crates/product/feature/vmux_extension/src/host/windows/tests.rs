@@ -20,12 +20,15 @@ struct Fixture {
 impl Fixture {
     fn new(model: ExtensionModel) -> Self {
         let mut app = App::new();
-        app.add_plugins(ExtensionWindowsPlugin)
-            .add_message::<popup::OpenRequest>()
-            .add_message::<popup::CloseRequest>()
-            .add_message::<vmux_layout::stack::OpenRequest>()
-            .add_message::<CloseStackRequest>()
-            .add_message::<ExtensionModelEvent>();
+        app.add_plugins((
+            crate::host::method::ExtensionMethodPlugin,
+            ExtensionWindowsPlugin,
+        ))
+        .add_message::<popup::OpenRequest>()
+        .add_message::<popup::CloseRequest>()
+        .add_message::<vmux_layout::stack::OpenRequest>()
+        .add_message::<CloseStackRequest>()
+        .add_message::<ExtensionModelEvent>();
         app.world_mut().spawn(model);
         app.update();
         Self { app }

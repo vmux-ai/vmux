@@ -162,7 +162,7 @@ fn unpack_refuses_download_from_a_replaced_install_context() {
     let staged = directory.path().join("staging/request");
     std::fs::create_dir_all(&staged).unwrap();
     let mut app = App::new();
-    app.add_plugins(crate::CorePlugin);
+    app.add_plugins((vmux_ecs::OperationPlugin, crate::CorePlugin));
     let root = app
         .world_mut()
         .spawn((
@@ -208,7 +208,7 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
     std::fs::create_dir_all(&staged).unwrap();
     std::fs::write(staged.join("download.crx"), "download").unwrap();
     let mut app = App::new();
-    app.add_plugins((crate::CorePlugin, InstallPlugin))
+    app.add_plugins((vmux_ecs::OperationPlugin, crate::CorePlugin, InstallPlugin))
         .add_message::<MaterializeRequest>()
         .add_message::<MaterializeCompleted>();
     let root = app

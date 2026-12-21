@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use vmux_ecs::time::{DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::DeadlinePlugin;
 use vmux_job::blocking::Lane;
 use vmux_job::{BlockingCancellation, Job, JobPlugin};
 use vmux_transport::SingleWorkerRuntime;
@@ -62,9 +62,6 @@ pub(crate) struct CloseRequest {
 
 impl bevy_app::Plugin for TransportPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins((
             JobPlugin::<Open>::default(),
             JobPlugin::<RoundTrip>::default(),

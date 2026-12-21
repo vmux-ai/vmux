@@ -20,10 +20,8 @@ pub struct RemotePlugin;
 
 impl Plugin for RemotePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::RemoteDomainPlugin>() {
-            app.add_plugins(crate::RemoteDomainPlugin);
-        }
-        app.add_message::<EnableRequest>()
+        app.add_plugins(crate::RemoteDomainPlugin)
+            .add_message::<EnableRequest>()
             .add_message::<DisableRequest>()
             .add_message::<ServiceInbound>()
             .add_message::<ServiceRequest>()

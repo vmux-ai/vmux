@@ -9,7 +9,6 @@ use crate::protocol::ApiEvent;
 
 use super::bridge::{ExtensionBridge, ExtensionBridgeServer};
 use super::capability::CapabilityMatrix;
-use super::method::ExtensionMethodPlugin;
 use super::model::ExtensionModelEvent;
 use subscribe::ConformanceWakeScheduler;
 
@@ -38,9 +37,6 @@ impl Plugin for ExtensionBrokerPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        if !app.is_plugin_added::<ExtensionMethodPlugin>() {
-            app.add_plugins(ExtensionMethodPlugin);
-        }
         app.add_message::<BridgeFatalReply>()
             .add_message::<ResendPendingEvents>()
             .add_plugins((

@@ -13,7 +13,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins(CorePlugin);
+        app.add_plugins((vmux_ecs::OperationPlugin, CorePlugin));
         let mut index = Index::default();
         let mut entry = ExtEntry {
             id: PACKAGE_ID.into(),

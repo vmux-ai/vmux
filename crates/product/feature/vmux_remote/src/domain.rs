@@ -15,9 +15,6 @@ pub enum RemoteDomainSet {
 
 impl Plugin for RemoteDomainPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_feature::FeaturePlugin>() {
-            app.add_plugins(vmux_feature::FeaturePlugin);
-        }
         app.add_plugins(vmux_feature::manifest::FeaturePlugin::<crate::Feature>::default())
             .add_systems(
                 Update,
@@ -130,7 +127,7 @@ mod tests {
     impl Fixture {
         fn new(path: Option<&std::path::Path>) -> Self {
             let mut app = App::new();
-            app.add_plugins(RemoteDomainPlugin)
+            app.add_plugins((vmux_feature::FeaturePlugin, RemoteDomainPlugin))
                 .init_resource::<Observed>()
                 .add_systems(Update, consume.after(LiveDecisionSet));
             let provider = app

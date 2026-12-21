@@ -146,6 +146,7 @@ impl McpHarness {
             .insert_resource(CliWake::current())
             .add_plugins((
                 FeaturePlugin::<crate::Feature>::default(),
+                vmux_tool::ToolRegistryPlugin,
                 McpPlugin,
                 SampleToolPlugin,
             ));

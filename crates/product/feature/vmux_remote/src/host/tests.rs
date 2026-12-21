@@ -12,7 +12,11 @@ struct Fixture {
 impl Fixture {
     fn new(requested: bool) -> Self {
         let mut app = App::new();
-        app.add_plugins(RemotePlugin);
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_feature::FeaturePlugin,
+            RemotePlugin,
+        ));
         let runtime = app
             .world_mut()
             .spawn((

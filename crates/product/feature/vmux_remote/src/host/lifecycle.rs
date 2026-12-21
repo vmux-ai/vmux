@@ -10,7 +10,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use vmux_api::remote::{Live, RemotePhase, RemoteRequest};
-use vmux_ecs::time::{Clock, Deadline, DeadlineOps, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlineOps, DeadlinePlugin};
 use vmux_ecs::{JobWake, TaskPoll, UiEvent};
 use vmux_feature::flag::Decision;
 use vmux_service::pairing::PreparedPairing;
@@ -22,9 +22,6 @@ pub(super) struct RemoteLifecyclePlugin;
 
 impl Plugin for RemoteLifecyclePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(DeadlinePlugin::<RegistrationPollDeadline>::default())
             .add_observer(request)
             .add_systems(

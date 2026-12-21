@@ -125,7 +125,7 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins((CorePlugin, AccessPlugin));
+            app.add_plugins((vmux_ecs::OperationPlugin, CorePlugin, AccessPlugin));
             let mut entry = ExtEntry {
                 id: ID.into(),
                 name: "Example".into(),

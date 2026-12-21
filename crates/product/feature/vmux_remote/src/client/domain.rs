@@ -13,16 +13,12 @@ pub struct RemoteClientDomainPlugin;
 
 impl Plugin for RemoteClientDomainPlugin {
     fn build(&self, app: &mut BevyApp) {
-        if !app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>() {
-            app.add_plugins(vmux_ecs::PrimitivesPlugin);
-        }
-        if !app.is_plugin_added::<vmux_ecs::OperationPlugin>() {
-            app.add_plugins(vmux_ecs::OperationPlugin);
-        }
-        if !app.is_plugin_added::<NavigationPlugin<MobileScreenRoute>>() {
-            app.add_plugins(NavigationPlugin::<MobileScreenRoute>::default());
-        }
-        app.configure_sets(
+        app.add_plugins((
+            vmux_ecs::PrimitivesPlugin,
+            vmux_ecs::OperationPlugin,
+            NavigationPlugin::<MobileScreenRoute>::default(),
+        ))
+        .configure_sets(
             PreUpdate,
             (
                 AdmitSet,

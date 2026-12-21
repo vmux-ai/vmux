@@ -33,7 +33,7 @@ struct Fixture {
 impl Fixture {
     fn new(popup: Option<&str>) -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, crate::CorePlugin))
+        app.add_plugins((MinimalPlugins, vmux_ecs::OperationPlugin, crate::CorePlugin))
             .add_message::<WindowResized>()
             .add_message::<vmux_browser::WebviewLoadCompleted>()
             .add_message::<ExtensionModelEvent>()
@@ -43,7 +43,11 @@ impl Fixture {
             .init_resource::<bevy_cef::prelude::IpcEventRawBuffer>()
             .init_resource::<Navigations>()
             .add_observer(navigate)
-            .add_plugins((ExtensionWindowsPlugin, PopupPlugin));
+            .add_plugins((
+                crate::host::method::ExtensionMethodPlugin,
+                ExtensionWindowsPlugin,
+                PopupPlugin,
+            ));
         let window = app
             .world_mut()
             .spawn((

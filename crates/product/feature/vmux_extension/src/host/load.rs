@@ -362,7 +362,7 @@ mod tests {
         .unwrap();
         let index = FileStore::read(root.path()).unwrap();
         let mut app = App::new();
-        app.add_plugins(CorePlugin);
+        app.add_plugins((vmux_ecs::OperationPlugin, CorePlugin));
         let owner = app
             .world_mut()
             .spawn((Root(root.path().to_path_buf()), Seed(Ok(index))))

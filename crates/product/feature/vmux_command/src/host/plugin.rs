@@ -24,21 +24,22 @@ pub struct CommandPlugin;
 
 impl Plugin for CommandPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<CommandRuntimePlugin>() {
-            app.add_plugins(CommandRuntimePlugin);
-        }
-        app.add_plugins((PipelinePlugin, vmux_runner::WinitWakePlugin))
-            .init_resource::<Settle>()
-            .add_agent_request::<AgentInvokeCommand>()
-            .add_plugins((UiStatePlugin, crate::CommandToolPlugin))
-            .add_observer(resolve)
-            .add_systems(Update, invoke.after(AgentRequestRouteSet))
-            .add_systems(
-                Update,
-                log.after(DomainSet::Command)
-                    .before(DispatchCommandInvocations),
-            )
-            .add_systems(Last, wake);
+        app.add_plugins((
+            CommandRuntimePlugin,
+            PipelinePlugin,
+            vmux_runner::WinitWakePlugin,
+        ))
+        .init_resource::<Settle>()
+        .add_agent_request::<AgentInvokeCommand>()
+        .add_plugins((UiStatePlugin, crate::CommandToolPlugin))
+        .add_observer(resolve)
+        .add_systems(Update, invoke.after(AgentRequestRouteSet))
+        .add_systems(
+            Update,
+            log.after(DomainSet::Command)
+                .before(DispatchCommandInvocations),
+        )
+        .add_systems(Last, wake);
     }
 }
 

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{JobWake, Uuid as Id};
 use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
 
@@ -23,9 +23,6 @@ pub(super) struct TransferPlugin;
 
 impl bevy_app::Plugin for TransferPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins((
             DeadlinePlugin::<SyncPause>::default(),
             DeadlinePlugin::<DiscoverySyncPause>::default(),

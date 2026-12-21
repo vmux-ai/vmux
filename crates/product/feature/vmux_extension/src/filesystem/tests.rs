@@ -38,7 +38,7 @@ impl ManualStore {
     fn new(directory: &Path, snapshot: Index) -> Self {
         FileStore::write(directory, &snapshot).unwrap();
         let mut app = App::new();
-        app.add_plugins(CorePlugin);
+        app.add_plugins((vmux_ecs::OperationPlugin, CorePlugin));
         let root = app
             .world_mut()
             .spawn((Root(directory.to_path_buf()), crate::Seed(Ok(snapshot))))
@@ -100,7 +100,7 @@ impl Host {
     fn new(directory: &Path) -> Self {
         let (sender, wake) = mpsc::channel();
         let mut app = App::new();
-        app.add_plugins((CorePlugin, FilesystemPlugin))
+        app.add_plugins((vmux_ecs::OperationPlugin, CorePlugin, FilesystemPlugin))
             .insert_resource(JobWake(Arc::new(HostWake(sender)).into()));
         let root = app.world_mut().spawn(Root(directory.to_path_buf())).id();
         Self { app, root, wake }

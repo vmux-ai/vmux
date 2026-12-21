@@ -36,9 +36,7 @@ pub struct ExtensionPlugin;
 
 impl Plugin for ExtensionPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<ExtensionToolPlugin>() {
-            app.add_plugins(ExtensionToolPlugin);
-        }
+        app.add_plugins(ExtensionToolPlugin);
 
         assert!(
             app.is_plugin_added::<CorePlugin>(),
@@ -128,6 +126,7 @@ impl Plugin for ExtensionPlugin {
                 bridge::ExtensionBridgePlugin::new(profile, registrations),
                 access::AccessPlugin,
                 bridge_page::ExtensionBridgePagePlugin,
+                method::ExtensionMethodPlugin,
                 broker::ExtensionBrokerPlugin,
                 project::ExtensionProjectPlugin,
                 tabs::ExtensionTabsPlugin,

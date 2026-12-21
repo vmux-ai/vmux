@@ -87,17 +87,21 @@ impl CapturedPaletteOutputs {
 
     fn app() -> App {
         let mut app = App::new();
-        app.add_plugins(bevy_app::TaskPoolPlugin::default())
-            .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
-            .add_plugins(PalettePlugin)
-            .add_observer(Self::capture_invoke)
-            .add_observer(Self::capture_open)
-            .add_observer(Self::capture_prompt)
-            .add_observer(Self::capture_switch)
-            .add_observer(Self::capture_ex)
-            .add_observer(Self::capture_pick)
-            .add_observer(Self::capture_attach)
-            .add_observer(Self::capture_dismiss);
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::time::TimePlugin,
+            crate::CommandRuntimePlugin,
+        ))
+        .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
+        .add_plugins(PalettePlugin)
+        .add_observer(Self::capture_invoke)
+        .add_observer(Self::capture_open)
+        .add_observer(Self::capture_prompt)
+        .add_observer(Self::capture_switch)
+        .add_observer(Self::capture_ex)
+        .add_observer(Self::capture_pick)
+        .add_observer(Self::capture_attach)
+        .add_observer(Self::capture_dismiss);
         app
     }
 }
