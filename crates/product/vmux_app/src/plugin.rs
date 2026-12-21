@@ -79,6 +79,8 @@ pub enum VmuxPlugin {
     Annotation(vmux_annotation::AnnotationPlugin),
     #[plugin(feature = "terminal", desktop, requires(layout_runtime, service))]
     Terminal(vmux_terminal::TerminalPlugin),
+    #[plugin(feature = "knowledge", desktop, requires(runtime))]
+    Knowledge(vmux_knowledge::KnowledgePlugin),
     #[plugin(feature = "editor", desktop, requires(layout_runtime, project, lsp))]
     Editor(vmux_editor::EditorPlugin),
     #[plugin(feature = "extension", desktop, requires(browser, extension_core))]
@@ -101,8 +103,6 @@ pub enum VmuxPlugin {
         requires(command, editor, history, knowledge, service, session, space, terminal)
     )]
     Acp(vmux_acp::AcpPlugin),
-    #[plugin(feature = "knowledge", desktop, requires(runtime))]
-    Knowledge(vmux_knowledge::KnowledgePlugin),
     #[plugin(feature = "history", desktop, requires(runtime))]
     History(vmux_history::HistoryPlugin),
     #[plugin(feature = "container", desktop, requires(layout_runtime))]

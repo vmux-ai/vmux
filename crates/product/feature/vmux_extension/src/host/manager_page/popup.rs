@@ -23,8 +23,7 @@ pub(super) struct PopupPlugin;
 
 impl Plugin for PopupPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_browser::PopupWebviewsPlugin)
-            .add_message::<OpenRequest>()
+        app.add_message::<OpenRequest>()
             .add_message::<CloseRequest>()
             .add_plugins((
                 UiIpcEventPlugin::<(
@@ -42,6 +41,13 @@ impl Plugin for PopupPlugin {
                 Update,
                 (open, close, dispose).chain().after(WindowRequestSet),
             );
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<vmux_browser::PopupWebviewsPlugin>(),
+            "PopupPlugin requires vmux_browser::PopupWebviewsPlugin"
+        );
     }
 }
 

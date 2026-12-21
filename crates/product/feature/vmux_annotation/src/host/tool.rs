@@ -17,10 +17,8 @@ pub struct AnnotationToolPlugin;
 
 impl Plugin for AnnotationToolPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<FeaturePlugin<crate::Feature>>() {
-            app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        }
-        app.add_tool_query::<AgentAnnotationList>()
+        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
+            .add_tool_query::<AgentAnnotationList>()
             .add_tool_query::<AgentAnnotationAdd>()
             .add_tool_query::<AgentAnnotationResolve>()
             .add_message::<super::capture::AnnotationCaptureRequest>()

@@ -57,12 +57,6 @@ pub(super) struct ChatHostPlugin;
 #[cfg(host)]
 impl Plugin for ChatHostPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::QueuePlugin>() {
-            app.add_plugins(crate::QueuePlugin);
-        }
-        if !app.is_plugin_added::<vmux_ecs::OperationPlugin>() {
-            app.add_plugins(vmux_ecs::OperationPlugin);
-        }
         app.add_plugins((
             AgentProjectionPlugin,
             StartPlugin,

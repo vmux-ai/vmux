@@ -1,15 +1,9 @@
 crates/product/feature/vmux_acp/src/remote.rs|RemoteRequestPlugin|vmux_ecs::OperationPlugin
-crates/product/feature/vmux_annotation/src/host/intake.rs|IntakePlugin|CommandRuntimePlugin
-crates/product/feature/vmux_annotation/src/host/tool.rs|AnnotationToolPlugin|FeaturePlugin<crate::Feature>
-crates/product/feature/vmux_knowledge/src/host/index.rs|KnowledgeIndexPlugin|KnowledgeGraphPlugin
 crates/product/feature/vmux_knowledge/src/rename.rs|KnowledgeRenamePlugin|crate::KnowledgeGraphPlugin
 crates/product/feature/vmux_layout/src/host/archive.rs|ArchivePlugin|CommandRuntimePlugin
 crates/product/feature/vmux_layout/src/host/checkout.rs|CheckoutPlugin|OperationPlugin
 crates/product/feature/vmux_layout/src/host/hosted_page/routing.rs|HostedPagePlugin|PagePlugin
-crates/product/feature/vmux_session/src/host/session.rs|ChatHostPlugin|crate::QueuePlugin
-crates/product/feature/vmux_session/src/host/session.rs|ChatHostPlugin|vmux_ecs::OperationPlugin
 crates/product/feature/vmux_tool/src/runtime.rs|ToolRuntimePlugin|io::ObservationIoPlugin
-crates/product/vmux_browser/src/host/authentication.rs|AuthenticationPlugin|crate::PopupWebviewsPlugin
 crates/sdk/vmux_ecs/src/agent/routing.rs|AgentRequestRoutePlugin<T>|AgentRequestDispatchPlugin
 crates/sdk/vmux_ecs/src/operation.rs|OperationPlugin|TimePlugin
 crates/sdk/vmux_ecs/src/page.rs|PagePlugin|crate::address::AddressPlugin

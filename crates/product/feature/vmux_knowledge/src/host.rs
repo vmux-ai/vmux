@@ -18,6 +18,7 @@ impl Plugin for KnowledgePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(vmux_ecs::page::PageManifestOps(&Self::manifest()).plugin())
             .add_plugins((
+                crate::KnowledgeGraphPlugin,
                 crate::KnowledgeToolPlugin,
                 agent::KnowledgeAgentPlugin,
                 index::KnowledgeIndexPlugin,
