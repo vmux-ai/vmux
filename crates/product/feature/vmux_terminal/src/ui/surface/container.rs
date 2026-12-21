@@ -17,62 +17,9 @@ use vmux_ui::matrix_rain::MatrixRain;
 use vmux_ui::prompt_ghost::PromptGhost;
 
 use super::row::{TerminalExcerpt, TerminalRow};
-use super::{
-    CONTAINER_ID, MEASURE_COLS, MEASURE_ROWS, Viewport, handle_mouse_button, handle_mouse_move,
-    handle_scroll, handle_wheel, key_context, localized_terminal_title, locate_container,
-    theme_style,
-};
+use super::{ContainerLocator, MouseInput, TerminalTitle, ThemeStyle, Viewport, ViewportScroll};
 use crate::event::{TermCursor, TermSelectionRange, TermThemeEvent};
 use crate::ui::state::{TerminalRowState, TerminalState};
-
-pub(super) struct ThemeStyle(pub(super) TermThemeEvent);
-
-impl ThemeStyle {
-    pub(super) fn css(&self) -> String {
-        let t = &self.0;
-        let mut s = if t.follow_app_theme {
-            "--term-fg:var(--foreground);--term-bg:var(--background);--term-cursor:var(--foreground);".to_string()
-        } else {
-            let [fr, fg, fb] = t.foreground.components();
-            let [br, bg, bb] = t.background.components();
-            let [cr, cg, cb] = t.cursor.components();
-            format!(
-                "--term-fg:rgb({fr},{fg},{fb});--term-bg:rgb({br},{bg},{bb});--term-cursor:rgb({cr},{cg},{cb});"
-            )
-        };
-        for (i, color) in t.ansi.iter().enumerate() {
-            let [r, g, b] = color.components();
-            s.push_str(&format!("--ansi-{i}:rgb({r},{g},{b});"));
-        }
-        if !t.font_family.is_empty() {
-            let escaped = Self::escape_css_string(&t.font_family);
-            if !escaped.is_empty() {
-                s.push_str(&format!("font-family:\"{escaped}\",var(--font-mono);"));
-            }
-        }
-        if t.font_size > 0.0 {
-            s.push_str(&format!("font-size:{}px;", t.font_size));
-        }
-        if t.line_height > 0.0 {
-            s.push_str(&format!("line-height:{};", t.line_height));
-        }
-        s
-    }
-
-    fn escape_css_string(value: &str) -> String {
-        let mut out = String::with_capacity(value.len());
-        for ch in value.chars() {
-            if ch.is_control() {
-                continue;
-            }
-            if ch == '\\' || ch == '"' {
-                out.push('\\');
-            }
-            out.push(ch);
-        }
-        out
-    }
-}
 
 #[component]
 pub(super) fn ViewportSizing(viewport: Signal<Viewport>, padding: f64) -> Element {
@@ -106,11 +53,14 @@ pub fn Page() -> Element {
     let key_highlight_open = highlight_open;
     let key_highlight_query = highlight_query.clone();
     let keys = use_key_claim(Unclaimed::Forwards, move || {
-        key_context((terminal.alt)(), (terminal.copy_mode)())
+        Viewport::key_context((terminal.alt)(), (terminal.copy_mode)())
     });
 
     let theme: Option<TermThemeEvent> = (terminal.theme)();
-    let theme_style = theme_style(theme.clone());
+    let theme_style = theme
+        .clone()
+        .map(|theme| ThemeStyle(theme).css())
+        .unwrap_or_default();
     let cursor_style = theme
         .as_ref()
         .map(|t| t.cursor_style)
@@ -123,12 +73,17 @@ pub fn Page() -> Element {
     } else {
         "overflow-auto"
     };
-    let _ = localized_terminal_title(&(terminal.raw_title)());
+    let _ = TerminalTitle((terminal.raw_title)()).localized();
+    let locator = ContainerLocator {
+        container,
+        theme: terminal.theme,
+        viewport,
+    };
 
     rsx! {
         ViewportSizing { viewport, padding }
         div {
-            id: CONTAINER_ID,
+            id: Viewport::CONTAINER_ID,
             "data-vmux-initial-scroll": if passthrough { "0" } else { "bottom" },
             "data-vmux-follow-scroll": (following() && !passthrough).to_string(),
             "data-vmux-preserve-scroll": "auto",
@@ -137,7 +92,7 @@ pub fn Page() -> Element {
             style: "{theme_style}{cell_style}",
             onmounted: move |e: Event<MountedData>| async move {
                 container.set(Some(e.data()));
-                locate_container(container, terminal.theme, viewport);
+                locator.locate();
                 if let Err(error) = e.data().set_focus(true).await {
                     tracing::warn!("focusing the terminal failed: {error:?}");
                 }
@@ -146,9 +101,11 @@ pub fn Page() -> Element {
                 if let Ok(size) = event.get_border_box_size() {
                     viewport.write().container_resized((size.width, size.height), padding);
                 }
-                locate_container(container, terminal.theme, viewport);
+                locator.locate();
             },
-            onmousedown: move |e: Event<MouseData>| handle_mouse_button(&viewport(), &e, padding, true),
+            onmousedown: move |e: Event<MouseData>| {
+                MouseInput { viewport: viewport(), padding }.button(&e, true);
+            },
             onkeydown: move |e: Event<KeyboardData>| {
                 if keys.command(&e).is_some() {
                     keys.on_keydown(&e, |_| false);
@@ -186,23 +143,23 @@ pub fn Page() -> Element {
                 }
                 keys.on_keydown(&e, |_| false);
             },
-            onmouseup: move |e: Event<MouseData>| handle_mouse_button(&viewport(), &e, padding, false),
+            onmouseup: move |e: Event<MouseData>| {
+                MouseInput { viewport: viewport(), padding }.button(&e, false);
+            },
             onmousemove: move |e: Event<MouseData>| {
-                handle_mouse_move(&viewport(), &e, padding, &mut last_mouse_cell);
+                MouseInput { viewport: viewport(), padding }.motion(&e, &mut last_mouse_cell);
             },
             oncontextmenu: move |e: Event<MouseData>| e.prevent_default(),
             onwheel: move |e: Event<WheelData>| {
                 if (terminal.alt)() || (terminal.copy_mode)() || (terminal.mouse)() {
                     e.prevent_default();
-                    handle_wheel(&viewport(), &e, padding, &mut wheel_accum);
+                    ViewportScroll { viewport: viewport(), padding }.wheel(&e, &mut wheel_accum);
                 }
             },
             onscroll: move |e: Event<ScrollData>| {
                 if !((terminal.alt)() || (terminal.copy_mode)() || (terminal.mouse)()) {
-                    handle_scroll(
-                        &viewport(),
+                    ViewportScroll { viewport: viewport(), padding }.scroll(
                         &e,
-                        padding,
                         (terminal.total_rows)(),
                         (terminal.first_row)(),
                         terminal.rows.read().len() as u32,
@@ -259,7 +216,7 @@ fn TerminalSurfaceBody(
         0.0
     };
     let spacer_h = content_h + bottom_pad;
-    let measure_text = vec!["X".repeat(MEASURE_COLS); MEASURE_ROWS].join("\n");
+    let measure_text = vec!["X".repeat(Viewport::MEASURE_COLS); Viewport::MEASURE_ROWS].join("\n");
     let base_rows = rows();
     let history = total_rows().saturating_sub(u32::from(screen_rows()));
     let service_error = service_error.read().clone();
@@ -392,8 +349,8 @@ fn TerminalSurfaceBody(
             onresize: move |e: Event<ResizeData>| {
                 if let Ok(size) = e.get_border_box_size() {
                     viewport.write().cell_measured((
-                        size.width / MEASURE_COLS as f64,
-                        size.height / MEASURE_ROWS as f64,
+                        size.width / Viewport::MEASURE_COLS as f64,
+                        size.height / Viewport::MEASURE_ROWS as f64,
                     ));
                 }
             },

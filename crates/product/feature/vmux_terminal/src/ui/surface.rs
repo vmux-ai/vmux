@@ -28,23 +28,6 @@ mod row;
 )]
 pub(crate) struct TerminalPage;
 
-const CONTAINER_ID: &str = "term-container";
-const MEASURE_COLS: usize = 80;
-const MEASURE_ROWS: usize = 8;
-#[rustfmt::skip]
-const _TW_SAFELIST: &[&str] = &[
-    "text-ansi-0",  "text-ansi-1",  "text-ansi-2",  "text-ansi-3",
-    "text-ansi-4",  "text-ansi-5",  "text-ansi-6",  "text-ansi-7",
-    "text-ansi-8",  "text-ansi-9",  "text-ansi-10", "text-ansi-11",
-    "text-ansi-12", "text-ansi-13", "text-ansi-14", "text-ansi-15",
-    "bg-ansi-0",  "bg-ansi-1",  "bg-ansi-2",  "bg-ansi-3",
-    "bg-ansi-4",  "bg-ansi-5",  "bg-ansi-6",  "bg-ansi-7",
-    "bg-ansi-8",  "bg-ansi-9",  "bg-ansi-10", "bg-ansi-11",
-    "bg-ansi-12", "bg-ansi-13", "bg-ansi-14", "bg-ansi-15",
-    "text-term-bg", "bg-term-fg",
-    "border-ansi-1",
-];
-
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Viewport {
     cell: (f64, f64),
@@ -53,6 +36,23 @@ struct Viewport {
 }
 
 impl Viewport {
+    const CONTAINER_ID: &'static str = "term-container";
+    const MEASURE_COLS: usize = 80;
+    const MEASURE_ROWS: usize = 8;
+    #[rustfmt::skip]
+    const _TW_SAFELIST: &'static [&'static str] = &[
+        "text-ansi-0",  "text-ansi-1",  "text-ansi-2",  "text-ansi-3",
+        "text-ansi-4",  "text-ansi-5",  "text-ansi-6",  "text-ansi-7",
+        "text-ansi-8",  "text-ansi-9",  "text-ansi-10", "text-ansi-11",
+        "text-ansi-12", "text-ansi-13", "text-ansi-14", "text-ansi-15",
+        "bg-ansi-0",  "bg-ansi-1",  "bg-ansi-2",  "bg-ansi-3",
+        "bg-ansi-4",  "bg-ansi-5",  "bg-ansi-6",  "bg-ansi-7",
+        "bg-ansi-8",  "bg-ansi-9",  "bg-ansi-10", "bg-ansi-11",
+        "bg-ansi-12", "bg-ansi-13", "bg-ansi-14", "bg-ansi-15",
+        "text-term-bg", "bg-term-fg",
+        "border-ansi-1",
+    ];
+
     fn cell_at(&self, at: ClientPoint, padding: f64) -> Option<(u16, u16)> {
         let (cw, ch) = self.cell;
         if cw <= 0.0 || ch <= 0.0 {
@@ -90,6 +90,17 @@ impl Viewport {
         }
     }
 
+    fn key_context(alt: bool, copy_mode: bool) -> Vec<String> {
+        let mut context = vec!["terminal".to_string()];
+        if alt {
+            context.push("terminal.alt".to_string());
+        }
+        if copy_mode {
+            context.push("terminal.copy-mode".to_string());
+        }
+        context
+    }
+
     fn announce(&self, padding: f64) -> bool {
         let (cw, ch) = self.cell;
         if cw <= 0.0
@@ -114,271 +125,291 @@ impl Viewport {
     }
 }
 
-fn key_context(alt: bool, copy_mode: bool) -> Vec<String> {
-    let mut context = vec!["terminal".to_string()];
-    if alt {
-        context.push("terminal.alt".to_string());
-    }
-    if copy_mode {
-        context.push("terminal.copy-mode".to_string());
-    }
-    context
-}
-
-fn locate_container(
+#[derive(Clone, Copy)]
+struct ContainerLocator {
     container: Signal<Option<Rc<MountedData>>>,
     theme: Memo<Option<TermThemeEvent>>,
-    mut viewport: Signal<Viewport>,
-) {
-    spawn(async move {
-        let Some(element) = container() else {
-            return;
-        };
-        for _ in 0..16 {
-            if let Ok(rect) = element.get_client_rect().await {
-                let padding = theme.peek().as_ref().map(|t| t.padding).unwrap_or(4.0) as f64;
-                let mut view = viewport.write();
-                if view.container_resized((rect.size.width, rect.size.height), padding) {
-                    view.origin = (rect.origin.x, rect.origin.y);
-                    return;
+    viewport: Signal<Viewport>,
+}
+
+impl ContainerLocator {
+    fn locate(mut self) {
+        spawn(async move {
+            let Some(element) = (self.container)() else {
+                return;
+            };
+            for _ in 0..16 {
+                if let Ok(rect) = element.get_client_rect().await {
+                    let padding =
+                        self.theme.peek().as_ref().map(|t| t.padding).unwrap_or(4.0) as f64;
+                    let mut view = self.viewport.write();
+                    if view.container_resized((rect.size.width, rect.size.height), padding) {
+                        view.origin = (rect.origin.x, rect.origin.y);
+                        return;
+                    }
                 }
+                vmux_ui::platform::Platform::sleep(32).await;
             }
-            vmux_ui::platform::Platform::sleep(32).await;
-        }
-    });
-}
-
-fn handle_mouse_button(viewport: &Viewport, e: &Event<MouseData>, padding: f64, pressed: bool) {
-    if let Some((col, row)) = viewport.cell_at(e.client_coordinates(), padding) {
-        emit_mouse(
-            trigger_button_id(e),
-            col,
-            row,
-            modifier_bits(e.modifiers()),
-            pressed,
-            false,
-        );
+        });
     }
 }
 
-fn handle_mouse_move(
-    viewport: &Viewport,
-    e: &Event<MouseData>,
+struct ThemeStyle(TermThemeEvent);
+
+impl ThemeStyle {
+    fn css(&self) -> String {
+        let t = &self.0;
+        let mut s = if t.follow_app_theme {
+            "--term-fg:var(--foreground);--term-bg:var(--background);--term-cursor:var(--foreground);".to_string()
+        } else {
+            let [fr, fg, fb] = t.foreground.components();
+            let [br, bg, bb] = t.background.components();
+            let [cr, cg, cb] = t.cursor.components();
+            format!(
+                "--term-fg:rgb({fr},{fg},{fb});--term-bg:rgb({br},{bg},{bb});--term-cursor:rgb({cr},{cg},{cb});"
+            )
+        };
+        for (i, color) in t.ansi.iter().enumerate() {
+            let [r, g, b] = color.components();
+            s.push_str(&format!("--ansi-{i}:rgb({r},{g},{b});"));
+        }
+        if !t.font_family.is_empty() {
+            let escaped = Self::escape_css_string(&t.font_family);
+            if !escaped.is_empty() {
+                s.push_str(&format!("font-family:\"{escaped}\",var(--font-mono);"));
+            }
+        }
+        if t.font_size > 0.0 {
+            s.push_str(&format!("font-size:{}px;", t.font_size));
+        }
+        if t.line_height > 0.0 {
+            s.push_str(&format!("line-height:{};", t.line_height));
+        }
+        s
+    }
+
+    fn escape_css_string(value: &str) -> String {
+        let mut out = String::with_capacity(value.len());
+        for ch in value.chars() {
+            if ch.is_control() {
+                continue;
+            }
+            if ch == '\\' || ch == '"' {
+                out.push('\\');
+            }
+            out.push(ch);
+        }
+        out
+    }
+}
+
+struct TerminalTitle(String);
+
+impl TerminalTitle {
+    fn localized(&self) -> String {
+        if self.0 == "Terminal" {
+            translate("command-terminal")
+        } else if let Some(detail) = self
+            .0
+            .strip_prefix("Terminal (")
+            .and_then(|value| value.strip_suffix(')'))
+        {
+            translate_with(
+                "command-terminal-path",
+                &[("path", TranslationValue::String(detail))],
+            )
+        } else {
+            self.0.clone()
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct MouseInput {
+    viewport: Viewport,
     padding: f64,
-    last_mouse_cell: &mut Signal<(i32, i32)>,
-) {
-    if let Some((col, row)) = viewport.cell_at(e.client_coordinates(), padding) {
-        let last = (*last_mouse_cell)();
-        if col as i32 == last.0 && row as i32 == last.1 {
+}
+
+impl MouseInput {
+    fn button(self, e: &Event<MouseData>, pressed: bool) {
+        if let Some((col, row)) = self.viewport.cell_at(e.client_coordinates(), self.padding) {
+            let button = match e.trigger_button() {
+                Some(MouseButton::Primary) => 0,
+                Some(MouseButton::Auxiliary) => 1,
+                Some(MouseButton::Secondary) => 2,
+                _ => 0,
+            };
+            Self::emit(button, col, row, e.modifiers(), pressed, false);
+        }
+    }
+
+    fn motion(self, e: &Event<MouseData>, last_mouse_cell: &mut Signal<(i32, i32)>) {
+        if let Some((col, row)) = self.viewport.cell_at(e.client_coordinates(), self.padding) {
+            let last = (*last_mouse_cell)();
+            if col as i32 == last.0 && row as i32 == last.1 {
+                return;
+            }
+            last_mouse_cell.set((col as i32, row as i32));
+            let held = e.held_buttons();
+            let button = if held.contains(MouseButton::Primary) {
+                0
+            } else if held.contains(MouseButton::Auxiliary) {
+                1
+            } else if held.contains(MouseButton::Secondary) {
+                2
+            } else {
+                3
+            };
+            Self::emit(button, col, row, e.modifiers(), true, true);
+        }
+    }
+
+    fn emit(button: u8, col: u16, row: u16, mods: Modifiers, pressed: bool, moving: bool) {
+        let mut modifiers = 0u8;
+        if mods.contains(Modifiers::CONTROL) {
+            modifiers |= MOD_CTRL;
+        }
+        if mods.contains(Modifiers::ALT) {
+            modifiers |= MOD_ALT;
+        }
+        if mods.contains(Modifiers::SHIFT) {
+            modifiers |= MOD_SHIFT;
+        }
+        if mods.contains(Modifiers::META) {
+            modifiers |= MOD_SUPER;
+        }
+        let _ = send(&TermMouseEvent {
+            button,
+            col,
+            row,
+            modifiers,
+            pressed,
+            moving,
+        });
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ViewportScroll {
+    viewport: Viewport,
+    padding: f64,
+}
+
+impl ViewportScroll {
+    fn wheel(self, e: &Event<WheelData>, wheel_accum: &mut Signal<f64>) {
+        let (_, ch) = self.viewport.cell;
+        let line_px = if ch > 0.0 { ch } else { 16.0 };
+        let px = match e.data().delta() {
+            WheelDelta::Pixels(delta) => delta.y,
+            WheelDelta::Lines(delta) => delta.y * line_px,
+            WheelDelta::Pages(delta) => delta.y * line_px * 3.0,
+        };
+        let total = (*wheel_accum)() + px;
+        let notches = (total / line_px).trunc();
+        wheel_accum.set(total - notches * line_px);
+        let count = (notches as i32).clamp(-10, 10);
+        if count == 0 {
             return;
         }
-        last_mouse_cell.set((col as i32, row as i32));
-        emit_mouse(
-            held_button_id(e),
-            col,
-            row,
-            modifier_bits(e.modifiers()),
-            true,
-            true,
-        );
-    }
-}
-
-fn theme_style(theme: Option<TermThemeEvent>) -> String {
-    theme
-        .map(|theme| container::ThemeStyle(theme).css())
-        .unwrap_or_default()
-}
-
-fn handle_wheel(
-    viewport: &Viewport,
-    e: &Event<WheelData>,
-    padding: f64,
-    wheel_accum: &mut Signal<f64>,
-) {
-    let (_, ch) = viewport.cell;
-    let line_px = if ch > 0.0 { ch } else { 16.0 };
-    let px = match e.data().delta() {
-        WheelDelta::Pixels(delta) => delta.y,
-        WheelDelta::Lines(delta) => delta.y * line_px,
-        WheelDelta::Pages(delta) => delta.y * line_px * 3.0,
-    };
-    let total = (*wheel_accum)() + px;
-    let notches = (total / line_px).trunc();
-    wheel_accum.set(total - notches * line_px);
-    let count = (notches as i32).clamp(-10, 10);
-    if count == 0 {
-        return;
-    }
-    if let Some((col, row)) = viewport.cell_at(e.client_coordinates(), padding) {
-        let button = if count < 0 { 64 } else { 65 };
-        let modifiers = modifier_bits(e.modifiers());
-        for _ in 0..count.unsigned_abs() {
-            emit_mouse(button, col, row, modifiers, true, false);
+        if let Some((col, row)) = self.viewport.cell_at(e.client_coordinates(), self.padding) {
+            let button = if count < 0 { 64 } else { 65 };
+            let modifiers = e.modifiers();
+            for _ in 0..count.unsigned_abs() {
+                MouseInput::emit(button, col, row, modifiers, true, false);
+            }
         }
     }
-}
 
-fn handle_scroll(
-    viewport: &Viewport,
-    e: &Event<ScrollData>,
-    padding: f64,
-    total_rows: u32,
-    loaded_first: u32,
-    loaded_len: u32,
-    following: &mut Signal<bool>,
-    last_scroll_req: &mut Signal<u32>,
-) {
-    let (_, ch) = viewport.cell;
-    if ch <= 0.0 {
-        return;
-    }
-    let scrolled = e.scroll_top();
-    let visible = e.client_height() as f64;
-    let vis_first = (((scrolled - padding) / ch).floor()).max(0.0) as u32;
-    let vis_rows = (visible / ch).ceil() as u32 + 1;
-    let follow = e.scroll_height() as f64 - scrolled - visible <= ch.max(2.0) + 1.0;
-    if follow != *following.peek() {
-        following.set(follow);
-        last_scroll_req.set(if follow { u32::MAX } else { vis_first });
-        let _ = send(&TermScrollEvent {
-            top_row: vis_first,
-            follow,
-        });
+    fn scroll(
+        self,
+        e: &Event<ScrollData>,
+        total_rows: u32,
+        loaded_first: u32,
+        loaded_len: u32,
+        following: &mut Signal<bool>,
+        last_scroll_req: &mut Signal<u32>,
+    ) {
+        let (_, ch) = self.viewport.cell;
+        if ch <= 0.0 {
+            return;
+        }
+        let scrolled = e.scroll_top();
+        let visible = e.client_height() as f64;
+        let vis_first = (((scrolled - self.padding) / ch).floor()).max(0.0) as u32;
+        let vis_rows = (visible / ch).ceil() as u32 + 1;
+        let follow = e.scroll_height() as f64 - scrolled - visible <= ch.max(2.0) + 1.0;
+        if follow != *following.peek() {
+            following.set(follow);
+            last_scroll_req.set(if follow { u32::MAX } else { vis_first });
+            let _ = send(&TermScrollEvent {
+                top_row: vis_first,
+                follow,
+            });
+            if follow {
+                return;
+            }
+        }
         if follow {
             return;
         }
-    }
-    if follow {
-        return;
-    }
-    let trigger = (vis_rows as f32 * EDGE_TRIGGER_K).ceil() as u32;
-    if ScrollWindow::new(total_rows, vis_first, vis_rows).needs_refetch(
-        loaded_first,
-        loaded_len,
-        trigger,
-    ) && (*last_scroll_req)() != vis_first
-    {
-        last_scroll_req.set(vis_first);
-        let _ = send(&TermScrollEvent {
-            top_row: vis_first,
-            follow: false,
-        });
+        let trigger = (vis_rows as f32 * EDGE_TRIGGER_K).ceil() as u32;
+        if ScrollWindow::new(total_rows, vis_first, vis_rows).needs_refetch(
+            loaded_first,
+            loaded_len,
+            trigger,
+        ) && (*last_scroll_req)() != vis_first
+        {
+            last_scroll_req.set(vis_first);
+            let _ = send(&TermScrollEvent {
+                top_row: vis_first,
+                follow: false,
+            });
+        }
     }
 }
 
-fn localized_terminal_title(title: &str) -> String {
-    if title == "Terminal" {
-        translate("command-terminal")
-    } else if let Some(detail) = title
-        .strip_prefix("Terminal (")
-        .and_then(|value| value.strip_suffix(')'))
-    {
-        translate_with(
-            "command-terminal-path",
-            &[("path", TranslationValue::String(detail))],
-        )
-    } else {
-        title.to_string()
-    }
-}
-
-fn trigger_button_id(e: &Event<MouseData>) -> u8 {
-    match e.trigger_button() {
-        Some(MouseButton::Primary) => 0,
-        Some(MouseButton::Auxiliary) => 1,
-        Some(MouseButton::Secondary) => 2,
-        _ => 0,
-    }
-}
-
-fn held_button_id(e: &Event<MouseData>) -> u8 {
-    let held = e.held_buttons();
-    if held.contains(MouseButton::Primary) {
-        0
-    } else if held.contains(MouseButton::Auxiliary) {
-        1
-    } else if held.contains(MouseButton::Secondary) {
-        2
-    } else {
-        3
-    }
-}
-
-fn modifier_bits(mods: Modifiers) -> u8 {
-    let mut m = 0u8;
-    if mods.contains(Modifiers::CONTROL) {
-        m |= MOD_CTRL;
-    }
-    if mods.contains(Modifiers::ALT) {
-        m |= MOD_ALT;
-    }
-    if mods.contains(Modifiers::SHIFT) {
-        m |= MOD_SHIFT;
-    }
-    if mods.contains(Modifiers::META) {
-        m |= MOD_SUPER;
-    }
-    m
-}
-
-fn emit_mouse(button: u8, col: u16, row: u16, modifiers: u8, pressed: bool, moving: bool) {
-    let _ = send(&TermMouseEvent {
-        button,
-        col,
-        row,
-        modifiers,
-        pressed,
-        moving,
-    });
-}
-
-fn span_contains_col(span: &TermSpan, col: u16) -> bool {
-    let end_col = if span.grid_cols > 0 {
-        span.col + span.grid_cols
-    } else {
-        span.col + span.text.chars().count() as u16
-    };
-    col >= span.col && col < end_col
-}
-
-fn row_selection_cols(
-    selection: &Option<TermSelectionRange>,
+#[derive(Clone, Copy)]
+struct RowSelection {
+    range: Option<TermSelectionRange>,
     doc_row: u32,
     history: u32,
     total_cols: u16,
-) -> Option<(usize, usize)> {
-    let sel = selection.as_ref()?;
-    let row = u16::try_from(doc_row.checked_sub(history)?).ok()?;
-    let (lo_row, hi_row) = (
-        sel.start_row.min(sel.end_row),
-        sel.start_row.max(sel.end_row),
-    );
-    if row < lo_row || row > hi_row {
-        return None;
+}
+
+impl RowSelection {
+    fn cols(self) -> Option<(usize, usize)> {
+        let sel = self.range?;
+        let row = u16::try_from(self.doc_row.checked_sub(self.history)?).ok()?;
+        let (lo_row, hi_row) = (
+            sel.start_row.min(sel.end_row),
+            sel.start_row.max(sel.end_row),
+        );
+        if row < lo_row || row > hi_row {
+            return None;
+        }
+        let (sr, sc, er, ec) = if sel.is_block {
+            (
+                lo_row,
+                sel.start_col.min(sel.end_col),
+                hi_row,
+                sel.start_col.max(sel.end_col),
+            )
+        } else if (sel.start_row, sel.start_col) <= (sel.end_row, sel.end_col) {
+            (sel.start_row, sel.start_col, sel.end_row, sel.end_col)
+        } else {
+            (sel.end_row, sel.end_col, sel.start_row, sel.start_col)
+        };
+        let (start, end_exclusive) = if sel.is_block || sr == er {
+            (sc as usize, ec as usize + 1)
+        } else if row == sr {
+            (sc as usize, self.total_cols as usize)
+        } else if row == er {
+            (0, ec as usize + 1)
+        } else {
+            (0, self.total_cols as usize)
+        };
+        (end_exclusive > start).then_some((start, end_exclusive))
     }
-    let (sr, sc, er, ec) = if sel.is_block {
-        (
-            lo_row,
-            sel.start_col.min(sel.end_col),
-            hi_row,
-            sel.start_col.max(sel.end_col),
-        )
-    } else if (sel.start_row, sel.start_col) <= (sel.end_row, sel.end_col) {
-        (sel.start_row, sel.start_col, sel.end_row, sel.end_col)
-    } else {
-        (sel.end_row, sel.end_col, sel.start_row, sel.start_col)
-    };
-    let (start, end_exclusive) = if sel.is_block || sr == er {
-        (sc as usize, ec as usize + 1)
-    } else if row == sr {
-        (sc as usize, total_cols as usize)
-    } else if row == er {
-        (0, ec as usize + 1)
-    } else {
-        (0, total_cols as usize)
-    };
-    (end_exclusive > start).then_some((start, end_exclusive))
 }
 
 pub(super) struct SpanCursorRange<'a>(pub(super) &'a TermSpan);
@@ -515,9 +546,36 @@ mod tests {
             end_row: 1,
             is_block: false,
         });
-        assert_eq!(row_selection_cols(&selection, 1, 100, 80), None);
-        assert_eq!(row_selection_cols(&selection, 101, 100, 80), Some((2, 6)));
-        assert_eq!(row_selection_cols(&selection, 65_537, 0, 80), None);
+        assert_eq!(
+            RowSelection {
+                range: selection,
+                doc_row: 1,
+                history: 100,
+                total_cols: 80,
+            }
+            .cols(),
+            None
+        );
+        assert_eq!(
+            RowSelection {
+                range: selection,
+                doc_row: 101,
+                history: 100,
+                total_cols: 80,
+            }
+            .cols(),
+            Some((2, 6))
+        );
+        assert_eq!(
+            RowSelection {
+                range: selection,
+                doc_row: 65_537,
+                history: 0,
+                total_cols: 80,
+            }
+            .cols(),
+            None
+        );
     }
 
     #[test]
@@ -535,13 +593,13 @@ mod tests {
             cursor_blink: true,
             follow_app_theme: true,
         };
-        let auto_style = theme_style(Some(theme.clone()));
+        let auto_style = ThemeStyle(theme.clone()).css();
         assert!(auto_style.contains("--term-bg:var(--background);"));
         assert!(auto_style.contains("--term-fg:var(--foreground);"));
         assert!(!auto_style.contains("rgb(255,255,255)"));
 
         theme.follow_app_theme = false;
-        let custom_style = theme_style(Some(theme));
+        let custom_style = ThemeStyle(theme).css();
         assert!(custom_style.contains("--term-bg:rgb(255,255,255);"));
         assert!(custom_style.contains("--term-fg:rgb(31,35,40);"));
     }
