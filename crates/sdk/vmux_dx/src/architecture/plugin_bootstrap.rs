@@ -1,24 +1,23 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, BinOp, Block, Expr, ExprCall, ExprIf, ExprMethodCall, File, GenericArgument,
-    ImplItem, Item, ItemImpl, ItemMod, Meta, Path as SynPath, PathArguments, ReturnType, Token,
-    Type, UnOp, UseTree,
+    BinOp, Block, Expr, ExprCall, ExprIf, ExprMethodCall, File, GenericArgument, ImplItem, Item,
+    ItemImpl, ItemMod, Path as SynPath, PathArguments, ReturnType, Token, Type, UnOp, UseTree,
 };
 
 use crate::Result;
 use crate::driver::fs::DxFsIo;
 
-use super::spec::{LayerKind, LayerMatcher, LayerSpec};
+use super::spec::{LayerKind, LayerSpec, PathScope, RuleSpec};
+use super::syntax::CfgTestCheck;
+use super::walk::WorkspaceWalker;
 
 pub struct PluginBootstrapScanner<'a> {
     root: &'a Path,
-    matcher: LayerMatcher,
-    target_layers: &'a [LayerKind],
+    scope: PathScope,
 }
 
 impl<'a> PluginBootstrapScanner<'a> {
@@ -27,24 +26,21 @@ impl<'a> PluginBootstrapScanner<'a> {
         layers: &'a LayerSpec,
         target_layers: &'a [LayerKind],
     ) -> Result<Self> {
-        Ok(Self {
-            root,
-            matcher: LayerMatcher::new(layers)?,
-            target_layers,
-        })
+        let scope = PathScope::new(layers, &[], target_layers, &[])?;
+        Ok(Self { root, scope })
+    }
+
+    pub fn from_rule(root: &'a Path, layers: &'a LayerSpec, rule: &'a RuleSpec) -> Result<Self> {
+        let scope = PathScope::new(layers, &rule.crate_globs, &rule.layers, &rule.exclude_globs)?;
+        Ok(Self { root, scope })
     }
 
     pub fn scan(&self) -> BTreeMap<String, usize> {
-        let mut walker = SourceWalker { files: Vec::new() };
-        walker.collect(self.root);
-        walker.files.sort();
+        let files = WorkspaceWalker::new(self.root).collect_production_sources(self.root, true);
         let mut sites = BTreeMap::new();
-        for path in walker.files {
-            let Ok(rel) = path.strip_prefix(self.root) else {
-                continue;
-            };
-            let rel_str = rel.to_string_lossy().replace('\\', "/");
-            if !self.matcher.matches_any(&rel_str, self.target_layers) {
+        for path in files {
+            let rel_str = WorkspaceWalker::new(self.root).rel_path(&path);
+            if !self.scope.matches(&rel_str) {
                 continue;
             }
             let Ok(source) = DxFsIo::read_to_string(&path) else {
@@ -69,50 +65,6 @@ impl<'a> PluginBootstrapScanner<'a> {
         let mut traits = BTreeSet::from(["Plugin".to_string()]);
         collector.visit_file(&file, &mut traits);
         sites
-    }
-}
-
-struct SourceWalker {
-    files: Vec<PathBuf>,
-}
-
-impl SourceWalker {
-    fn collect(&mut self, dir: &Path) {
-        let Ok(paths) = DxFsIo::read_dir_paths(dir) else {
-            return;
-        };
-        for path in paths {
-            let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-                continue;
-            };
-            if path.is_dir() {
-                if matches!(
-                    name,
-                    "target"
-                        | "tests"
-                        | "examples"
-                        | "benches"
-                        | "patches"
-                        | "lints"
-                        | ".git"
-                        | "node_modules"
-                        | ".vmux"
-                ) {
-                    continue;
-                }
-                self.collect(&path);
-                continue;
-            }
-            if !name.ends_with(".rs")
-                || name == "build.rs"
-                || name == "tests.rs"
-                || name.ends_with("_test.rs")
-                || name.ends_with("_tests.rs")
-            {
-                continue;
-            }
-            self.files.push(path);
-        }
     }
 }
 
@@ -338,43 +290,6 @@ impl<'ast> Visit<'ast> for AddPluginsFinder {
             return;
         }
         visit::visit_expr_call(self, call);
-    }
-}
-
-struct CfgTestCheck<'a>(&'a [Attribute]);
-
-impl CfgTestCheck<'_> {
-    fn is_test_only(&self) -> bool {
-        self.0.iter().any(|attr| {
-            if !attr.path().is_ident("cfg") {
-                return false;
-            }
-            let Meta::List(list) = &attr.meta else {
-                return false;
-            };
-            let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-            let Ok(items) = parser.parse2(list.tokens.clone()) else {
-                return false;
-            };
-            items.iter().any(Self::meta_is_test_only)
-        })
-    }
-
-    fn meta_is_test_only(meta: &Meta) -> bool {
-        if meta.path().is_ident("test") {
-            return true;
-        }
-        let Meta::List(list) = meta else {
-            return false;
-        };
-        if !list.path.is_ident("all") {
-            return false;
-        }
-        let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-        let Ok(items) = parser.parse2(list.tokens.clone()) else {
-            return false;
-        };
-        items.iter().any(Self::meta_is_test_only)
     }
 }
 

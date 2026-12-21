@@ -6,21 +6,36 @@ use serde::{Deserialize, Serialize};
 use crate::Result;
 use crate::driver::fs::DxFsIo;
 
+#[cfg(any(feature = "ci-syntax", test))]
+pub use cross_crate_system_sets::CrossCrateSystemSetsScanner;
+pub use forbid_build_script_cfgs::ForbidBuildScriptCfgsScanner;
+pub use forbid_cfg_features::ForbidCfgFeaturesScanner;
 pub use forbid_deps::ForbidDepsScanner;
 #[cfg(any(feature = "ci-syntax", test))]
 pub use plugin_bootstrap::PluginBootstrapScanner;
 pub use ratchet::{
-    BaselineSet, Ratchet, RatchetConfig, RatchetOutcome, RatchetViolation, RatchetViolationKind,
+    BaselineCounts, BaselineSet, Ratchet, RatchetConfig, RatchetOutcome, RatchetViolation,
+    RatchetViolationKind,
 };
-pub use spec::{ArchitectureSpec, ForbidDepsRule, LayerKind, LayerMatcher, LayerSpec, RuleSpec};
+pub use spec::{
+    ArchitectureRule, ArchitectureSpec, CrossCrateSystemSetsRule, ForbidBuildScriptCfgsRule,
+    ForbidCfgFeaturesRule, ForbidDepsRule, LayerKind, LayerMatcher, LayerSpec, RuleSpec,
+};
 
+#[cfg(any(feature = "ci-syntax", test))]
+mod cross_crate_system_sets;
+mod forbid_build_script_cfgs;
+mod forbid_cfg_features;
 mod forbid_deps;
 #[cfg(any(feature = "ci-syntax", test))]
 mod plugin_bootstrap;
 mod ratchet;
 mod spec;
+#[cfg(any(feature = "ci-syntax", test))]
+mod syntax;
 #[cfg(test)]
 mod tests;
+mod walk;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuditReport {
@@ -93,15 +108,33 @@ impl WorkspaceAuditor {
     }
 
     pub fn verify(&self) -> Result<AuditReport> {
+        let runner = RuleRunner {
+            root: &self.root,
+            spec: &self.spec,
+            base_ref: self.base_ref.as_deref(),
+        };
+        runner.run_all()
+    }
+}
+
+struct RuleRunner<'a> {
+    root: &'a Path,
+    spec: &'a ArchitectureSpec,
+    base_ref: Option<&'a str>,
+}
+
+impl RuleRunner<'_> {
+    fn run_all(&self) -> Result<AuditReport> {
         let mut outcomes = Vec::new();
-        let dep_scanner = ForbidDepsScanner::new(&self.root, &self.spec.layers)?;
+        let dep_scanner = ForbidDepsScanner::new(self.root, &self.spec.layers)?;
         for rule in &self.spec.forbid_deps {
-            let ratchet = self.build_ratchet(&rule.rule_id, rule.baseline.as_deref(), rule.retired);
-            let current = dep_scanner.scan(rule)?;
-            outcomes.push(ratchet.evaluate_workspace(&self.root, |_| current));
+            outcomes.push(self.run_forbid_deps(&dep_scanner, rule)?);
         }
         for rule in &self.spec.rules {
-            outcomes.push(self.run_rule(rule)?);
+            outcomes.push(self.run_legacy_rule(rule)?);
+        }
+        for rule in &self.spec.architecture_rules {
+            outcomes.push(self.run_architecture_rule(&dep_scanner, rule)?);
         }
         Ok(AuditReport { outcomes })
     }
@@ -113,28 +146,117 @@ impl WorkspaceAuditor {
             baseline_rel_path,
             retired,
         });
-        match &self.base_ref {
-            Some(reference) => ratchet.with_base_ref(reference.clone()),
+        match self.base_ref {
+            Some(reference) => ratchet.with_base_ref(reference),
             None => ratchet,
         }
     }
 
-    fn run_rule(&self, rule: &RuleSpec) -> Result<RatchetOutcome> {
+    fn run_forbid_deps(
+        &self,
+        dep_scanner: &ForbidDepsScanner<'_>,
+        rule: &ForbidDepsRule,
+    ) -> Result<RatchetOutcome> {
         let ratchet = self.build_ratchet(&rule.rule_id, rule.baseline.as_deref(), rule.retired);
+        let current = dep_scanner.scan(rule)?;
+        Ok(ratchet.evaluate_workspace(self.root, |_| current))
+    }
+
+    fn run_legacy_rule(&self, rule: &RuleSpec) -> Result<RatchetOutcome> {
         match rule.rule_id.as_str() {
-            "plugin_bootstrap" => self.run_plugin_bootstrap(rule, &ratchet),
+            "plugin_bootstrap" => self.run_plugin_bootstrap(rule),
             other => Err(format!("Unknown built-in architecture rule `{other}`").into()),
+        }
+    }
+
+    fn run_architecture_rule(
+        &self,
+        dep_scanner: &ForbidDepsScanner<'_>,
+        rule: &ArchitectureRule,
+    ) -> Result<RatchetOutcome> {
+        match rule {
+            ArchitectureRule::ForbidDeps(inner) => self.run_forbid_deps(dep_scanner, inner),
+            ArchitectureRule::PluginBootstrap(inner) => self.run_plugin_bootstrap(inner),
+            ArchitectureRule::ForbidCfgFeatures(inner) => {
+                let ratchet =
+                    self.build_ratchet(&inner.rule_id, inner.baseline.as_deref(), inner.retired);
+                let scanner = ForbidCfgFeaturesScanner::new(self.root, &self.spec.layers, inner)?;
+                let current = scanner.scan()?;
+                Ok(ratchet.evaluate_counted_workspace(self.root, |_| current))
+            }
+            ArchitectureRule::ForbidBuildScriptCfgs(inner) => {
+                let ratchet =
+                    self.build_ratchet(&inner.rule_id, inner.baseline.as_deref(), inner.retired);
+                let scanner =
+                    ForbidBuildScriptCfgsScanner::new(self.root, &self.spec.layers, inner)?;
+                Ok(ratchet.evaluate_workspace(self.root, |_| scanner.scan()))
+            }
+            ArchitectureRule::CrossCrateSystemSets(inner) => {
+                let ratchet =
+                    self.build_ratchet(&inner.rule_id, inner.baseline.as_deref(), inner.retired);
+                SyntaxRuleDispatch::new(self.root, &self.spec.layers)
+                    .run_cross_crate_system_sets(inner, &ratchet)
+            }
+        }
+    }
+
+    fn run_plugin_bootstrap(&self, rule: &RuleSpec) -> Result<RatchetOutcome> {
+        let ratchet = self.build_ratchet(&rule.rule_id, rule.baseline.as_deref(), rule.retired);
+        SyntaxRuleDispatch::new(self.root, &self.spec.layers).run_plugin_bootstrap(rule, &ratchet)
+    }
+}
+
+struct SyntaxRuleDispatch<'a> {
+    #[cfg(any(feature = "ci-syntax", test))]
+    root: &'a Path,
+    #[cfg(any(feature = "ci-syntax", test))]
+    layers: &'a LayerSpec,
+    #[cfg(not(any(feature = "ci-syntax", test)))]
+    _marker: std::marker::PhantomData<&'a ()>,
+}
+
+impl<'a> SyntaxRuleDispatch<'a> {
+    fn new(root: &'a Path, layers: &'a LayerSpec) -> Self {
+        #[cfg(any(feature = "ci-syntax", test))]
+        {
+            Self { root, layers }
+        }
+        #[cfg(not(any(feature = "ci-syntax", test)))]
+        {
+            let _ = (root, layers);
+            Self {
+                _marker: std::marker::PhantomData,
+            }
         }
     }
 
     #[cfg(any(feature = "ci-syntax", test))]
     fn run_plugin_bootstrap(&self, rule: &RuleSpec, ratchet: &Ratchet) -> Result<RatchetOutcome> {
-        let scanner = PluginBootstrapScanner::new(&self.root, &self.spec.layers, &rule.layers)?;
-        Ok(ratchet.evaluate_workspace_counts(&self.root, |_| scanner.scan()))
+        let scanner = PluginBootstrapScanner::from_rule(self.root, self.layers, rule)?;
+        Ok(ratchet.evaluate_workspace_counts(self.root, |_| scanner.scan()))
     }
 
     #[cfg(not(any(feature = "ci-syntax", test)))]
     fn run_plugin_bootstrap(&self, _rule: &RuleSpec, _ratchet: &Ratchet) -> Result<RatchetOutcome> {
         Err("Built-in rule `plugin_bootstrap` requires the `ci-syntax` feature on `vmux_dx`".into())
+    }
+
+    #[cfg(any(feature = "ci-syntax", test))]
+    fn run_cross_crate_system_sets(
+        &self,
+        rule: &CrossCrateSystemSetsRule,
+        ratchet: &Ratchet,
+    ) -> Result<RatchetOutcome> {
+        let scanner = CrossCrateSystemSetsScanner::new(self.root, self.layers, rule)?;
+        Ok(ratchet.evaluate_workspace(self.root, |_| scanner.scan()))
+    }
+
+    #[cfg(not(any(feature = "ci-syntax", test)))]
+    fn run_cross_crate_system_sets(
+        &self,
+        _rule: &CrossCrateSystemSetsRule,
+        _ratchet: &Ratchet,
+    ) -> Result<RatchetOutcome> {
+        Err("Rule `CrossCrateSystemSets` requires the `ci-syntax` feature on `vmux_dx`".into())
     }
 }

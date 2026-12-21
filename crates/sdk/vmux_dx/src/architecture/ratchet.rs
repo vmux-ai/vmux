@@ -89,6 +89,75 @@ impl BaselineSet {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BaselineCounts {
+    entries: BTreeMap<String, usize>,
+}
+
+impl FromStr for BaselineCounts {
+    type Err = String;
+
+    fn from_str(content: &str) -> std::result::Result<Self, Self::Err> {
+        let mut entries = BTreeMap::new();
+        let mut previous: Option<String> = None;
+        for (index, raw_line) in content.lines().enumerate() {
+            let line = raw_line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let (key, count) = match line.rsplit_once('|') {
+                Some((path, count_str)) => {
+                    if path.is_empty() || path.contains('|') {
+                        return Err(format!(
+                            "line {}: invalid counted baseline entry `{line}` (expected `<key>|<count>`)",
+                            index + 1
+                        ));
+                    }
+                    let parsed: usize = count_str.parse().map_err(|_| {
+                        format!(
+                            "line {}: invalid count `{count_str}` in `{line}`",
+                            index + 1
+                        )
+                    })?;
+                    if parsed == 0 {
+                        return Err(format!(
+                            "line {}: baseline count must be > 0 for `{path}`",
+                            index + 1
+                        ));
+                    }
+                    (path, parsed)
+                }
+                None => (line, 1usize),
+            };
+            if let Some(prev) = &previous
+                && key <= prev.as_str()
+            {
+                return Err(format!(
+                    "line {}: baseline must be strictly sorted and deduplicated (`{key}` after `{prev}`)",
+                    index + 1
+                ));
+            }
+            previous = Some(key.to_string());
+            entries.insert(key.to_string(), count);
+        }
+        Ok(Self { entries })
+    }
+}
+
+impl BaselineCounts {
+    pub fn entries(&self) -> &BTreeMap<String, usize> {
+        &self.entries
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+}
+
 pub struct Ratchet {
     config: RatchetConfig,
     base_ref: Option<String>,
@@ -124,11 +193,22 @@ impl Ratchet {
         baseline_head: Option<&BTreeSet<String>>,
         baseline_merge_base: Option<&BTreeSet<String>>,
     ) -> RatchetOutcome {
-        let evaluator = RatchetEvaluator {
+        let head = baseline_head.map(RatchetEvaluator::set_to_counts);
+        let base = baseline_merge_base.map(RatchetEvaluator::set_to_counts);
+        self.evaluate_counted_map(current, head.as_ref(), base.as_ref())
+    }
+
+    pub fn evaluate_counted_map(
+        &self,
+        current: &BTreeMap<String, usize>,
+        baseline_head: Option<&BTreeMap<String, usize>>,
+        baseline_merge_base: Option<&BTreeMap<String, usize>>,
+    ) -> RatchetOutcome {
+        RatchetEvaluator {
             rule_id: &self.config.rule_id,
             retired: self.config.retired,
-        };
-        evaluator.run(current, baseline_head, baseline_merge_base)
+        }
+        .run(current, baseline_head, baseline_merge_base)
     }
 
     pub fn evaluate_workspace<F>(&self, root: &Path, scan: F) -> RatchetOutcome
@@ -136,10 +216,7 @@ impl Ratchet {
         F: FnOnce(&Path) -> BTreeSet<String>,
     {
         self.evaluate_workspace_counts(root, |workspace_root| {
-            scan(workspace_root)
-                .into_iter()
-                .map(|key| (key, 1usize))
-                .collect()
+            RatchetEvaluator::set_to_counts(&scan(workspace_root))
         })
     }
 
@@ -147,25 +224,25 @@ impl Ratchet {
     where
         F: FnOnce(&Path) -> BTreeMap<String, usize>,
     {
-        let current = scan(root);
-        let loader = BaselineLoader {
+        self.loader(root)
+            .evaluate_set_workspace(&scan(root), self.config.baseline_rel_path.as_deref())
+    }
+
+    pub fn evaluate_counted_workspace<F>(&self, root: &Path, scan: F) -> RatchetOutcome
+    where
+        F: FnOnce(&Path) -> BTreeMap<String, usize>,
+    {
+        self.loader(root)
+            .evaluate_counted_workspace(&scan(root), self.config.baseline_rel_path.as_deref())
+    }
+
+    fn loader<'a>(&'a self, root: &'a Path) -> BaselineLoader<'a> {
+        BaselineLoader {
             root,
             rule_id: &self.config.rule_id,
             retired: self.config.retired,
             base_ref: self.base_ref.as_deref(),
-        };
-        let (head, base, mut load_violations) = match &self.config.baseline_rel_path {
-            Some(rel_path) => loader.load(rel_path),
-            None => (None, None, Vec::new()),
-        };
-        let mut outcome = self.evaluate_counts(
-            &current,
-            head.as_ref().map(BaselineSet::entries),
-            base.as_ref().map(BaselineSet::entries),
-        );
-        load_violations.extend(outcome.violations);
-        outcome.violations = load_violations;
-        outcome
+        }
     }
 }
 
@@ -175,15 +252,18 @@ struct RatchetEvaluator<'a> {
 }
 
 impl RatchetEvaluator<'_> {
+    fn set_to_counts(set: &BTreeSet<String>) -> BTreeMap<String, usize> {
+        set.iter().map(|key| (key.clone(), 1usize)).collect()
+    }
     fn run(
         &self,
         current: &BTreeMap<String, usize>,
-        baseline_head: Option<&BTreeSet<String>>,
-        baseline_merge_base: Option<&BTreeSet<String>>,
+        baseline_head: Option<&BTreeMap<String, usize>>,
+        baseline_merge_base: Option<&BTreeMap<String, usize>>,
     ) -> RatchetOutcome {
         let mut violations = Vec::new();
         let current_count: usize = current.values().sum();
-        let baseline_count = baseline_head.map_or(0, BTreeSet::len);
+        let baseline_count: usize = baseline_head.map_or(0, |map| map.values().sum());
         if self.retired {
             for (key, &count) in current {
                 if count > 0 {
@@ -195,7 +275,7 @@ impl RatchetEvaluator<'_> {
                 }
             }
             if let Some(head) = baseline_head {
-                for key in head {
+                for key in head.keys() {
                     violations.push(self.violation(
                         RatchetViolationKind::RetiredBaselinePresent,
                         key,
@@ -205,7 +285,9 @@ impl RatchetEvaluator<'_> {
             }
         } else {
             for (key, &count) in current {
-                let allowed = usize::from(baseline_head.is_some_and(|set| set.contains(key)));
+                let allowed = baseline_head
+                    .and_then(|map| map.get(key).copied())
+                    .unwrap_or(0);
                 if count > allowed {
                     violations.push(self.violation(
                         RatchetViolationKind::NewViolation,
@@ -216,12 +298,22 @@ impl RatchetEvaluator<'_> {
             }
         }
         if let (Some(head), Some(base)) = (baseline_head, baseline_merge_base) {
-            for added in head.difference(base) {
-                violations.push(self.violation(
-                    RatchetViolationKind::BaselineGrowth,
-                    added,
-                    "baseline is shrink-only and may not add new entries".to_string(),
-                ));
+            for (key, &head_count) in head {
+                match base.get(key).copied() {
+                    None => violations.push(self.violation(
+                        RatchetViolationKind::BaselineGrowth,
+                        key,
+                        "baseline is shrink-only and may not add new entries".to_string(),
+                    )),
+                    Some(base_count) if head_count > base_count => violations.push(self.violation(
+                        RatchetViolationKind::BaselineGrowth,
+                        key,
+                        format!(
+                            "baseline is shrink-only and may not increase count from {base_count} to {head_count}"
+                        ),
+                    )),
+                    Some(_) => {}
+                }
             }
         }
         RatchetOutcome {
@@ -250,53 +342,91 @@ struct BaselineLoader<'a> {
 }
 
 impl BaselineLoader<'_> {
-    fn load(
+    fn evaluate_set_workspace(
+        &self,
+        current: &BTreeMap<String, usize>,
+        rel_path: Option<&str>,
+    ) -> RatchetOutcome {
+        let (head, base, mut load_violations) = match rel_path {
+            Some(path) => self.load_parsed::<BaselineSet>(path),
+            None => (None, None, Vec::new()),
+        };
+        let head_map = head
+            .as_ref()
+            .map(|set| RatchetEvaluator::set_to_counts(set.entries()));
+        let base_map = base
+            .as_ref()
+            .map(|set| RatchetEvaluator::set_to_counts(set.entries()));
+        let mut outcome = RatchetEvaluator {
+            rule_id: self.rule_id,
+            retired: self.retired,
+        }
+        .run(current, head_map.as_ref(), base_map.as_ref());
+        load_violations.extend(outcome.violations);
+        outcome.violations = load_violations;
+        outcome
+    }
+
+    fn evaluate_counted_workspace(
+        &self,
+        current: &BTreeMap<String, usize>,
+        rel_path: Option<&str>,
+    ) -> RatchetOutcome {
+        let (head, base, mut load_violations) = match rel_path {
+            Some(path) => self.load_parsed::<BaselineCounts>(path),
+            None => (None, None, Vec::new()),
+        };
+        let mut outcome = RatchetEvaluator {
+            rule_id: self.rule_id,
+            retired: self.retired,
+        }
+        .run(
+            current,
+            head.as_ref().map(BaselineCounts::entries),
+            base.as_ref().map(BaselineCounts::entries),
+        );
+        load_violations.extend(outcome.violations);
+        outcome.violations = load_violations;
+        outcome
+    }
+
+    fn load_parsed<T: FromStr<Err = String>>(
         &self,
         rel_path: &str,
-    ) -> (
-        Option<BaselineSet>,
-        Option<BaselineSet>,
-        Vec<RatchetViolation>,
-    ) {
+    ) -> (Option<T>, Option<T>, Vec<RatchetViolation>) {
         let mut violations = Vec::new();
         let full_path = self.root.join(rel_path);
         let head = if DxFsIo::is_regular_non_symlink_file(&full_path) {
             match DxFsIo::read_to_string(&full_path) {
-                Ok(content) => match BaselineSet::from_str(&content) {
+                Ok(content) => match T::from_str(&content) {
                     Ok(set) => Some(set),
                     Err(error) => {
-                        violations.push(RatchetViolation {
-                            rule_id: self.rule_id.to_string(),
-                            kind: RatchetViolationKind::InvalidBaseline,
-                            key: rel_path.to_string(),
-                            detail: error,
-                        });
+                        violations.push(self.invalid(rel_path, error));
                         None
                     }
                 },
                 Err(error) => {
-                    violations.push(RatchetViolation {
-                        rule_id: self.rule_id.to_string(),
-                        kind: RatchetViolationKind::InvalidBaseline,
-                        key: rel_path.to_string(),
-                        detail: error.to_string(),
-                    });
+                    violations.push(self.invalid(rel_path, error.to_string()));
                     None
                 }
             }
         } else if !self.retired {
-            violations.push(RatchetViolation {
-                rule_id: self.rule_id.to_string(),
-                kind: RatchetViolationKind::InvalidBaseline,
-                key: rel_path.to_string(),
-                detail: "declared baseline file does not exist".to_string(),
-            });
+            violations.push(self.invalid(rel_path, "declared baseline file does not exist".into()));
             None
         } else {
             None
         };
         let base = DxFsIo::git_show_base_file(self.root, self.base_ref, rel_path)
-            .and_then(|content| BaselineSet::from_str(&content).ok());
+            .and_then(|content| T::from_str(&content).ok());
         (head, base, violations)
+    }
+
+    fn invalid(&self, rel_path: &str, detail: String) -> RatchetViolation {
+        RatchetViolation {
+            rule_id: self.rule_id.to_string(),
+            kind: RatchetViolationKind::InvalidBaseline,
+            key: rel_path.to_string(),
+            detail,
+        }
     }
 }
