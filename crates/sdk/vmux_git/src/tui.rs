@@ -14,9 +14,7 @@ pub struct GitTuiPlugin;
 
 impl Plugin for GitTuiPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<GitHostPlugin>() {
-            app.add_plugins(GitHostPlugin);
-        }
+        app.add_plugins(GitHostPlugin);
         app.world_mut()
             .spawn((TuiPageRegistration::subtree(crate::GIT_PAGE_URL, Page),));
         app.world_mut().spawn((TuiPageRegistration::subtree(

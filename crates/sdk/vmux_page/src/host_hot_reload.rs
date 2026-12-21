@@ -195,9 +195,15 @@ mod tests {
         std::fs::write(&css_path, "body{color:white;}").unwrap();
 
         let mut app = App::new();
-        app.add_plugins((FileWatchPlugin, PageHostPlugin::headless(), HotReloadPlugin))
-            .init_resource::<ReloadCount>()
-            .add_observer(count_reloads);
+        app.add_plugins((
+            vmux_ecs::UiIpcPlugin,
+            vmux_flex::FlexPlugin,
+            FileWatchPlugin,
+            PageHostPlugin::headless(),
+            HotReloadPlugin,
+        ))
+        .init_resource::<ReloadCount>()
+        .add_observer(count_reloads);
         let page = app.world_mut().spawn(HostedPage::new(&STYLED_PAGE)).id();
         app.world_mut().spawn((
             HotReloadStylesheet::from("theme"),

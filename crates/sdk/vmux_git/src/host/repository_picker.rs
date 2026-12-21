@@ -119,6 +119,7 @@ mod tests {
     fn repository_picker_publishes_selected_path_to_ui_state() {
         let mut app = App::new();
         app.add_plugins((
+            vmux_ecs::OperationPlugin,
             RepositoryPickerPlugin,
             UiStateRecorderPlugin::<GitUiState>::default(),
         ));

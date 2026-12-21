@@ -85,7 +85,7 @@ impl Fixture {
         );
         environment.set("PATH", path);
         let mut app = App::new();
-        app.add_plugins(crate::DxPlugin);
+        app.add_plugins((vmux_ecs::OperationPlugin, crate::DxPlugin));
         let operation = app
             .world_mut()
             .spawn((

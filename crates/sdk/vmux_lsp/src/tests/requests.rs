@@ -93,7 +93,11 @@ fn removing_one_root_cancels_its_wire_work_and_preserves_another_root() {
 #[test]
 fn server_start_completion_and_stop_use_current_launch_identity() {
     let mut app = App::new();
-    app.add_plugins(LspPlugin);
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        LspPlugin,
+    ));
     let root = app
         .world_mut()
         .spawn((Root, vmux_ecs::Cwd("/one".into())))
@@ -201,7 +205,11 @@ fn root_change_discards_startup_and_keeps_another_root_running() {
 fn canceled_startup_can_retry_without_completion_and_cannot_replace_the_new_start() {
     for stopped in [false, true] {
         let mut app = App::new();
-        app.add_plugins(LspPlugin);
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            LspPlugin,
+        ));
         let root = app
             .world_mut()
             .spawn((Root, vmux_ecs::Cwd("/one".into())))

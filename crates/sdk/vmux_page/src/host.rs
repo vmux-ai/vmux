@@ -12,7 +12,7 @@ use vmux_ecs::{
     FilePath, PageMetadata, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
     UiIpcPlugin, UiIpcReady, UiReceiveRaw, UiStateFlushSet,
 };
-use vmux_flex::{ComputedNode, FlexPlugin, LayoutSystems, WindowViewportPlugin};
+use vmux_flex::{ComputedNode, LayoutSystems, WindowViewportPlugin};
 
 use components::{BackendMode, RegisteredPermissions, TargetWindows};
 pub use components::{
@@ -39,12 +39,6 @@ impl PageHostPlugin {
 
 impl Plugin for PageHostPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<UiIpcPlugin>() {
-            app.add_plugins(UiIpcPlugin);
-        }
-        if !app.is_plugin_added::<FlexPlugin>() {
-            app.add_plugins(FlexPlugin);
-        }
         app.add_plugins(WindowViewportPlugin);
         #[cfg(native_host)]
         app.add_plugins(crate::WryWebViewPlugin);
@@ -83,6 +77,13 @@ impl Plugin for PageHostPlugin {
             );
         #[cfg(not(native_host))]
         app.add_systems(PostUpdate, sync_appearance.in_set(PageHostSet::Present));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<UiIpcPlugin>(),
+            "PageHostPlugin requires UiIpcPlugin"
+        );
     }
 }
 
@@ -462,6 +463,7 @@ mod tests {
     use dioxus::prelude::*;
     use vmux_api::{BinEvent, UiStateFrame};
     use vmux_ecs::{UiEmitEvent, UiStatePlugin, UiStateWrite};
+    use vmux_flex::FlexPlugin;
 
     use crate::Page;
 
@@ -494,6 +496,8 @@ mod tests {
     fn headless_page_mounts_syncs_window_bounds_delivers_ui_state_and_tears_down() {
         let mut app = App::new();
         app.add_plugins((
+            UiIpcPlugin,
+            FlexPlugin,
             PageHostPlugin::headless(),
             UiStatePlugin::<CounterUiState>::default(),
         ))
@@ -568,6 +572,8 @@ mod tests {
     fn blocking_page_advances_epoch_and_defers_ui_state_until_unblocked() {
         let mut app = App::new();
         app.add_plugins((
+            UiIpcPlugin,
+            FlexPlugin,
             PageHostPlugin::headless(),
             UiStatePlugin::<CounterUiState>::default(),
         ));
@@ -602,7 +608,7 @@ mod tests {
     #[test]
     fn non_root_child_page_without_computed_node_tracks_window_resize() {
         let mut app = App::new();
-        app.add_plugins(PageHostPlugin::headless());
+        app.add_plugins((UiIpcPlugin, FlexPlugin, PageHostPlugin::headless()));
         let window = app
             .world_mut()
             .spawn(Window {

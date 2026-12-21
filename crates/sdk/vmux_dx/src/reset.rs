@@ -468,7 +468,7 @@ mod tests {
             environment.set("VMUX_BUILD_PROFILE", profile);
             let policy = crate::policy::Policy::configured(&environment).unwrap();
             let mut app = App::new();
-            app.add_plugins(crate::DxPlugin);
+            app.add_plugins((vmux_ecs::OperationPlugin, crate::DxPlugin));
             let operation = app
                 .world_mut()
                 .spawn((

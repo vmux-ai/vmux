@@ -10,12 +10,16 @@ pub struct ShutdownSignalPlugin;
 
 impl Plugin for ShutdownSignalPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TokioRuntimePlugin>() {
-            app.add_plugins(TokioRuntimePlugin::default());
-        }
         app.add_plugins(AsyncChannelPlugin::message::<ShutdownRequested>())
             .add_systems(Startup, install)
             .add_systems(Update, receive);
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<TokioRuntimePlugin>(),
+            "ShutdownSignalPlugin requires TokioRuntimePlugin"
+        );
     }
 }
 
@@ -59,7 +63,7 @@ mod tests {
     #[test]
     fn receiving_signal_writes_app_exit_success() {
         let mut app = App::new();
-        app.add_plugins(ShutdownSignalPlugin);
+        app.add_plugins((TokioRuntimePlugin::default(), ShutdownSignalPlugin));
         app.update();
 
         assert!(app.world().contains_resource::<ShutdownSignal>());

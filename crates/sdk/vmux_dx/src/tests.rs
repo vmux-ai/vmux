@@ -29,7 +29,7 @@ impl Fixture {
         };
         let storage = Storage::new(policy::Policy::environment().unwrap());
         let mut app = App::new();
-        app.add_plugins(DxPlugin);
+        app.add_plugins((vmux_ecs::OperationPlugin, DxPlugin));
         let operation = app
             .world_mut()
             .spawn((

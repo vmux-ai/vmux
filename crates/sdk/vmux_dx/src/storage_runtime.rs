@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{Operation as WorkOperation, OperationPlugin, OperationPolicy, OperationTarget};
+use vmux_ecs::{Operation as WorkOperation, OperationPolicy, OperationTarget};
 use vmux_job::JobSet;
 
 use crate::driver::storage::{
@@ -28,9 +28,6 @@ pub(crate) struct StorageRuntimePlugin;
 
 impl bevy_app::Plugin for StorageRuntimePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
         app.add_message::<crate::tui::StorageReported>()
             .add_message::<crate::tui::Notice>()
             .add_message::<crate::tui::CleanPreviewed>()

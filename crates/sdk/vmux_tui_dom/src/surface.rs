@@ -5,9 +5,8 @@ use bevy_app::{App, AppExit, Plugin, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::RoutePattern;
 use vmux_ecs::{
-    JobWake, KeyboardOwner, PageMetadata, ScheduleExecutorPlugin, UiEmitEvent, UiIpcEpoch,
-    UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcSet, UiPageReady, UiReceiveRaw,
-    UiWireFormat,
+    JobWake, KeyboardOwner, PageMetadata, UiEmitEvent, UiIpcEpoch, UiIpcGeneration,
+    UiIpcNavigationRevision, UiIpcPlugin, UiIpcSet, UiPageReady, UiReceiveRaw, UiWireFormat,
 };
 
 use crate::driver::dom::{TuiDom, TuiDomMut, TuiPageComponent};
@@ -72,9 +71,6 @@ pub struct TuiSurfacePlugin;
 
 impl Plugin for TuiSurfacePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<ScheduleExecutorPlugin>() {
-            app.add_plugins(ScheduleExecutorPlugin::default());
-        }
         app.init_non_send::<TuiDomStore>()
             .add_observer(deliver_host_emit)
             .add_observer(cleanup_removed_page)

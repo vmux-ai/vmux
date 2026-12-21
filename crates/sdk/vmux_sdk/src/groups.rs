@@ -31,7 +31,10 @@ impl PluginGroup for DefaultPlugins {
         let builder = PluginGroupBuilder::start::<Self>();
         #[cfg(feature = "window-diagnostics")]
         let builder = builder.add(vmux_window::DiagnosticsPlugin::default());
-        let builder = builder.add_group(MinimalPlugins).add(vmux_flex::FlexPlugin);
+        let builder = builder
+            .add_group(MinimalPlugins)
+            .add(vmux_ecs::UiIpcPlugin)
+            .add(vmux_flex::FlexPlugin);
         #[cfg(feature = "menu")]
         let builder = builder.add(vmux_menu::MenuPlugin);
         builder.add(vmux_window::DesktopPlugin::default())
@@ -46,6 +49,7 @@ impl PluginGroup for MobilePlugins {
     fn build(self) -> PluginGroupBuilder {
         PluginGroupBuilder::start::<Self>()
             .add_group(MinimalPlugins)
+            .add(vmux_ecs::UiIpcPlugin)
             .add(vmux_window::MobilePlugin::default())
     }
 }

@@ -86,7 +86,7 @@ impl Fixture {
         environment.set("TEST_ROOT", root.as_os_str());
         let storage = Storage::new(Policy::configured(&environment).unwrap());
         let mut app = App::new();
-        app.add_plugins(crate::DxPlugin);
+        app.add_plugins((vmux_ecs::OperationPlugin, crate::DxPlugin));
         let operation = app
             .world_mut()
             .spawn((

@@ -115,7 +115,11 @@ impl Harness {
 
     pub(super) fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins(LspPlugin);
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            LspPlugin,
+        ));
         let mut roots = Vec::new();
         let mut servers = Vec::new();
         let mut owners = Vec::new();

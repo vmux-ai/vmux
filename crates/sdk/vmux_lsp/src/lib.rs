@@ -8,10 +8,9 @@ use bevy_ecs::system::SystemParam;
 use bevy_ecs::world::DeferredWorld;
 use diagnostics::Ticket;
 use serde_json::Value;
-use vmux_ecs::time::{Clock, Deadline, DeadlineOps, DeadlinePlugin, DeadlineReached, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlineOps, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{
-    OperationBundle, OperationCompleted, OperationPlugin, OperationState, OperationTarget,
-    OperationTargetRevision,
+    OperationBundle, OperationCompleted, OperationState, OperationTarget, OperationTargetRevision,
 };
 
 pub use diagnostics::{
@@ -39,12 +38,6 @@ pub struct LspPlugin;
 
 impl Plugin for LspPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins((
             DeadlinePlugin::<RequestTimeout>::default(),
             server::ServersPlugin,
