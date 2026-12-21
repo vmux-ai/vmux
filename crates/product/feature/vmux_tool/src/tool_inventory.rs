@@ -246,7 +246,7 @@ struct ScanProvider {
 struct Observed;
 
 #[derive(Component, Default)]
-pub struct Sequence(#[cfg(target_os = "macos")] pub u64);
+pub struct Sequence(pub u64);
 
 #[derive(Component, Default)]
 pub struct PendingToolOperation;

@@ -86,6 +86,8 @@ mod npm_inventory;
 pub mod observation;
 #[cfg(not(target_os = "ios"))]
 mod package;
+#[cfg(not(target_os = "ios"))]
+mod platform;
 mod process;
 mod provider;
 #[cfg(not(target_os = "ios"))]

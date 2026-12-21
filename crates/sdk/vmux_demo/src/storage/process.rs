@@ -1,7 +1,5 @@
 use std::collections::BTreeMap;
 use std::fs;
-#[cfg(unix)]
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
@@ -9,29 +7,13 @@ use std::time::Duration;
 
 use crate::Result;
 use crate::demo::telemetry::{ProcessSample, SamplePhase};
+use crate::platform::{DemoPlatform, Host};
 
 pub(crate) struct ProcessControl;
 
 impl ProcessControl {
     pub(crate) fn ensure_display_unlocked() -> Result<()> {
-        #[cfg(target_os = "macos")]
-        {
-            if let Ok(output) = Command::new("ioreg")
-                .args(["-n", "Root", "-d1", "-a"])
-                .output()
-            {
-                let text = String::from_utf8_lossy(&output.stdout);
-                if let Some((_, after)) = text.split_once("<key>IOConsoleLocked</key>")
-                    && after.trim_start().starts_with("<true/>")
-                {
-                    return Err(
-                        "macOS screen is locked (IOConsoleLocked=true); unlock display before running vmux dx demo"
-                            .into(),
-                    );
-                }
-            }
-        }
-        Ok(())
+        Host::ensure_display_unlocked()
     }
 
     pub(crate) fn spawn_app_in(
@@ -46,8 +28,7 @@ impl ProcessControl {
         if let Some(dir) = cwd {
             cmd.current_dir(dir);
         }
-        #[cfg(unix)]
-        cmd.process_group(0);
+        Host::configure_app_command(&mut cmd);
         Ok(cmd.spawn()?)
     }
 
@@ -58,120 +39,15 @@ impl ProcessControl {
         desktop_binary: &str,
         phase: SamplePhase,
     ) -> Option<ProcessSample> {
-        #[cfg(unix)]
-        {
-            let output = Command::new("ps")
-                .args(["-eo", "pid=,ppid=,pcpu=,rss=,args="])
-                .output()
-                .ok()?;
-            if !output.status.success() {
-                return None;
-            }
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let app_needle = demo_app.display().to_string();
-            let data_needle = data_dir.display().to_string();
-            Some(ProcessSample::parse_ps(
-                &stdout,
-                root_pid,
-                &app_needle,
-                &data_needle,
-                desktop_binary,
-                std::process::id(),
-                phase,
-            ))
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = (root_pid, demo_app, data_dir, desktop_binary, phase);
-            None
-        }
+        Host::sample_processes(root_pid, demo_app, data_dir, desktop_binary, phase)
     }
 
     pub(crate) fn matching_pids(demo_app: &Path, data_dir: &Path) -> Vec<u32> {
-        #[cfg(unix)]
-        {
-            let Ok(output) = Command::new("ps").args(["-eo", "pid=,args="]).output() else {
-                return Vec::new();
-            };
-            let self_pid = std::process::id() as libc::pid_t;
-            let app_needle = demo_app.display().to_string();
-            let data_needle = data_dir.display().to_string();
-            let mut pids = Vec::new();
-            for line in String::from_utf8_lossy(&output.stdout).lines() {
-                let trimmed = line.trim_start();
-                let Some((pid_str, args)) = trimmed.split_once(char::is_whitespace) else {
-                    continue;
-                };
-                let Ok(pid) = pid_str.parse::<libc::pid_t>() else {
-                    continue;
-                };
-                if pid <= 1 || pid == self_pid {
-                    continue;
-                }
-                let is_vmux_proc = args.contains("Vmux") && !args.contains("dx demo");
-                let arg_line = ArgBoundary(args);
-                let matches_target = (!app_needle.is_empty() && arg_line.contains(&app_needle))
-                    || (!data_needle.is_empty() && arg_line.contains(&data_needle));
-                if is_vmux_proc && matches_target {
-                    pids.push(pid as u32);
-                }
-            }
-            pids
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = (demo_app, data_dir);
-            Vec::new()
-        }
+        Host::matching_pids(demo_app, data_dir)
     }
 
-    pub(crate) fn stop_app(mut app: Child, demo_app: &Path, data_dir: &Path) {
-        #[cfg(unix)]
-        {
-            let pid = app.id() as libc::pid_t;
-            unsafe {
-                libc::killpg(pid, libc::SIGTERM);
-            }
-            thread::sleep(Duration::from_millis(800));
-            unsafe {
-                libc::killpg(pid, libc::SIGKILL);
-            }
-        }
-        let _ = app.kill();
-        let _ = app.wait();
-        #[cfg(unix)]
-        Self::stop_matching_vmux(demo_app, data_dir);
-    }
-
-    #[cfg(unix)]
-    fn stop_matching_vmux(demo_app: &Path, data_dir: &Path) {
-        let Ok(output) = Command::new("ps").args(["-eo", "pid=,args="]).output() else {
-            return;
-        };
-        let self_pid = std::process::id() as libc::pid_t;
-        let app_needle = demo_app.display().to_string();
-        let data_needle = data_dir.display().to_string();
-        for line in String::from_utf8_lossy(&output.stdout).lines() {
-            let trimmed = line.trim_start();
-            let Some((pid_str, args)) = trimmed.split_once(char::is_whitespace) else {
-                continue;
-            };
-            let Ok(pid) = pid_str.parse::<libc::pid_t>() else {
-                continue;
-            };
-            if pid <= 1 || pid == self_pid {
-                continue;
-            }
-            let is_vmux_proc = args.contains("Vmux") && !args.contains("dx demo");
-            let arg_line = ArgBoundary(args);
-            let matches_target = (!app_needle.is_empty() && arg_line.contains(&app_needle))
-                || (!data_needle.is_empty() && arg_line.contains(&data_needle));
-            if is_vmux_proc && matches_target {
-                unsafe {
-                    libc::kill(pid, libc::SIGTERM);
-                }
-            }
-        }
+    pub(crate) fn stop_app(app: Child, demo_app: &Path, data_dir: &Path) {
+        Host::stop_app(app, demo_app, data_dir);
     }
 
     pub(crate) fn boot_isolated_vm(
@@ -255,26 +131,5 @@ impl ProcessControl {
             thread::sleep(Duration::from_millis(500));
         }
         Err("isolated container http://127.0.0.1:8080/ did not respond".into())
-    }
-}
-
-#[cfg(unix)]
-struct ArgBoundary<'a>(&'a str);
-
-#[cfg(unix)]
-impl ArgBoundary<'_> {
-    fn contains(&self, needle: &str) -> bool {
-        let mut rest = self.0;
-        while let Some((_, after)) = rest.split_once(needle) {
-            let boundary_ok = match after.chars().next() {
-                None => true,
-                Some(ch) => ch.is_whitespace() || matches!(ch, '/' | '\'' | '"' | ':' | '='),
-            };
-            if boundary_ok {
-                return true;
-            }
-            rest = after;
-        }
-        false
     }
 }

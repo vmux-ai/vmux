@@ -97,7 +97,6 @@ impl StagedLayout {
 pub(super) struct LayoutSnapshot<'a>(pub(super) &'a Value);
 
 impl<'a> LayoutSnapshot<'a> {
-    #[cfg(any(target_os = "macos", test))]
     pub(super) fn anchor_url(self) -> Option<String> {
         let pane_id = self.0.pointer("/focused/pane").and_then(Value::as_str)?;
         let anchor = Self(&self.active_tab()?["root"]).find_pane(pane_id)?;
@@ -108,13 +107,11 @@ impl<'a> LayoutSnapshot<'a> {
             .map(str::to_owned)
     }
 
-    #[cfg(any(target_os = "macos", test))]
     pub(super) fn is_loading(self) -> bool {
         self.active_tab()
             .is_some_and(|tab| Self(&tab["root"]).node_loading())
     }
 
-    #[cfg(any(target_os = "macos", test))]
     fn active_tab(self) -> Option<&'a Value> {
         let tabs = self.0.get("tabs")?.as_array()?;
         tabs.iter()
@@ -137,7 +134,6 @@ impl<'a> LayoutSnapshot<'a> {
         }
     }
 
-    #[cfg(any(target_os = "macos", test))]
     fn node_loading(self) -> bool {
         match self.0.get("kind").and_then(Value::as_str) {
             Some("pane") => self

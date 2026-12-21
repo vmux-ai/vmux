@@ -9,6 +9,7 @@ use crate::demo::quality::{ChapterMarkScaler, PacingPlan, PngSurface, RawSegment
 use crate::demo::stage::WallpaperSpec;
 use crate::demo::sync::RecordedDemo;
 use crate::demo::telemetry::DemoTelemetry;
+use crate::platform::{DemoPlatform, Host};
 
 pub(crate) struct EncodeJob {
     pub slug: String,
@@ -66,74 +67,12 @@ impl MediaStore {
     }
 
     fn resolve_os_wallpaper(out_dir: &Path) -> Result<PathBuf> {
-        #[cfg(target_os = "macos")]
-        {
-            if let Some(aerial) = Self::resolve_macos_aerial_video() {
-                return Self::ensure_image_wallpaper(&aerial, out_dir);
-            }
-            if let Ok(output) = Command::new("swift")
-                .args([
-                    "-e",
-                    "import AppKit; if let s = NSScreen.main, let u = NSWorkspace.shared.desktopImageURL(for: s) { print(u.path) }",
-                ])
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .output()
-                && output.status.success()
-            {
-                let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                if !raw.is_empty() {
-                    let candidate = PathBuf::from(raw);
-                    if fs::metadata(&candidate).is_ok_and(|meta| meta.is_file()) {
-                        return Ok(candidate);
-                    }
-                }
-            }
-            for fallback in [
-                "/System/Library/CoreServices/DefaultDesktop.heic",
-                "/System/Library/Desktop Pictures/Sonoma.heic",
-                "/System/Library/Desktop Pictures/Mac Blue.heic",
-                "/System/Library/Desktop Pictures/Radial Sky Blue.heic",
-            ] {
-                let candidate = PathBuf::from(fallback);
-                if fs::metadata(&candidate).is_ok_and(|meta| meta.is_file()) {
-                    return Ok(candidate);
-                }
-            }
+        if let Some(wallpaper) = Host::os_wallpaper_path() {
+            return Self::ensure_image_wallpaper(&wallpaper, out_dir);
         }
         let fallback = out_dir.join("frosted_wallpaper_light.png");
         Self::ensure_frosted_wallpaper(&fallback)?;
         Ok(fallback)
-    }
-
-    #[cfg(target_os = "macos")]
-    fn resolve_macos_aerial_video() -> Option<PathBuf> {
-        let script = concat!(
-            "import plistlib, os\n",
-            "p = os.path.expanduser('~/Library/Application Support/com.apple.wallpaper/Store/Index.plist')\n",
-            "d = plistlib.load(open(p, 'rb'))\n",
-            "ch = d['AllSpacesAndDisplays']['Linked']['Content']['Choices'][0]\n",
-            "if ch.get('Provider') == 'com.apple.wallpaper.choice.aerials':\n",
-            "    aid = plistlib.loads(ch['Configuration'])['assetID']\n",
-            "    print(os.path.expanduser(f'~/Library/Application Support/com.apple.wallpaper/aerials/videos/{aid}.mov'))\n",
-        );
-        let output = Command::new("python3")
-            .args(["-c", script])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if raw.is_empty() {
-            return None;
-        }
-        let candidate = PathBuf::from(raw);
-        fs::metadata(&candidate)
-            .is_ok_and(|meta| meta.is_file())
-            .then_some(candidate)
     }
 
     pub(crate) fn ensure_frosted_wallpaper(path: &Path) -> Result<()> {
