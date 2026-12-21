@@ -15,6 +15,7 @@ use crate::state::{
 mod connect;
 pub(crate) mod key;
 mod operation;
+pub(crate) mod process;
 mod reconcile;
 mod runtime;
 mod sync;

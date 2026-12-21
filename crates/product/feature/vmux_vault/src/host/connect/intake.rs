@@ -1,6 +1,7 @@
 use super::super::key::{
     AcceptedStorage, KeyCanceled, KeyNamespace, KeyPermissions, KeyPortAllocator, VaultNamespace,
 };
+use super::super::process::{ActiveVaultOperation, VaultOperationOutcome, VaultTasks, VaultWake};
 use super::super::{
     ReadyVaultOperation, VaultOperationRequest, VaultRegistry, VaultStatusProjection,
 };
@@ -9,7 +10,6 @@ use super::{
     ConnectPendingClaim, ConnectPhase, ConnectRemoteMode, ConnectResultMessage, ConnectValidity,
     FolderDialogTask,
 };
-use crate::driver::vault::{ActiveVaultOperation, VaultOperationOutcome, VaultWake};
 use crate::state::{
     VaultChooseCloudFolderRequest, VaultConnectFolderRequest, VaultConnectRequest,
     VaultCreateCloudFolderRequest, VaultCreateRequest,
@@ -21,8 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use vmux_ecs::{
-    Generation, JobWake, OperationBundle, OperationRetained, OperationTarget,
-    OperationTargetRevision,
+    Generation, OperationBundle, OperationRetained, OperationTarget, OperationTargetRevision,
 };
 use vmux_window::dialog::FolderPickRequest;
 
@@ -56,13 +55,13 @@ fn admit_create(
         (With<VaultRegistry>, With<KeyNamespace>),
     >,
     mut ports: KeyPortAllocator,
-    wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     let Ok((namespace, generation, captured)) = namespaces.single() else {
         return;
     };
-    let wake = VaultWake::from_wake(wake.as_deref());
+    let wake = tasks.wake();
     for (entity, request) in &operations {
         let storage = captured.0.clone();
         let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
@@ -108,7 +107,7 @@ fn admit_create(
                 ConnectResultMessage(repository),
                 ConnectPendingClaim,
             ));
-        crate::driver::vault::VaultWakeHandle(&wake).notify();
+        tasks.notify(&wake);
     }
 }
 
@@ -122,13 +121,13 @@ fn admit_remote(
         (With<VaultRegistry>, With<KeyNamespace>),
     >,
     mut ports: KeyPortAllocator,
-    wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     let Ok((namespace, generation, captured)) = namespaces.single() else {
         return;
     };
-    let wake = VaultWake::from_wake(wake.as_deref());
+    let wake = tasks.wake();
     for (entity, request) in &operations {
         let storage = captured.0.clone();
         let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
@@ -160,7 +159,7 @@ fn admit_remote(
                 ConnectRemoteMode(request.0.repository.clone()),
                 ConnectPendingClaim,
             ));
-        crate::driver::vault::VaultWakeHandle(&wake).notify();
+        tasks.notify(&wake);
     }
 }
 
@@ -177,13 +176,13 @@ fn admit_folder(
         (With<VaultRegistry>, With<KeyNamespace>),
     >,
     mut ports: KeyPortAllocator,
-    wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     let Ok((namespace, generation, captured)) = namespaces.single() else {
         return;
     };
-    let wake = VaultWake::from_wake(wake.as_deref());
+    let wake = tasks.wake();
     for entity in &operations {
         let storage = captured.0.clone();
         let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
@@ -229,7 +228,7 @@ fn admit_folder(
                 wake.clone(),
                 FolderDialogTask(dialog),
             ));
-        crate::driver::vault::VaultWakeHandle(&wake).notify();
+        tasks.notify(&wake);
     }
 }
 
@@ -246,13 +245,13 @@ fn admit_create_cloud_folder(
         (With<VaultRegistry>, With<KeyNamespace>),
     >,
     mut ports: KeyPortAllocator,
-    wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     let Ok((namespace, generation, captured)) = namespaces.single() else {
         return;
     };
-    let wake = VaultWake::from_wake(wake.as_deref());
+    let wake = tasks.wake();
     for (entity, request) in &operations {
         let folder_name = request.0.folder_name.trim();
         let mut components = Path::new(folder_name).components();
@@ -272,7 +271,7 @@ fn admit_create_cloud_folder(
                         "invalid Vault cloud folder name or root".to_string()
                     )),
                 ));
-            crate::driver::vault::VaultWakeHandle(&wake).notify();
+            tasks.notify(&wake);
             continue;
         }
         let storage = captured.0.clone();
@@ -309,7 +308,7 @@ fn admit_create_cloud_folder(
                 },
                 ConnectPendingClaim,
             ));
-        crate::driver::vault::VaultWakeHandle(&wake).notify();
+        tasks.notify(&wake);
     }
 }
 
@@ -326,13 +325,13 @@ fn admit_choose_cloud_folder(
         (With<VaultRegistry>, With<KeyNamespace>),
     >,
     mut ports: KeyPortAllocator,
-    wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     let Ok((namespace, generation, captured)) = namespaces.single() else {
         return;
     };
-    let wake = VaultWake::from_wake(wake.as_deref());
+    let wake = tasks.wake();
     for (entity, request) in &operations {
         let storage = captured.0.clone();
         let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
@@ -374,7 +373,7 @@ fn admit_choose_cloud_folder(
                 wake.clone(),
                 FolderDialogTask(dialog),
             ));
-        crate::driver::vault::VaultWakeHandle(&wake).notify();
+        tasks.notify(&wake);
     }
 }
 
@@ -395,6 +394,7 @@ fn cancel(
             Without<VaultOperationOutcome>,
         ),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, target, accepted, canceled, loan, wake) in &ops {
@@ -402,6 +402,6 @@ fn cancel(
             continue;
         }
         commands.entity(entity).insert(ConnectCanceling);
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }

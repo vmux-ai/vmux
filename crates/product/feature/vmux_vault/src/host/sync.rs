@@ -1,16 +1,12 @@
 use super::OperationSet;
 use super::key::{KeyAuthoritySet, KeyCanceled, KeyNamespace, VaultKey, VaultNamespace};
 use super::reconcile::{ReconcileCounts, ReconcilePlugin, ReconcileSet};
-use crate::driver::vault::{VaultWake, VaultWakeHandle};
-use crate::storage::{
-    LocalEntry, RecoveryEnvelope, RemoteManifest, VaultLocalState, VaultRepositoryPath, VaultSync,
-};
+use crate::storage::{LocalEntry, RemoteManifest};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_tasks::Task;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use vmux_ecs::{Generation, OperationTarget, OperationTargetRevision};
 use zeroize::Zeroizing;
@@ -217,14 +213,6 @@ struct ManifestReadTask(Task<Result<RemoteManifest, String>>);
 #[derive(Component)]
 struct RecoveryCheckTask(Task<bool>);
 
-impl RecoveryCheckTask {
-    fn spawn(wake: &VaultWake, repository: PathBuf) -> Self {
-        Self(VaultWakeHandle(wake).spawn(move || {
-            RecoveryEnvelope::read(&repository).is_ok_and(|envelope| envelope.is_some())
-        }))
-    }
-}
-
 #[derive(Component)]
 struct BaselineReadTask(Task<Result<BTreeMap<String, LocalEntry>, String>>);
 
@@ -234,43 +222,11 @@ struct SnapshotLoadTask(Task<Result<BTreeMap<String, LocalEntry>, String>>);
 #[derive(Component)]
 struct CollectFilesTask(Task<Result<BTreeMap<String, LocalEntry>, String>>);
 
-impl CollectFilesTask {
-    fn spawn(wake: &VaultWake, root: PathBuf) -> Self {
-        Self(VaultWakeHandle(wake).spawn(move || VaultSync::collect(&root)))
-    }
-}
-
 #[derive(Component)]
 struct SnapshotWriteTask(Task<Result<(), String>>);
 
-impl SnapshotWriteTask {
-    fn spawn(
-        wake: &VaultWake,
-        repository: PathBuf,
-        vault_id: String,
-        key: Zeroizing<Vec<u8>>,
-        files: BTreeMap<String, LocalEntry>,
-        remote: BTreeMap<String, LocalEntry>,
-    ) -> Self {
-        Self(VaultWakeHandle(wake).spawn(move || {
-            VaultRepositoryPath::at(&repository).write_encrypted_snapshot(
-                &vault_id,
-                &key,
-                &files,
-                Some(&remote),
-            )
-        }))
-    }
-}
-
 #[derive(Component)]
 struct LocalStateWriteTask(Task<Result<(), String>>);
-
-impl LocalStateWriteTask {
-    fn spawn(wake: &VaultWake, root: PathBuf, repository: PathBuf) -> Self {
-        Self(VaultWakeHandle(wake).spawn(move || VaultLocalState::write(&root, &repository)))
-    }
-}
 
 #[derive(SystemParam)]
 struct SyncValidity<'w, 's> {

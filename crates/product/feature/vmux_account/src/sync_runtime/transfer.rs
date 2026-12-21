@@ -3,18 +3,19 @@ use std::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use rusqlite::{Connection, TransactionBehavior, params};
 use uuid::Uuid;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{JobWake, Uuid as Id};
 use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
 
 use super::settlement::{Acknowledge, SaveConflict};
+use super::store::{SyncDb, SyncTx};
 use super::{
     Attempts, BaseRevision, Busy, Conflict, Context, Delayed, DiscoveryDelayed, DiscoveryPause,
     DiscoverySyncPause, Outbound, Pause, Refresh, Results, SentOn, SyncPause, SyncPhase,
 };
 use crate::cloud::transport::Reply;
-use crate::driver::sync_store::Store;
 use crate::mutations::Target;
 use crate::sync::{Origin, Pending, UploadRequest};
 use crate::wire::{ProfileChange, Response};
@@ -43,17 +44,48 @@ impl bevy_app::Plugin for TransferPlugin {
 struct Sending;
 
 #[derive(Clone)]
-struct Seal {
-    data: PathBuf,
-    origin: Origin,
-    operation: Uuid,
-    revision: u64,
+pub(super) struct Seal {
+    pub(super) data: PathBuf,
+    pub(super) origin: Origin,
+    pub(super) operation: Uuid,
+    pub(super) revision: u64,
 }
 
 impl Job for Seal {
     type Output = Result<Pending, String>;
+
     fn run(self) -> Self::Output {
-        Store::seal(&self.data, &self.origin, self.operation, self.revision)
+        let mut db = SyncDb(
+            Connection::open(self.data.join("accounts.sqlite"))
+                .map_err(|error| error.to_string())?,
+        );
+        db.ensure_schema()?;
+        let transaction =
+            db.0.transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|error| error.to_string())?;
+        let tx = SyncTx(&transaction);
+        let mut pending = tx
+            .entry(&self.origin, self.operation)?
+            .ok_or("outbound operation disappeared")?;
+        if pending.base_revision.is_none() {
+            if tx
+                .state(&self.origin, pending.profile_id)?
+                .map_or(0, |state| state.remote_revision)
+                != self.revision
+            {
+                return Err("Profile checkpoint changed before dispatch".into());
+            }
+            pending.base_revision = Some(self.revision);
+            let value = serde_json::to_string(&pending).map_err(|error| error.to_string())?;
+            transaction
+                .execute(
+                    "update profile_outbox set value=?2 where id=?1",
+                    params![pending.operation_id.to_string(), value],
+                )
+                .map_err(|error| error.to_string())?;
+        }
+        transaction.commit().map_err(|error| error.to_string())?;
+        Ok(pending)
     }
 }
 

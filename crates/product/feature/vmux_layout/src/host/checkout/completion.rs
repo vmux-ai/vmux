@@ -7,9 +7,9 @@ use super::{
     AbortRequested, CheckoutFailed, CheckoutTargetRevision, CleanupFinished, CommitCheckout,
     CommitSet, Committed, Effects, Failure, IdentityObserved, Job, JournalPath, JournalWritten,
     LeaseCheckout, MutationAttempted, MutationMade, Phase, PreparedCheckout, Progress,
-    RepositoryGuard, RetainedReason, RetryDeadline, RetryReady, SourceRepository, custody, lease,
+    RepositoryGuard, RetainedReason, RetryDeadline, RetryReady, SourceRepository, custody, io,
+    lease,
 };
-use crate::driver;
 use crate::tab::TabWorktree;
 
 pub(super) struct CompletionPlugin;
@@ -135,7 +135,7 @@ fn abort(
 
 fn cleanup_journal(
     operations: Query<(Entity, &JournalPath, &Progress, Option<&Job>)>,
-    completed: Query<&JobResult<driver::checkout::RemoveJournal>>,
+    completed: Query<&JobResult<io::RemoveJournal>>,
     mut effects: Effects,
 ) {
     for (operation, path, progress, job) in &operations {
@@ -143,7 +143,7 @@ fn cleanup_journal(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(operation, driver::checkout::RemoveJournal(path.0.clone()));
+            let task = effects.request(operation, io::RemoveJournal(path.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };

@@ -4,7 +4,7 @@ use std::time::SystemTime;
 use vmux_git::worktree::CheckoutInfo;
 use vmux_path::BoundedFile;
 
-use crate::platform::{Host, LayoutPlatform};
+use super::{Host, LayoutPlatform};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PathFingerprint {

@@ -9,9 +9,9 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, TaskPool};
 use vmux_ecs::{Operation, OperationRetained, OperationTarget};
 
-use crate::driver::vault::{ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultWake};
 use crate::host::connect::{ConnectActive, ConnectPendingClaim, ConnectRemoteMode};
 use crate::host::key::{KeyCanceled, KeyPermissions, KeyPort, LockVault, VaultKey};
+use crate::host::process::{ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultWake};
 use crate::host::reconcile::{
     ReconcileCounts, ReconcileDone, ReconcileInputs, ReconcilePlugin, ReconcileRoot,
     ReconcileSession, ReconcileSpawning,

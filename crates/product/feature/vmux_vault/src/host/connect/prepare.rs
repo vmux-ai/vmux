@@ -1,11 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{JobWake, OperationState, TaskPoll};
+use vmux_ecs::OperationState;
 use vmux_window::dialog::FolderPickResult;
 
-use crate::driver::vault::{
-    GitProcessTask, ProcessOutcome, RepoClaim, RepoClaimCheck, VaultOperationOutcome, VaultWake,
-    VaultWakeHandle,
+use super::super::process::{
+    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultTasks,
+    VaultWake,
 };
 use crate::state::VaultChooseCloudFolderRequest;
 use crate::storage::VaultRepositoryPath;
@@ -61,6 +61,7 @@ fn claim_repo(
         ),
     >,
     existing: Query<&RepoClaim>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     let mut newly_claimed: Vec<RepoClaim> = Vec::new();
@@ -69,11 +70,10 @@ fn claim_repo(
             root: storage.0.root().to_path_buf(),
             repository: storage.0.repository().to_path_buf(),
         };
-        let claim_check = RepoClaimCheck(&claim);
         if existing
             .iter()
             .chain(&newly_claimed)
-            .any(|other| claim_check.conflicts(other))
+            .any(|other| claim.root == other.root || claim.repository == other.repository)
         {
             continue;
         }
@@ -88,22 +88,17 @@ fn claim_repo(
                 ConnectEnsureRepo,
             ));
         } else if let Some(folder_mode) = folder_mode {
-            let remote = if folder_mode
-                .folder
-                .extension()
-                .is_some_and(|ext| ext == "git")
-            {
+            let remote = if folder_mode.folder.extension().is_some_and(|e| e == "git") {
                 folder_mode.folder.clone()
             } else {
                 folder_mode.folder.join("vmux-vault.git")
             };
             if folder_mode.require_existing && !remote.exists() {
+                let err = "selected folder does not contain a Vault".to_string();
                 commands
                     .entity(entity)
                     .remove::<(ConnectActive, RepoClaim)>()
-                    .insert(VaultOperationOutcome(Err(
-                        "selected folder does not contain a Vault".to_string(),
-                    )));
+                    .insert(VaultOperationOutcome(Err(err)));
             } else if remote.exists() {
                 commands
                     .entity(entity)
@@ -132,7 +127,7 @@ fn claim_repo(
                 commands.entity(entity).insert(ConnectEnsureRepo);
             }
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -145,13 +140,14 @@ fn drain_folder_dialog(
         &FolderDialogTask,
     )>,
     dialogs: Query<(Option<&FolderPickResult>, &OperationState)>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, wake, canceling, require_existing, dialog) in &ops {
         if canceling {
             commands.entity(dialog.0).try_despawn();
             commands.entity(entity).remove::<FolderDialogTask>();
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         let Ok((result, state)) = dialogs.get(dialog.0) else {
@@ -159,7 +155,7 @@ fn drain_folder_dialog(
                 .entity(entity)
                 .remove::<(FolderDialogTask, ConnectActive)>()
                 .insert(VaultOperationOutcome(Err(String::new())));
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         };
         let picked = match result {
@@ -191,7 +187,7 @@ fn drain_folder_dialog(
                     .insert(VaultOperationOutcome(Err(String::new())));
             }
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 fn submit_folder_bare_check(
@@ -203,18 +199,19 @@ fn submit_folder_bare_check(
             Without<ConnectCanceling>,
         ),
     >,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, remote, wake) in &ops {
-        let task = GitProcessTask::spawn_global(
-            wake,
-            vec![
-                "--git-dir".into(),
-                remote.0.to_string_lossy().into_owned(),
-                "rev-parse".into(),
-                "--is-bare-repository".into(),
-            ],
-        );
+        let args = [
+            "--git-dir",
+            &remote.0.to_string_lossy(),
+            "rev-parse",
+            "--is-bare-repository",
+        ]
+        .map(str::to_string)
+        .to_vec();
+        let task = git.spawn_global(wake, args);
         commands.entity(entity).insert(task);
     }
 }
@@ -231,17 +228,17 @@ fn drain_folder_bare_check(
         With<ConnectFolderCheckBare>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, remote, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectFolderCheckBare)>();
         if canceling {
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -254,12 +251,11 @@ fn drain_folder_bare_check(
                 ));
             }
             Ok(_) => {
+                let err = "selected folder is not a Vault repository".to_string();
                 commands
                     .entity(entity)
                     .remove::<(ConnectActive, RepoClaim)>()
-                    .insert(VaultOperationOutcome(Err(
-                        "selected folder is not a Vault repository".to_string(),
-                    )));
+                    .insert(VaultOperationOutcome(Err(err)));
             }
             Err(error) => {
                 commands
@@ -268,7 +264,7 @@ fn drain_folder_bare_check(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -281,12 +277,13 @@ fn submit_folder_init_bare(
             Without<ConnectCanceling>,
         ),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, mode, remote, wake) in &ops {
         let folder = mode.folder.clone();
         let remote_arg = remote.0.to_string_lossy().into_owned();
-        let task = GitProcessTask(VaultWakeHandle(wake).spawn(move || {
+        let task = GitProcessTask(tasks.spawn(wake, move || {
             std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
             let mut command = std::process::Command::new("git");
             vmux_job::process::GitEnv.scrub(&mut command);
@@ -297,11 +294,8 @@ fn submit_folder_init_bare(
                     "protocol.ext.allow=never",
                     "-c",
                     "protocol.fd.allow=never",
-                    "init",
-                    "--bare",
-                    "--",
-                    &remote_arg,
                 ])
+                .args(["init", "--bare", "--", &remote_arg])
                 .output()
                 .map_err(|error| format!("failed to run git: {error}"))?;
             Ok(ProcessOutcome::from_output(output))
@@ -322,17 +316,17 @@ fn drain_folder_init_bare(
         With<ConnectFolderInitBare>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, remote, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectFolderInitBare)>();
         if canceling {
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -351,7 +345,7 @@ fn drain_folder_init_bare(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -364,12 +358,12 @@ fn submit_ensure_repo(
             Without<ConnectCanceling>,
         ),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, storage, wake) in &ops {
         let repository = storage.0.repository().to_path_buf();
-        let task =
-            VaultWakeHandle(wake).spawn(move || VaultRepositoryPath::at(&repository).ensure());
+        let task = tasks.spawn(wake, move || VaultRepositoryPath::at(&repository).ensure());
         commands.entity(entity).insert(FsUnitTask(task));
     }
 }
@@ -387,17 +381,17 @@ fn drain_ensure_repo(
         With<ConnectEnsureRepo>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, is_create, init_only, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(FsUnitTask, ConnectEnsureRepo)>();
         if canceling {
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result {
@@ -415,7 +409,7 @@ fn drain_ensure_repo(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -428,19 +422,19 @@ fn submit_resolve_url(
             Without<ConnectCanceling>,
         ),
     >,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, mode, wake) in &ops {
         let repository = mode.0.trim();
         let spec = RemoteRepositorySpec(repository);
         if !spec.is_valid() {
+            let err = "invalid Vault repository specification".to_string();
             commands
                 .entity(entity)
                 .remove::<(ConnectResolveUrl, ConnectActive, RepoClaim)>()
-                .insert(VaultOperationOutcome(Err(
-                    "invalid Vault repository specification".to_string(),
-                )));
-            VaultWakeHandle(wake).notify();
+                .insert(VaultOperationOutcome(Err(err)));
+            git.tasks.notify(wake);
             continue;
         }
         if spec.is_direct_url() {
@@ -448,10 +442,10 @@ fn submit_resolve_url(
                 .entity(entity)
                 .remove::<ConnectResolveUrl>()
                 .insert((
-                    ConnectRemoteUrl(repository.to_string()),
+                    ConnectRemoteUrl(repository.into()),
                     ConnectReadPreviousOrigin,
                 ));
-            VaultWakeHandle(wake).notify();
+            git.tasks.notify(wake);
             continue;
         }
         let args = [
@@ -459,7 +453,7 @@ fn submit_resolve_url(
         ]
         .map(str::to_string)
         .to_vec();
-        let task = GitProcessTask::spawn_gh(wake, None, args);
+        let task = git.spawn_gh(wake, None, args);
         commands.entity(entity).insert(task);
     }
 }
@@ -475,17 +469,17 @@ fn drain_resolve_url(
         With<ConnectResolveUrl>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectResolveUrl)>();
         if canceling {
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         let resolved = result.and_then(ProcessOutcome::text).and_then(|url| {
@@ -508,6 +502,6 @@ fn drain_resolve_url(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }

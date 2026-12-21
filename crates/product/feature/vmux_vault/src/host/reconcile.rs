@@ -1,4 +1,4 @@
-use crate::driver::vault::{VaultWake, VaultWakeHandle};
+use super::process::VaultWake;
 use crate::storage::{LocalEntry, RonMap};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -294,7 +294,9 @@ impl ReconcileLauncher<'_, '_> {
         wake: VaultWake,
         inputs: ReconcileInputs,
     ) -> Entity {
-        VaultWakeHandle(&wake).notify();
+        if let Some(wake) = &wake.0 {
+            wake.wake_by_ref();
+        }
         self.commands
             .spawn((
                 Operation::bundle("vault.reconcile").unwrap().running(),

@@ -231,7 +231,7 @@ impl RecoveryEnvelope {
 
     pub(crate) fn read(repository: &Path) -> Result<Option<Self>, String> {
         let path = repository.join(RECOVERY_DIR).join(RECOVERY_FILE);
-        let Some(source) = crate::driver::VaultFileIo::read_regular_utf8_optional(&path)? else {
+        let Some(source) = crate::storage::VaultFileIo::read_regular_utf8_optional(&path)? else {
             return Ok(None);
         };
         let envelope = ron::from_str::<Self>(&source)

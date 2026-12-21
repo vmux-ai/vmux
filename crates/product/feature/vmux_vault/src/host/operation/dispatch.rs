@@ -10,7 +10,7 @@ use vmux_ecs::{
 };
 use vmux_window::dialog::FolderPickRequest;
 
-use crate::driver::vault::CloudStorageIo;
+use crate::platform::{Platform, VaultPlatform};
 use crate::state::{
     VaultAuthorization, VaultConnectCloudRequest, VaultConnectGithubRequest,
     VaultCreateRecoveryKeyRequest, VaultGenerateRecoveryKeyRequest,
@@ -342,7 +342,7 @@ struct CloudStorageConnector<'a>(&'a str);
 impl CloudStorageConnector<'_> {
     async fn connect(&self) -> Result<String, String> {
         let provider = self.0;
-        let roots = CloudStorageIo::roots(provider);
+        let roots = Platform::cloud_storage_roots(provider);
         match roots.as_slice() {
             [] => Err(format!("{provider} is not connected on this device")),
             [root] => Ok(root.to_string_lossy().into_owned()),

@@ -15,6 +15,8 @@ pub(crate) use unix::Host;
 
 #[cfg(not(any(target_os = "macos", all(unix, host))))]
 mod fallback;
+#[cfg(host)]
+pub(crate) mod fingerprint;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(all(unix, host))]

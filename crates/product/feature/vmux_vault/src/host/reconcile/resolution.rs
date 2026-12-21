@@ -1,19 +1,20 @@
+use super::super::process::{VaultTasks, VaultWake};
 use super::{
     AutomaticMerge, BaselineFile, CapturedLocal, ConflictCopyEntry, ConflictLabel, HostnameTask,
     LocalTextMergeRequest, MergeProgress, OpaqueConflict, ProposedMutation, ReconcileCanceling,
     ReconcileDone, ReconcileEntry, ReconcileMerging, ReconcilePhase, ReconcileSession,
     RelativePath, RemoteFile, RequireValidRon, TextMergeTask, UnionTextMergeRequest,
 };
-use crate::driver::reconcile::ReconcileIo;
-use crate::driver::vault::{VaultWake, VaultWakeHandle};
-use crate::storage::{EntryKind, LocalEntry, SnapshotPath};
+use crate::platform::{Platform, VaultPlatform};
+use crate::storage::{EntryKind, Hex, LocalEntry, SnapshotPath};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use std::collections::BTreeSet;
+use std::io::Write;
 use std::path::Path;
+use std::process::Command;
 use vmux_ecs::OperationTarget;
-use vmux_ecs::{JobWake, TaskPoll};
 
 pub(super) struct ResolutionPlugin;
 
@@ -50,6 +51,7 @@ fn submit_text_merge(
         ),
     >,
     sessions: Query<&VaultWake, (With<ReconcileSession>, With<ReconcileMerging>)>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, target, baseline, local, remote, union_strategy) in &entries {
@@ -72,15 +74,53 @@ fn submit_text_merge(
         let local_bytes = local_entry.data.clone();
         let remote_bytes = remote_entry.data.clone();
         let flag = if union_strategy { "--union" } else { "--ours" };
-        let task = VaultWakeHandle(wake).spawn(move || {
-            ReconcileIo::merge_text(&baseline_bytes, &local_bytes, &remote_bytes, flag)
+        let task = tasks.spawn(wake, move || {
+            if std::str::from_utf8(&baseline_bytes).is_err()
+                || std::str::from_utf8(&local_bytes).is_err()
+                || std::str::from_utf8(&remote_bytes).is_err()
+            {
+                return Err("Vault text merge requires UTF-8 files".to_string());
+            }
+            let directory =
+                std::env::temp_dir().join(format!("vmux-vault-merge-{}", Hex::random(8)?));
+            Platform::create_private_dir(&directory)?;
+            let baseline_path = directory.join("baseline");
+            let local_path = directory.join("local");
+            let remote_path = directory.join("remote");
+            let result = (|| {
+                for (path, bytes) in [
+                    (&baseline_path, baseline_bytes.as_slice()),
+                    (&local_path, local_bytes.as_slice()),
+                    (&remote_path, remote_bytes.as_slice()),
+                ] {
+                    let mut options = std::fs::OpenOptions::new();
+                    options.write(true).create_new(true);
+                    Platform::apply_private_file_mode(&mut options);
+                    let mut file = options.open(path).map_err(|error| error.to_string())?;
+                    file.write_all(bytes).map_err(|error| error.to_string())?;
+                }
+                let mut command = Command::new("git");
+                vmux_job::process::GitEnv.scrub(&mut command);
+                let output = command
+                    .args(["merge-file", flag, "--stdout"])
+                    .args([&local_path, &baseline_path, &remote_path])
+                    .output()
+                    .map_err(|error| format!("failed to merge Vault text: {error}"))?;
+                if output.status.code().is_some_and(|code| code <= 127) {
+                    Ok(output.stdout)
+                } else {
+                    Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+                }
+            })();
+            let _ = std::fs::remove_dir_all(directory);
+            result
         });
         commands.entity(entity).insert(TextMergeTask(task));
     }
 }
 
 fn drain_text_merge(
-    mut tasks: Query<(
+    mut tasks_query: Query<(
         Entity,
         &OperationTarget,
         &CapturedLocal,
@@ -88,11 +128,11 @@ fn drain_text_merge(
         &mut TextMergeTask,
     )>,
     sessions: Query<(&VaultWake, Has<ReconcileCanceling>), With<ReconcileSession>>,
+    tasks: VaultTasks,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
 ) {
-    for (entity, target, local, require_ron, mut task) in &mut tasks {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+    for (entity, target, local, require_ron, mut task) in &mut tasks_query {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
@@ -102,7 +142,7 @@ fn drain_text_merge(
             continue;
         };
         if canceling {
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result {
@@ -127,7 +167,7 @@ fn drain_text_merge(
                     .insert(ReconcileDone(Err(error)));
             }
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -142,6 +182,7 @@ fn request_conflict_label(
         ),
     >,
     conflicts: Query<&OperationTarget, (With<ReconcileEntry>, With<OpaqueConflict>)>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (session, wake) in &sessions {
@@ -149,25 +190,25 @@ fn request_conflict_label(
         if !has_conflict {
             continue;
         }
-        let task = VaultWakeHandle(wake).spawn(ReconcileIo::conflict_label);
+        let task = tasks.spawn(wake, Platform::conflict_label);
         commands.entity(session).insert(HostnameTask(task));
     }
 }
 
 fn drain_conflict_label(
     mut sessions: Query<(Entity, &VaultWake, &mut HostnameTask), With<ReconcileSession>>,
+    tasks: VaultTasks,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
 ) {
     for (session, wake, mut task) in &mut sessions {
-        let Some(label) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(label) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(session)
             .remove::<HostnameTask>()
             .insert(ConflictLabel(label));
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -258,6 +299,7 @@ fn allocate_conflict_copies(
         ),
     >,
     collector: ConflictCollector,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (session, label, wake) in &sessions {
@@ -298,6 +340,6 @@ fn allocate_conflict_copies(
                 }
             }
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }

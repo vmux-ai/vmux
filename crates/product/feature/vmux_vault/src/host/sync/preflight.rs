@@ -1,19 +1,20 @@
 use super::super::key::{
     AcceptedStorage, EcsKeyRequest, KeyOutcome, KeyPort, KeyRequester, LoadKey, VaultId,
 };
+use super::super::process::{
+    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultTasks,
+    VaultWake,
+};
 use super::{
     BaselineReadTask, ManifestReadTask, PushAttempt, RecoveryCheckTask, SyncAcquireKey,
     SyncBaseline, SyncBranch, SyncCanceling, SyncCheckBranch, SyncCheckOrigin, SyncCheckRepo,
     SyncFetch, SyncKeyError, SyncKeyLoan, SyncKeyRequest, SyncLoadBaseline, SyncManifest,
     SyncPhase,
 };
-use crate::driver::vault::{
-    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultWake,
-};
-use crate::storage::{VaultLocalState, VaultRepositoryPath};
+use crate::storage::{RecoveryEnvelope, VaultLocalState, VaultRepositoryPath};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{JobWake, Operation, OperationRetained, TaskPoll};
+use vmux_ecs::{Operation, OperationRetained};
 use zeroize::Zeroizing;
 
 pub(super) struct PreflightPlugin;
@@ -50,11 +51,12 @@ fn submit_check_repo(
             Without<SyncCanceling>,
         ),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, storage, wake) in &ops {
         let repository = storage.0.repository().to_path_buf();
-        let task = crate::driver::vault::VaultWakeHandle(wake).spawn(move || {
+        let task = tasks.spawn(wake, move || {
             if !repository.join(".git").is_dir() {
                 return Err("Vault is not connected to Git".to_string());
             }
@@ -72,17 +74,17 @@ fn drain_check_repo(
         &mut ManifestReadTask,
     )>,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(ManifestReadTask, SyncCheckRepo)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result {
@@ -98,7 +100,7 @@ fn drain_check_repo(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -111,10 +113,11 @@ fn submit_check_origin(
             Without<SyncCanceling>,
         ),
     >,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, storage, wake) in &ops {
-        let task = GitProcessTask::spawn(
+        let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
             vec!["remote".into(), "get-url".into(), "origin".into()],
@@ -129,17 +132,17 @@ fn drain_check_origin(
         With<SyncCheckOrigin>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, SyncCheckOrigin)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         let origin = result
@@ -156,7 +159,7 @@ fn drain_check_origin(
         } else {
             commands.entity(entity).insert(SyncCheckBranch);
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -169,10 +172,11 @@ fn submit_check_branch(
             Without<SyncCanceling>,
         ),
     >,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, storage, wake) in &ops {
-        let task = GitProcessTask::spawn(
+        let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
             vec!["branch".into(), "--show-current".into()],
@@ -187,17 +191,17 @@ fn drain_check_branch(
         With<SyncCheckBranch>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, SyncCheckBranch)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         let branch = result.and_then(ProcessOutcome::text);
@@ -222,7 +226,7 @@ fn drain_check_branch(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -236,6 +240,7 @@ fn submit_key_load(
             Without<SyncCanceling>,
         ),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, port, manifest, wake) in &ops {
@@ -250,7 +255,7 @@ fn submit_key_load(
             ))
             .id();
         commands.entity(entity).insert(SyncKeyRequest(request));
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -266,6 +271,7 @@ fn drain_key_load(
         With<SyncAcquireKey>,
     >,
     outcomes: Query<&KeyOutcome>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, storage, request, wake, canceling) in &ops {
@@ -276,7 +282,7 @@ fn drain_key_load(
         commands.entity(entity).remove::<SyncKeyRequest>();
         if canceling {
             commands.entity(entity).remove::<SyncAcquireKey>();
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match &outcome.result {
@@ -292,13 +298,15 @@ fn drain_key_load(
             }
             Err(error) => {
                 let repository = storage.0.repository().to_path_buf();
-                let task = RecoveryCheckTask::spawn(wake, repository);
+                let task = RecoveryCheckTask(tasks.spawn(wake, move || {
+                    RecoveryEnvelope::read(&repository).is_ok_and(|envelope| envelope.is_some())
+                }));
                 commands
                     .entity(entity)
                     .insert((SyncKeyError(error.clone()), task));
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -314,17 +322,17 @@ fn drain_recovery_check(
         With<SyncAcquireKey>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, error, wake, canceling, mut task) in &mut ops {
-        let Some(has_recovery) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(has_recovery) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(RecoveryCheckTask, SyncKeyError, SyncAcquireKey)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         let message = if !has_recovery {
@@ -337,7 +345,7 @@ fn drain_recovery_check(
             .entity(entity)
             .remove::<RepoClaim>()
             .insert(VaultOperationOutcome(Err(message)));
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -350,12 +358,13 @@ fn submit_baseline(
             Without<SyncCanceling>,
         ),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, storage, loan, wake) in &ops {
         let repository = storage.0.repository().to_path_buf();
         let key = Zeroizing::new(loan.key.to_vec());
-        let task = crate::driver::vault::VaultWakeHandle(wake).spawn(move || {
+        let task = tasks.spawn(wake, move || {
             let files = VaultLocalState::baseline(&repository).unwrap_or_else(|_| {
                 VaultRepositoryPath::at(&repository)
                     .load_encrypted_snapshot(&key)
@@ -379,17 +388,17 @@ fn drain_baseline(
         With<SyncLoadBaseline>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(BaselineReadTask, SyncLoadBaseline)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result {
@@ -405,6 +414,6 @@ fn drain_baseline(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }

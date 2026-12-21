@@ -1,15 +1,18 @@
-use std::path::PathBuf;
-
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, Operation};
-use vmux_job::{Job, JobOwner, JobOwnerOps, JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_job::{JobOwner, JobOwnerOps, JobPlugin, JobRequest, JobResult, JobSet};
 
-use crate::driver::Database;
 use crate::{
-    Commit, Loaded, Location, ReadCompleted, ReadRequest, Root, Set, WriteCompleted, WriteFailure,
-    WriteRequest,
+    Location, ReadCompleted, ReadRequest, Root, Set, WriteCompleted, WriteFailure, WriteRequest,
 };
+
+use read::ReadJob;
+use write::WriteJob;
+
+mod db;
+mod read;
+mod write;
 
 pub struct LocalPlugin;
 
@@ -21,33 +24,6 @@ impl bevy_app::Plugin for LocalPlugin {
         ))
         .add_systems(Update, (read, write).in_set(Set::Dispatch))
         .add_systems(Update, (receive_read, receive_write).in_set(JobSet::Apply));
-    }
-}
-
-#[derive(Clone)]
-struct ReadJob {
-    data: PathBuf,
-}
-
-impl Job for ReadJob {
-    type Output = Result<Loaded, String>;
-
-    fn run(self) -> Self::Output {
-        Database::read(&self.data)
-    }
-}
-
-#[derive(Clone)]
-struct WriteJob {
-    data: PathBuf,
-    request: WriteRequest,
-}
-
-impl Job for WriteJob {
-    type Output = Result<Commit, WriteFailure>;
-
-    fn run(self) -> Self::Output {
-        Database::write(&self.data, &self.request)
     }
 }
 

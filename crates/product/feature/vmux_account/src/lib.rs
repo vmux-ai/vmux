@@ -45,8 +45,6 @@ mod profile;
 mod wire;
 
 #[cfg(feature = "local")]
-mod driver;
-#[cfg(feature = "local")]
 pub mod local;
 #[cfg(all(feature = "profile-binding", not(target_os = "ios")))]
 mod profile_binding;

@@ -1,8 +1,7 @@
 use super::{
     Destination, Effects, Job, JournalPath, LeaseCheckout, Phase, Progress, RepositoryGuard,
-    RepositoryIdentity, RequestedBranch, RetainedReason, cleanup, lease,
+    RepositoryIdentity, RequestedBranch, RetainedReason, cleanup, io, lease,
 };
-use crate::driver;
 use bevy::prelude::*;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -189,7 +188,7 @@ fn journal(
         &lease::InitialRevision,
         Has<lease::DeleteBranch>,
     )>,
-    completed: Query<&JobResult<driver::checkout::WriteJournal>>,
+    completed: Query<&JobResult<io::WriteJournal>>,
     mut effects: Effects,
 ) {
     for (
@@ -244,7 +243,7 @@ fn journal(
             };
             let task = effects.request(
                 operation,
-                driver::checkout::WriteJournal {
+                io::WriteJournal {
                     path: path.0.clone(),
                     staging: path.0.with_extension("custody-staging"),
                     bytes,
@@ -348,7 +347,7 @@ fn observe_move(
         Has<Returning>,
     )>,
     identities: Query<&lease::Identity>,
-    completed: Query<&JobResult<driver::checkout::Inspect>>,
+    completed: Query<&JobResult<io::Inspect>>,
     mut effects: Effects,
 ) {
     for (operation, mut custody, mut locations, checkout, progress, job, returning) in
@@ -361,7 +360,7 @@ fn observe_move(
             let Some(path) = locations.candidates.get(locations.next) else {
                 continue;
             };
-            let task = effects.request(operation, driver::checkout::Inspect(path.clone()));
+            let task = effects.request(operation, io::Inspect(path.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
@@ -442,7 +441,7 @@ fn observe_move(
 
 fn check_return(
     operations: Query<(Entity, &Custody, &Progress, Option<&Job>)>,
-    completed: Query<&JobResult<driver::checkout::Inspect>>,
+    completed: Query<&JobResult<io::Inspect>>,
     mut effects: Effects,
 ) {
     for (operation, custody, progress, job) in &operations {
@@ -450,10 +449,7 @@ fn check_return(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(
-                operation,
-                driver::checkout::Inspect(custody.original.clone()),
-            );
+            let task = effects.request(operation, io::Inspect(custody.original.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
