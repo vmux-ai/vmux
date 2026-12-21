@@ -63,6 +63,10 @@ impl AgentBrowserResolve<'_, '_> {
 
     pub fn working_directory(&self, anchor: vmux_ecs::ProcessId) -> Option<std::path::PathBuf> {
         let pane = self.agent_pane(anchor)?;
+        self.working_directory_for_pane(pane)
+    }
+
+    pub fn working_directory_for_pane(&self, pane: Entity) -> Option<std::path::PathBuf> {
         let path = self.tabs.startup_dir(pane)?;
         vmux_space::StartupDir::from_tab(&path)
             .ok()

@@ -54,9 +54,9 @@ impl FreeFn {
         matches!(
             key,
             "free_fn|vmux_ui::cn::cn"
-                | "free_fn|vmux_ui::i18n::translate"
-                | "free_fn|vmux_ui::i18n::translate_humanized"
-                | "free_fn|vmux_ui::i18n::translate_with"
+                | "free_fn|vmux_i18n::translate"
+                | "free_fn|vmux_i18n::translate_humanized"
+                | "free_fn|vmux_i18n::translate_with"
                 | "free_fn|vmux_ui::transport::event_listener::send"
         )
     }

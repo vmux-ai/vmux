@@ -3520,6 +3520,7 @@ dependencies = [
  "vmux_project",
  "vmux_quic",
  "vmux_runner",
+ "vmux_sdk",
  "vmux_store",
 ]
 
@@ -3757,6 +3758,23 @@ dependencies = [
  "tracing",
  "vmux_ecs",
  "vmux_task",
+]
+
+[[package]]
+name = "vmux_sdk"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "vmux_channel",
+ "vmux_ecs",
+ "vmux_flex",
+ "vmux_http",
+ "vmux_macro",
+ "vmux_menu",
+ "vmux_quic",
+ "vmux_runner",
+ "vmux_task",
+ "vmux_time",
 ]
 
 [[package]]

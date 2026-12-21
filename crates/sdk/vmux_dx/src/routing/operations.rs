@@ -5,9 +5,11 @@ use super::RouteStep;
 use crate::cargo;
 use crate::compiler_lint;
 use crate::debug;
-use crate::demo::{DemoOptions, DemoRecordStep};
+#[cfg(not(feature = "demo"))]
+use crate::demo::DemoDelegateStep;
+#[cfg(feature = "demo")]
+use crate::demo::{DemoRecordStep, StudioScreenshotStep};
 use crate::repository::Checkout;
-use crate::screenshot::StudioScreenshotStep;
 use crate::serve::ServePlan;
 use crate::steps::BundleStep;
 use crate::steps::CliCompileStep;
@@ -279,17 +281,34 @@ fn plan_screenshot(mut operations: Planning, mut plans: Plans) {
         {
             continue;
         }
-        let step = match StudioScreenshotStep::from_invocation(invocation) {
-            Ok(step) => step,
-            Err(error) => {
-                plans
-                    .commands
-                    .entity(entity)
-                    .insert((OperationState::Failed, CliResult(Err(error.to_string()))));
-                continue;
-            }
-        };
-        plans.passthrough_step(entity, &mut tail, "Capture studio screenshot", step);
+        #[cfg(feature = "demo")]
+        {
+            let plan = match vmux_demo::StudioScreenshotPlan::try_from(invocation) {
+                Ok(plan) => plan,
+                Err(error) => {
+                    plans
+                        .commands
+                        .entity(entity)
+                        .insert((OperationState::Failed, CliResult(Err(error.to_string()))));
+                    continue;
+                }
+            };
+            plans.passthrough_step(
+                entity,
+                &mut tail,
+                "Capture studio screenshot",
+                StudioScreenshotStep(plan),
+            );
+        }
+        #[cfg(not(feature = "demo"))]
+        {
+            plans.passthrough_step(
+                entity,
+                &mut tail,
+                "Capture studio screenshot",
+                DemoDelegateStep,
+            );
+        }
         plans.commands.entity(entity).insert(Planned);
     }
 }
@@ -300,13 +319,25 @@ fn plan_demo(mut operations: Planning, mut plans: Plans) {
         {
             continue;
         }
-        let step = DemoRecordStep(DemoOptions::from_invocation(invocation));
-        plans.passthrough_step(
-            entity,
-            &mut tail,
-            "Run declarative website demo pipeline",
-            step,
-        );
+        #[cfg(feature = "demo")]
+        {
+            let step = DemoRecordStep(vmux_demo::DemoOptions::from(invocation));
+            plans.passthrough_step(
+                entity,
+                &mut tail,
+                "Run declarative website demo pipeline",
+                step,
+            );
+        }
+        #[cfg(not(feature = "demo"))]
+        {
+            plans.passthrough_step(
+                entity,
+                &mut tail,
+                "Run declarative website demo pipeline",
+                DemoDelegateStep,
+            );
+        }
         plans.commands.entity(entity).insert(Planned);
     }
 }

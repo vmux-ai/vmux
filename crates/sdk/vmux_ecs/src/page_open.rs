@@ -124,7 +124,10 @@ impl From<AgentPaneDirection> for vmux_api::open_target::PaneDirection {
 
 #[vmux_api::agent]
 pub struct AgentOpenBeside {
-    pub anchor: vmux_api::protocol::ProcessId,
+    #[serde(default)]
+    pub anchor: Option<vmux_api::protocol::ProcessId>,
+    #[serde(default)]
+    pub target: Option<String>,
     pub direction: Option<AgentPaneDirection>,
     pub url: String,
     pub focus: bool,

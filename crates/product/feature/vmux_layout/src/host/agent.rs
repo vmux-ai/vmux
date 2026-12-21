@@ -1,6 +1,7 @@
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
+use vmux_api::target::TargetSpec;
 use vmux_ecs::AgentOpenBeside;
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestAppExt, AgentRequestApplySet, AgentRequestBlocked,
@@ -8,6 +9,7 @@ use vmux_ecs::agent::{
 };
 
 use crate::stack::FocusedStack;
+use crate::target::LayoutTargets;
 
 #[vmux_api::agent]
 pub(super) struct AgentFocusPane {
@@ -19,14 +21,21 @@ pub(super) struct AgentUpdateLayout {
     pub layout: vmux_api::protocol::layout::LayoutSnapshot,
 }
 
-#[vmux_api::agent(Copy, Eq)]
+#[vmux_api::agent(Eq)]
 pub(super) struct AgentReadLayout {
     pub anchor: Option<ProcessId>,
+    #[serde(default)]
+    pub space_id: Option<String>,
+    #[serde(default)]
+    pub target: Option<String>,
 }
 
-#[vmux_api::agent(Copy, Eq)]
+#[vmux_api::agent(Eq)]
 pub(super) struct AgentSelectTab {
-    pub index: u8,
+    #[serde(default)]
+    pub index: Option<u8>,
+    #[serde(default)]
+    pub target: Option<String>,
 }
 
 pub(super) struct LayoutAgentPlugin;
@@ -58,6 +67,7 @@ fn open_beside(
     mut blocked: MessageReader<AgentRequestBlocked>,
     anchors: Query<(&ProcessId, &ChildOf)>,
     child_of: Query<&ChildOf>,
+    targets: LayoutTargets,
     mut open: MessageWriter<crate::OpenBesideRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
@@ -66,19 +76,42 @@ fn open_beside(
         .map(|blocked| (blocked.anchor, blocked.reason.clone()))
         .collect::<std::collections::HashMap<_, _>>();
     for request in requests.read() {
-        let result = if let Some(reason) = blocked.get(&request.payload.anchor) {
+        let result = if let Some(reason) = request
+            .payload
+            .anchor
+            .and_then(|anchor| blocked.get(&anchor))
+        {
             AgentCommandResult::Error(reason.clone())
         } else {
-            let pane = anchors
-                .iter()
-                .find_map(|(process_id, child_of)| {
-                    (*process_id == request.payload.anchor).then_some(child_of.parent())
-                })
-                .and_then(|stack| child_of.get(stack).ok())
-                .map(ChildOf::parent);
+            let pane = if let Some(raw_target) = request
+                .payload
+                .target
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                TargetSpec::parse(raw_target)
+                    .and_then(|spec| targets.resolve(&spec, request.payload.anchor))
+                    .and_then(|resolved| {
+                        resolved
+                            .pane
+                            .ok_or_else(|| format!("target '{raw_target}' has no pane"))
+                    })
+            } else if let Some(anchor) = request.payload.anchor {
+                anchors
+                    .iter()
+                    .find_map(|(process_id, child_of)| {
+                        (*process_id == anchor).then_some(child_of.parent())
+                    })
+                    .and_then(|stack| child_of.get(stack).ok())
+                    .map(ChildOf::parent)
+                    .ok_or_else(|| "self process not found".to_string())
+            } else {
+                Err("open_page requires an anchor or target".to_string())
+            };
             match pane {
-                None => AgentCommandResult::Error("self process not found".to_string()),
-                Some(pane) => {
+                Err(error) => AgentCommandResult::Error(error),
+                Ok(pane) => {
                     open.write(crate::OpenBesideRequest {
                         pane,
                         direction: request.payload.direction.map(Into::into),
@@ -175,18 +208,42 @@ fn focus_pane(
 
 fn select_tab(
     mut requests: MessageReader<AgentRequestMessage<AgentSelectTab>>,
+    targets: LayoutTargets,
     mut focus: MessageWriter<crate::tab::FocusRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
-        let index = request.payload.index;
-        let result = if (1..=8).contains(&index) {
-            focus.write(crate::tab::FocusRequest::index(usize::from(index - 1)));
-            AgentCommandResult::Ok
+        let resolved_index = if let Some(raw_target) = request
+            .payload
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            TargetSpec::parse(raw_target)
+                .and_then(|spec| targets.resolve_in_active_space(&spec, None))
+                .and_then(|resolved| {
+                    resolved
+                        .tab_index
+                        .ok_or_else(|| "target did not resolve to a tab".to_string())
+                })
+        } else if let Some(index) = request.payload.index {
+            if (1..=8).contains(&index) {
+                Ok(index)
+            } else {
+                Err(format!(
+                    "select_tab.index must be between 1 and 8, got {index}"
+                ))
+            }
         } else {
-            AgentCommandResult::Error(format!(
-                "select_tab.index must be between 1 and 8, got {index}"
-            ))
+            Err("select_tab requires index or target".to_string())
+        };
+        let result = match resolved_index {
+            Ok(index) => {
+                focus.write(crate::tab::FocusRequest::index(usize::from(index - 1)));
+                AgentCommandResult::Ok
+            }
+            Err(error) => AgentCommandResult::Error(error),
         };
         responses.write(request.reply.response(result));
     }
@@ -210,169 +267,4 @@ fn update(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use vmux_ecs::AgentPaneDirection;
-    use vmux_ecs::agent::{AgentReply, CommandOrigin};
-
-    struct OpenBesideFixture {
-        app: App,
-        anchor: ProcessId,
-    }
-
-    impl OpenBesideFixture {
-        fn new() -> Self {
-            let mut app = App::new();
-            app.add_message::<AgentRequestMessage<AgentOpenBeside>>()
-                .add_message::<AgentRequestBlocked>()
-                .add_message::<crate::OpenBesideRequest>()
-                .add_message::<AgentCommandResponse>()
-                .add_systems(Update, open_beside);
-            let pane = app.world_mut().spawn_empty().id();
-            let stack = app.world_mut().spawn(ChildOf(pane)).id();
-            let anchor = ProcessId::new();
-            app.world_mut().spawn((anchor, ChildOf(stack)));
-            Self { app, anchor }
-        }
-
-        fn request(&mut self) -> vmux_api::protocol::AgentRequestId {
-            let request_id = vmux_api::protocol::AgentRequestId::new();
-            self.app.world_mut().write_message(AgentRequestMessage {
-                reply: AgentReply::new(request_id),
-                origin: CommandOrigin::Agent {
-                    sid: None,
-                    anchor: Some(self.anchor),
-                },
-                payload: AgentOpenBeside {
-                    anchor: self.anchor,
-                    direction: Some(AgentPaneDirection::Left),
-                    url: "https://example.com".to_string(),
-                    focus: true,
-                },
-            });
-            request_id
-        }
-    }
-
-    #[test]
-    fn open_beside_routes_from_the_layout_feature() {
-        let mut fixture = OpenBesideFixture::new();
-        let _request_id = fixture.request();
-        fixture.app.update();
-
-        let requests = fixture
-            .app
-            .world_mut()
-            .resource_mut::<Messages<crate::OpenBesideRequest>>()
-            .drain()
-            .collect::<Vec<_>>();
-        assert_eq!(requests.len(), 1);
-        assert_eq!(requests[0].request_id, None);
-        assert_eq!(
-            requests[0].direction,
-            Some(vmux_api::open_target::PaneDirection::Left)
-        );
-        assert!(!requests[0].focus);
-    }
-
-    #[test]
-    fn prerequisite_failure_blocks_layout_agent_requests() {
-        let mut fixture = OpenBesideFixture::new();
-        let request_id = fixture.request();
-        fixture.app.world_mut().write_message(AgentRequestBlocked {
-            anchor: fixture.anchor,
-            reason: "worktree failed".to_string(),
-        });
-        fixture.app.update();
-
-        assert!(
-            fixture
-                .app
-                .world_mut()
-                .resource_mut::<Messages<crate::OpenBesideRequest>>()
-                .drain()
-                .next()
-                .is_none()
-        );
-        let responses = fixture
-            .app
-            .world_mut()
-            .resource_mut::<Messages<AgentCommandResponse>>()
-            .drain()
-            .collect::<Vec<_>>();
-        assert_eq!(responses.len(), 1);
-        assert_eq!(responses[0].request_id, request_id);
-        assert_eq!(
-            responses[0].result,
-            AgentCommandResult::Error("worktree failed".to_string())
-        );
-    }
-
-    #[test]
-    fn focus_pane_ignores_invalid_entity_bits_and_non_pane_targets() {
-        #[derive(Resource, Default)]
-        struct Activated(Vec<Entity>);
-
-        let mut app = App::new();
-        app.init_resource::<Activated>()
-            .add_message::<FocusPaneRequest>()
-            .add_systems(Update, focus_pane)
-            .add_observer(
-                |trigger: On<vmux_ecs::ActivateRequest>, mut activated: ResMut<Activated>| {
-                    activated.0.push(trigger.event().entity);
-                },
-            );
-        let valid_pane = app.world_mut().spawn(crate::pane::Pane).id();
-        let non_pane = app.world_mut().spawn_empty().id();
-
-        for pane in [
-            "pane:4294967295".to_string(),
-            "pane:18446744073709551615".to_string(),
-            crate::protocol::NodeKind::Tab.id(valid_pane.to_bits()),
-            crate::protocol::NodeKind::Pane.id(non_pane.to_bits()),
-            crate::protocol::NodeKind::Pane.id(valid_pane.to_bits()),
-        ] {
-            app.world_mut().write_message(FocusPaneRequest { pane });
-        }
-        app.update();
-
-        assert_eq!(app.world().resource::<Activated>().0, vec![valid_pane]);
-    }
-
-    #[test]
-    fn select_tab_routes_valid_indices_and_rejects_out_of_range() {
-        let mut app = App::new();
-        app.add_message::<AgentRequestMessage<AgentSelectTab>>()
-            .add_message::<crate::tab::FocusRequest>()
-            .add_message::<AgentCommandResponse>()
-            .add_systems(Update, select_tab);
-        let ok_id = vmux_api::protocol::AgentRequestId::new();
-        let bad_id = vmux_api::protocol::AgentRequestId::new();
-        for (request_id, index) in [(ok_id, 2), (bad_id, 0)] {
-            app.world_mut().write_message(AgentRequestMessage {
-                reply: AgentReply::new(request_id),
-                origin: CommandOrigin::Agent {
-                    sid: None,
-                    anchor: None,
-                },
-                payload: AgentSelectTab { index },
-            });
-        }
-        app.update();
-
-        let requests: Vec<_> = app
-            .world_mut()
-            .resource_mut::<Messages<crate::tab::FocusRequest>>()
-            .drain()
-            .collect();
-        assert_eq!(requests, vec![crate::tab::FocusRequest::index(1)]);
-        let responses: Vec<_> = app
-            .world_mut()
-            .resource_mut::<Messages<AgentCommandResponse>>()
-            .drain()
-            .collect();
-        assert_eq!(responses.len(), 2);
-        assert_eq!(responses[0].result, AgentCommandResult::Ok);
-        assert!(matches!(responses[1].result, AgentCommandResult::Error(_)));
-    }
-}
+mod tests;

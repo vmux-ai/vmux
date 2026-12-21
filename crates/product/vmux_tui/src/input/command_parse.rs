@@ -6,6 +6,80 @@ use vmux_command::CommandInvocation;
 use crate::driver::io::TuiFs;
 use crate::theme::ThemePreset;
 
+use super::command_parse_tmux::TmuxPromptArgs;
+
+pub(crate) const PROMPT_COMMANDS: &[&str] = &[
+    "attach",
+    "attach-session",
+    "break-pane",
+    "breakp",
+    "capture-pane",
+    "capturep",
+    "cd",
+    "choose-tree",
+    "detach",
+    "detach-client",
+    "display-panes",
+    "displayp",
+    "find-window",
+    "findw",
+    "join-pane",
+    "joinp",
+    "kill-pane",
+    "kill-session",
+    "kill-space",
+    "killp",
+    "list-buffers",
+    "list-keys",
+    "lsb",
+    "lsk",
+    "move-pane",
+    "movep",
+    "new",
+    "new-session",
+    "new-space",
+    "new-window",
+    "neww",
+    "next-layout",
+    "nextl",
+    "paste-buffer",
+    "pasteb",
+    "pipe-pane",
+    "pipep",
+    "proj",
+    "project",
+    "q",
+    "quit",
+    "rename",
+    "rename-session",
+    "rename-space",
+    "rename-tab",
+    "rename-window",
+    "renamew",
+    "respawn-pane",
+    "respawnp",
+    "select-layout",
+    "selectl",
+    "send",
+    "send-keys",
+    "set",
+    "set-option",
+    "set-window-option",
+    "setw",
+    "show",
+    "show-options",
+    "space",
+    "split-window",
+    "splitw",
+    "swap-window",
+    "swapw",
+    "switch",
+    "switch-client",
+    "sync-panes",
+    "synchronize-panes",
+    "theme",
+];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TuiPromptCommand {
     NewSpace {
@@ -20,6 +94,32 @@ pub(crate) enum TuiPromptCommand {
     },
     SwitchSpace {
         target: String,
+    },
+    SynchronizePanes {
+        state: Option<bool>,
+    },
+    RespawnPane {
+        kill: bool,
+    },
+    ListKeys,
+    SetOption {
+        path: String,
+        value: String,
+    },
+    ShowOptions {
+        path: Option<String>,
+    },
+    CapturePane {
+        print: bool,
+    },
+    SendKeys {
+        keys: Vec<String>,
+        literal: bool,
+        hex: bool,
+    },
+    ListBuffers,
+    PasteBuffer {
+        index: Option<usize>,
     },
     ProjectAdd {
         path: String,
@@ -71,6 +171,19 @@ impl TuiPromptCommand {
 pub(crate) struct TuiPromptTokens<'a>(pub(crate) &'a str);
 
 impl TuiPromptTokens<'_> {
+    pub(crate) fn complete(self) -> Vec<String> {
+        let trimmed = self.0.trim_start();
+        if trimmed.is_empty() || trimmed.contains(char::is_whitespace) {
+            return Vec::new();
+        }
+        let needle = trimmed.to_ascii_lowercase();
+        PROMPT_COMMANDS
+            .iter()
+            .filter(|cmd| cmd.starts_with(&needle))
+            .map(|cmd| (*cmd).to_string())
+            .collect()
+    }
+
     pub(crate) fn split(self) -> Vec<String> {
         let mut out = Vec::new();
         let mut cur = String::new();
@@ -125,6 +238,30 @@ impl TuiPromptTokens<'_> {
             .find(|pair| pair[0] == flag)
             .map(|pair| pair[1].clone())
     }
+
+    pub(crate) fn reject_target(args: &[String], cmd: &str) -> Result<(), String> {
+        if args.iter().any(|arg| arg == "-t") {
+            return Err(format!(":{cmd} does not support explicit -t targets"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn positional(args: &[String], value_flags: &[&str]) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut idx = 0usize;
+        while idx < args.len() {
+            let arg = args[idx].as_str();
+            if value_flags.contains(&arg) {
+                idx += 2;
+            } else if arg.starts_with('-') && arg.len() > 1 {
+                idx += 1;
+            } else {
+                out.push(args[idx].clone());
+                idx += 1;
+            }
+        }
+        out
+    }
 }
 
 pub(crate) struct TuiPromptParser<'a>(pub(crate) &'a str);
@@ -139,49 +276,59 @@ impl TuiPromptParser<'_> {
         let Some((cmd, args)) = tokens.split_first() else {
             return Ok(None);
         };
+        if let Some(parsed) = Self::parse_core(cmd, args)? {
+            return Ok(Some(parsed));
+        }
+        TmuxPromptArgs(args).parse(cmd).map(Some)
+    }
+
+    fn parse_core(cmd: &str, args: &[String]) -> Result<Option<TuiPromptCommand>, String> {
         let target =
             |flag: &str| TuiPromptTokens::flag_value(args, flag).or_else(|| args.first().cloned());
-        match cmd.as_str() {
-            "new" | "new-session" | "new-space" => Ok(Some(TuiPromptTokens::parse_new(args))),
+        let parsed = match cmd {
+            "new" | "new-session" | "new-space" => TuiPromptTokens::parse_new(args),
             "rename" | "rename-session" | "rename-space" => {
                 let name = args.join(" ");
                 if name.trim().is_empty() {
                     return Err("Usage: :rename <name>".into());
                 }
-                Ok(Some(TuiPromptCommand::RenameSpace { name }))
+                TuiPromptCommand::RenameSpace { name }
             }
-            "kill-session" | "kill-space" => Ok(Some(TuiPromptCommand::DeleteSpace {
+            "kill-session" | "kill-space" => TuiPromptCommand::DeleteSpace {
                 target: target("-t"),
-            })),
+            },
             "switch" | "switch-client" | "attach" | "attach-session" | "space" => {
                 match target("-t") {
-                    Some(t) if !t.is_empty() => {
-                        Ok(Some(TuiPromptCommand::SwitchSpace { target: t }))
-                    }
-                    _ => Err("Usage: :switch <space>".into()),
+                    Some(t) if !t.is_empty() => TuiPromptCommand::SwitchSpace { target: t },
+                    _ => return Err("Usage: :switch <space>".into()),
                 }
             }
-            "project" | "proj" => Self::parse_project(args).map(Some),
+            "project" | "proj" => Self::parse_project(args)?,
             "cd" => match args.first().filter(|p| !p.is_empty()) {
-                Some(path) => Ok(Some(TuiPromptCommand::ChangeDir { path: path.clone() })),
-                None => Err("Usage: :cd <dir>".into()),
+                Some(path) => TuiPromptCommand::ChangeDir { path: path.clone() },
+                None => return Err("Usage: :cd <dir>".into()),
             },
-            "split-window" | "splitw" | "new-window" | "neww" | "kill-pane" | "killp"
-            | "break-pane" | "breakp" | "join-pane" | "joinp" | "move-pane" | "movep"
-            | "next-layout" | "nextl" | "select-layout" | "selectl" | "display-panes"
-            | "displayp" | "synchronize-panes" | "sync-panes" | "setw" | "set-window-option"
-            | "respawn-pane" | "respawnp" | "pipe-pane" | "pipep" | "rename-window" | "renamew"
-            | "rename-tab" | "swap-window" | "swapw" | "choose-tree" | "find-window" | "findw" => {
-                TmuxPromptParser(cmd).parse(args, target).map(Some)
+            "split-window" | "splitw" => {
+                let id = if args.iter().any(|a| a == "-v") {
+                    "open_in_pane_bottom"
+                } else {
+                    "open_in_pane_right"
+                };
+                TuiPromptCommand::InvokeCommand(id)
             }
-            "theme" => args
-                .first()
-                .and_then(|n| ThemePreset::parse(n))
-                .map(|p| Some(TuiPromptCommand::Theme(p)))
-                .ok_or_else(|| "Unknown theme preset".into()),
-            "detach" | "detach-client" | "q" | "quit" => Ok(Some(TuiPromptCommand::Detach)),
-            other => Err(format!("Unknown command: {other}")),
-        }
+            "new-window" | "neww" => TuiPromptCommand::InvokeCommand("open_in_new_tab"),
+            "kill-pane" | "killp" => TuiPromptCommand::InvokeCommand("close_pane"),
+            "theme" => {
+                let preset = args
+                    .first()
+                    .and_then(|n| ThemePreset::parse(n))
+                    .ok_or_else(|| "Unknown theme preset".to_string())?;
+                TuiPromptCommand::Theme(preset)
+            }
+            "detach" | "detach-client" | "q" | "quit" => TuiPromptCommand::Detach,
+            _ => return Ok(None),
+        };
+        Ok(Some(parsed))
     }
 
     fn parse_project(args: &[String]) -> Result<TuiPromptCommand, String> {
@@ -202,93 +349,6 @@ impl TuiPromptParser<'_> {
                 path: single.clone(),
             }),
             _ => Err("Usage: :project [add|rm] <path>".into()),
-        }
-    }
-}
-
-struct TmuxPromptParser<'a>(&'a str);
-
-impl TmuxPromptParser<'_> {
-    fn parse(
-        self,
-        args: &[String],
-        target: impl Fn(&str) -> Option<String>,
-    ) -> Result<TuiPromptCommand, String> {
-        match self.0 {
-            "split-window" | "splitw" => Ok(TuiPromptCommand::InvokeCommand(
-                if args.iter().any(|a| a == "-v") {
-                    "open_in_pane_bottom"
-                } else {
-                    "open_in_pane_right"
-                },
-            )),
-            "new-window" | "neww" => Ok(TuiPromptCommand::InvokeCommand("open_in_new_tab")),
-            "kill-pane" | "killp" => Ok(TuiPromptCommand::InvokeCommand("close_pane")),
-            "break-pane" | "breakp" => Ok(TuiPromptCommand::InvokeCommand("break_pane")),
-            "join-pane" | "joinp" | "move-pane" | "movep" => Ok(TuiPromptCommand::JoinPane {
-                target: target("-t"),
-                vertical: args.iter().any(|a| a == "-v"),
-            }),
-            "next-layout" | "nextl" => Ok(TuiPromptCommand::InvokeCommand("next_layout")),
-            "select-layout" | "selectl" => Self::parse_layout(args),
-            "display-panes" | "displayp" => Ok(TuiPromptCommand::InvokeCommand("display_panes")),
-            "synchronize-panes" | "sync-panes" => {
-                Ok(TuiPromptCommand::InvokeCommand("synchronize_panes"))
-            }
-            "setw" | "set-window-option" => {
-                if args.iter().any(|a| a == "synchronize-panes") {
-                    Ok(TuiPromptCommand::InvokeCommand("synchronize_panes"))
-                } else {
-                    Err(format!("Unknown window option: {}", args.join(" ")))
-                }
-            }
-            "respawn-pane" | "respawnp" => Ok(TuiPromptCommand::InvokeCommand("respawn_pane")),
-            "pipe-pane" | "pipep" => Ok(TuiPromptCommand::PipePane {
-                path: args.iter().find(|a| !a.starts_with('-')).cloned(),
-            }),
-            "rename-window" | "renamew" | "rename-tab" => {
-                let name = args.join(" ");
-                (!name.trim().is_empty())
-                    .then_some(TuiPromptCommand::RenameTab { name })
-                    .ok_or_else(|| "Usage: :rename-window <name>".into())
-            }
-            "swap-window" | "swapw" => Ok(TuiPromptCommand::InvokeCommand(
-                if args.iter().any(|a| a == "-t" || a == "-1" || a == "prev") {
-                    "swap_tab_prev"
-                } else {
-                    "swap_tab_next"
-                },
-            )),
-            "choose-tree" => Ok(TuiPromptCommand::InvokeCommand("choose_tree")),
-            "find-window" | "findw" => {
-                let query = args.join(" ");
-                Ok(TuiPromptCommand::FindWindow {
-                    query: (!query.trim().is_empty()).then_some(query),
-                })
-            }
-            other => Err(format!("Unknown command: {other}")),
-        }
-    }
-
-    fn parse_layout(args: &[String]) -> Result<TuiPromptCommand, String> {
-        match args.first().map(String::as_str) {
-            Some("even-horizontal" | "even_horizontal") => {
-                Ok(TuiPromptCommand::InvokeCommand("layout_even_horizontal"))
-            }
-            Some("even-vertical" | "even_vertical") => {
-                Ok(TuiPromptCommand::InvokeCommand("layout_even_vertical"))
-            }
-            Some("main-horizontal" | "main_horizontal") => {
-                Ok(TuiPromptCommand::InvokeCommand("layout_main_horizontal"))
-            }
-            Some("main-vertical" | "main_vertical") => {
-                Ok(TuiPromptCommand::InvokeCommand("layout_main_vertical"))
-            }
-            Some("tiled") => Ok(TuiPromptCommand::InvokeCommand("layout_tiled")),
-            _ => Err(
-                "Usage: :select-layout <even-horizontal|even-vertical|main-horizontal|main-vertical|tiled>"
-                    .into(),
-            ),
         }
     }
 }
@@ -335,49 +395,103 @@ mod tests {
             }))
         );
         assert_eq!(
-            TuiPromptParser("new vmux /tmp/vmux").parse(),
-            Ok(Some(TuiPromptCommand::NewSpace {
-                name: "vmux".into(),
-                dir: Some("/tmp/vmux".into()),
+            TuiPromptParser("rename-window dev").parse(),
+            Ok(Some(TuiPromptCommand::RenameTab { name: "dev".into() }))
+        );
+        assert_eq!(
+            TuiPromptParser("breakp").parse(),
+            Ok(Some(TuiPromptCommand::InvokeCommand("break_pane")))
+        );
+        assert_eq!(
+            TuiPromptParser("join-pane -v -s 1").parse(),
+            Ok(Some(TuiPromptCommand::JoinPane {
+                target: Some("1".into()),
+                vertical: true,
             }))
         );
         assert_eq!(
-            TuiPromptParser("rename-session work").parse(),
-            Ok(Some(TuiPromptCommand::RenameSpace {
-                name: "work".into(),
+            TuiPromptParser("selectl tiled").parse(),
+            Ok(Some(TuiPromptCommand::InvokeCommand("layout_tiled")))
+        );
+        assert_eq!(
+            TuiPromptParser("select-layout").parse(),
+            Ok(Some(TuiPromptCommand::InvokeCommand("next_layout")))
+        );
+        assert!(
+            TuiPromptParser("select-layout invalid-preset")
+                .parse()
+                .is_err()
+        );
+        assert_eq!(
+            TuiPromptParser("nextl").parse(),
+            Ok(Some(TuiPromptCommand::InvokeCommand("next_layout")))
+        );
+        assert_eq!(
+            TuiPromptParser("sync-panes on").parse(),
+            Ok(Some(TuiPromptCommand::SynchronizePanes {
+                state: Some(true),
             }))
         );
         assert_eq!(
-            TuiPromptParser("project add ~/repo").parse(),
-            Ok(Some(TuiPromptCommand::ProjectAdd {
-                path: "~/repo".into(),
+            TuiPromptParser("setw synchronize-panes").parse(),
+            Ok(Some(TuiPromptCommand::SynchronizePanes { state: None }))
+        );
+        assert_eq!(
+            TuiPromptParser("respawnp -k").parse(),
+            Ok(Some(TuiPromptCommand::RespawnPane { kill: true }))
+        );
+        assert_eq!(
+            TuiPromptParser("pipep /tmp/out.log").parse(),
+            Ok(Some(TuiPromptCommand::PipePane {
+                path: Some("/tmp/out.log".into()),
             }))
         );
         assert_eq!(
-            TuiPromptParser("project rm dashboard").parse(),
-            Ok(Some(TuiPromptCommand::ProjectRemove {
-                target: "dashboard".into(),
+            TuiPromptParser("lsk").parse(),
+            Ok(Some(TuiPromptCommand::ListKeys))
+        );
+        assert_eq!(
+            TuiPromptParser("set -g layout.pane.gap 8").parse(),
+            Ok(Some(TuiPromptCommand::SetOption {
+                path: "layout.pane.gap".into(),
+                value: "8".into(),
             }))
         );
         assert_eq!(
-            TuiPromptParser("split-window -v").parse(),
-            Ok(Some(TuiPromptCommand::InvokeCommand("open_in_pane_bottom")))
+            TuiPromptParser("show-options layout.pane.gap").parse(),
+            Ok(Some(TuiPromptCommand::ShowOptions {
+                path: Some("layout.pane.gap".into()),
+            }))
         );
         assert_eq!(
-            TuiPromptParser("splitw").parse(),
-            Ok(Some(TuiPromptCommand::InvokeCommand("open_in_pane_right")))
+            TuiPromptParser("capturep -p").parse(),
+            Ok(Some(TuiPromptCommand::CapturePane { print: true }))
         );
         assert_eq!(
-            TuiPromptParser("neww").parse(),
-            Ok(Some(TuiPromptCommand::InvokeCommand("open_in_new_tab")))
+            TuiPromptParser("send-keys -l echo C-c").parse(),
+            Ok(Some(TuiPromptCommand::SendKeys {
+                keys: vec!["echo".into(), "C-c".into()],
+                literal: true,
+                hex: false,
+            }))
         );
         assert_eq!(
-            TuiPromptParser("kill-pane").parse(),
-            Ok(Some(TuiPromptCommand::InvokeCommand("close_pane")))
+            TuiPromptParser("lsb").parse(),
+            Ok(Some(TuiPromptCommand::ListBuffers))
         );
         assert_eq!(
-            TuiPromptParser("detach").parse(),
-            Ok(Some(TuiPromptCommand::Detach))
+            TuiPromptParser("pasteb -b buffer2").parse(),
+            Ok(Some(TuiPromptCommand::PasteBuffer { index: Some(2) }))
+        );
+        assert!(
+            TuiPromptTokens("ren")
+                .complete()
+                .contains(&"rename-window".to_string())
+        );
+        assert!(
+            TuiPromptTokens("set")
+                .complete()
+                .contains(&"set-option".to_string())
         );
         assert_eq!(
             TuiPromptParser("break-pane").parse(),
@@ -395,12 +509,8 @@ mod tests {
             Ok(Some(TuiPromptCommand::InvokeCommand("layout_tiled")))
         );
         assert_eq!(
-            TuiPromptParser("setw synchronize-panes").parse(),
-            Ok(Some(TuiPromptCommand::InvokeCommand("synchronize_panes")))
-        );
-        assert_eq!(
             TuiPromptParser("respawn-pane").parse(),
-            Ok(Some(TuiPromptCommand::InvokeCommand("respawn_pane")))
+            Ok(Some(TuiPromptCommand::RespawnPane { kill: false }))
         );
         assert_eq!(
             TuiPromptParser("pipe-pane /tmp/out.log").parse(),
@@ -422,6 +532,29 @@ mod tests {
             TuiPromptParser("find-window api").parse(),
             Ok(Some(TuiPromptCommand::FindWindow {
                 query: Some("api".into()),
+            }))
+        );
+        for rejected in [
+            "send-keys -t B C-c",
+            "rename-window -t 1 dev",
+            "select-layout -t 1 tiled",
+            "pipe-pane -t 1 /tmp/out.log",
+            "set -t 1 layout.pane.gap 8",
+            "show-options -t 1 layout.pane.gap",
+            "respawn-pane -t 1 -k",
+            "capture-pane -t 1 -p",
+        ] {
+            assert!(
+                TuiPromptParser(rejected).parse().is_err(),
+                "must reject explicit -t in {rejected:?}"
+            );
+        }
+        assert_eq!(
+            TuiPromptParser("send-keys -- -t").parse(),
+            Ok(Some(TuiPromptCommand::SendKeys {
+                keys: vec!["-t".into()],
+                literal: false,
+                hex: false,
             }))
         );
     }

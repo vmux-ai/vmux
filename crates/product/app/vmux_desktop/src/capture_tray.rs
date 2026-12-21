@@ -4,7 +4,7 @@ use vmux_capture::recording::{
     RecordingStatus,
 };
 use vmux_command::{ReadCommandRequests, ResolvedLocale};
-use vmux_ui::i18n::Locale;
+use vmux_i18n::Locale;
 use vmux_window::tray::{TrayIconData, TrayIconUpdate, TrayItem, TrayItemUpdate, TraySet};
 
 use crate::tray::{DefaultTrayIcon, DesktopTrayAssets, LocalizedTrayItem};
@@ -170,7 +170,7 @@ mod tests {
     use super::*;
     use bevy::ecs::message::Messages;
     use vmux_command::{CommandInvocation, CommandRuntimePlugin};
-    use vmux_ui::i18n::Locale;
+    use vmux_i18n::Locale;
     use vmux_window::tray::TrayItemSelected;
 
     #[test]

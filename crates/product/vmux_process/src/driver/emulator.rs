@@ -11,6 +11,7 @@ use tokio::sync::broadcast;
 use vmux_ecs::event::{CursorShape, TermCursor, TermLine, TermSelectionRange};
 
 use super::render::TermRow;
+use crate::capture::{CaptureFormatter, CaptureOptions};
 use crate::pty::PtyInputWriter;
 use crate::run_marker::{RunMarker, RunMarkerScanner};
 use crate::shell_events::{ShellEvent, ShellEvents};
@@ -177,7 +178,7 @@ impl TerminalEmulator {
     }
 
     pub(crate) fn row_line(&self, row_idx: usize, offset: i32) -> TermLine {
-        TermRow::line(&self.term, row_idx, offset)
+        TermRow::line(&self.term, row_idx, offset, false)
     }
 
     pub(crate) fn cell_char(&self, col: u16, row: u16) -> Option<char> {
@@ -373,6 +374,41 @@ impl TerminalEmulator {
         }
     }
 
+    pub(crate) fn capture(&self, options: CaptureOptions) -> Result<String, String> {
+        if options.alternate_screen && !self.term.mode().contains(TermMode::ALT_SCREEN) {
+            return Err("no alternate screen active".to_string());
+        }
+        let grid = self.term.grid();
+        let num_cols = grid.columns();
+        let top = grid.topmost_line().0;
+        let bottom = grid.bottommost_line().0;
+        let offset = grid.display_offset() as i32;
+        let start = options.start_line.unwrap_or(-offset).clamp(top, bottom);
+        let end = options
+            .end_line
+            .unwrap_or(bottom - offset)
+            .clamp(top, bottom);
+        if start > end {
+            return Ok(String::new());
+        }
+        let mut rows = Vec::with_capacity((end - start + 1) as usize);
+        for line_idx in start..=end {
+            let row = &grid[Line(line_idx)];
+            let wrapped = num_cols > 0
+                && row[Column(num_cols - 1)]
+                    .flags
+                    .contains(CellFlags::WRAPLINE);
+            let row_idx = (line_idx - top) as usize;
+            let line = TermRow::line(&self.term, row_idx, -top, options.escape_sequences);
+            rows.push((line, wrapped));
+        }
+        Ok(CaptureFormatter {
+            rows: &rows,
+            options,
+        }
+        .format())
+    }
+
     pub(crate) fn visible_text(&self) -> String {
         let mut rows = Vec::new();
         for line in self.visible_lines() {
@@ -415,7 +451,7 @@ impl TerminalEmulator {
         let offset = grid.display_offset() as i32;
         let mut lines = Vec::with_capacity(num_lines);
         for row_idx in 0..num_lines {
-            lines.push(TermRow::line(&self.term, row_idx, offset));
+            lines.push(TermRow::line(&self.term, row_idx, offset, false));
         }
         lines
     }

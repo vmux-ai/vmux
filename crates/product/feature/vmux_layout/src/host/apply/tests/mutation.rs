@@ -48,6 +48,7 @@ fn malformed_pane_id_skips_subtree_no_orphan_spawn() {
     let _ = ApplyHarness::apply(
         &mut app,
         LayoutSnapshot {
+            space_id: None,
             tabs: vec![TabDto {
                 id: Some(NodeKind::Tab.id(tab.to_bits())),
                 name: "S".into(),
@@ -110,6 +111,7 @@ fn malformed_split_id_skips_subtree_no_orphan_spawn() {
     let _ = ApplyHarness::apply(
         &mut app,
         LayoutSnapshot {
+            space_id: None,
             tabs: vec![TabDto {
                 id: Some(NodeKind::Tab.id(tab.to_bits())),
                 name: "S".into(),
@@ -167,6 +169,7 @@ fn reordering_split_children_swaps_panes() {
     let pane_c = app.world_mut().spawn((Pane, ChildOf(split_e))).id();
 
     let snap = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: Some(NodeKind::Tab.id(tab.to_bits())),
             name: "S".into(),
@@ -230,6 +233,7 @@ fn focus_change_updates_the_canonical_selection_path() {
         .id();
 
     let snap = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: Some(NodeKind::Tab.id(tab.to_bits())),
             name: "S".into(),
@@ -341,6 +345,7 @@ fn apply_response_reports_the_canonical_focus_after_reduction() {
     let response = ApplyHarness::apply(
         &mut app,
         LayoutSnapshot {
+            space_id: None,
             tabs: vec![first, second],
             focused: requested.clone(),
         },
@@ -388,6 +393,7 @@ fn apply_focus_preserves_existing_when_dto_fields_omitted() {
     }
 
     let snap = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: Some(NodeKind::Tab.id(tab.to_bits())),
             name: "S".into(),
@@ -434,6 +440,7 @@ fn new_split_inserts_node_with_flex_direction() {
     let pane_e = app.world_mut().spawn((Pane, ChildOf(tab))).id();
 
     let snap = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: Some(NodeKind::Tab.id(tab.to_bits())),
             name: "S".into(),
@@ -502,6 +509,7 @@ fn new_split_wraps_existing_pane_without_converting_it() {
         .id();
 
     let snap = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: Some(NodeKind::Tab.id(tab.to_bits())),
             name: "S".into(),
@@ -607,6 +615,7 @@ fn new_root_split_id_none_reuses_existing_root_split_of_tab() {
         .id();
 
     let snap = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: Some(NodeKind::Tab.id(tab.to_bits())),
             name: "S".into(),
@@ -683,6 +692,8 @@ fn serve_snapshot_requests_emits_response() {
         .write(LayoutSnapshotRequest {
             request_id: [7; 16],
             anchor: None,
+            space_id: None,
+            target: None,
         });
     app.update();
 
@@ -693,7 +704,7 @@ fn serve_snapshot_requests_emits_response() {
         .next()
         .expect("expected one response");
     assert_eq!(response.request_id, [7; 16]);
-    assert_eq!(response.snapshot.tabs.len(), 1);
+    assert_eq!(response.result.as_ref().unwrap().tabs.len(), 1);
 }
 
 #[test]
@@ -711,6 +722,7 @@ fn apply_layout_requests_emits_response_with_snapshot() {
     let pane = app.world_mut().spawn((Pane::bundle(), ChildOf(tab))).id();
 
     let snap = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: Some(NodeKind::Tab.id(tab.to_bits())),
             name: "S".into(),
@@ -752,6 +764,7 @@ fn new_split_preserves_submitted_children_order_with_new_pane_first() {
         .id();
 
     let snap = LayoutSnapshot {
+        space_id: None,
         tabs: vec![proto::Tab {
             id: Some(NodeKind::Tab.id(tab.to_bits())),
             name: "S".into(),

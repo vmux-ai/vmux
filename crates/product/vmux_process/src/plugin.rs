@@ -128,6 +128,9 @@ struct ProcessStartedAt(Instant);
 struct ProcessUpdates(broadcast::Sender<ProcessUpdate>);
 
 #[derive(Component, Clone)]
+struct ProcessRawOutput(broadcast::Sender<Vec<u8>>);
+
+#[derive(Component, Clone)]
 struct ProcessInput(PtyInputWriter);
 
 #[derive(Component, Default, Clone, Copy)]
@@ -195,6 +198,7 @@ fn create(
             )
             .map(|spawned| {
                 let (update_tx, _) = broadcast::channel(256);
+                let (raw_output_tx, _) = broadcast::channel(256);
                 let emulator =
                     TerminalEmulator::new(cols, rows, spawned.writer.clone(), update_tx.clone());
                 let created = ProcessCreated {
@@ -213,6 +217,7 @@ fn create(
                         ProcessPid(spawned.pid),
                         ProcessStartedAt(Instant::now()),
                         ProcessUpdates(update_tx),
+                        ProcessRawOutput(raw_output_tx),
                         ProcessInput(spawned.writer),
                         Running,
                     ),
@@ -283,7 +288,12 @@ fn poll(
     mut processes: Query<
         (
             Entity,
-            (&ProcessSize, &ProcessInput, &ProcessUpdates),
+            (
+                &ProcessSize,
+                &ProcessInput,
+                &ProcessUpdates,
+                &ProcessRawOutput,
+            ),
             (&mut ProcessPty, &mut ProcessEmulator),
             (
                 &mut ProcessSelection,
@@ -307,7 +317,7 @@ fn poll(
     let wake_tx = wakes.iter().next().map(|wake| &wake.0);
     for (
         entity,
-        (size, input, updates),
+        (size, input, updates, raw_output),
         (mut pty, mut emulator),
         (mut selection, copy_mode, mut viewport, mut terminal_mode),
         (mut directory, mut command_status, mut run_completion, mut exit),
@@ -317,17 +327,11 @@ fn poll(
         let pty = pty.0.get();
         let (exited, next_wake) = poll::ProcessPoller(&mut exit).poll_process(
             *size,
-            input,
-            updates,
+            (input, updates, raw_output),
             pty,
             emulator.0.get(),
-            &mut selection,
-            copy_mode,
-            &mut viewport,
-            &mut terminal_mode,
-            &mut directory,
-            &mut command_status,
-            &mut run_completion,
+            (&mut selection, copy_mode, &mut viewport, &mut terminal_mode),
+            (&mut directory, &mut command_status, &mut run_completion),
         );
         if !exited {
             if let (Some(delay), Some(tx)) = (next_wake, wake_tx) {

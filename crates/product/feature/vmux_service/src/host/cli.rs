@@ -13,19 +13,26 @@ use super::{DaemonBinary, LaunchAgent};
 use std::os::unix::process::CommandExt;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 
+mod attach;
+mod daemon_client;
+mod session;
+
 pub struct ServiceCliPlugin;
 
 impl Plugin for ServiceCliPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_systems(Update, route)
-            .add_systems(
-                Update,
-                (
-                    status, start, stop, restart, logs, install, uninstall, pair, list, revoke,
-                )
-                    .after(route),
-            );
+        app.add_plugins((
+            FeaturePlugin::<crate::Feature>::default(),
+            session::SessionCliPlugin,
+        ))
+        .add_systems(Update, route)
+        .add_systems(
+            Update,
+            (
+                status, start, stop, restart, logs, install, uninstall, pair, list, revoke,
+            )
+                .after(route),
+        );
     }
 }
 

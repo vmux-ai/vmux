@@ -1,6 +1,8 @@
 #[cfg(any(feature = "layout", feature = "acp"))]
 mod core_tests {
     use super::super::*;
+    #[cfg(feature = "layout")]
+    use bevy_app::PluginGroup;
     #[cfg(feature = "layout-runtime")]
     use bevy_ecs::prelude::{ChildOf, Name};
     #[cfg(all(feature = "acp", feature = "tool"))]
@@ -22,6 +24,22 @@ mod core_tests {
         app.update();
         assert!(app.world().get::<vmux_ecs::LastActivatedAt>(pane).is_some());
         assert!(!app.is_plugin_added::<vmux_layout::LayoutRuntimePlugin>());
+    }
+
+    #[cfg(feature = "layout")]
+    #[test]
+    fn vmux_plugin_group_supports_disable() {
+        let mut app = App::new();
+        app.add_plugins(
+            VmuxPlugin::builder()
+                .layout(true)
+                .build()
+                .build()
+                .disable::<vmux_layout::LayoutPlugin>(),
+        );
+        app.update();
+        assert!(app.is_plugin_added::<VmuxEcsPlugin>());
+        assert!(!app.is_plugin_added::<vmux_layout::LayoutPlugin>());
     }
 
     #[cfg(feature = "layout")]
@@ -291,6 +309,7 @@ mod profile_tests {
                         "agent.project",
                         "agent.record",
                         "agent.screenshot",
+                        "agent.session",
                         "agent.settings",
                         "agent.simulator",
                         "agent.space",

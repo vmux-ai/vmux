@@ -154,6 +154,8 @@ pub struct Tab {
 
 #[vmux_api::contract]
 pub struct LayoutSnapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space_id: Option<String>,
     pub tabs: Vec<Tab>,
     pub focused: Focus,
 }
@@ -262,6 +264,7 @@ mod tests {
     #[test]
     fn layout_snapshot_json_round_trip_minimal() {
         let snapshot = LayoutSnapshot {
+            space_id: Some("work".into()),
             tabs: vec![Tab {
                 id: Some("tab:1".into()),
                 name: "Work".into(),
@@ -312,6 +315,7 @@ mod tests {
     #[test]
     fn rkyv_round_trip_preserves_tree() {
         let snapshot = LayoutSnapshot {
+            space_id: None,
             tabs: vec![Tab {
                 id: Some("tab:1".into()),
                 name: "S".into(),

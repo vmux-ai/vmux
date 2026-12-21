@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use crate::settings::TerminalSettings;
 use bevy::prelude::*;
 use vmux_api::open_target::PaneDirection;
@@ -13,7 +11,7 @@ use vmux_layout::stack::Stack;
 use super::super::plugin::SpawnPlacedTerminal;
 use super::dispatch::{AllocateRun, PendingRunReply, PreparedRun};
 use super::targeting::{AgentRunContext, AgentTerminalRegion, AgentTerminalSelector};
-use super::{AgentRun, AgentRunShell, PendingSpawnInput, PlacementMode};
+use super::{AgentRunShell, PlacementMode};
 use crate::TerminalStackSpawnRequest;
 
 pub(super) struct AgentRunAllocationPlugin;
@@ -29,39 +27,13 @@ impl Plugin for AgentRunAllocationPlugin {
 #[derive(Component)]
 pub(super) struct PendingAgentPlacement {
     reply: AgentReply,
-    owner: Entity,
-    anchor: ProcessId,
+    pub(super) owner: Entity,
+    pub(super) anchor: ProcessId,
     source_stack: Entity,
     source_pane: Entity,
     stack: Entity,
-    request: TerminalStackSpawnRequest,
-    update_latest: bool,
-}
-
-pub(super) struct PendingAgentPlacementMut<'a>(pub(super) &'a mut PendingAgentPlacement);
-
-impl PendingAgentPlacementMut<'_> {
-    pub(super) fn append(
-        &mut self,
-        owner: Entity,
-        run: &AgentRun,
-        cwd: &Path,
-        state: &vmux_ecs::OperationState,
-    ) -> bool {
-        if self.0.owner != owner
-            || self.0.anchor != run.anchor
-            || !self.0.update_latest
-            || !matches!(
-                state,
-                vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
-            )
-        {
-            return false;
-        }
-        PendingSpawnInput(&mut self.0.request)
-            .append(cwd, &run.command, run.done_marker.as_deref())
-            .is_some()
-    }
+    pub(super) request: TerminalStackSpawnRequest,
+    pub(super) update_latest: bool,
 }
 
 fn allocate_run(
@@ -90,7 +62,7 @@ fn allocate_run(
                 "agent terminal placement owner is unavailable".into(),
             );
         };
-        if context.resolve_pane(run.anchor) != Some((owner, pane)) {
+        if context.resolve_pane(ready.anchor) != Some((owner, pane)) {
             break 'run AgentCommandResult::Error("agent terminal placement source changed".into());
         }
         let (shell, data) =
@@ -147,7 +119,7 @@ fn allocate_run(
         commands.entity(operation).insert(PendingAgentPlacement {
             reply,
             owner,
-            anchor: run.anchor,
+            anchor: ready.anchor,
             source_stack,
             source_pane: pane,
             stack,

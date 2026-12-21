@@ -484,4 +484,54 @@ mod tests {
             Some("hello_vmux")
         );
     }
+
+    #[test]
+    fn terminal_send_parses_trailing_options_and_double_dash_literals() {
+        let manifest = FeatureManifest::parse(include_str!(
+            "../../../feature/vmux_terminal/src/feature.ron"
+        ));
+        let catalog = CliCatalog {
+            default: "dx.help".into(),
+            commands: manifest.cli.unwrap().commands,
+        };
+        let parser = CliParser::new(&catalog);
+
+        let inv = parser
+            .parse_with_prompter(
+                vec![
+                    "vmux".into(),
+                    "terminal".into(),
+                    "send".into(),
+                    "echo".into(),
+                    "--terminal".into(),
+                    "term-1".into(),
+                    "--enter".into(),
+                ],
+                None::<fn(&vmux_feature::cli::CliArgumentManifest) -> Result<String, String>>,
+            )
+            .ok()
+            .expect("terminal send parses");
+        let ops = vmux_ecs::cli::CliInvocationOps(&inv);
+        assert_eq!(ops.values("text"), vec!["echo"]);
+        assert_eq!(ops.value("terminal"), Some("term-1"));
+        assert!(ops.flag("enter"));
+
+        let dash_inv = parser
+            .parse_with_prompter(
+                vec![
+                    "vmux".into(),
+                    "terminal".into(),
+                    "send".into(),
+                    "--".into(),
+                    "-l".into(),
+                    "C-c".into(),
+                ],
+                None::<fn(&vmux_feature::cli::CliArgumentManifest) -> Result<String, String>>,
+            )
+            .ok()
+            .expect("terminal send parses");
+        let dash_ops = vmux_ecs::cli::CliInvocationOps(&dash_inv);
+        assert_eq!(dash_ops.values("text"), vec!["-l", "C-c"]);
+        assert!(!dash_ops.flag("literal"));
+    }
 }

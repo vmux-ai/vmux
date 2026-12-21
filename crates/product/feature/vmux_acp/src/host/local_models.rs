@@ -9,11 +9,11 @@ use vmux_api::session::ModelOptionEntry;
 use vmux_command::{ContributedAgentModels, ContributedPage, WriteCommandBarSnapshots};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_i18n::{TranslationValue, translate, translate_with};
 use vmux_job::{JobRequest, JobResult};
 use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_session::{AgentId, Route as SessionRoute, Session};
 use vmux_tool::io::{LoopbackGet, ObservationIoPlugin};
-use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
 const PROBE_INTERVAL: Duration = Duration::from_secs(15);
 const PROBE_LIMIT_BYTES: usize = 256 * 1024;
