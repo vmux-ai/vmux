@@ -62,32 +62,91 @@ fn projects_page_allows_every_shared_editor_action() {
 
 #[test]
 fn closing_an_editor_hands_back_the_tab_that_takes_its_place() {
-    let mut state = ExplorerState::holding(&["/a", "/b", "/c"]);
+    let mut app = App::new();
+    let navigated = std::sync::Arc::new(std::sync::Mutex::new(Vec::<PathBuf>::new()));
+    let capture = navigated.clone();
+    app.add_plugins(super::super::TabsPlugin).add_observer(
+        move |trigger: On<crate::host::editor::FileNavigateRequest>| {
+            capture.lock().unwrap().push(trigger.path.clone());
+        },
+    );
+    let page = app
+        .world_mut()
+        .spawn((
+            FileView {
+                path: PathBuf::from("/b"),
+            },
+            ExplorerState::holding(&["/a", "/b", "/c"]),
+        ))
+        .id();
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: ExplorerCloseEditor { path: "/b".into() },
+    });
+    app.world_mut().flush();
     assert_eq!(
-        super::super::ClosedEditorNext::from((&mut state, Path::new("/b"))).0,
-        Some(PathBuf::from("/c")),
+        navigated.lock().unwrap().as_slice(),
+        &[PathBuf::from("/c")],
         "closing a middle tab moves right, as the tab strip reads"
     );
+    app.world_mut().get_mut::<FileView>(page).unwrap().path = PathBuf::from("/c");
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: ExplorerCloseEditor { path: "/c".into() },
+    });
+    app.world_mut().flush();
     assert_eq!(
-        super::super::ClosedEditorNext::from((&mut state, Path::new("/c"))).0,
-        Some(PathBuf::from("/a")),
+        navigated.lock().unwrap().as_slice(),
+        &[PathBuf::from("/c"), PathBuf::from("/a")],
         "closing the last tab falls back to the one on its left"
     );
-    assert_eq!(
-        super::super::ClosedEditorNext::from((&mut state, Path::new("/a"))).0,
-        None
+    app.world_mut().get_mut::<FileView>(page).unwrap().path = PathBuf::from("/a");
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: ExplorerCloseEditor { path: "/a".into() },
+    });
+    app.world_mut().flush();
+    assert_eq!(navigated.lock().unwrap().len(), 2);
+    assert!(
+        app.world()
+            .get::<ExplorerState>(page)
+            .unwrap()
+            .open_editors
+            .is_empty()
     );
-    assert!(state.open_editors.is_empty());
 }
 
 #[test]
 fn closing_an_editor_that_was_never_open_changes_nothing() {
-    let mut state = ExplorerState::holding(&["/a"]);
-    assert_eq!(
-        super::super::ClosedEditorNext::from((&mut state, Path::new("/zzz"))).0,
-        None
+    let mut app = App::new();
+    let navigated = std::sync::Arc::new(std::sync::Mutex::new(Vec::<PathBuf>::new()));
+    let capture = navigated.clone();
+    app.add_plugins(super::super::TabsPlugin).add_observer(
+        move |trigger: On<crate::host::editor::FileNavigateRequest>| {
+            capture.lock().unwrap().push(trigger.path.clone());
+        },
     );
-    assert_eq!(state.open_editors, vec![PathBuf::from("/a")]);
+    let page = app
+        .world_mut()
+        .spawn((
+            FileView {
+                path: PathBuf::from("/a"),
+            },
+            ExplorerState::holding(&["/a"]),
+        ))
+        .id();
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: ExplorerCloseEditor {
+            path: "/zzz".into(),
+        },
+    });
+    app.world_mut().flush();
+    assert!(navigated.lock().unwrap().is_empty());
+    assert_eq!(
+        app.world().get::<ExplorerState>(page).unwrap().open_editors,
+        vec![PathBuf::from("/a")]
+    );
 }
 
 #[test]

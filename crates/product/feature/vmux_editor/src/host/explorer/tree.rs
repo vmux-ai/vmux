@@ -129,17 +129,13 @@ struct ExplorerTreeActions<'w, 's> {
 }
 
 impl ExplorerTreeActions<'_, '_> {
-    fn find_directory(
-        &self,
-        tree_entity: Entity,
-        path: &Path,
-    ) -> Option<(Entity, bool, bool, bool)> {
-        for (entity, parent, dir, expanded, entries, loading) in &self.directories {
-            if parent.parent() == tree_entity && dir.path == path {
-                return Some((entity, expanded, entries.is_some(), loading.is_some()));
-            }
-        }
-        None
+    fn find_directory(&self, tree: Entity, path: &Path) -> Option<(Entity, bool, bool, bool)> {
+        self.directories
+            .iter()
+            .find(|(_, p, d, ..)| p.parent() == tree && d.path == path)
+            .map(|(e, _, _, expanded, entries, loading)| {
+                (e, expanded, entries.is_some(), loading.is_some())
+            })
     }
 
     fn ensure_and_load(
@@ -164,7 +160,8 @@ impl ExplorerTreeActions<'_, '_> {
                     changed = true;
                 }
                 if force || (!is_loading && !has_entries) {
-                    let generation = super::ExplorerTreeGeneration::from(&mut *tree).0;
+                    tree.generation = tree.generation.wrapping_add(1).max(1);
+                    let generation = tree.generation;
                     self.commands
                         .entity(dir_entity)
                         .insert(ExplorerDirectoryLoading { generation });
@@ -178,7 +175,8 @@ impl ExplorerTreeActions<'_, '_> {
                 }
             }
             None => {
-                let generation = super::ExplorerTreeGeneration::from(&mut *tree).0;
+                tree.generation = tree.generation.wrapping_add(1).max(1);
+                let generation = tree.generation;
                 let mut spawned = self.commands.spawn((
                     ChildOf(tree_entity),
                     ExplorerDirectory {
@@ -203,20 +201,17 @@ impl ExplorerTreeActions<'_, '_> {
     }
 
     fn rows(&self, tree_entity: Entity, root: &Path) -> Vec<TreeRow> {
-        let mut index: HashMap<&Path, (bool, bool, Option<&[FileDirEntry]>)> = HashMap::new();
-        for (_, parent, dir, expanded, entries, loading) in &self.directories {
-            if parent.parent() != tree_entity {
-                continue;
-            }
-            index.insert(
-                dir.path.as_path(),
+        let index: HashMap<&Path, (bool, bool, Option<&[FileDirEntry]>)> = self
+            .directories
+            .iter()
+            .filter(|(_, parent, ..)| parent.parent() == tree_entity)
+            .map(|(_, _, dir, expanded, entries, loading)| {
                 (
-                    expanded,
-                    loading.is_some(),
-                    entries.map(|entries| entries.0.as_slice()),
-                ),
-            );
-        }
+                    dir.path.as_path(),
+                    (expanded, loading.is_some(), entries.map(|e| e.0.as_slice())),
+                )
+            })
+            .collect();
         let mut rows = Vec::new();
         Self::append_rows(&index, root, 0, &mut rows);
         rows
@@ -292,7 +287,12 @@ impl ExplorerTreeActions<'_, '_> {
         if !self.browsers.can_emit_to(&entity) {
             return;
         }
-        let effect = super::ExplorerFocusEffect::from((state, current, reveal)).0;
+        state.focus_revision = state.focus_revision.wrapping_add(1).max(1);
+        let effect = vmux_ecs::event::ExplorerFocusEvent {
+            revision: state.focus_revision,
+            path: current.to_string_lossy().into_owned(),
+            reveal,
+        };
         self.commands
             .trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &effect));
     }

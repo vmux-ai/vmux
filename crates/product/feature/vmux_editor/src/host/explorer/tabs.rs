@@ -474,7 +474,15 @@ fn close(
             .entity(entity)
             .insert(vmux_ecs::page::PageItemHistory { closed_at });
     }
-    let next = super::ClosedEditorNext::from((&mut *state, path.as_path())).0;
+    let next = state
+        .open_editors
+        .iter()
+        .position(|open| open == &path)
+        .and_then(|at| {
+            state.open_editors.remove(at);
+            let neighbour = at.min(state.open_editors.len().saturating_sub(1));
+            state.open_editors.get(neighbour).cloned()
+        });
     commands.entity(entity).insert(OpenEditorsDirty);
     let Some(next) = next else {
         let mut current = entity;

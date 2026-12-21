@@ -143,30 +143,35 @@ fn capture_projects(
     }
 }
 
-struct BaseAddress(PageAddress);
-
-impl
-    From<(
+type Documents<'w, 's> = Query<
+    'w,
+    's,
+    (
         Entity,
-        &AddressSource,
-        &FileView,
-        &FileDocumentRevision,
-        &PageMetadata,
-        Option<&vmux_ecs::WorkspaceKind>,
-        &str,
-    )> for BaseAddress
-{
-    fn from(
-        (owner, source, view, revision, metadata, workspace, absolute): (
-            Entity,
-            &AddressSource,
-            &FileView,
-            &FileDocumentRevision,
-            &PageMetadata,
-            Option<&vmux_ecs::WorkspaceKind>,
-            &str,
-        ),
-    ) -> Self {
+        &'static AddressSource,
+        &'static FileView,
+        &'static FileDocumentRevision,
+        &'static PageMetadata,
+        Option<&'static AddressContribution>,
+        Option<&'static vmux_ecs::WorkspaceKind>,
+    ),
+>;
+
+#[derive(bevy_ecs::system::SystemParam)]
+struct AddressHeader<'w, 's> {
+    sources: Documents<'w, 's>,
+}
+
+impl AddressHeader<'_, '_> {
+    fn base_address(
+        owner: Entity,
+        source: &AddressSource,
+        view: &FileView,
+        revision: &FileDocumentRevision,
+        metadata: &PageMetadata,
+        workspace: Option<&vmux_ecs::WorkspaceKind>,
+        absolute: &str,
+    ) -> PageAddress {
         let knowledge = workspace == Some(&vmux_ecs::WorkspaceKind::Knowledge)
             || metadata.url.starts_with("vmux://knowledge");
         let file_url = vmux_path::FileUrl::from_path(&view.path, None, None, None);
@@ -224,66 +229,17 @@ impl
                 ..Default::default()
             });
         }
-        Self(result)
+        result
     }
 }
 
-struct PathCrumbs(Vec<AddressCrumb>);
-
-impl From<(&AddressSource, &FileView, bool)> for PathCrumbs {
-    fn from((source, view, is_dir): (&AddressSource, &FileView, bool)) -> Self {
-        let root = source
-            .project_roots
-            .iter()
-            .filter(|path| view.path.starts_with(path))
-            .max_by_key(|path| Path::new(path).components().count())
-            .cloned()
-            .unwrap_or_else(|| source.repo_root.clone());
-        let (relative, mut path) = match view.path.strip_prefix(&root) {
-            Ok(relative) if !root.is_empty() => (relative, std::path::PathBuf::from(&root)),
-            _ => (view.path.as_path(), std::path::PathBuf::from("/")),
-        };
-        let components = relative
-            .components()
-            .filter(|part| matches!(part, std::path::Component::Normal(_)))
-            .collect::<Vec<_>>();
-        let mut paths = Vec::with_capacity(components.len());
-        for (index, component) in components.iter().enumerate() {
-            let parent = path.to_string_lossy().into_owned();
-            path.push(component.as_os_str());
-            let target = path.to_string_lossy().into_owned();
-            let mut options = Vec::new();
-            let pending = source.breadcrumb_path != parent || source.breadcrumb_pending;
-            if source.breadcrumb_path == parent {
-                for (name, entry_path, entry_is_dir) in &source.breadcrumb_entries {
-                    options.push(AddressOption::file(
-                        name.clone(),
-                        entry_path.clone(),
-                        *entry_is_dir,
-                    ));
-                }
-            }
-            paths.push(AddressCrumb {
-                entry: AddressOption::file(
-                    component.as_os_str().to_string_lossy().into_owned(),
-                    target,
-                    is_dir || index + 1 < components.len(),
-                ),
-                options,
-                on_open: Some(AddressIntent::Siblings { path: parent }),
-                pending,
-                active: index + 1 == components.len(),
-                ..Default::default()
-            });
-        }
-        Self(paths)
-    }
+#[derive(bevy_ecs::system::SystemParam)]
+struct AddressSymbols<'w, 's> {
+    commands: Commands<'w, 's>,
 }
 
-struct SymbolCrumbs(Vec<AddressCrumb>);
-
-impl From<(&AddressSource, bool)> for SymbolCrumbs {
-    fn from((source, is_dir): (&AddressSource, bool)) -> Self {
+impl AddressSymbols<'_, '_> {
+    fn append(&self, source: &AddressSource, is_dir: bool, result: &mut PageAddress) {
         let reading_note = source.document_kind == Some(FileDocumentKind::Markdown)
             && source
                 .view_mode
@@ -306,7 +262,6 @@ impl From<(&AddressSource, bool)> for SymbolCrumbs {
             }
             chain.push(index);
         }
-        let mut symbols = Vec::with_capacity(chain.len());
         for (level, &index) in chain.iter().enumerate() {
             let row = &rows[index];
             let start = if level == 0 { 0 } else { chain[level - 1] + 1 };
@@ -324,7 +279,7 @@ impl From<(&AddressSource, bool)> for SymbolCrumbs {
                     });
                 }
             }
-            symbols.push(AddressCrumb {
+            result.symbols.push(AddressCrumb {
                 entry: AddressOption {
                     label: row.name.clone(),
                     icon: Some(vmux_api::BuiltinIcon::Code),
@@ -336,29 +291,28 @@ impl From<(&AddressSource, bool)> for SymbolCrumbs {
                 ..Default::default()
             });
         }
-        Self(symbols)
+    }
+
+    fn commit(&mut self, entity: Entity, next: PageAddress) {
+        self.commands
+            .entity(entity)
+            .insert(AddressContribution(next.clone()));
+        self.commands
+            .trigger(UiStateWrite::<PageAddressUiState>::from_event(
+                entity,
+                &PageAddressUiStatePatch {
+                    address: Some(next),
+                    ..Default::default()
+                },
+            ));
     }
 }
 
-type Documents<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static AddressSource,
-        &'static FileView,
-        &'static FileDocumentRevision,
-        &'static PageMetadata,
-        Option<&'static AddressContribution>,
-        Option<&'static vmux_ecs::WorkspaceKind>,
-    ),
->;
-
-fn publish(sources: Documents, mut commands: Commands) {
-    for (entity, source, view, revision, metadata, current, workspace) in &sources {
+fn publish(header: AddressHeader, mut symbols: AddressSymbols) {
+    for (entity, source, view, revision, metadata, current, workspace) in &header.sources {
         let absolute = view.path.to_string_lossy().into_owned();
         let is_dir = source.directory_abs_path.as_deref() == Some(absolute.as_str());
-        let mut next = BaseAddress::from((
+        let mut next = AddressHeader::base_address(
             entity,
             source,
             view,
@@ -366,25 +320,57 @@ fn publish(sources: Documents, mut commands: Commands) {
             metadata,
             workspace,
             absolute.as_str(),
-        ))
-        .0;
-        next.paths = PathCrumbs::from((source, view, is_dir)).0;
-        next.symbols = SymbolCrumbs::from((source, is_dir)).0;
+        );
+        let root = source
+            .project_roots
+            .iter()
+            .filter(|path| view.path.starts_with(path))
+            .max_by_key(|path| Path::new(path).components().count())
+            .cloned()
+            .unwrap_or_else(|| source.repo_root.clone());
+        let (relative, mut path) = match view.path.strip_prefix(&root) {
+            Ok(relative) if !root.is_empty() => (relative, std::path::PathBuf::from(&root)),
+            _ => (view.path.as_path(), std::path::PathBuf::from("/")),
+        };
+        let components = relative
+            .components()
+            .filter(|part| matches!(part, std::path::Component::Normal(_)))
+            .collect::<Vec<_>>();
+        for (index, component) in components.iter().enumerate() {
+            let parent = path.to_string_lossy().into_owned();
+            path.push(component.as_os_str());
+            let target = path.to_string_lossy().into_owned();
+            let mut options = Vec::new();
+            let pending = source.breadcrumb_path != parent || source.breadcrumb_pending;
+            if source.breadcrumb_path == parent {
+                for (name, entry_path, entry_is_dir) in &source.breadcrumb_entries {
+                    options.push(AddressOption::file(
+                        name.clone(),
+                        entry_path.clone(),
+                        *entry_is_dir,
+                    ));
+                }
+            }
+            next.paths.push(AddressCrumb {
+                entry: AddressOption::file(
+                    component.as_os_str().to_string_lossy().into_owned(),
+                    target,
+                    is_dir || index + 1 < components.len(),
+                ),
+                options,
+                on_open: Some(AddressIntent::Siblings { path: parent }),
+                pending,
+                active: index + 1 == components.len(),
+                ..Default::default()
+            });
+        }
+        symbols.append(source, is_dir, &mut next);
         next.search_active = source.search_active;
         next.search_available = true;
         if current.is_some_and(|current| current.0 == next) {
             continue;
         }
-        commands
-            .entity(entity)
-            .insert(AddressContribution(next.clone()));
-        commands.trigger(UiStateWrite::<PageAddressUiState>::from_event(
-            entity,
-            &PageAddressUiStatePatch {
-                address: Some(next),
-                ..Default::default()
-            },
-        ));
+        symbols.commit(entity, next);
     }
 }
 
