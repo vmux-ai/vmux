@@ -21,14 +21,19 @@ fn collect_in_spawns(
 
 fn build_in_pane_app() -> App {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
-        .add_message::<crate::TerminalLayoutSpawnRequest>()
-        .add_message::<PageOpenRequest>()
-        .add_message::<LauncherDismissRequest>()
-        .init_resource::<InPaneCollectedSpawns>()
-        .insert_resource(test_settings())
-        .add_plugins(DirectionalOpenPlugin)
-        .add_systems(PostUpdate, collect_in_spawns);
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::TimestampPlugin,
+        CommandPlugin,
+        LayoutRequestPlugin,
+    ))
+    .add_message::<crate::TerminalLayoutSpawnRequest>()
+    .add_message::<PageOpenRequest>()
+    .add_message::<LauncherDismissRequest>()
+    .init_resource::<InPaneCollectedSpawns>()
+    .insert_resource(test_settings())
+    .add_plugins(DirectionalOpenPlugin)
+    .add_systems(PostUpdate, collect_in_spawns);
     let _window = app.world_mut().spawn(PrimaryWindow).id();
     app
 }

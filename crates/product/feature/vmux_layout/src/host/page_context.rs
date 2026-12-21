@@ -5,9 +5,7 @@ use vmux_ecs::UiIpcEventPlugin;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::event::space::ProjectActivateRequest;
-use vmux_ecs::{
-    Cwd, Operation, OperationPlugin, OperationState, OperationTarget, OperationTargetRevision,
-};
+use vmux_ecs::{Cwd, Operation, OperationState, OperationTarget, OperationTargetRevision};
 use vmux_path::PathIdentity;
 
 use crate::pane::Pane;
@@ -15,9 +13,7 @@ use crate::space::{EffectiveStartupDir, SpaceHierarchy};
 use crate::stack::ComputeFocusSet;
 use crate::tab::{TabHierarchy, TabWorkspace, TabWorktree};
 use crate::window::WindowScope;
-use crate::worktree::{
-    CancelCheckout, CheckoutPlugin, CheckoutTargetRevision, ManagedWorktreeRoot,
-};
+use crate::worktree::{CancelCheckout, CheckoutTargetRevision, ManagedWorktreeRoot};
 
 use activation::ActivationPlugin;
 use base::BasePlugin;
@@ -42,12 +38,6 @@ pub struct PageContextPlugin;
 
 impl Plugin for PageContextPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
-        if !app.is_plugin_added::<CheckoutPlugin>() {
-            app.add_plugins(CheckoutPlugin);
-        }
         app.init_resource::<ProjectActivations>()
             .init_resource::<ManagedWorktreeRoot>()
             .add_plugins((

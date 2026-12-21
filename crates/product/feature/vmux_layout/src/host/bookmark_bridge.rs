@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use vmux_command::CommandRuntimePlugin;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::bookmark::{BookmarkToggleActiveRequest, PinUrlRequest, ToggleForUrlRequest};
 #[cfg(test)]
@@ -23,9 +22,6 @@ impl Plugin for BookmarkBridgePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        if !app.is_plugin_added::<CommandRuntimePlugin>() {
-            app.add_plugins(CommandRuntimePlugin);
-        }
         app.add_message::<BookmarkToggleActiveCommand>()
             .add_message::<BookmarkPinActiveCommand>()
             .add_message::<BookmarkToggleActiveRequest>()

@@ -32,9 +32,6 @@ pub struct LayoutRuntimePlugin;
 
 impl Plugin for LayoutRuntimePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<crate::LayoutPlugin>() {
-            app.add_plugins(crate::LayoutPlugin);
-        }
         #[cfg(ui)]
         {
             app.add_plugins((
@@ -88,7 +85,6 @@ impl Plugin for LayoutRuntimePlugin {
                 vmux_ecs::page::PageManifestOps(&ErrorPage::manifest()).plugin(),
                 LayoutStorePlugin,
                 PageContextPlugin,
-                crate::page_slot::PageSlotPlugin,
                 TogglePlugin,
                 WebviewRevealPlugin,
                 ArchivePlugin,

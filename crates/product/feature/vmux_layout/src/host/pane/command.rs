@@ -1,6 +1,5 @@
 use bevy::prelude::*;
 use vmux_api::open_target::{PaneDirection, PaneOpenMode, PaneTarget};
-use vmux_command::CommandRuntimePlugin;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -10,9 +9,6 @@ impl Plugin for PaneCommandPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        if !app.is_plugin_added::<CommandRuntimePlugin>() {
-            app.add_plugins(CommandRuntimePlugin);
-        }
         app.add_message::<OpenRequest>()
             .add_message::<CloseRequest>()
             .add_message::<FocusRequest>()

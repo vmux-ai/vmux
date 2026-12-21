@@ -34,14 +34,8 @@ pub struct StackPlugin;
 
 impl Plugin for StackPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>() {
-            app.add_plugins(vmux_ecs::PrimitivesPlugin);
-        }
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        if !app.is_plugin_added::<vmux_command::CommandRuntimePlugin>() {
-            app.add_plugins(vmux_command::CommandRuntimePlugin);
-        }
         app.add_message::<OpenRequest>()
             .add_message::<OpenCommandRequest>()
             .add_message::<PageOpenRequest>()
