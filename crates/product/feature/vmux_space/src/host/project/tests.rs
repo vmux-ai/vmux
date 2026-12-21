@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use bevy_ecs::relationship::RelationshipTarget;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_api::avatar::IdenticonSpec;
 use vmux_command::CommandBarProjectRoots;
@@ -19,7 +20,7 @@ use vmux_setting::SettingsSaveRequest;
 use crate::settings::{SpaceConfig, SpaceOverrides, SpaceProject};
 
 use super::catalog::PickerDirectory;
-use super::discovery::{PendingRepoRoot, ProjectRememberSet, RepoRootTask};
+use super::discovery::{PendingRepoRoot, PendingSpaceRepoRoots, ProjectRememberSet, RepoRootTask};
 use super::*;
 
 #[derive(Resource, Default)]
@@ -897,4 +898,85 @@ fn configured_space_projects_filter_visible_projects_per_space() {
     assert_eq!(vmux_labels, vec!["Alpha", "Beta"]);
     assert_eq!(mistral_labels, vec!["Gamma"]);
     assert_eq!(fresh_labels, vec!["Alpha", "Beta", "Gamma"]);
+}
+
+#[test]
+fn pending_repo_root_links_to_space_and_clears_when_space_despawns() {
+    #[derive(Resource, Default)]
+    struct Observed(Option<(Entity, Vec<Entity>)>);
+
+    let mut fixture = Fixture::start("work");
+    fixture.app.init_resource::<Observed>();
+    fixture.app.add_observer(
+        |trigger: On<Insert<PendingSpaceRepoRoots>>,
+         targets: Query<&PendingSpaceRepoRoots>,
+         mut observed: ResMut<Observed>| {
+            let space = trigger.event_target();
+            let linked = targets
+                .get(space)
+                .map(|target| target.iter().collect::<Vec<_>>())
+                .unwrap_or_default();
+            observed.0 = Some((space, linked));
+        },
+    );
+    fixture.select("/tmp/pending-rel-check");
+    assert_eq!(
+        fixture.app.world().resource::<Observed>().0,
+        Some((fixture.space, vec![fixture.tab]))
+    );
+
+    let other_space = fixture
+        .app
+        .world_mut()
+        .spawn((Space, SpaceId("other".to_string())))
+        .id();
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let task = vmux_git::GitRuntimeOps(fixture.app.world().resource::<vmux_git::GitRuntime>())
+        .spawn(None, move || {
+            let _ = rx.recv();
+            None
+        })
+        .unwrap();
+    fixture.app.world_mut().entity_mut(fixture.tab).insert((
+        PendingRepoRoot {
+            space: fixture.space,
+            dir: "/tmp/pending-despawn-check".to_string(),
+        },
+        RepoRootTask(task),
+    ));
+    assert_eq!(
+        fixture
+            .app
+            .world()
+            .get::<PendingSpaceRepoRoots>(fixture.space)
+            .unwrap()
+            .iter()
+            .collect::<Vec<_>>(),
+        vec![fixture.tab]
+    );
+
+    fixture
+        .app
+        .world_mut()
+        .entity_mut(fixture.tab)
+        .insert(ChildOf(other_space));
+    fixture.app.world_mut().despawn(fixture.space);
+
+    assert!(
+        fixture
+            .app
+            .world()
+            .get::<PendingRepoRoot>(fixture.tab)
+            .is_none()
+    );
+    let _ = tx.send(());
+    fixture.app.update();
+    assert!(
+        fixture
+            .app
+            .world()
+            .get::<RepoRootTask>(fixture.tab)
+            .is_none()
+    );
+    assert_eq!(fixture.remembered("other"), None);
 }
