@@ -5,9 +5,8 @@ use bevy_ecs::prelude::*;
 use bevy_time::{Real, Time};
 
 use crate::DaemonBinary;
-#[cfg(target_os = "macos")]
-use crate::registry::RegistrationStep;
-use crate::registry::{Backend, RegistrationError};
+use crate::platform::{Host, ServicePlatform};
+use crate::registry::Backend;
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::JobWake;
 use vmux_ecs::service::{
@@ -49,8 +48,7 @@ struct Lifetime {
     lock: std::path::PathBuf,
     child: Option<std::process::Child>,
     launched: bool,
-    #[cfg(target_os = "macos")]
-    managed: Option<crate::LaunchAgent>,
+    managed: <Host as ServicePlatform>::ManagedAgent,
 }
 
 impl Default for Lifetime {
@@ -61,14 +59,7 @@ impl Default for Lifetime {
             lock: paths.daemon_lock(),
             child: None,
             launched: false,
-            #[cfg(target_os = "macos")]
-            managed: if crate::ServicePaths::build_profile() == "release"
-                && !vmux_profile::SessionEnvironment::requires_inherited_service_environment()
-            {
-                Some(crate::LaunchAgent::for_profile("release"))
-            } else {
-                None
-            },
+            managed: Host::default_managed_agent(),
         }
     }
 }
@@ -103,9 +94,7 @@ impl LifetimeShutdown<'_> {
                 deadline.saturating_duration_since(std::time::Instant::now()),
             )
         };
-        #[cfg(target_os = "macos")]
         let result = if self.0.child.is_none()
-            && let Some(agent) = &self.0.managed
             && let Err(error) = &result
             && matches!(
                 error.kind(),
@@ -113,8 +102,9 @@ impl LifetimeShutdown<'_> {
                     | std::io::ErrorKind::WouldBlock
                     | std::io::ErrorKind::ConnectionReset
                     | std::io::ErrorKind::BrokenPipe
-            ) {
-            agent.bootout()?;
+            )
+            && Host::bootout_managed_agent(&self.0.managed)?
+        {
             crate::RuntimeHandoff::shutdown_runtime(
                 &self.0.socket,
                 &self.0.lock,
@@ -241,68 +231,7 @@ fn register(
     mut lifetime: ResMut<Lifetime>,
 ) {
     for (entity, binary, registration) in &registrations {
-        #[cfg(target_os = "macos")]
-        let result = {
-            let mut result = Ok(());
-            for step in registration.0.registration_steps() {
-                let step_result = match step {
-                    RegistrationStep::CleanupLegacy => {
-                        match crate::cleanup::LegacyRegistrations::current()
-                            .and_then(crate::cleanup::LegacyRegistrations::cleanup)
-                        {
-                            Ok(0) => {}
-                            Ok(n) => tracing::info!(removed = n, "removed legacy launchd plists"),
-                            Err(e) => {
-                                tracing::warn!(%e, "legacy plist cleanup failed (continuing)")
-                            }
-                        }
-                        Ok(())
-                    }
-                    RegistrationStep::UnregisterMainApp => {
-                        if let Err(e) = crate::sm_app_service::MainAppService::unregister() {
-                            tracing::debug!(%e, "unregister main app login item (ignored)");
-                        }
-                        Ok(())
-                    }
-                    RegistrationStep::UnregisterEmbeddedAgent => {
-                        let agent = crate::sm_app_service::AgentService::new(
-                            crate::bundle::EMBEDDED_AGENT_PLIST,
-                        );
-                        if let Err(e) = agent.unregister() {
-                            tracing::debug!(%e, "unregister embedded agent (ignored)");
-                        }
-                        Ok(())
-                    }
-                    RegistrationStep::RegisterEmbeddedAgent => {
-                        crate::sm_app_service::AgentService::new(
-                            crate::bundle::EMBEDDED_AGENT_PLIST,
-                        )
-                        .register()
-                        .map_err(RegistrationError::from)
-                    }
-                    RegistrationStep::KickstartEmbeddedAgent => {
-                        crate::LaunchAgent::for_profile("release")
-                            .kickstart()
-                            .map_err(RegistrationError::from)
-                    }
-                    RegistrationStep::EnsureLaunchAgent => {
-                        crate::LaunchAgent::for_profile(crate::ServicePaths::build_profile())
-                            .ensure_running(&binary.0)
-                            .map_err(RegistrationError::from)
-                    }
-                };
-                if step_result.is_err() {
-                    result = step_result;
-                    break;
-                }
-            }
-            result
-        };
-        #[cfg(not(target_os = "macos"))]
-        let result: Result<(), RegistrationError> = {
-            let _ = (binary, &registration.0);
-            Ok(())
-        };
+        let result = Host::execute_registration(&registration.0, binary);
         let mut service = commands.entity(entity);
         service.remove::<ServiceRegistration>();
         match result {
@@ -320,7 +249,6 @@ fn register(
     }
 }
 
-#[cfg(unix)]
 fn launch_detached(
     launches: Query<(Entity, &DaemonBinary), With<DetachedServiceLaunch>>,
     mut commands: Commands,
@@ -328,7 +256,7 @@ fn launch_detached(
 ) {
     for (entity, binary) in &launches {
         Backend::prepare_detached_spawn(binary);
-        let result = crate::driver::service::ServiceFsIo::spawn_detached(&binary.0);
+        let result = Host::spawn_detached(&binary.0);
         let mut service = commands.entity(entity);
         service.remove::<DetachedServiceLaunch>();
         match result {
@@ -548,8 +476,7 @@ mod tests {
             lock: lock.clone(),
             child: Some(child),
             launched: true,
-            #[cfg(target_os = "macos")]
-            managed: None,
+            managed: Host::unmanaged_agent(),
         });
         let server = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -610,8 +537,7 @@ mod tests {
                 lock: directory.path().join("own.lock"),
                 child: None,
                 launched: false,
-                #[cfg(target_os = "macos")]
-                managed: None,
+                managed: Host::unmanaged_agent(),
             });
             if restarting {
                 app.insert_resource(Restarting);
@@ -760,8 +686,7 @@ mod tests {
                 lock: directory.path().join("missing.lock"),
                 child: None,
                 launched: false,
-                #[cfg(target_os = "macos")]
-                managed: None,
+                managed: Host::unmanaged_agent(),
             })
             .add_systems(Update, start_connection);
         let runtime = app

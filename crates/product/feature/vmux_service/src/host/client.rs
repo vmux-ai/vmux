@@ -1,3 +1,4 @@
+use crate::platform::{Host, ServicePlatform};
 use crate::{DaemonBinary, DaemonIdentity, ServicePaths};
 use bevy_ecs::prelude::*;
 use std::sync::Arc;
@@ -50,8 +51,8 @@ impl ServiceIdentityCheck<'_> {
                 "service identity mismatch, replacing running daemon"
             );
             let outcome = RunningDaemon::new(self.pid).replace(|| {
-                let mut stream = crate::driver::service::ServiceFsIo::connect_unix(self.sock)?;
-                crate::driver::service::ServiceFsIo::set_write_timeout(
+                let mut stream = Host::connect_local(self.sock)?;
+                Host::set_local_write_timeout(
                     &stream,
                     Some(std::time::Duration::from_millis(500)),
                 )?;

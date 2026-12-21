@@ -1,9 +1,5 @@
 use std::fmt::Write;
 use std::hash::{DefaultHasher, Hasher};
-#[cfg(unix)]
-use std::os::fd::AsRawFd;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -16,6 +12,7 @@ use vmux_transport::{ClientCredential, DeviceId};
 
 use super::file::{PrivateFile, RemoteFs};
 use crate::RemotePaths;
+use crate::platform::{Host, ServicePlatform};
 
 #[derive(Clone, Debug, Eq, PartialEq, Component)]
 pub struct AccountRelayCredential {
@@ -362,47 +359,8 @@ impl AuthorizationFile {
         path: &Path,
         operation: impl FnOnce() -> std::io::Result<T>,
     ) -> std::io::Result<T> {
-        #[cfg(unix)]
-        {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            let parent = path.parent().unwrap_or_else(|| Path::new("."));
-            let name = path.file_name().and_then(|v| v.to_str()).unwrap_or("auth");
-            let lock_path = parent.join(format!(".{name}.lock"));
-            let lock_file = std::fs::OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .read(true)
-                .write(true)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(&lock_path)?;
-            if !lock_file.metadata()?.file_type().is_file() {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    "authorization lock path must be a regular file",
-                ));
-            }
-            loop {
-                if unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_EX) } == 0 {
-                    break;
-                }
-                let error = std::io::Error::last_os_error();
-                if error.kind() != std::io::ErrorKind::Interrupted {
-                    return Err(error);
-                }
-            }
-            let result = operation();
-            unsafe {
-                libc::flock(lock_file.as_raw_fd(), libc::LOCK_UN);
-            }
-            result
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = path;
-            operation()
-        }
+        let _lock = Host::lock_authorization_file(path)?;
+        operation()
     }
     pub(crate) fn read(path: &Path) -> std::io::Result<Option<(u64, StoredAuthorizations)>> {
         let bytes = match RemoteFs::read_bounded(path, RemoteFs::MAX_READ_BYTES, false) {

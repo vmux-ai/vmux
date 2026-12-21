@@ -20,3 +20,5 @@ pub mod remote;
 mod driver;
 #[cfg(not(target_os = "ios"))]
 mod host;
+#[cfg(not(target_os = "ios"))]
+mod platform;

@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::LaunchAgent;
+use crate::platform::{Host, MacosServicePlatform};
 use vmux_profile::ServicePaths;
 
 impl LaunchAgent {
@@ -63,8 +64,8 @@ impl LaunchAgent {
 
     pub fn install(&self, binary_path: &Path) -> std::io::Result<PathBuf> {
         let plist = self.plist_path()?;
-        crate::driver::service::ServiceFsIo::create_dir_all(&ServicePaths::dir())?;
-        crate::driver::service::ServiceFsIo::create_dir_all(&ServicePaths::log_dir())?;
+        Host::create_dir_all(&ServicePaths::dir())?;
+        Host::create_dir_all(&ServicePaths::log_dir())?;
         let log = ServicePaths::current().log();
         self.reconcile_plist_at(&plist, binary_path, &log)?;
         self.bootstrap(&plist)?;
@@ -82,7 +83,7 @@ impl LaunchAgent {
 
     pub fn bootout(&self) -> std::io::Result<()> {
         let target = format!("gui/{}/{}", self.uid(), self.label());
-        let status = crate::driver::service::ServiceFsIo::run_launchctl(&[
+        let status = Host::run_launchctl(&[
             std::ffi::OsStr::new("bootout"),
             std::ffi::OsStr::new(&target),
         ])?;
@@ -93,8 +94,8 @@ impl LaunchAgent {
     }
 
     pub fn ensure_running(&self, binary_path: &Path) -> std::io::Result<()> {
-        crate::driver::service::ServiceFsIo::create_dir_all(&ServicePaths::dir())?;
-        crate::driver::service::ServiceFsIo::create_dir_all(&ServicePaths::log_dir())?;
+        Host::create_dir_all(&ServicePaths::dir())?;
+        Host::create_dir_all(&ServicePaths::log_dir())?;
         let plist = self.plist_path()?;
         let log = ServicePaths::current().log();
         let rewrote = self.reconcile_plist_at(&plist, binary_path, &log)?;
@@ -121,7 +122,7 @@ impl LaunchAgent {
             return Ok(false);
         }
         if let Some(parent) = plist.parent() {
-            crate::driver::service::ServiceFsIo::create_dir_all(parent)?;
+            Host::create_dir_all(parent)?;
         }
         crate::driver::service::ServiceFsIo::write(plist, desired)?;
         Ok(true)
@@ -131,7 +132,7 @@ impl LaunchAgent {
         let uid = self.uid();
         let label = self.label();
         let target = format!("gui/{uid}/{label}");
-        let status = crate::driver::service::ServiceFsIo::run_launchctl(&[
+        let status = Host::run_launchctl(&[
             std::ffi::OsStr::new("kickstart"),
             std::ffi::OsStr::new("-k"),
             std::ffi::OsStr::new(&target),
@@ -143,13 +144,13 @@ impl LaunchAgent {
     }
 
     fn uid(&self) -> u32 {
-        unsafe { libc::getuid() }
+        Host::real_uid()
     }
 
     fn bootstrap(&self, plist: &Path) -> std::io::Result<()> {
         let uid = self.uid();
         let domain = format!("gui/{uid}");
-        let status = crate::driver::service::ServiceFsIo::run_launchctl(&[
+        let status = Host::run_launchctl(&[
             std::ffi::OsStr::new("bootstrap"),
             std::ffi::OsStr::new(&domain),
             plist.as_os_str(),
