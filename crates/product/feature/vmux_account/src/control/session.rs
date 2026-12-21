@@ -10,7 +10,7 @@ use super::{
 };
 use crate::cloud::transport::{LocalCertificate, NativePeer, Reply};
 use crate::connection::{
-    DeviceKey, KeySigner, OpenRequest, Rejected, SendRequest, Server, TransportReady,
+    ChallengeSignature, DeviceKey, OpenRequest, Rejected, SendRequest, Server, TransportReady,
 };
 use crate::wire::{Request, Response};
 
@@ -208,11 +208,13 @@ fn handshake(
         };
         match (step, response) {
             (Step::Challenge, Ok(Response::Challenge { nonce })) => {
-                match KeySigner(key).sign(&nonce) {
+                match ChallengeSignature::try_from((key, nonce.as_str())) {
                     Ok(signature) => {
                         requests.write(SendRequest {
                             entity,
-                            request: Request::Authenticate { signature },
+                            request: Request::Authenticate {
+                                signature: signature.0,
+                            },
                         });
                         commands.entity(entity).insert(Step::Prove);
                     }

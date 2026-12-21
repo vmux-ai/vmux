@@ -1,5 +1,3 @@
-conversion_impl|vmux_account::connection::Hex::decode
-conversion_impl|vmux_account::connection::Hex::encode
 conversion_impl|vmux_acp::acp::projection::config::AcpOptionEncoder::encode
 conversion_impl|vmux_acp::approval::codec::Codec::decode
 conversion_impl|vmux_acp::approval::codec::Codec::decode_legacy_json
@@ -104,7 +102,6 @@ conversion_impl|vmux_inspect::reflect::ReflectEncoder::encode_struct
 conversion_impl|vmux_inspect::reflect::ReflectEncoder::encode_tuple
 conversion_impl|vmux_inspect::reflect::ReflectEncoder::encode_tuple_struct
 conversion_impl|vmux_inspect::snapshot::SnapshotEntityCapture::encode_value
-conversion_impl|vmux_knowledge::markdown::links::LinkText::decode_percent
 conversion_impl|vmux_layout::host::agent::AgentPaneDirection::into_pane_direction
 conversion_impl|vmux_path::PathIdentity::into_path_buf
 conversion_impl|vmux_path::ScopedPath::into_path_buf
@@ -114,7 +111,6 @@ conversion_impl|vmux_profile::ProjectsDirectory::into_path
 conversion_impl|vmux_profile::mcp_credentials::storage::McpCredentialStorage::decode
 conversion_impl|vmux_profile::safe_storage::root::RootKeyStore::decode
 conversion_impl|vmux_profile::safe_storage::root::RootKeyStore::encode
-conversion_impl|vmux_remote::client::host::MobileHost::decode
 conversion_impl|vmux_runner::HeadlessTokioRunner::into_future
 conversion_impl|vmux_runner::HeadlessTokioRunner::into_runner
 conversion_impl|vmux_service::host::runner::WakeDrivenRunner::into_runner
@@ -140,5 +136,3 @@ conversion_impl|vmux_ui::favicon::FaviconSource::decode_proxy_url
 conversion_impl|vmux_ui::primitives::Attributes::into_vec
 conversion_impl|vmux_ui::transport::HostPayload::decode
 conversion_impl|vmux_ui::transport::bin_ipc_envelope::BinIpcEnvelope::decode
-conversion_impl|vmux_vm::docker::ContainerList::decode
-conversion_impl|vmux_vm::docker::Output::decode

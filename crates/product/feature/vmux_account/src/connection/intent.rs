@@ -80,7 +80,7 @@ fn connect(
             continue;
         };
         let generation = match binding {
-            Some(binding) if crate::BindingState(binding).is_linked() => {
+            Some(binding) if crate::BindingState::from(binding).linked => {
                 binding.credential_generation
             }
             _ => revision.0,

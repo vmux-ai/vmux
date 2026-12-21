@@ -186,7 +186,7 @@ impl AnchorLookup<'_> {
             Some(anchor) => (anchor, true),
             None => (self.0, false),
         };
-        let decoded = LinkText(raw_key).decode_percent();
+        let decoded = String::from(LinkText(raw_key));
         let key = NoteText(&decoded).normalized();
         let slug = Heading::slugify(&decoded);
         for value in anchors.clone() {
@@ -197,7 +197,7 @@ impl AnchorLookup<'_> {
             }
         }
         if block {
-            let fallback = NoteText(&LinkText(self.0).decode_percent()).normalized();
+            let fallback = NoteText(&String::from(LinkText(self.0))).normalized();
             for value in anchors {
                 if !value.block && value.key == fallback {
                     return Some(value.line);

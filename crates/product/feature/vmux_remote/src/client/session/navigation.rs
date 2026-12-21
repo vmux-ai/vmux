@@ -212,14 +212,13 @@ fn open(
             if parent.parent() == source && id == target_sid {
                 matched = Some((
                     entity,
-                    crate::client::catalog::SessionWire {
+                    vmux_api::session::RemoteSession::from(crate::client::catalog::SessionWire {
                         details,
                         id,
                         name,
                         cwd,
                         created_at: created,
-                    }
-                    .build(),
+                    }),
                 ));
                 break;
             }

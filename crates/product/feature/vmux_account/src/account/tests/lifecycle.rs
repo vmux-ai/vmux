@@ -58,14 +58,14 @@ fn authenticated_link_keeps_local_identity_and_requires_durable_explicit_profile
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         restored.app.update();
-        if !crate::BindingState(
+        if !crate::BindingState::from(
             restored
                 .app
                 .world()
                 .get::<Binding>(restored.account().0)
                 .unwrap(),
         )
-        .is_linked()
+        .linked
             && restored
                 .app
                 .world()
@@ -83,14 +83,14 @@ fn authenticated_link_keeps_local_identity_and_requires_durable_explicit_profile
     drop(restored);
     let mut reopened = Fixture::at(data.path());
     assert!(
-        !crate::BindingState(
+        !crate::BindingState::from(
             reopened
                 .app
                 .world()
                 .get::<Binding>(reopened.account().0)
                 .unwrap()
         )
-        .is_linked()
+        .linked
     );
     let entity = reopened.entity("personal");
     assert!(!reopened.app.world().get::<SyncEnabled>(entity).unwrap().0);

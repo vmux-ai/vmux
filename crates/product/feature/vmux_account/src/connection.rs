@@ -167,48 +167,59 @@ impl From<KeyMaterial> for DeviceKey {
     }
 }
 
-pub(crate) struct KeySigner<'a>(pub &'a DeviceKey);
+pub(crate) struct PublicKeyHex(pub(crate) String);
 
-impl KeySigner<'_> {
-    pub(crate) fn public_key(&self) -> Result<String, String> {
-        let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(self.0.seed.as_ref())
-            .map_err(|_| "invalid device key")?;
-        Ok(Hex::encode(key.public_key().as_ref()))
-    }
+impl TryFrom<&DeviceKey> for PublicKeyHex {
+    type Error = String;
 
-    pub(crate) fn sign(&self, nonce: &str) -> Result<String, String> {
-        let nonce = Hex::decode(nonce)?;
-        if nonce.len() != 32 {
-            return Err("invalid account challenge".into());
-        }
-        let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(self.0.seed.as_ref())
-            .map_err(|_| "invalid device key")?;
-        Ok(Hex::encode(key.sign(&nonce).as_ref()))
+    fn try_from(device: &DeviceKey) -> Result<Self, Self::Error> {
+        let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(device.seed.as_ref())
+            .map_err(|_| "invalid device key".to_string())?;
+        Ok(Self(HexText::from(key.public_key().as_ref()).0))
     }
 }
 
-pub(crate) struct Hex;
+pub(crate) struct ChallengeSignature(pub(crate) String);
 
-impl Hex {
-    pub(crate) fn encode(bytes: &[u8]) -> String {
+impl TryFrom<(&DeviceKey, &str)> for ChallengeSignature {
+    type Error = String;
+
+    fn try_from((device, nonce): (&DeviceKey, &str)) -> Result<Self, Self::Error> {
+        let nonce = ChallengeNonce::try_from(nonce)?;
+        let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(device.seed.as_ref())
+            .map_err(|_| "invalid device key".to_string())?;
+        Ok(Self(HexText::from(key.sign(&nonce.0).as_ref()).0))
+    }
+}
+
+struct HexText(String);
+
+impl From<&[u8]> for HexText {
+    fn from(bytes: &[u8]) -> Self {
         let mut text = String::with_capacity(bytes.len() * 2);
         for byte in bytes {
             let _ = write!(text, "{byte:02x}");
         }
-        text
+        Self(text)
     }
+}
 
-    fn decode(text: &str) -> Result<Vec<u8>, String> {
+struct ChallengeNonce([u8; 32]);
+
+impl TryFrom<&str> for ChallengeNonce {
+    type Error = String;
+
+    fn try_from(text: &str) -> Result<Self, Self::Error> {
         let err = || "invalid account challenge".to_string();
         if text.len() != 64 || !text.is_ascii() {
             return Err(err());
         }
-        let mut bytes = Vec::with_capacity(32);
-        for pair in text.as_bytes().chunks_exact(2) {
-            let s = std::str::from_utf8(pair).map_err(|_| err())?;
-            bytes.push(u8::from_str_radix(s, 16).map_err(|_| err())?);
+        let mut bytes = [0u8; 32];
+        for (slot, pair) in bytes.iter_mut().zip(text.as_bytes().chunks_exact(2)) {
+            let segment = std::str::from_utf8(pair).map_err(|_| err())?;
+            *slot = u8::from_str_radix(segment, 16).map_err(|_| err())?;
         }
-        Ok(bytes)
+        Ok(Self(bytes))
     }
 }
 

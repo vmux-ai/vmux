@@ -70,23 +70,18 @@ pub struct ExpectedScope {
 }
 
 #[cfg(feature = "profile-sync")]
-pub(crate) struct ScopeMatcher<'a>(pub &'a ExpectedScope);
-
-#[cfg(feature = "profile-sync")]
-impl ScopeMatcher<'_> {
-    pub(crate) fn matches(
+impl PartialEq<(&vmux_ecs::Uuid, Option<&crate::Binding>, u64)> for ExpectedScope {
+    fn eq(
         &self,
-        account: &vmux_ecs::Uuid,
-        binding: Option<&crate::Binding>,
-        revision: u64,
+        (account, binding, revision): &(&vmux_ecs::Uuid, Option<&crate::Binding>, u64),
     ) -> bool {
-        self.0.account_id.to_string() == account.0
-            && self.0.binding_revision == revision
+        self.account_id.to_string() == account.0
+            && self.binding_revision == *revision
             && binding.is_some_and(|binding| {
-                crate::BindingState(binding).is_linked()
-                    && binding.server == self.0.origin.server
+                crate::BindingState::from(binding).linked
+                    && binding.server == self.origin.server
                     && binding.account_id.as_deref()
-                        == Some(self.0.origin.account.to_string().as_str())
+                        == Some(self.origin.account.to_string().as_str())
             })
     }
 }

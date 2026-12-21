@@ -229,12 +229,13 @@ fn link(
     for request in requests.read() {
         let result = match catalog.account(request.root) {
             Some((account, id))
-                if id == request.account_id && crate::BindingState(&request.binding).is_valid() =>
+                if id == request.account_id
+                    && crate::BindingState::from(&request.binding).valid =>
             {
                 let current = bindings.get(account).ok();
-                if crate::BindingState(&request.binding).is_linked()
+                if crate::BindingState::from(&request.binding).linked
                     && current.is_some_and(|current| {
-                        crate::BindingState(current).is_linked() && current != &request.binding
+                        crate::BindingState::from(current).linked && current != &request.binding
                     })
                 {
                     Err(Failure::account_mismatch())
@@ -289,7 +290,7 @@ fn select_sync(
                     Err(Failure::access_denied())
                 } else if request.enabled
                     && !states.get(account).is_ok_and(|(_, binding)| {
-                        binding.is_some_and(|binding| crate::BindingState(binding).is_linked())
+                        binding.is_some_and(|binding| crate::BindingState::from(binding).linked)
                     })
                 {
                     Err(Failure::not_linked())

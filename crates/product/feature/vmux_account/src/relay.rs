@@ -9,7 +9,7 @@ use crate::availability::SecureCredentials;
 use crate::catalog::Catalog;
 use crate::cloud::transport::{LocalCertificate, NativePeer, Reply};
 use crate::connection::{
-    DeviceKey, KeySigner, OpenRequest, PollReady, PollRequest, Rejected, SendRequest,
+    ChallengeSignature, DeviceKey, OpenRequest, PollReady, PollRequest, Rejected, SendRequest,
     TransportReady,
 };
 use crate::control::{StoredKeyPrepared, StoredKeyRequest};
@@ -109,7 +109,7 @@ impl Current<'_, '_> {
         let (account, local) = self.catalog.account(root)?;
         let (server, location, certificate) = self.roots.get(root).ok()?;
         let binding = self.accounts.get(account).ok()?;
-        if !crate::BindingState(binding).is_valid() || binding.server != server.to_string() {
+        if !crate::BindingState::from(binding).valid || binding.server != server.to_string() {
             return None;
         }
         let remote = Uuid::parse_str(binding.account_id.as_deref()?).ok()?;
@@ -305,11 +305,13 @@ fn handshake(
         };
         match (step, response) {
             (Step::Challenge, Ok(Response::Challenge { nonce })) => {
-                match KeySigner(key).sign(&nonce) {
+                match ChallengeSignature::try_from((key, nonce.as_str())) {
                     Ok(signature) => {
                         requests.write(SendRequest {
                             entity,
-                            request: Request::Authenticate { signature },
+                            request: Request::Authenticate {
+                                signature: signature.0,
+                            },
                         });
                         commands.entity(entity).insert(Step::Prove);
                     }

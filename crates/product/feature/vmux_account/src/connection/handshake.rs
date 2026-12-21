@@ -7,10 +7,10 @@ use vmux_ecs::record::Scope;
 use vmux_ecs::{EntityTarget, Revision};
 
 use super::{
-    Authorization, Authorized, Challenge, Connection, ConnectionError, DeviceKey, Flow, Grant,
-    KeyPrepared, KeyRequest, KeySigner, PendingBinding, Phase, PollReady, PollRequest, Registered,
-    Rejected, RemoteAccount, SendRequest, Server, SessionToken, Slowed, TransportReady, Verified,
-    Waiting,
+    Authorization, Authorized, Challenge, ChallengeSignature, Connection, ConnectionError,
+    DeviceKey, Flow, Grant, KeyPrepared, KeyRequest, PendingBinding, Phase, PollReady, PollRequest,
+    PublicKeyHex, Registered, Rejected, RemoteAccount, SendRequest, Server, SessionToken, Slowed,
+    TransportReady, Verified, Waiting,
 };
 use crate::catalog::Catalog;
 use crate::wire::Request;
@@ -217,8 +217,8 @@ fn register(
         if *phase != Phase::AwaitingApproval {
             continue;
         }
-        let public_key = match KeySigner(key).public_key() {
-            Ok(key) => key,
+        let public_key = match PublicKeyHex::try_from(key) {
+            Ok(key) => key.0,
             Err(error) => {
                 commands
                     .entity(entity)
@@ -276,7 +276,7 @@ fn verify(
         if *phase != Phase::Challenging {
             continue;
         }
-        match KeySigner(key).sign(&challenge.0) {
+        match ChallengeSignature::try_from((key, challenge.0.as_str())) {
             Ok(signature) => {
                 commands
                     .entity(entity)
@@ -284,7 +284,9 @@ fn verify(
                     .remove::<Challenge>();
                 send.write(SendRequest {
                     entity,
-                    request: Request::Authenticate { signature },
+                    request: Request::Authenticate {
+                        signature: signature.0,
+                    },
                 });
             }
             Err(error) => {

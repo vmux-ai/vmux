@@ -116,7 +116,7 @@ impl Current<'_, '_> {
         let (account, local) = self.catalog.account(root)?;
         let (server, location, certificate) = self.roots.get(root).ok()?;
         let binding = self.accounts.get(account).ok()?;
-        if !crate::BindingState(binding).is_valid() || binding.server != server.to_string() {
+        if !crate::BindingState::from(binding).valid || binding.server != server.to_string() {
             return None;
         }
         let remote = Uuid::parse_str(binding.account_id.as_deref()?).ok()?;

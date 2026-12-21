@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -220,7 +221,7 @@ fn receive_seal(
                         .get(entity)
                         .map_or(0, |value| value.0.saturating_add(1)),
                 );
-                let delay = super::RetryBackoff(&count).delay();
+                let delay = Duration::from(&count);
                 commands
                     .entity(entity)
                     .remove::<Busy>()
@@ -233,7 +234,7 @@ fn receive_seal(
                     .get(entity)
                     .map_or(0, |value| value.0.saturating_add(1)),
             );
-            let delay = super::RetryBackoff(&count).delay();
+            let delay = Duration::from(&count);
             commands
                 .entity(entity)
                 .remove::<Busy>()
@@ -310,7 +311,7 @@ fn receive_upload(
                                 .get(entity)
                                 .map_or(0, |value| value.0.saturating_add(1)),
                         );
-                        let delay = super::RetryBackoff(&count).delay();
+                        let delay = Duration::from(&count);
                         commands
                             .entity(entity)
                             .remove::<Busy>()
@@ -323,7 +324,7 @@ fn receive_upload(
                             .get(entity)
                             .map_or(0, |value| value.0.saturating_add(1)),
                     );
-                    let delay = super::RetryBackoff(&count).delay();
+                    let delay = Duration::from(&count);
                     commands
                         .entity(entity)
                         .remove::<Busy>()
@@ -336,7 +337,7 @@ fn receive_upload(
                     .get(entity)
                     .map_or(0, |value| value.0.saturating_add(1)),
             );
-            let delay = super::RetryBackoff(&count).delay();
+            let delay = Duration::from(&count);
             commands
                 .entity(entity)
                 .remove::<Busy>()

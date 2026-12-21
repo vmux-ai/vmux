@@ -128,11 +128,9 @@ struct DiscoverySyncPause;
 #[derive(Component, Default)]
 struct Attempts(u32);
 
-struct RetryBackoff<'a>(&'a Attempts);
-
-impl RetryBackoff<'_> {
-    fn delay(&self) -> Duration {
-        Duration::from_millis(250u64.saturating_mul(1u64 << self.0.0.min(3)))
+impl From<&Attempts> for Duration {
+    fn from(attempts: &Attempts) -> Self {
+        Self::from_millis(250u64.saturating_mul(1u64 << attempts.0.min(3)))
     }
 }
 
@@ -238,7 +236,7 @@ struct DispatchContext {
 impl Context<'_, '_> {
     fn origin(&self, root: Entity) -> Option<(Origin, u64)> {
         for (owner, _, binding, revision) in &self.accounts {
-            if owner.parent() == root && crate::BindingState(binding).is_linked() {
+            if owner.parent() == root && crate::BindingState::from(binding).linked {
                 let account = binding.account_id.as_deref()?.parse().ok()?;
                 return Some((
                     Origin {
@@ -270,8 +268,7 @@ impl Context<'_, '_> {
         self.connection(root).is_some_and(|(_, origin, revision)| {
             origin == scope.origin && revision == scope.binding_revision
         }) && self.accounts.iter().any(|(parent, id, binding, revision)| {
-            parent.parent() == root
-                && crate::sync::ScopeMatcher(scope).matches(id, Some(binding), revision.0)
+            parent.parent() == root && *scope == (id, Some(binding), revision.0)
         })
     }
 

@@ -196,9 +196,9 @@ fn select(
         let id = input.id;
         if expected.is_some_and(|expected| expected.0 != account_revision.0)
             || binding.is_some_and(|binding| {
-                crate::BindingState(binding).is_linked()
+                crate::BindingState::from(binding).linked
                     && current_binding.is_some_and(|current| {
-                        crate::BindingState(current).is_linked() && current != binding
+                        crate::BindingState::from(current).linked && current != binding
                     })
             })
         {
@@ -213,7 +213,7 @@ fn select(
         }
         if binding.is_none()
             && sync.is_some_and(|sync| sync.0)
-            && !current_binding.is_some_and(|current| crate::BindingState(current).is_linked())
+            && !current_binding.is_some_and(|current| crate::BindingState::from(current).linked)
         {
             replies.write(MutationCompleted::failed(
                 root,
