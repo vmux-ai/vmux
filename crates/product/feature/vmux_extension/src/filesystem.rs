@@ -43,17 +43,12 @@ pub struct MaterializeRequest {
     pub ticket: Ticket,
     pub operation: Entity,
     pub entry: Box<ExtEntry>,
-    pub source: std::path::PathBuf,
+    pub source: PathBuf,
     _lifetime: Option<Arc<dyn Send + Sync>>,
 }
 
 impl MaterializeRequest {
-    pub fn new(
-        ticket: Ticket,
-        operation: Entity,
-        entry: Box<ExtEntry>,
-        source: std::path::PathBuf,
-    ) -> Self {
+    pub fn new(ticket: Ticket, operation: Entity, entry: Box<ExtEntry>, source: PathBuf) -> Self {
         Self {
             ticket,
             operation,
