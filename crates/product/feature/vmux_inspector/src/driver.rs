@@ -126,12 +126,12 @@ impl InspectSocketIo {
         file.take((MAX_POST_MORTEM_BYTES + 1) as u64)
             .read_to_end(&mut bytes)
             .map_err(|error| error.to_string())?;
-        Ok(PostMortemArchive::decode(&bytes)?.0)
+        Ok(PostMortemArchive::try_from(bytes.as_slice())?.0)
     }
 
     #[cfg(test)]
     pub fn save_post_mortem(path: &Path, archive: &PostMortemArchive) -> Result<(), String> {
-        let bytes = archive.encode()?;
+        let bytes = Vec::<u8>::try_from(archive)?;
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
         {

@@ -314,15 +314,11 @@ impl FileStore {
     }
 
     pub fn read(directory: &Path) -> Result<Index, String> {
-        let source =
-            match crate::driver::fs::ExtensionFsIo::read_to_string(directory.join("index.json")) {
-                Ok(source) => source,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    return Ok(Index::default());
-                }
-                Err(error) => return Err(error.to_string()),
-            };
-        Index::decode(&source)
+        match crate::driver::fs::ExtensionFsIo::read_to_string(directory.join("index.json")) {
+            Ok(source) => source.parse(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Index::default()),
+            Err(error) => Err(error.to_string()),
+        }
     }
 
     pub fn write(directory: &Path, snapshot: &Index) -> Result<(), String> {

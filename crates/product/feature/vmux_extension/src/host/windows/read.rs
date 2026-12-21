@@ -11,7 +11,7 @@ use super::super::bridge::BridgeAuthorization;
 use super::super::method::{
     ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
 };
-use super::super::model::{ExtensionModel, ExtensionWindowId};
+use super::super::model::{ExtensionModel, ExtensionWindowId, ExtensionWindowSnapshot};
 use super::resolve::WindowLookup;
 use super::{
     VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowTabSync, VirtualWindowTabView,
@@ -137,7 +137,7 @@ impl WindowRead<'_, '_> {
                 model,
                 &mut claimed,
             );
-            let materialized = VirtualWindowView(snapshot).to_snapshot(id);
+            let materialized = ExtensionWindowSnapshot::from((VirtualWindowView(snapshot), id));
             if !VirtualWindowView::matches_type(&materialized, options) {
                 return Err(ExtensionApiError::new(
                     "window_not_found",

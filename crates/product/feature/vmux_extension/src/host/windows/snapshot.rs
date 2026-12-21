@@ -34,22 +34,24 @@ impl From<&ExtensionWindowSnapshot> for VirtualWindowSnapshot {
 
 pub(super) struct VirtualWindowView<'a>(pub(super) &'a VirtualWindowSnapshot);
 
-impl VirtualWindowView<'_> {
-    pub(super) fn to_snapshot(&self, id: i32) -> ExtensionWindowSnapshot {
-        ExtensionWindowSnapshot {
+impl From<(VirtualWindowView<'_>, i32)> for ExtensionWindowSnapshot {
+    fn from((view, id): (VirtualWindowView<'_>, i32)) -> Self {
+        Self {
             id,
-            focused: self.0.focused,
-            left: self.0.left,
-            top: self.0.top,
-            width: self.0.width,
-            height: self.0.height,
+            focused: view.0.focused,
+            left: view.0.left,
+            top: view.0.top,
+            width: view.0.width,
+            height: view.0.height,
             incognito: false,
-            window_type: self.0.window_type.clone(),
-            state: self.0.state.clone(),
+            window_type: view.0.window_type.clone(),
+            state: view.0.state.clone(),
             always_on_top: false,
         }
     }
+}
 
+impl VirtualWindowView<'_> {
     pub(super) fn fallback(id: i32) -> ExtensionWindowSnapshot {
         ExtensionWindowSnapshot {
             id,

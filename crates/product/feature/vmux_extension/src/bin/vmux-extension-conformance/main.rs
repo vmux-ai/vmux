@@ -246,9 +246,9 @@ mod tests {
         let extension =
             fixture::prepare_fixture(temp.path(), "vmux", "http://127.0.0.1/capture").unwrap();
         let home = temp.path().join("home");
-        let extension_id =
-            vmux_extension::ChromeExtensionId::from_public_key(fixture::FIXTURE_PUBLIC_KEY)
-                .into_string();
+        let extension_id = String::from(vmux_extension::ChromeExtensionId::from_public_key(
+            fixture::FIXTURE_PUBLIC_KEY,
+        ));
 
         fixture::install_vmux_fixture(
             &home,

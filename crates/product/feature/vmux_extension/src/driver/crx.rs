@@ -59,9 +59,8 @@ impl CrxArchive {
     }
 
     pub(crate) fn verify_for(&self, expected_id: &str) -> Result<Vec<u8>, String> {
-        let Some(expected_raw_id) = ChromeExtensionId::decode_raw_id(expected_id) else {
-            return Err(format!("invalid extension id {expected_id}"));
-        };
+        let expected_extension_id = ChromeExtensionId::try_from(expected_id)?;
+        let expected_raw_id = <[u8; 16]>::from(&expected_extension_id);
         let (header, zip_bytes) = CrxHeader::split_v3(&self.0)?;
         let (proofs, signed_header_data) = header.parse()?;
         let Some(signed_header_data) = signed_header_data else {

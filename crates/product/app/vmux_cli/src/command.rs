@@ -152,7 +152,7 @@ impl PostMortemCapture<'_> {
             vmux_api::inspect::SnapshotData::default()
         };
         let archive = vmux_inspect::PostMortemArchive::from_parts(runtime, graph, snapshot, trace);
-        if let Ok(bytes) = archive.encode() {
+        if let Ok(bytes) = Vec::<u8>::try_from(&archive) {
             let _ = vmux_path::AtomicFile::write_private(path, &bytes);
         }
     }
@@ -426,7 +426,8 @@ mod tests {
         assert_eq!(exit, AppExit::Success);
         let bytes = std::fs::read(&path).expect("post-mortem snapshot written before exit");
         assert!(!bytes.is_empty());
-        let decoded = vmux_inspect::PostMortemArchive::decode(&bytes).expect("valid archive");
+        let decoded =
+            vmux_inspect::PostMortemArchive::try_from(bytes.as_slice()).expect("valid archive");
         assert_eq!(decoded.0.runtime.kind, vmux_api::inspect::RuntimeKind::Cli);
         let _ = std::fs::remove_dir_all(&dir);
     }

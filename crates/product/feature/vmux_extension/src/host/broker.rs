@@ -88,9 +88,9 @@ impl From<&PendingBridgeEvent> for ApiEvent {
 
 struct WindowEventPayload<'a>(&'a ExtensionModelEvent);
 
-impl WindowEventPayload<'_> {
-    fn encode(&self) -> Option<(&'static str, serde_json::Value)> {
-        match self.0 {
+impl From<WindowEventPayload<'_>> for Option<(&'static str, serde_json::Value)> {
+    fn from(payload: WindowEventPayload<'_>) -> Self {
+        match payload.0 {
             ExtensionModelEvent::WindowCreated(window) => Some((
                 "onCreated",
                 serde_json::json!([serde_json::to_value(window).expect("window serializes")]),

@@ -167,7 +167,8 @@ fn forward_model_events(
     for (owner, event) in scoped {
         let mut conformance_sent = HashSet::new();
         let mut window_sent = HashSet::new();
-        let window_payload = WindowEventPayload(event).encode();
+        let window_payload =
+            Option::<(&'static str, serde_json::Value)>::from(WindowEventPayload(event));
         for (id, subscription) in &subscriptions {
             let extension_id = id.0.as_str();
             if owner.is_some_and(|allowed| allowed != extension_id) {

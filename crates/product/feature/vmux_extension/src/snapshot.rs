@@ -135,8 +135,12 @@ impl Index {
         }
         Ok(())
     }
+}
 
-    pub fn decode(source: &str) -> Result<Self, String> {
+impl std::str::FromStr for Index {
+    type Err = String;
+
+    fn from_str(source: &str) -> Result<Self, Self::Err> {
         let mut index: Self = serde_json::from_str(source).map_err(|error| error.to_string())?;
         if index.version > Index::VERSION {
             return Err("unsupported extension index version".into());

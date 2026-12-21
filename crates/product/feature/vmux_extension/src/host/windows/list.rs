@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::super::method::{
     ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
 };
-use super::super::model::{ExtensionModel, ExtensionWindowId};
+use super::super::model::{ExtensionModel, ExtensionWindowId, ExtensionWindowSnapshot};
 use super::read::WindowRead;
 use super::resolve::WindowLookup;
 use super::{
@@ -129,7 +129,7 @@ fn get_all(
             {
                 focused_hosts.insert(host.0);
             }
-            let materialized = VirtualWindowView(snapshot).to_snapshot(wid.0);
+            let materialized = ExtensionWindowSnapshot::from((VirtualWindowView(snapshot), wid.0));
             if VirtualWindowView::matches_type(&materialized, Some(options)) {
                 virtual_values.push(VirtualWindowView::disclosed_value(
                     &materialized,

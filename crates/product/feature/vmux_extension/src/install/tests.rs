@@ -41,8 +41,9 @@ impl PackageInstaller {
             0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
         ];
         spki.extend_from_slice(key_pair.public_key().as_ref());
-        let id = ChromeExtensionId::from_public_key(&spki).into_string();
-        let raw_id = ChromeExtensionId::decode_raw_id(&id).unwrap();
+        let extension_id = ChromeExtensionId::from_public_key(&spki);
+        let raw_id = <[u8; 16]>::from(&extension_id);
+        let id = String::from(extension_id);
 
         let mut zip_bytes = Vec::new();
         {

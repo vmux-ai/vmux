@@ -362,7 +362,7 @@ async fn into_future_is_send_and_completes_on_handle_shutdown() {
         .add_systems(ShutdownComplete, record_complete);
 
     let started = Instant::now();
-    let task = tokio::spawn(runner.into_future(app));
+    let task = tokio::spawn(runner.run_detached(app));
     tokio::time::sleep(Duration::from_millis(15)).await;
     handle.shutdown();
 

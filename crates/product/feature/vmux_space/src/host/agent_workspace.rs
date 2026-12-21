@@ -251,7 +251,7 @@ fn accept(
                 active: false,
             },
         ));
-        if let Some(choice) = WorkspaceChoice::decode(request) {
+        if let Ok(choice) = WorkspaceChoice::try_from(request) {
             operation.insert(ChoiceInput(choice));
         } else if let Ok(Some(payload)) = request.request.decode::<AgentPrepareWorktree>() {
             operation.insert(PrepareInput(payload));
@@ -297,7 +297,7 @@ impl WorkspaceChoice {
     fn request_anchor(request: &AgentRequestInput) -> Option<ProcessId> {
         if let Ok(Some(command)) = request.request.decode::<AgentCreateWorktree>() {
             Some(command.anchor)
-        } else if let Some(command) = Self::decode(request) {
+        } else if let Ok(command) = Self::try_from(request) {
             Some(command.anchor)
         } else if let Ok(Some(command)) = request.request.decode::<AgentPrepareWorktree>() {
             Some(command.anchor)
@@ -307,10 +307,14 @@ impl WorkspaceChoice {
             None
         }
     }
+}
 
-    fn decode(request: &AgentRequestInput) -> Option<Self> {
+impl TryFrom<&AgentRequestInput> for WorkspaceChoice {
+    type Error = ();
+
+    fn try_from(request: &AgentRequestInput) -> Result<Self, Self::Error> {
         if let Ok(Some(command)) = request.request.decode::<AgentChooseWorkspace>() {
-            return Some(Self {
+            return Ok(Self {
                 anchor: command.anchor,
                 path: None,
             });
@@ -319,8 +323,9 @@ impl WorkspaceChoice {
             .request
             .decode::<AgentChooseWorkspaceAtPath>()
             .ok()
-            .flatten()?;
-        Some(Self {
+            .flatten()
+            .ok_or(())?;
+        Ok(Self {
             anchor: command.anchor,
             path: Some(command.path),
         })

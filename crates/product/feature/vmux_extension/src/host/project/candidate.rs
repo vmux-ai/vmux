@@ -52,25 +52,27 @@ pub(super) struct ProjectedTab {
     pub(super) tab: ExtensionTabSnapshot,
 }
 
-impl PageCandidate {
-    pub(super) fn into_projected(self, window_id: i32, index: u32) -> ProjectedTab {
-        ProjectedTab {
-            entity: self.entity,
-            activated_at: self.activated_at,
+impl From<(PageCandidate, i32, u32)> for ProjectedTab {
+    fn from((page, window_id, index): (PageCandidate, i32, u32)) -> Self {
+        Self {
+            entity: page.entity,
+            activated_at: page.activated_at,
             tab: ExtensionTabSnapshot {
-                id: self.id,
+                id: page.id,
                 window_id,
                 index,
                 active: false,
                 highlighted: false,
                 pinned: false,
-                url: self.url,
-                title: self.title,
-                status: self.status,
+                url: page.url,
+                title: page.title,
+                status: page.status,
             },
         }
     }
+}
 
+impl PageCandidate {
     pub(super) fn visible_url(url: &str) -> bool {
         url.starts_with("http://")
             || url.starts_with("https://")
