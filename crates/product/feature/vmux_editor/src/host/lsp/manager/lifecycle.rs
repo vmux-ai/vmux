@@ -2,7 +2,6 @@ use super::{LspDiagnostics, LspDocumentChangeRequest};
 use crate::host::highlight::Highlighter;
 use crate::host::markdown::ParsedNote;
 use crate::lsp::OpenDoc;
-use crate::lsp::client::ServerClient;
 use crate::lsp::registry::ServerSpec;
 use std::path::{Path, PathBuf};
 
@@ -205,7 +204,7 @@ fn finish_server_starts(
     for (entity, start, mut result) in &mut starts {
         let value = std::mem::replace(&mut result.0, Err("startup result consumed".into()));
         let transport = match value {
-            Ok(value) => value.map(ServerClient::into_transport),
+            Ok(value) => value.map(vmux_lsp::Transport::from),
             Err(error) => Err(error),
         };
         commands

@@ -154,7 +154,7 @@ impl Highlighter {
                     )));
                 }
             };
-        let Some(decoded) = crate::encoding::DecodedText::decode(&bytes) else {
+        let Ok(decoded) = crate::encoding::DecodedText::try_from(bytes.as_slice()) else {
             return Err(LoadError::Binary);
         };
         let mut out = match bytes.len() as u64 > Self::MAX_HIGHLIGHT_BYTES {

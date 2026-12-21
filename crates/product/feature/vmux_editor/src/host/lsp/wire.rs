@@ -16,13 +16,6 @@ impl RequestId {
         Some(Self::String(s.to_string()))
     }
 
-    pub fn to_key(&self) -> Option<i64> {
-        match self {
-            Self::Number(n) => Some(*n),
-            Self::String(s) => s.parse().ok(),
-        }
-    }
-
     pub fn ok(&self, result: Value) -> Value {
         serde_json::json!({ "jsonrpc": "2.0", "id": self, "result": result })
     }
@@ -33,6 +26,17 @@ impl RequestId {
             "id": self,
             "error": { "code": code.code(), "message": code.message() },
         })
+    }
+}
+
+impl TryFrom<&RequestId> for i64 {
+    type Error = ();
+
+    fn try_from(id: &RequestId) -> Result<Self, Self::Error> {
+        match id {
+            RequestId::Number(n) => Ok(*n),
+            RequestId::String(s) => s.parse().map_err(|_| ()),
+        }
     }
 }
 
@@ -161,9 +165,12 @@ mod tests {
 
     #[test]
     fn stringified_numeric_id_still_correlates() {
-        assert_eq!(RequestId::String("7".to_string()).to_key(), Some(7));
-        assert_eq!(RequestId::Number(7).to_key(), Some(7));
-        assert_eq!(RequestId::String("req-1".to_string()).to_key(), None);
+        assert_eq!(i64::try_from(&RequestId::String("7".to_string())), Ok(7));
+        assert_eq!(i64::try_from(&RequestId::Number(7)), Ok(7));
+        assert_eq!(
+            i64::try_from(&RequestId::String("req-1".to_string())),
+            Err(())
+        );
     }
 
     #[test]

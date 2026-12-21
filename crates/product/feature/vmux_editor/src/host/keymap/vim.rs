@@ -86,9 +86,9 @@ pub struct VimKeymap {
     map_pending: Vec<KeyInput>,
 }
 
-pub(super) struct VimInput<'a> {
-    parser: &'a mut VimKeymap,
-    mode: EditMode,
+pub(crate) struct VimInput<'a> {
+    pub(crate) parser: &'a mut VimKeymap,
+    pub(crate) mode: EditMode,
 }
 
 impl VimKeymap {
@@ -97,57 +97,6 @@ impl VimKeymap {
             mappings: crate::keymap::mapping::Mappings::new(specs, leader),
             ..Self::default()
         }
-    }
-}
-
-pub(crate) struct VimKeymapOps<'a>(#[allow(dead_code)] pub(crate) &'a VimKeymap);
-
-impl VimKeymapOps<'_> {
-    pub(crate) fn label(&self, mode: EditMode) -> String {
-        mode.label().to_string()
-    }
-}
-
-pub(crate) struct VimKeymapMut<'a>(pub(crate) &'a mut VimKeymap);
-
-impl VimKeymapMut<'_> {
-    pub(crate) fn decode(
-        &mut self,
-        mode: EditMode,
-        input: &KeyInput,
-    ) -> (Vec<EditCommand>, EditMode) {
-        let mut decoder = VimInput {
-            parser: self.0,
-            mode,
-        };
-        let commands = decoder.handle(input);
-        (commands, decoder.mode)
-    }
-
-    pub(crate) fn reject(&mut self, mode: EditMode) {
-        VimInput {
-            parser: self.0,
-            mode,
-        }
-        .reset();
-        self.0.pending_change.clear();
-        self.0.in_change = false;
-    }
-
-    pub(crate) fn record(&mut self, mode: EditMode, text: &str) {
-        VimInput {
-            parser: self.0,
-            mode,
-        }
-        .record_text(text);
-    }
-
-    pub(crate) fn pointer(&mut self, mode: EditMode, extend: bool) -> Option<EditCommand> {
-        VimInput {
-            parser: self.0,
-            mode,
-        }
-        .pointer_selection_mode(extend)
     }
 }
 
@@ -453,6 +402,12 @@ impl Keymap for VimInput<'_> {
             .pending_change
             .push(Recorded::text(text.to_string()));
         self.parser.in_change = true;
+    }
+
+    fn reject(&mut self) {
+        self.reset();
+        self.parser.pending_change.clear();
+        self.parser.in_change = false;
     }
 
     fn handle(&mut self, k: &KeyInput) -> Vec<EditCommand> {

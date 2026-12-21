@@ -382,19 +382,13 @@ impl LspResponseWriters<'_> {
                     origin: Some(origin),
                 });
             }
-            ReqKind::DocumentSymbol => {
+            ReqKind::DocumentSymbol if ready => {
                 let result = value.get("result").unwrap_or(&serde_json::Value::Null);
-                let items = crate::host::explorer::OutlineRows::from_lsp(result).into_vec();
-                if ready {
-                    commands.queue(GuardedResponse {
-                        origin,
-                        event: FileUiStateWrite::from_event(
-                            request.target,
-                            &OutlineEvent { items },
-                        ),
-                    });
-                }
+                let items = Vec::from(crate::host::explorer::OutlineRows::from_lsp(result));
+                let event = FileUiStateWrite::from_event(request.target, &OutlineEvent { items });
+                commands.queue(GuardedResponse { origin, event });
             }
+            ReqKind::DocumentSymbol => {}
             ReqKind::SemanticTokens { key, path } => {
                 self.semantic.write(LspSemantic {
                     entity: request.target,

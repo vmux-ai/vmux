@@ -139,7 +139,7 @@ fn main() {
             severity: DiagSeverity::Error,
         };
         while let Ok(Some(frame)) = LspFrame::read(&mut reader) {
-            let msg = frame.into_message();
+            let msg = Value::from(frame);
             if let Some(record) = &mut record {
                 let mut line = serde_json::to_vec(&msg).expect("encode LSP recording line");
                 line.push(b'\n');

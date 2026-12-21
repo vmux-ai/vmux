@@ -32,7 +32,11 @@ impl SyntaxInput for KeyInputRequest {
                 crate::keymap::vscode::VscodeKeymap.handle(&self.input),
                 mode,
             ),
-            KeymapKind::Vim => crate::keymap::vim::VimKeymapMut(parser).decode(mode, &self.input),
+            KeymapKind::Vim => {
+                let mut input = crate::keymap::vim::VimInput { parser, mode };
+                let commands = input.handle(&self.input);
+                (commands, input.mode())
+            }
         }
     }
     fn accelerated(&self, decoded: Vec<EditCommand>) -> Vec<EditCommand> {

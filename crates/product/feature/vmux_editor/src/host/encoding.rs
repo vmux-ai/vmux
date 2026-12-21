@@ -87,31 +87,24 @@ impl DecodedText {
     const BOM_UTF16BE: [u8; 2] = [0xFE, 0xFF];
 
     pub fn read(path: &std::path::Path) -> Option<Self> {
-        Self::decode(&EditorFsIo::read_bounded_regular(path, 10 * 1024 * 1024).ok()??)
-    }
-
-    pub fn decode(bytes: &[u8]) -> Option<Self> {
-        if let Some(encoding) = Self::detect_bom(bytes) {
-            return Some(Self::forced(bytes, encoding));
-        }
-        if Self::rejects_binary(bytes) {
-            let encoding = Self::sniff_utf16(bytes)?;
-            return Some(Self::forced(bytes, encoding));
-        }
-        if let Ok(text) = std::str::from_utf8(bytes) {
-            return Some(Self {
-                text: text.to_string(),
-                encoding: FileEncoding::Utf8,
-            });
-        }
-        Some(Self::forced(bytes, Self::detect_legacy(bytes)))
+        let bytes = EditorFsIo::read_bounded_regular(path, 10 * 1024 * 1024).ok()??;
+        Self::try_from(bytes.as_slice()).ok()
     }
 
     pub fn forced(bytes: &[u8], encoding: FileEncoding) -> Self {
         let body = Self::strip_bom(bytes, encoding);
         let text = match encoding {
-            FileEncoding::Utf16Le => Self::decode_utf16(body, u16::from_le_bytes),
-            FileEncoding::Utf16Be => Self::decode_utf16(body, u16::from_be_bytes),
+            FileEncoding::Utf16Le | FileEncoding::Utf16Be => {
+                let unit = match encoding {
+                    FileEncoding::Utf16Le => u16::from_le_bytes,
+                    _ => u16::from_be_bytes,
+                };
+                let mut units = Vec::with_capacity(body.len() / 2);
+                for pair in body.chunks_exact(2) {
+                    units.push(unit([pair[0], pair[1]]));
+                }
+                String::from_utf16_lossy(&units)
+            }
             FileEncoding::Iso8859_1 => body.iter().map(|b| char::from(*b)).collect(),
             _ => Self::charset(encoding)
                 .decode_without_bom_handling(body)
@@ -227,14 +220,6 @@ impl DecodedText {
         point & 0xFFFE == 0xFFFE
     }
 
-    fn decode_utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
-        let mut units = Vec::with_capacity(bytes.len() / 2);
-        for pair in bytes.chunks_exact(2) {
-            units.push(unit([pair[0], pair[1]]));
-        }
-        String::from_utf16_lossy(&units)
-    }
-
     fn charset(encoding: FileEncoding) -> &'static Encoding {
         match encoding {
             FileEncoding::Utf8
@@ -249,6 +234,27 @@ impl DecodedText {
             FileEncoding::EucKr => encoding_rs::EUC_KR,
             FileEncoding::Windows1252 | FileEncoding::Iso8859_1 => encoding_rs::WINDOWS_1252,
         }
+    }
+}
+
+impl TryFrom<&[u8]> for DecodedText {
+    type Error = ();
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
+        if let Some(encoding) = Self::detect_bom(bytes) {
+            return Ok(Self::forced(bytes, encoding));
+        }
+        if Self::rejects_binary(bytes) {
+            let encoding = Self::sniff_utf16(bytes).ok_or(())?;
+            return Ok(Self::forced(bytes, encoding));
+        }
+        if let Ok(text) = std::str::from_utf8(bytes) {
+            return Ok(Self {
+                text: text.to_string(),
+                encoding: FileEncoding::Utf8,
+            });
+        }
+        Ok(Self::forced(bytes, Self::detect_legacy(bytes)))
     }
 }
 
@@ -278,9 +284,34 @@ impl Reencode {
     pub fn applied(&self, text: &str) -> Result<Vec<u8>, Unmappable> {
         let body = match self.encoding {
             FileEncoding::Utf8 | FileEncoding::Utf8Bom => text.as_bytes().to_vec(),
-            FileEncoding::Utf16Le => Self::encode_utf16(text, u16::to_le_bytes),
-            FileEncoding::Utf16Be => Self::encode_utf16(text, u16::to_be_bytes),
-            FileEncoding::Iso8859_1 => Self::encode_latin1(text)?,
+            FileEncoding::Utf16Le | FileEncoding::Utf16Be => {
+                let order = match self.encoding {
+                    FileEncoding::Utf16Le => u16::to_le_bytes,
+                    _ => u16::to_be_bytes,
+                };
+                let mut out = Vec::with_capacity(text.len() * 2);
+                let mut buffer = [0u16; 2];
+                for ch in text.chars() {
+                    for unit in ch.encode_utf16(&mut buffer) {
+                        out.extend_from_slice(&order(*unit));
+                    }
+                }
+                out
+            }
+            FileEncoding::Iso8859_1 => {
+                let mut out = Vec::with_capacity(text.len());
+                for ch in text.chars() {
+                    let point = u32::from(ch);
+                    if point > 0xFF {
+                        return Err(Unmappable {
+                            ch,
+                            encoding: FileEncoding::Iso8859_1,
+                        });
+                    }
+                    out.push(point as u8);
+                }
+                out
+            }
             _ => {
                 let (bytes, _, unmappable) = DecodedText::charset(self.encoding).encode(text);
                 if unmappable {
@@ -296,32 +327,6 @@ impl Reencode {
         let mut out = Vec::with_capacity(mark.len() + body.len());
         out.extend_from_slice(mark);
         out.extend_from_slice(&body);
-        Ok(out)
-    }
-
-    fn encode_utf16(text: &str, order: fn(u16) -> [u8; 2]) -> Vec<u8> {
-        let mut out = Vec::with_capacity(text.len() * 2);
-        let mut buffer = [0u16; 2];
-        for ch in text.chars() {
-            for unit in ch.encode_utf16(&mut buffer) {
-                out.extend_from_slice(&order(*unit));
-            }
-        }
-        out
-    }
-
-    fn encode_latin1(text: &str) -> Result<Vec<u8>, Unmappable> {
-        let mut out = Vec::with_capacity(text.len());
-        for ch in text.chars() {
-            let point = u32::from(ch);
-            if point > 0xFF {
-                return Err(Unmappable {
-                    ch,
-                    encoding: FileEncoding::Iso8859_1,
-                });
-            }
-            out.push(point as u8);
-        }
         Ok(out)
     }
 
@@ -360,7 +365,7 @@ mod tests {
     fn a_shift_jis_file_decodes_to_the_japanese_it_holds() {
         let bytes = Reencode::bytes("日本語のテキスト\n", FileEncoding::ShiftJis);
 
-        let out = DecodedText::decode(&bytes).expect("shift_jis is text");
+        let out = DecodedText::try_from(bytes.as_slice()).expect("shift_jis is text");
 
         assert_eq!(out.text, "日本語のテキスト\n");
         assert_eq!(out.encoding, FileEncoding::ShiftJis);
@@ -373,7 +378,7 @@ mod tests {
             FileEncoding::EucJp,
         );
 
-        let out = DecodedText::decode(&bytes).expect("euc-jp is text");
+        let out = DecodedText::try_from(bytes.as_slice()).expect("euc-jp is text");
 
         assert_eq!(out.encoding, FileEncoding::EucJp);
         assert!(out.text.starts_with("吾輩は猫である"), "got {}", out.text);
@@ -388,7 +393,7 @@ mod tests {
         ] {
             let bytes = Reencode::bytes("héllo\n", encoding);
 
-            let out = DecodedText::decode(&bytes).expect("a bom marks text");
+            let out = DecodedText::try_from(bytes.as_slice()).expect("a bom marks text");
 
             assert_eq!(out.encoding, encoding, "{}", encoding.label());
             assert_eq!(out.text, "héllo\n", "{}", encoding.label());
@@ -400,37 +405,31 @@ mod tests {
         let bytes = Reencode::bytes("x", FileEncoding::Utf8Bom);
 
         assert_eq!(bytes, [0xEF, 0xBB, 0xBF, b'x']);
-        assert_eq!(DecodedText::decode(&bytes).unwrap().text, "x");
+        assert_eq!(DecodedText::try_from(bytes.as_slice()).unwrap().text, "x");
     }
 
     #[test]
     fn a_binary_file_is_refused_rather_than_assigned_an_encoding() {
         let png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x08";
 
-        assert!(DecodedText::decode(png).is_none());
+        assert!(DecodedText::try_from(png.as_slice()).is_err());
     }
 
     #[test]
     fn utf16_without_a_bom_is_read_rather_than_condemned_by_the_binary_guard() {
-        for (encoding, order) in [
-            (
-                FileEncoding::Utf16Le,
-                u16::to_le_bytes as fn(u16) -> [u8; 2],
-            ),
-            (FileEncoding::Utf16Be, u16::to_be_bytes),
-        ] {
+        for encoding in [FileEncoding::Utf16Le, FileEncoding::Utf16Be] {
             for text in [
                 "hello, world\r\n",
                 "日本語のテキスト\n",
                 "中文和 english 混在\r\n",
             ] {
-                let bytes = Reencode::encode_utf16(text, order);
+                let bytes = Reencode::bytes(text, encoding)[2..].to_vec();
                 assert!(
                     DecodedText::rejects_binary(&bytes),
                     "{text:?} must be one the guard would have refused"
                 );
 
-                let out = DecodedText::decode(&bytes).expect("bom-less utf-16 is text");
+                let out = DecodedText::try_from(bytes.as_slice()).expect("bom-less utf-16 is text");
 
                 assert_eq!(out.encoding, encoding, "{text:?} as {}", encoding.label());
                 assert_eq!(out.text, text, "{text:?} as {}", encoding.label());
@@ -460,7 +459,7 @@ mod tests {
         ];
 
         for (name, bytes) in cases {
-            assert!(DecodedText::decode(bytes).is_none(), "{name} is not text");
+            assert!(DecodedText::try_from(bytes).is_err(), "{name} is not text");
         }
     }
 
@@ -468,7 +467,7 @@ mod tests {
     fn utf8_text_carrying_a_nul_is_refused_rather_than_forced_into_utf16() {
         let bytes = b"log line\x00\x00\x00 more text\n";
 
-        assert!(DecodedText::decode(bytes).is_none());
+        assert!(DecodedText::try_from(bytes.as_slice()).is_err());
     }
 
     #[test]
@@ -486,7 +485,7 @@ mod tests {
             };
             let bytes = Reencode::bytes(text, encoding);
 
-            let out = DecodedText::decode(&bytes).expect("legacy text stays text");
+            let out = DecodedText::try_from(bytes.as_slice()).expect("legacy text stays text");
 
             assert_eq!(out.encoding, encoding, "{}", encoding.label());
             assert_eq!(out.text, text, "{}", encoding.label());
@@ -495,7 +494,7 @@ mod tests {
 
     #[test]
     fn plain_ascii_is_utf8_rather_than_whatever_the_detector_prefers() {
-        let out = DecodedText::decode(b"fn main() {}\n").expect("ascii is text");
+        let out = DecodedText::try_from(b"fn main() {}\n".as_slice()).expect("ascii is text");
 
         assert_eq!(out.encoding, FileEncoding::Utf8);
         assert_eq!(out.text, "fn main() {}\n");
@@ -503,7 +502,7 @@ mod tests {
 
     #[test]
     fn utf8_japanese_without_a_bom_is_not_mistaken_for_a_legacy_encoding() {
-        let out = DecodedText::decode("日本語のテキスト\n".as_bytes()).expect("utf-8 is text");
+        let out = DecodedText::try_from("日本語のテキスト\n".as_bytes()).expect("utf-8 is text");
 
         assert_eq!(out.encoding, FileEncoding::Utf8);
         assert_eq!(out.text, "日本語のテキスト\n");
@@ -580,7 +579,10 @@ mod tests {
         for encoding in [FileEncoding::Utf16Le, FileEncoding::Utf16Be] {
             let bytes = Reencode::bytes("go 🚀\n", encoding);
 
-            assert_eq!(DecodedText::decode(&bytes).unwrap().text, "go 🚀\n");
+            assert_eq!(
+                DecodedText::try_from(bytes.as_slice()).unwrap().text,
+                "go 🚀\n"
+            );
         }
     }
 }

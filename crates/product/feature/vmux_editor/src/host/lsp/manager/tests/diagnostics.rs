@@ -363,7 +363,10 @@ fn a_language_string_hover_survives_as_a_highlighted_code_block() {
         value: "fn build(self) -> StartHeroProps".into(),
     }));
     let markdown = offers::HoverMarkdown::hover_contents_to_string(contents);
-    let blocks = offers::HoverMarkdown(&markdown).to_blocks(true);
+    let blocks = Vec::from(offers::HoverMarkdown {
+        text: &markdown,
+        dark: true,
+    });
 
     let [block] = blocks.as_slice() else {
         panic!("one block, got {}", blocks.len());

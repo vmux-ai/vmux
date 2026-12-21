@@ -36,9 +36,9 @@ enum PaneDirection {
     Left,
 }
 
-impl PaneDirection {
-    fn into_agent(self) -> AgentPaneDirection {
-        match self {
+impl From<PaneDirection> for AgentPaneDirection {
+    fn from(direction: PaneDirection) -> Self {
+        match direction {
             PaneDirection::Top => AgentPaneDirection::Top,
             PaneDirection::Right => AgentPaneDirection::Right,
             PaneDirection::Bottom => AgentPaneDirection::Bottom,
@@ -83,7 +83,7 @@ fn open_file(
         })();
         match parsed {
             Ok((anchor, target, requested)) if protocol_requests.contains(entity) => {
-                let direction = args.direction.map(PaneDirection::into_agent);
+                let direction = args.direction.map(AgentPaneDirection::from);
                 let focus = args.focus;
                 let profile = protocol_requests
                     .get(entity)
@@ -116,7 +116,7 @@ fn open_file(
                         AgentRequest::encode(&AgentOpenBeside {
                             anchor,
                             target,
-                            direction: args.direction.map(PaneDirection::into_agent),
+                            direction: args.direction.map(AgentPaneDirection::from),
                             url,
                             focus: args.focus,
                         })

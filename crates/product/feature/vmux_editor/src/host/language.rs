@@ -175,9 +175,8 @@ impl From<Entity> for EditorCodeActionRequest {
 impl EditReadOnlyItem<'_, '_> {
     fn from_char_col(line: u32, line_text: String, char_col: usize) -> (u32, u32, usize, String) {
         let char_col = char_col.min(line_text.chars().count());
-        let line_text = LspLine::new(line_text);
-        let utf16_col = line_text.utf16_col(char_col as u32);
-        (line, utf16_col, char_col, line_text.into_string())
+        let text = LspLine::new(line_text);
+        (line, text.utf16_col(char_col as u32), char_col, text.into())
     }
 
     fn word_start_col(line_text: &str, char_col: usize) -> u32 {

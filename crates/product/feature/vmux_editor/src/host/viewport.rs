@@ -279,12 +279,7 @@ impl CursorRenderRequest {
 
 fn render_cursor(
     trigger: On<CursorRenderRequest>,
-    mut views: Query<(
-        Edit,
-        &EditorKeymap,
-        &crate::keymap::vim::VimKeymap,
-        &FileViewport,
-    )>,
+    mut views: Query<(Edit, &EditorKeymap, &FileViewport), With<crate::keymap::vim::VimKeymap>>,
     browsers: crate::host::delivery::Surface,
     mut commands: Commands,
 ) {
@@ -292,7 +287,7 @@ fn render_cursor(
     if !browsers.can_emit_to(&entity) {
         return;
     }
-    let Ok((mut edit, keymap, parser, viewport)) = views.get_mut(entity) else {
+    let Ok((mut edit, keymap, viewport)) = views.get_mut(entity) else {
         return;
     };
     let total = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer).len_lines() as u32;
@@ -349,9 +344,7 @@ fn render_cursor(
             search_index,
             mode: edit.core.mode.value,
             mode_label: match keymap.0 {
-                crate::keymap::KeymapKind::Vim => {
-                    crate::keymap::vim::VimKeymapOps(parser).label(edit.core.mode.value)
-                }
+                crate::keymap::KeymapKind::Vim => edit.core.mode.value.label().to_string(),
                 crate::keymap::KeymapKind::Vscode => String::new(),
             },
             primary,

@@ -79,9 +79,11 @@ impl LspFrame {
         writer.write_all(&body)?;
         writer.flush()
     }
+}
 
-    pub fn into_message(self) -> Value {
-        self.0
+impl From<LspFrame> for Value {
+    fn from(frame: LspFrame) -> Self {
+        frame.0
     }
 }
 
@@ -99,7 +101,7 @@ mod tests {
         let header = String::from_utf8(buf[..20].to_vec()).unwrap();
         assert!(header.starts_with("Content-Length: "), "got: {header}");
         let mut cur = Cursor::new(buf);
-        let back = LspFrame::read(&mut cur).unwrap().unwrap().into_message();
+        let back = Value::from(LspFrame::read(&mut cur).unwrap().unwrap());
         assert_eq!(back, msg);
     }
 
@@ -110,11 +112,11 @@ mod tests {
         LspFrame::new(json!({"id": 2})).write(&mut buf).unwrap();
         let mut cur = Cursor::new(buf);
         assert_eq!(
-            LspFrame::read(&mut cur).unwrap().unwrap().into_message(),
+            Value::from(LspFrame::read(&mut cur).unwrap().unwrap()),
             json!({"id": 1})
         );
         assert_eq!(
-            LspFrame::read(&mut cur).unwrap().unwrap().into_message(),
+            Value::from(LspFrame::read(&mut cur).unwrap().unwrap()),
             json!({"id": 2})
         );
         assert!(LspFrame::read(&mut cur).unwrap().is_none());
@@ -127,7 +129,7 @@ mod tests {
             .write(&mut raw)
             .unwrap();
         let mut cur = std::io::BufReader::with_capacity(4, Cursor::new(raw));
-        let back = LspFrame::read(&mut cur).unwrap().unwrap().into_message();
+        let back = Value::from(LspFrame::read(&mut cur).unwrap().unwrap());
         assert_eq!(back, json!({"hello": "world", "n": 42}));
     }
 

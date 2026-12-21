@@ -130,7 +130,10 @@ impl LspManager<'_, '_> {
     }
 }
 
-pub(super) struct HoverMarkdown<'a>(pub(super) &'a str);
+pub(super) struct HoverMarkdown<'a> {
+    pub(super) text: &'a str,
+    pub(super) dark: bool,
+}
 
 impl HoverMarkdown<'_> {
     pub(super) fn hover_contents_to_string(c: HoverContents) -> String {
@@ -161,11 +164,13 @@ impl HoverMarkdown<'_> {
         let md = serde_json::from_value::<lsp_types::Hover>(result.clone())
             .map(|h| Self::hover_contents_to_string(h.contents))
             .unwrap_or_default();
-        HoverMarkdown(&md).to_blocks(dark)
+        Vec::from(HoverMarkdown { text: &md, dark })
     }
+}
 
-    pub(super) fn to_blocks(&self, dark: bool) -> Vec<HoverBlock> {
-        let document = vmux_markdown::MarkdownParser::parse_prose(self.0);
+impl From<HoverMarkdown<'_>> for Vec<HoverBlock> {
+    fn from(hover: HoverMarkdown<'_>) -> Self {
+        let document = vmux_markdown::MarkdownParser::parse_prose(hover.text);
         let mut blocks = Vec::new();
         let mut prose = String::new();
         for positioned in document.blocks {
@@ -184,7 +189,7 @@ impl HoverMarkdown<'_> {
                     blocks.push(HoverBlock {
                         code: true,
                         text: String::new(),
-                        lines: Highlighter::snippet(&code.code, lang, dark),
+                        lines: Highlighter::snippet(&code.code, lang, hover.dark),
                     });
                 }
                 _ => {
