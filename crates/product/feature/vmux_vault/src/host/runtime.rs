@@ -10,7 +10,7 @@ use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin};
 use vmux_ecs::{Generation, JobWake, SequenceCounter, TaskPoll};
 use vmux_path::PathIdentity;
 
-use crate::driver::vault::ActiveVaultOperation;
+use super::process::ActiveVaultOperation;
 use crate::state::{VaultOperationKind, VaultRepository, VaultSnapshot, VaultSyncRequest};
 
 use super::{

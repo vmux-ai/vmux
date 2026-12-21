@@ -5,9 +5,8 @@ use vmux_job::JobResult;
 
 use super::{
     CleanupFinished, CleanupHold, Effects, Job, KeepCheckout, LeaseCheckout, Phase, Progress,
-    RepositoryGuard, RepositoryIdentity, RetainedReason, lease,
+    RepositoryGuard, RepositoryIdentity, RetainedReason, io, lease,
 };
-use crate::driver;
 
 mod finalize;
 mod verify;
@@ -77,7 +76,7 @@ fn lock(
         Has<CleanupHold>,
     )>,
     leases: lease::Leases,
-    completed: Query<&JobResult<driver::checkout::Acquire>>,
+    completed: Query<&JobResult<io::Acquire>>,
     durable: Query<(), With<lease::Durable>>,
     mut effects: Effects,
 ) {
@@ -121,10 +120,7 @@ fn lock(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(
-                operation,
-                driver::checkout::Acquire(repository.0.common_dir.clone()),
-            );
+            let task = effects.request(operation, io::Acquire(repository.0.common_dir.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };

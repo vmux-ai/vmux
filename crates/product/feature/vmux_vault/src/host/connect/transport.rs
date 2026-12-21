@@ -1,16 +1,16 @@
 use super::super::key::AcceptedStorage;
+use super::super::process::{
+    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultTasks,
+    VaultWake,
+};
 use super::{
     ConnectActive, ConnectCanceling, ConnectFetch, ConnectInstallOrigin, ConnectListRemoteRefs,
     ConnectPhase, ConnectReadPreviousOrigin, ConnectRemoteBranch, ConnectRemoteUrl,
     ConnectResolveRemoteHead, ConnectSetHead, ConnectValidateLog, ConnectVerifyRemoteRef,
     FailureRouter, OriginMutation,
 };
-use crate::driver::vault::{
-    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultWake,
-};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{JobWake, TaskPoll};
 
 pub(super) struct TransportPlugin;
 
@@ -47,10 +47,11 @@ fn submit_read_previous_origin(
             Without<ConnectCanceling>,
         ),
     >,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, storage, wake) in &ops {
-        let task = GitProcessTask::spawn(
+        let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
             vec!["remote".into(), "get-url".into(), "origin".into()],
@@ -71,17 +72,17 @@ fn drain_read_previous_origin(
         With<ConnectReadPreviousOrigin>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, url, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectReadPreviousOrigin)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         let previous = result
@@ -95,7 +96,7 @@ fn drain_read_previous_origin(
             },
             ConnectInstallOrigin,
         ));
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -108,6 +109,7 @@ fn submit_install_origin(
             Without<ConnectCanceling>,
         ),
     >,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, storage, mutation, wake) in &ops {
@@ -116,7 +118,7 @@ fn submit_install_origin(
         } else {
             "add"
         };
-        let task = GitProcessTask::spawn(
+        let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
             vec![
@@ -144,17 +146,17 @@ fn drain_install_origin(
         With<ConnectInstallOrigin>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectInstallOrigin)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -168,7 +170,7 @@ fn drain_install_origin(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -181,10 +183,11 @@ fn submit_fetch(
             Without<ConnectCanceling>,
         ),
     >,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, storage, wake) in &ops {
-        let task = GitProcessTask::spawn(
+        let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
             vec!["fetch".into(), "origin".into()],
@@ -206,17 +209,17 @@ fn drain_fetch(
     >,
     mut failures: FailureRouter,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectFetch)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -225,7 +228,7 @@ fn drain_fetch(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -238,10 +241,11 @@ fn submit_set_head(
             Without<ConnectCanceling>,
         ),
     >,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, storage, wake) in &ops {
-        let task = GitProcessTask::spawn(
+        let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
             vec![
@@ -266,10 +270,10 @@ fn drain_set_head(
         With<ConnectSetHead>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        if TaskPoll(job_wake.as_deref()).poll(&mut task.0).is_none() {
+        if tasks.poll(&mut task.0).is_none() {
             continue;
         };
         commands
@@ -278,7 +282,7 @@ fn drain_set_head(
         if !canceling {
             commands.entity(entity).insert(ConnectResolveRemoteHead);
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -291,10 +295,11 @@ fn submit_remote_head(
             Without<ConnectCanceling>,
         ),
     >,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, storage, wake) in &ops {
-        let task = GitProcessTask::spawn(
+        let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
             vec![
@@ -318,17 +323,17 @@ fn drain_remote_head(
         With<ConnectResolveRemoteHead>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectResolveRemoteHead)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         let mut candidates = Vec::new();
@@ -346,7 +351,7 @@ fn drain_remote_head(
         commands
             .entity(entity)
             .insert(ConnectVerifyRemoteRef(candidates));
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -360,6 +365,7 @@ fn submit_verify_remote_ref(
         ),
         (Without<GitProcessTask>, Without<ConnectCanceling>),
     >,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, storage, candidates, wake) in &ops {
@@ -368,10 +374,10 @@ fn submit_verify_remote_ref(
                 .entity(entity)
                 .remove::<ConnectVerifyRemoteRef>()
                 .insert(ConnectListRemoteRefs);
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            git.tasks.notify(wake);
             continue;
         };
-        let task = GitProcessTask::spawn(
+        let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
             vec!["rev-parse".into(), "--verify".into(), candidate.clone()],
@@ -389,16 +395,16 @@ fn drain_verify_remote_ref(
         &mut GitProcessTask,
     )>,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, mut candidates, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands.entity(entity).remove::<GitProcessTask>();
         if canceling {
             commands.entity(entity).remove::<ConnectVerifyRemoteRef>();
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         let checked = if candidates.0.is_empty() {
@@ -417,6 +423,6 @@ fn drain_verify_remote_ref(
                 .remove::<ConnectVerifyRemoteRef>()
                 .insert(ConnectListRemoteRefs);
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }

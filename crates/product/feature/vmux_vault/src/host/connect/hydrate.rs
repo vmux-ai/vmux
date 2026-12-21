@@ -1,5 +1,9 @@
 use super::super::VaultOperationOutput;
 use super::super::key::AcceptedStorage;
+use super::super::process::{
+    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultTasks,
+    VaultWake,
+};
 use super::super::reconcile::{ReconcileDone, ReconcileInputs, ReconcileLauncher, ReconcileRetire};
 use super::{
     CollectFilesTask, ConnectActive, ConnectAwaitReconcile, ConnectCanceling,
@@ -9,14 +13,10 @@ use super::{
     ConnectResultMessage, ConnectSetUpstream, ConnectWriteSnapshot, FailureRouter, OriginMutation,
     SnapshotLoadTask,
 };
-use crate::driver::vault::{
-    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultWake,
-};
 use crate::storage::{VaultRepositoryPath, VaultSync};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::BTreeMap;
-use vmux_ecs::{JobWake, TaskPoll};
 use zeroize::Zeroizing;
 
 pub(super) struct HydratePlugin;
@@ -60,6 +60,7 @@ fn submit_checkout_branch(
         ),
     >,
     mut failures: FailureRouter,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, storage, remote, wake, has_origin) in &ops {
@@ -81,10 +82,10 @@ fn submit_checkout_branch(
                 has_origin,
                 "Invalid remote Vault branch name.".to_string(),
             );
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            git.tasks.notify(wake);
             continue;
         }
-        let task = GitProcessTask::spawn(
+        let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
             vec![
@@ -113,17 +114,17 @@ fn drain_checkout_branch(
     >,
     mut failures: FailureRouter,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectCheckoutBranch)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -132,7 +133,7 @@ fn drain_checkout_branch(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -145,10 +146,11 @@ fn submit_set_upstream(
             Without<ConnectCanceling>,
         ),
     >,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, storage, remote, wake) in &ops {
-        let task = GitProcessTask::spawn(
+        let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
             vec![
@@ -177,17 +179,17 @@ fn drain_set_upstream(
     >,
     mut failures: FailureRouter,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, result_message, url, locked, has_origin, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectSetUpstream)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -213,7 +215,7 @@ fn drain_set_upstream(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -226,12 +228,13 @@ fn submit_decode_remote(
             Without<ConnectCanceling>,
         ),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, storage, loan, wake) in &ops {
         let repository = storage.0.repository().to_path_buf();
         let key = Zeroizing::new(loan.key.to_vec());
-        let task = crate::driver::vault::VaultWakeHandle(wake).spawn(move || {
+        let task = tasks.spawn(wake, move || {
             VaultRepositoryPath::at(&repository)
                 .load_encrypted_snapshot(&key)
                 .map(|(_, files)| files)
@@ -253,17 +256,17 @@ fn drain_decode_remote(
     >,
     mut failures: FailureRouter,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(SnapshotLoadTask, ConnectDecodeRemote)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result {
@@ -274,7 +277,7 @@ fn drain_decode_remote(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -287,12 +290,12 @@ fn submit_collect_before(
             Without<ConnectCanceling>,
         ),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, storage, wake) in &ops {
         let root = storage.0.root().to_path_buf();
-        let task =
-            crate::driver::vault::VaultWakeHandle(wake).spawn(move || VaultSync::collect(&root));
+        let task = tasks.spawn(wake, move || VaultSync::collect(&root));
         commands.entity(entity).insert(CollectFilesTask(task));
     }
 }
@@ -313,17 +316,17 @@ fn drain_collect_before(
     mut reconcile: ReconcileLauncher,
     mut failures: FailureRouter,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, storage, remote, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(CollectFilesTask, ConnectCollectBefore)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result {
@@ -344,7 +347,7 @@ fn drain_collect_before(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -358,6 +361,7 @@ fn adopt_reconcile(
     )>,
     sessions: Query<&ReconcileDone>,
     mut failures: FailureRouter,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, wait, wake, has_origin, canceling) in &ops {
@@ -367,7 +371,7 @@ fn adopt_reconcile(
         commands.entity(wait.0).insert(ReconcileRetire);
         commands.entity(entity).remove::<ConnectAwaitReconcile>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match &done.0 {
@@ -376,7 +380,7 @@ fn adopt_reconcile(
             }
             Err(error) => failures.fail(entity, has_origin, error.clone()),
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -389,12 +393,12 @@ fn submit_collect_after(
             Without<ConnectCanceling>,
         ),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, storage, wake) in &ops {
         let root = storage.0.root().to_path_buf();
-        let task =
-            crate::driver::vault::VaultWakeHandle(wake).spawn(move || VaultSync::collect(&root));
+        let task = tasks.spawn(wake, move || VaultSync::collect(&root));
         commands.entity(entity).insert(CollectFilesTask(task));
     }
 }
@@ -412,17 +416,17 @@ fn drain_collect_after(
     >,
     mut failures: FailureRouter,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(CollectFilesTask, ConnectCollectAfter)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result {
@@ -433,6 +437,6 @@ fn drain_collect_after(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }

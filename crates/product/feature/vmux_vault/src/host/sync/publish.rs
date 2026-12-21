@@ -1,5 +1,9 @@
 use super::super::VaultOperationOutput;
 use super::super::key::{AcceptedStorage, KeyCanceled};
+use super::super::process::{
+    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultTasks,
+    VaultWake,
+};
 use super::{
     BaselineReadTask, CollectFilesTask, LocalStateWriteTask, ManifestReadTask, PushAttempt,
     RecoveryCheckTask, RecoveryDecrypt, RecoveryDecryptTask, RecoveryStoreKey, RecoveryUnlockMode,
@@ -11,12 +15,10 @@ use super::{
     SyncResolveRemoteHead, SyncValidateLog, SyncValidateManifest, SyncValidity,
     SyncVerifyRemoteRef, SyncWriteLocalState, SyncWriteSnapshot,
 };
-use crate::driver::vault::{
-    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultWake,
-};
+use crate::storage::VaultLocalState;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{JobWake, OperationTarget, OperationTargetRevision, TaskPoll};
+use vmux_ecs::{OperationTarget, OperationTargetRevision};
 
 pub(super) struct PublishPlugin;
 
@@ -52,10 +54,11 @@ fn submit_git_add(
             Without<SyncCanceling>,
         ),
     >,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, storage, wake) in &ops {
-        let task = GitProcessTask::spawn(
+        let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
             vec!["add".into(), "--all".into()],
@@ -67,17 +70,17 @@ fn submit_git_add(
 fn drain_git_add(
     mut ops: Query<(Entity, &VaultWake, Has<SyncCanceling>, &mut GitProcessTask), With<SyncGitAdd>>,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, SyncGitAdd)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -91,7 +94,7 @@ fn drain_git_add(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -104,10 +107,11 @@ fn submit_git_status(
             Without<SyncCanceling>,
         ),
     >,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, storage, wake) in &ops {
-        let task = GitProcessTask::spawn(
+        let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
             vec!["status".into(), "--porcelain".into()],
@@ -122,17 +126,17 @@ fn drain_git_status(
         With<SyncGitStatus>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, SyncGitStatus)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -149,7 +153,7 @@ fn drain_git_status(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -162,10 +166,11 @@ fn submit_git_commit(
             Without<SyncCanceling>,
         ),
     >,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, storage, wake) in &ops {
-        let task = GitProcessTask::spawn(
+        let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
             vec![
@@ -186,17 +191,17 @@ fn drain_git_commit(
         With<SyncGitCommit>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, SyncGitCommit)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -210,7 +215,7 @@ fn drain_git_commit(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -223,11 +228,12 @@ fn submit_push(
             Without<SyncCanceling>,
         ),
     >,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, storage, branch, wake) in &ops {
         let refspec = format!("refs/heads/{}", branch.0);
-        let task = GitProcessTask::spawn(
+        let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
             vec![
@@ -259,19 +265,19 @@ fn drain_push(
         With<SyncPush>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, target, accepted, canceled, loan, mut attempt, wake, canceling, mut task) in
         &mut ops
     {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, SyncPush)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result {
@@ -312,7 +318,7 @@ fn drain_push(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -325,14 +331,14 @@ fn submit_local_state(
             Without<SyncCanceling>,
         ),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, storage, wake) in &ops {
         let root = storage.0.root().to_path_buf();
         let repository = storage.0.repository().to_path_buf();
-        commands
-            .entity(entity)
-            .insert(LocalStateWriteTask::spawn(wake, root, repository));
+        let task = tasks.spawn(wake, move || VaultLocalState::write(&root, &repository));
+        commands.entity(entity).insert(LocalStateWriteTask(task));
     }
 }
 
@@ -349,10 +355,10 @@ fn drain_local_state(
         With<SyncWriteLocalState>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, counts, recovery_unlock, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands.entity(entity).remove::<(
@@ -363,7 +369,7 @@ fn drain_local_state(
             SyncKeyLoan,
         )>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         let outcome = match result {
@@ -383,7 +389,7 @@ fn drain_local_state(
         commands
             .entity(entity)
             .insert(VaultOperationOutcome(outcome));
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -406,6 +412,7 @@ fn finish_canceled(
             Without<VaultOperationOutcome>,
         ),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, wake) in &ops {
@@ -450,6 +457,6 @@ fn finish_canceled(
             .insert(VaultOperationOutcome(
                 Err("Vault sync canceled".to_string()),
             ));
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }

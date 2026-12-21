@@ -8,9 +8,8 @@ use super::{
     AbortRequested, BaseRef, BranchCreated, CleanupFinished, CreationRevision, Destination,
     Effects, Failure, Generated, IdentityObserved, Inspect, Job, JournalPath, JournalWritten,
     LeaseCheckout, MaterializeSet, MutationAttempted, MutationMade, Phase, Progress,
-    RepositoryGuard, RepositoryIdentity, RequestedBranch, StorageDirectory, lease,
+    RepositoryGuard, RepositoryIdentity, RequestedBranch, StorageDirectory, io, lease,
 };
-use crate::driver;
 
 pub(super) struct MaterializePlugin;
 
@@ -99,7 +98,7 @@ fn evidence(
         &lease::InitialRevision,
         Has<lease::DeleteBranch>,
     )>,
-    completed: Query<&JobResult<driver::checkout::WriteJournal>>,
+    completed: Query<&JobResult<io::WriteJournal>>,
     leases: lease::Leases,
     mut effects: Effects,
 ) {
@@ -140,7 +139,7 @@ fn evidence(
             };
             let task = effects.request(
                 operation,
-                driver::checkout::WriteJournal {
+                io::WriteJournal {
                     path: journal.0.clone(),
                     staging: journal.0.with_extension("staging"),
                     bytes,
@@ -162,7 +161,7 @@ fn evidence(
 
 fn journal_directory(
     operations: Query<(Entity, &StorageDirectory, &Progress, Option<&Job>)>,
-    completed: Query<&JobResult<driver::checkout::CreateDirectory>>,
+    completed: Query<&JobResult<io::CreateDirectory>>,
     mut effects: Effects,
 ) {
     for (operation, storage, progress, job) in &operations {
@@ -174,7 +173,7 @@ fn journal_directory(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(operation, driver::checkout::CreateDirectory(path));
+            let task = effects.request(operation, io::CreateDirectory(path));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
@@ -206,7 +205,7 @@ fn journal(
         Has<Generated>,
         Has<BranchCreated>,
     )>,
-    completed: Query<&JobResult<driver::checkout::WriteJournal>>,
+    completed: Query<&JobResult<io::WriteJournal>>,
     mut effects: Effects,
 ) {
     for (
@@ -249,7 +248,7 @@ fn journal(
             };
             let task = effects.request(
                 operation,
-                driver::checkout::WriteJournal {
+                io::WriteJournal {
                     path: path.clone(),
                     staging: directory.0.join(format!("{}.staging", id.0)),
                     bytes,
@@ -328,7 +327,7 @@ fn add(
             }
             let task = effects.request(
                 operation,
-                driver::checkout::Create {
+                io::Create {
                     command: WorktreeCommand {
                         directory: repository.0.root.clone(),
                         arguments,
@@ -347,7 +346,7 @@ fn add(
 
 fn created(
     operations: Query<(Entity, &Job, &LeaseCheckout, &Progress)>,
-    completed: Query<&JobResult<driver::checkout::Create>>,
+    completed: Query<&JobResult<io::Create>>,
     mut effects: Effects,
 ) {
     for (operation, job, checkout, progress) in &operations {

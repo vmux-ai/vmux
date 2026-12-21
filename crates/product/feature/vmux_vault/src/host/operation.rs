@@ -6,7 +6,7 @@ use vmux_ecs::{
     Generation, JobWake, OperationTarget, OperationTargetRevision, TaskPoll, UiIpcEventPlugin,
 };
 
-use crate::driver::vault::{ActiveVaultOperation, VaultOperationOutcome};
+use super::process::{ActiveVaultOperation, VaultOperationOutcome};
 use crate::state::{
     VaultAuthorization, VaultChooseCloudFolderRequest, VaultCompletion, VaultConnectCloudRequest,
     VaultConnectFolderRequest, VaultConnectGithubRequest, VaultConnectRequest,

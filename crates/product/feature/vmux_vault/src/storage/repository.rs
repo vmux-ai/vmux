@@ -63,7 +63,7 @@ impl VaultRepositoryPath {
 
     pub(crate) fn manifest(&self) -> Result<RemoteManifest, String> {
         let bytes =
-            crate::driver::VaultFileIo::read_regular_bounded(&self.root.join(MANIFEST_FILE))?;
+            crate::storage::VaultFileIo::read_regular_bounded(&self.root.join(MANIFEST_FILE))?;
         RemoteManifest::try_from(bytes.as_slice())
     }
 

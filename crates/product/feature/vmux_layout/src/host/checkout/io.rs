@@ -11,7 +11,7 @@ use vmux_job::{Job, JobPlugin};
 
 use crate::platform::{Host, LayoutPlatform};
 
-pub(crate) struct IoPlugin;
+pub(super) struct IoPlugin;
 
 impl Plugin for IoPlugin {
     fn build(&self, app: &mut App) {
@@ -34,7 +34,7 @@ impl Plugin for IoPlugin {
 }
 
 #[derive(Clone)]
-pub(crate) struct References {
+pub(super) struct References {
     pub directory: PathBuf,
     pub arguments: Vec<String>,
     pub guard: Arc<File>,
@@ -83,12 +83,12 @@ impl Job for Identify {
 }
 
 #[derive(Clone)]
-pub(crate) struct Create {
+pub(super) struct Create {
     pub command: WorktreeCommand,
     pub destination: PathBuf,
 }
 
-pub(crate) struct Created {
+pub(super) struct Created {
     pub command: Result<(String, String, bool), String>,
     pub directory: Result<(Arc<File>, Metadata), String>,
 }
@@ -103,7 +103,9 @@ impl Job for Create {
     fn run(self) -> Self::Output {
         let guard = self.command.guard.clone();
         let command = self.command.run().map_err(|error| error.0);
-        let directory = File::open(self.destination)
+        let directory = OpenOptions::new()
+            .read(true)
+            .open(self.destination)
             .and_then(|file| file.metadata().map(|metadata| (Arc::new(file), metadata)))
             .map_err(|error| error.to_string());
         drop(guard);
@@ -126,7 +128,7 @@ impl Job for Canonicalize {
 pub(crate) struct Inspect(pub PathBuf);
 
 #[derive(Clone)]
-pub(crate) struct CanonicalParent(pub PathBuf);
+pub(super) struct CanonicalParent(pub PathBuf);
 
 impl Job for CanonicalParent {
     type Output = Result<PathBuf, String>;
@@ -162,7 +164,7 @@ impl Job for Inspect {
 }
 
 #[derive(Clone)]
-pub(crate) struct CreateDirectory(pub PathBuf);
+pub(super) struct CreateDirectory(pub PathBuf);
 
 impl Job for CreateDirectory {
     type Output = Result<(), String>;
@@ -173,7 +175,7 @@ impl Job for CreateDirectory {
 }
 
 #[derive(Clone)]
-pub(crate) struct Acquire(pub PathBuf);
+pub(super) struct Acquire(pub PathBuf);
 
 impl Job for Acquire {
     type Output = Result<Option<Arc<File>>, String>;
@@ -195,7 +197,7 @@ impl Job for Acquire {
 }
 
 #[derive(Clone)]
-pub(crate) struct WriteJournal {
+pub(super) struct WriteJournal {
     pub path: PathBuf,
     pub staging: PathBuf,
     pub bytes: Vec<u8>,
@@ -228,7 +230,9 @@ impl Job for WriteJournal {
             .path
             .parent()
             .ok_or_else(|| "journal has no parent directory".to_string())?;
-        File::open(directory)
+        OpenOptions::new()
+            .read(true)
+            .open(directory)
             .and_then(|directory| directory.sync_all())
             .map_err(|error| error.to_string())?;
         drop(self.guard);
@@ -237,7 +241,7 @@ impl Job for WriteJournal {
 }
 
 #[derive(Clone)]
-pub(crate) struct RemoveJournal(pub PathBuf);
+pub(super) struct RemoveJournal(pub PathBuf);
 
 impl Job for RemoveJournal {
     type Output = Result<(), String>;
@@ -252,7 +256,7 @@ impl Job for RemoveJournal {
 }
 
 #[derive(Clone)]
-pub(crate) struct DirectoryPaths(pub PathBuf);
+pub(super) struct DirectoryPaths(pub PathBuf);
 
 impl Job for DirectoryPaths {
     type Output = Result<Option<Vec<PathBuf>>, String>;
@@ -276,7 +280,7 @@ impl Job for DirectoryPaths {
 }
 
 #[derive(Clone)]
-pub(crate) struct ReadFile {
+pub(super) struct ReadFile {
     pub path: PathBuf,
     pub max_bytes: usize,
 }

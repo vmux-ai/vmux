@@ -64,7 +64,7 @@ impl VaultSync {
                 .replace(std::path::MAIN_SEPARATOR, "/");
             SnapshotPath(&relative).validate()?;
             let data = match kind {
-                EntryKind::File => crate::driver::VaultFileIo::read_regular_bounded(&path)?,
+                EntryKind::File => crate::storage::VaultFileIo::read_regular_bounded(&path)?,
                 EntryKind::Symlink => {
                     let target = FileAttributes::symlink_target(&path)?;
                     SnapshotPath(&relative).validate_symlink_target(&target)?;
@@ -309,7 +309,7 @@ impl VaultLocalState {
     }
 
     fn read_local_state(repository: &Path) -> Result<BTreeMap<String, LocalStateEntry>, String> {
-        let source = crate::driver::VaultFileIo::read_regular_bounded(
+        let source = crate::storage::VaultFileIo::read_regular_bounded(
             &VaultRepositoryPath::at(repository).state_path(),
         )?;
         let source = std::str::from_utf8(&source).map_err(|error| error.to_string())?;

@@ -9,9 +9,8 @@ use vmux_job::JobResult;
 use super::{
     AbortRequested, BaseRef, BranchSelected, BranchValidated, Canonicalize, Effects, Identify, Job,
     Phase, PrepareSet, Progress, RelativeDirectory, RepositoryGuard, RepositoryIdentity,
-    RequestedBranch, Restored, SourceBranch, SourceDirectory, SourceRepository, lease,
+    RequestedBranch, Restored, SourceBranch, SourceDirectory, SourceRepository, io, lease,
 };
-use crate::driver;
 
 pub(super) struct PreparePlugin;
 
@@ -157,7 +156,7 @@ fn repository(
 
 fn lock(
     operations: Query<(Entity, &RepositoryIdentity, &Progress, Option<&Job>), With<Operation>>,
-    completed: Query<&JobResult<driver::checkout::Acquire>>,
+    completed: Query<&JobResult<io::Acquire>>,
     mut effects: Effects,
 ) {
     for (operation, repository, progress, job) in &operations {
@@ -168,10 +167,7 @@ fn lock(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(
-                operation,
-                driver::checkout::Acquire(repository.0.common_dir.clone()),
-            );
+            let task = effects.request(operation, io::Acquire(repository.0.common_dir.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };

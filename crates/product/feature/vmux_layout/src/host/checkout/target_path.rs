@@ -6,10 +6,9 @@ use vmux_job::JobResult;
 use super::{
     BranchCreated, Canonicalize, Destination, Effects, Existing, Failure, Generated, Inspect, Job,
     LocalBranch, PathAttempt, Phase, Progress, PrunedRegistration, RecoveryRegistration,
-    Registration, RequestedBranch, RestoreMissing, Restored, StorageDirectory, TargetPathSet,
+    Registration, RequestedBranch, RestoreMissing, Restored, StorageDirectory, TargetPathSet, io,
     lease,
 };
-use crate::driver;
 use crate::worktree::WorktreeName;
 
 pub(super) struct TargetPathPlugin;
@@ -209,7 +208,7 @@ fn normalize_recovery(
         Option<&RecoveryRegistration>,
     )>,
     registrations: Query<(&Cwd, Option<&CheckedOutBranch>, &ChildOf), With<Registration>>,
-    completed: Query<&JobResult<driver::checkout::CanonicalParent>>,
+    completed: Query<&JobResult<io::CanonicalParent>>,
     mut effects: Effects,
 ) {
     for (operation, destination, storage, expected, progress, job, pruned, authorized) in
@@ -229,10 +228,7 @@ fn normalize_recovery(
                 ));
                 continue;
             }
-            let task = effects.request(
-                operation,
-                driver::checkout::CanonicalParent(destination.0.clone()),
-            );
+            let task = effects.request(operation, io::CanonicalParent(destination.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };

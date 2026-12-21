@@ -10,15 +10,14 @@ use vmux_ecs::time::{Clock, Deadline};
 use vmux_git::worktree::CheckoutInfo;
 use vmux_job::JobRequest;
 
-use crate::driver;
 use crate::worktree::TabWorktreeActivation;
 
-pub(crate) use driver::checkout::{Canonicalize, Identify, Inspect};
 pub use intake::{
     CancelCheckout, CheckoutFailed, CheckoutPrepared, CommitCheckout, CreateBranchCheckout,
     CreateCheckout, HoldCheckout, ReleaseCheckout, RestoreCheckout, RetainCheckout,
     SelectBranchCheckout,
 };
+pub(crate) use io::{Canonicalize, Identify, Inspect};
 pub use recovery::{CheckoutRecoveryComplete, RecoverCheckouts};
 
 mod activation;
@@ -28,6 +27,7 @@ mod completion;
 mod custody;
 mod destination;
 mod intake;
+mod io;
 mod lease;
 mod materialize;
 mod ownership;
@@ -86,7 +86,7 @@ impl Plugin for CheckoutPlugin {
                 .before(cleanup::CleanupSet),
         )
         .add_plugins((
-            driver::checkout::IoPlugin,
+            io::IoPlugin,
             cleanup::CleanupPlugin,
             custody::CustodyPlugin,
             recovery::RecoveryPlugin,

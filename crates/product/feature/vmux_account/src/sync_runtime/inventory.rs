@@ -3,18 +3,19 @@ use std::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use rusqlite::{Connection, params};
 use uuid::Uuid;
 use vmux_ecs::record::Deleted;
 use vmux_ecs::{JobWake, Operation, Revision, Uuid as Id};
 use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
 
+use super::store::SyncDb;
 use super::{
     BaseRevision, Busy, Conflict, Context, Delayed, Outbound, Pause, Refresh, RemoteDeleted,
     RemoteRevision, Results, Seed, SyncPhase, SyncedRevision,
 };
-use crate::driver::sync_store::{Loaded, Store};
 use crate::mutations::{MutationCompleted, Target};
-use crate::sync::Origin;
+use crate::sync::{Checkpoint, Origin, Pending};
 use crate::{Account, Location, Owner, Profile, Root};
 
 pub(super) struct InventoryPlugin;
@@ -42,32 +43,105 @@ impl bevy_app::Plugin for InventoryPlugin {
 #[derive(Component)]
 pub(super) struct OutboxLoading;
 
+#[derive(Component)]
+pub(super) struct Loaded {
+    pub(super) pending: Vec<(u32, Pending)>,
+    pub(super) checkpoints: Vec<Checkpoint>,
+    pub(super) next: Option<u32>,
+    pub(super) through: u32,
+}
+
 #[derive(Component, Clone, Copy)]
-struct Inventory {
-    id: Uuid,
-    after: u32,
-    through: Option<u32>,
+pub(super) struct Inventory {
+    pub(super) id: Uuid,
+    pub(super) after: u32,
+    pub(super) through: Option<u32>,
 }
 
 #[derive(Component)]
 struct Seen(Uuid);
 
 #[derive(Component, Clone)]
-struct Load {
-    data: PathBuf,
-    origin: Origin,
-    inventory: Inventory,
+pub(super) struct Load {
+    pub(super) data: PathBuf,
+    pub(super) origin: Origin,
+    pub(super) inventory: Inventory,
 }
 
 impl Job for Load {
     type Output = Result<Loaded, String>;
+
     fn run(self) -> Self::Output {
-        Store::load(
-            &self.data,
-            &self.origin,
-            self.inventory.after,
-            self.inventory.through,
-        )
+        let mut db = SyncDb(
+            Connection::open(self.data.join("accounts.sqlite"))
+                .map_err(|error| error.to_string())?,
+        );
+        db.ensure_schema()?;
+        let transaction = db.0.transaction().map_err(|error| error.to_string())?;
+        let through = match self.inventory.through {
+            Some(value) => value,
+            None => transaction
+                .query_row(
+                    "select coalesce(max(sequence), 0) from profile_outbox where server=?1 and account_id=?2",
+                    params![self.origin.server, self.origin.account.to_string()],
+                    |row| row.get(0),
+                )
+                .map_err(|error| error.to_string())?,
+        };
+        let mut outbox = transaction
+            .prepare(
+                "select sequence, value from profile_outbox where server=?1 and account_id=?2 and sequence>?3 and sequence<=?4 order by sequence limit 17",
+            )
+            .map_err(|error| error.to_string())?;
+        let mut rows = outbox
+            .query(params![
+                self.origin.server,
+                self.origin.account.to_string(),
+                self.inventory.after,
+                through
+            ])
+            .map_err(|error| error.to_string())?;
+        let mut pending = Vec::new();
+        while let Some(row) = rows.next().map_err(|error| error.to_string())? {
+            let sequence = row.get(0).map_err(|error| error.to_string())?;
+            let value: String = row.get(1).map_err(|error| error.to_string())?;
+            pending.push((
+                sequence,
+                serde_json::from_str(&value).map_err(|error| error.to_string())?,
+            ));
+        }
+        let next = if pending.len() > 16 {
+            pending.pop();
+            pending.last().map(|entry| entry.0)
+        } else {
+            None
+        };
+        let mut checkpoints = Vec::new();
+        if next.is_none() {
+            let mut state = transaction
+                .prepare(
+                    "select profile_id, remote_revision, local_revision, deleted from profile_checkpoint where server=?1 and account_id=?2 limit 4096",
+                )
+                .map_err(|error| error.to_string())?;
+            let mut rows = state
+                .query(params![self.origin.server, self.origin.account.to_string()])
+                .map_err(|error| error.to_string())?;
+            while let Some(row) = rows.next().map_err(|error| error.to_string())? {
+                let id: String = row.get(0).map_err(|error| error.to_string())?;
+                checkpoints.push(Checkpoint {
+                    profile_id: id.parse().map_err(|error: uuid::Error| error.to_string())?,
+                    remote_revision: row.get(1).map_err(|error| error.to_string())?,
+                    local_revision: row.get(2).map_err(|error| error.to_string())?,
+                    deleted: row.get(3).map_err(|error| error.to_string())?,
+                });
+            }
+        }
+        Ok(Loaded {
+            pending,
+            checkpoints,
+            next,
+            through,
+        })
     }
 }
 

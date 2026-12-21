@@ -12,9 +12,6 @@ use vmux_ecs::{
 };
 use zeroize::Zeroizing;
 
-use crate::driver::vault::{
-    ActiveVaultOperation, ProcessOutcome, VaultOperationOutcome, VaultWake,
-};
 use crate::host::connect::{
     ConnectActive, ConnectFolderMode, ConnectInitOnly, ConnectPendingClaim, ConnectRemoteMode,
     ConnectionPlugin,
@@ -22,6 +19,9 @@ use crate::host::connect::{
 use crate::host::key::{
     AcceptedStorage, KeyAdmission, KeyAuthorityPlugin, KeyCanceled, KeyNamespace, KeyPermissions,
     RepositoryDirectory, VaultNamespace,
+};
+use crate::host::process::{
+    ActiveVaultOperation, ProcessOutcome, VaultOperationOutcome, VaultWake,
 };
 use crate::storage::keys::{KeyWriteReceipt, NativeKeyAccess, NativeKeyFixture};
 use crate::storage::{VaultRepositoryPath, VaultStorage};

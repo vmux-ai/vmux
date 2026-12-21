@@ -7,10 +7,9 @@ use vmux_job::JobResult;
 
 use super::super::{
     CleanupFinished, Destination, Effects, Job, JournalPath, LeaseCheckout, Phase, Progress,
-    RepositoryGuard, RepositoryIdentity, RequestedBranch, RetainedReason, custody, lease,
+    RepositoryGuard, RepositoryIdentity, RequestedBranch, RetainedReason, custody, io, lease,
 };
 use super::FinalizeSet;
-use crate::driver;
 use crate::platform::{Host, LayoutPlatform};
 
 pub(super) struct FinalizePlugin;
@@ -70,7 +69,7 @@ fn references(
         if job.is_none() {
             let task = effects.request(
                 operation,
-                driver::checkout::References {
+                io::References {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "-n".into(),
@@ -91,7 +90,7 @@ fn references(
 fn reference_results(
     operations: Query<(Entity, &LeaseCheckout, &Progress, &Job)>,
     directories: Query<&lease::DirectoryGuard>,
-    completed: Query<&JobResult<driver::checkout::References>>,
+    completed: Query<&JobResult<io::References>>,
     mut effects: Effects,
 ) {
     for (operation, checkout, progress, job) in &operations {

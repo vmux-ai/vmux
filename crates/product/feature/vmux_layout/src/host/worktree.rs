@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use vmux_git::worktree::CheckoutInfo;
 
-use crate::driver::worktree::{CheckoutFingerprint, PathFingerprint};
+use crate::platform::fingerprint::{CheckoutFingerprint, PathFingerprint};
 use crate::tab::{Tab, TabWorkspace, TabWorktree};
 
 pub use super::checkout::{

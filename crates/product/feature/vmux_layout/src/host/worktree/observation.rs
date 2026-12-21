@@ -6,7 +6,7 @@ use vmux_git::worktree::CheckoutInfo;
 
 use super::reconcile::ReconcileFinishSet;
 use super::{TabDirectoryRebindSet, TabWorktreeReady};
-use crate::driver::worktree::CheckoutFingerprint;
+use crate::platform::fingerprint::CheckoutFingerprint;
 use crate::tab::{Tab, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
 
 pub(super) struct ObservationPlugin;

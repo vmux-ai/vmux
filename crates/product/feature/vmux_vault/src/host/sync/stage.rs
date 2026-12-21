@@ -1,4 +1,8 @@
 use super::super::key::AcceptedStorage;
+use super::super::process::{
+    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultTasks,
+    VaultWake,
+};
 use super::super::reconcile::{ReconcileDone, ReconcileInputs, ReconcileLauncher, ReconcileRetire};
 use super::{
     CollectFilesTask, LocalStateWriteTask, RecoveryUnlockMode, SnapshotLoadTask, SnapshotWriteTask,
@@ -7,13 +11,9 @@ use super::{
     SyncManifest, SyncOutcome, SyncPersistBaseline, SyncPhase, SyncRemoteBranch, SyncRemoteFiles,
     SyncResetRemote, SyncWriteLocalState, SyncWriteSnapshot,
 };
-use crate::driver::vault::{
-    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultWake, VaultWakeHandle,
-};
-use crate::storage::{VaultLocalStateFile, VaultRepositoryPath};
+use crate::storage::{VaultLocalStateFile, VaultRepositoryPath, VaultSync};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{JobWake, TaskPoll};
 use zeroize::Zeroizing;
 
 pub(super) struct StagePlugin;
@@ -29,11 +29,11 @@ impl Plugin for StagePlugin {
                 drain_reset_remote,
                 submit_decode_remote,
                 drain_decode_remote,
-                submit_collect_before,
+                submit_collect,
                 drain_collect_before,
                 adopt_reconcile,
                 drain_persist_baseline,
-                submit_collect_after,
+                submit_collect,
                 drain_collect_after,
                 submit_write_snapshot,
                 drain_write_snapshot,
@@ -53,14 +53,12 @@ fn submit_merge_base(
             Without<SyncCanceling>,
         ),
     >,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, storage, remote, wake) in &ops {
-        let task = GitProcessTask::spawn(
-            wake,
-            storage.0.repository().to_path_buf(),
-            vec!["merge-base".into(), "HEAD".into(), remote.0.clone()],
-        );
+        let args = vec!["merge-base".into(), "HEAD".into(), remote.0.clone()];
+        let task = git.spawn(wake, storage.0.repository().to_path_buf(), args);
         commands.entity(entity).insert(task);
     }
 }
@@ -71,17 +69,17 @@ fn drain_merge_base(
         With<SyncCheckMergeBase>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, SyncCheckMergeBase)>();
         if canceling {
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         if result.is_ok_and(|outcome| outcome.success) {
@@ -94,7 +92,7 @@ fn drain_merge_base(
                     "Vault remote has unrelated history".to_string(),
                 )));
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -107,14 +105,12 @@ fn submit_reset_remote(
             Without<SyncCanceling>,
         ),
     >,
+    git: GitProcesses,
     mut commands: Commands,
 ) {
     for (entity, storage, remote, wake) in &ops {
-        let task = GitProcessTask::spawn(
-            wake,
-            storage.0.repository().to_path_buf(),
-            vec!["reset".into(), "--hard".into(), remote.0.clone()],
-        );
+        let args = vec!["reset".into(), "--hard".into(), remote.0.clone()];
+        let task = git.spawn(wake, storage.0.repository().to_path_buf(), args);
         commands.entity(entity).insert(task);
     }
 }
@@ -125,17 +121,17 @@ fn drain_reset_remote(
         With<SyncResetRemote>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, SyncResetRemote)>();
         if canceling {
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -149,7 +145,7 @@ fn drain_reset_remote(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -162,12 +158,13 @@ fn submit_decode_remote(
             Without<SyncCanceling>,
         ),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, storage, loan, wake) in &ops {
         let repository = storage.0.repository().to_path_buf();
         let key = Zeroizing::new(loan.key.to_vec());
-        let task = VaultWakeHandle(wake).spawn(move || {
+        let task = tasks.spawn(wake, move || {
             VaultRepositoryPath::at(&repository)
                 .load_encrypted_snapshot(&key)
                 .map(|(_, files)| files)
@@ -187,17 +184,17 @@ fn drain_decode_remote(
         With<SyncDecodeRemote>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(SnapshotLoadTask, SyncDecodeRemote)>();
         if canceling {
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result {
@@ -213,26 +210,26 @@ fn drain_decode_remote(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
-fn submit_collect_before(
+fn submit_collect(
     ops: Query<
         (Entity, &AcceptedStorage, &VaultWake),
         (
-            With<SyncCollectBefore>,
+            Or<(With<SyncCollectBefore>, With<SyncCollectAfter>)>,
             Without<CollectFilesTask>,
             Without<SyncCanceling>,
         ),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, storage, wake) in &ops {
         let root = storage.0.root().to_path_buf();
-        commands
-            .entity(entity)
-            .insert(CollectFilesTask::spawn(wake, root));
+        let task = tasks.spawn(wake, move || VaultSync::collect(&root));
+        commands.entity(entity).insert(CollectFilesTask(task));
     }
 }
 
@@ -251,17 +248,17 @@ fn drain_collect_before(
     >,
     mut reconcile: ReconcileLauncher,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, storage, baseline, remote, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(CollectFilesTask, SyncCollectBefore)>();
         if canceling {
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result {
@@ -285,7 +282,7 @@ fn drain_collect_before(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -300,6 +297,7 @@ fn adopt_reconcile(
         Has<SyncCanceling>,
     )>,
     sessions: Query<&ReconcileDone>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, storage, wait, remote, recovery_unlock, wake, canceling) in &ops {
@@ -309,7 +307,7 @@ fn adopt_reconcile(
         commands.entity(wait.0).insert(ReconcileRetire);
         commands.entity(entity).remove::<SyncAwaitReconcile>();
         if canceling {
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match &done.0 {
@@ -321,8 +319,9 @@ fn adopt_reconcile(
             Ok(counts) => {
                 let repository = storage.0.repository().to_path_buf();
                 let files = remote.0.clone();
-                let task = VaultWakeHandle(wake)
-                    .spawn(move || VaultLocalStateFile(&repository).write_entries(&files));
+                let task = tasks.spawn(wake, move || {
+                    VaultLocalStateFile(&repository).write_entries(&files)
+                });
                 commands.entity(entity).insert((
                     SyncBaseline(remote.0.clone()),
                     SyncOutcome(*counts),
@@ -337,7 +336,7 @@ fn adopt_reconcile(
                     .insert(VaultOperationOutcome(Err(error.clone())));
             }
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -352,17 +351,17 @@ fn drain_persist_baseline(
         With<SyncPersistBaseline>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(LocalStateWriteTask, SyncPersistBaseline)>();
         if canceling {
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result {
@@ -376,26 +375,7 @@ fn drain_persist_baseline(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        VaultWakeHandle(wake).notify();
-    }
-}
-
-fn submit_collect_after(
-    ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
-        (
-            With<SyncCollectAfter>,
-            Without<CollectFilesTask>,
-            Without<SyncCanceling>,
-        ),
-    >,
-    mut commands: Commands,
-) {
-    for (entity, storage, wake) in &ops {
-        let root = storage.0.root().to_path_buf();
-        commands
-            .entity(entity)
-            .insert(CollectFilesTask::spawn(wake, root));
+        tasks.notify(wake);
     }
 }
 
@@ -410,17 +390,17 @@ fn drain_collect_after(
         With<SyncCollectAfter>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(CollectFilesTask, SyncCollectAfter)>();
         if canceling {
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result {
@@ -436,7 +416,7 @@ fn drain_collect_after(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -457,17 +437,26 @@ fn submit_write_snapshot(
             Without<SyncCanceling>,
         ),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, storage, manifest, loan, files, remote, wake) in &ops {
         let repository = storage.0.repository().to_path_buf();
-        let vault_id = manifest.0.vault_id.clone();
-        let key = Zeroizing::new(loan.key.to_vec());
-        let files = files.0.clone();
-        let remote = remote.0.clone();
-        commands.entity(entity).insert(SnapshotWriteTask::spawn(
-            wake, repository, vault_id, key, files, remote,
-        ));
+        let (vault_id, key, files, remote) = (
+            manifest.0.vault_id.clone(),
+            Zeroizing::new(loan.key.to_vec()),
+            files.0.clone(),
+            remote.0.clone(),
+        );
+        let task = tasks.spawn(wake, move || {
+            VaultRepositoryPath::at(&repository).write_encrypted_snapshot(
+                &vault_id,
+                &key,
+                &files,
+                Some(&remote),
+            )
+        });
+        commands.entity(entity).insert(SnapshotWriteTask(task));
     }
 }
 
@@ -482,17 +471,17 @@ fn drain_write_snapshot(
         With<SyncWriteSnapshot>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(SnapshotWriteTask, SyncWriteSnapshot, SyncLocalFiles)>();
         if canceling {
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result {
@@ -506,6 +495,6 @@ fn drain_write_snapshot(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }

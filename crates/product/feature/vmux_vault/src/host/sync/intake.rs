@@ -2,6 +2,9 @@ use super::super::key::{
     AcceptedStorage, EcsKeyRequest, KeyCanceled, KeyNamespace, KeyOutcome, KeyPermissions, KeyPort,
     KeyPortAllocator, KeyRequester, StoreKey, StoreRequest, VaultId, VaultNamespace,
 };
+use super::super::process::{
+    ActiveVaultOperation, RepoClaim, VaultOperationOutcome, VaultTasks, VaultWake,
+};
 use super::super::{
     ReadyVaultOperation, VaultOperationRequest, VaultRegistry, VaultStatusProjection,
 };
@@ -11,7 +14,6 @@ use super::{
     SyncCollectBefore, SyncKeyLoan, SyncKeyRequest, SyncManifest, SyncPendingClaim, SyncPhase,
     SyncRemoteFiles, SyncValidity,
 };
-use crate::driver::vault::{ActiveVaultOperation, RepoClaim, VaultOperationOutcome, VaultWake};
 use crate::state::{VaultSyncRequest, VaultUnlockRecoveryKeyRequest};
 use crate::storage::VaultRecovery;
 use bevy_app::prelude::*;
@@ -20,8 +22,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use vmux_ecs::{
-    Generation, JobWake, Operation, OperationRetained, OperationTarget, OperationTargetRevision,
-    TaskPoll,
+    Generation, Operation, OperationRetained, OperationTarget, OperationTargetRevision,
 };
 use zeroize::Zeroizing;
 
@@ -59,13 +60,13 @@ fn admit(
         (With<VaultRegistry>, With<KeyNamespace>),
     >,
     mut ports: KeyPortAllocator,
-    wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     let Ok((namespace, generation, captured)) = namespaces.single() else {
         return;
     };
-    let wake = VaultWake::from_wake(wake.as_deref());
+    let wake = tasks.wake();
     for entity in &operations {
         let storage = captured.0.clone();
         let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
@@ -97,7 +98,7 @@ fn admit(
                 wake.clone(),
                 SyncPendingClaim,
             ));
-        crate::driver::vault::VaultWakeHandle(&wake).notify();
+        tasks.notify(&wake);
     }
 }
 
@@ -114,13 +115,13 @@ fn admit_recovery_unlock(
         (With<VaultRegistry>, With<KeyNamespace>),
     >,
     mut ports: KeyPortAllocator,
-    wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     let Ok((namespace, generation, captured)) = namespaces.single() else {
         return;
     };
-    let wake = VaultWake::from_wake(wake.as_deref());
+    let wake = tasks.wake();
     for (entity, request) in &operations {
         let storage = captured.0.clone();
         let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
@@ -155,7 +156,7 @@ fn admit_recovery_unlock(
                 RecoveryUnlockMode,
                 SyncPendingClaim,
             ));
-        crate::driver::vault::VaultWakeHandle(&wake).notify();
+        tasks.notify(&wake);
     }
 }
 
@@ -176,6 +177,7 @@ fn cancel(
             Without<VaultOperationOutcome>,
         ),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, target, accepted, canceled, loan, wake) in &ops {
@@ -183,7 +185,7 @@ fn cancel(
             continue;
         }
         commands.entity(entity).insert(SyncCanceling);
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -202,6 +204,7 @@ fn claim_repo(
         ),
     >,
     existing: Query<&RepoClaim>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     let mut newly_claimed: Vec<RepoClaim> = Vec::new();
@@ -212,10 +215,8 @@ fn claim_repo(
         };
         if existing
             .iter()
-            .any(|other| crate::driver::vault::RepoClaimCheck(&claim).conflicts(other))
-            || newly_claimed
-                .iter()
-                .any(|other| crate::driver::vault::RepoClaimCheck(&claim).conflicts(other))
+            .chain(&newly_claimed)
+            .any(|other| claim.root == other.root || claim.repository == other.repository)
         {
             continue;
         }
@@ -229,7 +230,7 @@ fn claim_repo(
         } else {
             commands.entity(entity).insert(SyncCheckRepo);
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -242,13 +243,13 @@ fn submit_recovery_decrypt(
             Without<SyncCanceling>,
         ),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, storage, request, wake) in &ops {
         let recovery = VaultRecovery::from_storage(&storage.0);
         let key_text = request.0.clone();
-        let task = crate::driver::vault::VaultWakeHandle(wake)
-            .spawn(move || recovery.decrypt_for_unlock(&key_text));
+        let task = tasks.spawn(wake, move || recovery.decrypt_for_unlock(&key_text));
         commands.entity(entity).insert(RecoveryDecryptTask(task));
     }
 }
@@ -265,17 +266,17 @@ fn drain_recovery_decrypt(
         With<RecoveryDecrypt>,
     >,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
+    tasks: VaultTasks,
 ) {
     for (entity, port, wake, canceling, mut task) in &mut ops {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(RecoveryDecryptTask, RecoveryDecrypt)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result {
@@ -306,13 +307,14 @@ fn drain_recovery_decrypt(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
 fn drain_recovery_store(
     ops: Query<(Entity, &SyncKeyRequest, &VaultWake, Has<SyncCanceling>), With<RecoveryStoreKey>>,
     outcomes: Query<&KeyOutcome>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, request, wake, canceling) in &ops {
@@ -324,7 +326,7 @@ fn drain_recovery_store(
             .entity(entity)
             .remove::<(SyncKeyRequest, RecoveryStoreKey)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match &outcome.result {
@@ -345,6 +347,6 @@ fn drain_recovery_store(
                     .insert(VaultOperationOutcome(Err(error.clone())));
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }

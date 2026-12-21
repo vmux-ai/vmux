@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use rusqlite::{Connection, TransactionBehavior, params};
 use uuid::Uuid;
 use vmux_ecs::record::Record;
 use vmux_ecs::time::DeadlineReached;
@@ -10,12 +11,12 @@ use vmux_ecs::{JobWake, Uuid as Id};
 use vmux_feature::Definition;
 use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
 
+use super::store::{SyncDb, SyncTx};
 use super::{
     Attempts, Busy, Context, Delayed, DiscoveryDelayed, DiscoverySyncPause, Enumerated, Outbound,
     Pause, ProfileSyncFlag, Refresh, RemoteDeleted, RemoteRevision, Results, SyncPause, SyncPhase,
     SyncedRevision,
 };
-use crate::driver::sync_store::Store;
 use crate::mutations::{NoUpload, WriteRequest};
 use crate::sync::{Checkpoint, Origin, Pending};
 use crate::{Account, Owner, Profile, Root, Set, SyncEnabled};
@@ -58,8 +59,50 @@ pub(super) struct Acknowledge {
 
 impl Job for Acknowledge {
     type Output = Result<Checkpoint, String>;
+
     fn run(self) -> Self::Output {
-        Store::acknowledge(&self.data, &self.origin, &self.receipt)
+        let mut db = SyncDb(
+            Connection::open(self.data.join("accounts.sqlite"))
+                .map_err(|error| error.to_string())?,
+        );
+        db.ensure_schema()?;
+        let transaction =
+            db.0.transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|error| error.to_string())?;
+        let tx = SyncTx(&transaction);
+        let pending = tx
+            .entry(&self.origin, self.receipt.operation_id)?
+            .ok_or("outbound operation disappeared")?;
+        if pending.profile_id != self.receipt.entity_id
+            || pending
+                .base_revision
+                .and_then(|revision| revision.checked_add(1))
+                != Some(self.receipt.revision)
+        {
+            return Err("receipt does not match the sealed operation".into());
+        }
+        tx.checkpoint(
+            &self.origin,
+            pending.profile_id,
+            self.receipt.revision,
+            pending.local_revision,
+            pending.name.is_none(),
+        )?;
+        transaction
+            .execute(
+                "delete from profile_outbox where id=?1 and server=?2 and account_id=?3",
+                params![
+                    pending.operation_id.to_string(),
+                    self.origin.server,
+                    self.origin.account.to_string()
+                ],
+            )
+            .map_err(|error| error.to_string())?;
+        let checkpoint = tx
+            .state(&self.origin, pending.profile_id)?
+            .ok_or("Profile checkpoint disappeared")?;
+        transaction.commit().map_err(|error| error.to_string())?;
+        Ok(checkpoint)
     }
 }
 
@@ -73,8 +116,30 @@ pub(super) struct SaveConflict {
 
 impl Job for SaveConflict {
     type Output = Result<(), String>;
+
     fn run(self) -> Self::Output {
-        Store::conflicted(&self.data, &self.origin, self.operation, self.current)
+        let mut db = SyncDb(
+            Connection::open(self.data.join("accounts.sqlite"))
+                .map_err(|error| error.to_string())?,
+        );
+        db.ensure_schema()?;
+        let transaction =
+            db.0.transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|error| error.to_string())?;
+        let tx = SyncTx(&transaction);
+        let mut pending = tx
+            .entry(&self.origin, self.operation)?
+            .ok_or("outbound operation disappeared")?;
+        pending.conflict = self.current;
+        pending.conflicted = true;
+        let value = serde_json::to_string(&pending).map_err(|error| error.to_string())?;
+        transaction
+            .execute(
+                "update profile_outbox set value=?2 where id=?1",
+                params![pending.operation_id.to_string(), value],
+            )
+            .map_err(|error| error.to_string())?;
+        transaction.commit().map_err(|error| error.to_string())
     }
 }
 

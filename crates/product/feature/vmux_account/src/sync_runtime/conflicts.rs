@@ -2,16 +2,17 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use rusqlite::{Connection, TransactionBehavior, params};
 use uuid::Uuid;
-use vmux_ecs::record::Deleted;
+use vmux_ecs::record::{Deleted, Record};
 use vmux_ecs::{JobWake, Revision, Uuid as Id};
 use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
 
+use super::store::{SyncDb, SyncTx};
 use super::{
     Adoption, Busy, Conflict, Context, ImportRequest, KeepLocalRequest, Outbound, Refresh,
     RemoteProfile, Results, SyncPhase, UseRemoteRequest,
 };
-use crate::driver::sync_store::Store;
 use crate::mutations::{ImportProfileRequest, MutationCompleted, RemoteRenameRequest, Target};
 use crate::sync::{CheckpointChange, ExpectedScope, Origin, Pending};
 use crate::{Account, Location, Owner, Profile, Root};
@@ -50,8 +51,67 @@ struct Replace {
 
 impl Job for Replace {
     type Output = Result<(), String>;
+
     fn run(self) -> Self::Output {
-        Store::replace_pending(&self.data, &self.pending, &self.scope, self.conflict_id)
+        let mut db = SyncDb(
+            Connection::open(self.data.join("accounts.sqlite"))
+                .map_err(|error| error.to_string())?,
+        );
+        db.ensure_schema()?;
+        let transaction =
+            db.0.transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|error| error.to_string())?;
+        let tx = SyncTx(&transaction);
+        let account_json: String = transaction
+            .query_row(
+                "select value from records where id=?1",
+                [self.scope.account_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(|error| error.to_string())?;
+        let account: Record =
+            serde_json::from_str(&account_json).map_err(|error| error.to_string())?;
+        let binding = account
+            .components
+            .iter()
+            .find(|value| value.key == "account_binding" && value.version == 1)
+            .and_then(|value| serde_json::from_value::<crate::Binding>(value.value.clone()).ok());
+        let conflict = tx
+            .entry(&self.pending.origin, self.conflict_id)?
+            .ok_or("Profile conflict changed")?;
+        let profile_json: String = transaction
+            .query_row(
+                "select value from records where id=?1",
+                [self.pending.profile_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(|error| error.to_string())?;
+        let profile: Record =
+            serde_json::from_str(&profile_json).map_err(|error| error.to_string())?;
+        let account_id = Id(account.id.to_string());
+        let conflict_rev = conflict.conflict.as_ref().map_or(0, |r| r.revision);
+        let unchanged = self.scope == (&account_id, binding.as_ref(), account.revision)
+            && profile.revision == self.pending.local_revision
+            && profile.scope_id == self.scope.account_id
+            && conflict.conflicted
+            && conflict.profile_id == self.pending.profile_id
+            && conflict_rev == self.pending.base_revision.unwrap_or(0);
+        if !unchanged {
+            return Err("Profile or Account changed before conflict resolution".into());
+        }
+        transaction
+            .execute(
+                "delete from profile_outbox where profile_id=?1 and server=?2 and account_id=?3 and json_extract(value,'$.local_revision') <= ?4",
+                params![
+                    self.pending.profile_id.to_string(),
+                    self.pending.origin.server,
+                    self.pending.origin.account.to_string(),
+                    self.pending.local_revision
+                ],
+            )
+            .map_err(|error| error.to_string())?;
+        tx.enqueue(&self.pending)?;
+        transaction.commit().map_err(|error| error.to_string())
     }
 }
 

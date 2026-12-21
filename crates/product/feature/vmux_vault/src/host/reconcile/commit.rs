@@ -1,3 +1,4 @@
+use super::super::process::{VaultTasks, VaultWake};
 use super::{
     AppliedMutation, ApplyMutationTask, AutomaticMerge, CapturedLocal, ConflictCopyEntry,
     HostnameTask, JsonField, MergeProgress, OpaqueConflict, ProposedMutation, ReconcileApplying,
@@ -5,15 +6,15 @@ use super::{
     ReconcilePhase, ReconcileRetire, ReconcileRoot, ReconcileSession, ReconcileValidating,
     ReconcileVerifying, RelativePath, RonField, TextMergeTask, TomlField, VerifyFingerprintsTask,
 };
-use crate::driver::reconcile::ReconcileIo;
-use crate::driver::vault::{VaultWake, VaultWakeHandle};
-use crate::storage::{LocalEntry, LocalFingerprint, SnapshotPath};
+use crate::storage::{
+    EntryKind, FileAttributes, FileTimestamp, LocalEntry, LocalFingerprint, SnapshotPath,
+    VaultFileIo,
+};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::BTreeSet;
 use std::path::Path;
 use vmux_ecs::OperationTarget;
-use vmux_ecs::{JobWake, TaskPoll};
 
 pub(super) struct CommitPlugin;
 
@@ -52,6 +53,7 @@ fn advance_to_validate(
     conflicts: Query<&OperationTarget, (With<ReconcileEntry>, With<OpaqueConflict>)>,
     merges: Query<&OperationTarget, (With<ReconcileEntry>, With<AutomaticMerge>)>,
     copies: Query<&OperationTarget, (With<ReconcileEntry>, With<ConflictCopyEntry>)>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (session, mut counts, wake) in &mut sessions {
@@ -68,7 +70,7 @@ fn advance_to_validate(
             .iter()
             .filter(|target| target.entity() == session)
             .count();
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
         commands
             .entity(session)
             .remove::<ReconcileMerging>()
@@ -94,6 +96,7 @@ fn validate_tree(
         ),
         With<ReconcileEntry>,
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (session, counts, wake) in &sessions {
@@ -144,7 +147,7 @@ fn validate_tree(
         } else {
             commands.entity(session).insert(ReconcileVerifying);
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -162,6 +165,7 @@ fn submit_verify_fingerprints(
         (&OperationTarget, &RelativePath, &CapturedLocal),
         (With<ReconcileEntry>, With<ProposedMutation>),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (session, root, wake) in &sessions {
@@ -180,8 +184,49 @@ fn submit_verify_fingerprints(
             expected.push((path.0.clone(), fingerprint));
         }
         let root = root.0.clone();
-        let task =
-            VaultWakeHandle(wake).spawn(move || ReconcileIo::verify_fingerprints(&root, &expected));
+        let task = tasks.spawn(wake, move || {
+            for (relative, expected) in &expected {
+                let path = root.join(relative);
+                let observed = match std::fs::symlink_metadata(&path) {
+                    Ok(metadata) => {
+                        let kind = if metadata.file_type().is_symlink() {
+                            EntryKind::Symlink
+                        } else if metadata.file_type().is_file() {
+                            EntryKind::File
+                        } else {
+                            return Err(format!(
+                                "Vault local file changed during sync: {relative}"
+                            ));
+                        };
+                        let (modified_secs, modified_nanos) = FileTimestamp(&metadata).get();
+                        Some(LocalFingerprint {
+                            kind,
+                            mode: FileAttributes::mode(&metadata),
+                            size: metadata.len(),
+                            modified_secs,
+                            modified_nanos,
+                        })
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(error) => return Err(error.to_string()),
+                };
+                let matches = match (expected, observed) {
+                    (Some(expected), Some(observed)) => {
+                        expected.kind == observed.kind
+                            && expected.mode == observed.mode
+                            && expected.size == observed.size
+                            && expected.modified_secs == observed.modified_secs
+                            && expected.modified_nanos == observed.modified_nanos
+                    }
+                    (None, None) => true,
+                    _ => false,
+                };
+                if !matches {
+                    return Err(format!("Vault local file changed during sync: {relative}"));
+                }
+            }
+            Ok(())
+        });
         commands
             .entity(session)
             .insert(VerifyFingerprintsTask(task));
@@ -198,18 +243,18 @@ fn drain_verify_fingerprints(
         ),
         With<ReconcileSession>,
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
 ) {
     for (session, wake, canceling, mut task) in &mut sessions {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(session)
             .remove::<(VerifyFingerprintsTask, ReconcileVerifying)>();
         if canceling {
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result {
@@ -220,7 +265,7 @@ fn drain_verify_fingerprints(
                 commands.entity(session).insert(ReconcileDone(Err(error)));
             }
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -242,6 +287,7 @@ fn submit_apply_mutation(
             Without<ApplyMutationTask>,
         ),
     >,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (session, root, counts, wake) in &sessions {
@@ -262,26 +308,30 @@ fn submit_apply_mutation(
                 .entity(session)
                 .remove::<ReconcileApplying>()
                 .insert(ReconcileDone(Ok(*counts)));
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         };
         let root = root.0.clone();
         let relative = relative.to_string();
         let entry = entry.clone();
-        let task = VaultWakeHandle(wake)
-            .spawn(move || ReconcileIo::apply_mutation(&root, &relative, entry.as_ref()));
+        let task = tasks.spawn(wake, move || {
+            VaultFileIo::apply_mutation(&root, &relative, entry.as_ref())
+        });
         commands.entity(entity).insert(ApplyMutationTask(task));
     }
 }
 
 fn drain_apply_mutation(
-    mut tasks: Query<(Entity, &OperationTarget, &mut ApplyMutationTask), With<ReconcileEntry>>,
+    mut apply_tasks: Query<
+        (Entity, &OperationTarget, &mut ApplyMutationTask),
+        With<ReconcileEntry>,
+    >,
     sessions: Query<(&VaultWake, Has<ReconcileCanceling>), With<ReconcileSession>>,
+    tasks: VaultTasks,
     mut commands: Commands,
-    job_wake: Option<Res<JobWake>>,
 ) {
-    for (entity, target, mut task) in &mut tasks {
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+    for (entity, target, mut task) in &mut apply_tasks {
+        let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
         commands.entity(entity).remove::<ApplyMutationTask>();
@@ -289,7 +339,7 @@ fn drain_apply_mutation(
             continue;
         };
         if canceling {
-            VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         }
         match result {
@@ -303,7 +353,7 @@ fn drain_apply_mutation(
                     .insert(ReconcileDone(Err(error)));
             }
         }
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -320,6 +370,7 @@ fn drain_canceled_session(
     >,
     text_tasks: Query<&OperationTarget, With<TextMergeTask>>,
     apply_tasks: Query<&OperationTarget, With<ApplyMutationTask>>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (session, wake) in &sessions {
@@ -334,7 +385,7 @@ fn drain_canceled_session(
             .insert(ReconcileDone(Err(
                 "Vault reconciliation canceled".to_string()
             )));
-        VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 

@@ -6,10 +6,9 @@ use vmux_job::JobResult;
 
 use super::super::{
     Destination, Effects, Job, LeaseCheckout, Phase, Progress, RepositoryGuard, RepositoryIdentity,
-    RequestedBranch, custody, lease,
+    RequestedBranch, custody, io, lease,
 };
 use super::VerifySet;
-use crate::driver;
 
 pub(super) struct VerifyPlugin;
 
@@ -109,7 +108,7 @@ fn identity(
         Option<&Job>,
     )>,
     identities: Query<(&lease::Identity, Has<lease::DirectoryGuard>)>,
-    completed: Query<&JobResult<driver::checkout::Inspect>>,
+    completed: Query<&JobResult<io::Inspect>>,
     mut effects: Effects,
 ) {
     for (operation, destination, checkout, progress, job) in &operations {
@@ -125,7 +124,7 @@ fn identity(
             continue;
         };
         let Some(job) = job else {
-            let task = effects.request(operation, driver::checkout::Inspect(destination.0.clone()));
+            let task = effects.request(operation, io::Inspect(destination.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };

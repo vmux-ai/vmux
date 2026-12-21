@@ -11,9 +11,8 @@ use super::{
     BranchCreated, BranchSelected, Canonicalize, CleanupHold, Destination, DestinationSet, Effects,
     Existing, Failure, Job, LeaseCheckout, LocalBranch, PathAttempt, Phase, Progress, Prunable,
     PrunedRegistration, Registration, RepositoryGuard, RepositoryIdentity, RequestedBranch,
-    RestoreMissing, Restored, StorageDirectory, StorageRoot, lease,
+    RestoreMissing, Restored, StorageDirectory, StorageRoot, io, lease,
 };
-use crate::driver;
 
 pub(super) struct DestinationPlugin;
 
@@ -350,7 +349,7 @@ fn destination(
 
 fn storage(
     operations: Query<(Entity, &StorageDirectory, &Progress, Option<&Job>)>,
-    completed: Query<&JobResult<driver::checkout::CreateDirectory>>,
+    completed: Query<&JobResult<io::CreateDirectory>>,
     mut effects: Effects,
 ) {
     for (operation, storage, progress, job) in &operations {
@@ -361,10 +360,7 @@ fn storage(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(
-                operation,
-                driver::checkout::CreateDirectory(storage.0.clone()),
-            );
+            let task = effects.request(operation, io::CreateDirectory(storage.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };

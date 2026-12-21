@@ -1,6 +1,7 @@
 pub use connect::RepositoryVisibility;
 #[cfg(feature = "host")]
 pub(crate) use files::FileAttributes;
+pub(crate) use files::VaultFileIo;
 pub use recovery::{GeneratedRecoveryKey, VaultRecovery};
 #[cfg(feature = "host")]
 pub(crate) use recovery::{RECOVERY_DIR, RECOVERY_FILE, RecoveryEnvelope};

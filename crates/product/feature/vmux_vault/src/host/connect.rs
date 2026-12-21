@@ -1,7 +1,7 @@
 use super::OperationSet;
 use super::key::{KeyAuthoritySet, KeyCanceled, KeyNamespace, VaultKey, VaultNamespace};
+use super::process::{RepoClaim, VaultOperationOutcome};
 use super::sync::SyncSet;
-use crate::driver::vault::{RepoClaim, VaultOperationOutcome};
 use crate::storage::{LocalEntry, RemoteManifest, RepositoryVisibility};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;

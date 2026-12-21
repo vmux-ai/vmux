@@ -1,10 +1,10 @@
+use super::super::process::{VaultTasks, VaultWake};
 use super::{
     AutomaticMerge, AwaitingChildren, BaselineFile, CapturedLocal, FieldRoot, JsonField,
     JsonFieldKey, JsonMergeRequest, OpaqueConflict, ParentField, ProposedMutation, ReconcileEntry,
     ReconcileMerging, ReconcilePhase, ReconcileSession, RemoteFile, ResolvedJson, ResolvedToml,
     TomlField, TomlFieldKey, TomlMergeRequest,
 };
-use crate::driver::vault::VaultWake;
 use crate::storage::EntryKind;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -45,6 +45,7 @@ fn start_toml_merge(
         (With<ReconcileEntry>, With<TomlMergeRequest>),
     >,
     sessions: Query<&VaultWake, (With<ReconcileSession>, With<ReconcileMerging>)>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entry, target, baseline, local, remote) in &entries {
@@ -54,7 +55,7 @@ fn start_toml_merge(
         commands.entity(entry).remove::<TomlMergeRequest>();
         let (Some(local_entry), Some(remote_entry)) = (&local.0, &remote.0) else {
             commands.entity(entry).insert(OpaqueConflict);
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         };
         let baseline_bytes = baseline
@@ -90,7 +91,7 @@ fn start_toml_merge(
                 commands.entity(entry).insert(OpaqueConflict);
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -101,6 +102,7 @@ fn expand_toml_fields(
     >,
     entries: Query<&OperationTarget, With<ReconcileEntry>>,
     sessions: Query<&VaultWake, With<ReconcileSession>>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, owner_entry, field) in &fields {
@@ -159,7 +161,7 @@ fn expand_toml_fields(
         if let Ok(session_target) = entries.get(owner_entry.entity())
             && let Ok(wake) = sessions.get(session_target.entity())
         {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
         }
     }
 }
@@ -169,6 +171,7 @@ fn assemble_toml_fields(
     children: Query<(Entity, &ParentField, &TomlFieldKey, Option<&ResolvedToml>), With<TomlField>>,
     entries: Query<&OperationTarget, With<ReconcileEntry>>,
     sessions: Query<&VaultWake, With<ReconcileSession>>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (parent, owner_entry) in &parents {
@@ -201,7 +204,7 @@ fn assemble_toml_fields(
         if let Ok(session_target) = entries.get(owner_entry.entity())
             && let Ok(wake) = sessions.get(session_target.entity())
         {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
         }
     }
 }
@@ -210,6 +213,7 @@ fn finish_toml_merge(
     roots: Query<(Entity, &OperationTarget, &ResolvedToml), (With<TomlField>, With<FieldRoot>)>,
     entries: Query<(&OperationTarget, &CapturedLocal), With<ReconcileEntry>>,
     sessions: Query<&VaultWake, With<ReconcileSession>>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (root, target, resolved) in &roots {
@@ -237,7 +241,7 @@ fn finish_toml_merge(
             }
         }
         if let Ok(wake) = sessions.get(session_target.entity()) {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
         }
     }
 }
@@ -254,6 +258,7 @@ fn start_json_merge(
         (With<ReconcileEntry>, With<JsonMergeRequest>),
     >,
     sessions: Query<&VaultWake, (With<ReconcileSession>, With<ReconcileMerging>)>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entry, target, baseline, local, remote) in &entries {
@@ -263,7 +268,7 @@ fn start_json_merge(
         commands.entity(entry).remove::<JsonMergeRequest>();
         let (Some(local_entry), Some(remote_entry)) = (&local.0, &remote.0) else {
             commands.entity(entry).insert(OpaqueConflict);
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
             continue;
         };
         let baseline_bytes = match &baseline.0 {
@@ -292,7 +297,7 @@ fn start_json_merge(
                 commands.entity(entry).insert(OpaqueConflict);
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        tasks.notify(wake);
     }
 }
 
@@ -303,6 +308,7 @@ fn expand_json_fields(
     >,
     entries: Query<&OperationTarget, With<ReconcileEntry>>,
     sessions: Query<&VaultWake, With<ReconcileSession>>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, owner_entry, field) in &fields {
@@ -363,7 +369,7 @@ fn expand_json_fields(
         if let Ok(session_target) = entries.get(owner_entry.entity())
             && let Ok(wake) = sessions.get(session_target.entity())
         {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
         }
     }
 }
@@ -373,6 +379,7 @@ fn assemble_json_fields(
     children: Query<(Entity, &ParentField, &JsonFieldKey, Option<&ResolvedJson>), With<JsonField>>,
     entries: Query<&OperationTarget, With<ReconcileEntry>>,
     sessions: Query<&VaultWake, With<ReconcileSession>>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (parent, owner_entry) in &parents {
@@ -405,7 +412,7 @@ fn assemble_json_fields(
         if let Ok(session_target) = entries.get(owner_entry.entity())
             && let Ok(wake) = sessions.get(session_target.entity())
         {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
         }
     }
 }
@@ -414,6 +421,7 @@ fn finish_json_merge(
     roots: Query<(Entity, &OperationTarget, &ResolvedJson), (With<JsonField>, With<FieldRoot>)>,
     entries: Query<(&OperationTarget, &CapturedLocal), With<ReconcileEntry>>,
     sessions: Query<&VaultWake, With<ReconcileSession>>,
+    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (root, target, resolved) in &roots {
@@ -442,7 +450,7 @@ fn finish_json_merge(
             }
         }
         if let Ok(wake) = sessions.get(session_target.entity()) {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            tasks.notify(wake);
         }
     }
 }

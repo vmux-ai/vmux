@@ -58,6 +58,46 @@ pub(crate) trait VaultPlatform {
             chrono::Local::now().format("%Y-%m-%d %H-%M-%S")
         )
     }
+
+    fn cloud_storage_roots(provider: &str) -> Vec<PathBuf> {
+        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+            return Vec::new();
+        };
+        let prefixes: &[&str] = match provider {
+            "Google Drive" => &["GoogleDrive"],
+            "Dropbox" => &["Dropbox"],
+            "OneDrive" => &["OneDrive"],
+            _ => return Vec::new(),
+        };
+        let mut roots = std::fs::read_dir(home.join("Library/CloudStorage"))
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .filter(|entry| {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                prefixes.iter().any(|prefix| name.starts_with(prefix))
+            })
+            .map(|entry| {
+                let root = entry.path();
+                if provider == "Google Drive" && root.join("My Drive").is_dir() {
+                    root.join("My Drive")
+                } else {
+                    root
+                }
+            })
+            .collect::<Vec<_>>();
+        for fallback in prefixes.iter().map(|prefix| home.join(prefix)) {
+            if fallback.is_dir() {
+                roots.push(fallback);
+            }
+        }
+        roots.sort();
+        roots.dedup();
+        roots
+    }
 }
 
 pub(crate) trait VaultKeyPlatform {

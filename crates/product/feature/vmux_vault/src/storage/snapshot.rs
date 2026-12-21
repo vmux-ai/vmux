@@ -378,7 +378,7 @@ impl VaultRepositoryPath {
         let crypto = VaultCrypto::new(key)?;
         let manifest = self.manifest()?;
         let encrypted_index =
-            crate::driver::VaultFileIo::read_regular_bounded(&self.path().join(&manifest.index))
+            crate::storage::VaultFileIo::read_regular_bounded(&self.path().join(&manifest.index))
                 .map_err(|error| format!("failed to read encrypted Vault index: {error}"))?;
         let index_source = crypto.decrypt(VaultCrypto::INDEX_AAD, &encrypted_index)?;
         let index_source = std::str::from_utf8(&index_source)
@@ -397,7 +397,7 @@ impl VaultRepositoryPath {
             if file.object != crypto.object_id(&file.path) {
                 return Err(format!("encrypted Vault object mismatch for {}", file.path));
             }
-            let encrypted = crate::driver::VaultFileIo::read_regular_bounded(
+            let encrypted = crate::storage::VaultFileIo::read_regular_bounded(
                 &self.path().join(OBJECTS_DIR).join(&file.object),
             )
             .map_err(|error| format!("missing encrypted Vault object: {error}"))?;

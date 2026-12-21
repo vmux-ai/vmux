@@ -24,6 +24,7 @@ mod discovery;
 mod inventory;
 mod projection;
 mod settlement;
+pub(crate) mod store;
 mod transfer;
 
 pub(crate) struct ProfileSyncPlugin;

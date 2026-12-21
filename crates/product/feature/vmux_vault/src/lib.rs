@@ -12,8 +12,6 @@ pub(crate) struct Feature;
 
 #[cfg(all(feature = "host", not(target_os = "ios")))]
 mod agent;
-#[cfg(not(target_os = "ios"))]
-mod driver;
 #[cfg(all(feature = "host", not(target_os = "ios")))]
 mod host;
 #[cfg(not(target_os = "ios"))]
