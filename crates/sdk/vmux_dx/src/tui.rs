@@ -265,7 +265,7 @@ impl HudSession {
             preflight_storage_reported: false,
             clean_applied: false,
             last_step_detail: None,
-            started: Instant::now(),
+            started: meta.started,
             header_shown,
             silent: meta.silent,
         }
@@ -275,6 +275,7 @@ impl HudSession {
 pub(super) struct HudCommandMeta {
     pub(super) display: String,
     pub(super) silent: bool,
+    pub(super) started: Instant,
 }
 
 impl From<(&CliInvocation, bool)> for HudCommandMeta {
@@ -316,7 +317,11 @@ impl From<(&CliInvocation, bool)> for HudCommandMeta {
             "dx.workflow.run" => "workflow".into(),
             other => other.trim_start_matches("dx.").replace('.', " "),
         };
-        Self { display, silent }
+        Self {
+            display,
+            silent,
+            started: Instant::now(),
+        }
     }
 }
 

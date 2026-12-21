@@ -463,8 +463,7 @@ fn finish(
         if let Some(mut s) = hud_session {
             let meta = super::HudCommandMeta::from((&*invocation, false));
             let ops = vmux_ecs::cli::CliInvocationOps(&invocation);
-            (s.command, s.silent, s.started) =
-                (meta.display, meta.silent, std::time::Instant::now());
+            (s.command, s.silent, s.started) = (meta.display, meta.silent, meta.started);
             s.branch = ops.value("branch").map(str::to_owned);
             s.profile = ops.value("build-profile").map(str::to_owned);
         }
