@@ -13,8 +13,8 @@ use std::collections::HashSet;
 use vmux_ecs::{
     Active, Bookmark, Collapsed, Folder, OpenPolicy, OpenRequest, PageMetadata, Pin, Uuid,
 };
+use vmux_i18n::{Locale, TranslationValue};
 use vmux_menu::{ContextMenu, Entry, Separator};
-use vmux_ui::i18n::{Locale, TranslationValue};
 
 mod dispatch;
 mod prompt;
