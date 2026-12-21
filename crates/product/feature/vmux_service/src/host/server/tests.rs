@@ -59,7 +59,7 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
                 .query::<(&ClientPeer, Has<DesktopPeer>)>()
                 .single(world)
             {
-                assert_eq!(peer.0.uid(), unsafe { libc::geteuid() });
+                assert_eq!(peer.0.uid(), Host::effective_uid());
                 assert_eq!(peer.0.pid(), Some(std::process::id()));
                 assert_eq!(peer.0.verified_code(), trusted);
                 assert_eq!(admitted, trusted);
@@ -211,63 +211,16 @@ async fn shutdown_message_breaks_run_server() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
 fn process_alive(pid: u32, identity: &Option<String>) -> bool {
-    if unsafe { libc::kill(pid as i32, 0) } != 0 {
-        return false;
-    }
-    #[cfg(target_os = "linux")]
-    {
-        if linux_proc_state(pid) == Some('Z') {
-            return false;
-        }
-        if linux_proc_starttime(pid) != *identity {
-            return false;
-        }
-    }
-    true
+    Host::test_process_alive(pid, identity)
 }
 
 fn proc_identity(pid: u32) -> Option<String> {
-    #[cfg(target_os = "linux")]
-    {
-        linux_proc_starttime(pid)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = pid;
-        None
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn linux_proc_state(pid: u32) -> Option<char> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    stat.rsplit_once(')')?.1.trim_start().chars().next()
-}
-
-#[cfg(target_os = "linux")]
-fn linux_proc_starttime(pid: u32) -> Option<String> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    stat.rsplit_once(')')?
-        .1
-        .split_whitespace()
-        .nth(19)
-        .map(str::to_string)
+    Host::test_process_identity(pid)
 }
 
 fn proc_state_label(pid: u32) -> String {
-    #[cfg(target_os = "linux")]
-    {
-        linux_proc_state(pid)
-            .map(|c| c.to_string())
-            .unwrap_or_else(|| "gone".to_string())
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = pid;
-        "n/a".to_string()
-    }
+    Host::test_process_state_label(pid)
 }
 
 async fn await_child_pid(pidfile: &std::path::Path) -> Option<u32> {
@@ -337,9 +290,7 @@ async fn client_disconnect_reaps_created_processes() {
     })
     .await;
 
-    unsafe {
-        libc::kill(pid as i32, libc::SIGKILL);
-    }
+    let _ = Host::kill_process(pid as i32);
     server.abort();
     let _ = std::fs::remove_dir_all(&dir);
 
@@ -407,9 +358,7 @@ async fn a_client_that_dies_mid_frame_still_has_its_processes_reaped() {
     })
     .await;
 
-    unsafe {
-        libc::kill(pid as i32, libc::SIGKILL);
-    }
+    let _ = Host::kill_process(pid as i32);
     server.abort();
     let _ = std::fs::remove_dir_all(&dir);
 
@@ -513,9 +462,7 @@ async fn persistent_process_survives_client_disconnect_and_dies_on_explicit_kill
     })
     .await;
 
-    unsafe {
-        libc::kill(pid as i32, libc::SIGKILL);
-    }
+    let _ = Host::kill_process(pid as i32);
     server.abort();
     let _ = std::fs::remove_dir_all(&dir);
 

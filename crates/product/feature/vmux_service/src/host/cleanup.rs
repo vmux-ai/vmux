@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use crate::platform::{Host, ServicePlatform};
+
 #[derive(Debug)]
 pub struct LegacyRegistrations(Vec<PathBuf>);
 
@@ -42,12 +44,11 @@ impl LegacyRegistrations {
     }
 
     pub fn cleanup(self) -> std::io::Result<usize> {
-        #[cfg(target_os = "macos")]
         for path in &self.0 {
             if let Some(name) = path.file_name().and_then(|name| name.to_str())
                 && let Some(label) = Self::label(name)
             {
-                Self::bootout(label);
+                Host::bootout_legacy_agent(label);
             }
         }
         self.remove_files()
@@ -63,15 +64,5 @@ impl LegacyRegistrations {
             }
         }
         Ok(count)
-    }
-
-    #[cfg(target_os = "macos")]
-    fn bootout(label: &str) {
-        let uid = unsafe { libc::getuid() };
-        let target = format!("gui/{uid}/{label}");
-        let _ = crate::driver::service::ServiceFsIo::run_launchctl(&[
-            std::ffi::OsStr::new("bootout"),
-            std::ffi::OsStr::new(&target),
-        ]);
     }
 }

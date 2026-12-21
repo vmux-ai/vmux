@@ -1,5 +1,7 @@
 use std::time::{Duration, Instant};
 
+use crate::platform::{Host, ServicePlatform};
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReplaceOutcome {
     GracefulShutdown,
@@ -29,29 +31,15 @@ impl RunningDaemon {
     }
 
     pub(super) fn is_alive(&self) -> bool {
-        if self.0 <= 1 {
-            return false;
-        }
-        unsafe { libc::kill(self.0, 0) == 0 }
+        Host::process_is_alive(self.0)
     }
 
-    fn signal(&self, signal: i32) -> std::io::Result<()> {
-        if self.0 <= 1 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "refusing to signal non-process pid",
-            ));
-        }
-        let result = unsafe { libc::kill(self.0, signal) };
-        if result == 0 {
-            return Ok(());
-        }
-        let error = std::io::Error::last_os_error();
-        if error.raw_os_error() == Some(libc::ESRCH) {
-            Ok(())
-        } else {
-            Err(error)
-        }
+    fn terminate(&self) -> std::io::Result<()> {
+        Host::terminate_process(self.0)
+    }
+
+    fn kill(&self) -> std::io::Result<()> {
+        Host::kill_process(self.0)
     }
 
     pub(crate) fn replace<F>(&self, send_shutdown: F) -> ReplaceOutcome
@@ -68,13 +56,13 @@ impl RunningDaemon {
         }
 
         tracing::warn!(pid = self.0, "Shutdown timed out, escalating to SIGTERM");
-        let _ = self.signal(libc::SIGTERM);
+        let _ = self.terminate();
         if self.wait_for_exit(Instant::now() + Self::SIGTERM_GRACE) {
             return ReplaceOutcome::SigtermExit;
         }
 
         tracing::warn!(pid = self.0, "SIGTERM timed out, escalating to SIGKILL");
-        let _ = self.signal(libc::SIGKILL);
+        let _ = self.kill();
         let _ = self.wait_for_exit(Instant::now() + Duration::from_millis(500));
         ReplaceOutcome::SigkillExit
     }
@@ -98,7 +86,7 @@ mod tests {
     fn rejects_non_process_pids() {
         for pid in [-1, 0, 1] {
             assert!(!RunningDaemon::new(pid).is_alive());
-            assert!(RunningDaemon::new(pid).signal(libc::SIGTERM).is_err());
+            assert!(RunningDaemon::new(pid).terminate().is_err());
             assert_eq!(
                 RunningDaemon::new(pid).replace(|| Ok(())),
                 ReplaceOutcome::AlreadyDead
@@ -126,7 +114,7 @@ mod tests {
         let pid = RunningDaemon::spawn_test_sleep();
 
         let outcome = RunningDaemon::new(pid).replace(|| {
-            unsafe { libc::kill(pid, libc::SIGTERM) };
+            let _ = Host::terminate_process(pid);
             Ok(())
         });
         assert_eq!(outcome, ReplaceOutcome::GracefulShutdown);

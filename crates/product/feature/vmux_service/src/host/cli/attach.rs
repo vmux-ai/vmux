@@ -9,136 +9,32 @@ use vmux_api::terminal::{
 };
 use vmux_transport::service::ServiceConnection;
 
-#[cfg(unix)]
-struct RawStdin(std::os::fd::RawFd);
-
-#[cfg(unix)]
-impl std::os::fd::AsRawFd for RawStdin {
-    fn as_raw_fd(&self) -> std::os::fd::RawFd {
-        self.0
-    }
-}
+use crate::platform::{Host, ServicePlatform};
 
 pub(super) struct AttachStdin {
-    #[cfg(unix)]
-    async_fd: Option<tokio::io::unix::AsyncFd<RawStdin>>,
-    #[cfg(unix)]
-    original: libc::termios,
-    #[cfg(unix)]
-    fd_flags: libc::c_int,
+    guard: Option<<Host as ServicePlatform>::RawStdinGuard>,
 }
 
 impl AttachStdin {
     pub(super) fn is_tty() -> bool {
-        #[cfg(unix)]
-        {
-            unsafe {
-                libc::isatty(libc::STDIN_FILENO) != 0 && libc::isatty(libc::STDOUT_FILENO) != 0
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            false
-        }
+        Host::stdin_is_tty()
     }
 
     pub(super) fn enter() -> Result<Self, String> {
-        #[cfg(unix)]
-        {
-            let mut original = unsafe { std::mem::zeroed::<libc::termios>() };
-            if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut original) } != 0 {
-                return Err(format!(
-                    "cannot read terminal mode: {}",
-                    std::io::Error::last_os_error()
-                ));
-            }
-            let fd_flags = unsafe { libc::fcntl(libc::STDIN_FILENO, libc::F_GETFL) };
-            if fd_flags < 0 {
-                return Err(format!(
-                    "cannot read stdin flags: {}",
-                    std::io::Error::last_os_error()
-                ));
-            }
-            let mut raw = original;
-            raw.c_iflag &= !(libc::ICRNL | libc::IXON);
-            raw.c_lflag &= !(libc::ICANON | libc::ECHO | libc::ISIG | libc::IEXTEN);
-            (raw.c_cc[libc::VMIN], raw.c_cc[libc::VTIME]) = (1, 0);
-            if unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &raw) } != 0 {
-                return Err(format!(
-                    "cannot enter raw mode: {}",
-                    std::io::Error::last_os_error()
-                ));
-            }
-            if unsafe {
-                libc::fcntl(
-                    libc::STDIN_FILENO,
-                    libc::F_SETFL,
-                    fd_flags | libc::O_NONBLOCK,
-                )
-            } != 0
-            {
-                let err = std::io::Error::last_os_error();
-                unsafe {
-                    let _ = libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &original);
-                }
-                return Err(format!("cannot set nonblocking stdin: {err}"));
-            }
-            let async_fd = tokio::io::unix::AsyncFd::with_interest(
-                RawStdin(libc::STDIN_FILENO),
-                tokio::io::Interest::READABLE,
-            )
-            .map_err(|err| {
-                unsafe {
-                    let _ = libc::fcntl(libc::STDIN_FILENO, libc::F_SETFL, fd_flags);
-                    let _ = libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &original);
-                }
-                format!("cannot watch stdin: {err}")
-            })?;
-            Ok(Self {
-                async_fd: Some(async_fd),
-                original,
-                fd_flags,
-            })
-        }
-        #[cfg(not(unix))]
-        Err("vmux session attach requires a Unix terminal".to_string())
+        Ok(Self {
+            guard: Some(Host::enter_raw_stdin()?),
+        })
     }
 
     pub(super) async fn read_chunk(&self) -> Option<Vec<u8>> {
-        #[cfg(unix)]
-        {
-            let async_fd = self.async_fd.as_ref()?;
-            loop {
-                let mut guard = async_fd.readable().await.ok()?;
-                let mut buf = [0u8; 256];
-                let n =
-                    unsafe { libc::read(libc::STDIN_FILENO, buf.as_mut_ptr().cast(), buf.len()) };
-                if n > 0 {
-                    return Some(buf[..n as usize].to_vec());
-                }
-                if n == 0
-                    || std::io::Error::last_os_error().kind() != std::io::ErrorKind::WouldBlock
-                {
-                    return None;
-                }
-                guard.clear_ready();
-            }
-        }
-        #[cfg(not(unix))]
-        None
+        let guard = self.guard.as_ref()?;
+        Host::read_raw_stdin(guard).await
     }
 }
 
 impl Drop for AttachStdin {
     fn drop(&mut self) {
-        #[cfg(unix)]
-        {
-            self.async_fd.take();
-            unsafe {
-                let _ = libc::fcntl(libc::STDIN_FILENO, libc::F_SETFL, self.fd_flags);
-                let _ = libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &self.original);
-            }
-        }
+        self.guard.take();
         let mut stdout = std::io::stdout().lock();
         let _ = stdout.write_all(b"\x1b[0m\x1b[?25h");
         let _ = stdout.flush();

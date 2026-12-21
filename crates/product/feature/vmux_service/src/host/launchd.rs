@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::LaunchAgent;
-use vmux_profile::ServicePaths;
+use crate::platform::{Host, MacosServicePlatform};
 
 impl LaunchAgent {
     pub fn plist_xml(&self, binary_path: &Path, log_path: &Path) -> String {
@@ -62,102 +62,33 @@ impl LaunchAgent {
     }
 
     pub fn install(&self, binary_path: &Path) -> std::io::Result<PathBuf> {
-        let plist = self.plist_path()?;
-        crate::driver::service::ServiceFsIo::create_dir_all(&ServicePaths::dir())?;
-        crate::driver::service::ServiceFsIo::create_dir_all(&ServicePaths::log_dir())?;
-        let log = ServicePaths::current().log();
-        self.reconcile_plist_at(&plist, binary_path, &log)?;
-        self.bootstrap(&plist)?;
-        Ok(plist)
+        Host::launchd_install(self, binary_path)
     }
 
     pub fn uninstall(&self) -> std::io::Result<()> {
-        let plist = self.plist_path()?;
-        if plist.exists() {
-            let _ = self.bootout();
-            crate::driver::service::ServiceFsIo::remove_file(&plist)?;
-        }
-        Ok(())
+        Host::launchd_uninstall(self)
     }
 
     pub fn bootout(&self) -> std::io::Result<()> {
-        let target = format!("gui/{}/{}", self.uid(), self.label());
-        let status = crate::driver::service::ServiceFsIo::run_launchctl(&[
-            std::ffi::OsStr::new("bootout"),
-            std::ffi::OsStr::new(&target),
-        ])?;
-        if !status.success() {
-            tracing::warn!(code = ?status.code(), "launchctl bootout exited nonzero");
-        }
-        Ok(())
+        Host::launchd_bootout(self)
     }
 
     pub fn ensure_running(&self, binary_path: &Path) -> std::io::Result<()> {
-        crate::driver::service::ServiceFsIo::create_dir_all(&ServicePaths::dir())?;
-        crate::driver::service::ServiceFsIo::create_dir_all(&ServicePaths::log_dir())?;
-        let plist = self.plist_path()?;
-        let log = ServicePaths::current().log();
-        let rewrote = self.reconcile_plist_at(&plist, binary_path, &log)?;
-        if rewrote {
-            let _ = self.bootout();
-        }
-        self.bootstrap(&plist)?;
-        self.kickstart()
+        Host::launchd_ensure_running(self, binary_path)
     }
 
+    pub fn kickstart(&self) -> std::io::Result<()> {
+        Host::launchd_kickstart(self)
+    }
+
+    #[cfg(test)]
     fn reconcile_plist_at(
         &self,
         plist: &Path,
         binary_path: &Path,
         log_path: &Path,
     ) -> std::io::Result<bool> {
-        let desired = self.plist_xml(binary_path, log_path);
-        let current = match crate::driver::service::ServiceFsIo::read_to_string(plist) {
-            Ok(s) => Some(s),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e),
-        };
-        if current.as_deref() == Some(desired.as_str()) {
-            return Ok(false);
-        }
-        if let Some(parent) = plist.parent() {
-            crate::driver::service::ServiceFsIo::create_dir_all(parent)?;
-        }
-        crate::driver::service::ServiceFsIo::write(plist, desired)?;
-        Ok(true)
-    }
-
-    pub fn kickstart(&self) -> std::io::Result<()> {
-        let uid = self.uid();
-        let label = self.label();
-        let target = format!("gui/{uid}/{label}");
-        let status = crate::driver::service::ServiceFsIo::run_launchctl(&[
-            std::ffi::OsStr::new("kickstart"),
-            std::ffi::OsStr::new("-k"),
-            std::ffi::OsStr::new(&target),
-        ])?;
-        if !status.success() {
-            tracing::warn!(code = ?status.code(), "launchctl kickstart exited nonzero");
-        }
-        Ok(())
-    }
-
-    fn uid(&self) -> u32 {
-        unsafe { libc::getuid() }
-    }
-
-    fn bootstrap(&self, plist: &Path) -> std::io::Result<()> {
-        let uid = self.uid();
-        let domain = format!("gui/{uid}");
-        let status = crate::driver::service::ServiceFsIo::run_launchctl(&[
-            std::ffi::OsStr::new("bootstrap"),
-            std::ffi::OsStr::new(&domain),
-            plist.as_os_str(),
-        ])?;
-        if !status.success() {
-            tracing::warn!(code = ?status.code(), "launchctl bootstrap exited nonzero");
-        }
-        Ok(())
+        Host::launchd_reconcile_plist(self, plist, binary_path, log_path)
     }
 }
 

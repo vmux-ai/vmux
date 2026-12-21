@@ -13,6 +13,7 @@ use vmux_job::{JobPlugin, JobSet};
 use vmux_transport::service_peer::CodeRequirement;
 
 use crate::driver::control_delivery::{Connect, Connection, Hello, Offer, Withdraw};
+use crate::platform::{Host, ServicePlatform};
 use lease::LeasePlugin;
 use session::SessionPlugin;
 
@@ -74,7 +75,7 @@ impl ControlDeliveryTarget {
         Ok(Self {
             socket,
             requirement: CodeRequirement::for_binary(binary).map_err(|error| error.to_string())?,
-            uid: unsafe { libc::geteuid() },
+            uid: Host::effective_uid(),
         })
     }
 }

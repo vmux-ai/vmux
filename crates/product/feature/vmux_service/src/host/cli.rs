@@ -2,16 +2,13 @@ use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_profile::ServicePaths;
 use vmux_transport::service::ServiceCodec;
 
-#[cfg(target_os = "macos")]
-use super::{DaemonBinary, LaunchAgent};
-
-use std::os::unix::process::CommandExt;
-use vmux_api::protocol::{ClientMessage, ServiceMessage};
+use crate::platform::{Host, ServicePlatform};
 
 mod attach;
 mod daemon_client;
@@ -137,13 +134,10 @@ fn status(requests: Query<Entity, Added<ServiceStatusRequest>>, mut commands: Co
 
 fn start(requests: Query<Entity, Added<ServiceStartRequest>>, mut commands: Commands) {
     for entity in &requests {
-        #[cfg(target_os = "macos")]
-        let result = ServiceStart::current().map(|_| 0);
-        #[cfg(not(target_os = "macos"))]
-        let result = {
-            eprintln!("vmux service: launchd commands are macOS-only");
-            Ok(2)
-        };
+        let result = Host::cli_start_service(
+            ServiceStartWait::is_live,
+            ServiceStartWait::wait_for_default,
+        );
         commands.entity(entity).insert(CliResult::from(result));
     }
 }
@@ -155,36 +149,22 @@ fn stop(requests: Query<Entity, Added<ServiceStopRequest>>, mut commands: Comman
     }
 }
 
-#[cfg(target_os = "macos")]
-struct ServiceStart {
-    detached: bool,
-}
+#[derive(Clone, Copy)]
+struct ServiceStartWait(Duration);
 
-#[cfg(target_os = "macos")]
-impl ServiceStart {
-    fn detached() -> bool {
-        ServicePaths::build_profile() != "release"
-            || vmux_profile::SessionEnvironment::requires_inherited_service_environment()
+impl ServiceStartWait {
+    fn is_live() -> bool {
+        StatusInfo::live().is_some()
     }
 
-    fn current() -> std::io::Result<()> {
-        let mode = Self {
-            detached: Self::detached(),
-        };
-        if StatusInfo::live().is_some() {
-            return Ok(());
-        }
-        let binary = DaemonBinary::current()?;
-        if mode.detached {
-            vmux_job::process::Reaper::start(crate::driver::service::ServiceFsIo::spawn_detached(
-                &binary.0,
-            )?)?;
-        } else {
-            LaunchAgent::current().ensure_running(&binary.0)?;
-        }
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    fn wait_for_default() -> std::io::Result<()> {
+        Self(Duration::from_secs(5)).wait()
+    }
+
+    fn wait(self) -> std::io::Result<()> {
+        let deadline = std::time::Instant::now() + self.0;
         loop {
-            if StatusInfo::live().is_some() {
+            if Self::is_live() {
                 return Ok(());
             }
             if std::time::Instant::now() >= deadline {
@@ -204,10 +184,7 @@ impl ServiceStop {
     fn current() -> std::io::Result<()> {
         let paths = ServicePaths::current();
         let _desktop = vmux_profile::DataLease::reserve_desktop()?;
-        #[cfg(target_os = "macos")]
-        if !ServiceStart::detached() {
-            LaunchAgent::current().bootout()?;
-        }
+        Host::cli_before_stop()?;
         super::RuntimeHandoff::shutdown_runtime(
             &paths.socket(),
             &paths.daemon_lock(),
@@ -218,15 +195,11 @@ impl ServiceStop {
 
 fn restart(requests: Query<Entity, Added<ServiceRestartRequest>>, mut commands: Commands) {
     for entity in &requests {
-        #[cfg(target_os = "macos")]
-        let result = ServiceStop::current()
-            .and_then(|_| ServiceStart::current())
-            .map(|_| 0);
-        #[cfg(not(target_os = "macos"))]
-        let result = {
-            eprintln!("vmux service: launchd commands are macOS-only");
-            Ok(2)
-        };
+        let result = Host::cli_restart_service(
+            ServiceStop::current,
+            ServiceStartWait::is_live,
+            ServiceStartWait::wait_for_default,
+        );
         commands.entity(entity).insert(CliResult::from(result));
     }
 }
@@ -236,52 +209,21 @@ fn logs(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let mut command = std::process::Command::new("tail");
-        if request.0 {
-            command.arg("-f");
-        }
-        command.arg(ServicePaths::current().current_log());
-        commands
-            .entity(entity)
-            .insert(CliResult::from(Result::<i32, std::io::Error>::Err(
-                command.exec(),
-            )));
+        let result = Host::exec_service_logs(&ServicePaths::current().current_log(), request.0);
+        commands.entity(entity).insert(CliResult::from(result));
     }
 }
 
 fn install(requests: Query<Entity, Added<ServiceInstallRequest>>, mut commands: Commands) {
     for entity in &requests {
-        #[cfg(target_os = "macos")]
-        let result = DaemonBinary::current().and_then(|binary| {
-            let plist = LaunchAgent::current().install(&binary.0)?;
-            println!("installed: {}", plist.display());
-            Ok(0)
-        });
-        #[cfg(not(target_os = "macos"))]
-        let result = {
-            eprintln!("vmux service: launchd commands are macOS-only");
-            Ok(2)
-        };
+        let result = Host::cli_install_service();
         commands.entity(entity).insert(CliResult::from(result));
     }
 }
 
 fn uninstall(requests: Query<Entity, Added<ServiceUninstallRequest>>, mut commands: Commands) {
     for entity in &requests {
-        #[cfg(target_os = "macos")]
-        let result = {
-            let agent = LaunchAgent::current();
-            agent.uninstall().and_then(|_| {
-                let plist = agent.plist_path()?;
-                println!("uninstalled: {}", plist.display());
-                Ok(0)
-            })
-        };
-        #[cfg(not(target_os = "macos"))]
-        let result = {
-            eprintln!("vmux service: launchd commands are macOS-only");
-            Ok(2)
-        };
+        let result = Host::cli_uninstall_service();
         commands.entity(entity).insert(CliResult::from(result));
     }
 }
@@ -291,60 +233,14 @@ fn pair(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        #[cfg(target_os = "macos")]
-        let result = (|| {
-            let agent = LaunchAgent::current();
-            if request.reset {
-                let remote = super::RemotePaths::current();
-                let _ = agent.bootout();
-                let _ = std::fs::remove_file(remote.relay_token());
-                let _ =
-                    crate::RemoteAuthorizationStoreIo(&crate::RemoteAuthorizationStore::current())
-                        .reset();
-                let _ = std::fs::remove_file(remote.relay_device());
-                let _ = std::fs::remove_file(remote.relay_url());
-                let _ = std::fs::remove_file(remote.relay_registration());
-            }
-            let prepared = crate::pairing::PreparedPairing::prepare(
-                &crate::RemoteAuthorizationStore::current(),
-                Duration::from_secs(5),
-            )?;
-            agent.ensure_running(&DaemonBinary::current()?.0)?;
-            crate::RemoteExposureIo::set_enabled(true)?;
-            let pairing_url = prepared.relay.wait_for_pairing(
-                "",
-                &prepared.pairing_token,
-                Duration::from_secs(20),
-            )?;
-            println!("paste into Vmux Remote: {pairing_url}");
-            Ok(0)
-        })();
-        #[cfg(not(target_os = "macos"))]
-        let result = {
-            let _ = request.reset;
-            eprintln!("vmux remote is currently macOS-only");
-            Ok(2)
-        };
+        let result = Host::cli_remote_pair(request.reset);
         commands.entity(entity).insert(CliResult::from(result));
     }
 }
 
 fn list(requests: Query<Entity, Added<RemoteListRequest>>, mut commands: Commands) {
     for entity in &requests {
-        #[cfg(target_os = "macos")]
-        let result = crate::RemoteAuthorizationStoreIo(&crate::RemoteAuthorizationStore::current())
-            .devices()
-            .map(|devices| {
-                for device in devices {
-                    println!("{}\t{}", device.id.as_str(), device.authorized_at_unix);
-                }
-                0
-            });
-        #[cfg(not(target_os = "macos"))]
-        let result = {
-            eprintln!("vmux remote is currently macOS-only");
-            Ok(2)
-        };
+        let result = Host::cli_remote_list();
         commands.entity(entity).insert(CliResult::from(result));
     }
 }
@@ -354,27 +250,7 @@ fn revoke(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        #[cfg(target_os = "macos")]
-        let result = {
-            let client_id = vmux_transport::DeviceId::new(&request.0);
-            crate::RemoteAuthorizationStoreIo(&crate::RemoteAuthorizationStore::current())
-                .revoke(&client_id)
-                .map(|revoked| {
-                    if revoked {
-                        println!("revoked {}", client_id.as_str());
-                        0
-                    } else {
-                        eprintln!("device not found: {}", client_id.as_str());
-                        1
-                    }
-                })
-        };
-        #[cfg(not(target_os = "macos"))]
-        let result = {
-            let _ = &request.0;
-            eprintln!("vmux remote is currently macOS-only");
-            Ok(2)
-        };
+        let result = Host::cli_remote_revoke(&request.0);
         commands.entity(entity).insert(CliResult::from(result));
     }
 }
@@ -466,18 +342,9 @@ impl StatusInfo {
 
     fn live() -> Option<(u64, u32)> {
         let result = (|| {
-            let stream = crate::driver::service::ServiceFsIo::connect_unix(
-                &ServicePaths::current().socket(),
-            )?;
-            crate::driver::service::ServiceFsIo::set_read_timeout(
-                &stream,
-                Some(Duration::from_secs(2)),
-            )?;
-            crate::driver::service::ServiceFsIo::set_write_timeout(
-                &stream,
-                Some(Duration::from_secs(2)),
-            )?;
-            let mut stream = stream;
+            let mut stream = Host::connect_local(&ServicePaths::current().socket())?;
+            Host::set_local_read_timeout(&stream, Some(Duration::from_secs(2)))?;
+            Host::set_local_write_timeout(&stream, Some(Duration::from_secs(2)))?;
             ServiceCodec::write_client_blocking(&mut stream, &ClientMessage::Status)?;
             let mut reader = std::io::BufReader::new(&mut stream);
             ServiceCodec::read_service_blocking(&mut reader)

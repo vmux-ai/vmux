@@ -5,6 +5,8 @@ use vmux_api::protocol::ClientMessage;
 use vmux_profile::{DataLease, ProfilePaths};
 use vmux_transport::service::ServiceCodec;
 
+use crate::platform::{Host, ServicePlatform};
+
 pub struct RuntimeHandoff;
 
 impl RuntimeHandoff {
@@ -85,7 +87,7 @@ impl RuntimeHandoff {
     }
 
     fn shutdown(socket: &Path, deadline: Instant) -> std::io::Result<()> {
-        match crate::driver::service::ServiceFsIo::is_socket(socket)? {
+        match Host::is_socket(socket)? {
             Some(true) => {}
             Some(false) => return Err(std::io::Error::other("invalid service socket")),
             None => return Ok(()),
@@ -97,11 +99,9 @@ impl RuntimeHandoff {
                 "Vmux service shutdown timed out",
             ));
         }
-        let connection = socket2::Socket::new(socket2::Domain::UNIX, socket2::Type::STREAM, None)?;
-        let address = socket2::SockAddr::unix(socket)?;
-        let mut stream: std::os::unix::net::UnixStream =
-            match connection.connect_timeout(&address, remaining.min(Duration::from_secs(1))) {
-                Ok(()) => connection.into(),
+        let mut stream =
+            match Host::connect_local_timeout(socket, remaining.min(Duration::from_secs(1))) {
+                Ok(stream) => stream,
                 Err(error)
                     if matches!(
                         error.kind(),
@@ -119,10 +119,7 @@ impl RuntimeHandoff {
                 "Vmux service handoff timed out",
             ));
         }
-        crate::driver::service::ServiceFsIo::set_write_timeout(
-            &stream,
-            Some(remaining.min(Duration::from_secs(1))),
-        )?;
+        Host::set_local_write_timeout(&stream, Some(remaining.min(Duration::from_secs(1))))?;
         if let Err(error) =
             ServiceCodec::write_client_blocking(&mut stream, &ClientMessage::Shutdown)
         {
@@ -136,7 +133,7 @@ impl RuntimeHandoff {
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
         if !remaining.is_zero() {
-            crate::driver::service::ServiceFsIo::set_read_timeout(&stream, Some(remaining))?;
+            Host::set_local_read_timeout(&stream, Some(remaining))?;
             let _ = ServiceCodec::read_service_blocking(&mut std::io::BufReader::new(&mut stream));
         }
         Ok(())

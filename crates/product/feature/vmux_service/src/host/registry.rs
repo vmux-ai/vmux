@@ -1,7 +1,6 @@
 use crate::DaemonBinary;
 use crate::bundle::AppBundle;
-#[cfg(target_os = "macos")]
-use crate::bundle::EMBEDDED_AGENT_PLIST;
+use crate::platform::{Host, ServicePlatform};
 
 #[derive(Debug)]
 pub enum Backend {
@@ -35,17 +34,7 @@ impl Backend {
     }
 
     pub fn prepare_detached_spawn(binary: &DaemonBinary) {
-        #[cfg(not(target_os = "macos"))]
-        let _ = binary;
-
-        #[cfg(target_os = "macos")]
-        if !vmux_profile::SessionEnvironment::requires_inherited_service_environment()
-            && AppBundle::try_from(binary.0.as_path()).is_ok()
-            && let Err(error) =
-                crate::sm_app_service::AgentService::new(EMBEDDED_AGENT_PLIST).unregister()
-        {
-            tracing::debug!(%error, "unregister embedded agent before detached spawn");
-        }
+        Host::prepare_detached_spawn(binary);
     }
 
     pub fn registration_steps(&self) -> &'static [RegistrationStep] {
