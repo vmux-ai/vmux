@@ -8,7 +8,9 @@ use vmux_ecs::{ArchivedPage, ArchivedTabPage, CreatedAt};
 #[type_path = "vmux_layout::archive"]
 pub(in crate::host::archive) struct TabGroup;
 
-#[derive(Component, Reflect, Default)]
+#[derive(
+    Component, Reflect, Default, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize,
+)]
 #[reflect(Component)]
 #[require(Save)]
 #[type_path = "vmux_layout::archive"]
