@@ -1,8 +1,24 @@
+#[cfg(any(feature = "hot-reload", native_host))]
+use std::fs::OpenOptions;
+
 use objc2_ui_kit::{UIUserInterfaceStyle, UIView};
 use tracing::{error, warn};
 use wry::WebViewExtIOS;
 
-use super::{Appearance, SiblingOrder};
+use super::PagePlatform;
+use crate::webview::{Appearance, SiblingOrder};
+
+#[link(name = "objc2_exception_helper_0_1", kind = "static")]
+unsafe extern "C" {}
+
+pub(crate) struct Host;
+
+impl PagePlatform for Host {
+    #[cfg(any(feature = "hot-reload", native_host))]
+    fn apply_regular_read_flags(options: &mut OpenOptions) {
+        super::unix::UnixPlatform::apply_regular_read_flags(options);
+    }
+}
 
 pub struct IosWebView<'a>(pub &'a wry::WebView);
 

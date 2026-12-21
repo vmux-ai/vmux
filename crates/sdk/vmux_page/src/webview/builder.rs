@@ -1,10 +1,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-#[cfg(target_os = "macos")]
-use wry::WebViewBuilderExtMacos;
-
 use crate::page::Page;
+use crate::platform::{Host, PagePlatform};
 
 use super::dom::Dom;
 use super::embed::Embedding;
@@ -26,12 +24,7 @@ struct WryProtocolConfig {
 
 impl From<WryProtocolConfig> for wry::WebViewBuilder<'static> {
     fn from(config: WryProtocolConfig) -> Self {
-        let builder = wry::WebViewBuilder::new();
-        #[cfg(target_os = "macos")]
-        let builder = match super::macos::SharedWebProcess::configuration() {
-            Some(webview_config) => builder.with_webview_configuration(webview_config),
-            None => builder,
-        };
+        let builder = Host::configure_webview_builder(wry::WebViewBuilder::new());
         let frame_capability_script = format!(
             "globalThis.__vmuxFrameCapability='{}';",
             config.frame_capability
@@ -70,8 +63,7 @@ impl WryWebViewBuilder {
         self,
         window: &impl wry::raw_window_handle::HasWindowHandle,
     ) -> Result<(WryWebView, WryWebViewState), wry::Error> {
-        #[cfg(target_os = "linux")]
-        super::linux::Gtk.ensure_initialized()?;
+        Host::ensure_webview_runtime()?;
         let blocked = Rc::new(Cell::new(!self.interactive));
         let ipc_epoch = self.embed.ipc_epoch.clone();
         let initial_epoch = ipc_epoch.get();
@@ -135,11 +127,7 @@ impl WryWebViewBuilder {
         .with_url(self.page.document_url())
         .with_bounds(self.bounds)
         .build_as_child(window)?;
-        #[cfg(target_os = "macos")]
-        {
-            super::macos::LinkPreviewPolicy::forbid(&raw);
-            super::macos::MacosWebView(&raw).anchor_native_frame();
-        }
+        Host::finalize_webview(&raw);
         PlatformWebView(&raw).set_appearance(self.appearance, self.page.transparent);
         let handle = WryWebView {
             raw,

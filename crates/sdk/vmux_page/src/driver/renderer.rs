@@ -2,8 +2,6 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::fs::OpenOptions;
 use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -16,6 +14,7 @@ use vmux_ecs::{UiReceiveRaw, UiWireFormat};
 use vmux_ui::hooks::EventListenerError;
 
 use crate::host::{PageAppearance, PageBounds};
+use crate::platform::{Host, PagePlatform};
 use crate::{
     Appearance, AssetReply, Assets as RendererAssets, Embedding, Instance, LifecycleSink,
     LifecycleUpdate, Outbox as RendererOutbox, Page, Wake as RendererWake, WryWebViewBuilder,
@@ -335,8 +334,7 @@ impl StaticAssets {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+        Host::apply_regular_read_flags(&mut options);
         let file = options.open(&canonical_full).ok()?;
         let meta = file.metadata().ok()?;
         if !meta.file_type().is_file() || meta.len() > Self::MAX_STATIC_ASSET_BYTES {

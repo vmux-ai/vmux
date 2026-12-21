@@ -1,3 +1,7 @@
+use std::cell::OnceCell;
+#[cfg(any(feature = "hot-reload", native_host))]
+use std::fs::OpenOptions;
+
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
@@ -5,33 +9,54 @@ use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSColor, NSView, NSWindowOrderingMode,
 };
 use objc2_quartz_core::CACornerMask;
+#[allow(deprecated)]
+use objc2_web_kit::WKProcessPool;
 use objc2_web_kit::WKWebViewConfiguration;
 use tracing::{error, warn};
-use wry::WebViewExtMacOS;
+use wry::{WebViewBuilderExtMacos, WebViewExtMacOS};
 
-use super::{Appearance, SiblingOrder};
+use super::PagePlatform;
+use crate::webview::{Appearance, SiblingOrder};
 
-struct SurfaceBackground;
+#[link(name = "objc2_exception_helper_0_1", kind = "static")]
+unsafe extern "C" {}
 
-impl SurfaceBackground {
-    fn apply(webview: &wry::WebView, appearance: Appearance, transparent: bool) {
-        let wk = webview.webview();
-        let (red, green, blue, alpha) = appearance.surface_rgba(transparent);
-        let color = NSColor::colorWithSRGBRed_green_blue_alpha(
-            red as f64 / 255.0,
-            green as f64 / 255.0,
-            blue as f64 / 255.0,
-            alpha as f64 / 255.0,
-        );
-        unsafe {
-            wk.setUnderPageBackgroundColor(Some(&color));
+pub(crate) struct Host;
+
+impl Host {
+    #[allow(deprecated)]
+    fn shared_webview_configuration() -> Option<Retained<WKWebViewConfiguration>> {
+        let marker = MainThreadMarker::new()?;
+        let config = unsafe { WKWebViewConfiguration::new(marker) };
+        thread_local! {
+            static POOL: OnceCell<Retained<WKProcessPool>> = const { OnceCell::new() };
         }
-        let view: &NSView = &wk;
-        view.setWantsLayer(true);
-        if let Some(layer) = view.layer() {
-            layer.setOpaque(!transparent);
-            layer.setBackgroundColor(Some(&color.CGColor()));
+        POOL.with(|pool| {
+            let shared = pool.get_or_init(|| unsafe { WKProcessPool::new(marker) });
+            unsafe { config.setProcessPool(shared) };
+        });
+        Some(config)
+    }
+}
+
+impl PagePlatform for Host {
+    #[cfg(any(feature = "hot-reload", native_host))]
+    fn apply_regular_read_flags(options: &mut OpenOptions) {
+        super::unix::UnixPlatform::apply_regular_read_flags(options);
+    }
+
+    fn configure_webview_builder(
+        builder: wry::WebViewBuilder<'static>,
+    ) -> wry::WebViewBuilder<'static> {
+        match Self::shared_webview_configuration() {
+            Some(webview_config) => builder.with_webview_configuration(webview_config),
+            None => builder,
         }
+    }
+
+    fn finalize_webview(raw: &wry::WebView) {
+        unsafe { raw.webview().setAllowsLinkPreview(false) };
+        MacosWebView(raw).anchor_native_frame();
     }
 }
 
@@ -74,20 +99,6 @@ impl MacosWebView<'_> {
             ],
             opacity: expected_opacity,
         })
-    }
-
-    pub(super) fn anchor_native_frame(&self) {
-        let wk = self.0.webview();
-        let view: &NSView = &wk;
-        let Some(parent) = (unsafe { view.superview() }) else {
-            return;
-        };
-        let mask = if parent.isFlipped() {
-            NSAutoresizingMaskOptions::ViewMaxYMargin
-        } else {
-            NSAutoresizingMaskOptions::ViewMinYMargin
-        };
-        view.setAutoresizingMask(mask);
     }
 
     pub fn bounds(&self) -> Option<wry::Rect> {
@@ -200,7 +211,7 @@ impl MacosWebView<'_> {
         let wk = self.0.webview();
         let view: &NSView = &wk;
         view.setAppearance(named.as_deref());
-        SurfaceBackground::apply(self.0, appearance, transparent);
+        self.apply_surface_background(appearance, transparent);
     }
 
     pub fn take_first_responder(&self) -> bool {
@@ -220,6 +231,40 @@ impl MacosWebView<'_> {
             warn!("vmux_page: the window refused first responder, this page cannot be typed in");
         }
         accepted
+    }
+
+    fn apply_surface_background(&self, appearance: Appearance, transparent: bool) {
+        let wk = self.0.webview();
+        let (red, green, blue, alpha) = appearance.surface_rgba(transparent);
+        let color = NSColor::colorWithSRGBRed_green_blue_alpha(
+            red as f64 / 255.0,
+            green as f64 / 255.0,
+            blue as f64 / 255.0,
+            alpha as f64 / 255.0,
+        );
+        unsafe {
+            wk.setUnderPageBackgroundColor(Some(&color));
+        }
+        let view: &NSView = &wk;
+        view.setWantsLayer(true);
+        if let Some(layer) = view.layer() {
+            layer.setOpaque(!transparent);
+            layer.setBackgroundColor(Some(&color.CGColor()));
+        }
+    }
+
+    fn anchor_native_frame(&self) {
+        let wk = self.0.webview();
+        let view: &NSView = &wk;
+        let Some(parent) = (unsafe { view.superview() }) else {
+            return;
+        };
+        let mask = if parent.isFlipped() {
+            NSAutoresizingMaskOptions::ViewMaxYMargin
+        } else {
+            NSAutoresizingMaskOptions::ViewMinYMargin
+        };
+        view.setAutoresizingMask(mask);
     }
 }
 
@@ -273,47 +318,5 @@ mod presentation_tests {
                 opacity: 1.0
             })
         );
-    }
-}
-
-pub struct LinkPreviewPolicy;
-
-impl LinkPreviewPolicy {
-    pub fn forbid(webview: &wry::WebView) {
-        unsafe { webview.webview().setAllowsLinkPreview(false) };
-    }
-}
-
-pub struct SharedWebProcess;
-
-impl SharedWebProcess {
-    pub fn configuration() -> Option<Retained<WKWebViewConfiguration>> {
-        let marker = MainThreadMarker::new()?;
-        let config = unsafe { WKWebViewConfiguration::new(marker) };
-        pool::SharedPool::attach_to(&config, marker);
-        Some(config)
-    }
-}
-
-#[allow(deprecated)]
-mod pool {
-    use objc2::MainThreadMarker;
-    use objc2::rc::Retained;
-    use objc2_web_kit::{WKProcessPool, WKWebViewConfiguration};
-    use std::cell::OnceCell;
-
-    pub struct SharedPool;
-
-    impl SharedPool {
-        pub fn attach_to(config: &WKWebViewConfiguration, marker: MainThreadMarker) {
-            thread_local! {
-                static POOL: OnceCell<Retained<WKProcessPool>> = const { OnceCell::new() };
-            }
-
-            POOL.with(|pool| {
-                let shared = pool.get_or_init(|| unsafe { WKProcessPool::new(marker) });
-                unsafe { config.setProcessPool(shared) };
-            });
-        }
     }
 }

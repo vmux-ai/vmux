@@ -40,6 +40,8 @@ mod overlay_slot;
 mod page;
 mod page_dom;
 mod page_dom_converter;
+#[cfg(native_webview)]
+mod platform;
 mod registration;
 mod shell;
 

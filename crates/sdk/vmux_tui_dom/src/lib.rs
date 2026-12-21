@@ -52,6 +52,8 @@ pub mod grid;
 pub mod input;
 #[cfg(feature = "dom")]
 pub mod parser;
+#[cfg(any(feature = "dom", feature = "theme"))]
+mod platform;
 #[cfg(feature = "dom")]
 pub mod plugin;
 #[cfg(feature = "dom")]

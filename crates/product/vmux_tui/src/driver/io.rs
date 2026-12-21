@@ -4,8 +4,6 @@ use std::collections::VecDeque;
 use std::fs;
 #[cfg(feature = "runtime")]
 use std::io;
-#[cfg(all(feature = "runtime", unix))]
-use std::os::unix::fs::OpenOptionsExt;
 #[cfg(feature = "runtime")]
 use std::path::{Path, PathBuf};
 #[cfg(feature = "runtime")]
@@ -16,6 +14,8 @@ use vmux_acp::{AcpAgentConfig, AgentSettings};
 #[cfg(feature = "runtime")]
 use vmux_feature::settings::SettingsSection;
 
+#[cfg(feature = "runtime")]
+use crate::platform::{Host, TuiPlatform};
 #[cfg(feature = "runtime")]
 use crate::render::SanitizedTerminalText;
 #[cfg(feature = "runtime")]
@@ -72,10 +72,7 @@ impl TuiFs {
     pub(crate) fn read_preview(path: &Path, max_lines: usize) -> Vec<String> {
         let mut options = fs::OpenOptions::new();
         options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
-        #[cfg(not(unix))]
-        if !fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file()) {
+        if !Host::prepare_preview_open(path, &mut options) {
             return vec!["(special file)".to_owned()];
         }
         let Ok(mut file) = options.open(path) else {
@@ -104,44 +101,7 @@ impl TuiFs {
     }
 
     pub(crate) fn login_shell() -> Option<String> {
-        let uid = unsafe { libc::getuid() };
-        let mut capacity = 1024usize;
-        while capacity <= 64 * 1024 {
-            let mut pwd = std::mem::MaybeUninit::<libc::passwd>::zeroed();
-            let mut result = std::ptr::null_mut();
-            let mut buf = vec![0u8; capacity];
-            let rc = loop {
-                let rc = unsafe {
-                    libc::getpwuid_r(
-                        uid,
-                        pwd.as_mut_ptr(),
-                        buf.as_mut_ptr().cast(),
-                        buf.len(),
-                        &mut result,
-                    )
-                };
-                if rc != libc::EINTR {
-                    break rc;
-                }
-            };
-            if rc == libc::ERANGE {
-                capacity *= 2;
-                continue;
-            }
-            if rc != 0 || result.is_null() {
-                return None;
-            }
-            let pwd = unsafe { pwd.assume_init() };
-            if pwd.pw_shell.is_null() {
-                return None;
-            }
-            let text = unsafe { std::ffi::CStr::from_ptr(pwd.pw_shell) }
-                .to_str()
-                .ok()?
-                .trim();
-            return (!text.is_empty()).then(|| text.to_owned());
-        }
-        None
+        Host::login_shell()
     }
 
     pub(crate) fn plist_has_dark_style(bytes: &[u8]) -> bool {
@@ -347,8 +307,7 @@ impl TuiFs {
         }
         let mut options = fs::OpenOptions::new();
         options.create(true).append(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NONBLOCK);
+        Host::apply_pipe_open_flags(&mut options);
         let file = options
             .open(path)
             .map_err(|error| format!("cannot open pipe-pane target {}: {error}", path.display()))?;

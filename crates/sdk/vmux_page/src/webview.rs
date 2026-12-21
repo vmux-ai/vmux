@@ -9,18 +9,11 @@ use crate::page::Page;
 use crate::webview::dom::Dom;
 use crate::webview::route::PageRoutes;
 
+pub use crate::platform::PlatformWebView;
 pub use builder::WryWebViewBuilder;
 pub use embed::{AssetReply, Assets, Embedding, LifecycleSink, LifecycleUpdate, Outbox, Wake};
 pub(crate) use frame::InitialFrame;
-#[cfg(target_os = "ios")]
-pub use ios::IosWebView as PlatformWebView;
-#[cfg(target_os = "linux")]
-pub use linux::LinuxWebView as PlatformWebView;
-#[cfg(target_os = "macos")]
-pub use macos::MacosWebView as PlatformWebView;
 pub use plugin::{WryWebViewPlugin, WryWebViewSet};
-#[cfg(target_os = "windows")]
-pub use windows::WindowsWebView as PlatformWebView;
 
 mod builder;
 mod dom;
@@ -29,19 +22,11 @@ mod element;
 mod embed;
 mod event_selection;
 mod frame;
-#[cfg(target_os = "ios")]
-mod ios;
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "macos")]
-mod macos;
 mod measurement;
 mod plugin;
 mod report;
 pub(crate) mod route;
 mod shim;
-#[cfg(target_os = "windows")]
-mod windows;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Appearance {
@@ -210,7 +195,3 @@ impl WryWebView {
         }
     }
 }
-
-#[cfg(any(target_os = "macos", target_os = "ios"))]
-#[link(name = "objc2_exception_helper_0_1", kind = "static")]
-unsafe extern "C" {}
