@@ -1,14 +1,14 @@
 use std::io;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::Status;
 use super::preparation::Owner;
 use super::startup::EngineLocks;
-use crate::engine::{Phase, State};
+use crate::engine::{Phase, State, StateFile};
 use crate::http::UnixHttp;
 use crate::platform::{Platform, VmPlatform};
-use crate::storage::fs::ProcessFs;
+use crate::storage::fs::{ProcessFs, Timeout};
 use crate::{Settings, SettingsPaths};
 
 pub(super) struct EngineProbe {
@@ -31,12 +31,10 @@ impl EngineProbe {
 
     pub(super) fn status(&self) -> Status {
         let running = ProcessFs::is_lease_locked(&self.settings.directory, "engine.lock");
-        let state = ProcessFs::read_regular_bounded(
-            &self.settings.directory.join("engine-state.json"),
-            64 * 1024,
-        )
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<State>(&bytes).ok());
+        let state =
+            ProcessFs::read_regular_bounded(&StateFile(&self.settings.directory).path(), 64 * 1024)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<State>(&bytes).ok());
         let phase = if running {
             match state.as_ref().map(|state| state.phase) {
                 Some(Phase::Stopped | Phase::Failed) | None => Phase::Created,
@@ -84,7 +82,7 @@ impl EngineShutdown {
     pub(super) fn stop(&self) -> io::Result<()> {
         let probe = EngineProbe::new(&self.settings);
         let locks = EngineLocks::new(&self.settings.directory);
-        let deadline = Instant::now() + Duration::from_secs(75);
+        let deadline = Timeout::after(Duration::from_secs(75));
         if self.settings.directory.exists() {
             vmux_path::AtomicFile::write(self.settings.directory.join("stop.request"), b"")?;
         }
@@ -114,7 +112,7 @@ impl EngineShutdown {
         self.stop_running(deadline)
     }
 
-    pub(super) fn stop_running(&self, deadline: Instant) -> io::Result<()> {
+    pub(super) fn stop_running(&self, deadline: Timeout) -> io::Result<()> {
         let probe = EngineProbe::new(&self.settings);
         let locks = EngineLocks::new(&self.settings.directory);
         let mut stop_sent = false;
@@ -134,7 +132,7 @@ impl EngineShutdown {
                     Err(error) => return Err(error),
                 }
             }
-            if Instant::now() >= deadline {
+            if deadline.expired() {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "VM did not finish shutdown",
@@ -159,7 +157,7 @@ impl OwnedShutdown {
     pub(super) fn stop(&self, owner: &Owner) -> io::Result<()> {
         let probe = EngineProbe::new(&self.settings);
         let locks = EngineLocks::new(&self.settings.directory);
-        let deadline = Instant::now() + Duration::from_secs(75);
+        let deadline = Timeout::after(Duration::from_secs(75));
         let _start = match locks.wait_start(deadline) {
             Ok(lock) => lock,
             Err(error) if error.kind() == io::ErrorKind::NotFound && !probe.status().running => {
@@ -168,7 +166,7 @@ impl OwnedShutdown {
             Err(error) => return Err(error),
         };
         let bytes = match ProcessFs::read_regular_bounded(
-            &self.settings.directory.join("engine-state.json"),
+            &StateFile(&self.settings.directory).path(),
             64 * 1024,
         ) {
             Ok(bytes) => bytes,

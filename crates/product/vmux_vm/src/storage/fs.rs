@@ -3,10 +3,24 @@ use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use vmux_path::{AtomicFile, BoundedFile, FileLock};
 
 use crate::Settings;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Timeout(Instant);
+
+impl Timeout {
+    pub(crate) fn after(duration: Duration) -> Self {
+        Self(Instant::now() + duration)
+    }
+
+    pub(crate) fn expired(self) -> bool {
+        Instant::now() >= self.0
+    }
+}
 
 pub(crate) struct ProcessFs;
 
@@ -24,7 +38,8 @@ impl ProcessFs {
             .and_then(|name| name.to_str())
             .unwrap_or("Default");
         let path = directory.join(format!("Vmux VM ({name}){role}"));
-        let source = std::fs::read(helper)?;
+        let canonical = helper.canonicalize()?;
+        let source = BoundedFile::read_regular(&canonical, 256 * 1024 * 1024)?;
         if let Ok(file) = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)

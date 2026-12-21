@@ -14,10 +14,6 @@ use crate::{Settings, SettingsPaths};
 pub struct Executable;
 
 impl Executable {
-    pub(crate) fn named(helper: &Path, settings: &Settings, role: &str) -> io::Result<PathBuf> {
-        ProcessFs::named_helper(helper, settings, role)
-    }
-
     pub fn find(name: &str) -> io::Result<PathBuf> {
         vmux_path::Executable::find(name)
             .map(vmux_path::Executable::into_path)
@@ -187,9 +183,9 @@ mod tests {
         let source = directory.path().join("helper");
         std::fs::write(&source, b"#!/bin/sh\nprintf '%s' \"$0\"\n").unwrap();
         std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let helper = Executable::named(&source, &settings, " - Linux").unwrap();
+        let helper = ProcessFs::named_helper(&source, &settings, " - Linux").unwrap();
         std::fs::write(&helper, b"obsolete helper").unwrap();
-        let helper = Executable::named(&source, &settings, " - Linux").unwrap();
+        let helper = ProcessFs::named_helper(&source, &settings, " - Linux").unwrap();
         let result = Command::new(&helper).output().unwrap();
         assert!(result.status.success());
         assert_eq!(

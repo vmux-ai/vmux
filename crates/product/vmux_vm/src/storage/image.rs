@@ -114,7 +114,10 @@ impl GuestImage {
             tar.set_preserve_permissions(true);
             tar.unpack(staging.path())?;
             preparation.check()?;
-            std::fs::write(staging.path().join(".vmux-image"), Self::SHA256)?;
+            vmux_path::AtomicFile::write(
+                staging.path().join(".vmux-image"),
+                Self::SHA256.as_bytes(),
+            )?;
             if let Ok(meta) = std::fs::symlink_metadata(&rootfs) {
                 if meta.file_type().is_dir() {
                     std::fs::remove_dir_all(&rootfs)?;

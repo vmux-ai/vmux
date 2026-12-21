@@ -70,7 +70,11 @@ impl SshConfig {
         preparation.check()?;
         let root = Root::open_dir(&self.directory)?;
         root.directory("root/.ssh", 0o700)?;
-        root.write("root/.ssh/authorized_keys", &std::fs::read(public)?, 0o600)?;
+        root.write(
+            "root/.ssh/authorized_keys",
+            &vmux_path::BoundedFile::read_regular(&public, 64 * 1024)?,
+            0o600,
+        )?;
         std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600))?;
         root.write("etc/ssh/sshd_config", b"Port 22\nListenAddress 192.168.127.2\nPermitRootLogin prohibit-password\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\nAuthorizedKeysFile /run/vmux-authorized-keys\nAllowUsers root\n", 0o600)?;
         Ok(())

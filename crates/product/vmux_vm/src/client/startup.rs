@@ -2,15 +2,14 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::Status;
 use super::preparation::{Owner, Preparation};
 use super::shutdown::EngineProbe;
 use crate::engine::Phase;
 use crate::platform::{Platform, SshConfig, VmPlatform};
-use crate::process::Executable;
-use crate::storage::fs::ProcessFs;
+use crate::storage::fs::{ProcessFs, Timeout};
 use crate::storage::image::GuestImage;
 use crate::{Settings, SettingsIo, SettingsPaths};
 
@@ -83,7 +82,7 @@ impl EngineStartup {
         locks.wait_retired()?;
         self.prepare_for(&preparation)?;
         let log = ProcessFs::open_regular_append(&SettingsPaths::from(&settings).log)?;
-        let helper = Executable::named(helper, &settings, "")?;
+        let helper = ProcessFs::named_helper(helper, &settings, "")?;
         let mut child = Platform::spawn_engine_helper(
             &helper,
             &settings,
@@ -113,7 +112,7 @@ impl ReadinessWait {
         preparation: &Preparation<'_>,
     ) -> io::Result<Status> {
         let probe = EngineProbe::new(&self.settings);
-        let deadline = Instant::now() + Duration::from_secs(240);
+        let deadline = Timeout::after(Duration::from_secs(240));
         loop {
             preparation.check()?;
             let status = probe.status();
@@ -141,7 +140,7 @@ impl ReadinessWait {
                     SettingsPaths::from(&self.settings).log.display()
                 )));
             }
-            if Instant::now() >= deadline {
+            if deadline.expired() {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     format!(
@@ -159,8 +158,8 @@ impl ReadinessWait {
         let locks = EngineLocks::new(&self.settings.directory);
         if result.is_err() {
             let mut stop_sent = probe.request_stop().is_ok();
-            let deadline = Instant::now() + Duration::from_secs(65);
-            while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
+            let deadline = Timeout::after(Duration::from_secs(65));
+            while matches!(child.try_wait(), Ok(None)) && !deadline.expired() {
                 if !stop_sent {
                     stop_sent = probe.request_stop().is_ok();
                 }
@@ -192,10 +191,10 @@ impl EngineLocks {
     }
 
     pub(super) fn lock_retry(&self) -> io::Result<File> {
-        let deadline = Instant::now() + Duration::from_millis(250);
+        let deadline = Timeout::after(Duration::from_millis(250));
         loop {
             match self.lock_named("engine.lock") {
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline => {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock && !deadline.expired() => {
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 outcome => return outcome,
@@ -203,13 +202,11 @@ impl EngineLocks {
         }
     }
 
-    pub(super) fn wait_start(&self, deadline: Instant) -> io::Result<File> {
+    pub(super) fn wait_start(&self, deadline: Timeout) -> io::Result<File> {
         loop {
             match self.lock_named("start.lock") {
                 Ok(lock) => return Ok(lock),
-                Err(error)
-                    if error.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline =>
-                {
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock && !deadline.expired() => {
                     std::thread::sleep(Duration::from_millis(25));
                 }
                 Err(error) => return Err(error),
@@ -218,12 +215,12 @@ impl EngineLocks {
     }
 
     pub(super) fn wait_retired(&self) -> io::Result<()> {
-        let deadline = Instant::now() + Duration::from_secs(65);
+        let deadline = Timeout::after(Duration::from_secs(65));
         loop {
             match ProcessFs::retired(&self.directory) {
                 Ok(()) => return Ok(()),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    if Instant::now() >= deadline {
+                    if deadline.expired() {
                         return Err(io::Error::new(
                             io::ErrorKind::TimedOut,
                             "previous VM did not finish cleanup",

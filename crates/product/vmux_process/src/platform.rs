@@ -4,13 +4,14 @@ use std::sync::{
     Arc, OnceLock,
     atomic::{AtomicBool, Ordering},
 };
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use portable_pty::{CommandBuilder, MasterPty, NativePtySystem, PtyPair, PtySize, PtySystem};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::TokioRuntime;
+use vmux_ecs::time::Clock;
 
 #[cfg(not(unix))]
 pub(crate) use other::Platform;
@@ -71,8 +72,9 @@ pub(crate) trait ProcessPlatform {
         let Some(handle) = handle else {
             return;
         };
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while !handle.is_finished() && Instant::now() < deadline {
+        let clock = Clock::real();
+        let deadline = clock.now() + Duration::from_secs(2);
+        while !handle.is_finished() && clock.now() < deadline {
             std::thread::sleep(Duration::from_millis(1));
         }
     }
