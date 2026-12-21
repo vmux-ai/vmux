@@ -7,10 +7,11 @@ use vmux_ecs::{OperationBundle, Revision, UiIpcEventPlugin, UiStatePlugin};
 use vmux_job::{JobOwner, JobPlugin, JobResult, JobSet};
 
 use crate::administration::{Capabilities, Publication, Snapshot};
-use crate::driver::native::{self, Endpoint};
 use crate::flag::Configuration;
 use crate::state::*;
+use client::{Endpoint, EndpointSummary};
 
+pub(crate) mod client;
 mod drafts;
 mod history;
 mod navigation;
@@ -26,14 +27,14 @@ impl Plugin for FeatureHostPlugin {
         app.add_plugins((
             crate::inspection::InspectionPlugin,
             crate::access::AdministrationAccessPlugin,
-            JobPlugin::<native::Inspect>::default(),
-            JobPlugin::<native::Load>::default(),
-            JobPlugin::<native::Save>::default(),
-            JobPlugin::<native::Review>::default(),
-            JobPlugin::<native::Publish>::default(),
-            JobPlugin::<native::Discard>::default(),
-            JobPlugin::<native::Audit>::default(),
-            JobPlugin::<native::Rollback>::default(),
+            JobPlugin::<client::Inspect>::default(),
+            JobPlugin::<client::Load>::default(),
+            JobPlugin::<client::Save>::default(),
+            JobPlugin::<client::Review>::default(),
+            JobPlugin::<client::Publish>::default(),
+            JobPlugin::<client::Discard>::default(),
+            JobPlugin::<client::Audit>::default(),
+            JobPlugin::<client::Rollback>::default(),
             UiStatePlugin::<FeaturesUiState>::default(),
             UiIpcEventPlugin::<(
                 FeaturesOpenRequest,
@@ -99,7 +100,7 @@ struct Context {
 
 impl PartialEq<Endpoint> for Context {
     fn eq(&self, endpoint: &Endpoint) -> bool {
-        self.configuration == native::EndpointOps(endpoint).fingerprint()
+        self.configuration == EndpointSummary::from(endpoint).fingerprint
     }
 }
 
@@ -336,7 +337,7 @@ impl Declarations<'_, '_> {
             && self
                 .endpoints
                 .get(endpoint)
-                .is_ok_and(|endpoint| native::EndpointOps(endpoint).typed())
+                .is_ok_and(|endpoint| EndpointSummary::from(endpoint).typed)
             && let Some(first) = snapshot.history.first()
             && first.revision > 1
         {

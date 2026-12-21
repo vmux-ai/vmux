@@ -10,13 +10,14 @@ use vmux_ecs::Revision;
 use vmux_job::{JobPlugin, JobSet};
 
 use crate::cache_document::{Envelope, OffRecord, SavedSnapshot};
-use crate::driver::cache::{Cleanup, Confirm, Open, Write, Writer};
 use crate::flag::{Assignment, Configuration, Context};
 use crate::manifest::FeatureManifest;
 use crate::runtime::Lease;
 use crate::{Generation, Provider, Set};
+use io::{Cleanup, Confirm, Open, Write, Writer};
 
 mod allocations;
+mod io;
 mod journal;
 #[cfg(feature = "http")]
 mod reclaim;

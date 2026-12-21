@@ -5,11 +5,11 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Revision, UiStateWriter};
 
+use super::client::{Endpoint, EndpointSummary};
 use super::{
     AuditReceived, Context, Declarations, Draft, Flag, FlagStatus, History, HostPhase,
     OwnedPageValues, PublicationAttempt, Received, Selection,
 };
-use crate::driver::native::Endpoint;
 use crate::flag::Configuration;
 use crate::state::{ChangeRow, FeaturesUiState, FlagRow, HistoryRow};
 
@@ -104,7 +104,7 @@ fn adopt_audit(
             || context.audit_before != Some(receipt.before)
             || receipt.snapshot.environment != context.environment
             || !endpoints.get(receipt.endpoint).is_ok_and(|endpoint| {
-                crate::driver::native::EndpointOps(endpoint).fingerprint() == receipt.configuration
+                EndpointSummary::from(endpoint).fingerprint == receipt.configuration
                     && access.current(receipt.endpoint, endpoint)
             })
         {
@@ -159,7 +159,7 @@ fn adopt(
             .endpoints
             .get(received.endpoint)
             .is_ok_and(|endpoint| {
-                crate::driver::native::EndpointOps(endpoint).fingerprint() == received.configuration
+                EndpointSummary::from(endpoint).fingerprint == received.configuration
                     && access.current(received.endpoint, endpoint)
             })
         {
@@ -285,7 +285,7 @@ fn emit(
                     .endpoint
                     .and_then(|provider| declarations.endpoints.get(provider).ok())
                     .is_some_and(|endpoint| {
-                        if crate::driver::native::EndpointOps(endpoint).typed() {
+                        if EndpointSummary::from(endpoint).typed {
                             context.capabilities.publish
                         } else {
                             context.capabilities.edit

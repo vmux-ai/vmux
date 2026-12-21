@@ -86,6 +86,10 @@ impl BoundedFile {
         Ok(())
     }
 
+    pub fn sync_directory(path: impl AsRef<Path>) -> io::Result<()> {
+        Host::sync_parent_dir(path.as_ref())
+    }
+
     fn read_bytes(path: &Path, max_bytes: u64, follow_symlinks: bool) -> io::Result<Vec<u8>> {
         if !follow_symlinks {
             let pre_meta = std::fs::symlink_metadata(path)?;

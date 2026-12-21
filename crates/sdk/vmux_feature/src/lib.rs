@@ -35,8 +35,6 @@ pub mod cli;
 pub mod clock;
 #[cfg(feature = "ecs")]
 mod composition;
-#[cfg(any(feature = "cache", all(feature = "page", target_os = "macos")))]
-mod driver;
 #[cfg(feature = "cache")]
 pub mod experiment;
 pub mod flag;

@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::fs::{FileType, OpenOptions};
 use std::io::{ErrorKind, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
 use vmux_job::{BlockingCancellation, Job};
@@ -67,112 +67,6 @@ impl Job for ReadFile {
 
 #[derive(Component)]
 pub struct FileBytes(pub Option<Vec<u8>>);
-
-pub struct LocalFs;
-
-impl LocalFs {
-    pub const MAX_CONFIG_READ_BYTES: u64 = 2 * 1024 * 1024;
-
-    pub fn read(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
-        let meta = std::fs::symlink_metadata(path)?;
-        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-            return Err(std::io::Error::new(
-                ErrorKind::InvalidInput,
-                "config path must be a regular file",
-            ));
-        }
-        if meta.len() > Self::MAX_CONFIG_READ_BYTES {
-            return Err(std::io::Error::new(
-                ErrorKind::InvalidData,
-                "config file exceeds size limit",
-            ));
-        }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        Host::apply_nofollow_nonblock(&mut options);
-        let file = options.open(path)?;
-        let opened = file.metadata()?;
-        if !opened.file_type().is_file() {
-            return Err(std::io::Error::new(
-                ErrorKind::InvalidInput,
-                "config path must be a regular file",
-            ));
-        }
-        if opened.len() > Self::MAX_CONFIG_READ_BYTES {
-            return Err(std::io::Error::new(
-                ErrorKind::InvalidData,
-                "config file exceeds size limit",
-            ));
-        }
-        let mut bytes = Vec::with_capacity(opened.len() as usize);
-        file.take(Self::MAX_CONFIG_READ_BYTES + 1)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > Self::MAX_CONFIG_READ_BYTES {
-            return Err(std::io::Error::new(
-                ErrorKind::InvalidData,
-                "config file exceeds size limit",
-            ));
-        }
-        Ok(bytes)
-    }
-
-    pub fn read_bounded_regular_to_string(
-        path: &std::path::Path,
-        max_bytes: u64,
-    ) -> std::io::Result<String> {
-        let mut options = OpenOptions::new();
-        options.read(true);
-        Host::apply_nonblock(&mut options);
-        let file = options.open(path)?;
-        let opened = file.metadata()?;
-        if !opened.file_type().is_file() {
-            return Err(std::io::Error::new(
-                ErrorKind::InvalidInput,
-                "config path must be a regular file",
-            ));
-        }
-        if opened.len() > max_bytes {
-            return Err(std::io::Error::new(
-                ErrorKind::InvalidData,
-                "config file exceeds size limit",
-            ));
-        }
-        let mut bytes = Vec::with_capacity(opened.len() as usize);
-        file.take(max_bytes.saturating_add(1))
-            .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > max_bytes {
-            return Err(std::io::Error::new(
-                ErrorKind::InvalidData,
-                "config file exceeds size limit",
-            ));
-        }
-        String::from_utf8(bytes).map_err(|error| std::io::Error::new(ErrorKind::InvalidData, error))
-    }
-
-    pub fn read_to_string(path: &std::path::Path) -> std::io::Result<String> {
-        let bytes = Self::read(path)?;
-        String::from_utf8(bytes).map_err(|error| std::io::Error::new(ErrorKind::InvalidData, error))
-    }
-
-    pub fn symlink_metadata(path: &std::path::Path) -> std::io::Result<std::fs::Metadata> {
-        std::fs::symlink_metadata(path)
-    }
-
-    pub fn rename(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
-        std::fs::rename(from, to)
-    }
-
-    pub fn remove_file(path: &std::path::Path) -> std::io::Result<()> {
-        std::fs::remove_file(path)
-    }
-
-    pub fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
-        if path.parent().is_none() {
-            return Err("MCP credential path has no parent".into());
-        }
-        vmux_path::AtomicFile::write_private(path, bytes).map_err(|err| err.to_string())
-    }
-}
 
 #[derive(Clone)]
 pub struct ReadDirectory {
@@ -292,10 +186,7 @@ impl Job for InspectLink {
                     let path = if path.is_absolute() {
                         path
                     } else {
-                        self.target
-                            .parent()
-                            .unwrap_or(std::path::Path::new("/"))
-                            .join(path)
+                        self.target.parent().unwrap_or(Path::new("/")).join(path)
                     };
                     Some(
                         vmux_path::PathIdentity::resolve(&path)
@@ -424,7 +315,7 @@ mod tests {
             Err(_) => {
                 let deadline = std::time::Instant::now() + Duration::from_secs(2);
                 loop {
-                    match std::fs::OpenOptions::new()
+                    match OpenOptions::new()
                         .write(true)
                         .custom_flags(libc::O_NONBLOCK)
                         .open(&path)
@@ -448,30 +339,5 @@ mod tests {
         reader.join().unwrap();
         assert!(returned, "file observation must not wait for FIFO peers");
         assert!(result.is_err(), "a FIFO is not a configuration file");
-    }
-
-    #[test]
-    fn local_fs_read_rejects_fifo_symlink_and_oversized_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let regular = dir.path().join("creds.json");
-        std::fs::write(&regular, b"{}").unwrap();
-        assert_eq!(LocalFs::read(&regular).unwrap(), b"{}");
-
-        let link = dir.path().join("link.json");
-        std::os::unix::fs::symlink(&regular, &link).unwrap();
-        assert!(LocalFs::read(&link).is_err());
-
-        let fifo = dir.path().join("pipe.json");
-        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
-        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-        assert!(LocalFs::read(&fifo).is_err());
-
-        let oversized = dir.path().join("huge.json");
-        std::fs::write(
-            &oversized,
-            vec![b'a'; LocalFs::MAX_CONFIG_READ_BYTES as usize + 1],
-        )
-        .unwrap();
-        assert!(LocalFs::read(&oversized).is_err());
     }
 }

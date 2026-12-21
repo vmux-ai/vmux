@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 
-use crate::driver::native::{Endpoint, EndpointOps};
+use crate::host::client::Endpoint;
 use crate::http::{Credential, CredentialOps, CredentialSource};
 use crate::runtime::Now;
 use vmux_ecs::Revision;
@@ -54,7 +54,9 @@ impl Access<'_, '_> {
         provider: Entity,
         endpoint: &Endpoint,
     ) -> Result<Endpoint, String> {
-        Ok(EndpointOps(endpoint).capture(self.credential(provider, endpoint)?))
+        Ok(endpoint
+            .clone()
+            .with_captured(self.credential(provider, endpoint)?))
     }
 
     pub(crate) fn current(&self, provider: Entity, endpoint: &Endpoint) -> bool {

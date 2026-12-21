@@ -71,7 +71,6 @@ pub struct Feature;
 #[cfg(not(target_os = "ios"))]
 pub mod catalog;
 mod cli_bridge;
-mod driver;
 mod execution;
 mod homebrew;
 #[cfg(not(target_os = "ios"))]

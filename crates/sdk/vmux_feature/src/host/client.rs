@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use bevy_ecs::prelude::*;
@@ -61,32 +62,86 @@ impl Endpoint {
         self.schema = schema;
         Ok(self)
     }
+
+    pub fn loopback(self) -> Result<Self, String> {
+        if matches!(
+            self.url.host_str(),
+            Some("localhost" | "127.0.0.1" | "[::1]")
+        ) {
+            Ok(self)
+        } else {
+            Err("feature administration endpoint must be loopback".into())
+        }
+    }
+
+    pub(crate) fn with_captured(mut self, credential: Option<&crate::http::Credential>) -> Self {
+        self.captured =
+            credential.map(|credential| crate::http::CredentialOps(credential).lease().token);
+        self
+    }
 }
 
-pub struct EndpointOps<'a>(pub &'a Endpoint);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EndpointSummary {
+    pub(crate) typed: bool,
+    pub(crate) writable: bool,
+    pub(crate) fingerprint: [u8; 32],
+}
 
-impl EndpointOps<'_> {
-    pub(crate) fn typed(&self) -> bool {
-        self.0.schema == 2
+impl From<&Endpoint> for EndpointSummary {
+    fn from(endpoint: &Endpoint) -> Self {
+        let mut digest = Sha256::new();
+        digest.update(endpoint.schema.to_be_bytes());
+        if let Some((source, revision)) = endpoint.source {
+            digest.update(source.to_bits().to_be_bytes());
+            digest.update(revision.to_be_bytes());
+        }
+        for value in [
+            endpoint.url.as_str(),
+            endpoint.environment.as_str(),
+            endpoint.credential.as_deref().unwrap_or(""),
+        ] {
+            digest.update((value.len() as u64).to_be_bytes());
+            digest.update(value.as_bytes());
+        }
+        Self {
+            typed: endpoint.schema == 2,
+            writable: endpoint.credential.is_some() || endpoint.source.is_some(),
+            fingerprint: digest.finalize().into(),
+        }
     }
+}
 
-    pub(crate) fn writable(&self) -> bool {
-        self.0.credential.is_some() || self.0.source.is_some()
+struct AdminHttpClient {
+    url: Url,
+    environment: String,
+    bearer: Option<String>,
+    schema: u32,
+}
+
+impl From<&Endpoint> for AdminHttpClient {
+    fn from(endpoint: &Endpoint) -> Self {
+        let bearer = endpoint
+            .captured
+            .as_ref()
+            .map(|token| token.as_str().to_owned())
+            .or_else(|| endpoint.credential.clone());
+        Self {
+            url: endpoint.url.clone(),
+            environment: endpoint.environment.clone(),
+            bearer,
+            schema: endpoint.schema,
+        }
     }
+}
 
-    pub(crate) fn capture(&self, credential: Option<&crate::http::Credential>) -> Endpoint {
-        let mut endpoint = self.0.clone();
-        endpoint.captured =
-            credential.map(|credential| crate::http::CredentialOps(credential).lease().token);
-        endpoint
-    }
-
+impl AdminHttpClient {
     fn draft_url(&self, legacy: &str, draft_id: &str) -> Result<Url, String> {
         if !Snapshot::valid_identifier(draft_id) {
             return Err("invalid draft identifier".into());
         }
-        let mut url = self.0.url.clone();
-        if self.0.schema == 1 {
+        let mut url = self.url.clone();
+        if self.schema == 1 {
             return url.join(legacy).map_err(|error| error.to_string());
         }
         {
@@ -96,7 +151,7 @@ impl EndpointOps<'_> {
             segments.clear();
             segments.push("v1");
             segments.push("flag-environments");
-            segments.push(&self.0.environment);
+            segments.push(&self.environment);
             segments.push("drafts");
             segments.push(draft_id);
         }
@@ -104,48 +159,19 @@ impl EndpointOps<'_> {
     }
 
     fn path(&self, legacy: &str, operation: &str) -> String {
-        if self.0.schema == 1 {
+        if self.schema == 1 {
             return legacy.into();
         }
-        format!("/v1/flag-environments/{}{}", self.0.environment, operation)
+        format!("/v1/flag-environments/{}{}", self.environment, operation)
     }
 
-    pub fn is_loopback(&self) -> bool {
-        matches!(
-            self.0.url.host_str(),
-            Some("localhost" | "127.0.0.1" | "[::1]")
-        )
-    }
-
-    pub(crate) fn fingerprint(&self) -> [u8; 32] {
-        let mut digest = Sha256::new();
-        digest.update(self.0.schema.to_be_bytes());
-        if let Some((source, revision)) = self.0.source {
-            digest.update(source.to_bits().to_be_bytes());
-            digest.update(revision.to_be_bytes());
-        }
-        for value in [
-            self.0.url.as_str(),
-            self.0.environment.as_str(),
-            self.0.credential.as_deref().unwrap_or(""),
-        ] {
-            digest.update((value.len() as u64).to_be_bytes());
-            digest.update(value.as_bytes());
-        }
-        digest.finalize().into()
-    }
-}
-
-struct NativeHttpClient<'a>(&'a Endpoint);
-
-impl NativeHttpClient<'_> {
     fn request(
         &self,
         method: Method,
         path: &str,
         body: Option<Vec<u8>>,
     ) -> Result<Vec<u8>, String> {
-        let url = self.0.url.join(path).map_err(|error| error.to_string())?;
+        let url = self.url.join(path).map_err(|error| error.to_string())?;
         self.request_url(method, url, body)
     }
 
@@ -162,9 +188,7 @@ impl NativeHttpClient<'_> {
             ..Default::default()
         })?;
         let mut request = HttpClientRequest::new(method, url);
-        if let Some(credential) = &self.0.captured {
-            request = request.bearer_auth(credential.as_str())?;
-        } else if let Some(credential) = &self.0.credential {
+        if let Some(credential) = &self.bearer {
             request = request.bearer_auth(credential)?;
         }
         if let Some(body) = body {
@@ -193,7 +217,7 @@ impl NativeHttpClient<'_> {
 }
 
 #[derive(Clone)]
-pub(crate) struct Inspect {
+pub(super) struct Inspect {
     pub endpoint: Endpoint,
 }
 
@@ -209,13 +233,13 @@ impl Job for Inspect {
             "/v1/flags/snapshot?environment={}",
             self.endpoint.environment
         );
-        let bytes = NativeHttpClient(&self.endpoint).request(Method::GET, &path, None)?;
+        let bytes = AdminHttpClient::from(&self.endpoint).request(Method::GET, &path, None)?;
         crate::snapshot::Document::try_from(bytes.as_slice())
     }
 }
 
 #[derive(Clone)]
-pub(crate) struct Load {
+pub(super) struct Load {
     pub endpoint: Endpoint,
 }
 
@@ -227,17 +251,15 @@ impl Job for Load {
     }
 
     fn run(self) -> Self::Output {
-        let bytes = NativeHttpClient(&self.endpoint).request(
-            Method::GET,
-            &EndpointOps(&self.endpoint).path("/v1/flags/administration", ""),
-            None,
-        )?;
+        let client = AdminHttpClient::from(&self.endpoint);
+        let path = client.path("/v1/flags/administration", "");
+        let bytes = client.request(Method::GET, &path, None)?;
         Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
     }
 }
 
 #[derive(Clone)]
-pub(crate) struct Save {
+pub(super) struct Save {
     pub endpoint: Endpoint,
     pub request: administration::Save,
 }
@@ -251,7 +273,7 @@ impl Job for Save {
 
     fn run(self) -> Self::Output {
         let body = if self.endpoint.schema == 1 {
-            let mut changes = std::collections::BTreeMap::new();
+            let mut changes = BTreeMap::new();
             for (key, configuration) in &self.request.changes {
                 changes.insert(
                     key.clone(),
@@ -271,23 +293,20 @@ impl Job for Save {
             serde_json::to_vec(&self.request)
         }
         .map_err(|error| error.to_string())?;
-        let url =
-            EndpointOps(&self.endpoint).draft_url("/v1/flags/draft", &self.request.draft_id)?;
-        let bytes = NativeHttpClient(&self.endpoint).request_url(
-            if self.endpoint.schema == 1 {
-                Method::POST
-            } else {
-                Method::PUT
-            },
-            url,
-            Some(body),
-        )?;
+        let client = AdminHttpClient::from(&self.endpoint);
+        let url = client.draft_url("/v1/flags/draft", &self.request.draft_id)?;
+        let method = if self.endpoint.schema == 1 {
+            Method::POST
+        } else {
+            Method::PUT
+        };
+        let bytes = client.request_url(method, url, Some(body))?;
         Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
     }
 }
 
 #[derive(Clone)]
-pub(crate) struct Review {
+pub(super) struct Review {
     pub endpoint: Endpoint,
     pub request: administration::Review,
 }
@@ -305,17 +324,15 @@ impl Job for Review {
             request.operation_id.clear();
         }
         let body = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-        let bytes = NativeHttpClient(&self.endpoint).request(
-            Method::POST,
-            &EndpointOps(&self.endpoint).path("/v1/flags/review", "/review"),
-            Some(body),
-        )?;
+        let client = AdminHttpClient::from(&self.endpoint);
+        let path = client.path("/v1/flags/review", "/review");
+        let bytes = client.request(Method::POST, &path, Some(body))?;
         Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
     }
 }
 
 #[derive(Clone)]
-pub(crate) struct Publish {
+pub(super) struct Publish {
     pub endpoint: Endpoint,
     pub request: administration::Publish,
 }
@@ -329,17 +346,15 @@ impl Job for Publish {
 
     fn run(self) -> Self::Output {
         let body = serde_json::to_vec(&self.request).map_err(|error| error.to_string())?;
-        let bytes = NativeHttpClient(&self.endpoint).request(
-            Method::POST,
-            &EndpointOps(&self.endpoint).path("/v1/flags/publish", "/publish"),
-            Some(body),
-        )?;
+        let client = AdminHttpClient::from(&self.endpoint);
+        let path = client.path("/v1/flags/publish", "/publish");
+        let bytes = client.request(Method::POST, &path, Some(body))?;
         Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
     }
 }
 
 #[derive(Clone)]
-pub(crate) struct Discard {
+pub(super) struct Discard {
     pub endpoint: Endpoint,
     pub request: administration::Discard,
 }
@@ -356,39 +371,40 @@ impl Job for Discard {
         if self.endpoint.schema == 1 {
             request.operation_id.clear();
         }
-        let url = EndpointOps(&self.endpoint).draft_url("/v1/flags/discard", &request.draft_id)?;
+        let client = AdminHttpClient::from(&self.endpoint);
+        let url = client.draft_url("/v1/flags/discard", &request.draft_id)?;
         let body = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-        let bytes = NativeHttpClient(&self.endpoint).request_url(
-            if self.endpoint.schema == 1 {
-                Method::POST
-            } else {
-                Method::DELETE
-            },
-            url,
-            Some(body),
-        )?;
+        let method = if self.endpoint.schema == 1 {
+            Method::POST
+        } else {
+            Method::DELETE
+        };
+        let bytes = client.request_url(method, url, Some(body))?;
         Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
     }
 }
 
 #[derive(Clone)]
-pub(crate) struct Audit {
+pub(super) struct Audit {
     pub endpoint: Endpoint,
     pub request: administration::ListAudit,
 }
 
 impl Job for Audit {
     type Output = Result<administration::AuditPage, String>;
+
     fn lane(&self) -> vmux_job::blocking::Lane {
         vmux_job::blocking::Lane::Long
     }
+
     fn run(self) -> Self::Output {
-        let mut path = EndpointOps(&self.endpoint).path("/v1/flags/audit", "/audit");
+        let client = AdminHttpClient::from(&self.endpoint);
+        let mut path = client.path("/v1/flags/audit", "/audit");
         path.push_str(&format!("?limit={}", self.request.limit));
         if let Some(before) = self.request.before {
             path.push_str(&format!("&before={before}"));
         }
-        let bytes = NativeHttpClient(&self.endpoint).request(Method::GET, &path, None)?;
+        let bytes = client.request(Method::GET, &path, None)?;
         administration::AuditPage::try_from((
             bytes.as_slice(),
             self.endpoint.environment.as_str(),
@@ -398,23 +414,23 @@ impl Job for Audit {
 }
 
 #[derive(Clone)]
-pub(crate) struct Rollback {
+pub(super) struct Rollback {
     pub endpoint: Endpoint,
     pub request: administration::Rollback,
 }
 
 impl Job for Rollback {
     type Output = Result<Snapshot, String>;
+
     fn lane(&self) -> vmux_job::blocking::Lane {
         vmux_job::blocking::Lane::Long
     }
+
     fn run(self) -> Self::Output {
         let body = serde_json::to_vec(&self.request).map_err(|error| error.to_string())?;
-        let bytes = NativeHttpClient(&self.endpoint).request(
-            Method::POST,
-            &EndpointOps(&self.endpoint).path("/v1/flags/rollback", "/rollback"),
-            Some(body),
-        )?;
+        let client = AdminHttpClient::from(&self.endpoint);
+        let path = client.path("/v1/flags/rollback", "/rollback");
+        let bytes = client.request(Method::POST, &path, Some(body))?;
         Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
     }
 }

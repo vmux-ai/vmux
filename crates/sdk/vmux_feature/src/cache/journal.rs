@@ -8,12 +8,12 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::OperationBundle;
 use vmux_job::{Job, JobOwner, JobOwnerOps, JobRequest, JobResult};
 
+use super::io::{Cleanup, Confirm, Open, Stage, Write, Written};
 #[cfg(feature = "http")]
 use super::reclaim::{Clear, ClearCommitted};
 use super::{
     Abandoned, ApplyPhase, Handle, Phase, Plan, RetryAt, StagePhase, Waiting, WriteFailure, Writing,
 };
-use crate::driver::cache::{Cleanup, Confirm, Open, Stage, Write, Written};
 use crate::runtime::Now;
 
 pub(super) struct JournalPlugin;

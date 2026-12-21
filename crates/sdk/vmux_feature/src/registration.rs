@@ -1,5 +1,5 @@
 #[cfg(target_os = "macos")]
-pub use crate::driver::native::{Endpoint, EndpointOps};
+pub use crate::host::client::Endpoint;
 use bevy_app::{App, Plugin};
 
 #[vmux_page::page(owner = Feature)]

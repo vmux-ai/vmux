@@ -5,11 +5,11 @@ use std::sync::{
 };
 use vmux_ecs::{IoTask, TaskError};
 
+use super::io::{Brewfile, BrewfileMerge, BrewfileWritten, ManifestWritten, Paths, StorageIo};
 use super::migration::{MigrationRequest, MigrationResult};
 use super::{
     AcquiredLease, Failure, Idle, RetainedHere, StoreLease, ToolStore, ToolsManifest, Writing,
 };
-use crate::driver::{Brewfile, BrewfileWritten, ManifestWritten, Paths};
 
 pub(super) struct WritePlugin;
 
@@ -239,7 +239,7 @@ fn manifest(
             let paths = paths.clone();
             let receipt = receipt.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                crate::driver::PathsOps(&paths).write_manifest(source, receipt)
+                StorageIo::from(&paths).write_manifest(source, receipt)
             }));
         }
     }
@@ -252,7 +252,7 @@ fn brewfile(
     for (entity, paths) in &requests {
         let paths = paths.clone();
         commands.entity(entity).insert(IoTask::spawn(async move {
-            crate::driver::PathsOps(&paths).read_brewfile()
+            StorageIo::from(&paths).read_brewfile()
         }));
     }
 }
@@ -307,22 +307,19 @@ fn write(
                 .remove::<WriteBrewfile>()
                 .insert((Failure(error.clone()), Done));
         } else {
-            let source = if let Some(template) = template {
-                let candidate = Brewfile {
-                    exists: brewfile.exists,
-                    is_file: brewfile.is_file,
-                    source: Ok(template.0.clone()),
-                };
-                crate::driver::BrewfileOps(&candidate).merge(&formulae, &casks)
-            } else {
-                crate::driver::BrewfileOps(brewfile).merge(&formulae, &casks)
-            };
+            let source = String::from(BrewfileMerge {
+                source: if let Some(template) = template {
+                    template.0.as_str()
+                } else {
+                    brewfile.source.as_deref().unwrap_or_default()
+                },
+                formulae: &formulae,
+                casks: &casks,
+            });
             let paths = paths.clone();
             commands.entity(entity).insert((
                 WriteBrewfile,
-                IoTask::spawn(
-                    async move { crate::driver::PathsOps(&paths).write_brewfile(source) },
-                ),
+                IoTask::spawn(async move { StorageIo::from(&paths).write_brewfile(source) }),
             ));
         }
     }

@@ -6,7 +6,7 @@ use bevy_ecs::prelude::Component as EcsComponent;
 use directory::{
     DisplacedEntry, NativeDirectory, OwnedDirectory, PrivateCleanup, UnverifiedDirectory,
 };
-use paths::LinkPaths;
+use paths::{LinkMatch, LinkPaths, RelativeLink};
 use vmux_job::{BlockingCancellation, Job};
 
 mod directory;
@@ -180,7 +180,12 @@ impl Job for LinkPath {
                     .map_err(|error| error.to_string())?
                     .file_type()
                     .is_symlink()
-                    && pair.matches(&parent, &name, &parent)?
+                    && bool::try_from(LinkMatch {
+                        directory: &parent,
+                        name: &name,
+                        original_parent: &parent,
+                        source: &pair.source,
+                    })?
                 {
                     return Ok(PathChanged(false));
                 }
@@ -195,10 +200,11 @@ impl Job for LinkPath {
         if BlockingCancellation::canceled() {
             return Err("link creation canceled".into());
         }
-        let relative = LinkPaths::relative(
-            &parent.location().map_err(|error| error.to_string())?,
-            &pair.source,
-        );
+        let location = parent.location().map_err(|error| error.to_string())?;
+        let relative = PathBuf::from(RelativeLink {
+            from: &location,
+            to: &pair.source,
+        });
         match parent.link(&relative, &name) {
             Ok(()) => {
                 PathReceiptOps(&self.receipt).record();
@@ -206,7 +212,12 @@ impl Job for LinkPath {
             }
             Err(error)
                 if error.kind() == ErrorKind::AlreadyExists
-                    && pair.matches(&parent, &name, &parent)? =>
+                    && bool::try_from(LinkMatch {
+                        directory: &parent,
+                        name: &name,
+                        original_parent: &parent,
+                        source: &pair.source,
+                    })? =>
             {
                 Ok(PathChanged(false))
             }
@@ -251,7 +262,12 @@ impl Job for UnlinkPath {
             .map_err(|error| error.to_string())?
             .file_type()
             .is_symlink()
-            || !pair.matches(&parent, &name, &parent)?
+            || !bool::try_from(LinkMatch {
+                directory: &parent,
+                name: &name,
+                original_parent: &parent,
+                source: &pair.source,
+            })?
         {
             return Ok(PathChanged(false));
         }
@@ -290,7 +306,13 @@ impl UnlinkPath {
                 .map_err(|error| error.to_string())?;
             let same =
                 NativeDirectory::same(&original, &moved).map_err(|error| error.to_string())?;
-            Ok(same && pair.matches(&entry.slot.directory, &entry.holder, &parent)?)
+            Ok(same
+                && bool::try_from(LinkMatch {
+                    directory: &entry.slot.directory,
+                    name: &entry.holder,
+                    original_parent: &parent,
+                    source: &pair.source,
+                })?)
         })();
         if matches!(owned, Ok(true)) && !BlockingCancellation::canceled() {
             match entry.slot.directory.remove(&entry.holder, false) {

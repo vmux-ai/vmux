@@ -3,12 +3,12 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{PageMetadata, UiEvent, UiPageReady};
 use vmux_job::{JobRequest, JobSet};
 
+use super::client::{self, Endpoint, EndpointSummary};
 use super::{
     Context, Declarations, Flag, FlagStatus, OwnedPageValues, Pending, PublicationAttempt,
     ReadRequested, Selection,
 };
 use crate::administration::Capabilities;
-use crate::driver::native::{self, Endpoint};
 use crate::state::{
     FeatureSelectRequest, FeaturesFilterRequest, FeaturesOpenRequest, FlagAuditRequest,
 };
@@ -56,7 +56,8 @@ fn load(
                 continue;
             }
         };
-        if !context.loaded || context.configuration != native::EndpointOps(endpoint).fingerprint() {
+        let summary = EndpointSummary::from(endpoint);
+        if !context.loaded || context.configuration != summary.fingerprint {
             for (entity, owner) in &owned {
                 if owner.parent() == request.page {
                     commands.entity(entity).despawn();
@@ -67,19 +68,19 @@ fn load(
             context.capabilities = Capabilities::default();
             context.audit_before = None;
         }
-        context.configuration = native::EndpointOps(endpoint).fingerprint();
+        context.configuration = summary.fingerprint;
         context.environment = endpoint.environment.clone();
         let operation = commands
             .spawn(Pending::read(request.page, request.endpoint, &context))
             .id();
-        if native::EndpointOps(endpoint).writable() {
+        if summary.writable {
             commands
                 .entity(operation)
-                .insert(JobRequest(native::Load { endpoint: captured }));
+                .insert(JobRequest(client::Load { endpoint: captured }));
         } else {
             commands
                 .entity(operation)
-                .insert(JobRequest(native::Inspect { endpoint: captured }));
+                .insert(JobRequest(client::Inspect { endpoint: captured }));
         }
         context.pending = Some(operation);
         context.error.clear();
@@ -234,7 +235,7 @@ fn audit(
         || !context.capabilities.audit
         || context.pending.is_some()
         || context.audit_before != Some(before)
-        || !native::EndpointOps(endpoint).typed()
+        || !EndpointSummary::from(endpoint).typed
         || *context != *endpoint
     {
         return;
@@ -254,7 +255,7 @@ fn audit(
         .spawn((
             Pending::read(page, provider, &context),
             request.clone(),
-            JobRequest(native::Audit {
+            JobRequest(client::Audit {
                 endpoint: captured,
                 request,
             }),

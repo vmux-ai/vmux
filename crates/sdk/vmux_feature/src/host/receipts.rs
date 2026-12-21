@@ -2,9 +2,9 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_job::Job;
 
+use super::client::{self, Endpoint, EndpointSummary};
 use super::{AuditReceived, Completions, Context, HostPhase, Received, Requested};
 use crate::administration::{Capabilities, Snapshot};
-use crate::driver::native::{self, Endpoint};
 
 pub(super) struct ReceiptsPlugin;
 
@@ -14,12 +14,12 @@ impl Plugin for ReceiptsPlugin {
             Update,
             (
                 inspect,
-                receive::<native::Load>,
-                receive::<native::Save>,
-                receive::<native::Review>,
-                receive::<native::Publish>,
-                receive::<native::Discard>,
-                receive::<native::Rollback>,
+                receive::<client::Load>,
+                receive::<client::Save>,
+                receive::<client::Review>,
+                receive::<client::Publish>,
+                receive::<client::Discard>,
+                receive::<client::Rollback>,
                 receive_audit,
             )
                 .chain()
@@ -53,7 +53,7 @@ fn receive<J: Job<Output = Result<Snapshot, String>>>(
         }
         context.pending = None;
         if !endpoints.get(pending.endpoint).is_ok_and(|endpoint| {
-            native::EndpointOps(endpoint).fingerprint() == pending.configuration
+            EndpointSummary::from(endpoint).fingerprint == pending.configuration
                 && access.current(pending.endpoint, endpoint)
         }) {
             context.capabilities = Capabilities::default();
@@ -87,7 +87,7 @@ fn receive<J: Job<Output = Result<Snapshot, String>>>(
 }
 
 fn receive_audit(
-    mut results: Completions<'_, '_, native::Audit>,
+    mut results: Completions<'_, '_, client::Audit>,
     mut contexts: Query<&mut Context>,
     requests: Query<&crate::administration::ListAudit>,
     endpoints: Query<&Endpoint>,
@@ -117,7 +117,7 @@ fn receive_audit(
         if before != context.audit_before
             || !context.capabilities.audit
             || !endpoints.get(pending.endpoint).is_ok_and(|endpoint| {
-                native::EndpointOps(endpoint).fingerprint() == pending.configuration
+                EndpointSummary::from(endpoint).fingerprint == pending.configuration
                     && access.current(pending.endpoint, endpoint)
             })
         {
@@ -147,7 +147,7 @@ fn receive_audit(
 }
 
 fn inspect(
-    mut results: Completions<'_, '_, native::Inspect>,
+    mut results: Completions<'_, '_, client::Inspect>,
     mut contexts: Query<&mut Context>,
     endpoints: Query<&Endpoint>,
     mut received: MessageWriter<Received>,
@@ -170,7 +170,7 @@ fn inspect(
         }
         context.pending = None;
         if !endpoints.get(pending.endpoint).is_ok_and(|endpoint| {
-            native::EndpointOps(endpoint).fingerprint() == pending.configuration
+            EndpointSummary::from(endpoint).fingerprint == pending.configuration
                 && access.current(pending.endpoint, endpoint)
         }) {
             context.capabilities = Capabilities::default();
