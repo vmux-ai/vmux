@@ -13,7 +13,7 @@ use vmux_app::http::{
     HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpRuntime, HttpServer, HttpServerBound,
     HttpServerPlugin, HttpServerSet, Method, StatusCode,
 };
-use vmux_app::runner::HeadlessTokioRunner;
+use vmux_app::runner::{AppRunner, HeadlessTokioRunner};
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 struct HealthBody {
@@ -94,11 +94,10 @@ fn http_server_plugin_composes_with_headless_runner_and_shutdown() {
         Update,
         (notify_bound, serve_routes).in_set(HttpServerSet::Serve),
     )
-    .set_runner(
+    .set_runner(AppRunner::from(
         HeadlessTokioRunner::new(runtime.handle().clone())
-            .with_housekeeping_floor(Duration::from_secs(30))
-            .into_runner(),
-    );
+            .with_housekeeping_floor(Duration::from_secs(30)),
+    ));
     app.world_mut()
         .spawn(HttpServer::bind("127.0.0.1:0".parse().unwrap()));
 

@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
-use vmux_runner::HeadlessTokioRunner;
+use vmux_runner::{AppRunner, HeadlessTokioRunner};
 
 pub struct WakeDrivenRunner {
     inner: HeadlessTokioRunner,
@@ -19,9 +19,11 @@ impl WakeDrivenRunner {
                 .with_shutdown_channel(signal_rx),
         }
     }
+}
 
-    pub fn into_runner(self) -> impl FnOnce(App) -> AppExit {
-        self.inner.into_runner()
+impl From<WakeDrivenRunner> for AppRunner {
+    fn from(runner: WakeDrivenRunner) -> Self {
+        Self::from(runner.inner)
     }
 }
 
@@ -63,9 +65,11 @@ mod tests {
         app.add_plugins(vmux_process::ProcessPlugin)
             .insert_resource(BeginDrain(Some(begin)))
             .add_systems(vmux_ecs::service::Shutdown, BeginDrain::begin)
-            .set_runner(
-                WakeDrivenRunner::new(rt.handle().clone(), wake_rx, signal_rx).into_runner(),
-            );
+            .set_runner(AppRunner::from(WakeDrivenRunner::new(
+                rt.handle().clone(),
+                wake_rx,
+                signal_rx,
+            )));
         app.world_mut().spawn(inboxes);
         app.world_mut().spawn((
             vmux_ecs::TokioTask::new(task),
@@ -94,9 +98,11 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(Finalized(finalized.clone()))
             .add_systems(vmux_ecs::service::Shutdown, Finalized::finish)
-            .set_runner(
-                WakeDrivenRunner::new(rt.handle().clone(), wake_rx, signal_rx).into_runner(),
-            );
+            .set_runner(AppRunner::from(WakeDrivenRunner::new(
+                rt.handle().clone(),
+                wake_rx,
+                signal_rx,
+            )));
         assert_eq!(app.run(), AppExit::Success);
         assert!(finalized.load(Ordering::SeqCst));
     }
@@ -137,9 +143,11 @@ mod tests {
         app.add_plugins(vmux_feature::manifest::FeaturePlugin::<Feature>::default())
             .insert_resource(Frozen(frozen.clone()))
             .add_systems(Update, Frozen::check)
-            .set_runner(
-                WakeDrivenRunner::new(rt.handle().clone(), wake_rx, signal_rx).into_runner(),
-            );
+            .set_runner(AppRunner::from(WakeDrivenRunner::new(
+                rt.handle().clone(),
+                wake_rx,
+                signal_rx,
+            )));
         assert_eq!(app.run(), AppExit::Success);
         assert!(frozen.load(Ordering::SeqCst));
     }
@@ -219,9 +227,11 @@ mod tests {
         signal_tx.try_send(()).unwrap();
 
         let mut app = App::new();
-        app.set_runner(
-            WakeDrivenRunner::new(rt.handle().clone(), wake_rx, signal_rx).into_runner(),
-        );
+        app.set_runner(AppRunner::from(WakeDrivenRunner::new(
+            rt.handle().clone(),
+            wake_rx,
+            signal_rx,
+        )));
 
         assert_eq!(app.run(), AppExit::Success);
         drop(wake_tx);

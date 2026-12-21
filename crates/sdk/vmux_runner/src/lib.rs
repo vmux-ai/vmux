@@ -91,6 +91,8 @@ impl Drop for AbortOnDrop {
     }
 }
 
+pub type AppRunner = Box<dyn FnOnce(App) -> AppExit>;
+
 pub struct HeadlessTokioRunner {
     runtime: Handle,
     internal_wake_tx: mpsc::UnboundedSender<()>,
@@ -163,11 +165,7 @@ impl HeadlessTokioRunner {
         self
     }
 
-    pub fn into_runner(mut self) -> impl FnOnce(App) -> AppExit {
-        move |mut app: App| self.run(&mut app)
-    }
-
-    pub fn into_future(mut self, mut app: App) -> impl Future<Output = AppExit> + Send {
+    pub fn run_detached(mut self, mut app: App) -> impl Future<Output = AppExit> + Send {
         self.prepare_app(&mut app);
         Self::finalize_plugins(&mut app);
         let mut sub_app = std::mem::take(app.main_mut());
@@ -502,5 +500,11 @@ impl DrainDeadline {
                 .query_filtered::<&TokioTask, With<ShutdownPending>>()
                 .iter(world)
                 .any(|task| !vmux_task::TokioTaskOps(task).is_finished())
+    }
+}
+
+impl From<HeadlessTokioRunner> for AppRunner {
+    fn from(mut runner: HeadlessTokioRunner) -> Self {
+        Box::new(move |mut app: App| runner.run(&mut app))
     }
 }

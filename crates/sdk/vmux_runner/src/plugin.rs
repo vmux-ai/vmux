@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin};
 use tokio::runtime::Handle;
 use vmux_task::{TokioRuntime, TokioRuntimePlugin};
 
-use super::HeadlessTokioRunner;
+use super::{AppRunner, HeadlessTokioRunner};
 
 pub struct HeadlessRunnerPlugin {
     runtime: Option<Handle>,
@@ -76,6 +76,6 @@ impl Plugin for HeadlessRunnerPlugin {
         if self.os_signals {
             runner = runner.with_os_signals();
         }
-        app.set_runner(runner.into_runner());
+        app.set_runner(AppRunner::from(runner));
     }
 }

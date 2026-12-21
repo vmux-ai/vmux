@@ -198,26 +198,36 @@ impl ChromeExtensionId {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
 
-    pub fn into_string(self) -> String {
-        self.0
+impl From<ChromeExtensionId> for String {
+    fn from(id: ChromeExtensionId) -> Self {
+        id.0
     }
+}
 
-    pub fn decode_raw_id(id: &str) -> Option<[u8; 16]> {
+impl TryFrom<&str> for ChromeExtensionId {
+    type Error = String;
+
+    fn try_from(id: &str) -> Result<Self, Self::Error> {
         let bytes = id.as_bytes();
-        if bytes.len() != 32 {
-            return None;
+        if bytes.len() != 32 || !bytes.iter().all(|byte| (b'a'..=b'p').contains(byte)) {
+            return Err(format!("invalid extension id {id}"));
         }
+        Ok(Self(id.to_string()))
+    }
+}
+
+impl From<&ChromeExtensionId> for [u8; 16] {
+    fn from(id: &ChromeExtensionId) -> Self {
+        let bytes = id.0.as_bytes();
         let mut out = [0u8; 16];
         for i in 0..16 {
             let hi = bytes[i * 2];
             let lo = bytes[i * 2 + 1];
-            if !(b'a'..=b'p').contains(&hi) || !(b'a'..=b'p').contains(&lo) {
-                return None;
-            }
             out[i] = ((hi - b'a') << 4) | (lo - b'a');
         }
-        Some(out)
+        out
     }
 }
 
@@ -291,6 +301,7 @@ mod tests {
         let text = id.as_str();
         assert_eq!(text.len(), 32);
         assert!(text.bytes().all(|b| (b'a'..=b'p').contains(&b)));
-        assert!(ChromeExtensionId::decode_raw_id(text).is_some());
+        let parsed = ChromeExtensionId::try_from(text).unwrap();
+        assert_eq!(<[u8; 16]>::from(&parsed), <[u8; 16]>::from(&id));
     }
 }

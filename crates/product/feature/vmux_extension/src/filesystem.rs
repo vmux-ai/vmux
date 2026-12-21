@@ -322,7 +322,7 @@ impl FileStore {
                 }
                 Err(error) => return Err(error.to_string()),
             };
-        Index::decode(&source)
+        source.parse()
     }
 
     pub fn write(directory: &Path, snapshot: &Index) -> Result<(), String> {

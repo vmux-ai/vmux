@@ -179,7 +179,7 @@ fn rebuild_model(
                     .or(primary_window)?;
                 let window_id = window_ids[&window_entity];
                 let index = indices.entry(window_id).or_default();
-                let projected = page.into_projected(window_id, *index);
+                let projected = ProjectedTab::from((page, window_id, *index));
                 *index += 1;
                 Some(projected)
             })

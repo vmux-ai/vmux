@@ -7,7 +7,8 @@ use super::super::method::{
     ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
 };
 use super::super::model::{
-    ExtensionModel, ExtensionModelEvent, ExtensionWindowId, VirtualWindowModelEvent,
+    ExtensionModel, ExtensionModelEvent, ExtensionWindowId, ExtensionWindowSnapshot,
+    VirtualWindowModelEvent,
 };
 use super::resolve::WindowLookup;
 use super::{
@@ -78,10 +79,10 @@ impl<'a>
             &'a ExtensionRequest,
         ),
     ) -> Self {
-        let before = VirtualWindowView(snapshot).to_snapshot(id);
+        let before = ExtensionWindowSnapshot::from((VirtualWindowView(snapshot), id));
         let was_focused = before.focused;
         WindowUpdatePatch(patch).apply_to_virtual(snapshot);
-        let mut after = VirtualWindowView(snapshot).to_snapshot(id);
+        let mut after = ExtensionWindowSnapshot::from((VirtualWindowView(snapshot), id));
         let mut events = VirtualWindowView::events_since(&before, &after);
         let mut fallback_focus = None;
         if patch.focused == Some(false) && was_focused {

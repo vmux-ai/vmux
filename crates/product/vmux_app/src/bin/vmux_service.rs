@@ -4,7 +4,7 @@ use std::path::Path;
 
 use bevy_app::prelude::*;
 use tokio::sync::mpsc;
-use vmux_app::runner::HeadlessTokioRunner;
+use vmux_app::runner::{AppRunner, HeadlessTokioRunner};
 use vmux_ecs::service::{Executor, Wake};
 use vmux_path::AtomicFile;
 use vmux_profile::driver::logging::{PanicHook, RollingLog};
@@ -33,12 +33,11 @@ fn main() {
     let handle = runtime.handle().clone();
     let mut app = App::new();
     app.add_plugins(vmux_app::VmuxPlugin::builder().daemon().build())
-        .set_runner(
+        .set_runner(AppRunner::from(
             HeadlessTokioRunner::new(handle)
                 .with_wake_channel(wake_rx)
-                .with_shutdown_channel(signal_rx)
-                .into_runner(),
-        );
+                .with_shutdown_channel(signal_rx),
+        ));
     app.world_mut().spawn((
         Daemon,
         SocketListener(Some(listener)),

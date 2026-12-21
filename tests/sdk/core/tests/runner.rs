@@ -10,7 +10,7 @@ use vmux_app::ecs::{
     Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPhase, ShutdownPlugin, ShutdownRequest,
     ShutdownState,
 };
-use vmux_app::runner::HeadlessTokioRunner;
+use vmux_app::runner::{AppRunner, HeadlessTokioRunner};
 
 #[derive(Message, Clone)]
 struct IncomingCommand(String);
@@ -108,11 +108,10 @@ fn headless_tokio_runner_composes_channels_deadlines_and_shutdown_without_deskto
     .add_systems(Update, on_incoming)
     .add_systems(Shutdown, begin_drain)
     .add_systems(ShutdownComplete, record_complete)
-    .set_runner(
+    .set_runner(AppRunner::from(
         HeadlessTokioRunner::new(runtime.handle().clone())
-            .with_housekeeping_floor(Duration::from_secs(30))
-            .into_runner(),
-    );
+            .with_housekeeping_floor(Duration::from_secs(30)),
+    ));
 
     let clock = app.world().resource::<Clock>().clone();
     app.world_mut().spawn(Deadline::<ReadyTag>::after(

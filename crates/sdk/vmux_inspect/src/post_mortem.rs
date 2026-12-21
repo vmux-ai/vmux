@@ -30,16 +30,24 @@ impl PostMortemArchive {
             trace,
         })
     }
+}
 
-    pub fn encode(&self) -> Result<Vec<u8>, String> {
-        let bytes = serde_json::to_vec(&self.0).map_err(|error| error.to_string())?;
+impl TryFrom<&PostMortemArchive> for Vec<u8> {
+    type Error = String;
+
+    fn try_from(archive: &PostMortemArchive) -> Result<Self, Self::Error> {
+        let bytes = serde_json::to_vec(&archive.0).map_err(|error| error.to_string())?;
         if bytes.len() > MAX_POST_MORTEM_BYTES {
             return Err("post-mortem snapshot exceeds 16 MiB limit".to_string());
         }
         Ok(bytes)
     }
+}
 
-    pub fn decode(bytes: &[u8]) -> Result<Self, String> {
+impl TryFrom<&[u8]> for PostMortemArchive {
+    type Error = String;
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
         if bytes.len() > MAX_POST_MORTEM_BYTES {
             return Err("post-mortem snapshot exceeds 16 MiB limit".to_string());
         }
