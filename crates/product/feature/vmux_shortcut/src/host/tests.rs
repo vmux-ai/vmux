@@ -46,7 +46,7 @@ struct LayoutCommandFixture;
 
 impl LayoutCommandFixture {
     fn definitions(panes: bool, tabs: bool) -> Vec<CommandDefinition> {
-        (&FeatureManifest::parse(include_str!("../../../vmux_layout/src/feature.ron")))
+        FeatureManifest::parse(include_str!("../../../vmux_layout/src/feature.ron"))
             .commands
             .iter()
             .cloned()
@@ -117,6 +117,7 @@ impl LayoutCommandFixture {
 
     fn chord_app() -> (App, Entity) {
         let mut keymap = Keymap::default();
+        keymap.register(["stack_close"]);
         keymap.chord_timeout_ms = 1_000;
         let prefix = KeyCombo {
             key: KeyCode::KeyG,
@@ -129,7 +130,6 @@ impl LayoutCommandFixture {
             key: KeyCode::KeyX,
             modifiers: Modifiers::default(),
         };
-        keymap.register(["stack_close"]);
         keymap.extend(
             Source::Settings,
             [Binding {
@@ -198,8 +198,8 @@ fn probe_waits_for_and_resolves_a_chord() {
 #[test]
 fn probe_restarts_from_a_failed_chord_second_key() {
     let mut keymap = Keymap::default();
-    keymap.chord_timeout_ms = 1_000;
     keymap.register(["stack_close", "new"]);
+    keymap.chord_timeout_ms = 1_000;
     keymap.extend(
         Source::Settings,
         [
@@ -268,6 +268,7 @@ fn probe_restarts_from_a_failed_chord_second_key() {
 #[test]
 fn chord_prefix_wins_over_a_direct_binding() {
     let mut keymap = Keymap::default();
+    keymap.register(["stack_close", "leader"]);
     keymap.chord_timeout_ms = 1_000;
     let ctrl_b = KeyCombo {
         key: KeyCode::KeyB,
@@ -276,7 +277,6 @@ fn chord_prefix_wins_over_a_direct_binding() {
             ..Modifiers::default()
         },
     };
-    keymap.register(["stack_close", "leader"]);
     keymap.extend(
         Source::Settings,
         [
