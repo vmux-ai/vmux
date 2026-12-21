@@ -15,7 +15,7 @@ use super::super::diff::FileDiffRefresh;
 use super::super::repository::GitRepository;
 use super::super::runtime::{GitRuntime, GitTask};
 use super::super::watch::{GitWatch, GitWatchSubscription};
-use super::debounce::{GitStatusScheduler, StatusSchedulerHandle};
+use super::debounce::{GitStatusScheduler, ScheduledGitStatusWake};
 use super::{FileGit, FileGitStates, StatusSet};
 
 pub(super) struct StatusSchedulerPlugin;
@@ -259,7 +259,12 @@ fn start_refreshes(
     scheduler: Res<GitStatusScheduler>,
 ) {
     for (entity, refresh) in &refreshes {
-        StatusSchedulerHandle(&scheduler).schedule(entity, refresh);
+        let _ = scheduler.sender.send(ScheduledGitStatusWake {
+            target: entity,
+            revision: refresh.revision,
+            due: refresh.due,
+            wake: refresh.wake.clone(),
+        });
     }
 }
 

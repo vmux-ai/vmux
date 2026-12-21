@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin};
@@ -7,11 +9,12 @@ use crate::event::{
     GitBranchFileSelectRequest, GitBranchPromptCloseRequest, GitBranchPromptOpenRequest,
     GitBranchSelectRequest, GitBranchSubmitRequest, GitCommitDraftRequest, GitCommitRequest,
     GitCommitSelectRequest, GitCommitSubmitRequest, GitCreateBranchRequest, GitDeleteBranchRequest,
-    GitDiscardFileRequest, GitFileSelectRequest, GitStashSelectRequest,
+    GitDiscardFileRequest, GitDiscardRequest, GitFileSelectRequest, GitStashSelectRequest,
 };
-use crate::state::{GitBranchPrompt, GitPageControllerState};
+use crate::state::{GitBranchCollection, GitBranchPrompt, GitPageControllerState, GitPanel};
 
 use super::super::state::GitState;
+use super::{ControllerBranchCatalog, SelectedBranchFile};
 
 pub(super) struct SelectionPlugin;
 
@@ -51,11 +54,24 @@ fn file_select_request(
     let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
+    let Some(repository) = state.snapshot.repository.as_ref() else {
         return;
     };
-    super::ControllerSelection(&mut controller)
-        .select_file(&trigger.event().payload.path_bytes, repository);
+    let Some(entry) = repository
+        .files
+        .iter()
+        .find(|entry| entry.path_bytes == trigger.event().payload.path_bytes)
+    else {
+        return;
+    };
+    controller.focused_panel = GitPanel::Files;
+    controller.selected_commit.clear();
+    controller.selected_path.clone_from(&entry.path);
+    controller.selected_path_bytes.clone_from(&entry.path_bytes);
+    controller.selected_abs_path = Path::new(&repository.repo_root)
+        .join(&entry.path)
+        .to_string_lossy()
+        .into_owned();
 }
 
 fn branch_file_select_request(
@@ -65,11 +81,12 @@ fn branch_file_select_request(
     let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    super::ControllerSelection(&mut controller).select_branch_file(
-        &trigger.event().payload.path_bytes,
-        &state.snapshot.branch_files,
-        &state.snapshot.branch_diff_paths,
-    );
+    let _ = SelectedBranchFile::from((
+        &mut *controller,
+        trigger.event().payload.path_bytes.as_slice(),
+        state.snapshot.branch_files.as_slice(),
+        state.snapshot.branch_diff_paths.as_slice(),
+    ));
 }
 
 fn select_branch_collection(
@@ -79,8 +96,7 @@ fn select_branch_collection(
     let Ok(mut controller) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    super::ControllerSelection(&mut controller)
-        .select_branch_collection(trigger.event().payload.collection);
+    controller.branch_collection = trigger.event().payload.collection;
 }
 
 fn branch_select_request(
@@ -90,11 +106,21 @@ fn branch_select_request(
     let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
+    let Some(repository) = state.snapshot.repository.as_ref() else {
         return;
     };
     let reference = &trigger.event().payload.reference;
-    super::ControllerSelection(&mut controller).select_branch(reference, repository);
+    if !ControllerBranchCatalog(repository)
+        .collection_contains(controller.branch_collection, reference)
+    {
+        return;
+    }
+    controller.focused_panel = GitPanel::Branches;
+    controller.selected_commit.clear();
+    controller.selected_branch.clone_from(reference);
+    controller.selected_branch_collection = controller.branch_collection;
+    controller.selected_branch_path.clear();
+    controller.selected_branch_path_bytes.clear();
 }
 
 fn branch_diff_select_request(
@@ -104,10 +130,16 @@ fn branch_diff_select_request(
     let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
+    let Some(repository) = state.snapshot.repository.as_ref() else {
         return;
     };
-    super::ControllerSelection(&mut controller).select_branch_diff(repository);
+    controller.branch_collection = GitBranchCollection::Local;
+    controller.selected_branch_collection = GitBranchCollection::Local;
+    controller.selected_branch.clone_from(&repository.branch);
+    controller.selected_branch_path.clear();
+    controller.selected_branch_path_bytes.clear();
+    controller.focused_panel = GitPanel::Branches;
+    controller.selected_commit.clear();
 }
 
 fn commit_select_request(
@@ -117,11 +149,15 @@ fn commit_select_request(
     let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
+    let Some(repository) = state.snapshot.repository.as_ref() else {
         return;
     };
-    super::ControllerSelection(&mut controller)
-        .select_commit(&trigger.event().payload.commit, repository);
+    let commit = &trigger.event().payload.commit;
+    if !repository.commits.iter().any(|entry| entry.sha == *commit) {
+        return;
+    }
+    controller.focused_panel = GitPanel::Commits;
+    controller.selected_commit.clone_from(commit);
 }
 
 fn stash_select_request(
@@ -131,11 +167,20 @@ fn stash_select_request(
     let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
+    let Some(repository) = state.snapshot.repository.as_ref() else {
         return;
     };
-    super::ControllerSelection(&mut controller)
-        .select_stash(&trigger.event().payload.reference, repository);
+    let reference = &trigger.event().payload.reference;
+    if !repository
+        .stashes
+        .iter()
+        .any(|entry| entry.reference == *reference)
+    {
+        return;
+    }
+    controller.focused_panel = GitPanel::Stash;
+    controller.selected_commit.clear();
+    controller.selected_stash.clone_from(reference);
 }
 
 fn discard_file_request(
@@ -147,16 +192,30 @@ fn discard_file_request(
     let Ok((state, mut controller)) = pages.get_mut(webview) else {
         return;
     };
-    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
+    let Some(repository) = state.snapshot.repository.as_ref() else {
         return;
     };
-    if let Some(payload) = super::ControllerHistory(&mut controller)
-        .discard_file(&trigger.event().payload.path_bytes, repository)
-    {
+    let Some(entry) = repository.files.iter().find(|entry| {
+        entry.path_bytes == trigger.event().payload.path_bytes && entry.can_discard()
+    }) else {
+        return;
+    };
+    controller.focused_panel = GitPanel::Files;
+    if controller.confirm_discard == entry.path_bytes {
+        controller.confirm_discard.clear();
         commands.trigger(UiEvent {
             page: webview,
-            payload,
+            payload: GitDiscardRequest {
+                repo_root: repository.repo_root.clone(),
+                path: Path::new(&repository.repo_root)
+                    .join(&entry.path)
+                    .to_string_lossy()
+                    .into_owned(),
+                path_bytes: entry.path_bytes.clone(),
+            },
         });
+    } else {
+        controller.confirm_discard.clone_from(&entry.path_bytes);
     }
 }
 
@@ -167,8 +226,8 @@ fn open_branch_prompt(
     let Ok(mut controller) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    super::ControllerUrl(&mut controller)
-        .open_branch_prompt(trigger.event().payload.prompt.clone());
+    controller.branch_prompt = Some(trigger.event().payload.prompt.clone());
+    controller.branch_draft.clear();
 }
 
 fn close_branch_prompt(

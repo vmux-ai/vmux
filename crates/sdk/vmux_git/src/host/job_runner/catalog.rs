@@ -13,7 +13,9 @@ use crate::state::{GitCatalogEntries, GitCatalogPatch, GitCatalogProgress, GitUi
 use super::super::job::CatalogJob;
 use super::super::read::SourceIdentity;
 use super::super::repository::{GitCatalogPage, GitCatalogSnapshot, GitRepository};
-use super::super::state::{GitCatalogRevision, GitState};
+use super::super::state::{
+    CatalogRevisionAccepts, CatalogRevisionFinished, GitCatalogRevision, GitState,
+};
 use super::start::PendingGitJobs;
 use super::work::{CatalogPageExec, CatalogSnapshotExec};
 use super::{FailureOutput, GitJob, GitJobRetired, GitJobRunning, JobPhaseSet};
@@ -69,13 +71,11 @@ pub(super) struct CatalogOutput {
     pub(super) result: Result<GitCatalogPage, GitOperationError>,
 }
 
-struct CatalogOutputMut<'a>(&'a mut CatalogOutput);
-
-impl CatalogOutputMut<'_> {
-    fn take_patch(&mut self, current: GitCatalogProgress) -> GitCatalogPatch {
-        let catalog = self.0.catalog;
-        let offset = u32::try_from(self.0.offset).unwrap_or(u32::MAX);
-        match &mut self.0.result {
+impl From<(&mut CatalogOutput, GitCatalogProgress)> for GitCatalogPatch {
+    fn from((output, current): (&mut CatalogOutput, GitCatalogProgress)) -> Self {
+        let catalog = output.catalog;
+        let offset = u32::try_from(output.offset).unwrap_or(u32::MAX);
+        match &mut output.result {
             Ok(page) => {
                 let (entries, has_more) = match page {
                     GitCatalogPage::LocalBranches(entries, has_more) => (
@@ -98,7 +98,7 @@ impl CatalogOutputMut<'_> {
                         *has_more,
                     ),
                 };
-                GitCatalogPatch {
+                Self {
                     catalog,
                     offset,
                     entries: Some(entries),
@@ -112,7 +112,7 @@ impl CatalogOutputMut<'_> {
                     message: None,
                 }
             }
-            Err(error) => GitCatalogPatch {
+            Err(error) => Self {
                 catalog,
                 offset,
                 entries: None,
@@ -145,9 +145,7 @@ fn deliver_outputs(
         let catalog = output.catalog;
         let offset = u32::try_from(output.offset).unwrap_or(u32::MAX);
         if state.snapshot.nonce != output.revision {
-            if super::super::state::GitCatalogRevisionMut(&mut revision)
-                .finish(catalog, output.generation)
-            {
+            if CatalogRevisionFinished::from((&mut *revision, catalog, output.generation)).0 {
                 let mut progress = state.snapshot.catalog(catalog);
                 progress.loading = false;
                 state
@@ -169,15 +167,13 @@ fn deliver_outputs(
             }
             continue;
         }
-        if !super::super::state::GitCatalogRevisionMut(&mut revision)
-            .finish(catalog, output.generation)
-        {
+        if !CatalogRevisionFinished::from((&mut *revision, catalog, output.generation)).0 {
             continue;
         }
         if output.result.is_ok() && state.snapshot.repository.is_none() {
             continue;
         }
-        let patch = CatalogOutputMut(&mut output).take_patch(state.snapshot.catalog(catalog));
+        let patch = GitCatalogPatch::from((&mut *output, state.snapshot.catalog(catalog)));
         state
             .bypass_change_detection()
             .snapshot
@@ -332,8 +328,7 @@ fn materialize_snapshots(
                             == PathIdentity::resolve(
                                 crate::core::repository::GitRepositoryOps(repository).path(),
                             )
-                        && super::super::state::GitCatalogRevisionOps(revision)
-                            .accepts(job.catalog, job.generation)
+                        && CatalogRevisionAccepts::from((revision, job.catalog, job.generation)).0
                 }) {
                     for (previous, snapshot) in &snapshots {
                         if snapshot.owner == owner.webview && snapshot.catalog == job.catalog {

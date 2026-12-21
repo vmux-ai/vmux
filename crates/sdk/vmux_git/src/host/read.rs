@@ -12,12 +12,9 @@ use super::repository::GitRepository;
 use super::runtime::{GitRuntime, GitTask};
 use crate::event::{GitOperationError, GitRepositorySnapshot};
 pub(super) use cache::Repositories;
-use cache::{REPOSITORY_READ_CAPACITY, RepositoryAlias, RepositoryRead, RepositoryReadCheck};
+use cache::{REPOSITORY_READ_CAPACITY, RepositoryAlias, RepositoryRead};
 pub use identity::SourceIdentity;
-pub(super) use identity::{
-    PageRepositorySource, PageRepositorySourceMut, PageRepositorySourceOps,
-    RepositoryRequestIdentity,
-};
+pub(super) use identity::{PageRepositorySource, RepositoryRequestIdentity, SourceMatch};
 
 mod cache;
 mod identity;
@@ -193,7 +190,10 @@ fn join(
         let mut selected = None;
         let mut waiting = false;
         for (read_entity, read, running) in &reads {
-            if RepositoryReadCheck(read).accepts(identity, discovery) {
+            if read.started >= identity.accepted
+                && read.source == discovery.source
+                && read.source.valid()
+            {
                 selected = Some(read_entity);
                 break;
             }

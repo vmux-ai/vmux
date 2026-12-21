@@ -12,9 +12,9 @@ use crate::state::{GitPageControllerState, GitPanel};
 use super::super::job::{DiffJob, DiffScope, GitForegroundRead};
 use super::super::job_runner::GitJob;
 use super::super::repository::{DiffSource, GitRepository};
-use super::super::state::{GitDiffRevealRanges, GitDiffRevealRangesMut, GitState};
+use super::super::state::{GitDiffRevealRanges, GitState};
 use super::super::status::{FileGit, FileGitOps, FileGitStates};
-use super::{BranchDiffCursor, BranchDiffCursorOps, BranchDiffs, GitDiffSource};
+use super::{BranchDiffCursor, BranchDiffs, GitDiffSource};
 
 pub(super) struct DiffRequestsPlugin;
 
@@ -36,17 +36,17 @@ impl Plugin for DiffRequestsPlugin {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct GitDiffTarget {
-    pub(super) repo_root: PathBuf,
-    pub(super) path: PathBuf,
-    pub(super) path_bytes: Vec<u8>,
-    pub(super) scope: DiffScope,
+pub(in crate::host) struct GitDiffTarget {
+    pub(in crate::host) repo_root: PathBuf,
+    pub(in crate::host) path: PathBuf,
+    pub(in crate::host) path_bytes: Vec<u8>,
+    pub(in crate::host) scope: DiffScope,
 }
 
 impl GitDiffTarget {
     pub(super) fn for_page(state: &GitState, controller: &GitPageControllerState) -> Option<Self> {
-        crate::host::state::GitStateOps(state).repository()?;
-        let repo_root = PathBuf::from(crate::host::state::GitStateOps(state).workspace());
+        state.snapshot.repository.as_ref()?;
+        let repo_root = PathBuf::from(&state.snapshot.workspace);
         if repo_root.as_os_str().is_empty() {
             return None;
         }
@@ -104,42 +104,29 @@ pub(in crate::host) struct PendingGitDiffSeek {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct FileDiffIdentity {
-    pub(super) document: u64,
-    pub(super) refresh: u64,
+pub(in crate::host) struct FileDiffIdentity {
+    pub(in crate::host) document: u64,
+    pub(in crate::host) refresh: u64,
 }
 
 #[derive(Component, Clone)]
 pub(in crate::host) struct GitDiffQuery {
-    pub(super) target: GitDiffTarget,
-    pub(super) generation: u64,
-    pub(super) revision: u64,
-    pub(super) file: Option<FileDiffIdentity>,
-    pub(super) page_revision: Option<u32>,
-    pub(super) cached_source: Option<DiffSource>,
-    pub(super) loading: bool,
+    pub(in crate::host) target: GitDiffTarget,
+    pub(in crate::host) generation: u64,
+    pub(in crate::host) revision: u64,
+    pub(in crate::host) file: Option<FileDiffIdentity>,
+    pub(in crate::host) page_revision: Option<u32>,
+    pub(in crate::host) cached_source: Option<DiffSource>,
+    pub(in crate::host) loading: bool,
 }
 
 #[derive(Component, Clone, Copy, Default)]
 pub(super) struct Generation(pub(super) u64);
 
-pub(super) struct GenerationMut<'a>(pub(super) &'a mut Generation);
-
-impl GenerationMut<'_> {
-    pub(super) fn observe(&mut self, value: u64) {
-        self.0.0 = self.0.0.max(value);
-    }
-
-    pub(super) fn advance(&mut self) -> u64 {
-        self.0.0 = self.0.0.wrapping_add(1).max(1);
-        self.0.0
-    }
-}
-
 #[derive(Component, Clone, Copy, Default)]
 pub(in crate::host) struct PrefetchBudget {
-    pub(super) batches: u8,
-    pub(super) rows: u32,
+    pub(in crate::host) batches: u8,
+    pub(in crate::host) rows: u32,
 }
 
 impl PrefetchBudget {
@@ -152,27 +139,6 @@ impl PrefetchBudget {
             batches: Self::BATCHES,
             rows: Self::ROWS,
         }
-    }
-}
-
-pub(in crate::host) struct PrefetchBudgetMut<'a>(pub(in crate::host) &'a mut PrefetchBudget);
-
-impl PrefetchBudgetMut<'_> {
-    fn arm(&mut self) {
-        if self.0.batches == 0 || self.0.rows == 0 {
-            self.restart();
-        }
-    }
-
-    pub(super) fn restart(&mut self) {
-        self.0.batches = PrefetchBudget::BATCHES;
-        self.0.rows = PrefetchBudget::ROWS;
-    }
-
-    pub(in crate::host) fn continue_after(&mut self, rows: u32) -> bool {
-        self.0.batches = self.0.batches.saturating_sub(1);
-        self.0.rows = self.0.rows.saturating_sub(rows);
-        self.0.batches > 0 && self.0.rows > 0
     }
 }
 
@@ -203,78 +169,21 @@ impl GitDiffQuery {
     }
 }
 
-pub(in crate::host) struct GitDiffQueryOps<'a>(pub(in crate::host) &'a GitDiffQuery);
-
-impl GitDiffQueryOps<'_> {
-    pub(in crate::host) fn accepts(&self, generation: u64) -> bool {
-        self.0.generation == generation
-    }
-
-    #[cfg(test)]
-    pub(in crate::host) fn is_loading(&self) -> bool {
-        self.0.loading
-    }
-
-    pub(in crate::host) fn parked(&self) -> GitDiffQuery {
-        let mut query = self.0.clone();
-        query.loading = false;
-        query
-    }
-
-    pub(in crate::host) fn accepts_file(&self, generation: u64, file: &FileGit) -> bool {
-        self.accepts(generation)
-            && self.0.file.is_some_and(|identity| {
-                FileGitOps(file).accepts(identity.document, identity.refresh)
-            })
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn diff_job(
-        &self,
-        branch_paths: Vec<Vec<u8>>,
-        document: Option<DiffSource>,
-        branch_source: PathBuf,
-        branch_merge_base: String,
-        branch_top_line: u32,
-        branch_has_more: bool,
-        top_line: u32,
-        content: Option<String>,
-    ) -> DiffJob {
-        DiffJob {
-            path: self.0.target.path.clone(),
-            scope: self.0.target.scope.clone(),
-            branch_paths,
-            cached_source: document.or_else(|| self.0.cached_source.clone()),
-            branch_source,
-            branch_merge_base,
-            branch_top_line,
-            branch_has_more,
-            generation: self.0.generation,
+impl From<(&GitDiffQuery, u32, Option<String>)> for DiffJob {
+    fn from((query, top_line, content): (&GitDiffQuery, u32, Option<String>)) -> Self {
+        Self {
+            path: query.target.path.clone(),
+            scope: query.target.scope.clone(),
+            branch_paths: Vec::new(),
+            cached_source: query.cached_source.clone(),
+            branch_source: PathBuf::new(),
+            branch_merge_base: String::new(),
+            branch_top_line: 0,
+            branch_has_more: false,
+            generation: query.generation,
             top_line,
             rows: PrefetchBudget::WINDOW_ROWS,
             content,
-        }
-    }
-}
-
-pub(in crate::host) struct GitDiffQueryMut<'a>(pub(in crate::host) &'a mut GitDiffQuery);
-
-impl GitDiffQueryMut<'_> {
-    pub(in crate::host) fn invalidate(&mut self) {
-        self.0.generation = self.0.generation.wrapping_add(1).max(1);
-        self.0.cached_source = None;
-        self.0.loading = false;
-    }
-
-    pub(in crate::host) fn complete_load(&mut self) -> u64 {
-        self.0.loading = false;
-        self.0.revision = self.0.revision.wrapping_add(1).max(1);
-        self.0.revision
-    }
-
-    pub(in crate::host) fn cache_source(&mut self, source: Option<DiffSource>, has_more: bool) {
-        if !self.0.target.scope.is_branch() {
-            self.0.cached_source = has_more.then_some(source).flatten();
         }
     }
 }
@@ -295,7 +204,7 @@ fn seed(
         return;
     };
     let mut generation = current.copied().unwrap_or_default();
-    GenerationMut(&mut generation).observe(query.generation);
+    generation.0 = generation.0.max(query.generation);
     commands.entity(entity).insert(generation);
 }
 
@@ -307,11 +216,14 @@ fn reveal(
     let request = &trigger.event().payload;
     let entity = trigger.event().page;
     if let Ok((state, mut revealed)) = states.get_mut(entity) {
-        GitDiffRevealRangesMut(&mut revealed).reveal(
+        if let Ok(next) = GitDiffRevealRanges::try_from((
+            &*revealed,
             state.snapshot.diff_viewport.as_ref(),
-            &state.snapshot.diff_rows,
+            state.snapshot.diff_rows.as_slice(),
             request,
-        );
+        )) {
+            *revealed = next;
+        }
         return;
     }
     files.reveal_diff(entity, request);
@@ -356,7 +268,11 @@ fn load_next(
         .filter(|source| source.dirty)
         .map(|source| source.content.clone());
     match budget {
-        Some(mut budget) => PrefetchBudgetMut(&mut budget).arm(),
+        Some(mut budget) => {
+            if budget.batches == 0 || budget.rows == 0 {
+                *budget = PrefetchBudget::fresh();
+            }
+        }
         None => {
             commands.entity(entity).insert(PrefetchBudget::fresh());
         }
@@ -390,7 +306,17 @@ fn seek(
     {
         return;
     }
-    let Some(path_bytes) = BranchDiffCursorOps(cursor).path_for_label(&request.path) else {
+    let mut path_bytes = None;
+    for index in 0..cursor.catalog.len() {
+        let Some(path) = cursor.catalog.path(index) else {
+            break;
+        };
+        if String::from_utf8_lossy(path) == request.path {
+            path_bytes = Some(path.to_vec());
+            break;
+        }
+    }
+    let Some(path_bytes) = path_bytes else {
         return;
     };
     if cursor.loaded.contains(&path_bytes) {

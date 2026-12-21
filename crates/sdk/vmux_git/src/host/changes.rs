@@ -35,8 +35,10 @@ impl MutationAuthority<'_, '_> {
             if state.snapshot.loading {
                 return None;
             }
-            return super::state::GitStateOps(state)
-                .repository()
+            return state
+                .snapshot
+                .repository
+                .as_ref()
                 .map(|repository| PathBuf::from(&repository.repo_root));
         }
         super::status::FileGitOps(self.files.get(entity).ok()?).repo_root()
@@ -93,7 +95,7 @@ impl MutationAuthority<'_, '_> {
             return (file_path == path).then_some((root, path));
         }
         let (state, controller) = self.pages.get(entity).ok()?;
-        let repository = crate::host::state::GitStateOps(state).repository()?;
+        let repository = state.snapshot.repository.as_ref()?;
         if let Some(entry) = repository.files.iter().find(|entry| {
             RepoEntryPath(&root)
                 .resolve(&RequestPath::new(&entry.path, &entry.path_bytes).resolve(&root))

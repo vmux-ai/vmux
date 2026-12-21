@@ -16,7 +16,7 @@ use crate::event::{
 
 use catalog::CatalogPage;
 #[cfg(feature = "host")]
-pub(crate) use catalog::{BranchFilesCatalog, BranchFilesPage, RepositorySummary};
+pub(crate) use catalog::{BranchFilesCatalog, RepositorySummary};
 pub(crate) use catalog::{GitCatalogPage, GitCatalogSnapshot};
 #[cfg(feature = "host")]
 pub(crate) use review_diff::DiffSource;

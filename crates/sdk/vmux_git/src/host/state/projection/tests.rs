@@ -30,28 +30,36 @@ fn diff_reveal_rejects_stale_or_non_gap_ranges() {
         reveal_start: 2,
         reveal_end: 8,
     }];
-    let mut revealed = GitDiffRevealRanges::default();
+    let revealed = GitDiffRevealRanges::default();
 
-    assert!(!GitDiffRevealRangesMut(&mut revealed).reveal(
-        Some(&viewport),
-        &rows,
-        &GitDiffRevealRequest {
-            generation: 2,
-            revision: 5,
-            start: 2,
-            end: 4,
-        },
-    ));
-    assert!(!GitDiffRevealRangesMut(&mut revealed).reveal(
-        Some(&viewport),
-        &rows,
-        &GitDiffRevealRequest {
-            generation: 3,
-            revision: 5,
-            start: 0,
-            end: 2,
-        },
-    ));
+    assert!(
+        GitDiffRevealRanges::try_from((
+            &revealed,
+            Some(&viewport),
+            rows.as_slice(),
+            &GitDiffRevealRequest {
+                generation: 2,
+                revision: 5,
+                start: 2,
+                end: 4,
+            },
+        ))
+        .is_err()
+    );
+    assert!(
+        GitDiffRevealRanges::try_from((
+            &revealed,
+            Some(&viewport),
+            rows.as_slice(),
+            &GitDiffRevealRequest {
+                generation: 3,
+                revision: 5,
+                start: 0,
+                end: 2,
+            },
+        ))
+        .is_err()
+    );
     assert!(revealed.0.is_empty());
 }
 
@@ -81,9 +89,29 @@ fn diff_reveal_merges_adjacent_ranges() {
         end,
     };
 
-    assert!(GitDiffRevealRangesMut(&mut revealed).reveal(Some(&viewport), &rows, &request(2, 4)));
-    assert!(GitDiffRevealRangesMut(&mut revealed).reveal(Some(&viewport), &rows, &request(4, 6)));
-    assert!(!GitDiffRevealRangesMut(&mut revealed).reveal(Some(&viewport), &rows, &request(3, 5)));
+    revealed = GitDiffRevealRanges::try_from((
+        &revealed,
+        Some(&viewport),
+        rows.as_slice(),
+        &request(2, 4),
+    ))
+    .unwrap();
+    revealed = GitDiffRevealRanges::try_from((
+        &revealed,
+        Some(&viewport),
+        rows.as_slice(),
+        &request(4, 6),
+    ))
+    .unwrap();
+    assert!(
+        GitDiffRevealRanges::try_from((
+            &revealed,
+            Some(&viewport),
+            rows.as_slice(),
+            &request(3, 5)
+        ))
+        .is_err()
+    );
     assert_eq!(revealed.0, [(2, 6)]);
 }
 
@@ -247,8 +275,8 @@ fn repository_switch_keeps_invalidated_diff_epochs() {
 
     let diff = app.world().get::<GitDiffQuery>(page).unwrap();
     let branch = app.world().get::<GitBranchFilesQuery>(page).unwrap();
-    assert!(!super::super::super::diff::GitDiffQueryOps(diff).accepts(7));
-    assert!(!super::super::super::diff::GitBranchFilesQueryOps(branch).accepts(11, "main"));
+    assert_ne!(diff.generation, 7);
+    assert!(branch.generation != 11 || branch.reference != "main");
     let controller = app.world().get::<GitPageControllerState>(page).unwrap();
     assert_eq!(controller.selected_commit, commit);
     assert_eq!(controller.focused_panel, crate::state::GitPanel::Commits);
@@ -382,10 +410,7 @@ fn inactive_git_page_queues_repository_work_until_activation() {
     app.update();
 
     let state = app.world().get::<GitState>(page).unwrap();
-    assert_eq!(
-        crate::host::state::GitStateOps(state).workspace(),
-        repo.path().to_string_lossy()
-    );
+    assert_eq!(state.snapshot.workspace, repo.path().to_string_lossy());
     assert!(state.snapshot.loading);
     assert!(!app.world().non_send::<GitWatch>().has_subscription(page));
     let mut jobs = app.world_mut().query::<&RepositoryJob>();

@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
@@ -14,7 +12,10 @@ use super::branch_files::GitBranchFilesQuery;
 use super::requests::{
     Generation, GitDiffQuery, GitDiffTarget, PendingGitDiff, PendingGitDiffSeek, PrefetchBudget,
 };
-use super::{BranchDiffCursor, BranchDiffPriority, BranchDiffs, DiffPhaseSet, GitDiffSource};
+use super::{
+    BranchDiffCursor, BranchDiffPriority, BranchDiffs, CursorBatchReady, DiffPhaseSet,
+    GitDiffSource,
+};
 
 pub(super) struct DiffSyncPlugin;
 
@@ -84,7 +85,7 @@ fn page_targets(
             commands.entity(entity).remove::<PageDiffState>();
             continue;
         };
-        let page_revision = crate::host::state::GitStateOps(&state).diff_revision();
+        let page_revision = state.snapshot.nonce;
         let target_changed = current.is_some_and(|current| current.target != target)
             || pending.is_some_and(|pending| pending.target != target);
         if target_changed {
@@ -98,11 +99,9 @@ fn page_targets(
         if let Some(reference) = target.scope.branch_reference()
             && branch_files.as_ref().is_none_or(|query| {
                 !query.ready
-                    || !super::GitBranchFilesQueryOps(query).current(
-                        &target.repo_root,
-                        reference,
-                        page_revision,
-                    )
+                    || query.repository != target.repo_root
+                    || query.reference != reference
+                    || query.page_revision != page_revision
             })
         {
             continue;
@@ -175,8 +174,8 @@ fn start_requests(
             continue;
         }
         let mut sequence = generations.get(entity).copied().unwrap_or_default();
-        super::requests::GenerationMut(&mut sequence).observe(generation);
-        generation = super::requests::GenerationMut(&mut sequence).advance();
+        sequence.0 = sequence.0.max(generation).wrapping_add(1).max(1);
+        generation = sequence.0;
         let target = pending.target.clone();
         let content = source
             .filter(|source| source.dirty)
@@ -192,16 +191,7 @@ fn start_requests(
             cached_source: None,
             loading: true,
         };
-        let mut job = super::GitDiffQueryOps(&query).diff_job(
-            Vec::new(),
-            None,
-            PathBuf::new(),
-            String::new(),
-            0,
-            false,
-            0,
-            content,
-        );
+        let mut job = DiffJob::from((&query, 0, content));
         let mut owner = commands.entity(entity);
         owner
             .remove::<(PendingGitDiff, PendingGitDiffSeek)>()
@@ -218,12 +208,7 @@ fn start_requests(
             {
                 priority.path = Some(controller.selected_branch_path_bytes.clone());
             }
-            let (paths, has_more) =
-                super::BranchDiffCursorMut(&mut cursor).take_initial(&mut priority);
-            job.branch_paths = paths;
-            job.branch_source = cursor.catalog.source().to_path_buf();
-            job.branch_merge_base = cursor.catalog.merge_base().to_string();
-            job.branch_has_more = has_more;
+            let _ = CursorBatchReady::from((&mut cursor, &mut priority, &mut job));
             owner.insert((cursor, priority));
         } else {
             owner.remove::<(BranchDiffCursor, BranchDiffPriority)>();
@@ -282,7 +267,7 @@ fn start_pending_seek(
             continue;
         };
         match budget {
-            Some(mut budget) => super::requests::PrefetchBudgetMut(&mut budget).restart(),
+            Some(mut budget) => *budget = PrefetchBudget::fresh(),
             None => {
                 commands.entity(entity).insert(PrefetchBudget::fresh());
             }

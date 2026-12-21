@@ -27,21 +27,31 @@ fn a_location_waits_for_the_catalog_and_applies_only_once() {
         ..Default::default()
     };
     let url = format!("git://repository#{}", crate::GitUrl::file_hash(b"late.rs"));
-    super::super::LocationCursorMut(&mut cursor).apply(&url, &state, &mut controller);
+    let _ =
+        super::super::AppliedLocation::from((&mut cursor, url.as_str(), &state, &mut controller));
     assert!(controller.selected_branch_path_bytes.is_empty());
     state.snapshot.branch_files_reference = "feature".to_string();
     state.snapshot.branch_diff_paths = vec!["late.rs".to_string(), "manual.rs".to_string()];
-    super::super::LocationCursorMut(&mut cursor).apply(&url, &state, &mut controller);
+    let _ =
+        super::super::AppliedLocation::from((&mut cursor, url.as_str(), &state, &mut controller));
     assert_eq!(controller.selected_branch_path_bytes, b"late.rs");
-    super::super::ControllerSelection(&mut controller).select_branch_file(
-        b"manual.rs",
-        &[],
-        &state.snapshot.branch_diff_paths,
-    );
-    super::super::LocationCursorMut(&mut cursor).apply(&url, &state, &mut controller);
+    let _ = super::super::SelectedBranchFile::from((
+        &mut controller,
+        b"manual.rs".as_slice(),
+        &[][..],
+        state.snapshot.branch_diff_paths.as_slice(),
+    ));
+    let _ =
+        super::super::AppliedLocation::from((&mut cursor, url.as_str(), &state, &mut controller));
     assert_eq!(controller.selected_branch_path_bytes, b"manual.rs");
-    super::super::LocationCursorMut(&mut cursor).apply("git://repository", &state, &mut controller);
-    super::super::LocationCursorMut(&mut cursor).apply(&url, &state, &mut controller);
+    let _ = super::super::AppliedLocation::from((
+        &mut cursor,
+        "git://repository",
+        &state,
+        &mut controller,
+    ));
+    let _ =
+        super::super::AppliedLocation::from((&mut cursor, url.as_str(), &state, &mut controller));
     assert_eq!(controller.selected_branch_path_bytes, b"late.rs");
 }
 
@@ -106,14 +116,12 @@ impl CommitSelectionFixture {
         let snapshot = &mut state.bypass_change_detection().snapshot;
         snapshot.repository.as_mut().unwrap().commits = commits;
         snapshot.commits.loaded = loaded;
-        crate::host::state::GitCatalogRevisionMut(
-            &mut self
-                .app
-                .world_mut()
-                .get_mut::<GitCatalogRevision>(self.page)
-                .unwrap(),
-        )
-        .advance();
+        let mut revision = self
+            .app
+            .world_mut()
+            .get_mut::<GitCatalogRevision>(self.page)
+            .unwrap();
+        revision.sequence = revision.sequence.wrapping_add(1).max(1);
         self.app.update();
     }
 
@@ -192,12 +200,13 @@ fn url_commit_selects_a_commit_without_locking_other_panels() {
     let mut controller = GitPageControllerState::default();
     let commit = "a".repeat(40);
 
-    super::super::ControllerUrl(&mut controller).apply_url_commit(Some(commit.clone()));
+    let _ = super::super::AppliedUrlCommit::from((&mut controller, Some(commit.clone())));
     assert_eq!(controller.focused_panel, GitPanel::Commits);
     assert_eq!(controller.selected_commit, commit);
 
-    super::super::ControllerUrl(&mut controller).select_panel(GitPanel::Files);
-    super::super::ControllerUrl(&mut controller).apply_url_commit(None);
+    controller.focused_panel = GitPanel::Files;
+    controller.selected_commit.clear();
+    let _ = super::super::AppliedUrlCommit::from((&mut controller, None));
     assert_eq!(controller.focused_panel, GitPanel::Files);
     assert!(controller.selected_commit.is_empty());
 }
@@ -206,14 +215,14 @@ fn url_commit_selects_a_commit_without_locking_other_panels() {
 fn automatic_commit_lookup_requires_a_complete_object_id() {
     let mut controller = GitPageControllerState::default();
 
-    super::super::ControllerUrl(&mut controller).apply_url_commit(Some("abc123".to_string()));
+    let _ = super::super::AppliedUrlCommit::from((&mut controller, Some("abc123".to_string())));
     assert!(controller.selected_commit.is_empty());
 
-    super::super::ControllerUrl(&mut controller).apply_url_commit(Some("a".repeat(40)));
-    assert!(super::super::ControllerView(&controller).selected_commit_is_object_id());
+    let _ = super::super::AppliedUrlCommit::from((&mut controller, Some("a".repeat(40))));
+    assert!(super::super::CommitObjectId::from(controller.selected_commit.as_str()).0);
 
-    super::super::ControllerUrl(&mut controller).apply_url_commit(Some("g".repeat(40)));
-    assert!(!super::super::ControllerView(&controller).selected_commit_is_object_id());
+    let _ = super::super::AppliedUrlCommit::from((&mut controller, Some("g".repeat(40))));
+    assert!(!super::super::CommitObjectId::from(controller.selected_commit.as_str()).0);
 }
 
 #[test]
@@ -255,16 +264,27 @@ fn repository_operations_are_disabled_during_revalidation() {
 
 #[test]
 fn browsing_branch_collections_preserves_the_selected_reference() {
-    let mut controller = GitPageControllerState {
-        selected_branch: "vmx-226-session-management".to_string(),
-        selected_branch_path: "crates/feature/vmux_session/src/ui.rs".to_string(),
-        selected_branch_path_bytes: b"crates/feature/vmux_session/src/ui.rs".to_vec(),
-        ..Default::default()
-    };
+    let mut app = App::new();
+    app.add_plugins(SelectionPlugin);
+    let page = app
+        .world_mut()
+        .spawn(GitPageControllerState {
+            selected_branch: "vmx-226-session-management".to_string(),
+            selected_branch_path: "crates/feature/vmux_session/src/ui.rs".to_string(),
+            selected_branch_path_bytes: b"crates/feature/vmux_session/src/ui.rs".to_vec(),
+            ..Default::default()
+        })
+        .id();
 
-    super::super::ControllerSelection(&mut controller)
-        .select_branch_collection(GitBranchCollection::Tags);
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: crate::event::GitBranchCollectionSelectRequest {
+            collection: GitBranchCollection::Tags,
+        },
+    });
+    app.update();
 
+    let controller = app.world().get::<GitPageControllerState>(page).unwrap();
     assert_eq!(controller.branch_collection, GitBranchCollection::Tags);
     assert_eq!(
         controller.selected_branch_collection,

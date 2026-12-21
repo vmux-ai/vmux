@@ -5,18 +5,16 @@ use std::time::Instant;
 
 use bevy_ecs::prelude::*;
 
-use super::scheduler::GitStatusRefresh;
-
 #[derive(Resource)]
 pub(super) struct GitStatusScheduler {
-    sender: mpsc::Sender<ScheduledGitStatusWake>,
+    pub(super) sender: mpsc::Sender<ScheduledGitStatusWake>,
 }
 
-struct ScheduledGitStatusWake {
-    target: Entity,
-    revision: u64,
-    due: Instant,
-    wake: Option<std::task::Waker>,
+pub(super) struct ScheduledGitStatusWake {
+    pub(super) target: Entity,
+    pub(super) revision: u64,
+    pub(super) due: Instant,
+    pub(super) wake: Option<std::task::Waker>,
 }
 
 impl PartialEq for ScheduledGitStatusWake {
@@ -47,25 +45,14 @@ impl Default for GitStatusScheduler {
         let (sender, receiver) = mpsc::channel();
         let _ = std::thread::Builder::new()
             .name("vmux-git-status-debounce".to_string())
-            .spawn(move || StatusSchedulerHandle::run(receiver));
+            .spawn(move || ScheduledGitStatusWake::run(receiver));
         Self { sender }
     }
 }
 
-pub(super) struct StatusSchedulerHandle<'a>(pub(super) &'a GitStatusScheduler);
-
-impl StatusSchedulerHandle<'_> {
-    pub(super) fn schedule(&self, target: Entity, refresh: &GitStatusRefresh) {
-        let _ = self.0.sender.send(ScheduledGitStatusWake {
-            target,
-            revision: refresh.revision,
-            due: refresh.due,
-            wake: refresh.wake.clone(),
-        });
-    }
-
-    fn run(receiver: mpsc::Receiver<ScheduledGitStatusWake>) {
-        let mut pending = BinaryHeap::<Reverse<ScheduledGitStatusWake>>::new();
+impl ScheduledGitStatusWake {
+    fn run(receiver: mpsc::Receiver<Self>) {
+        let mut pending = BinaryHeap::<Reverse<Self>>::new();
         let mut latest = HashMap::<Entity, u64>::new();
         loop {
             let received = match pending.peek() {

@@ -125,9 +125,12 @@ impl FileGitStates<'_, '_> {
         generation: u64,
         query: &super::diff::GitDiffQuery,
     ) -> bool {
-        self.files
-            .get(entity)
-            .is_ok_and(|file| super::diff::GitDiffQueryOps(query).accepts_file(generation, file))
+        query.generation == generation
+            && self.files.get(entity).is_ok_and(|file| {
+                query
+                    .file
+                    .is_some_and(|id| FileGitOps(file).accepts(id.document, id.refresh))
+            })
     }
 
     pub(super) fn schedule(
@@ -170,15 +173,13 @@ impl FileGitStates<'_, '_> {
                 | FileStatus::Deleted
         );
         file.state.branch = event.branch;
-        if repository_changed
-            || branch_changed
-            || !file.state.branches.is_empty()
-                && !file
-                    .state
-                    .branches
-                    .iter()
-                    .any(|branch| branch.name == file.state.branch)
-        {
+        let stale_branch = !file.state.branches.is_empty()
+            && !file
+                .state
+                .branches
+                .iter()
+                .any(|b| b.name == file.state.branch);
+        if repository_changed || branch_changed || stale_branch {
             file.state.branches.clear();
             file.state.branches_loaded = false;
             file.state.branches_loading = false;
@@ -265,15 +266,16 @@ impl FileGitStates<'_, '_> {
         let Ok(mut file) = self.files.get_mut(entity) else {
             return false;
         };
-        let file = &mut *file;
-        if !super::state::GitDiffRevealRangesMut(&mut file.revealed_diff).reveal(
+        let Ok(next) = super::state::GitDiffRevealRanges::try_from((
+            &file.revealed_diff,
             file.state.diff_viewport.as_ref(),
-            &file.state.diff_rows,
+            file.state.diff_rows.as_slice(),
             request,
-        ) {
+        )) else {
             return false;
-        }
-        Self::project_diff(file);
+        };
+        file.revealed_diff = next;
+        Self::project_diff(&mut file);
         true
     }
 
@@ -319,9 +321,20 @@ impl FileGitStates<'_, '_> {
     }
 
     fn project_diff(file: &mut FileGit) {
-        let Some(viewport) = file.state.diff_viewport.as_ref() else {
-            file.state.diff_rows.clear();
-            return;
+        file.state.diff_rows = ProjectedFileDiff::from((
+            file.state.diff_viewport.as_ref(),
+            file.revealed_diff.0.as_slice(),
+        ))
+        .0;
+    }
+}
+
+struct ProjectedFileDiff(Vec<GitDiffRow>);
+
+impl From<(Option<&GitDiffViewport>, &[(usize, usize)])> for ProjectedFileDiff {
+    fn from((viewport, revealed): (Option<&GitDiffViewport>, &[(usize, usize)])) -> Self {
+        let Some(viewport) = viewport else {
+            return Self(Vec::new());
         };
         let lines = &viewport.lines;
         let mut visible = vec![false; lines.len()];
@@ -333,14 +346,13 @@ impl FileGitStates<'_, '_> {
             let end = (index + FileGit::DIFF_CONTEXT_LINES + 1).min(lines.len());
             visible[start..end].fill(true);
         }
-        for (start, end) in &file.revealed_diff.0 {
+        for (start, end) in revealed {
             let start = (*start).min(lines.len());
             let end = (*end).min(lines.len());
             if start < end {
                 visible[start..end].fill(true);
             }
         }
-
         let mut rows = Vec::new();
         let mut index = 0;
         while index < lines.len() {
@@ -369,7 +381,7 @@ impl FileGitStates<'_, '_> {
                 reveal_end: reveal_end as u32,
             });
         }
-        file.state.diff_rows = rows;
+        Self(rows)
     }
 }
 

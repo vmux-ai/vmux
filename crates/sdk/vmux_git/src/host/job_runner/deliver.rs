@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationCompleted;
 
-use crate::event::{GitDiffNextRequest, GitOperationError};
+use crate::event::{GitDiffNextRequest, GitDiffViewport, GitOperationError};
 use crate::state::{
     GitBranchFilesPagePatch, GitBranchFilesPatch, GitPageControllerState, GitPanel, GitUiState,
 };
@@ -90,9 +90,11 @@ fn repository_outputs(
             Ok(event) => {
                 if let Some(source) = source {
                     let mut source = source.clone();
-                    if let Ok(previous) = sources.get(webview) {
-                        super::super::read::PageRepositorySourceMut(&mut source)
-                            .preserve_request(previous);
+                    if let Ok(previous) = sources.get(webview)
+                        && source.root == previous.root
+                    {
+                        source.requested.clone_from(&previous.requested);
+                        source.request.clone_from(&previous.request);
                     }
                     commands.entity(webview).insert(source);
                 }
@@ -156,12 +158,14 @@ fn diff_outputs(
             continue;
         };
         let succeeded = output.viewport.error.is_empty();
-        let mut event = super::DiffOutputMut(&mut output).take_viewport();
-        if !super::super::diff::GitDiffQueryOps(&query).accepts(event.generation) {
+        let mut event = GitDiffViewport::from(&mut *output);
+        if query.generation != event.generation {
             commands.entity(entity).despawn();
             continue;
         }
-        event.revision = super::super::diff::GitDiffQueryMut(&mut query).complete_load();
+        query.loading = false;
+        query.revision = query.revision.wrapping_add(1).max(1);
+        event.revision = query.revision;
         let next_request = GitDiffNextRequest {
             generation: event.generation,
             revision: event.revision,
@@ -183,16 +187,16 @@ fn diff_outputs(
                 event.total_lines = event.first_line;
             }
         }
-        super::super::diff::GitDiffQueryMut(&mut query)
-            .cache_source(output.source.clone(), event.has_more);
+        if !query.target.scope.is_branch() {
+            query.cached_source = event.has_more.then_some(output.source.clone()).flatten();
+        }
         if let Ok((mut view, mut revealed, mut projection)) = views.get_mut(webview) {
             if view.snapshot.can_append_diff(&event) {
                 let snapshot = &mut view.bypass_change_detection().snapshot;
                 let append = snapshot
                     .append_diff_patch(event, &revealed.0)
                     .expect("appendability was checked");
-                super::super::state::DiffProjectionMut(&mut projection)
-                    .capture(snapshot, &revealed.0);
+                *projection = GitDiffProjectionState::from((&*snapshot, revealed.0.as_slice()));
                 commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
                     webview, &append,
                 ));
@@ -205,7 +209,9 @@ fn diff_outputs(
                 && branch_has_more
                 && succeeded
                 && budget.is_some_and(|mut budget| {
-                    super::super::diff::PrefetchBudgetMut(&mut budget).continue_after(loaded_lines)
+                    budget.batches = budget.batches.saturating_sub(1);
+                    budget.rows = budget.rows.saturating_sub(loaded_lines);
+                    budget.batches > 0 && budget.rows > 0
                 })
             {
                 commands.trigger(vmux_ecs::UiEvent {
@@ -238,9 +244,7 @@ fn branch_files_outputs(
             commands.entity(entity).despawn();
             continue;
         };
-        if !super::super::diff::GitBranchFilesQueryOps(&query)
-            .accepts(output.generation, &output.reference)
-        {
+        if query.generation != output.generation || query.reference != output.reference {
             commands.entity(entity).despawn();
             continue;
         }
@@ -253,8 +257,9 @@ fn branch_files_outputs(
             Ok(catalog) => {
                 let base_ref = catalog.base_ref().to_string();
                 let diff_paths = catalog.path_labels();
-                let page = super::super::diff::GitBranchFilesQueryMut(&mut query)
-                    .replace(std::mem::take(catalog));
+                query.catalog = std::mem::take(catalog);
+                query.ready = true;
+                let page = query.catalog.page(0, GitBranchFilesQuery::PAGE_SIZE);
                 GitBranchFilesPatch {
                     reference: reference.clone(),
                     base_ref: Some(base_ref),
@@ -286,7 +291,7 @@ fn branch_files_outputs(
             .bypass_change_detection()
             .snapshot
             .apply_branch_files_patch(&patch);
-        super::super::state::GitCatalogRevisionMut(&mut revision).advance();
+        revision.sequence = revision.sequence.wrapping_add(1).max(1);
         commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
             job.webview,
             &patch,
@@ -455,16 +460,17 @@ fn failure_outputs(
                 states.fail_catalog(job.webview, catalog.catalog, catalog.generation, &output.0);
             } else if let Some(branch_files) = branch_files
                 && branch_queries.get(job.webview).is_ok_and(|query| {
-                    super::super::diff::GitBranchFilesQueryOps(query)
-                        .accepts(branch_files.generation, &branch_files.reference)
+                    query.generation == branch_files.generation
+                        && query.reference == branch_files.reference
                 })
             {
                 states.fail_branch_files(job.webview, &output.0);
             } else if let Some(diff) = diff
                 && let Ok(mut query) = diff_queries.get_mut(job.webview)
-                && super::super::diff::GitDiffQueryOps(&query).accepts(diff.generation)
+                && query.generation == diff.generation
             {
-                super::super::diff::GitDiffQueryMut(&mut query).complete_load();
+                query.loading = false;
+                query.revision = query.revision.wrapping_add(1).max(1);
                 states.fail_diff(job.webview, diff.generation, &output.0);
             } else if catalog.is_none() && branch_files.is_none() && diff.is_none() {
                 states.apply_error(job.webview, &output.0);
@@ -486,7 +492,8 @@ fn failure_outputs(
                 && let Ok(mut query) = diff_queries.get_mut(job.webview)
                 && files.accepts_diff(job.webview, diff.generation, &query)
             {
-                super::super::diff::GitDiffQueryMut(&mut query).complete_load();
+                query.loading = false;
+                query.revision = query.revision.wrapping_add(1).max(1);
                 files.fail_diff(job.webview, diff.generation, output.0.message.clone());
             } else if diff.is_none() {
                 files.apply_error(job.webview, output.0.message.clone());
@@ -505,7 +512,6 @@ mod tests {
 
     use super::*;
     use crate::event::GitRepositorySnapshot;
-    use crate::host::diff::GitDiffQueryOps;
     use crate::host::job::DiffScope;
 
     #[test]
@@ -572,7 +578,7 @@ mod tests {
 
         app.update();
 
-        assert!(!GitDiffQueryOps(app.world().get::<GitDiffQuery>(page).unwrap()).is_loading());
+        assert!(!app.world().get::<GitDiffQuery>(page).unwrap().loading);
         assert!(
             app.world()
                 .get::<GitPageControllerState>(page)

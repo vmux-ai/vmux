@@ -214,7 +214,7 @@ fn repository_received(
     let path = &request.working_directory;
     let page_url = &request.page_url;
     if states.repository_loaded_at(webview, path) || states.repository_loading_at(webview, path) {
-        if super::ControllerUrl(&mut controller).apply_url(page_url) {
+        if super::AppliedControllerUrl::from((&mut *controller, page_url.as_str())).0 {
             states.clear_diff(webview);
             commands.entity(webview).remove::<RepositoryDiffClear>();
         }
@@ -223,7 +223,10 @@ fn repository_received(
     match cache.restore(path) {
         Some((cached_entity, mut cached, source, diff, branch_files)) => {
             let changed_selection =
-                super::super::state::CachedGitPageMut(&mut cached).apply_url(page_url);
+                super::AppliedControllerUrl::from((&mut cached.controller, page_url.as_str())).0;
+            if changed_selection {
+                cached.snapshot.clear_diff();
+            }
             let CachedGitPage {
                 snapshot,
                 controller: cached_controller,
@@ -272,7 +275,7 @@ fn repository_received(
             };
             commands.entity(webview).remove::<PageRepositorySource>();
             *controller = GitPageControllerState::for_repository(String::new());
-            super::ControllerUrl(&mut controller).apply_url(page_url);
+            let _ = super::AppliedControllerUrl::from((&mut *controller, page_url.as_str()));
             commands.entity(webview).insert(PendingRepositoryProbe {
                 path: path.clone(),
                 source: request.source.clone(),
@@ -435,15 +438,15 @@ fn deliver_repository_probes(
         let Ok((state, controller, revision)) = states.get(probe.owner) else {
             continue;
         };
-        if crate::host::state::GitStateOps(state).workspace() != probe.path
+        if state.snapshot.workspace != probe.path
             || revision.0 != probe.revision
             || !probe.source.matches(Path::new(&probe.path))
         {
             continue;
         }
         if present.0 {
-            let selected_commit = super::ControllerView(controller)
-                .selected_commit_is_object_id()
+            let selected_commit = super::CommitObjectId::from(controller.selected_commit.as_str())
+                .0
                 .then(|| controller.selected_commit.clone());
             commands.trigger(UiEvent {
                 page: probe.owner,

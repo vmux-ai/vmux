@@ -266,23 +266,14 @@ fn repository_matches_requested_path_and_discovered_root_only() {
         },
     };
 
-    assert!(
-        crate::host::state::GitStateOps(&state).repository_matches("/tmp/repository/./project")
-    );
-    assert!(crate::host::state::GitStateOps(&state).repository_matches("/tmp/repository"));
-    assert!(!crate::host::state::GitStateOps(&state).repository_matches("/tmp/repository/other"));
+    assert!(WorkspaceMatch::from((&state.snapshot, "/tmp/repository/./project")).0);
+    assert!(WorkspaceMatch::from((&state.snapshot, "/tmp/repository")).0);
+    assert!(!WorkspaceMatch::from((&state.snapshot, "/tmp/repository/other")).0);
 }
 
 #[test]
 fn workspace_reset_preserves_the_repository_epoch() {
-    let mut state = GitState {
-        snapshot: GitPageSnapshot {
-            nonce: 7,
-            ..Default::default()
-        },
-    };
-
-    crate::host::state::GitStateMut(&mut state).reset_workspace("/tmp/repository".to_string());
+    let mut state = GitState::from(("/tmp/repository".to_string(), 7));
     state
         .snapshot
         .begin_repository(&GitRepositoryRequest::at("/tmp/repository"));
@@ -292,32 +283,45 @@ fn workspace_reset_preserves_the_repository_epoch() {
 
 #[test]
 fn workspace_reset_is_already_loading_before_repository_summary_arrives() {
-    let mut state = GitState::default();
-    crate::host::state::GitStateMut(&mut state).reset_workspace("/tmp/repository".to_string());
+    let mut app = App::new();
+    let page = app.world_mut().spawn(GitState::default()).id();
+    let mut system = bevy_ecs::system::SystemState::<GitStates>::new(app.world_mut());
+    let mut states = system.get_mut(app.world_mut()).unwrap();
+    states.reset(page, "/tmp/repository".to_string());
 
-    assert!(crate::host::state::GitStateOps(&state).repository_loading_at("/tmp/repository"));
+    assert!(states.repository_loading_at(page, "/tmp/repository"));
 }
 
 #[test]
 fn workspace_reset_does_not_coalesce_the_first_repository_request() {
-    let mut state = GitState::default();
-    crate::host::state::GitStateMut(&mut state).reset_workspace("/tmp/repository".to_string());
+    let mut app = App::new();
+    let page = app.world_mut().spawn(GitState::default()).id();
+    let mut system = bevy_ecs::system::SystemState::<GitStates>::new(app.world_mut());
+    let mut states = system.get_mut(app.world_mut()).unwrap();
+    states.reset(page, "/tmp/repository".to_string());
     let request = GitRepositoryRequest::at("/tmp/repository");
 
-    assert!(!crate::host::state::GitStateOps(&state).repository_loading_request(&request));
+    assert!(!states.repository_loading_request(page, &request));
 }
 
 #[test]
 fn cached_repository_keeps_the_page_renderable_while_refreshing() {
     let request = GitRepositoryRequest::at("/tmp/repository");
+    let mut app = App::new();
     let mut state = GitState::default();
     state.snapshot.begin_repository(&request);
     let nonce = state.snapshot.nonce;
+    let page = app.world_mut().spawn(state).id();
     let mut repository = GitRepositorySnapshot::loading(&request);
     repository.branch = "main".to_string();
 
-    crate::host::state::GitStateMut(&mut state).prime_repository(repository);
+    let mut system = bevy_ecs::system::SystemState::<GitStates>::new(app.world_mut());
+    system
+        .get_mut(app.world_mut())
+        .unwrap()
+        .prime_repository(page, repository);
 
+    let state = app.world().get::<GitState>(page).unwrap();
     assert_eq!(state.snapshot.nonce, nonce);
     assert!(state.snapshot.loading);
     assert_eq!(
@@ -352,7 +356,7 @@ fn repository_status_refresh_advances_diff_epoch_and_preserves_loaded_catalogs()
     };
     let next = GitRepositorySnapshot::load_summary(repo.path()).unwrap();
 
-    crate::host::state::GitStateMut(&mut state).replace_repository(next.snapshot, false);
+    let _ = GitRepositoryPatch::from((&mut state.snapshot, next.snapshot, false));
 
     assert_eq!(state.snapshot.nonce, 8);
     assert!(state.snapshot.local_branches.loaded);
@@ -380,7 +384,7 @@ fn repository_ref_refresh_preserves_initialized_catalogs() {
     };
     let next = GitRepositorySnapshot::load_summary(repo.path()).unwrap();
 
-    crate::host::state::GitStateMut(&mut state).replace_repository(next.snapshot, true);
+    let _ = GitRepositoryPatch::from((&mut state.snapshot, next.snapshot, true));
 
     assert!(!state.snapshot.local_branches.loaded);
     assert!(state.snapshot.local_branches.initialized);

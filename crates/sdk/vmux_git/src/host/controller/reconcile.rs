@@ -53,7 +53,12 @@ fn apply_location(
         {
             continue;
         }
-        super::LocationCursorMut(&mut cursor).apply(&metadata.url, state, &mut controller);
+        let _ = super::AppliedLocation::from((
+            &mut *cursor,
+            metadata.url.as_str(),
+            state,
+            &mut *controller,
+        ));
     }
 }
 
@@ -96,7 +101,7 @@ type Sources<'w, 's> = Query<
 
 fn reconcile(mut pages: Sources) {
     for (state, _, mut controller) in &mut pages {
-        let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
+        let Some(repository) = state.snapshot.repository.as_ref() else {
             continue;
         };
         let mut next = controller.clone();
@@ -121,7 +126,7 @@ fn reconcile(mut pages: Sources) {
             .unwrap_or_default();
         if state.snapshot.commits.loaded
             && !state.snapshot.commits.has_more
-            && !super::ControllerView(&next).selected_commit_is_object_id()
+            && !super::CommitObjectId::from(next.selected_commit.as_str()).0
             && !repository
                 .commits
                 .iter()
@@ -129,8 +134,7 @@ fn reconcile(mut pages: Sources) {
         {
             next.selected_commit.clear();
         }
-        super::ControllerReconcile(&mut next)
-            .reconcile_branch_selection(repository, &state.snapshot);
+        let _ = super::ReconciledBranchSelection::from((&mut next, repository, &state.snapshot));
         if state.snapshot.stashes.loaded {
             next.selected_stash = repository
                 .stashes
@@ -170,13 +174,16 @@ fn select_default(mut pages: DefaultCommitPages) {
         if state.snapshot.loading || !state.snapshot.commits.loaded {
             continue;
         }
-        let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
+        if controller.focused_panel != GitPanel::Commits || !controller.selected_commit.is_empty() {
+            continue;
+        }
+        let Some(repository) = state.snapshot.repository.as_ref() else {
             continue;
         };
-        let Some(commit) = super::ControllerView(&controller).default_commit(repository) else {
+        let Some(commit) = repository.commits.first() else {
             continue;
         };
-        super::ControllerSelection(&mut controller).select_commit(commit, repository);
+        controller.selected_commit.clone_from(&commit.sha);
     }
 }
 
@@ -217,7 +224,7 @@ fn operations(mut pages: OperationPages) {
             }
             continue;
         }
-        let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
+        let Some(repository) = state.snapshot.repository.as_ref() else {
             if controller.operations != GitOperationEligibility::default() {
                 controller.operations = GitOperationEligibility::default();
             }
@@ -296,7 +303,7 @@ fn sync_url(
         if !crate::GitUrl::is_page(&page.url) {
             continue;
         }
-        let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
+        let Some(repository) = state.snapshot.repository.as_ref() else {
             continue;
         };
         let selection = match controller.focused_panel {

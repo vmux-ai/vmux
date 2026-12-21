@@ -226,11 +226,7 @@ fn a_retargeted_requested_alias_cannot_publish_another_repository() {
         let state = pages.0.world().get::<GitState>(page).unwrap();
         if !state.snapshot.loading {
             assert_eq!(state.snapshot.message, "Git repository source changed");
-            assert!(
-                crate::host::state::GitStateOps(state)
-                    .repository()
-                    .is_none()
-            );
+            assert!(state.snapshot.repository.is_none());
             break;
         }
         assert!(Instant::now() < deadline);
@@ -337,7 +333,7 @@ fn a_nested_repository_read_primes_a_new_root_request() {
     pages.0.world_mut().flush();
     let state = pages.0.world().get::<GitState>(page).unwrap();
     assert!(state.snapshot.loading);
-    let repository = crate::host::state::GitStateOps(state).repository().unwrap();
+    let repository = state.snapshot.repository.as_ref().unwrap();
     assert_eq!(repository.branch, "main");
     assert!(
         repository
@@ -380,11 +376,7 @@ fn a_replaced_discovered_git_marker_refuses_read_admission() {
     let state = pages.0.world().get::<GitState>(page).unwrap();
     assert!(!state.snapshot.loading);
     assert_eq!(state.snapshot.message, "Git repository source changed");
-    assert!(
-        crate::host::state::GitStateOps(state)
-            .repository()
-            .is_none()
-    );
+    assert!(state.snapshot.repository.is_none());
 }
 
 #[cfg(unix)]
@@ -414,11 +406,7 @@ fn a_changed_context_source_is_refused_before_probe_admission() {
     let state = pages.0.world().get::<GitState>(page).unwrap();
     assert!(!state.snapshot.loading);
     assert_eq!(state.snapshot.message, "Git repository source changed");
-    assert!(
-        crate::host::state::GitStateOps(state)
-            .repository()
-            .is_none()
-    );
+    assert!(state.snapshot.repository.is_none());
 }
 
 #[test]

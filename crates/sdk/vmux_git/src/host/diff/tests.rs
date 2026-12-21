@@ -47,11 +47,10 @@ impl BranchReads {
     fn with_paths(paths: Vec<Vec<u8>>, seed_partial_first: bool) -> Self {
         let catalog = BranchFilesCatalog::for_paths(paths);
         let mut cursor = BranchDiffCursor::new(catalog.clone());
-        let mut priority = BranchDiffPriority::default();
+        let priority = BranchDiffPriority::default();
         let mut first_paths = Vec::new();
         if seed_partial_first {
-            let (initial, _) = super::BranchDiffCursorMut(&mut cursor).take_initial(&mut priority);
-            first_paths = initial;
+            let _ = super::CursorBatchReady::from((&mut cursor, &mut first_paths));
         }
         let mut query = GitDiffQuery::for_test(1);
         query.target.path = PathBuf::new();

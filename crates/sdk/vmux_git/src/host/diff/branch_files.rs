@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -11,7 +11,7 @@ use crate::state::{
 
 use super::super::job::{BranchFilesJob, GitForegroundRead};
 use super::super::job_runner::{GitJob, QueuedGitJobs};
-use super::super::repository::{BranchFilesCatalog, BranchFilesPage, GitRepository};
+use super::super::repository::{BranchFilesCatalog, GitRepository};
 use super::super::state::GitState;
 use super::{BranchDiffContinuationOf, BranchDiffCursor, DiffPhaseSet};
 
@@ -32,16 +32,16 @@ impl Plugin for BranchFilesPlugin {
 
 #[derive(Component, Clone)]
 pub(in crate::host) struct GitBranchFilesQuery {
-    pub(super) repository: PathBuf,
-    pub(super) reference: String,
-    pub(super) generation: u64,
-    pub(super) page_revision: u32,
-    pub(super) catalog: BranchFilesCatalog,
-    pub(super) ready: bool,
+    pub(in crate::host) repository: PathBuf,
+    pub(in crate::host) reference: String,
+    pub(in crate::host) generation: u64,
+    pub(in crate::host) page_revision: u32,
+    pub(in crate::host) catalog: BranchFilesCatalog,
+    pub(in crate::host) ready: bool,
 }
 
 impl GitBranchFilesQuery {
-    const PAGE_SIZE: usize = 80;
+    pub(in crate::host) const PAGE_SIZE: usize = 80;
 
     #[cfg(test)]
     pub(in crate::host) fn for_test(generation: u64) -> Self {
@@ -53,41 +53,6 @@ impl GitBranchFilesQuery {
             catalog: BranchFilesCatalog::default(),
             ready: false,
         }
-    }
-}
-
-pub(in crate::host) struct GitBranchFilesQueryOps<'a>(pub(in crate::host) &'a GitBranchFilesQuery);
-
-impl GitBranchFilesQueryOps<'_> {
-    pub(in crate::host) fn accepts(&self, generation: u64, reference: &str) -> bool {
-        self.0.generation == generation && self.0.reference == reference
-    }
-
-    pub(super) fn current(&self, repository: &Path, reference: &str, page_revision: u32) -> bool {
-        self.0.repository == repository
-            && self.0.reference == reference
-            && self.0.page_revision == page_revision
-    }
-
-    fn next(&self, offset: usize) -> BranchFilesPage {
-        self.0.catalog.page(offset, GitBranchFilesQuery::PAGE_SIZE)
-    }
-}
-
-pub(in crate::host) struct GitBranchFilesQueryMut<'a>(
-    pub(in crate::host) &'a mut GitBranchFilesQuery,
-);
-
-impl GitBranchFilesQueryMut<'_> {
-    pub(in crate::host) fn invalidate(&mut self) {
-        self.0.generation = self.0.generation.wrapping_add(1).max(1);
-        self.0.ready = false;
-    }
-
-    pub(in crate::host) fn replace(&mut self, catalog: BranchFilesCatalog) -> BranchFilesPage {
-        self.0.catalog = catalog;
-        self.0.ready = true;
-        self.0.catalog.page(0, GitBranchFilesQuery::PAGE_SIZE)
     }
 }
 
@@ -118,17 +83,15 @@ fn sync(
         if controller.focused_panel != GitPanel::Branches || controller.selected_branch.is_empty() {
             continue;
         }
-        let repo_root = PathBuf::from(crate::host::state::GitStateOps(&state).workspace());
+        let repo_root = PathBuf::from(&state.snapshot.workspace);
         if repo_root.as_os_str().is_empty() {
             continue;
         }
-        let page_revision = crate::host::state::GitStateOps(&state).diff_revision();
+        let page_revision = state.snapshot.nonce;
         if current.is_some_and(|current| {
-            GitBranchFilesQueryOps(current).current(
-                &repo_root,
-                &controller.selected_branch,
-                page_revision,
-            )
+            current.repository == repo_root
+                && current.reference == controller.selected_branch
+                && current.page_revision == page_revision
         }) {
             continue;
         }
@@ -194,7 +157,7 @@ fn load_next(
         return;
     }
     let offset = state.snapshot.branch_files.len();
-    let page = GitBranchFilesQueryOps(&query).next(offset);
+    let page = query.catalog.page(offset, GitBranchFilesQuery::PAGE_SIZE);
     let patch = GitBranchFilesPatch {
         reference: query.reference.clone(),
         base_ref: None,
