@@ -65,6 +65,8 @@ mod sdk_product_gating;
 mod sdk_publish;
 #[path = "conventions/storage_layout.rs"]
 mod storage_layout;
+#[path = "conventions/system_composability.rs"]
+mod system_composability;
 #[path = "conventions/system_set_boundaries.rs"]
 mod system_set_boundaries;
 #[path = "conventions/tui_boundaries.rs"]
