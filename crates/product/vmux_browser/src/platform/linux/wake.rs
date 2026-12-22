@@ -20,7 +20,7 @@ impl Plugin for WakePlatformPlugin {
         let policy = LinuxPresentationPolicy::from(&env);
         app.insert_resource(LinuxPresentationState(policy))
             .init_resource::<LinuxWakeState>()
-            .add_systems(Last, sync_wake_policy.before(crate::input::PointerSendSet));
+            .add_systems(Last, sync_policy.before(crate::input::PointerSendSet));
     }
 }
 
@@ -32,7 +32,7 @@ struct LinuxWakeState {
     last_interval_ms: u64,
 }
 
-fn sync_wake_policy(
+fn sync_policy(
     presentation: Res<LinuxPresentationState>,
     focused_window: vmux_layout::window::FocusedWindow,
     pending_replies: Query<(), With<CefResponseHandle>>,
@@ -44,7 +44,7 @@ fn sync_wake_policy(
     let pending = !pending_replies.is_empty();
     let interacting = interactions
         .iter()
-        .any(|interaction| crate::input::RecentInteraction::is_active(interaction));
+        .any(crate::input::RecentInteraction::is_active);
     let interval = LinuxWakeInterval::from(LinuxWakeInput {
         display_server: presentation.0.display_server,
         window_focused: focused_window.entity().is_some(),

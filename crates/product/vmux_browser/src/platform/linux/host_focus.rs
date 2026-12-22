@@ -9,7 +9,7 @@ pub(super) struct HostFocusPlatformPlugin;
 
 impl Plugin for HostFocusPlatformPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Last, (initialize, sync_focus).chain());
+        app.add_systems(Last, (initialize, apply_winit).chain());
     }
 }
 
@@ -27,7 +27,7 @@ fn initialize(
     }
 }
 
-fn sync_focus(
+fn apply_winit(
     intent: Single<&HostFocusIntent>,
     focused_window: vmux_layout::window::FocusedWindow,
     active_popups: Query<(), (With<PopupWebview>, With<PopupPresented>)>,
