@@ -106,10 +106,7 @@ fn workspace(
     sessions: Query<(Entity, &SessionId), With<Session>>,
     session_views: Query<(Entity, &EntityTarget<Session>)>,
     child_of: Query<&ChildOf>,
-    tab_entities: Query<(), With<Tab>>,
-    mut tabs: Query<&mut Tab>,
-    mut workspaces: Query<&mut TabWorkspace>,
-    managed: Query<&TabWorktree>,
+    mut tabs: Query<(&mut Tab, Option<&mut TabWorkspace>, Option<&TabWorktree>)>,
     mut commands: Commands,
 ) {
     for event in reader.read() {
@@ -141,7 +138,7 @@ fn workspace(
             };
             let mut current = stack;
             let tab_entity = loop {
-                if tab_entities.contains(current) {
+                if tabs.contains(current) {
                     break Some(current);
                 }
                 let Ok(parent) = child_of.get(current) else {
@@ -152,18 +149,19 @@ fn workspace(
             let Some(tab_entity) = tab_entity else {
                 continue;
             };
-            if let Ok(mut tab) = tabs.get_mut(tab_entity) {
-                tab.startup_dir = Some(cwd.to_string_lossy().into_owned());
-            }
+            let Ok((mut tab, workspace, managed)) = tabs.get_mut(tab_entity) else {
+                continue;
+            };
+            tab.startup_dir = Some(cwd.to_string_lossy().into_owned());
             let workspace_project_dir = workspace_cwd.to_string_lossy().into_owned();
-            if let Ok(mut workspace) = workspaces.get_mut(tab_entity) {
+            if let Some(mut workspace) = workspace {
                 workspace.project_dir.clone_from(&workspace_project_dir);
             } else {
                 commands.entity(tab_entity).insert(TabWorkspace {
                     project_dir: workspace_project_dir.clone(),
                 });
             }
-            let keeps_managed = managed.get(tab_entity).ok().is_some_and(|metadata| {
+            let keeps_managed = managed.is_some_and(|metadata| {
                 metadata.branch == event.branch
                     && std::path::Path::new(&metadata.checkout_dir)
                         .canonicalize()
@@ -177,12 +175,10 @@ fn workspace(
                 .remove::<TabWorktreeUnavailable>();
             if !keeps_managed {
                 entity.remove::<TabWorktree>().remove::<TabWorktreeReady>();
-            } else if let Ok(ready) = TabWorktreeReady::new(
-                &cwd,
-                &workspace_project_dir,
-                managed.get(tab_entity).unwrap(),
-                &checkout,
-            ) {
+            } else if let Some(metadata) = managed
+                && let Ok(ready) =
+                    TabWorktreeReady::new(&cwd, &workspace_project_dir, metadata, &checkout)
+            {
                 entity.insert(ready);
             } else {
                 entity.remove::<TabWorktreeReady>();

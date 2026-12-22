@@ -92,17 +92,40 @@ impl ResumeOpener<'_> {
     }
 }
 
+#[derive(SystemParam)]
+struct DestinationLookup<'w, 's> {
+    parents: Query<'w, 's, &'static ChildOf>,
+    panes: Query<'w, 's, (), With<vmux_layout::pane::Pane>>,
+    spaces: vmux_layout::space::SpaceHierarchy<'w, 's>,
+    windows: vmux_layout::window::WindowHierarchy<'w, 's>,
+}
+
+impl DestinationLookup<'_, '_> {
+    fn resolve(&self, origin: Entity, open: Option<OpenTarget>) -> Option<ResumeDestination> {
+        let stack = self.parents.get(origin).ok()?.parent();
+        Some(ResumeDestination {
+            origin,
+            stack,
+            pane: self
+                .parents
+                .get(stack)
+                .ok()
+                .map(ChildOf::parent)
+                .filter(|pane| self.panes.contains(*pane)),
+            space: self.spaces.get(origin),
+            window: self.windows.get(origin),
+            open: open.unwrap_or_default(),
+        })
+    }
+}
+
 fn open(
     trigger: On<vmux_ecs::UiEvent<ResumeSession>>,
-    parents: Query<&ChildOf>,
-    panes: Query<(), With<vmux_layout::pane::Pane>>,
-    spaces: vmux_layout::space::SpaceHierarchy,
-    windows: vmux_layout::window::WindowHierarchy,
+    destinations: DestinationLookup,
     catalog: ProviderEntries,
     agents: AgentCatalog,
     existing: Query<
         (
-            Entity,
             &SessionId,
             &AgentId,
             Option<&AcpSessionId>,
@@ -122,27 +145,14 @@ fn open(
     if tombstones.contains(&request.kind, &request.sid) {
         return;
     }
-    let Ok(parent) = parents.get(trigger.event().page) else {
+    let Some(destination) = destinations.resolve(trigger.event().page, request.open) else {
         return;
     };
-    let stack = parent.parent();
-    let destination = ResumeDestination {
-        origin: trigger.event().page,
-        stack,
-        pane: parents
-            .get(stack)
-            .ok()
-            .map(ChildOf::parent)
-            .filter(|pane| panes.contains(*pane)),
-        space: spaces.get(trigger.event().page),
-        window: windows.get(trigger.event().page),
-        open: request.open.unwrap_or_default(),
-    };
     let family = AgentFamily::of(request.kind.trim_start_matches("acp:"));
-    if let Some((_, id, _, _, _, _)) =
+    if let Some((id, _, _, _, _)) =
         existing
             .iter()
-            .find(|(_, _, agent, resume, kind, provider_sid)| {
+            .find(|(_, agent, resume, kind, provider_sid)| {
                 (AgentFamily::of(&agent.0) == family
                     || kind.is_some_and(|kind| {
                         AgentFamily::of(kind.0.trim_start_matches("acp:")) == family

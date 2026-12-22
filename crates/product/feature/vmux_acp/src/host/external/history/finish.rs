@@ -23,7 +23,10 @@ impl bevy_app::prelude::Plugin for FinishPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PipelinePlugin)
             .add_systems(Update, finish.in_set(HistoryPhase::Finish))
-            .add_systems(PostUpdate, commit.in_set(PresentSet::Layout));
+            .add_systems(
+                PostUpdate,
+                (commit_pages, commit).chain().in_set(PresentSet::Layout),
+            );
     }
 }
 
@@ -61,22 +64,16 @@ fn finish(
     }
 }
 
-fn commit(
+fn commit_pages(
     mut completed: MessageReader<HistoryCommitted>,
-    reads: Query<(
-        &ChildOf,
-        Option<&HistoryRead>,
-        Option<&ConversationReadReady>,
-        Has<FailedConversationRead>,
-        Option<&vmux_session::history::Page>,
+    reads: Query<(&ChildOf, Option<&HistoryRead>, &vmux_session::history::Page)>,
+    mut sessions: Query<(
+        Option<&EntityTarget<HistoryRead>>,
+        Option<&mut vmux_session::history::Window>,
+        Option<&SessionId>,
     )>,
-    pending: Query<&EntityTarget<HistoryRead>>,
     versions: HistoryVersions,
-    files: Query<&ConversationFile>,
-    watched: Query<&ConversationWatchPaths>,
-    mut windows: Query<&mut vmux_session::history::Window>,
     mut more: MessageWriter<vmux_session::history::MoreRequest>,
-    sessions: Query<&SessionId>,
     mut commands: Commands,
 ) {
     let mut handled = HashSet::new();
@@ -85,18 +82,19 @@ fn commit(
         if !handled.insert(operation) {
             continue;
         }
-        let Ok((parent, read, ready, failed, page)) = reads.get(operation) else {
+        let Ok((parent, read, page)) = reads.get(operation) else {
             continue;
         };
         let session = parent.parent();
+        let Ok((pending, window, session_id)) = sessions.get_mut(session) else {
+            commands.entity(operation).despawn();
+            continue;
+        };
         let current = pending
-            .get(session)
-            .is_ok_and(|pending| vmux_ecs::EntityTargetOps(*pending).entity() == operation);
-        if let Some(page) = page
-            && let Ok(mut window) = windows.get_mut(session)
-        {
+            .is_some_and(|pending| vmux_ecs::EntityTargetOps(*pending).entity() == operation);
+        if let Some(mut window) = window {
             let owns = window.generation == page.generation && window.request_id == page.request_id;
-            if current || pending.get(session).is_err() {
+            if current || pending.is_none() {
                 vmux_session::history::WindowMut(&mut window).finish(*page);
             }
             if current
@@ -106,7 +104,7 @@ fn commit(
                 && read.is_some_and(|read| {
                     versions.matches(session, read) && versions.unchanged(session, read)
                 })
-                && let Ok(id) = sessions.get(session)
+                && let Some(id) = session_id
             {
                 more.write(vmux_session::history::MoreRequest {
                     session: id.clone(),
@@ -114,6 +112,53 @@ fn commit(
                 });
             }
         }
+        if current {
+            commands
+                .entity(session)
+                .remove::<(ConversationLoadPending, EntityTarget<HistoryRead>)>();
+            if let Err(error) = &completed.result {
+                tracing::warn!("failed to read older provider history: {error}");
+            }
+        }
+        commands.entity(operation).despawn();
+    }
+}
+
+fn commit(
+    mut completed: MessageReader<HistoryCommitted>,
+    reads: Query<
+        (
+            &ChildOf,
+            Option<&HistoryRead>,
+            Option<&ConversationReadReady>,
+            Has<FailedConversationRead>,
+        ),
+        Without<vmux_session::history::Page>,
+    >,
+    sessions: Query<(
+        Option<&EntityTarget<HistoryRead>>,
+        Option<&ConversationFile>,
+        Option<&ConversationWatchPaths>,
+    )>,
+    versions: HistoryVersions,
+    mut commands: Commands,
+) {
+    let mut handled = HashSet::new();
+    for completed in completed.read() {
+        let operation = completed.operation;
+        if !handled.insert(operation) {
+            continue;
+        }
+        let Ok((parent, read, ready, failed)) = reads.get(operation) else {
+            continue;
+        };
+        let session = parent.parent();
+        let Ok((pending, file, watched)) = sessions.get(session) else {
+            commands.entity(operation).despawn();
+            continue;
+        };
+        let current = pending
+            .is_some_and(|pending| vmux_ecs::EntityTargetOps(*pending).entity() == operation);
         if !current {
             commands.entity(operation).despawn();
             continue;
@@ -122,27 +167,18 @@ fn commit(
         commands
             .entity(session)
             .remove::<(ConversationLoadPending, EntityTarget<HistoryRead>)>();
-        if page.is_some() {
-            if let Err(error) = &completed.result {
-                tracing::warn!("failed to read older provider history: {error}");
-            }
-            commands.entity(operation).despawn();
-            continue;
-        }
         match &completed.result {
             Ok(true) if source_matches => {
                 if let Some(ready) = ready {
                     if let Some(path) = &ready.path
-                        && !files.get(session).is_ok_and(|file| &file.0 == path)
+                        && !file.is_some_and(|file| &file.0 == path)
                     {
                         commands
                             .entity(session)
                             .insert(ConversationFile(path.clone()));
                     }
                     if !ready.watch_paths.is_empty()
-                        && !watched
-                            .get(session)
-                            .is_ok_and(|paths| paths.0 == ready.watch_paths)
+                        && !watched.is_some_and(|paths| paths.0 == ready.watch_paths)
                     {
                         commands
                             .entity(session)

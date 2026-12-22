@@ -3,6 +3,7 @@ use bevy_ecs::prelude::IntoScheduleConfigs;
 use bevy_ecs::prelude::{
     ChildOf, Commands, Entity, Has, MessageReader, Name, Query, Res, With, Without,
 };
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::EntityTarget;
 use vmux_session::{AgentId, RunError, RunState, Session, SessionId};
 use vmux_setting::DefaultShell;
@@ -23,7 +24,7 @@ impl Plugin for SetupPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (invalidate, queue, start)
+            (invalidate, gate_offline, queue, start)
                 .chain()
                 .in_set(InstallPhase::Setup),
         );
@@ -33,7 +34,28 @@ impl Plugin for SetupPlugin {
 #[derive(bevy_ecs::prelude::Component)]
 struct OfflineBlocked;
 
-fn queue(
+#[derive(SystemParam)]
+struct LaunchEligibility<'w, 's> {
+    focused: vmux_layout::stack::FocusedStack<'w, 's>,
+    targets: Query<'w, 's, &'static EntityTarget<Session>>,
+    queues: vmux_session::QueuedPrompts<'w, 's>,
+}
+
+impl LaunchEligibility<'_, '_> {
+    fn focused_session(&self) -> Option<Entity> {
+        self.focused
+            .as_ref()
+            .and_then(|focused| focused.stack)
+            .and_then(|stack| self.targets.get(stack).ok())
+            .map(|target| vmux_ecs::EntityTargetOps(*target).entity())
+    }
+
+    fn allows(&self, entity: Entity, is_background: bool, focused_session: Option<Entity>) -> bool {
+        is_background || !self.queues.empty(entity) || focused_session == Some(entity)
+    }
+}
+
+fn gate_offline(
     mut commands: Commands,
     mut sessions: Query<
         (
@@ -50,36 +72,23 @@ fn queue(
             Without<crate::host::page_opener::RetryRequested>,
         ),
     >,
-    targets: Query<&EntityTarget<Session>>,
-    definitions: Query<(&RegistryAgent, &ChildOf)>,
+    eligibility: LaunchEligibility,
     context: InstallContext,
-    focused: vmux_layout::stack::FocusedStack,
-    queues: vmux_session::QueuedPrompts,
     local_policy: LocalAgentPolicy,
     settings: Option<Res<AgentSettings>>,
-    default_shell: Option<Res<DefaultShell>>,
 ) {
-    let Some(settings) = settings else {
+    if settings.is_none() {
         return;
-    };
-    let Some((profile_entity, paths, catalog_entity, catalog)) = context.current() else {
+    }
+    let Some((_, _, _, catalog)) = context.current() else {
         return;
     };
     if catalog.loading {
         return;
     }
-    let agents = paths.agents();
-    let shell = default_shell
-        .as_deref()
-        .map(|s| s.0.clone())
-        .unwrap_or_else(|| DefaultShell::default().0);
-    let focused_session = focused
-        .as_ref()
-        .and_then(|focused| focused.stack)
-        .and_then(|stack| targets.get(stack).ok())
-        .map(|target| vmux_ecs::EntityTargetOps(*target).entity());
+    let focused_session = eligibility.focused_session();
     for (entity, agent_id, is_background, offline_blocked, run_state) in &mut sessions {
-        if !is_background && queues.empty(entity) && focused_session != Some(entity) {
+        if !eligibility.allows(entity, is_background, focused_session) {
             continue;
         }
         if local_policy.blocks_session(entity, &agent_id.0) {
@@ -103,6 +112,46 @@ fn queue(
             commands
                 .entity(entity)
                 .remove::<(OfflineBlocked, RunError)>();
+        }
+    }
+}
+
+fn queue(
+    mut commands: Commands,
+    sessions: Query<
+        (Entity, &AgentId, Has<vmux_session::BackgroundWorkflow>),
+        (
+            With<Session>,
+            Without<AcpLaunchStarted>,
+            Without<AcpInstallRequest>,
+            Without<OfflineBlocked>,
+            Without<crate::host::page_opener::RetryRequested>,
+        ),
+    >,
+    definitions: Query<(&RegistryAgent, &ChildOf)>,
+    context: InstallContext,
+    eligibility: LaunchEligibility,
+    settings: Option<Res<AgentSettings>>,
+    default_shell: Option<Res<DefaultShell>>,
+) {
+    let Some(settings) = settings else {
+        return;
+    };
+    let Some((profile_entity, paths, catalog_entity, catalog)) = context.current() else {
+        return;
+    };
+    if catalog.loading {
+        return;
+    }
+    let agents = paths.agents();
+    let shell = default_shell
+        .as_deref()
+        .map(|s| s.0.clone())
+        .unwrap_or_else(|| DefaultShell::default().0);
+    let focused_session = eligibility.focused_session();
+    for (entity, agent_id, is_background) in &sessions {
+        if !eligibility.allows(entity, is_background, focused_session) {
+            continue;
         }
         let fallback = settings
             .acp

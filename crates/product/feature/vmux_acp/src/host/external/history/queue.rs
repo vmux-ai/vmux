@@ -23,10 +23,39 @@ impl bevy_app::prelude::Plugin for QueuePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (initial, failed, refreshes)
+            (clear_loaded, initial, failed, refreshes)
                 .chain()
                 .in_set(HistoryPhase::Queue),
         );
+    }
+}
+
+fn clear_loaded(
+    _paths: Single<&SourcePaths>,
+    entries: ProviderEntries,
+    sessions: Query<
+        (Entity, &ProviderKind, &ProviderSessionId, &CreatedAt),
+        (
+            With<Session>,
+            With<SessionId>,
+            With<TranscriptLoading>,
+            Without<ConversationLoadPending>,
+            Without<SessionDuplicate>,
+        ),
+    >,
+    transcripts: Transcripts,
+    mut commands: Commands,
+) {
+    for (session, kind, provider_sid, created_at) in &sessions {
+        if kind.0.starts_with("acp:") {
+            continue;
+        }
+        if !transcripts.get(session).messages.is_empty()
+            || entries.get(&kind.0, &provider_sid.0).is_none()
+            || ConversationSource::new(kind, provider_sid, created_at.0).is_none()
+        {
+            commands.entity(session).remove::<TranscriptLoading>();
+        }
     }
 }
 
@@ -36,42 +65,32 @@ fn initial(
     sessions: Query<
         (
             Entity,
-            &SessionId,
             &ProviderKind,
             &ProviderSessionId,
             &CreatedAt,
             Option<&ConversationRefreshRequested>,
             Option<&ConversationCursor>,
+            Option<&ConversationFile>,
         ),
         (
             With<Session>,
+            With<SessionId>,
             With<TranscriptLoading>,
             Without<ConversationLoadPending>,
             Without<SessionDuplicate>,
         ),
     >,
-    transcripts: Transcripts,
     native: Option<Res<NativeReaders>>,
-    files: Query<&ConversationFile>,
     versions: HistoryVersions,
     workers: Res<BlockingRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (session, _sid, kind, provider_sid, created_at, requested, cursor) in &sessions {
+    for (session, kind, provider_sid, created_at, requested, cursor, file) in &sessions {
         if kind.0.starts_with("acp:") {
             continue;
         }
-        if !transcripts.get(session).messages.is_empty() {
-            commands.entity(session).remove::<TranscriptLoading>();
-            continue;
-        }
-        if entries.get(&kind.0, &provider_sid.0).is_none() {
-            commands.entity(session).remove::<TranscriptLoading>();
-            continue;
-        }
         let Some(source) = ConversationSource::new(kind, provider_sid, created_at.0) else {
-            commands.entity(session).remove::<TranscriptLoading>();
             continue;
         };
         let revision = requested.map_or_else(
@@ -87,7 +106,7 @@ fn initial(
             .as_ref()
             .map(|native| (**native).clone())
             .unwrap_or_default();
-        let hint = files.get(session).ok().map(|file| file.0.clone());
+        let hint = file.map(|file| file.0.clone());
         let known = versions.file(session);
         let paths = paths.clone();
         let Some(read) = versions.capture(session, false) else {
@@ -130,22 +149,22 @@ fn failed(
     sessions: Query<
         (
             Entity,
-            &SessionId,
             &ProviderKind,
             &ProviderSessionId,
             &CreatedAt,
             &RunState,
             Option<&ConversationCursor>,
+            Option<&ConversationFile>,
         ),
         (
             With<Session>,
+            With<SessionId>,
             Or<(Changed<RunState>, With<FailedConversationReadRequested>)>,
             Without<ConversationLoadPending>,
             Without<SessionDuplicate>,
         ),
     >,
     native: Option<Res<NativeReaders>>,
-    files: Query<&ConversationFile>,
     versions: HistoryVersions,
     workers: Res<BlockingRuntime>,
     wake: Option<Res<JobWake>>,
@@ -163,7 +182,7 @@ fn failed(
             paths
         }
     };
-    for (session, _sid, kind, provider_sid, created_at, state, cursor) in &sessions {
+    for (session, kind, provider_sid, created_at, state, cursor, file) in &sessions {
         if !matches!(state, RunState::Errored) {
             commands
                 .entity(session)
@@ -177,7 +196,7 @@ fn failed(
             .as_ref()
             .map(|native| (**native).clone())
             .unwrap_or_default();
-        let hint = files.get(session).ok().map(|file| file.0.clone());
+        let hint = file.map(|file| file.0.clone());
         let known = versions.file(session);
         let paths = paths.clone();
         let cursor = cursor.map(|cursor| cursor.0);
@@ -228,28 +247,28 @@ fn refreshes(
     sessions: Query<
         (
             Entity,
-            &SessionId,
             &ProviderKind,
             &ProviderSessionId,
             &CreatedAt,
             &ConversationRefreshRequested,
             Option<&ConversationCursor>,
+            Option<&ConversationFile>,
         ),
         (
             With<Session>,
+            With<SessionId>,
             Without<TranscriptLoading>,
             Without<ConversationLoadPending>,
             Without<SessionDuplicate>,
         ),
     >,
     native: Option<Res<NativeReaders>>,
-    files: Query<&ConversationFile>,
     versions: HistoryVersions,
     workers: Res<BlockingRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (session, _sid, kind, provider_sid, created_at, requested, cursor) in &sessions {
+    for (session, kind, provider_sid, created_at, requested, cursor, file) in &sessions {
         let Some(source) = ConversationSource::new(kind, provider_sid, created_at.0) else {
             commands
                 .entity(session)
@@ -262,7 +281,7 @@ fn refreshes(
             .as_ref()
             .map(|native| (**native).clone())
             .unwrap_or_default();
-        let hint = files.get(session).ok().map(|file| file.0.clone());
+        let hint = file.map(|file| file.0.clone());
         let known = versions.file(session);
         let paths = paths.clone();
         let Some(read) = versions.capture(session, false) else {
