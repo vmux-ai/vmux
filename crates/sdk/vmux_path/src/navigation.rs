@@ -1,3 +1,5 @@
+use crate::windows_path::WindowsPath;
+
 #[derive(Clone, Copy, Debug)]
 pub struct NavigationText<'a>(&'a str);
 
@@ -38,6 +40,10 @@ impl<'a> NavigationText<'a> {
             || value.starts_with("~/")
             || value.starts_with("./")
             || value.starts_with("../")
+            || value.starts_with(r"~\")
+            || value.starts_with(r".\")
+            || value.starts_with(r"..\")
+            || WindowsPath::new(value).is_windows_absolute()
         {
             return false;
         }
@@ -74,7 +80,11 @@ impl<'a> NavigationText<'a> {
             || value.starts_with("~/")
             || value.starts_with("./")
             || value.starts_with("../")
-            || (value.contains('/') && !value.contains(' '))
+            || value.starts_with(r"~\")
+            || value.starts_with(r".\")
+            || value.starts_with(r"..\")
+            || WindowsPath::new(value).is_windows_absolute()
+            || ((value.contains('/') || value.contains('\\')) && !value.contains(' '))
     }
 }
 
@@ -95,6 +105,21 @@ mod tests {
             ("vmux://settings/", None),
         ] {
             assert_eq!(NavigationText::new(input).native_root(), expected);
+        }
+    }
+
+    #[test]
+    fn windows_drive_unc_and_backslash_paths_are_paths_not_urls() {
+        for path in [
+            r"C:\Users\me\repo\main.rs",
+            "C:/Users/me/repo/main.rs",
+            r"\\fileserver\share\notes.md",
+            r".\src\lib.rs",
+            r"..\other\file.txt",
+        ] {
+            let nav = NavigationText::new(path);
+            assert!(!nav.looks_like_url(), "should not look like url: {path}");
+            assert!(nav.looks_like_path(), "should look like path: {path}");
         }
     }
 }

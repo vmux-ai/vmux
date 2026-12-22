@@ -13,6 +13,7 @@ pub use storage::{
     ProfileStorage, STORAGE_CATALOG, StorageEntry, StorageFormat, StorageScope,
     VAULT_IGNORED_ROOTS, VAULT_IGNORED_SUFFIXES, VaultSyncPolicy,
 };
+pub use windows_layout::{RelocationSpec, WindowsProfileLayout};
 
 pub mod account_credentials;
 mod credentials;
@@ -32,6 +33,7 @@ mod remote_app;
 pub mod safe_storage;
 mod service;
 pub mod storage;
+mod windows_layout;
 
 pub const BUILD_PROFILE: &str = env!("VMUX_BUILD_PROFILE");
 
@@ -188,12 +190,8 @@ impl ProfilePaths {
         if isolated {
             return (data.join("config"), data.join("home"));
         }
-        let home = Self::native_home();
+        let home = <platform::Platform as platform::ProfilePlatform>::native_home();
         (home.join(Product::config_name()), home)
-    }
-
-    pub(crate) fn native_home() -> PathBuf {
-        std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
     }
 
     pub fn shared_data(&self) -> PathBuf {

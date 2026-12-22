@@ -15,6 +15,12 @@ use crate::storage::fs::ProfileFs;
 pub(crate) struct Platform;
 
 impl ProfilePlatform for Platform {
+    fn native_home() -> PathBuf {
+        std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map_or_else(|| PathBuf::from("/"), PathBuf::from)
+    }
+
     fn data_base(home: PathBuf) -> PathBuf {
         std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)

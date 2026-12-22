@@ -21,6 +21,10 @@ impl PathPlatform for Host {
         path.is_file()
     }
 
+    fn executable_candidates(directory: &Path, command: &str) -> Vec<PathBuf> {
+        vec![directory.join(command)]
+    }
+
     fn home_dir() -> Option<PathBuf> {
         std::env::var_os("HOME")
             .or_else(|| std::env::var_os("USERPROFILE"))
@@ -29,5 +33,10 @@ impl PathPlatform for Host {
 
     fn fallback_executable_dirs() -> &'static [&'static str] {
         &[]
+    }
+
+    fn file_url_to_path(decoded: &str) -> Option<PathBuf> {
+        let path = PathBuf::from(decoded);
+        path.is_absolute().then_some(path)
     }
 }

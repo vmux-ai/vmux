@@ -33,11 +33,20 @@ impl PathPlatform for Host {
                 .unwrap_or(false)
     }
 
+    fn executable_candidates(directory: &Path, command: &str) -> Vec<PathBuf> {
+        vec![directory.join(command)]
+    }
+
     fn home_dir() -> Option<PathBuf> {
         std::env::var_os("HOME").map(PathBuf::from)
     }
 
     fn fallback_executable_dirs() -> &'static [&'static str] {
         &["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+    }
+
+    fn file_url_to_path(decoded: &str) -> Option<PathBuf> {
+        let path = PathBuf::from(decoded);
+        path.is_absolute().then_some(path)
     }
 }

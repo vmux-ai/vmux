@@ -7,6 +7,9 @@ pub use storage::bounded::{BoundedFile, FileLock};
 pub use storage::executable::Executable;
 pub use storage::git_worktree::GitCheckoutRoot;
 pub use url_presentation::UrlPresentation;
+pub use windows_path::{
+    WindowsHomeEnv, WindowsPath, WindowsPathExt, WindowsPathKind, WindowsPathValidator,
+};
 
 use platform::{Host, PathPlatform};
 
@@ -15,6 +18,7 @@ mod navigation;
 mod platform;
 mod storage;
 mod url_presentation;
+mod windows_path;
 
 pub struct DisplayPath;
 

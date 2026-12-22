@@ -23,6 +23,10 @@ impl Platform {
 }
 
 impl ProfilePlatform for Platform {
+    fn native_home() -> PathBuf {
+        std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
+    }
+
     fn data_base(home: PathBuf) -> PathBuf {
         UnixPlatform::xdg_data_base(home)
     }
