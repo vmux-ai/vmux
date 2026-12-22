@@ -1,38 +1,171 @@
 use std::fs::{File, OpenOptions};
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use zeroize::Zeroizing;
 
 use super::unix::{DirectoryAnchor, UnixPlatform};
 use super::{McpCredentialPlatform, ProfilePlatform};
-use crate::ProfilePaths;
+use crate::linux_layout::LinuxProfileLayout;
+use crate::linux_secrets::{
+    LinuxKeyringCommand, LinuxKeyringEnvironment, LinuxKeyringError, LinuxKeyringOutput,
+    LinuxKeyringTarget, LinuxSecretText,
+};
 use crate::mcp_credentials::McpOauthCredentials;
-use crate::safe_storage::{SafeStorageContext, SafeStorageError, SafeStorageName};
-use crate::storage::fs::ProfileFs;
+use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName};
+use crate::{Product, ProfilePaths};
 
-pub(crate) struct Platform;
+const ROOT_SERVICE: &str = Product::keychain_service();
+const ROOT_ACCOUNT: &str = "root";
+const ROOT_LABEL: &str = Product::keychain_label();
 
-impl Platform {
-    fn mcp_path(paths: &ProfilePaths, account: &str) -> PathBuf {
-        paths
-            .profile()
-            .join("mcp-credentials")
-            .join(format!("{}.json", SafeStorageName::of(account)))
+struct LinuxKeyringProcess<'a> {
+    command: &'a LinuxKeyringCommand,
+}
+
+impl LinuxKeyringProcess<'_> {
+    fn execute(
+        &self,
+        stdin_secret: Option<&LinuxSecretText>,
+    ) -> Result<LinuxKeyringOutput, LinuxKeyringError> {
+        let mut child = Command::new(self.command.program)
+            .args(&self.command.args)
+            .stdin(if stdin_secret.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| {
+                if error.kind() == io::ErrorKind::NotFound {
+                    LinuxKeyringError::Unavailable(format!(
+                        "{} is not installed or not on PATH",
+                        self.command.program
+                    ))
+                } else {
+                    LinuxKeyringError::LockedOrDenied(format!(
+                        "failed to spawn {}: {error}",
+                        self.command.program
+                    ))
+                }
+            })?;
+        if let Some(secret) = stdin_secret {
+            let Some(mut stdin) = child.stdin.take() else {
+                return Err(LinuxKeyringError::LockedOrDenied(format!(
+                    "failed to open stdin for {}",
+                    self.command.program
+                )));
+            };
+            stdin
+                .write_all(secret.as_str().as_bytes())
+                .and_then(|()| stdin.write_all(b"\n"))
+                .map_err(|error| {
+                    LinuxKeyringError::LockedOrDenied(format!(
+                        "failed to write secret to {}: {error}",
+                        self.command.program
+                    ))
+                })?;
+        }
+        let output = child.wait_with_output().map_err(|error| {
+            LinuxKeyringError::LockedOrDenied(format!(
+                "failed waiting for {}: {error}",
+                self.command.program
+            ))
+        })?;
+        let stdout_bytes = Zeroizing::new(output.stdout);
+        Ok(LinuxKeyringOutput {
+            backend: self.command.backend,
+            status_code: output.status.code(),
+            stdout: String::from_utf8_lossy(&stdout_bytes).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        })
     }
 }
 
+struct LinuxKeyringClient {
+    env: LinuxKeyringEnvironment,
+}
+
+impl LinuxKeyringClient {
+    fn current() -> Self {
+        Self {
+            env: LinuxKeyringEnvironment::from_env(),
+        }
+    }
+
+    fn read(
+        &self,
+        target: &LinuxKeyringTarget,
+    ) -> Result<Option<Zeroizing<Vec<u8>>>, LinuxKeyringError> {
+        let backends = self.env.planned_backends()?;
+        let mut last_unavailable = None;
+        for backend in backends {
+            let command = target.lookup_command(backend);
+            match (LinuxKeyringProcess { command: &command })
+                .execute(None)
+                .and_then(|output| output.parse_lookup())
+            {
+                Err(error) if error.is_unavailable() => last_unavailable = Some(error.to_string()),
+                result => return result,
+            }
+        }
+        let detail = last_unavailable.unwrap_or_else(|| "no keyring backend available".to_string());
+        Err(self.env.unavailable_diagnostic(&detail))
+    }
+
+    fn write(&self, target: &LinuxKeyringTarget, payload: &[u8]) -> Result<(), LinuxKeyringError> {
+        let backends = self.env.planned_backends()?;
+        let secret = LinuxSecretText::from(payload);
+        let mut last_unavailable = None;
+        for backend in backends {
+            let command = target.store_command(backend);
+            match (LinuxKeyringProcess { command: &command })
+                .execute(Some(&secret))
+                .and_then(|output| output.parse_write())
+            {
+                Err(error) if error.is_unavailable() => last_unavailable = Some(error.to_string()),
+                result => return result,
+            }
+        }
+        let detail = last_unavailable.unwrap_or_else(|| "no keyring backend available".to_string());
+        Err(self.env.unavailable_diagnostic(&detail))
+    }
+
+    fn exists_silently(&self, target: &LinuxKeyringTarget) -> bool {
+        let Ok(backends) = self.env.planned_backends() else {
+            return false;
+        };
+        for backend in backends {
+            if let Some(command) = target.search_command(backend)
+                && let Ok(output) = (LinuxKeyringProcess { command: &command }).execute(None)
+            {
+                return output.parse_search_exists();
+            }
+        }
+        false
+    }
+}
+
+pub(crate) struct Platform;
+
 impl ProfilePlatform for Platform {
     fn native_home() -> PathBuf {
-        std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
+        let home = std::env::var("HOME").ok();
+        LinuxProfileLayout::home_for(home.as_deref())
     }
 
     fn data_base(home: PathBuf) -> PathBuf {
-        UnixPlatform::xdg_data_base(home)
+        let xdg_data_home = std::env::var("XDG_DATA_HOME").ok();
+        LinuxProfileLayout::data_base_for(xdg_data_home.as_deref(), &home)
     }
 
     fn remote_app_data_base() -> Option<PathBuf> {
-        UnixPlatform::remote_app_xdg_data_base()
+        let xdg_data_home = std::env::var("XDG_DATA_HOME").ok();
+        let home = std::env::var("HOME").ok();
+        LinuxProfileLayout::remote_app_data_base_for(xdg_data_home.as_deref(), home.as_deref())
     }
 
     fn apply_nofollow_nonblock(options: &mut OpenOptions) {
@@ -82,57 +215,88 @@ impl ProfilePlatform for Platform {
     }
 
     fn read_safe_storage_root(
-        _context: &SafeStorageContext,
-        _silent: bool,
+        context: &SafeStorageContext,
+        silent: bool,
     ) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
-        Err(SafeStorageError::DesktopProcessRequired)
+        context.require_desktop_process()?;
+        let target = LinuxKeyringTarget::new(ROOT_SERVICE, ROOT_ACCOUNT, ROOT_LABEL)
+            .map_err(|error| SafeStorageError::KeychainDenied(error.to_string()))?;
+        match LinuxKeyringClient::current().read(&target) {
+            Ok(payload) => Ok(payload),
+            Err(error) if silent && error.is_locked_or_unavailable() => Ok(None),
+            Err(LinuxKeyringError::InvalidPayload(_)) => Err(SafeStorageError::CorruptRoot),
+            Err(error) => Err(SafeStorageError::KeychainDenied(error.to_string())),
+        }
     }
 
     fn write_safe_storage_root(
-        _context: &SafeStorageContext,
-        _payload: &[u8],
+        context: &SafeStorageContext,
+        payload: &[u8],
     ) -> Result<(), SafeStorageError> {
-        Err(SafeStorageError::DesktopProcessRequired)
+        context.require_desktop_process()?;
+        let target = LinuxKeyringTarget::new(ROOT_SERVICE, ROOT_ACCOUNT, ROOT_LABEL)
+            .map_err(|error| SafeStorageError::KeychainDenied(error.to_string()))?;
+        LinuxKeyringClient::current()
+            .write(&target, payload)
+            .map_err(|error| SafeStorageError::KeychainDenied(error.to_string()))
     }
 
     fn safe_storage_root_exists_silently() -> bool {
-        false
+        let Ok(target) = LinuxKeyringTarget::new(ROOT_SERVICE, ROOT_ACCOUNT, ROOT_LABEL) else {
+            return false;
+        };
+        LinuxKeyringClient::current().exists_silently(&target)
     }
 }
 
 impl McpCredentialPlatform for Platform {
-    type Backend = ();
+    type Backend = SafeStorageContext;
 
-    fn create_backend(_paths: &ProfilePaths) -> Self::Backend {}
+    fn create_backend(paths: &ProfilePaths) -> Self::Backend {
+        SafeStorageContext::at(paths.application_data())
+    }
 
     fn load_account(
-        _backend: &Self::Backend,
-        paths: &ProfilePaths,
+        backend: &Self::Backend,
+        _paths: &ProfilePaths,
         account: &str,
     ) -> Result<Option<McpOauthCredentials>, String> {
-        let Some(bytes) = ProfileFs::read_optional(&Self::mcp_path(paths, account))
-            .map_err(|error| error.to_string())?
-        else {
+        let file = backend.protected_file(
+            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
+        );
+        let Some(envelope) = file.read().map_err(|error| error.to_string())? else {
             return Ok(None);
         };
-        McpOauthCredentials::try_from(bytes.as_slice()).map(Some)
+        let plaintext = SafeStorage::open_mcp(backend, account, &envelope)
+            .map_err(|error| error.to_string())?;
+        McpOauthCredentials::try_from(plaintext.as_slice()).map(Some)
     }
 
     fn store_account(
-        _backend: &Self::Backend,
-        paths: &ProfilePaths,
+        backend: &Self::Backend,
+        _paths: &ProfilePaths,
         account: &str,
         bytes: &[u8],
     ) -> Result<(), String> {
-        Self::write_restricted(&Self::mcp_path(paths, account), bytes)
+        McpOauthCredentials::try_from(bytes)?;
+        let file = backend.protected_file(
+            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
+        );
+        let envelope =
+            SafeStorage::seal_mcp(backend, account, bytes).map_err(|error| error.to_string())?;
+        file.write(&envelope).map_err(|error| error.to_string())
     }
 
     fn remove_account(
-        _backend: &Self::Backend,
-        paths: &ProfilePaths,
+        backend: &Self::Backend,
+        _paths: &ProfilePaths,
         account: &str,
     ) -> Result<(), String> {
-        ProfileFs::remove_optional(&Self::mcp_path(paths, account))
+        backend
+            .protected_file(
+                PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
+            )
+            .remove()
             .map_err(|error| error.to_string())
     }
 }

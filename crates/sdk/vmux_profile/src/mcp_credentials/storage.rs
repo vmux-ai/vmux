@@ -1,6 +1,9 @@
 use super::McpOauthCredentials;
 use crate::platform::{McpCredentialBackend, McpCredentialPlatform, Platform};
-#[cfg(all(any(target_os = "macos", target_os = "windows"), test))]
+#[cfg(all(
+    any(target_os = "macos", target_os = "linux", target_os = "windows"),
+    test
+))]
 use crate::safe_storage::SafeStorageContext;
 use crate::{Profile, ProfilePaths};
 
@@ -20,7 +23,10 @@ impl McpCredentialStorage {
         }
     }
 
-    #[cfg(all(any(target_os = "macos", target_os = "windows"), test))]
+    #[cfg(all(
+        any(target_os = "macos", target_os = "linux", target_os = "windows"),
+        test
+    ))]
     pub(crate) fn with_context(
         profile: Profile,
         paths: ProfilePaths,

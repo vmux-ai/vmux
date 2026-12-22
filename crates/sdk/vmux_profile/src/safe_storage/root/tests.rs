@@ -1,5 +1,5 @@
 use super::*;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use crate::mcp_credentials::{McpCredentialStorage, McpOauthCredentials};
 use crate::safe_storage::cipher::SafeStorageCipher;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -326,7 +326,7 @@ fn test_context_protected_io_preserves_the_production_namespace() {
     assert_eq!(std::fs::read(production).unwrap(), b"production envelope");
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 #[test]
 fn cloned_mcp_storage_reuses_authorization_without_sharing_accounts() {
     let fixture = Fixture::new(Some(NativeRoot::payload(59)));
