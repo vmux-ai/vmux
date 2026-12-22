@@ -1,14 +1,18 @@
 use std::time::Instant;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) use fallback::Host;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::Host;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::Host;
 
 use crate::host::process_sampler::ProcessSnapshot;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod fallback;
+#[cfg(any(target_os = "linux", test))]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 

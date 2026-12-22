@@ -17,7 +17,7 @@ use crate::registry::{Backend, RegistrationError};
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod fallback;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 mod linux;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
