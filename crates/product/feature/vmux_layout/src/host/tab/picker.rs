@@ -32,7 +32,7 @@ impl Plugin for TabPickerPlugin {
             .add_systems(Update, jump_to_node.in_set(TabHandleSet::Manage))
             .add_systems(
                 Update,
-                (open_choose_tree, open_find_window, open_rename_tab)
+                (open_choose_tree, open_find_window, open_rename)
                     .chain()
                     .in_set(WriteCommandBarRequests),
             )
@@ -159,7 +159,7 @@ fn open_find_window(
     ));
 }
 
-fn open_rename_tab(
+fn open_rename(
     mut requests: MessageReader<RenameTabPromptRequest>,
     locale: Option<Res<ResolvedLocale>>,
     mut open: MessageWriter<CommandBarOpenRequest>,

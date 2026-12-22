@@ -8,12 +8,27 @@ use vmux_ecs::time::Clock;
 use vmux_flex::prelude::*;
 
 use crate::{
+    host::{command::LayoutRequestSet, pane::ArrangementSet},
     pane::{FocusRequest, OpenRequest, PaneSize, PaneSplit, ToggleZoomRequest},
     stack::{ActiveTabParam, LayoutFocus},
     tab::Tab,
 };
 
 use super::{PaneZoomGap, PaneZoomTransition, PaneZoomWeight, Zoomed};
+
+pub(super) struct ZoomCommandPlugin;
+
+impl Plugin for ZoomCommandPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (toggle, unzoom_on_request)
+                .chain()
+                .in_set(LayoutRequestSet::Prepare)
+                .before(ArrangementSet),
+        );
+    }
+}
 
 type ZoomTabs<'w, 's> = Query<
     'w,
@@ -23,7 +38,7 @@ type ZoomTabs<'w, 's> = Query<
 >;
 
 #[derive(SystemParam)]
-pub(super) struct ZoomLayout<'w, 's> {
+struct ZoomLayout<'w, 's> {
     parents: Query<'w, 's, &'static ChildOf>,
     children: Query<'w, 's, &'static Children>,
     splits: Query<'w, 's, &'static PaneSplit>,
@@ -129,7 +144,7 @@ impl ZoomLayout<'_, '_> {
     }
 }
 
-pub(super) fn toggle_zoom(
+fn toggle(
     clock: Res<Clock>,
     mut toggle_requests: MessageReader<ToggleZoomRequest>,
     active_tab: ActiveTabParam,
@@ -179,7 +194,7 @@ pub(super) fn toggle_zoom(
     }
 }
 
-pub(super) fn unzoom_on_request(
+fn unzoom_on_request(
     clock: Res<Clock>,
     mut focus_requests: MessageReader<FocusRequest>,
     mut open_requests: MessageReader<OpenRequest>,

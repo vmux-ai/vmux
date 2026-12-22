@@ -15,8 +15,27 @@ use crate::{
 
 use super::{PaneZoomAnimation, PaneZoomTransition, Zoomed};
 
+pub(super) struct ZoomAnimatePlugin;
+
+impl Plugin for ZoomAnimatePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            PostUpdate,
+            (
+                clear_on_pane_removal,
+                restore_on_commit,
+                ApplyDeferred,
+                sync_visibility,
+                animate,
+            )
+                .chain()
+                .before(LayoutSystems::Layout),
+        );
+    }
+}
+
 #[derive(SystemParam)]
-pub(super) struct ZoomVisibility<'w, 's> {
+struct ZoomVisibility<'w, 's> {
     parents: Query<'w, 's, &'static ChildOf>,
     splits: Query<'w, 's, &'static PaneSplit>,
     nodes: Query<'w, 's, &'static mut Node>,
@@ -51,7 +70,7 @@ impl ZoomVisibility<'_, '_> {
     }
 }
 
-pub(super) fn clear_on_pane_removal(
+fn clear_on_pane_removal(
     mut removed: RemovedComponents<Pane>,
     splits: Query<(), With<PaneSplit>>,
     active_stack: FocusedStack,
@@ -75,7 +94,7 @@ pub(super) fn clear_on_pane_removal(
     }
 }
 
-pub(super) fn restore_on_commit(
+fn restore_on_commit(
     mut committed: MessageReader<LayoutRestoreCommitted>,
     zoomed: Query<(Entity, &Zoomed)>,
     panes: Query<(), (With<Pane>, Without<PaneSplit>)>,
@@ -121,7 +140,7 @@ pub(super) fn restore_on_commit(
     }
 }
 
-pub(super) fn sync_visibility(
+fn sync_visibility(
     zoomed: Query<(Entity, &Zoomed), Added<Zoomed>>,
     transitions: Query<(), With<PaneZoomTransition>>,
     mut visibility: ZoomVisibility,
@@ -134,7 +153,7 @@ pub(super) fn sync_visibility(
     }
 }
 
-pub(super) fn animate(
+fn animate(
     clock: Res<Clock>,
     mut transitions: Query<(Entity, &mut PaneZoomTransition)>,
     mut nodes: Query<&mut Node>,

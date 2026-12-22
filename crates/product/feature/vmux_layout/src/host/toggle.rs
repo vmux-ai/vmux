@@ -33,7 +33,7 @@ impl Plugin for TogglePlugin {
         .add_systems(
             Update,
             (
-                (toggle_visibility, start_visibility_transition)
+                (update_visibility, start_visibility_transition)
                     .chain()
                     .in_set(LayoutRequestSet::Handle),
                 animate,
@@ -260,7 +260,7 @@ impl WindowChrome<'_, '_> {
     }
 }
 
-fn toggle_visibility(
+fn update_visibility(
     mut reader: MessageReader<ToggleLayoutRequest>,
     mut url_reader: MessageReader<ToggleUrlBarRequest>,
     focused_window: crate::window::FocusedWindow,

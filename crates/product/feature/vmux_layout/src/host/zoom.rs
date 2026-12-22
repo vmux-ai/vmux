@@ -12,7 +12,7 @@ use vmux_flex::prelude::*;
 
 use crate::pane::{FocusRequest, OpenRequest, PaneSize, PaneSplit, ToggleZoomRequest};
 
-use super::{command::LayoutRequestSet, pane::ArrangementSet, store::LayoutRestoreCommitted};
+use super::store::LayoutRestoreCommitted;
 
 mod animate;
 mod command;
@@ -23,32 +23,17 @@ pub(super) struct PaneZoomAnimation;
 
 impl Plugin for PaneZoomPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DeadlinePlugin::<PaneZoomAnimation>::default())
-            .register_stored::<Zoomed>()
-            .register_type::<Vec<Entity>>()
-            .add_message::<FocusRequest>()
-            .add_message::<OpenRequest>()
-            .add_message::<ToggleZoomRequest>()
-            .add_message::<LayoutRestoreCommitted>()
-            .add_systems(
-                Update,
-                (command::toggle_zoom, command::unzoom_on_request)
-                    .chain()
-                    .in_set(LayoutRequestSet::Prepare)
-                    .before(ArrangementSet),
-            )
-            .add_systems(
-                PostUpdate,
-                (
-                    animate::clear_on_pane_removal,
-                    animate::restore_on_commit,
-                    ApplyDeferred,
-                    animate::sync_visibility,
-                    animate::animate,
-                )
-                    .chain()
-                    .before(LayoutSystems::Layout),
-            );
+        app.add_plugins((
+            DeadlinePlugin::<PaneZoomAnimation>::default(),
+            command::ZoomCommandPlugin,
+            animate::ZoomAnimatePlugin,
+        ))
+        .register_stored::<Zoomed>()
+        .register_type::<Vec<Entity>>()
+        .add_message::<FocusRequest>()
+        .add_message::<OpenRequest>()
+        .add_message::<ToggleZoomRequest>()
+        .add_message::<LayoutRestoreCommitted>();
     }
 }
 
