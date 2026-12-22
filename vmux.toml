@@ -234,6 +234,18 @@ dir = "crates/sdk/vmux_markdown"
 tier = "sdk"
 in_sdk_closure = true
 
+[[publish.crates]]
+name = "vmux_dialog"
+dir = "crates/sdk/vmux_dialog"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_display"
+dir = "crates/sdk/vmux_display"
+tier = "sdk"
+in_sdk_closure = true
+
 
 
 [[publish.crates]]
@@ -302,6 +314,12 @@ in_sdk_closure = true
 [[publish.crates]]
 name = "vmux_job"
 dir = "crates/sdk/vmux_job"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_shell"
+dir = "crates/sdk/vmux_shell"
 tier = "sdk"
 in_sdk_closure = true
 

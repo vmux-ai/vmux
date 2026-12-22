@@ -16,6 +16,7 @@ pub use relaunch::RelaunchPlugin;
 #[cfg(feature = "tray")]
 pub use runtime::QuitRequest;
 pub use runtime::{HideAllWindowsRequest, RuntimePlugin, ShowAllWindowsRequest, WakePolicy};
+pub use sdk_host::{DesktopSdkHostPlugin, DesktopSdkHostSet, INSPECT_OVERLAY_HOTKEY_ID};
 pub use window::WindowPlugin;
 
 #[cfg(test)]
@@ -40,6 +41,7 @@ mod platform;
 mod plugin;
 mod relaunch;
 mod runtime;
+mod sdk_host;
 #[cfg(all(target_os = "macos", feature = "native-glass"))]
 mod splash;
 #[cfg(feature = "tray")]
@@ -201,6 +203,15 @@ mod tests {
             assert!(app.is_plugin_added::<vmux_acp::AcpPlugin>());
             assert!(app.is_plugin_added::<vmux_mcp::McpToolsPlugin>());
             assert!(app.is_plugin_added::<vmux_mcp::McpRegistryPlugin>());
+            assert!(app.is_plugin_added::<DesktopSdkHostPlugin>());
+            assert!(app.is_plugin_added::<vmux_dialog::DialogPlugin>());
+            assert!(app.is_plugin_added::<vmux_display::DisplayPlugin>());
+            assert!(app.is_plugin_added::<vmux_hotkey::HotkeyPlugin>());
+            assert!(app.is_plugin_added::<vmux_shell::ShellPlugin>());
+            assert!(app.is_plugin_added::<vmux_flag::FlagPlugin>());
+            assert!(app.is_plugin_added::<vmux_inspect::InspectOverlayPlugin>());
+            assert!(app.is_plugin_added::<vmux_window::WindowStatePlugin>());
+            assert!(app.is_plugin_added::<vmux_window::WindowFileDropPlugin>());
             let mut schedules = app.world_mut().remove_resource::<Schedules>().unwrap();
             for label in [
                 PreStartup.intern(),

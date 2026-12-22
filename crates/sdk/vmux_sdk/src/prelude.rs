@@ -31,6 +31,19 @@ pub use vmux_capture::screenshots::{
 };
 #[cfg(any(feature = "capture-screenshots", feature = "capture-recording"))]
 pub use vmux_capture::{CaptureSize, CaptureTarget, CropRect};
+#[cfg(feature = "dialog")]
+pub use vmux_dialog::{
+    AlertDialogCompleted, AlertDialogOutcome, AlertDialogRequest, AlertKind, CancelDialogRequest,
+    DialogBackend, DialogId, DialogKind, DialogOperation, DialogPhase, DialogPlugin, DialogSet,
+    DialogTestBackend, FileDialogCompleted, FileDialogOutcome, FileFilter, OpenFileDialogRequest,
+    SaveFileDialogRequest,
+};
+#[cfg(feature = "display")]
+pub use vmux_display::{
+    DisplayBackend, DisplayBounds, DisplayChanged, DisplayConnected, DisplayDisconnected,
+    DisplayId, DisplayInfo, DisplayName, DisplayPlugin, DisplayRefreshRate, DisplayScaleFactor,
+    DisplaySet, DisplaySnapshot, DisplayWorkArea, Displays, PrimaryDisplay, RefreshDisplaysRequest,
+};
 #[cfg(feature = "ecs")]
 pub use vmux_ecs::{
     Dirty, DirtyPlugin, FilePath, Generation, GenerationPlugin, IdentityIndex, IdentityIndexPlugin,
@@ -43,12 +56,35 @@ pub use vmux_ecs::{
     UiIpcNavigationRevision, UiIpcReady, UiPageActivated, UiPageReady, UiPlugin, UiReceiveRaw,
     UiState, UiStateEmitSet, UiStateFlushSet, UiStateWrite, UiStateWriter,
 };
+#[cfg(feature = "flag")]
+pub use vmux_flag::{
+    ApplyFlagSnapshotRequest, AttributeCondition, ClearLocalFlagOverrideRequest, CloudFlagRule,
+    FlagChanged, FlagCloudSnapshot, FlagContext, FlagDefinition, FlagEnvOverrides, FlagExposure,
+    FlagIndex, FlagKey, FlagKind, FlagLocalOverrides, FlagParseError, FlagPlugin, FlagSet,
+    FlagSource, FlagState, FlagValue, Flags, MatchOperator, RecordFlagExposureRequest,
+    RegisterFlagRequest, RolloutRule, SetLocalFlagOverrideRequest, TargetingRule,
+};
 #[cfg(feature = "flex")]
 pub use vmux_flex::{ComputedNode, FlexPlugin, FlexViewport, LayoutContext, Node, PrimaryViewport};
+#[cfg(feature = "hotkey")]
+pub use vmux_hotkey::{
+    HotkeyBackend, HotkeyChord, HotkeyChordParseError, HotkeyHandleGuard, HotkeyId, HotkeyKey,
+    HotkeyModifiers, HotkeyPlugin, HotkeyRegistration, HotkeyRegistrationFailed, HotkeySet,
+    HotkeyTriggered, InjectHotkeyPress, RegisterHotkeyRequest, UnregisterHotkeyRequest,
+};
 #[cfg(feature = "ui-bridge")]
 pub use vmux_http::WebSession;
 #[cfg(any(feature = "web", feature = "ui-bridge"))]
 pub use vmux_http::{WebPlugin, WebRequest, WebResponder};
+#[cfg(feature = "inspect")]
+pub use vmux_inspect::{
+    ExportInspectJsonRequest, InspectEntitySummary, InspectEventRecord, InspectOverlayPlugin,
+    InspectOverlaySet, InspectOverlayState, InspectProbePlugin, InspectProbeSet,
+    InspectProbeUpdateSet, InspectResourceSummary, InspectSnapshot, InspectSnapshotUpdated,
+    InspectTab, InspectWatchers, RecordInspectEventRequest, RefreshInspectSnapshotRequest,
+    SelectInspectEntityRequest, SetInspectFilterRequest, SetInspectTabRequest,
+    ToggleInspectOverlayRequest, TraceTapPlugin,
+};
 #[cfg(feature = "lsp")]
 pub use vmux_lsp::LspPlugin;
 #[cfg(feature = "menu")]
@@ -94,6 +130,13 @@ pub use vmux_query::{
 };
 #[cfg(feature = "runner")]
 pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime};
+#[cfg(feature = "shell")]
+pub use vmux_shell::{
+    AllowedUrlSchemes, DeepLinkIngress, DeepLinkReceived, DeepLinkRejected, DeepLinkSchemes,
+    OpenExternalUrlRequest, RevealPathRequest, ShellBackend, ShellDryRunEntry, ShellDryRunLog,
+    ShellOperationCompleted, ShellOperationId, ShellOperationKind, ShellOutcome, ShellPlugin,
+    ShellSet, TrashPathRequest,
+};
 #[cfg(feature = "store")]
 pub use vmux_store::{
     AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, StorePath, StoreWriteRequest,
@@ -109,6 +152,14 @@ pub use vmux_ui::nav::{
     NavigationSnapshot, PopToRoot, PresentRoute, Presentation, PresentedModal, PushRoute, Route,
     SelectTab, SelectedTab, Shows,
 };
+#[cfg(feature = "webview")]
+pub use vmux_webview::{
+    PageAutomationSet, PageConsoleBuffer, PageConsoleEntry, PageConsoleRecorded, PageEvalCompleted,
+    PageEvalDispatch, PageNetworkBuffer, PageNetworkEntry, PageNetworkRecorded, PageScriptDispatch,
+    PageSnapshotCompleted, PageSnapshotDispatch, PublishedWindowDragRegions,
+    WebviewAutomationPlugin, WebviewPlugin, WindowDragRegion, WindowedFrameRect,
+    WindowedPageFrames,
+};
 #[cfg(all(feature = "window-native", not(target_os = "ios")))]
 pub use vmux_window::ReactiveWakePlugin;
 #[cfg(feature = "tray")]
@@ -123,9 +174,14 @@ pub use vmux_window::update::{
 };
 #[cfg(feature = "window")]
 pub use vmux_window::{
-    CloseWindowRequest, DesktopConfig, DesktopPlugin, DisplayRelocationPlugin,
-    HideAllWindowsRequest, HostWindow, OpenWindowRequest, ReactiveWakePolicy,
-    ShowAllWindowsRequest,
+    CloseWindowRequest, DesktopConfig, DesktopPlugin, DisplayRelocationPlugin, FileDragCancelled,
+    FileDragDropped, FileDragHovered, FileDragOutCompleted, FileDragOutDispatched,
+    FileDropPosition, HideAllWindowsRequest, HostWindow, LoadWindowStatesRequest,
+    OpenWindowRequest, PendingFileDragOut, PersistedWindowGeometry, ReactiveWakePolicy,
+    RecordWindowGeometryRequest, SaveWindowStatesRequest, ShowAllWindowsRequest,
+    StartFileDragOutRequest, WindowFileDropPlugin, WindowFileDropSet, WindowFileHoverState,
+    WindowGeometryClamp, WindowGeometryError, WindowPersistenceKey, WindowStateIoFailed,
+    WindowStatePlugin, WindowStateSet, WindowStateStore, WindowStatesLoaded, WindowStatesSaved,
 };
 #[cfg(feature = "window-diagnostics")]
 pub use vmux_window::{DiagnosticsConfig, DiagnosticsPlugin};

@@ -15,6 +15,10 @@ pub use vmux_artifact as artifact;
 pub use vmux_capture as capture;
 #[cfg(feature = "ecs")]
 pub use vmux_channel as channel;
+#[cfg(feature = "dialog")]
+pub use vmux_dialog as dialog;
+#[cfg(feature = "display")]
+pub use vmux_display as display;
 #[cfg(feature = "ecs")]
 pub use vmux_ecs as ecs;
 #[cfg(feature = "clipboard")]
@@ -23,10 +27,14 @@ pub use vmux_ecs::clipboard;
 pub use vmux_ecs::watch;
 #[cfg(feature = "feature")]
 pub use vmux_feature as feature;
+#[cfg(feature = "flag")]
+pub use vmux_flag as flag;
 #[cfg(feature = "flex")]
 pub use vmux_flex as flex;
 #[cfg(feature = "git")]
 pub use vmux_git as git;
+#[cfg(feature = "hotkey")]
+pub use vmux_hotkey as hotkey;
 #[cfg(feature = "http-server")]
 pub use vmux_http as http;
 #[cfg(any(feature = "web", feature = "ui-bridge"))]
@@ -35,6 +43,8 @@ pub use vmux_http::{
 };
 #[cfg(feature = "ui-bridge")]
 pub use vmux_http::{WebSession, WebSessionOps, WebSessionOutbox};
+#[cfg(feature = "inspect")]
+pub use vmux_inspect as inspect;
 #[cfg(feature = "jobs")]
 pub use vmux_job as job;
 #[cfg(feature = "lsp")]
@@ -55,6 +65,8 @@ pub use vmux_query as query;
 pub use vmux_quic as quic;
 #[cfg(feature = "runner")]
 pub use vmux_runner as runner;
+#[cfg(feature = "shell")]
+pub use vmux_shell as shell;
 #[cfg(feature = "store")]
 pub use vmux_store as store;
 #[cfg(feature = "ecs")]
@@ -73,6 +85,8 @@ pub use vmux_ui as ui;
 pub use vmux_ui::nav;
 #[cfg(feature = "syntax")]
 pub use vmux_ui::syntax;
+#[cfg(feature = "webview")]
+pub use vmux_webview as webview;
 #[cfg(feature = "window")]
 pub use vmux_window as window;
 #[cfg(feature = "tray")]
@@ -113,3 +127,50 @@ mod platform;
 pub mod prelude;
 #[cfg(any(feature = "ui", feature = "widgets"))]
 pub mod widgets;
+
+#[cfg(all(
+    test,
+    feature = "dialog",
+    feature = "display",
+    feature = "hotkey",
+    feature = "shell",
+    feature = "flag",
+    feature = "webview",
+    feature = "inspect",
+    feature = "window"
+))]
+mod tests {
+    use crate::prelude::*;
+
+    #[test]
+    fn wave_a_sdk_plugins_are_reexported_and_compose_cleanly() {
+        let mut app = App::new();
+        app.insert_resource(DialogBackend::Test)
+            .insert_resource(DisplayBackend::Scripted(Vec::new()))
+            .insert_resource(HotkeyBackend::Headless)
+            .insert_resource(ShellBackend::DryRun)
+            .add_plugins((
+                MinimalPlugins,
+                DialogPlugin,
+                DisplayPlugin,
+                HotkeyPlugin,
+                ShellPlugin,
+                FlagPlugin,
+                WebviewPlugin,
+                InspectOverlayPlugin,
+                WindowStatePlugin,
+                WindowFileDropPlugin,
+            ));
+        app.update();
+
+        assert!(app.is_plugin_added::<crate::dialog::DialogPlugin>());
+        assert!(app.is_plugin_added::<crate::display::DisplayPlugin>());
+        assert!(app.is_plugin_added::<crate::hotkey::HotkeyPlugin>());
+        assert!(app.is_plugin_added::<crate::shell::ShellPlugin>());
+        assert!(app.is_plugin_added::<crate::flag::FlagPlugin>());
+        assert!(app.is_plugin_added::<crate::webview::WebviewPlugin>());
+        assert!(app.is_plugin_added::<crate::inspect::InspectOverlayPlugin>());
+        assert!(app.is_plugin_added::<crate::window::WindowStatePlugin>());
+        assert!(app.is_plugin_added::<crate::window::WindowFileDropPlugin>());
+    }
+}
