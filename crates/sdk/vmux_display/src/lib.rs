@@ -18,8 +18,14 @@ use crate::platform::{DisplayPlatform, Host};
 
 mod backend;
 mod components;
+#[allow(dead_code)]
+mod linux_codec;
+#[allow(dead_code)]
+mod linux_json;
 mod platform;
 mod query;
+#[allow(dead_code)]
+mod win32_codec;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DisplaySet {
