@@ -10756,6 +10756,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_dialog"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "serde",
+]
+
+[[package]]
 name = "vmux_dx"
 version = "0.0.35"
 dependencies = [
