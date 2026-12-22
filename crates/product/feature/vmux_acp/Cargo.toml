@@ -119,7 +119,7 @@ vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport", op
 vmux_setting = { version = "=0.0.35", path = "../vmux_setting", optional = true }
 vmux_space = { version = "=0.0.35", path = "../vmux_space", optional = true }
 vmux_team = { version = "=0.0.35", path = "../vmux_team", optional = true }
-vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
+vmux_tool = { version = "=0.0.35", path = "../../../sdk/vmux_tool", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

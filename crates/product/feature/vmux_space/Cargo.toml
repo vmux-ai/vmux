@@ -71,7 +71,7 @@ vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = t
 vmux_project = { version = "=0.0.35", path = "../../../sdk/vmux_project", optional = true }
 vmux_session = { version = "=0.0.35", path = "../vmux_session", optional = true }
 vmux_setting = { version = "=0.0.35", path = "../vmux_setting", optional = true }
-vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
+vmux_tool = { version = "=0.0.35", path = "../../../sdk/vmux_tool", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"], optional = true }
 

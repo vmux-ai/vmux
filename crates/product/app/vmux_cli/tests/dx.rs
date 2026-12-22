@@ -193,7 +193,7 @@ impl Fixture {
             "packaging/macos/usage-descriptions.plist",
             "packaging/macos/VmuxDev.entitlements",
             "packaging/macos/Vmux.entitlements",
-            "crates/product/vmux_vm/hypervisor.entitlements",
+            "crates/sdk/vmux_vm/hypervisor.entitlements",
             "packaging/macos/Vmux.icns",
             "packaging/macos/tray.png",
             "packaging/macos/dmg-background.png",

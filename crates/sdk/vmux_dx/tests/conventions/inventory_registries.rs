@@ -14,7 +14,7 @@ use super::Workspace;
 
 const FROZEN_INVENTORY_MANIFESTS: &[&str] = &[
     "crates/product/feature/vmux_command/Cargo.toml",
-    "crates/product/feature/vmux_tool/Cargo.toml",
+    "crates/sdk/vmux_tool/Cargo.toml",
 ];
 
 const FROZEN_INVENTORY_SITES: &[(&str, InventoryCounts)] = &[
@@ -23,7 +23,7 @@ const FROZEN_INVENTORY_SITES: &[(&str, InventoryCounts)] = &[
         InventoryCounts::new(0, 2, 3),
     ),
     (
-        "crates/product/feature/vmux_tool/src/registry.rs",
+        "crates/sdk/vmux_tool/src/registry.rs",
         InventoryCounts::new(0, 1, 1),
     ),
     (
@@ -167,7 +167,7 @@ bevy_ecs = { workspace = true }
 
     let baseline: BTreeSet<String> = [
         "crates/product/feature/vmux_command/Cargo.toml".to_string(),
-        "crates/product/feature/vmux_tool/Cargo.toml".to_string(),
+        "crates/sdk/vmux_tool/Cargo.toml".to_string(),
     ]
     .into_iter()
     .collect();
@@ -221,7 +221,7 @@ fn inventory_usage_guard_rejects_new_sites_allows_shrinking_and_accepts_app_regi
             InventoryCounts::new(0, 2, 0),
         ),
         (
-            "crates/product/feature/vmux_tool/src/registry.rs".to_string(),
+            "crates/sdk/vmux_tool/src/registry.rs".to_string(),
             InventoryCounts::new(0, 1, 1),
         ),
     ]

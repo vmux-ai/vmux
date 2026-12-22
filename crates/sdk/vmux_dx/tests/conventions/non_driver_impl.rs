@@ -352,6 +352,8 @@ fn module_path_of(rel: &str) -> Vec<&str> {
 fn legacy_path_candidates(path: &str) -> Vec<String> {
     let mut candidates = vec![path.to_string()];
     for (prefix, replacement) in [
+        ("crates/sdk/", "crates/product/"),
+        ("crates/sdk/", "crates/product/feature/"),
         ("crates/sdk/", "crates/util/"),
         ("crates/sdk/", "crates/feature/"),
         ("crates/product/app/", "crates/app/"),

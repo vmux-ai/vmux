@@ -43,7 +43,7 @@ vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile" }
 vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"], optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
-vmux_vm = { version = "=0.0.35", path = "../../vmux_vm" }
+vmux_vm = { version = "=0.0.35", path = "../../../sdk/vmux_vm" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

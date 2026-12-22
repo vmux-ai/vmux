@@ -72,6 +72,7 @@ impl PathRule<'_> {
             self.0.to_str(),
             Some(
                 "Cargo.toml"
+                    | "vmux.toml"
                     | "build.rs"
                     | "rust-toolchain.toml"
                     | "tool-versions.env"

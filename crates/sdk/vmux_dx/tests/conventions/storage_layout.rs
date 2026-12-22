@@ -41,12 +41,9 @@ const ALLOWED_EXTERNAL_OR_FRAMEWORK_TOML: &[&str] = &[
 const LEGACY_TOML_MIGRATION_OWNERS: &[(&str, &str)] = &[
     ("crates/sdk/vmux_profile/src/storage.rs", "tools.toml"),
     ("crates/sdk/vmux_profile/src/storage.rs", "registry.toml"),
+    ("crates/sdk/vmux_tool/src/storage/legacy.rs", "tools.toml"),
     (
-        "crates/product/feature/vmux_tool/src/storage/legacy.rs",
-        "tools.toml",
-    ),
-    (
-        "crates/product/feature/vmux_tool/src/storage/legacy.rs",
+        "crates/sdk/vmux_tool/src/storage/legacy.rs",
         "registry.toml",
     ),
     (
@@ -395,21 +392,29 @@ impl<'ast> Visit<'ast> for AdhocJsonJoinVisitor {
 }
 
 fn load_base_adhoc_json_joins(root: &Path, rel: &str) -> usize {
-    let output = Command::new("git")
-        .args(["show", &format!("origin/main:{rel}")])
-        .current_dir(root)
-        .output()
-        .ok();
-    let Some(output) = output.filter(|out| out.status.success()) else {
-        return 0;
-    };
-    let Ok(source) = String::from_utf8(output.stdout) else {
-        return 0;
-    };
-    let Ok(file) = syn::parse_file(&source) else {
-        return 0;
-    };
-    collect_adhoc_json_joins(&file).len()
+    let mut candidates = vec![rel.to_string()];
+    if let Some(rest) = rel.strip_prefix("crates/sdk/") {
+        candidates.push(format!("crates/product/{rest}"));
+        candidates.push(format!("crates/product/feature/{rest}"));
+    }
+    for candidate in candidates {
+        let output = Command::new("git")
+            .args(["show", &format!("origin/main:{candidate}")])
+            .current_dir(root)
+            .output()
+            .ok();
+        let Some(output) = output.filter(|out| out.status.success()) else {
+            continue;
+        };
+        let Ok(source) = String::from_utf8(output.stdout) else {
+            continue;
+        };
+        let Ok(file) = syn::parse_file(&source) else {
+            continue;
+        };
+        return collect_adhoc_json_joins(&file).len();
+    }
+    0
 }
 
 fn is_cfg_test_item(item: &Item) -> bool {

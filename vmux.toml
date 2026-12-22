@@ -24,7 +24,7 @@ bundle_id_key = "VMUX_HOST_CLI_ID"
 [[targets.desktop.helpers]]
 package = "vmux_vm"
 bin = "vmux_vm"
-entitlements = "crates/product/vmux_vm/hypervisor.entitlements"
+entitlements = "crates/sdk/vmux_vm/hypervisor.entitlements"
 bundle_id_suffix = "vm"
 
 [targets.desktop.service_daemon]
@@ -308,9 +308,9 @@ in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_vm"
-dir = "crates/product/vmux_vm"
-tier = "product"
-in_sdk_closure = false
+dir = "crates/sdk/vmux_vm"
+tier = "sdk"
+in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_runner"
@@ -460,9 +460,9 @@ in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_tool"
-dir = "crates/product/feature/vmux_tool"
-tier = "product"
-in_sdk_closure = false
+dir = "crates/sdk/vmux_tool"
+tier = "sdk"
+in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_command"
