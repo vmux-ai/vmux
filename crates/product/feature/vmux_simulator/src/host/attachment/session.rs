@@ -1,6 +1,6 @@
 use super::super::device::{Axe, SimulatorDevice};
 use super::super::input::{DeviceTouchSession, HidBroker, SimulatorClipboard, SimulatorKeyboard};
-use super::super::media_io::AxeCapture;
+use super::super::media_jobs::{ReadPixelSizeJob, ReadPointSizeJob};
 use super::super::stream::StreamServer;
 use super::super::{DevicePixels, DevicePoints};
 use super::{
@@ -16,6 +16,7 @@ use vmux_ecs::{
     EntityTarget, JobWake, OperationCompleted, OperationState, OperationTarget, PageMetadata,
     TokioRuntime,
 };
+use vmux_job::Job;
 
 pub(super) struct AttachmentSessionPlugin;
 
@@ -63,12 +64,12 @@ fn read_points(requests: PointRequests, wake: Option<Res<JobWake>>, mut commands
             commands.entity(entity).insert(Phase::Pixels);
             continue;
         }
-        let capture = AxeCapture {
+        let job = ReadPointSizeJob {
             axe: axe.path.clone(),
             udid: device.udid.clone(),
         };
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
-        let task = NativeTask::spawn(async move { Ok(Points(capture.point_size())) }, wake);
+        let task = NativeTask::spawn(async move { Ok(Points(job.run())) }, wake);
         commands.entity(entity).insert((Busy, task));
     }
 }
@@ -98,12 +99,12 @@ fn read_pixels(requests: PixelRequests, wake: Option<Res<JobWake>>, mut commands
             commands.entity(entity).insert(Phase::Hid);
             continue;
         }
-        let capture = AxeCapture {
+        let job = ReadPixelSizeJob {
             axe: axe.path.clone(),
             udid: device.udid.clone(),
         };
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
-        let task = NativeTask::spawn(async move { Ok(Pixels(capture.pixel_size())) }, wake);
+        let task = NativeTask::spawn(async move { Ok(Pixels(job.run())) }, wake);
         commands.entity(entity).insert((Busy, task));
     }
 }

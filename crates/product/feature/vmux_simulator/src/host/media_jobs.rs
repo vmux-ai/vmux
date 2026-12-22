@@ -1,10 +1,12 @@
 use std::fs;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use vmux_ecs::time::Clock;
+use vmux_job::Job;
 
 use super::device::{AccessibilityTree, PngHeader};
 use crate::platform::{Host, SimulatorPlatform};
@@ -15,13 +17,16 @@ const MAX_LOG_STDERR_BYTES: u64 = 256 * 1024;
 const UI_CONFIG_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_MEDIA_READ_BYTES: u64 = 32 * 1024 * 1024;
 
-pub(crate) struct AxeCapture {
+#[derive(Clone)]
+pub(crate) struct ReadPointSizeJob {
     pub(crate) axe: PathBuf,
     pub(crate) udid: String,
 }
 
-impl AxeCapture {
-    pub(crate) fn point_size(&self) -> Option<(f32, f32)> {
+impl Job for ReadPointSizeJob {
+    type Output = Option<(f32, f32)>;
+
+    fn run(self) -> Self::Output {
         let output = Command::new(&self.axe)
             .args(["describe-ui", "--udid", &self.udid])
             .output()
@@ -31,8 +36,18 @@ impl AxeCapture {
         }
         Option::<(f32, f32)>::from(AccessibilityTree(&output.stdout))
     }
+}
 
-    pub(crate) fn pixel_size(&self) -> Option<(u32, u32)> {
+#[derive(Clone)]
+pub(crate) struct ReadPixelSizeJob {
+    pub(crate) axe: PathBuf,
+    pub(crate) udid: String,
+}
+
+impl Job for ReadPixelSizeJob {
+    type Output = Option<(u32, u32)>;
+
+    fn run(self) -> Self::Output {
         let path = std::env::temp_dir().join(format!(
             "vmux-simulator-{}-{}.png",
             std::process::id(),
@@ -64,16 +79,27 @@ impl AxeCapture {
             let _ = fs::remove_file(path);
             return None;
         }
-        let bytes = MediaFile(&path).read_bytes();
+        let bytes = ReadMediaFileJob { path: path.clone() }.run();
         let _ = fs::remove_file(path);
         Option::<(u32, u32)>::from(PngHeader(&bytes.ok()?))
     }
+}
 
-    pub(crate) fn screenshot(&self, path: &Path) -> Result<Vec<u8>, String> {
+#[derive(Clone)]
+pub(crate) struct CaptureScreenshotJob {
+    pub(crate) axe: PathBuf,
+    pub(crate) udid: String,
+    pub(crate) path: PathBuf,
+}
+
+impl Job for CaptureScreenshotJob {
+    type Output = Result<Vec<u8>, String>;
+
+    fn run(self) -> Self::Output {
         let output = Command::new(&self.axe)
             .stdin(Stdio::null())
             .args(["screenshot", "--udid", &self.udid, "--output"])
-            .arg(path)
+            .arg(&self.path)
             .output()
             .map_err(|error| format!("could not capture simulator screenshot: {error}"))?;
         if !output.status.success() {
@@ -82,21 +108,24 @@ impl AxeCapture {
                 String::from_utf8_lossy(&output.stderr).trim()
             ));
         }
-        let _ = fs::symlink_metadata(path)
+        let _ = fs::symlink_metadata(&self.path)
             .map_err(|error| format!("could not read simulator screenshot: {error}"))?;
-        MediaFile(path)
-            .read_bytes()
+        ReadMediaFileJob { path: self.path }
+            .run()
             .map_err(|error| format!("could not read simulator screenshot: {error}"))
     }
 }
 
-pub(crate) struct VideoRecorder {
+#[derive(Clone)]
+pub(crate) struct StartRecordingJob {
     pub(crate) udid: String,
     pub(crate) output: PathBuf,
 }
 
-impl VideoRecorder {
-    pub(crate) fn start(&self) -> Result<Child, String> {
+impl Job for StartRecordingJob {
+    type Output = Result<Child, String>;
+
+    fn run(self) -> Self::Output {
         let raw = self.output.to_string_lossy();
         if raw.is_empty() || raw.starts_with('-') {
             return Err("invalid simulator recording output path".to_string());
@@ -122,15 +151,34 @@ impl VideoRecorder {
             .spawn()
             .map_err(|error| format!("could not start simulator video recording: {error}"))
     }
+}
 
-    pub(crate) fn stop(child: &mut Child) -> Result<(), String> {
-        Host::interrupt_child(child);
+#[derive(Clone)]
+pub(crate) struct StopRecordingJob {
+    pub(crate) handle: Arc<Mutex<Option<Child>>>,
+    pub(crate) verify_output: Option<PathBuf>,
+}
+
+impl Job for StopRecordingJob {
+    type Output = Result<(), String>;
+
+    fn run(self) -> Self::Output {
+        let Some(mut child) = self.handle.lock().ok().and_then(|mut guard| guard.take()) else {
+            return if self.verify_output.is_some() {
+                Err("simulator recording handle already closed".to_string())
+            } else {
+                Ok(())
+            };
+        };
+        Host::interrupt_child(&child);
         let deadline = Clock::real().now() + Duration::from_secs(5);
+        let mut stopped = false;
         while Clock::real().now() < deadline {
             match child.try_wait() {
                 Ok(Some(status)) => {
                     if status.success() || Host::was_interrupted(status) {
-                        return Ok(());
+                        stopped = true;
+                        break;
                     }
                     return Err(format!("simulator recording exited with {status}"));
                 }
@@ -140,45 +188,47 @@ impl VideoRecorder {
                 }
             }
         }
-        let _ = child.kill();
-        let _ = child.wait();
-        Err("simulator recording timed out during stop and was force-killed".to_string())
-    }
-
-    pub(crate) fn verify_output(path: &Path) -> Result<(), String> {
-        let metadata = fs::metadata(path).map_err(|error| {
-            format!(
-                "simulator recording output missing at {}: {error}",
-                path.display()
-            )
-        })?;
-        if metadata.len() == 0 {
-            return Err(format!(
-                "simulator recording output is empty at {}",
-                path.display()
-            ));
+        if !stopped {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(
+                "simulator recording timed out during stop and was force-killed".to_string(),
+            );
+        }
+        if let Some(path) = self.verify_output {
+            let metadata = fs::metadata(&path).map_err(|error| {
+                format!(
+                    "simulator recording output missing at {}: {error}",
+                    path.display()
+                )
+            })?;
+            if metadata.len() == 0 {
+                return Err(format!(
+                    "simulator recording output is empty at {}",
+                    path.display()
+                ));
+            }
         }
         Ok(())
     }
 }
 
-struct BoundedCommand {
-    command: Command,
+#[derive(Clone)]
+struct BoundedCommandJob {
+    program: String,
+    args: Vec<String>,
     timeout: Duration,
     max_stdout: u64,
 }
 
-impl BoundedCommand {
-    fn kill_process_group_child(child: &mut Child) {
-        Host::kill_process_group(child);
-        let _ = child.kill();
-        let _ = child.wait();
-    }
+impl Job for BoundedCommandJob {
+    type Output = Result<(Vec<u8>, Vec<u8>, bool), String>;
 
-    fn run(mut self) -> Result<(Vec<u8>, Vec<u8>, bool), String> {
-        Host::configure_process_group(&mut self.command);
-        let mut child = self
-            .command
+    fn run(self) -> Self::Output {
+        let mut command = Command::new(&self.program);
+        command.args(&self.args);
+        Host::configure_process_group(&mut command);
+        let mut child = command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -210,7 +260,9 @@ impl BoundedCommand {
                 match child.try_wait() {
                     Ok(Some(status)) => break status,
                     Ok(None) if Clock::real().now() >= deadline => {
-                        Self::kill_process_group_child(&mut child);
+                        Host::kill_process_group(&child);
+                        let _ = child.kill();
+                        let _ = child.wait();
                         let _ = stdout_reader.join();
                         let _ = stderr_reader.join();
                         return Err(format!(
@@ -220,7 +272,9 @@ impl BoundedCommand {
                     }
                     Ok(None) => std::thread::sleep(Duration::from_millis(25)),
                     Err(error) => {
-                        Self::kill_process_group_child(&mut child);
+                        Host::kill_process_group(&child);
+                        let _ = child.kill();
+                        let _ = child.wait();
                         let _ = stdout_reader.join();
                         let _ = stderr_reader.join();
                         return Err(format!(
@@ -239,32 +293,32 @@ impl BoundedCommand {
     }
 }
 
-pub(crate) struct SimctlLogs {
+#[derive(Clone)]
+pub(crate) struct ReadConsoleLogsJob {
     pub(crate) udid: String,
+    pub(crate) seconds: u32,
+    pub(crate) filter: Option<String>,
+    pub(crate) limit: usize,
 }
 
-impl SimctlLogs {
-    pub(crate) fn read(
-        &self,
-        seconds: u32,
-        filter: Option<&str>,
-        limit: usize,
-    ) -> Result<Vec<String>, String> {
-        let clamped_secs = seconds.clamp(1, 300);
-        let mut command = Command::new("xcrun");
-        command.args([
-            "simctl",
-            "spawn",
-            &self.udid,
-            "log",
-            "show",
-            "--last",
-            &format!("{clamped_secs}s"),
-            "--style",
-            "compact",
-        ]);
-        let (stdout, stderr, ok) = BoundedCommand {
-            command,
+impl Job for ReadConsoleLogsJob {
+    type Output = Result<Vec<String>, String>;
+
+    fn run(self) -> Self::Output {
+        let clamped_secs = self.seconds.clamp(1, 300);
+        let (stdout, stderr, ok) = BoundedCommandJob {
+            program: "xcrun".to_string(),
+            args: vec![
+                "simctl".to_string(),
+                "spawn".to_string(),
+                self.udid,
+                "log".to_string(),
+                "show".to_string(),
+                "--last".to_string(),
+                format!("{clamped_secs}s"),
+                "--style".to_string(),
+                "compact".to_string(),
+            ],
             timeout: CONSOLE_LOG_TIMEOUT,
             max_stdout: MAX_LOG_STDOUT_BYTES,
         }
@@ -275,7 +329,9 @@ impl SimctlLogs {
                 String::from_utf8_lossy(&stderr).trim()
             ));
         }
-        let needle = filter
+        let needle = self
+            .filter
+            .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_ascii_lowercase);
@@ -289,7 +345,7 @@ impl SimctlLogs {
             })
             .map(str::to_owned)
             .collect();
-        let cap = limit.clamp(1, 500);
+        let cap = self.limit.clamp(1, 500);
         if lines.len() > cap {
             let drain = lines.len() - cap;
             lines.drain(..drain);
@@ -298,19 +354,28 @@ impl SimctlLogs {
     }
 }
 
-pub(crate) struct SimctlUiConfig {
+#[derive(Clone)]
+pub(crate) struct SetAppearanceJob {
     pub(crate) udid: String,
+    pub(crate) appearance: String,
 }
 
-impl SimctlUiConfig {
-    pub(crate) fn set_appearance(&self, appearance: &str) -> Result<(), String> {
-        if !matches!(appearance, "light" | "dark") {
-            return Err(format!("invalid simulator appearance: {appearance}"));
+impl Job for SetAppearanceJob {
+    type Output = Result<(), String>;
+
+    fn run(self) -> Self::Output {
+        if !matches!(self.appearance.as_str(), "light" | "dark") {
+            return Err(format!("invalid simulator appearance: {}", self.appearance));
         }
-        let mut command = Command::new("xcrun");
-        command.args(["simctl", "ui", &self.udid, "appearance", appearance]);
-        let (_, stderr, ok) = BoundedCommand {
-            command,
+        let (_, stderr, ok) = BoundedCommandJob {
+            program: "xcrun".to_string(),
+            args: vec![
+                "simctl".to_string(),
+                "ui".to_string(),
+                self.udid,
+                "appearance".to_string(),
+                self.appearance,
+            ],
             timeout: UI_CONFIG_TIMEOUT,
             max_stdout: MAX_LOG_STDERR_BYTES,
         }
@@ -324,10 +389,20 @@ impl SimctlUiConfig {
         }
         Ok(())
     }
+}
 
-    pub(crate) fn set_content_size(&self, content_size: &str) -> Result<(), String> {
+#[derive(Clone)]
+pub(crate) struct SetContentSizeJob {
+    pub(crate) udid: String,
+    pub(crate) content_size: String,
+}
+
+impl Job for SetContentSizeJob {
+    type Output = Result<(), String>;
+
+    fn run(self) -> Self::Output {
         if !matches!(
-            content_size,
+            self.content_size.as_str(),
             "extra-small"
                 | "small"
                 | "medium"
@@ -341,12 +416,20 @@ impl SimctlUiConfig {
                 | "accessibility-extra-extra-large"
                 | "accessibility-extra-extra-extra-large"
         ) {
-            return Err(format!("invalid simulator content_size: {content_size}"));
+            return Err(format!(
+                "invalid simulator content_size: {}",
+                self.content_size
+            ));
         }
-        let mut command = Command::new("xcrun");
-        command.args(["simctl", "ui", &self.udid, "content_size", content_size]);
-        let (_, stderr, ok) = BoundedCommand {
-            command,
+        let (_, stderr, ok) = BoundedCommandJob {
+            program: "xcrun".to_string(),
+            args: vec![
+                "simctl".to_string(),
+                "ui".to_string(),
+                self.udid,
+                "content_size".to_string(),
+                self.content_size,
+            ],
             timeout: UI_CONFIG_TIMEOUT,
             max_stdout: MAX_LOG_STDERR_BYTES,
         }
@@ -362,17 +445,32 @@ impl SimctlUiConfig {
     }
 }
 
-pub(crate) struct MediaFile<'a>(pub(crate) &'a Path);
+#[derive(Clone)]
+pub(crate) struct ReadMediaFileJob {
+    pub(crate) path: PathBuf,
+}
 
-impl MediaFile<'_> {
-    pub(crate) fn read_bytes(&self) -> Result<Vec<u8>, String> {
-        vmux_path::BoundedFile::read_regular(self.0, MAX_MEDIA_READ_BYTES)
-            .map_err(|error| format!("could not read {}: {error}", self.0.display()))
+impl Job for ReadMediaFileJob {
+    type Output = Result<Vec<u8>, String>;
+
+    fn run(self) -> Self::Output {
+        vmux_path::BoundedFile::read_regular(&self.path, MAX_MEDIA_READ_BYTES)
+            .map_err(|error| format!("could not read {}: {error}", self.path.display()))
     }
+}
 
-    pub(crate) fn write_bytes(&self, bytes: &[u8]) -> Result<(), String> {
-        vmux_path::AtomicFile::write(self.0, bytes)
-            .map_err(|error| format!("could not write {}: {error}", self.0.display()))
+#[derive(Clone)]
+pub(crate) struct WriteMediaFileJob {
+    pub(crate) path: PathBuf,
+    pub(crate) bytes: Vec<u8>,
+}
+
+impl Job for WriteMediaFileJob {
+    type Output = Result<(), String>;
+
+    fn run(self) -> Self::Output {
+        vmux_path::AtomicFile::write(&self.path, &self.bytes)
+            .map_err(|error| format!("could not write {}: {error}", self.path.display()))
     }
 }
 
@@ -391,22 +489,21 @@ mod tests {
         fs::write(&target, b"hello").unwrap();
         let link = dir.join("link.bin");
         std::os::unix::fs::symlink(&target, &link).unwrap();
-        assert!(MediaFile(&link).read_bytes().is_err());
+        assert!(ReadMediaFileJob { path: link }.run().is_err());
 
         let fifo = dir.join("pipe.bin");
         let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
-        assert!(MediaFile(&fifo).read_bytes().is_err());
+        assert!(ReadMediaFileJob { path: fifo }.run().is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn bounded_output_times_out_and_caps_stdout() {
-        let mut slow = Command::new("sh");
-        slow.args(["-c", "sleep 30"]);
         let started = Clock::real().now();
-        let err = BoundedCommand {
-            command: slow,
+        let err = BoundedCommandJob {
+            program: "sh".to_string(),
+            args: vec!["-c".to_string(), "sleep 30".to_string()],
             timeout: Duration::from_millis(150),
             max_stdout: 1024,
         }
@@ -415,10 +512,12 @@ mod tests {
         assert!(err.contains("timed out"));
         assert!(Clock::real().now().saturating_duration_since(started) < Duration::from_secs(5));
 
-        let mut noisy = Command::new("sh");
-        noisy.args(["-c", "head -c 4096 /dev/zero | tr '\\0' 'a'"]);
-        let (out, _, ok) = BoundedCommand {
-            command: noisy,
+        let (out, _, ok) = BoundedCommandJob {
+            program: "sh".to_string(),
+            args: vec![
+                "-c".to_string(),
+                "head -c 4096 /dev/zero | tr '\\0' 'a'".to_string(),
+            ],
             timeout: Duration::from_secs(5),
             max_stdout: 512,
         }

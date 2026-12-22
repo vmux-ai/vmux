@@ -1,9 +1,10 @@
-use super::super::media_io::AxeCapture;
+use super::super::media_jobs::ReadPixelSizeJob;
 use super::*;
 use bevy_tasks::TaskPoolBuilder;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
+use vmux_job::Job;
 
 struct Fixture {
     app: App,
@@ -191,18 +192,18 @@ done
         };
         std::thread::scope(|threads| {
             let first = threads.spawn(|| {
-                AxeCapture {
+                ReadPixelSizeJob {
                     axe: axe.path.clone(),
                     udid: device.udid.clone(),
                 }
-                .pixel_size()
+                .run()
             });
             let second = threads.spawn(|| {
-                AxeCapture {
+                ReadPixelSizeJob {
                     axe: axe.path.clone(),
                     udid: device.udid.clone(),
                 }
-                .pixel_size()
+                .run()
             });
             let deadline = Instant::now() + Duration::from_secs(15);
             let mut ready = false;

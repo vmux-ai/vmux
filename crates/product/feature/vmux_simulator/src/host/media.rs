@@ -6,8 +6,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::{JobWake, TaskPoll, UiEvent, UiIpcEventPlugin};
+use vmux_job::Job;
 
-use super::media_io::{AxeCapture, MediaFile, SimctlLogs, VideoRecorder};
+use super::media_jobs::{
+    CaptureScreenshotJob, ReadConsoleLogsJob, ReadMediaFileJob, StartRecordingJob,
+    StopRecordingJob, WriteMediaFileJob,
+};
 use super::media_tools::{PngVisualDiff, SimulatorMediaToolsPlugin};
 pub use super::media_tools::{
     SimulatorConsoleLogsToolRequest, SimulatorRecordVideoRequest, SimulatorUiConfigToolRequest,
@@ -65,17 +69,17 @@ pub(super) struct SimulatorRecordingState {
 
 impl Drop for SimulatorRecordingState {
     fn drop(&mut self) {
-        if let Ok(mut guard) = self.handle.lock()
-            && let Some(mut child) = guard.take()
-        {
-            if let Some(pool) = IoTaskPool::try_get() {
-                pool.spawn(async move {
-                    let _ = VideoRecorder::stop(&mut child);
-                })
-                .detach();
-            } else {
-                let _ = VideoRecorder::stop(&mut child);
-            }
+        let job = StopRecordingJob {
+            handle: Arc::clone(&self.handle),
+            verify_output: None,
+        };
+        if let Some(pool) = IoTaskPool::try_get() {
+            pool.spawn(async move {
+                let _ = job.run();
+            })
+            .detach();
+        } else {
+            let _ = job.run();
         }
     }
 }
@@ -153,9 +157,10 @@ fn on_record_toggle(
     };
     if let Some(active) = recording {
         commands.entity(entity).try_remove::<RecordStartPending>();
-        let Some(mut child) = active.handle.lock().ok().and_then(|mut guard| guard.take()) else {
+        let Some(child) = active.handle.lock().ok().and_then(|mut guard| guard.take()) else {
             return;
         };
+        let handle = Arc::new(Mutex::new(Some(child)));
         let saved = active.output_path.clone();
         let udid = device.udid.clone();
         commands.entity(entity).remove::<SimulatorRecordingState>();
@@ -164,9 +169,12 @@ fn on_record_toggle(
             target: entity,
             udid,
             task: IoTaskPool::get().spawn(async move {
-                let result = VideoRecorder::stop(&mut child)
-                    .and_then(|()| VideoRecorder::verify_output(&PathBuf::from(&saved)))
-                    .map(|()| saved);
+                let result = StopRecordingJob {
+                    handle,
+                    verify_output: Some(PathBuf::from(&saved)),
+                }
+                .run()
+                .map(|()| saved);
                 if let Some(wake) = wake {
                     wake.wake();
                 }
@@ -180,11 +188,11 @@ fn on_record_toggle(
     }
     commands.entity(entity).insert(RecordStartPending);
     let path = MediaPathGenerator::temp_file("recording", "mp4");
-    match (VideoRecorder {
+    match (StartRecordingJob {
         udid: device.udid.clone(),
         output: path.clone(),
     })
-    .start()
+    .run()
     {
         Ok(child) => {
             commands.entity(entity).insert(SimulatorRecordingState {
@@ -226,11 +234,12 @@ fn on_save_baseline(
         target: entity,
         udid,
         task: IoTaskPool::get().spawn(async move {
-            let result = AxeCapture {
+            let result = CaptureScreenshotJob {
                 axe: axe.path,
                 udid: device.udid,
+                path: path.clone(),
             }
-            .screenshot(&path)
+            .run()
             .map(|_| path.to_string_lossy().into_owned());
             if let Some(wake) = wake {
                 wake.wake();
@@ -266,13 +275,17 @@ fn on_visual_diff_ui(
         udid,
         task: IoTaskPool::get().spawn(async move {
             let result = (|| {
-                let baseline_bytes = MediaFile(&baseline_path).read_bytes()?;
+                let baseline_bytes = ReadMediaFileJob {
+                    path: baseline_path,
+                }
+                .run()?;
                 let current_path = MediaPathGenerator::temp_file("current", "png");
-                let current_bytes = AxeCapture {
+                let current_bytes = CaptureScreenshotJob {
                     axe: axe.path,
                     udid: device.udid,
+                    path: current_path.clone(),
                 }
-                .screenshot(&current_path);
+                .run();
                 let _ = std::fs::remove_file(&current_path);
                 let current_bytes = current_bytes?;
                 let outcome = PngVisualDiff {
@@ -282,7 +295,11 @@ fn on_visual_diff_ui(
                 }
                 .compare()?;
                 let diff_path = MediaPathGenerator::temp_file("diff", "png");
-                MediaFile(&diff_path).write_bytes(&outcome.diff_png)?;
+                WriteMediaFileJob {
+                    path: diff_path.clone(),
+                    bytes: outcome.diff_png,
+                }
+                .run()?;
                 let status = format!(
                     "{:.2}% changed ({}/{})",
                     f64::from(outcome.diff_ratio_bps) / 100.0,
@@ -379,7 +396,13 @@ fn on_toggle_logs(
     commands.entity(entity).insert(PendingLogsUiTask {
         udid,
         task: IoTaskPool::get().spawn(async move {
-            let result = SimctlLogs { udid: task_udid }.read(20, filter.as_deref(), 120);
+            let result = ReadConsoleLogsJob {
+                udid: task_udid,
+                seconds: 20,
+                filter,
+                limit: 120,
+            }
+            .run();
             if let Some(wake) = wake {
                 wake.wake();
             }
@@ -424,7 +447,13 @@ fn on_logs_refresh(
     commands.entity(entity).insert(PendingLogsUiTask {
         udid,
         task: IoTaskPool::get().spawn(async move {
-            let result = SimctlLogs { udid: task_udid }.read(30, Some(&filter), 150);
+            let result = ReadConsoleLogsJob {
+                udid: task_udid,
+                seconds: 30,
+                filter: Some(filter),
+                limit: 150,
+            }
+            .run();
             if let Some(wake) = wake {
                 wake.wake();
             }
