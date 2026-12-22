@@ -141,6 +141,31 @@ fn unit_struct_impl_ratchet_allows_shrinking_and_rejects_growth() {
     .expect("valid grown");
     assert_eq!(evaluate_baseline_growth(&grown_base, &baseline).len(), 2);
 
+    let promoted_base =
+        parse_baseline("crates/b/src/f.rs|Beta|1\ncrates/product/vmux_demo/src/f.rs|Alpha|2\n")
+            .expect("valid promoted base");
+    let promoted =
+        parse_baseline("crates/b/src/f.rs|Beta|1\ncrates/sdk/vmux_demo/src/f.rs|Alpha|2\n")
+            .expect("valid promoted");
+    assert!(evaluate_baseline_growth(&promoted, &promoted_base).is_empty());
+
+    let promoted_grown =
+        parse_baseline("crates/b/src/f.rs|Beta|1\ncrates/sdk/vmux_demo/src/f.rs|Alpha|3\n")
+            .expect("valid promoted grown");
+    assert_eq!(
+        evaluate_baseline_growth(&promoted_grown, &promoted_base).len(),
+        1
+    );
+
+    let promoted_duplicated = parse_baseline(
+        "crates/b/src/f.rs|Beta|1\ncrates/product/vmux_demo/src/f.rs|Alpha|2\ncrates/sdk/vmux_demo/src/f.rs|Alpha|2\n",
+    )
+    .expect("valid promoted duplicated");
+    assert_eq!(
+        evaluate_baseline_growth(&promoted_duplicated, &promoted_base).len(),
+        1
+    );
+
     assert!(parse_baseline("crates/b/src/f.rs|B|1\ncrates/a/src/f.rs|A|1\n").is_err());
     assert!(parse_baseline("crates/a/src/f.rs|A|0\n").is_err());
     assert!(parse_baseline("crates/a/src/f.rs|A\n").is_err());
