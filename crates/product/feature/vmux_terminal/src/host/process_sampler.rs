@@ -26,14 +26,17 @@ pub(crate) struct LocalProcess {
 
 impl LocalProcess {
     pub(crate) fn matches(name: &str, executable: &str) -> bool {
-        let executable_name = executable.rsplit('/').next().unwrap_or(executable);
+        let executable_name = executable.rsplit(['/', '\\']).next().unwrap_or(executable);
         Self::matches_name(name) || Self::matches_name(executable_name)
     }
 
     fn matches_name(name: &str) -> bool {
         let name = name.to_ascii_lowercase();
-        matches!(name.as_str(), "vmux" | "vmux_desktop" | "vmux_service")
-            || name.starts_with("vmux_desktop helper")
+        let stem = name.strip_suffix(".exe").unwrap_or(name.as_str());
+        matches!(
+            stem,
+            "vmux" | "vmux_desktop" | "vmux_service" | "vmux service"
+        ) || stem.starts_with("vmux_desktop helper")
     }
 }
 
@@ -170,6 +173,15 @@ mod tests {
         assert!(LocalProcess::matches(
             "helper",
             "/Applications/Vmux.app/Contents/MacOS/vmux_service"
+        ));
+        assert!(LocalProcess::matches("vmux_desktop.exe", ""));
+        assert!(LocalProcess::matches(
+            "service",
+            r"C:\Program Files\Vmux\Vmux Service.exe"
+        ));
+        assert!(LocalProcess::matches(
+            "helper",
+            r"C:\Program Files\Vmux\vmux_service.exe"
         ));
         assert!(!LocalProcess::matches(
             "codex",

@@ -7,6 +7,7 @@ use vmux_feature::manifest::FeatureManifest;
 use vmux_feature::settings::{SettingsSection, SettingsSectionPlugin};
 use vmux_setting::{DefaultShell, MonospaceFont};
 
+use crate::platform::{Host, TerminalPlatform};
 use crate::themes::{TerminalColorScheme, TerminalColorSchemes, TerminalColorSchemesManifest};
 
 pub struct TerminalSettingsPlugin;
@@ -329,7 +330,7 @@ impl Default for TerminalTheme {
 
 impl TerminalTheme {
     pub fn default_shell() -> String {
-        std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string())
+        Host::default_shell()
     }
 
     pub fn default_font_size() -> f32 {

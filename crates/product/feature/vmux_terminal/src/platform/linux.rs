@@ -38,6 +38,13 @@ impl Default for LinuxProcessSamplerBackend {
 impl TerminalPlatform for Host {
     type ProcessSamplerBackend = LinuxProcessSamplerBackend;
 
+    fn default_shell() -> String {
+        std::env::var("SHELL")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| "/bin/sh".to_string())
+    }
+
     fn needs_initial_discovery(backend: &Self::ProcessSamplerBackend) -> bool {
         backend.0.needs_initial_discovery()
     }

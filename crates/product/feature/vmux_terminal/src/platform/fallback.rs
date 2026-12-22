@@ -21,6 +21,13 @@ impl Default for FallbackProcessSamplerBackend {
 impl TerminalPlatform for Host {
     type ProcessSamplerBackend = FallbackProcessSamplerBackend;
 
+    fn default_shell() -> String {
+        std::env::var("SHELL")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| "/bin/sh".to_string())
+    }
+
     fn needs_initial_discovery(backend: &Self::ProcessSamplerBackend) -> bool {
         backend.system.processes().is_empty()
     }
