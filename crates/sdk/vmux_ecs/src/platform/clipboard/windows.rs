@@ -22,6 +22,20 @@ const CF_UNICODETEXT: u32 = 13;
 #[cfg(target_os = "windows")]
 const GMEM_MOVEABLE: u32 = 0x0002;
 #[cfg(target_os = "windows")]
+const HWND_MESSAGE: *mut c_void = -3isize as *mut c_void;
+#[cfg(target_os = "windows")]
+const STATIC_CLASS_UTF16: [u16; 7] = [
+    b'S' as u16,
+    b'T' as u16,
+    b'A' as u16,
+    b'T' as u16,
+    b'I' as u16,
+    b'C' as u16,
+    0,
+];
+#[cfg(target_os = "windows")]
+const EMPTY_UTF16: [u16; 1] = [0];
+#[cfg(target_os = "windows")]
 const OPEN_CLIPBOARD_RETRIES: usize = 5;
 #[cfg(target_os = "windows")]
 const OPEN_CLIPBOARD_RETRY_DELAY_MS: u64 = 5;
@@ -168,6 +182,23 @@ impl TryFrom<&[u8]> for HtmlFragment {
 #[cfg(target_os = "windows")]
 #[link(name = "user32")]
 unsafe extern "system" {
+    fn CreateWindowExW(
+        ex_style: u32,
+        class_name: *const u16,
+        window_name: *const u16,
+        style: u32,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        parent: *mut c_void,
+        menu: *mut c_void,
+        instance: *mut c_void,
+        param: *mut c_void,
+    ) -> *mut c_void;
+    fn DestroyWindow(hwnd: *mut c_void) -> i32;
+    fn GetActiveWindow() -> *mut c_void;
+    fn GetDesktopWindow() -> *mut c_void;
     fn OpenClipboard(hwnd_new_owner: *mut c_void) -> i32;
     fn CloseClipboard() -> i32;
     fn EmptyClipboard() -> i32;
@@ -185,6 +216,22 @@ unsafe extern "system" {
     fn GlobalLock(mem: *mut c_void) -> *mut c_void;
     fn GlobalUnlock(mem: *mut c_void) -> i32;
     fn GlobalSize(mem: *mut c_void) -> usize;
+}
+
+#[cfg(target_os = "windows")]
+struct OwnerWindowGuard {
+    hwnd: *mut c_void,
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for OwnerWindowGuard {
+    fn drop(&mut self) {
+        if !self.hwnd.is_null() {
+            unsafe {
+                let _ = DestroyWindow(self.hwnd);
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -233,6 +280,65 @@ impl Drop for GlobalLockGuard {
 }
 
 #[cfg(target_os = "windows")]
+fn create_owner_window() -> (OwnerWindowGuard, *mut c_void) {
+    let created = unsafe {
+        CreateWindowExW(
+            0,
+            STATIC_CLASS_UTF16.as_ptr(),
+            EMPTY_UTF16.as_ptr(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            HWND_MESSAGE,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+        )
+    };
+    let owner = if !created.is_null() {
+        created
+    } else {
+        let active = unsafe { GetActiveWindow() };
+        if !active.is_null() {
+            active
+        } else {
+            unsafe { GetDesktopWindow() }
+        }
+    };
+    (OwnerWindowGuard { hwnd: created }, owner)
+}
+
+#[cfg(target_os = "windows")]
+fn allocate_global_bytes(bytes: &[u8]) -> Option<GlobalAllocGuard> {
+    if bytes.is_empty() {
+        return None;
+    }
+    let handle = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len()) };
+    if handle.is_null() {
+        warn!("Win32 GlobalAlloc failed");
+        return None;
+    }
+    let alloc = GlobalAllocGuard { handle };
+    {
+        let locked_ptr = unsafe { GlobalLock(alloc.handle) };
+        if locked_ptr.is_null() {
+            warn!("Win32 GlobalLock failed");
+            return None;
+        }
+        let lock = GlobalLockGuard {
+            handle: alloc.handle,
+            ptr: locked_ptr,
+        };
+        unsafe {
+            ptr::copy_nonoverlapping(bytes.as_ptr(), lock.ptr.cast::<u8>(), bytes.len());
+        }
+    }
+    Some(alloc)
+}
+
+#[cfg(target_os = "windows")]
 #[derive(Clone, Copy)]
 struct ClipboardFormat {
     id: u32,
@@ -246,9 +352,9 @@ impl ClipboardFormat {
         (id != 0).then_some(Self { id })
     }
 
-    fn open_clipboard() -> Option<ClipboardGuard> {
+    fn open_clipboard(owner: *mut c_void) -> Option<ClipboardGuard> {
         for attempt in 0..OPEN_CLIPBOARD_RETRIES {
-            if unsafe { OpenClipboard(ptr::null_mut()) } != 0 {
+            if unsafe { OpenClipboard(owner) } != 0 {
                 return Some(ClipboardGuard);
             }
             if attempt + 1 < OPEN_CLIPBOARD_RETRIES {
@@ -264,32 +370,16 @@ impl ClipboardFormat {
     }
 
     fn write_bytes(self, bytes: &[u8]) -> bool {
-        let Some(_clipboard) = Self::open_clipboard() else {
+        let Some(alloc) = allocate_global_bytes(bytes) else {
+            return false;
+        };
+        let (_owner_window, owner) = create_owner_window();
+        let Some(_clipboard) = Self::open_clipboard(owner) else {
             return false;
         };
         if unsafe { EmptyClipboard() } == 0 {
             warn!("Win32 EmptyClipboard failed");
             return false;
-        }
-        let handle = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len()) };
-        if handle.is_null() {
-            warn!("Win32 GlobalAlloc failed");
-            return false;
-        }
-        let alloc = GlobalAllocGuard { handle };
-        {
-            let locked_ptr = unsafe { GlobalLock(alloc.handle) };
-            if locked_ptr.is_null() {
-                warn!("Win32 GlobalLock failed");
-                return false;
-            }
-            let lock = GlobalLockGuard {
-                handle: alloc.handle,
-                ptr: locked_ptr,
-            };
-            unsafe {
-                ptr::copy_nonoverlapping(bytes.as_ptr(), lock.ptr.cast::<u8>(), bytes.len());
-            }
         }
         let result = unsafe { SetClipboardData(self.id, alloc.handle) };
         if result.is_null() {
@@ -301,7 +391,7 @@ impl ClipboardFormat {
     }
 
     fn read_bytes(self) -> Option<Vec<u8>> {
-        let _clipboard = Self::open_clipboard()?;
+        let _clipboard = Self::open_clipboard(ptr::null_mut())?;
         let handle = unsafe { GetClipboardData(self.id) };
         if handle.is_null() {
             return None;
