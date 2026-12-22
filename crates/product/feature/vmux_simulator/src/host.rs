@@ -26,6 +26,7 @@ mod device;
 mod input;
 mod media;
 mod media_jobs;
+mod media_logs;
 mod media_tools;
 mod stream;
 mod tool;
