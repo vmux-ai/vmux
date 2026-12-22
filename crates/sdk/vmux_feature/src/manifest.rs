@@ -49,6 +49,8 @@ pub struct FeatureManifest {
     #[serde(default)]
     pub root: bool,
     #[serde(default)]
+    pub flag: Option<String>,
+    #[serde(default)]
     pub flags: Vec<crate::flag::Declaration>,
     #[serde(default)]
     pub auth_providers: Vec<AuthProvider>,
@@ -190,6 +192,11 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
         if let Some(metadata) = &manifest.metadata {
             metadata.validate()?;
         }
+        if let Some(flag) = &manifest.flag
+            && !crate::flag::Declaration::is_valid_key(flag)
+        {
+            return Err(format!("invalid feature flag key {flag}"));
+        }
         for (index, flag) in manifest.flags.iter().enumerate() {
             flag.validate()?;
             if manifest.flags[..index]
@@ -197,6 +204,23 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
                 .any(|previous| previous.key == flag.key)
             {
                 return Err(format!("duplicate flag declaration {}", flag.key));
+            }
+        }
+        for start in &manifest.flags {
+            let mut stack = vec![start.key.as_str()];
+            let mut visited = std::collections::BTreeSet::new();
+            while let Some(current) = stack.pop() {
+                let Some(decl) = manifest.flags.iter().find(|item| item.key == current) else {
+                    continue;
+                };
+                for dep in &decl.requires {
+                    if dep == &start.key {
+                        return Err(format!("cyclic flag prerequisite involving {}", start.key));
+                    }
+                    if visited.insert(dep.as_str()) {
+                        stack.push(dep.as_str());
+                    }
+                }
             }
         }
         for (index, provider) in manifest.auth_providers.iter().enumerate() {
@@ -220,6 +244,11 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
             }
         }
         for command in &manifest.commands {
+            if let Some(flag) = &command.flag
+                && !crate::flag::Declaration::is_valid_key(flag)
+            {
+                return Err(format!("invalid command flag key {flag}"));
+            }
             if let Some(mcp) = &command.mcp
                 && let Some(input_schema) = &mcp.input_schema
             {

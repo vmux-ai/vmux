@@ -37,6 +37,8 @@ pub struct Page {
     pub permissions: Vec<String>,
     #[serde(default)]
     pub placement: Option<PagePlacement>,
+    #[serde(default)]
+    pub flag: Option<String>,
 }
 
 impl Page {
@@ -106,6 +108,11 @@ impl Page {
         self.builtin_icon()?;
         if let Some(placement) = &self.placement {
             placement.validate()?;
+        }
+        if let Some(flag) = &self.flag
+            && !crate::flag::Declaration::is_valid_key(flag)
+        {
+            return Err(format!("invalid page flag key {flag} for {}", self.url));
         }
         Ok(())
     }

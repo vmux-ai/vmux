@@ -172,6 +172,14 @@ pub const STORAGE_CATALOG: &[StorageEntry] = &[
         owner_crate: "vmux_mcp",
     },
     StorageEntry {
+        id: "flag_overrides",
+        relative_path: "flag-overrides.ron",
+        scope: StorageScope::ProfileState,
+        format: StorageFormat::Ron,
+        vault_sync: VaultSyncPolicy::Ignored,
+        owner_crate: "vmux_flag",
+    },
+    StorageEntry {
         id: "annotations",
         relative_path: "annotations/*.ron",
         scope: StorageScope::ProfileState,
@@ -442,6 +450,10 @@ impl ProfileStorage<'_> {
             .join("flags")
             .join(format!("{role}.json"))
     }
+
+    pub fn flag_overrides(self) -> PathBuf {
+        self.0.profile().join("flag-overrides.ron")
+    }
 }
 
 #[cfg(test)]
@@ -489,6 +501,10 @@ mod tests {
         assert_eq!(
             storage.container_settings(),
             paths.shared_data().join("containers/settings.ron")
+        );
+        assert_eq!(
+            storage.flag_overrides(),
+            paths.profile().join("flag-overrides.ron")
         );
     }
 }
