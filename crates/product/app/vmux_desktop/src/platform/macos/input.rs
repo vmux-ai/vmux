@@ -136,7 +136,7 @@ impl InputMonitorOps for InputMonitor {
             0
         };
         if scroll {
-            HistoryScroll::record(native, source, &self.wheel);
+            native.record_history_scroll(source, &self.wheel);
         } else if matches!(
             event_type,
             NSEventType::Magnify
@@ -144,7 +144,7 @@ impl InputMonitorOps for InputMonitor {
                 | NSEventType::KeyDown
                 | NSEventType::FlagsChanged
         ) {
-            HistoryScroll::cancel(Some(source), &self.wheel);
+            self.wheel.cancel_history_scroll(Some(source));
         }
         let previous = self.pointer.position(source);
         let motion = self.pointer(native, source, position, token);
@@ -266,6 +266,10 @@ trait NativeEventInput {
     fn origin(&self, pointer: &PointerInbox) -> Option<(Entity, bool)>;
 
     fn targets_webview(&self) -> bool;
+
+    fn history_scroll_position(&self) -> Option<Vec2>;
+
+    fn record_history_scroll(&self, window: Entity, inbox: &WheelInbox);
 }
 
 impl NativeEventInput for NSEvent {
@@ -315,87 +319,11 @@ impl NativeEventInput for NSEvent {
         }
         false
     }
-}
 
-pub(super) struct HistoryScroll;
-
-pub(super) trait HistoryScrollOps {
-    fn record(event: &NSEvent, window: Entity, inbox: &WheelInbox);
-
-    fn cancel(window: Option<Entity>, inbox: &WheelInbox);
-}
-
-trait HistoryScrollDetail {
-    fn position(event: &NSEvent) -> Option<Vec2>;
-}
-
-impl HistoryScrollOps for HistoryScroll {
-    fn record(event: &NSEvent, window: Entity, inbox: &WheelInbox) {
-        let source = event.CGEvent();
-        let flags = event.modifierFlags();
-        let Some(position) = Self::position(event) else {
-            Self::cancel(Some(window), inbox);
-            return;
-        };
-        let phase = if event.momentumPhase() != NSEventPhase::None {
-            WheelPhase::Momentum
-        } else if event.phase().intersects(NSEventPhase::Cancelled) {
-            WheelPhase::Cancel
-        } else if event.phase().intersects(NSEventPhase::Ended) {
-            WheelPhase::End
-        } else if event
-            .phase()
-            .intersects(NSEventPhase::Began | NSEventPhase::MayBegin)
-        {
-            WheelPhase::Begin
-        } else if event
-            .phase()
-            .intersects(NSEventPhase::Changed | NSEventPhase::Stationary)
-        {
-            WheelPhase::Changed
-        } else {
-            WheelPhase::Unsupported
-        };
-        let delta = Vec2::new(
-            -event.scrollingDeltaX() as f32,
-            -event.scrollingDeltaY() as f32,
-        );
-        WheelInboxHandle(inbox).record(NativeWheelInput {
-            window: Some(window),
-            position,
-            delta,
-            phase,
-            at: Clock::real().now(),
-            has_native_event: source.is_some(),
-            precise: event.hasPreciseScrollingDeltas(),
-            modifiers: KeyModifiers {
-                shift: flags.contains(NSEventModifierFlags::Shift),
-                ctrl: flags.contains(NSEventModifierFlags::Control),
-                alt: flags.contains(NSEventModifierFlags::Option),
-                super_key: flags.contains(NSEventModifierFlags::Command),
-            },
-        });
-    }
-
-    fn cancel(window: Option<Entity>, inbox: &WheelInbox) {
-        WheelInboxHandle(inbox).record(NativeWheelInput {
-            window,
-            position: Vec2::ZERO,
-            delta: Vec2::ZERO,
-            phase: WheelPhase::Cancel,
-            at: Clock::real().now(),
-            has_native_event: false,
-            precise: false,
-            modifiers: KeyModifiers::default(),
-        });
-    }
-}
-
-impl HistoryScrollDetail for HistoryScroll {
-    fn position(event: &NSEvent) -> Option<Vec2> {
+    fn history_scroll_position(&self) -> Option<Vec2> {
         let mtm = MainThreadMarker::new()?;
-        let mut window = event.window(mtm)?;
-        let screen = window.convertPointToScreen(event.locationInWindow());
+        let mut window = self.window(mtm)?;
+        let screen = window.convertPointToScreen(self.locationInWindow());
         for _ in 0..8 {
             let Some(parent) = window.parentWindow() else {
                 break;
@@ -415,5 +343,71 @@ impl HistoryScrollDetail for HistoryScroll {
             return None;
         }
         Some(position)
+    }
+
+    fn record_history_scroll(&self, window: Entity, inbox: &WheelInbox) {
+        let source = self.CGEvent();
+        let flags = self.modifierFlags();
+        let Some(position) = self.history_scroll_position() else {
+            inbox.cancel_history_scroll(Some(window));
+            return;
+        };
+        let phase = if self.momentumPhase() != NSEventPhase::None {
+            WheelPhase::Momentum
+        } else if self.phase().intersects(NSEventPhase::Cancelled) {
+            WheelPhase::Cancel
+        } else if self.phase().intersects(NSEventPhase::Ended) {
+            WheelPhase::End
+        } else if self
+            .phase()
+            .intersects(NSEventPhase::Began | NSEventPhase::MayBegin)
+        {
+            WheelPhase::Begin
+        } else if self
+            .phase()
+            .intersects(NSEventPhase::Changed | NSEventPhase::Stationary)
+        {
+            WheelPhase::Changed
+        } else {
+            WheelPhase::Unsupported
+        };
+        let delta = Vec2::new(
+            -self.scrollingDeltaX() as f32,
+            -self.scrollingDeltaY() as f32,
+        );
+        WheelInboxHandle(inbox).record(NativeWheelInput {
+            window: Some(window),
+            position,
+            delta,
+            phase,
+            at: Clock::real().now(),
+            has_native_event: source.is_some(),
+            precise: self.hasPreciseScrollingDeltas(),
+            modifiers: KeyModifiers {
+                shift: flags.contains(NSEventModifierFlags::Shift),
+                ctrl: flags.contains(NSEventModifierFlags::Control),
+                alt: flags.contains(NSEventModifierFlags::Option),
+                super_key: flags.contains(NSEventModifierFlags::Command),
+            },
+        });
+    }
+}
+
+pub(super) trait WheelInboxCancel {
+    fn cancel_history_scroll(&self, window: Option<Entity>);
+}
+
+impl WheelInboxCancel for WheelInbox {
+    fn cancel_history_scroll(&self, window: Option<Entity>) {
+        WheelInboxHandle(self).record(NativeWheelInput {
+            window,
+            position: Vec2::ZERO,
+            delta: Vec2::ZERO,
+            phase: WheelPhase::Cancel,
+            at: Clock::real().now(),
+            has_native_event: false,
+            precise: false,
+            modifiers: KeyModifiers::default(),
+        });
     }
 }

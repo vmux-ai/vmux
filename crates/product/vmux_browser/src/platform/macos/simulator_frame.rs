@@ -6,7 +6,7 @@ use bevy::prelude::{Resource, error};
 use vmux_job::blocking::BlockingPool;
 use vmux_page::AssetReply;
 
-use super::{Host, MacosTransport};
+use super::LoopbackHttpRequest;
 
 const SIMULATOR_FRAME_WORKER_COUNT: usize = 2;
 const SIMULATOR_FRAME_QUEUE_CAPACITY: usize = 16;
@@ -172,14 +172,14 @@ impl SimulatorFrameRequest {
             after = self.after,
             port = self.port,
         );
-        let response = Host::fetch_loopback_http(
-            self.port,
-            &request,
-            Self::CONNECT_TIMEOUT,
-            Self::READ_TIMEOUT,
-            Self::WRITE_TIMEOUT,
+        let response = Vec::try_from(LoopbackHttpRequest {
+            port: self.port,
+            request,
+            connect_timeout: Self::CONNECT_TIMEOUT,
+            read_timeout: Self::READ_TIMEOUT,
+            write_timeout: Self::WRITE_TIMEOUT,
             max_bytes,
-        )?;
+        })?;
         SimulatorFrame::try_from((response, self.after))
     }
 }

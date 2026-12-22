@@ -41,55 +41,40 @@ mod tests;
 
 pub(crate) struct Host;
 
-impl Host {
-    fn os_crypt_key() -> Result<bevy_cef::CefOsCryptKey, String> {
-        let key = vmux_ecs::profile::safe_storage::SafeStorage::browser_key()
-            .map_err(|error| error.to_string())?;
-        Ok(bevy_cef::CefOsCryptKey::new(*key.as_bytes()))
-    }
+pub(super) struct LoopbackHttpRequest {
+    pub(super) port: u16,
+    pub(super) request: String,
+    pub(super) connect_timeout: Duration,
+    pub(super) read_timeout: Duration,
+    pub(super) write_timeout: Duration,
+    pub(super) max_bytes: u64,
 }
 
-pub(super) trait MacosTransport {
-    fn fetch_loopback_http(
-        port: u16,
-        request: &str,
-        connect_timeout: Duration,
-        read_timeout: Duration,
-        write_timeout: Duration,
-        max_bytes: u64,
-    ) -> Result<Vec<u8>, String>;
-}
+impl TryFrom<LoopbackHttpRequest> for Vec<u8> {
+    type Error = String;
 
-impl MacosTransport for Host {
-    fn fetch_loopback_http(
-        port: u16,
-        request: &str,
-        connect_timeout: Duration,
-        read_timeout: Duration,
-        write_timeout: Duration,
-        max_bytes: u64,
-    ) -> Result<Vec<u8>, String> {
-        let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
-        let mut socket = TcpStream::connect_timeout(&address.into(), connect_timeout)
+    fn try_from(input: LoopbackHttpRequest) -> Result<Self, Self::Error> {
+        let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, input.port);
+        let mut socket = TcpStream::connect_timeout(&address.into(), input.connect_timeout)
             .map_err(|error| format!("simulator frame connection failed: {error}"))?;
         socket
             .set_nodelay(true)
             .map_err(|error| format!("simulator frame socket setup failed: {error}"))?;
         socket
-            .set_read_timeout(Some(read_timeout))
+            .set_read_timeout(Some(input.read_timeout))
             .map_err(|error| format!("simulator frame read timeout setup failed: {error}"))?;
         socket
-            .set_write_timeout(Some(write_timeout))
+            .set_write_timeout(Some(input.write_timeout))
             .map_err(|error| format!("simulator frame write timeout setup failed: {error}"))?;
         socket
-            .write_all(request.as_bytes())
+            .write_all(input.request.as_bytes())
             .map_err(|error| format!("simulator frame request failed: {error}"))?;
         let mut response = Vec::new();
         socket
-            .take(max_bytes.saturating_add(1))
+            .take(input.max_bytes.saturating_add(1))
             .read_to_end(&mut response)
             .map_err(|error| format!("simulator frame response failed: {error}"))?;
-        if response.len() as u64 > max_bytes {
+        if response.len() as u64 > input.max_bytes {
             return Err("simulator frame response exceeds size limit".to_string());
         }
         Ok(response)
@@ -98,7 +83,11 @@ impl MacosTransport for Host {
 
 impl BrowserPlatform for Host {
     fn configure_cef_plugin(mut plugin: CefPlugin) -> CefPlugin {
-        plugin.os_crypt_key_provider = Some(Self::os_crypt_key);
+        plugin.os_crypt_key_provider = Some(|| {
+            let key = vmux_ecs::profile::safe_storage::SafeStorage::browser_key()
+                .map_err(|error| error.to_string())?;
+            Ok(bevy_cef::CefOsCryptKey::new(*key.as_bytes()))
+        });
         plugin
     }
 

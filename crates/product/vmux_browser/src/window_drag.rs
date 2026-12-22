@@ -2,7 +2,6 @@ use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use bevy::window::Window;
 use bevy_cef::prelude::HostWindow;
-use std::sync::{LazyLock, Mutex};
 use vmux_ecs::UiEvent;
 use vmux_ecs::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::page::HostsPage;
@@ -15,35 +14,21 @@ use vmux_layout::{
 
 use crate::host::LayoutPointerCapture;
 
+pub(crate) struct WindowDragPlugin;
+
 impl Plugin for WindowDragPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PreUpdate, initialize_regions)
+        app.init_resource::<PublishedWindowDragRegions>()
+            .add_systems(PreUpdate, initialize_regions)
             .add_observer(region)
             .add_systems(PostUpdate, publish_region.after(LayoutSystems::Layout));
     }
 }
 
-pub(crate) struct WindowDragPlugin;
-
-static REGIONS: LazyLock<Mutex<PublishedWindowDragRegions>> =
-    LazyLock::new(|| Mutex::new(PublishedWindowDragRegions::default()));
-
-#[derive(Default)]
-struct PublishedWindowDragRegions {
+#[derive(Resource, Clone, Default)]
+pub struct PublishedWindowDragRegions {
     allowed: Vec<(Entity, WindowDragRegion)>,
     blocked: Vec<(Entity, WindowDragRegion)>,
-}
-
-impl PublishedWindowDragRegions {
-    fn contains(&self, window: Entity, x_px: f32, y_px: f32) -> bool {
-        self.allowed
-            .iter()
-            .any(|(owner, region)| *owner == window && region.contains(x_px, y_px))
-            && !self
-                .blocked
-                .iter()
-                .any(|(owner, region)| *owner == window && region.contains(x_px, y_px))
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,11 +40,20 @@ pub struct WindowDragRegion {
 }
 
 impl WindowDragRegion {
-    pub fn contains_point(window: Entity, x_px: f32, y_px: f32) -> bool {
-        let published = REGIONS
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        published.contains(window, x_px, y_px)
+    pub fn contains_point(
+        regions: &PublishedWindowDragRegions,
+        window: Entity,
+        x_px: f32,
+        y_px: f32,
+    ) -> bool {
+        regions
+            .allowed
+            .iter()
+            .any(|(owner, region)| *owner == window && region.contains(x_px, y_px))
+            && !regions
+                .blocked
+                .iter()
+                .any(|(owner, region)| *owner == window && region.contains(x_px, y_px))
     }
 
     fn from_report(reported: WindowDragRegionEvent, header: ComputedNode) -> Option<Self> {
@@ -88,13 +82,6 @@ impl WindowDragRegion {
             && x_px <= self.right_px
             && y_px >= self.top_px
             && y_px <= self.bottom_px
-    }
-
-    fn publish(regions: PublishedWindowDragRegions) {
-        let mut published = REGIONS
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *published = regions;
     }
 }
 
@@ -222,8 +209,13 @@ impl WindowDragRegions<'_, '_> {
     }
 }
 
-fn publish_region(regions: WindowDragRegions, windows: Query<Entity, With<Window>>) {
-    let mut published = PublishedWindowDragRegions::default();
+fn publish_region(
+    regions: WindowDragRegions,
+    windows: Query<Entity, With<Window>>,
+    mut published: ResMut<PublishedWindowDragRegions>,
+) {
+    published.allowed.clear();
+    published.blocked.clear();
     for window in &windows {
         if regions.blocked(window) {
             continue;
@@ -250,7 +242,6 @@ fn publish_region(regions: WindowDragRegions, windows: Query<Entity, With<Window
             }
         }
     }
-    WindowDragRegion::publish(published);
 }
 
 #[cfg(test)]
@@ -411,9 +402,15 @@ mod tests {
             )],
         };
 
-        assert!(regions.contains(window, 50.0, 20.0));
-        assert!(!regions.contains(window, 200.0, 20.0));
-        assert!(regions.contains(window, 400.0, 20.0));
+        assert!(WindowDragRegion::contains_point(
+            &regions, window, 50.0, 20.0
+        ));
+        assert!(!WindowDragRegion::contains_point(
+            &regions, window, 200.0, 20.0
+        ));
+        assert!(WindowDragRegion::contains_point(
+            &regions, window, 400.0, 20.0
+        ));
     }
 
     #[test]
@@ -461,6 +458,13 @@ mod tests {
             })
             .unwrap();
         assert_eq!(allowed, [false, true]);
+        let published = app.world().resource::<PublishedWindowDragRegions>();
+        assert!(!WindowDragRegion::contains_point(
+            published, first, 50.0, 20.0
+        ));
+        assert!(WindowDragRegion::contains_point(
+            published, second, 50.0, 20.0
+        ));
         app.world_mut().entity_mut(overlay).remove::<ChildOf>();
         app.update();
         let allowed = app
@@ -473,5 +477,12 @@ mod tests {
             })
             .unwrap();
         assert_eq!(allowed, [false, false]);
+        let published = app.world().resource::<PublishedWindowDragRegions>();
+        assert!(!WindowDragRegion::contains_point(
+            published, first, 50.0, 20.0
+        ));
+        assert!(!WindowDragRegion::contains_point(
+            published, second, 50.0, 20.0
+        ));
     }
 }

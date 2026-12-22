@@ -26,6 +26,7 @@ pub(crate) struct WindowInputMailbox {
     pub(crate) resize_regions: Vec<(Entity, WindowFrame)>,
     pub(crate) layout: Vec<Entity>,
     pub(crate) pane_grips: Vec<(Entity, ComputedNode)>,
+    pub(crate) drag_regions: vmux_browser::PublishedWindowDragRegions,
     reset: bool,
     deactivated: bool,
 }
@@ -232,7 +233,12 @@ impl WindowInputInboxOps for WindowInputInbox {
         match event.r#type() {
             NSEventType::LeftMouseDown => {
                 let drag = position.is_some_and(|position| {
-                    vmux_browser::WindowDragRegion::contains_point(window, position.x, position.y)
+                    vmux_browser::WindowDragRegion::contains_point(
+                        &mailbox.drag_regions,
+                        window,
+                        position.x,
+                        position.y,
+                    )
                 });
                 let cursor = NSEvent::mouseLocation();
                 let edge = mailbox.resize_regions.iter().any(|(owner, frame)| {

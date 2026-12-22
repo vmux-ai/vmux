@@ -58,7 +58,7 @@ use vmux_layout::event::{
 #[cfg(feature = "host")]
 pub use vmux_layout::{Browser, Loading};
 #[cfg(feature = "host")]
-pub use window_drag::{WindowDragRegion, WindowDragRegions};
+pub use window_drag::{PublishedWindowDragRegions, WindowDragRegion, WindowDragRegions};
 
 #[vmux_feature::manifest]
 pub(crate) struct Feature;
