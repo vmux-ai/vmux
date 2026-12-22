@@ -1,4 +1,1 @@
-crates/product/app/vmux_desktop/src/platform/macos/input.rs|HistoryScrollDetail::HistoryScroll|1
-crates/product/app/vmux_desktop/src/platform/macos/input.rs|HistoryScrollOps::HistoryScroll|2
-crates/product/vmux_browser/src/platform/macos.rs|MacosTransport::Host|1
 crates/sdk/vmux_tool/src/platform/unix.rs|UnixPlatformHelper::Host|3

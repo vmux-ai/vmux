@@ -107,9 +107,7 @@ crates/product/vmux_browser/src/host.rs|CefStartup|2
 crates/product/vmux_browser/src/host.rs|PageOpenResponse|1
 crates/product/vmux_browser/src/lib.rs|BrowserPlugin|1
 crates/product/vmux_browser/src/page_life.rs|PageLifePlugin|1
-crates/product/vmux_browser/src/platform/macos.rs|Host|1
 crates/product/vmux_mcp/src/protocol.rs|McpResponse|4
-crates/product/vmux_mcp/src/proxy.rs|BlockingRuntime|1
 crates/product/vmux_process/src/login_shell.rs|LoginShellEnvironment|11
 crates/product/vmux_process/src/platform/unix.rs|Platform|3
 crates/sdk/vmux_api/src/chat.rs|CommandPreview|1
@@ -129,7 +127,6 @@ crates/sdk/vmux_demo/src/storage/screenshots.rs|ScreenshotRunner|10
 crates/sdk/vmux_demo/src/storage/seed.rs|SeedStore|6
 crates/sdk/vmux_dx/src/ci.rs|Arguments|3
 crates/sdk/vmux_dx/src/ci.rs|CiPlugin|2
-crates/sdk/vmux_dx/src/ci.rs|Feature|1
 crates/sdk/vmux_dx/src/consumer.rs|GitLock|2
 crates/sdk/vmux_dx/src/consumer.rs|GitManifest|2
 crates/sdk/vmux_dx/src/lib.rs|DxPlugin|2
@@ -137,7 +134,6 @@ crates/sdk/vmux_dx/src/project_kind.rs|ProjectManifest|1
 crates/sdk/vmux_dx/src/tailwind.rs|TailwindConfig|1
 crates/sdk/vmux_dx/src/updates.rs|ActiveStep|1
 crates/sdk/vmux_dx/src/updates.rs|UpdatesPlugin|1
-crates/sdk/vmux_dx/src/workspace.rs|Host|1
 crates/sdk/vmux_ecs/src/operation/components.rs|Operation|1
 crates/sdk/vmux_ecs/src/revision.rs|Record|1
 crates/sdk/vmux_feature/src/http.rs|Entropy|1
