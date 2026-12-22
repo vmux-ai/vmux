@@ -234,6 +234,12 @@ dir = "crates/sdk/vmux_markdown"
 tier = "sdk"
 in_sdk_closure = true
 
+[[publish.crates]]
+name = "vmux_typegen"
+dir = "crates/sdk/vmux_typegen"
+tier = "sdk"
+in_sdk_closure = true
+
 
 
 [[publish.crates]]

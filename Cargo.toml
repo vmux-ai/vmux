@@ -68,8 +68,10 @@ tokio = { version = "1", features = [
 ] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+syn = { version = "2", features = ["full", "visit"] }
 ron = "0.12"
 toml = "1"
+vmux_typegen = { version = "=0.0.35", path = "crates/sdk/vmux_typegen" }
 chrono = { version = "0.4", default-features = false, features = [
     "clock",
     "std",

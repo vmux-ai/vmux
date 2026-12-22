@@ -12101,6 +12101,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_typegen"
+version = "0.0.35"
+dependencies = [
+ "syn 2.0.117",
+]
+
+[[package]]
 name = "vmux_ui"
 version = "0.0.35"
 dependencies = [
