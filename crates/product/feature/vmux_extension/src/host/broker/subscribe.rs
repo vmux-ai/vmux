@@ -71,11 +71,19 @@ impl Default for ConformanceWakeScheduler {
 struct WakeScheduler<'w, 's> {
     timer: Option<Single<'w, 's, &'static mut ConformanceWakeScheduler>>,
     wake: Option<Res<'w, JobWake>>,
+    wakes: Query<'w, 's, &'static crate::Id, With<ConformanceWake>>,
 }
 
 impl WakeScheduler<'_, '_> {
     fn is_enabled(&self) -> bool {
         self.timer.is_some()
+    }
+
+    fn schedule_for(&mut self, extension_id: &str) -> Option<Instant> {
+        if self.wakes.iter().any(|id| id.0 == extension_id) {
+            return None;
+        }
+        self.schedule()
     }
 
     fn schedule(&mut self) -> Option<Instant> {
@@ -155,7 +163,6 @@ fn subscribe(
     model: Single<&ExtensionModel>,
     mut wake_scheduler: WakeScheduler,
     mut subscriptions: Query<(&crate::Id, &mut BridgeSubscription)>,
-    wakes: Query<&crate::Id, With<ConformanceWake>>,
     mut fatals: MessageWriter<BridgeFatalReply>,
     mut resends: MessageWriter<ResendPendingEvents>,
     mut commands: Commands,
@@ -239,10 +246,10 @@ fn subscribe(
         resends.write(ResendPendingEvents {
             extension_id: extension_id.to_string(),
         });
-        if !conformance_subscription || wakes.iter().any(|id| id.0 == extension_id) {
+        if !conformance_subscription {
             continue;
         }
-        if let Some(deadline) = wake_scheduler.schedule() {
+        if let Some(deadline) = wake_scheduler.schedule_for(extension_id) {
             commands.spawn((
                 Name::new("Extension conformance wake"),
                 crate::Id(extension_id.into()),

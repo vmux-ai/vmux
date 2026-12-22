@@ -153,6 +153,20 @@ fn spawn(mut commands: Commands) {
     ));
 }
 
+type BusyVaultWork<'w, 's> = Query<
+    'w,
+    's,
+    (),
+    Or<(
+        With<VaultScanTask>,
+        With<VaultScanRequest>,
+        With<VaultOperationTask>,
+        With<ActiveVaultOperation>,
+        With<ReadyVaultOperation>,
+        With<PendingVaultOperation>,
+    )>,
+>;
+
 fn start_scan(
     mut registries: Query<
         (
@@ -164,26 +178,14 @@ fn start_scan(
         With<super::key::KeyNamespace>,
     >,
     mut ports: super::key::KeyPortAllocator,
-    scans: Query<(), With<VaultScanTask>>,
-    requests: Query<(), With<VaultScanRequest>>,
-    tasks: Query<(), With<VaultOperationTask>>,
-    active: Query<(), With<ActiveVaultOperation>>,
-    ready: Query<(), With<ReadyVaultOperation>>,
-    pending: Query<(), With<PendingVaultOperation>>,
+    busy: BusyVaultWork,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((namespace, mut state, namespace_generation, storage)) = registries.single_mut() else {
         return;
     };
-    if !state.dirty
-        || !scans.is_empty()
-        || !requests.is_empty()
-        || !tasks.is_empty()
-        || !active.is_empty()
-        || !ready.is_empty()
-        || !pending.is_empty()
-    {
+    if !state.dirty || !busy.is_empty() {
         return;
     }
     let entity = commands

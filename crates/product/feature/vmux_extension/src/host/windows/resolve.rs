@@ -6,8 +6,8 @@ use crate::protocol::{ExtensionApiError, ExtensionCallerContext};
 use super::super::model::{ExtensionModel, ExtensionWindowId};
 use super::{
     ExtensionWindowSequence, FALLBACK_HOST_WINDOW_ID, FIRST_VIRTUAL_WINDOW_ID,
-    VirtualExtensionWindow, VirtualWindowOwner, VirtualWindowSnapshot, VirtualWindowUrls,
-    WINDOW_ID_CURRENT, WINDOW_ID_NONE, WindowUrlMatch,
+    VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowHost, VirtualWindowOwner,
+    VirtualWindowSnapshot, VirtualWindowUrls, WINDOW_ID_CURRENT, WINDOW_ID_NONE, WindowUrlMatch,
 };
 
 #[derive(SystemParam)]
@@ -22,6 +22,8 @@ pub(super) struct WindowLookup<'w, 's> {
             &'static VirtualWindowSnapshot,
             &'static VirtualWindowUrls,
             Option<&'static VirtualWindowOwner>,
+            Option<&'static VirtualWindowHost>,
+            Option<&'static VirtualPopupUrl>,
         ),
         With<VirtualExtensionWindow>,
     >,
@@ -46,7 +48,7 @@ impl WindowLookup<'_, '_> {
         extension_id: &str,
         model: &ExtensionModel,
     ) -> bool {
-        self.windows.iter().any(|(_, wid, _, _, owner)| {
+        self.windows.iter().any(|(_, wid, _, _, owner, ..)| {
             wid.0 == id && owner.is_some_and(|owner| owner.0 == extension_id)
         }) || model.windows.iter().any(|window| window.id == id)
     }
@@ -61,7 +63,7 @@ impl WindowLookup<'_, '_> {
             && let Some(id) = self
                 .windows
                 .iter()
-                .filter(|(_, _, _, urls, owner)| {
+                .filter(|(_, _, _, urls, owner, ..)| {
                     owner.is_some_and(|owner| owner.0 == ext)
                         && urls
                             .0
@@ -76,7 +78,7 @@ impl WindowLookup<'_, '_> {
         if let Some(id) = self
             .windows
             .iter()
-            .filter(|(_, _, snapshot, _, owner)| {
+            .filter(|(_, _, snapshot, _, owner, ..)| {
                 snapshot.focused && owner.is_some_and(|owner| owner.0 == ext)
             })
             .map(|(_, wid, ..)| wid.0)

@@ -13,7 +13,7 @@ use super::super::method::{
 };
 use super::super::model::{ExtensionModel, ExtensionWindowSnapshot};
 use super::resolve::WindowLookup;
-use super::{VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowTabsAccess, WindowQueryOptions};
+use super::{VirtualWindowTabsAccess, WindowQueryOptions};
 
 pub(super) struct ReadPlugin;
 
@@ -41,8 +41,7 @@ struct GetCurrentMethod(WindowQueryOptions);
 #[derive(SystemParam)]
 pub(super) struct WindowRead<'w, 's> {
     pub(super) lookup: WindowLookup<'w, 's>,
-    popups: Query<'w, 's, Option<&'static VirtualPopupUrl>, With<VirtualExtensionWindow>>,
-    tabs: VirtualWindowTabsAccess<'w, 's>,
+    pub(super) tabs: VirtualWindowTabsAccess<'w, 's>,
 }
 
 impl WindowRead<'_, '_> {
@@ -56,7 +55,7 @@ impl WindowRead<'_, '_> {
     ) -> Result<Value, ExtensionApiError> {
         let populate = options.is_some_and(|options| options.populate);
         let mut claimed = self.tabs.claimed_except(id, &HashSet::new());
-        if let Some((entity, _, snapshot, urls, owner)) =
+        if let Some((entity, _, snapshot, urls, owner, _, popup_url)) =
             self.lookup.windows.iter().find(|(_, wid, ..)| wid.0 == id)
         {
             if !owner.is_some_and(|owner| owner.0 == request.caller_context.extension_id()) {
@@ -65,7 +64,7 @@ impl WindowRead<'_, '_> {
                     "extension window is unavailable",
                 ));
             }
-            let has_popup = self.popups.get(entity).is_ok_and(|popup| popup.is_some());
+            let has_popup = popup_url.is_some();
             if !self
                 .tabs
                 .refresh(entity, id, &urls.0, has_popup, model, &mut claimed)
