@@ -15,7 +15,7 @@ pub(crate) struct NativeCall<T: Send + 'static> {
 }
 
 impl<T: Send + 'static> NativeCall<T> {
-    pub(crate) fn spawn(
+    pub(crate) fn new(
         wake: Option<Waker>,
         call: impl FnOnce() -> Result<T, String> + Send + 'static,
     ) -> Self {
@@ -124,7 +124,7 @@ mod tests {
         let signal = SignalWake::new();
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
-        let mut call = NativeCall::spawn(Some(Waker::from(signal.clone())), move || {
+        let mut call = NativeCall::new(Some(Waker::from(signal.clone())), move || {
             let _ = entered_tx.send(());
             release_rx.recv().map_err(|error| error.to_string())?;
             Ok(42u32)

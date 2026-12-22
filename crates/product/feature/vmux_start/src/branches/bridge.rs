@@ -90,21 +90,6 @@ struct BridgeState<T> {
 
 struct BridgeSignal<T>(Arc<Mutex<BridgeState<T>>>);
 
-impl<T> BridgeSignal<T> {
-    fn complete(self, outcome: Result<T, String>) {
-        let waker = if let Ok(mut state) = self.0.lock() {
-            state.result = Some(outcome);
-            state.finished = true;
-            state.waker.take()
-        } else {
-            None
-        };
-        if let Some(waker) = waker {
-            waker.wake();
-        }
-    }
-}
-
 impl<T> Drop for BridgeSignal<T> {
     fn drop(&mut self) {
         let waker = if let Ok(mut state) = self.0.lock()
@@ -138,9 +123,17 @@ impl<T: Component> GitBridge<T> {
         }));
         let signal = BridgeSignal(Arc::clone(&state));
         let task = vmux_git::GitRuntimeOps(runtime).spawn_background(None, move || {
-            let signal = signal;
             let outcome = run();
-            signal.complete(outcome);
+            let waker = if let Ok(mut state) = signal.0.lock() {
+                state.result = Some(outcome);
+                state.finished = true;
+                state.waker.take()
+            } else {
+                None
+            };
+            if let Some(waker) = waker {
+                waker.wake();
+            }
         })?;
         let handle = Arc::new(Mutex::new(task));
         let bridge = Self {

@@ -116,7 +116,17 @@ pub type TextOffsetAnswer = std::pin::Pin<Box<dyn std::future::Future<Output = O
 
 pub type DismissAnswer = std::pin::Pin<Box<dyn std::future::Future<Output = bool>>>;
 
-pub struct HostScope(Option<Rc<dyn PageHost>>);
+pub struct HostScope {
+    _guard: HostScopeGuard,
+}
+
+struct HostScopeGuard(Option<Rc<dyn PageHost>>);
+
+impl Drop for HostScopeGuard {
+    fn drop(&mut self) {
+        HostBinding::with_slot(|slot| *slot = self.0.take());
+    }
+}
 
 #[derive(Clone)]
 pub struct HostBinding(pub Rc<dyn PageHost>);
@@ -182,13 +192,9 @@ impl HostScope {
     }
 
     pub fn enter(host: Rc<dyn PageHost>) -> Self {
-        Self(HostBinding::with_slot(|slot| slot.replace(host)))
-    }
-}
-
-impl Drop for HostScope {
-    fn drop(&mut self) {
-        HostBinding::with_slot(|slot| *slot = self.0.take());
+        Self {
+            _guard: HostScopeGuard(HostBinding::with_slot(|slot| slot.replace(host))),
+        }
     }
 }
 
