@@ -106,10 +106,14 @@ struct MockHttpWorker {
     requests: MockHttpRequests,
 }
 
-struct MockHttpWorkerTask(Task<()>);
+struct MockHttpWorkerGuard {
+    stopped: Arc<AtomicBool>,
+    worker: Option<Task<()>>,
+}
 
-impl From<MockHttpWorker> for MockHttpWorkerTask {
+impl From<MockHttpWorker> for MockHttpWorkerGuard {
     fn from(worker: MockHttpWorker) -> Self {
+        let stopped = Arc::clone(&worker.stopped);
         let task = IoTaskPool::get_or_init(TaskPool::new).spawn(async move {
             for reply in worker.replies {
                 let mut stream = loop {
@@ -138,16 +142,27 @@ impl From<MockHttpWorker> for MockHttpWorkerTask {
                 let _ = stream.write_all(reply.as_bytes());
             }
         });
-        Self(task)
+        Self {
+            stopped,
+            worker: Some(task),
+        }
+    }
+}
+
+impl Drop for MockHttpWorkerGuard {
+    fn drop(&mut self) {
+        self.stopped.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            block_on(worker);
+        }
     }
 }
 
 pub struct MockHttpServer {
+    _worker: MockHttpWorkerGuard,
     base_url: String,
     url: String,
     requests: MockHttpRequests,
-    stopped: Arc<AtomicBool>,
-    worker: Option<Task<()>>,
 }
 
 impl MockHttpServer {
@@ -161,21 +176,18 @@ impl MockHttpServer {
         } else {
             format!("{base_url}/{path}")
         };
-        let stopped = Arc::new(AtomicBool::new(false));
         let requests = MockHttpRequests::default();
-        let worker = MockHttpWorkerTask::from(MockHttpWorker {
+        let _worker = MockHttpWorkerGuard::from(MockHttpWorker {
             listener,
             replies,
-            stopped: Arc::clone(&stopped),
+            stopped: Arc::new(AtomicBool::new(false)),
             requests: requests.clone(),
-        })
-        .0;
+        });
         Self {
+            _worker,
             base_url,
             url,
             requests,
-            stopped,
-            worker: Some(worker),
         }
     }
 
@@ -205,15 +217,6 @@ impl MockHttpServer {
         response.push_str("\r\n");
         response.push_str(body);
         response
-    }
-}
-
-impl Drop for MockHttpServer {
-    fn drop(&mut self) {
-        self.stopped.store(true, Ordering::Release);
-        if let Some(worker) = self.worker.take() {
-            block_on(worker);
-        }
     }
 }
 
