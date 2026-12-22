@@ -1,49 +1,143 @@
+use std::ffi::c_void;
+
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
-use bevy_ecs::message::MessageReader;
+use bevy_ecs::message::{Message, MessageReader};
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::NonSendMarker;
-use vmux_remote::client::{InvalidateSet, SessionClosed, SessionOpened};
+use bevy_ecs::system::NonSendMut;
+#[cfg(target_os = "ios")]
+use dioxus::mobile::tao::platform::ios::WindowExtIOS;
+#[cfg(target_os = "ios")]
+use dioxus::mobile::wry::WebViewExtIOS;
+use vmux_remote::client::{InvalidateSet, RuntimeHandle, SessionClosed, SessionOpened};
 
 pub(crate) struct MobileTransitionPlugin;
 
 impl BevyPlugin for MobileTransitionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            PreUpdate,
-            (close_sheet, open_sheet).chain().after(InvalidateSet),
-        );
+        app.init_non_send::<platform::SheetHost>()
+            .add_message::<SheetRootInstalled>()
+            .add_message::<SheetDismissDue>()
+            .add_message::<SheetDismissCompleted>()
+            .add_systems(
+                PreUpdate,
+                (
+                    install_sheet,
+                    dismiss_sheet,
+                    finish_sheet,
+                    close_sheet,
+                    open_sheet,
+                )
+                    .chain()
+                    .after(InvalidateSet),
+            );
     }
 }
 
-pub(crate) struct MobileSheetHost;
+#[derive(Clone, Copy)]
+struct RawHandle(*mut c_void);
+
+unsafe impl Send for RawHandle {}
+
+unsafe impl Sync for RawHandle {}
+
+#[derive(Message, Clone, Copy)]
+struct SheetRootInstalled {
+    root_controller: RawHandle,
+    root_view: RawHandle,
+    web_view: RawHandle,
+}
+
+#[derive(Message, Clone, Copy)]
+struct SheetDismissDue(u64);
+
+#[derive(Message, Clone, Copy)]
+struct SheetDismissCompleted(u64);
+
+pub(crate) struct MobileSheetHost {
+    #[cfg(target_os = "ios")]
+    runtime: RuntimeHandle,
+    #[cfg(not(target_os = "ios"))]
+    _runtime: RuntimeHandle,
+}
 
 impl MobileSheetHost {
-    pub(crate) fn install(window: &dioxus::mobile::DesktopContext) {
-        platform::SheetHost::install(window);
+    pub(crate) fn new(runtime: RuntimeHandle) -> Self {
+        Self {
+            #[cfg(target_os = "ios")]
+            runtime,
+            #[cfg(not(target_os = "ios"))]
+            _runtime: runtime,
+        }
+    }
+
+    #[cfg(target_os = "ios")]
+    pub(crate) fn install(self, window: &dioxus::mobile::DesktopContext) {
+        let root_controller = window.window.ui_view_controller().cast();
+        let root_view = window.window.ui_view().cast();
+        let webview = window.webview.webview();
+        let web: &objc2_ui_kit::UIView = &webview;
+        let web_view = std::ptr::from_ref(web).cast_mut().cast();
+        self.runtime.send(SheetRootInstalled {
+            root_controller: RawHandle(root_controller),
+            root_view: RawHandle(root_view),
+            web_view: RawHandle(web_view),
+        });
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    pub(crate) fn install(self, _: &dioxus::mobile::DesktopContext) {}
+}
+
+fn install_sheet(
+    mut host: NonSendMut<platform::SheetHost>,
+    mut installed: MessageReader<SheetRootInstalled>,
+) {
+    for event in installed.read() {
+        unsafe {
+            host.install(event.root_controller.0, event.root_view.0, event.web_view.0);
+        }
     }
 }
 
-fn open_sheet(_main_thread: NonSendMarker, mut opened: MessageReader<SessionOpened>) {
+fn dismiss_sheet(
+    mut host: NonSendMut<platform::SheetHost>,
+    mut due: MessageReader<SheetDismissDue>,
+) {
+    for event in due.read() {
+        host.dismiss(event.0);
+    }
+}
+
+fn finish_sheet(
+    mut host: NonSendMut<platform::SheetHost>,
+    mut completed: MessageReader<SheetDismissCompleted>,
+) {
+    for event in completed.read() {
+        host.finish(event.0);
+    }
+}
+
+fn open_sheet(mut host: NonSendMut<platform::SheetHost>, mut opened: MessageReader<SessionOpened>) {
     if opened.read().count() > 0 {
-        platform::SheetHost::open();
+        host.open();
     }
 }
 
-fn close_sheet(_main_thread: NonSendMarker, mut closed: MessageReader<SessionClosed>) {
+fn close_sheet(
+    mut host: NonSendMut<platform::SheetHost>,
+    mut closed: MessageReader<SessionClosed>,
+) {
     if closed.read().count() > 0 {
-        platform::SheetHost::close();
+        host.close();
     }
 }
 
 #[cfg(target_os = "ios")]
 mod platform {
-    use std::cell::RefCell;
+    use std::ffi::c_void;
     use std::mem;
-    use std::ptr;
 
     use block2::RcBlock;
-    use dioxus::mobile::tao::platform::ios::WindowExtIOS;
-    use dioxus::mobile::wry::WebViewExtIOS;
     use dispatch2::{DispatchQueue, DispatchTime};
     use objc2::rc::Retained;
     use objc2::{MainThreadMarker, MainThreadOnly};
@@ -51,6 +145,9 @@ mod platform {
         UIModalPresentationStyle, UIModalTransitionStyle, UIView, UIViewAutoresizing,
         UIViewController,
     };
+    use vmux_remote::client::RuntimeHandle;
+
+    use super::{SheetDismissCompleted, SheetDismissDue};
 
     const DISMISS_DELAY_NS: i64 = 48_000_000;
 
@@ -79,82 +176,6 @@ mod platform {
             self.size_to(root_view);
             root_view.addSubview(self.0);
         }
-    }
-
-    struct SheetDismissal(u64);
-
-    impl SheetDismissal {
-        fn schedule(self) {
-            let generation = self.0;
-            let when = DispatchTime::NOW.time(DISMISS_DELAY_NS);
-            if DispatchQueue::main()
-                .after(when, move || {
-                    Self(generation).dismiss();
-                })
-                .is_err()
-            {
-                self.dismiss();
-            }
-        }
-
-        fn dismiss(self) {
-            let modal = SheetHost::with_mut(|sheet| {
-                let sheet = sheet.as_mut()?;
-                let (modal, current) = sheet.closing.as_ref()?;
-                (*current == self.0).then(|| modal.clone())
-            });
-            let Some(modal) = modal else {
-                return;
-            };
-            if modal.presentingViewController().is_none() {
-                self.finish();
-                return;
-            }
-            let generation = self.0;
-            let completion = RcBlock::new(move || {
-                Self(generation).finish();
-            });
-            modal.dismissViewControllerAnimated_completion(true, Some(&completion));
-        }
-
-        fn finish(self) {
-            let reopen = SheetHost::with_mut(|sheet| {
-                let Some(sheet) = sheet.as_mut() else {
-                    return false;
-                };
-                let matches = sheet
-                    .closing
-                    .as_ref()
-                    .is_some_and(|(_, current)| *current == self.0);
-                if !matches {
-                    return false;
-                }
-                sheet.closing = None;
-                mem::take(&mut sheet.reopen_after_close)
-            });
-            if reopen {
-                SheetHost::open();
-            }
-        }
-    }
-
-    pub(super) struct SheetHost {
-        root_controller: Retained<UIViewController>,
-        root_view: Retained<UIView>,
-        web_view: Retained<UIView>,
-        presented: Option<Retained<UIViewController>>,
-        closing: Option<(Retained<UIViewController>, u64)>,
-        reopen_after_close: bool,
-        generation: u64,
-    }
-
-    impl SheetHost {
-        fn with_mut<R>(f: impl FnOnce(&mut Option<Self>) -> R) -> R {
-            thread_local! {
-                static SHEET: RefCell<Option<SheetHost>> = const { RefCell::new(None) };
-            }
-            SHEET.with_borrow_mut(f)
-        }
 
         fn modal_controller(&self) -> Option<Retained<UIViewController>> {
             let marker = MainThreadMarker::new()?;
@@ -163,7 +184,7 @@ mod platform {
                 None,
                 None,
             );
-            controller.setView(Some(&*self.web_view));
+            controller.setView(Some(self.0));
             controller.setModalPresentationStyle(UIModalPresentationStyle::PageSheet);
             controller.setModalTransitionStyle(UIModalTransitionStyle::CoverVertical);
             controller.setModalInPresentation(true);
@@ -174,78 +195,161 @@ mod platform {
             }
             Some(controller)
         }
+    }
 
-        pub(super) fn install(window: &dioxus::mobile::DesktopContext) {
-            let controller: *mut UIViewController = window.window.ui_view_controller().cast();
-            let root: *mut UIView = window.window.ui_view().cast();
-            let webview = window.webview.webview();
-            let web: &UIView = &webview;
+    struct MountedSheet {
+        root_controller: Retained<UIViewController>,
+        root_view: Retained<UIView>,
+        web_view: Retained<UIView>,
+        presented: Option<Retained<UIViewController>>,
+        closing: Option<(Retained<UIViewController>, u64)>,
+        reopen_after_close: bool,
+        generation: u64,
+    }
+
+    impl MountedSheet {
+        fn open(&mut self) {
+            if self.closing.is_some() {
+                self.reopen_after_close = true;
+                return;
+            }
+            if self.presented.is_some() || self.root_controller.presentedViewController().is_some()
+            {
+                return;
+            }
+            let Some(modal) = SheetView(&self.web_view).modal_controller() else {
+                return;
+            };
+            self.web_view.removeFromSuperview();
+            SheetView(&self.web_view).size_to(&self.root_view);
+            self.presented = Some(modal.clone());
+            self.root_controller
+                .presentViewController_animated_completion(&modal, true, None);
+        }
+
+        fn close(&mut self) {
+            if self.closing.is_some() {
+                self.reopen_after_close = false;
+                return;
+            }
+            let Some(modal) = self.presented.take() else {
+                return;
+            };
+            SheetView(&self.web_view).detach_from(&modal, &self.root_view);
+            self.generation = self.generation.wrapping_add(1).max(1);
+            let generation = self.generation;
+            self.closing = Some((modal, generation));
+            self.reopen_after_close = false;
+            let when = DispatchTime::NOW.time(DISMISS_DELAY_NS);
+            if DispatchQueue::main()
+                .after(when, move || {
+                    let runtime = RuntimeHandle::ui();
+                    runtime.send(SheetDismissDue(generation));
+                    runtime.update();
+                })
+                .is_err()
+            {
+                self.dismiss(generation);
+            }
+        }
+
+        fn dismiss(&mut self, generation: u64) {
+            let Some((modal, current)) = self.closing.as_ref() else {
+                return;
+            };
+            if *current != generation {
+                return;
+            }
+            let modal = modal.clone();
+            if modal.presentingViewController().is_none() {
+                self.finish(generation);
+                return;
+            }
+            let completion = RcBlock::new(move || {
+                let runtime = RuntimeHandle::ui();
+                runtime.send(SheetDismissCompleted(generation));
+                runtime.update();
+            });
+            modal.dismissViewControllerAnimated_completion(true, Some(&completion));
+        }
+
+        fn finish(&mut self, generation: u64) {
+            let matches = self
+                .closing
+                .as_ref()
+                .is_some_and(|(_, current)| *current == generation);
+            if !matches {
+                return;
+            }
+            self.closing = None;
+            if mem::take(&mut self.reopen_after_close) {
+                self.open();
+            }
+        }
+    }
+
+    #[derive(Default)]
+    pub(super) struct SheetHost {
+        sheet: Option<MountedSheet>,
+    }
+
+    impl SheetHost {
+        #[allow(clippy::missing_safety_doc)]
+        pub(super) unsafe fn install(
+            &mut self,
+            root_controller: *mut c_void,
+            root_view: *mut c_void,
+            web_view: *mut c_void,
+        ) {
+            let controller: *mut UIViewController = root_controller.cast();
+            let root: *mut UIView = root_view.cast();
+            let web: *mut UIView = web_view.cast();
             let adopted = unsafe {
                 (
                     Retained::retain(controller),
                     Retained::retain(root),
-                    Retained::retain(ptr::from_ref(web).cast_mut()),
+                    Retained::retain(web),
                 )
             };
             let (Some(root_controller), Some(root_view), Some(web_view)) = adopted else {
                 return;
             };
-            Self::with_mut(|slot| {
-                let generation = slot
-                    .as_ref()
-                    .map_or(0, |previous| previous.generation.wrapping_add(1));
-                *slot = Some(Self {
-                    root_controller,
-                    root_view,
-                    web_view,
-                    presented: None,
-                    closing: None,
-                    reopen_after_close: false,
-                    generation,
-                });
+            let generation = self
+                .sheet
+                .as_ref()
+                .map_or(0, |previous| previous.generation.wrapping_add(1));
+            self.sheet = Some(MountedSheet {
+                root_controller,
+                root_view,
+                web_view,
+                presented: None,
+                closing: None,
+                reopen_after_close: false,
+                generation,
             });
         }
 
-        pub(super) fn open() {
-            let presentation = Self::with_mut(|sheet| {
-                let sheet = sheet.as_mut()?;
-                if sheet.closing.is_some() {
-                    sheet.reopen_after_close = true;
-                    return None;
-                }
-                if sheet.presented.is_some()
-                    || sheet.root_controller.presentedViewController().is_some()
-                {
-                    return None;
-                }
-                let modal = sheet.modal_controller()?;
-                sheet.web_view.removeFromSuperview();
-                SheetView(&sheet.web_view).size_to(&sheet.root_view);
-                sheet.presented = Some(modal.clone());
-                Some((sheet.root_controller.clone(), modal))
-            });
-            if let Some((root_controller, modal)) = presentation {
-                root_controller.presentViewController_animated_completion(&modal, true, None);
+        pub(super) fn open(&mut self) {
+            if let Some(sheet) = self.sheet.as_mut() {
+                sheet.open();
             }
         }
 
-        pub(super) fn close() {
-            let generation = Self::with_mut(|sheet| {
-                let sheet = sheet.as_mut()?;
-                if sheet.closing.is_some() {
-                    sheet.reopen_after_close = false;
-                    return None;
-                }
-                let modal = sheet.presented.take()?;
-                SheetView(&sheet.web_view).detach_from(&modal, &sheet.root_view);
-                sheet.generation = sheet.generation.wrapping_add(1).max(1);
-                let generation = sheet.generation;
-                sheet.closing = Some((modal, generation));
-                sheet.reopen_after_close = false;
-                Some(generation)
-            });
-            if let Some(generation) = generation {
-                SheetDismissal(generation).schedule();
+        pub(super) fn close(&mut self) {
+            if let Some(sheet) = self.sheet.as_mut() {
+                sheet.close();
+            }
+        }
+
+        pub(super) fn dismiss(&mut self, generation: u64) {
+            if let Some(sheet) = self.sheet.as_mut() {
+                sheet.dismiss(generation);
+            }
+        }
+
+        pub(super) fn finish(&mut self, generation: u64) {
+            if let Some(sheet) = self.sheet.as_mut() {
+                sheet.finish(generation);
             }
         }
     }
@@ -253,13 +357,27 @@ mod platform {
 
 #[cfg(not(target_os = "ios"))]
 mod platform {
+    use std::ffi::c_void;
+
+    #[derive(Default)]
     pub(super) struct SheetHost(());
 
     impl SheetHost {
-        pub(super) fn install(_: &dioxus::mobile::DesktopContext) {}
+        #[allow(clippy::missing_safety_doc)]
+        pub(super) unsafe fn install(
+            &mut self,
+            _root_controller: *mut c_void,
+            _root_view: *mut c_void,
+            _web_view: *mut c_void,
+        ) {
+        }
 
-        pub(super) fn open() {}
+        pub(super) fn open(&mut self) {}
 
-        pub(super) fn close() {}
+        pub(super) fn close(&mut self) {}
+
+        pub(super) fn dismiss(&mut self, _generation: u64) {}
+
+        pub(super) fn finish(&mut self, _generation: u64) {}
     }
 }

@@ -202,7 +202,7 @@ impl SurfaceHost {
 
     fn wait_dismiss(measurement: Measurement, requests: RequestQueue) -> DismissAnswer {
         let guard = WatchCancelGuard {
-            token: measurement.token(),
+            token: measurement.token,
             requests,
             completed: false,
         };
@@ -352,7 +352,7 @@ impl PageHost for SurfaceHost {
         let measurement = self.reads.ask();
         self.request(DomRequest::TextOffsetAtPoint {
             element: element_id.to_string(),
-            token: measurement.token(),
+            token: measurement.token,
             x,
             y,
         });
@@ -368,7 +368,7 @@ impl PageHost for SurfaceHost {
         let measurement = self.reads.ask();
         self.request(DomRequest::SectionAtTop {
             element: container.to_string(),
-            token: measurement.token(),
+            token: measurement.token,
         });
         Box::pin(async move {
             let [section, _, _, _] = measurement.await.ok()?;
@@ -450,7 +450,7 @@ impl PageHost for SurfaceHost {
     fn watch_window_dismiss(&self) -> DismissAnswer {
         let measurement = self.reads.ask_watch();
         self.request(DomRequest::WatchWindowDismiss {
-            token: measurement.token(),
+            token: measurement.token,
         });
         Self::wait_dismiss(measurement, self.requests.clone())
     }
@@ -462,7 +462,7 @@ impl PageHost for SurfaceHost {
     ) -> DismissAnswer {
         let measurement = self.reads.ask_watch();
         self.request(DomRequest::WatchOutsideDismiss {
-            token: measurement.token(),
+            token: measurement.token,
             element: element_id.to_string(),
             open_attribute: open_attribute.map(str::to_string),
         });
@@ -472,7 +472,7 @@ impl PageHost for SurfaceHost {
     fn watch_dropdown_dismiss(&self, popup_id: &str, activation: u64) -> DismissAnswer {
         let measurement = self.reads.ask_watch();
         self.request(DomRequest::WatchDropdownDismiss {
-            token: measurement.token(),
+            token: measurement.token,
             element: popup_id.to_string(),
             activation,
         });

@@ -26,7 +26,7 @@ struct RawModeGuard {
 }
 
 impl RawModeGuard {
-    fn enter(fd: libc::c_int) -> io::Result<Self> {
+    fn new(fd: libc::c_int) -> io::Result<Self> {
         let mut original = std::mem::MaybeUninit::<libc::termios>::uninit();
         let rc = unsafe { libc::tcgetattr(fd, original.as_mut_ptr()) };
         if rc != 0 {
@@ -188,7 +188,7 @@ impl<'a> RawSelector<'a> {
         let stdin = io::stdin();
         let fd = stdin.as_raw_fd();
         let mut stderr = io::stderr().lock();
-        let _guard = RawModeGuard::enter(fd)?;
+        let _guard = RawModeGuard::new(fd)?;
         let len = self.view.values.len();
         let mut selected = 0usize;
         self.view.header(&mut stderr)?;

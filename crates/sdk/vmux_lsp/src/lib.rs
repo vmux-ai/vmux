@@ -306,13 +306,25 @@ impl Lookup<'_, '_> {
     ) -> Option<Request> {
         let stamp = self.document(owner, path)?;
         let transport = self.transport(stamp.server)?.clone();
-        transport.provides(method).then(|| Request {
-            owner,
-            stamp,
-            wire: transport.request(method, params),
-            transport,
-            finished: false,
+        transport.provides(method).then(|| {
+            let wire = transport.request(method, params);
+            Request::new(owner, stamp, transport, wire)
         })
+    }
+}
+
+struct RequestCancelGuard {
+    transport: Transport,
+    id: i64,
+    finished: bool,
+}
+
+impl Drop for RequestCancelGuard {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.transport.cancel(self.id);
+            self.finished = true;
+        }
     }
 }
 
@@ -320,9 +332,8 @@ impl Lookup<'_, '_> {
 pub struct Request {
     owner: Entity,
     stamp: Stamp,
-    transport: Transport,
+    cancel: RequestCancelGuard,
     wire: WireReply,
-    finished: bool,
 }
 
 #[derive(Component)]
@@ -342,6 +353,20 @@ impl Default for RequestPolicy {
 }
 
 impl Request {
+    fn new(owner: Entity, stamp: Stamp, transport: Transport, wire: WireReply) -> Self {
+        let id = wire.id;
+        Self {
+            owner,
+            stamp,
+            cancel: RequestCancelGuard {
+                transport,
+                id,
+                finished: false,
+            },
+            wire,
+        }
+    }
+
     pub fn bundle(self) -> impl Bundle {
         (
             OperationBundle::named("lsp.request"),
@@ -351,15 +376,6 @@ impl Request {
             RequestOwner(self.owner),
             self,
         )
-    }
-}
-
-impl Drop for Request {
-    fn drop(&mut self) {
-        if !self.finished {
-            self.transport.cancel(self.wire.id);
-            self.finished = true;
-        }
     }
 }
 
@@ -411,9 +427,9 @@ fn cancel(
         if current && !expired && active {
             continue;
         }
-        if !request.finished {
-            request.transport.cancel(request.wire.id);
-            request.finished = true;
+        if !request.cancel.finished {
+            request.cancel.transport.cancel(request.cancel.id);
+            request.cancel.finished = true;
         }
         if active {
             if current && expired {
@@ -442,9 +458,9 @@ fn collect(mut requests: Query<(Entity, &mut Request)>, mut commands: Commands) 
             Ok(response) => response,
             Err(crossbeam_channel::TryRecvError::Empty) => continue,
             Err(crossbeam_channel::TryRecvError::Disconnected) => {
-                if !request.finished {
-                    request.transport.cancel(request.wire.id);
-                    request.finished = true;
+                if !request.cancel.finished {
+                    request.cancel.transport.cancel(request.cancel.id);
+                    request.cancel.finished = true;
                 }
                 commands.trigger(OperationCompleted {
                     entity,
@@ -456,7 +472,7 @@ fn collect(mut requests: Query<(Entity, &mut Request)>, mut commands: Commands) 
                 continue;
             }
         };
-        request.finished = true;
+        request.cancel.finished = true;
         let result = match response.get("error").filter(|error| !error.is_null()) {
             Some(error) => Err(error
                 .get("message")

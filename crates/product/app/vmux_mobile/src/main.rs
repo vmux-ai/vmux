@@ -75,7 +75,7 @@ impl MobileRunner {
 
     fn launch(self) -> AppExit {
         let runtime = RuntimeHandle::from_app(self.0);
-        let _lifecycle = LifecycleGuard::install(&runtime);
+        let _lifecycle = LifecycleGuard::new(&runtime);
         let event_runtime = runtime.clone();
         let config = dioxus::mobile::Config::new()
             .with_background_color(Self::webview_background())
@@ -122,7 +122,7 @@ fn AppBody() -> Element {
         let runtime = runtime.clone();
         move || {
             let window = dioxus::mobile::window();
-            MobileSheetHost::install(&window);
+            MobileSheetHost::new(runtime.clone()).install(&window);
             MobileQrHost::new(runtime).install(&window);
         }
     });

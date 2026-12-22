@@ -34,11 +34,8 @@ impl Element {
 
     fn asked(&self, what: Measure) -> Measurement {
         let measurement = self.reads.ask();
-        self.requests.push(DomRequest::measure_node(
-            self.node,
-            measurement.token(),
-            what,
-        ));
+        self.requests
+            .push(DomRequest::measure_node(self.node, measurement.token, what));
 
         measurement
     }

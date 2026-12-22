@@ -1,4 +1,4 @@
-use std::io::{self, Write};
+use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::Waker;
@@ -52,15 +52,15 @@ impl Default for TerminalOptions {
 }
 
 pub struct TerminalDriver {
-    options: TerminalOptions,
-    inputs: AsyncChannel<TuiTerminalInput>,
+    pub(crate) options: TerminalOptions,
+    pub(crate) inputs: AsyncChannel<TuiTerminalInput>,
     stop: Arc<AtomicBool>,
-    initial_size: (u16, u16),
+    pub(crate) initial_size: (u16, u16),
     restore: Arc<TerminalRestore>,
 }
 
 impl TerminalDriver {
-    pub fn open(options: TerminalOptions, wake: Waker) -> Result<Self, TerminalError> {
+    pub fn new(options: TerminalOptions, wake: Waker) -> Result<Self, TerminalError> {
         let (inputs, stop, initial_size, restore) = Host::open_terminal(options, wake)?;
         Ok(Self {
             options,
@@ -69,27 +69,6 @@ impl TerminalDriver {
             initial_size,
             restore,
         })
-    }
-
-    pub fn size(&self) -> (u16, u16) {
-        self.initial_size
-    }
-
-    pub fn color_profile(&self) -> ColorProfile {
-        self.options.color_profile
-    }
-
-    pub fn drain_inputs(&self) -> Vec<TuiTerminalInput> {
-        self.inputs.drain()
-    }
-
-    pub fn write_frame(&self, bytes: &[u8]) -> io::Result<()> {
-        if !bytes.is_empty() {
-            let mut stdout = io::stdout().lock();
-            stdout.write_all(bytes)?;
-            stdout.flush()?;
-        }
-        Ok(())
     }
 }
 

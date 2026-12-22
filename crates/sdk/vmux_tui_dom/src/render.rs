@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::io::{self, Write};
 use std::task::Waker;
 
 use bevy_app::{App, AppExit, Plugin, PostUpdate};
@@ -402,12 +403,19 @@ fn flush(
         return;
     };
     let bytes = Vec::<u8>::from(FrameDiffEncoder {
-        profile: driver.color_profile(),
+        profile: driver.options.color_profile,
         grid: &grid,
     });
-    if driver.write_frame(&bytes).is_err() {
-        exits.write(AppExit::error());
-        return;
+    if !bytes.is_empty() {
+        let mut stdout = io::stdout().lock();
+        if stdout
+            .write_all(&bytes)
+            .and_then(|()| stdout.flush())
+            .is_err()
+        {
+            exits.write(AppExit::error());
+            return;
+        }
     }
     let grid = &mut *grid;
     grid.front.clone_from(&grid.back);

@@ -71,7 +71,7 @@ impl AcpTransport {
             .and_then(Path::parent)
             .map(Path::to_path_buf);
         self.shared.env.set_sidecar_dir(sidecar_dir);
-        let mut child = match AgentProcess::spawn(&mut self.launch) {
+        let mut child = match AgentProcess::new(&mut self.launch) {
             Ok(child) => child,
             Err(err) => {
                 self.shared
@@ -123,7 +123,8 @@ impl AcpTransport {
         AcpTerminalController::new(self.shared.clone())
             .release_all()
             .await;
-        child.stop().await;
+        let _ = child.group.kill();
+        let _ = child.child.kill().await;
     }
 }
 

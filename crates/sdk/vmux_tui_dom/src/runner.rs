@@ -41,7 +41,7 @@ impl TuiRunner {
     pub fn run(self, mut app: App) -> Result<AppExit, TerminalError> {
         let (wake_tx, wake_rx) = mpsc::sync_channel::<()>(64);
         let waker = Waker::from(Arc::new(ChannelWaker(wake_tx)));
-        let driver = TerminalDriver::open(self.options, waker.clone())?;
+        let driver = TerminalDriver::new(self.options, waker.clone())?;
 
         app.finish();
         app.cleanup();
