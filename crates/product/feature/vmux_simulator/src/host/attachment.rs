@@ -29,33 +29,34 @@ pub(super) struct AttachmentPlugin;
 
 impl Plugin for AttachmentPlugin {
     fn build(&self, app: &mut App) {
-        app.configure_sets(
-            Update,
-            (AdmitSet, ProvisionSet, SessionSet, RetireSet)
-                .chain()
-                .in_set(AttachmentSet),
-        )
-        .add_plugins((AttachmentProvisionPlugin, AttachmentSessionPlugin))
-        .add_systems(Startup, initialize)
-        .add_systems(
-            Update,
-            (
-                poll::<Probe>,
-                poll::<Booted>,
-                poll::<Available>,
-                poll::<Boot>,
-                poll::<BootReady>,
-                poll::<Points>,
-                poll::<Pixels>,
-                poll::<HidBroker>,
-                poll::<SimulatorClipboard>,
-                poll::<SimulatorKeyboard>,
-                poll::<StreamServer>,
+        app.add_plugins(vmux_ecs::TokioRuntimePlugin::default())
+            .configure_sets(
+                Update,
+                (AdmitSet, ProvisionSet, SessionSet, RetireSet)
+                    .chain()
+                    .in_set(AttachmentSet),
             )
-                .before(AttachmentSet),
-        )
-        .add_systems(Update, (admit, cancel).chain().in_set(AdmitSet))
-        .add_systems(Update, retire.in_set(RetireSet));
+            .add_plugins((AttachmentProvisionPlugin, AttachmentSessionPlugin))
+            .add_systems(Startup, initialize)
+            .add_systems(
+                Update,
+                (
+                    poll::<Probe>,
+                    poll::<Booted>,
+                    poll::<Available>,
+                    poll::<Boot>,
+                    poll::<BootReady>,
+                    poll::<Points>,
+                    poll::<Pixels>,
+                    poll::<HidBroker>,
+                    poll::<SimulatorClipboard>,
+                    poll::<SimulatorKeyboard>,
+                    poll::<StreamServer>,
+                )
+                    .before(AttachmentSet),
+            )
+            .add_systems(Update, (admit, cancel).chain().in_set(AdmitSet))
+            .add_systems(Update, retire.in_set(RetireSet));
     }
 }
 

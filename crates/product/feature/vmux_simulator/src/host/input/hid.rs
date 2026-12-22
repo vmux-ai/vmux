@@ -1,23 +1,15 @@
-use std::io;
 use std::time::Duration;
 
 use bevy_ecs::prelude::*;
 use serde::Serialize;
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::super::device::{Axe, SimulatorDevice};
+#[cfg(test)]
 use crate::platform::{HidBrokerPlatform, Host};
 
 #[derive(Component)]
 pub(crate) struct HidBroker {
-    pub(super) sender: UnboundedSender<HidRequest>,
-}
-
-impl HidBroker {
-    pub(crate) fn start(axe: &Axe, device: &SimulatorDevice) -> io::Result<Self> {
-        let sender = Host::start_hid_broker(axe.path.clone(), device.udid.clone())?;
-        Ok(Self { sender })
-    }
+    pub(crate) sender: UnboundedSender<HidRequest>,
 }
 
 pub(crate) struct HidRequest {

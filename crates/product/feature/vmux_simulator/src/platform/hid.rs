@@ -6,7 +6,6 @@ use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt}
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -35,20 +34,14 @@ pub(crate) trait HidBrokerPlatform {
     const BASE_READ_TIMEOUT: Duration = Duration::from_secs(2);
     const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 
-    fn start_hid_broker(axe: PathBuf, udid: String) -> io::Result<UnboundedSender<HidRequest>> {
+    fn start_hid_broker(
+        runtime: &tokio::runtime::Handle,
+        axe: PathBuf,
+        udid: String,
+    ) -> io::Result<UnboundedSender<HidRequest>> {
         let client = HidBrokerClient::new(axe, udid)?;
         let (sender, receiver) = unbounded_channel();
-        let handle = match tokio::runtime::Handle::try_current() {
-            Ok(handle) => handle,
-            Err(_) => {
-                static RUNTIME: OnceLock<vmux_ecs::TokioRuntime> = OnceLock::new();
-                RUNTIME
-                    .get_or_init(vmux_ecs::TokioRuntime::new)
-                    .handle
-                    .clone()
-            }
-        };
-        handle.spawn_blocking(move || client.run(receiver));
+        runtime.spawn_blocking(move || client.run(receiver));
         Ok(sender)
     }
 

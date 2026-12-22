@@ -1,16 +1,16 @@
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{
-    Arc, OnceLock,
+    Arc,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Duration;
 
 use portable_pty::{CommandBuilder, MasterPty, NativePtySystem, PtyPair, PtySize, PtySystem};
+use tokio::runtime::Handle as TokioHandle;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use vmux_api::protocol::ProcessId;
-use vmux_ecs::TokioRuntime;
 use vmux_ecs::time::Clock;
 
 #[cfg(not(unix))]
@@ -33,6 +33,7 @@ pub(crate) trait ProcessPlatform {
     fn kill_process_group(pid: u32);
 
     fn spawn_pty_reader(
+        runtime: &TokioHandle,
         id: ProcessId,
         master: &(dyn MasterPty + Send),
         reader: Box<dyn Read + Send>,
@@ -79,16 +80,13 @@ pub(crate) trait ProcessPlatform {
         }
     }
 
-    fn blocking_handle() -> tokio::runtime::Handle {
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            return handle;
-        }
-        static FALLBACK: OnceLock<TokioRuntime> = OnceLock::new();
-        FALLBACK.get_or_init(TokioRuntime::new).handle.clone()
-    }
-
-    fn schedule_wake(delay: Duration, tx: mpsc::UnboundedSender<()>, pending: Arc<AtomicBool>) {
-        Self::blocking_handle().spawn(async move {
+    fn schedule_wake(
+        runtime: &TokioHandle,
+        delay: Duration,
+        tx: mpsc::UnboundedSender<()>,
+        pending: Arc<AtomicBool>,
+    ) {
+        runtime.spawn(async move {
             tokio::time::sleep(delay).await;
             pending.store(false, Ordering::Release);
             let _ = tx.send(());

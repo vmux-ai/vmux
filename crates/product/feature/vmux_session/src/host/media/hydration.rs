@@ -5,7 +5,7 @@ use bevy_tasks::{IoTaskPool, Task};
 
 use super::super::session::ChatAttachmentProjection;
 use crate::event::{ChatAttachment, ChatItem, ChatSnapshot, ChatTranscriptState};
-use crate::platform::video::Source as VideoSource;
+use crate::platform::video::{Source as VideoSource, VideoServer, VideoServerHandle};
 use crate::platform::{Host, MediaPlatform};
 
 #[derive(Component)]
@@ -31,6 +31,8 @@ pub(super) enum ChatAttachmentDelivery {
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct AttachmentTasks<'w, 's> {
     wake: Option<Res<'w, vmux_ecs::JobWake>>,
+    runtime: Res<'w, vmux_ecs::TokioRuntime>,
+    video_server: ResMut<'w, VideoServer>,
     pub(super) commands: Commands<'w, 's>,
 }
 
@@ -48,6 +50,31 @@ impl AttachmentTasks<'_, '_> {
             .iter()
             .map(|path| path.to_string_lossy().into_owned())
             .collect();
+        let needs_video = matches!(delivery, ChatAttachmentDelivery::Hydrated)
+            && paths.iter().any(|path| {
+                vmux_api::media::MediaKind::from_path(&path.to_string_lossy())
+                    == Some(vmux_api::media::MediaKind::Video)
+            });
+        let video_server = if needs_video {
+            if self.video_server.state.is_none() {
+                match VideoServerHandle::start(&self.runtime) {
+                    Ok((handle, task)) => {
+                        self.video_server.state = Some(Ok(handle));
+                        self.video_server.task = Some(task);
+                    }
+                    Err(error) => {
+                        self.video_server.state = Some(Err(error.to_string()));
+                    }
+                }
+            }
+            self.video_server
+                .state
+                .as_ref()
+                .and_then(|state| state.as_ref().ok())
+                .cloned()
+        } else {
+            None
+        };
         let wake = vmux_ecs::JobWakeOps::optional_waker(self.wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
             let mut result = AttachmentResult::default();
@@ -60,7 +87,10 @@ impl AttachmentTasks<'_, '_> {
                     let Some(mut attachment) = AttachmentMedia(&local).read_attachment() else {
                         continue;
                     };
-                    let Ok(source) = VideoSource::open(&local) else {
+                    let Some(server) = video_server.as_ref() else {
+                        continue;
+                    };
+                    let Ok(source) = server.open(&local) else {
                         continue;
                     };
                     attachment.path = path.to_string_lossy().into_owned();

@@ -22,13 +22,15 @@ use crate as vmux_session;
 use crate::event::{
     ChatAttachPaths, ChatAttachment, ChatAttachments, ChatComposerMedia, ChatRemoveAttachment,
 };
-use crate::platform::video::Source as VideoSource;
+use crate::platform::video::{Source as VideoSource, VideoServer};
 
 pub(super) struct AttachmentsPlugin;
 
 impl Plugin for AttachmentsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(attach_paths)
+        app.add_plugins(vmux_ecs::TokioRuntimePlugin::default())
+            .init_resource::<VideoServer>()
+            .add_observer(attach_paths)
             .add_observer(remove)
             .add_observer(remove_command_bar_video)
             .add_observer(clear_command_bar_videos)

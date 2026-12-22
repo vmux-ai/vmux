@@ -8,10 +8,10 @@ use bevy_cef::prelude::{Browsers, CefPlugin, CustomSchemeProxy, PointerButton};
 use crate::present::WindowedFrameRect;
 #[cfg(not(target_os = "macos"))]
 use fallback::FallbackBrowserPlugin;
-use favicon::FaviconProxyRequest;
+use favicon::{FaviconProxyPlugin, FaviconProxyRequest, FaviconProxySender};
 #[cfg(target_os = "macos")]
 use macos::MacosBrowserPlugin;
-use map_tile::MapTileRequest;
+use map_tile::{MapTileProxyPlugin, MapTileProxySender, MapTileRequest};
 
 #[cfg(not(target_os = "macos"))]
 mod fallback;
@@ -40,11 +40,13 @@ pub(crate) enum CommandBarPointerEvent {
 }
 
 pub(crate) trait SchemeProxy: Sized {
+    type Sender;
+
     fn parse(request_url: &str) -> Result<Option<Self>, &'static str>;
 
-    fn fetch(self, reply: favicon::ProxyReply);
+    fn enqueue(self, sender: &Self::Sender, responser: Responser);
 
-    fn handle_cef(url: &str, responser: Responser) -> bool;
+    fn handle_cef(url: &str, responser: Responser, sender: &Self::Sender) -> bool;
 }
 
 pub(crate) trait BrowserPlatform {
@@ -83,9 +85,12 @@ pub(crate) struct BrowserPlatformPlugin;
 
 impl Plugin for BrowserPlatformPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(CustomSchemeProxy(Arc::new(|url, responser| {
-            FaviconProxyRequest::handle_cef(url, responser.clone())
-                || MapTileRequest::handle_cef(url, responser)
+        app.add_plugins((FaviconProxyPlugin, MapTileProxyPlugin));
+        let favicon = app.world().resource::<FaviconProxySender>().clone();
+        let map_tile = app.world().resource::<MapTileProxySender>().clone();
+        app.insert_resource(CustomSchemeProxy(Arc::new(move |url, responser| {
+            FaviconProxyRequest::handle_cef(url, responser.clone(), &favicon)
+                || MapTileRequest::handle_cef(url, responser, &map_tile)
         })));
         #[cfg(target_os = "macos")]
         app.add_plugins(MacosBrowserPlugin);

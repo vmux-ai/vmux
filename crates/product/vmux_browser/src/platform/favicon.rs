@@ -1,19 +1,19 @@
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
-use std::path::PathBuf;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
+use async_channel::{Receiver, Sender};
+use bevy::prelude::*;
 use bevy_cef::core::prelude::{CefResponse, Responser};
 use vmux_ecs::profile::ProfilePaths;
+use vmux_ecs::{JobWake, JobWakeOps};
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
-use vmux_job::blocking::BlockingPool;
+use vmux_job::blocking::{BlockingPool, BlockingTask};
 use vmux_path::{AtomicFile, BoundedFile};
 use vmux_ui::favicon::FaviconSource;
 
 use super::SchemeProxy;
-
-pub(crate) type ProxyReply = Box<dyn FnOnce(u16, &'static str, Vec<u8>) + Send>;
 
 const MAX_FAVICON_BYTES: usize = 128 * 1024;
 const MAX_REDIRECTS: usize = 5;
@@ -23,34 +23,67 @@ const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 const ICO_MAGIC: &[u8; 4] = b"\x00\x00\x01\x00";
 const JPEG_MAGIC: &[u8; 3] = b"\xff\xd8\xff";
 
-static FAVICON_POOL: LazyLock<BlockingPool> = LazyLock::new(|| {
-    BlockingPool::new("vmux-favicon", FAVICON_WORKER_COUNT, FAVICON_QUEUE_CAPACITY)
-});
+pub(crate) struct FaviconProxyPlugin;
 
-static FAVICON_IN_FLIGHT: LazyLock<Mutex<HashMap<String, Vec<ProxyReply>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+impl Plugin for FaviconProxyPlugin {
+    fn build(&self, app: &mut App) {
+        let (sender, receiver) = async_channel::unbounded();
+        let client = HttpClient::new(HttpClientConfig {
+            connect_timeout: Duration::from_secs(3),
+            timeout: Duration::from_secs(5),
+            user_agent: Some(concat!("Vmux/", env!("CARGO_PKG_VERSION")).into()),
+            redirect: RedirectPolicy::Custom(Arc::new(|previous, next| {
+                if previous.len() >= MAX_REDIRECTS {
+                    return Ok(false);
+                }
+                let allowed = matches!(next.scheme(), "http" | "https")
+                    && next.username().is_empty()
+                    && next.password().is_none()
+                    && next.host_str().is_some_and(|h| {
+                        FaviconProxyRequest::is_public_dns_host(&h.to_ascii_lowercase())
+                    });
+                Ok(allowed)
+            })),
+            ..Default::default()
+        })
+        .ok();
+        app.insert_resource(FaviconProxySender(sender))
+            .insert_resource(FaviconProxyReceiver(receiver))
+            .insert_resource(FaviconProxyRuntime {
+                pool: BlockingPool::new(
+                    "vmux-favicon",
+                    FAVICON_WORKER_COUNT,
+                    FAVICON_QUEUE_CAPACITY,
+                ),
+                client,
+            })
+            .add_systems(PostUpdate, (complete, drain).chain());
+    }
+}
 
-static FAVICON_CLIENT: LazyLock<Option<HttpClient>> = LazyLock::new(|| {
-    HttpClient::new(HttpClientConfig {
-        connect_timeout: Duration::from_secs(3),
-        timeout: Duration::from_secs(5),
-        user_agent: Some(concat!("Vmux/", env!("CARGO_PKG_VERSION")).into()),
-        redirect: RedirectPolicy::Custom(Arc::new(|previous, next| {
-            if previous.len() >= MAX_REDIRECTS {
-                return Ok(false);
-            }
-            let allowed = matches!(next.scheme(), "http" | "https")
-                && next.username().is_empty()
-                && next.password().is_none()
-                && next.host_str().is_some_and(|h| {
-                    FaviconProxyRequest::is_public_dns_host(&h.to_ascii_lowercase())
-                });
-            Ok(allowed)
-        })),
-        ..Default::default()
-    })
-    .ok()
-});
+pub(crate) struct FaviconProxyEnvelope {
+    pub(crate) request: FaviconProxyRequest,
+    pub(crate) responser: Responser,
+}
+
+#[derive(Resource, Clone)]
+pub(crate) struct FaviconProxySender(pub(crate) Sender<FaviconProxyEnvelope>);
+
+#[derive(Resource)]
+struct FaviconProxyReceiver(Receiver<FaviconProxyEnvelope>);
+
+#[derive(Resource)]
+struct FaviconProxyRuntime {
+    pool: BlockingPool,
+    client: Option<HttpClient>,
+}
+
+#[derive(Component)]
+struct FaviconInFlight {
+    cache_key: String,
+    waiters: Vec<Responser>,
+    task: BlockingTask<Option<(Vec<u8>, &'static str)>>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FaviconProxyRequest {
@@ -122,20 +155,6 @@ impl FaviconProxyRequest {
         urls
     }
 
-    fn cache_path(&self) -> PathBuf {
-        ProfilePaths::current()
-            .shared_data()
-            .join("cache")
-            .join("favicons")
-            .join(format!("{}.bin", self.cache_key))
-    }
-
-    fn is_offline_test() -> bool {
-        let is_test = std::env::var_os("VMUX_TEST").is_some_and(|v| v == "1");
-        let is_demo = std::env::var_os("VMUX_DEMO_ISOLATED").is_some_and(|v| v == "1");
-        is_test && !is_demo
-    }
-
     fn fetch_candidate(client: &HttpClient, url: &str) -> Option<(Vec<u8>, &'static str)> {
         let parsed = url::Url::parse(url).ok()?;
         let response = client.send(HttpClientRequest::get(parsed)).ok()?;
@@ -147,17 +166,23 @@ impl FaviconProxyRequest {
         Some((bytes, mime))
     }
 
-    fn load_or_fetch(&self) -> Option<(Vec<u8>, &'static str)> {
-        let cache = self.cache_path();
+    fn load_or_fetch(&self, client: Option<&HttpClient>) -> Option<(Vec<u8>, &'static str)> {
+        let cache = ProfilePaths::current()
+            .shared_data()
+            .join("cache")
+            .join("favicons")
+            .join(format!("{}.bin", self.cache_key));
         if let Ok(cached) = BoundedFile::read_regular(&cache, MAX_FAVICON_BYTES as u64)
             && let Some(mime) = Self::detect_mime(&cached)
         {
             return Some((cached, mime));
         }
-        if Self::is_offline_test() {
+        let is_test = std::env::var_os("VMUX_TEST").is_some_and(|v| v == "1");
+        let is_demo = std::env::var_os("VMUX_DEMO_ISOLATED").is_some_and(|v| v == "1");
+        if is_test && !is_demo {
             return None;
         }
-        let client = FAVICON_CLIENT.as_ref()?;
+        let client = client?;
         for candidate in self.candidate_urls() {
             if let Some((bytes, mime)) = Self::fetch_candidate(client, &candidate) {
                 let _ = AtomicFile::write(&cache, &bytes);
@@ -169,6 +194,8 @@ impl FaviconProxyRequest {
 }
 
 impl SchemeProxy for FaviconProxyRequest {
+    type Sender = FaviconProxySender;
+
     fn parse(request_url: &str) -> Result<Option<Self>, &'static str> {
         let parsed = url::Url::parse(request_url).map_err(|_| "favicon URL is invalid")?;
         if parsed.scheme() != "vmux" || parsed.host_str() != Some("favicon") {
@@ -216,55 +243,23 @@ impl SchemeProxy for FaviconProxyRequest {
         }))
     }
 
-    fn fetch(self, reply: ProxyReply) {
-        let should_enqueue = {
-            let mut in_flight = FAVICON_IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
-            let entry = in_flight.entry(self.cache_key.clone()).or_default();
-            let first = entry.is_empty();
-            entry.push(reply);
-            first
-        };
-        if !should_enqueue {
-            return;
-        }
-        let key = self.cache_key.clone();
-        if let Some(task) = FAVICON_POOL.spawn(None, move || {
-            let result = self.load_or_fetch();
-            let waiters = FAVICON_IN_FLIGHT
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&self.cache_key)
-                .unwrap_or_default();
-            for waiter in waiters {
-                match &result {
-                    Some((data, mime)) => waiter(200, mime, data.clone()),
-                    None => waiter(404, "text/plain", Vec::new()),
-                }
-            }
+    fn enqueue(self, sender: &Self::Sender, responser: Responser) {
+        if let Err(error) = sender.0.try_send(FaviconProxyEnvelope {
+            request: self,
+            responser,
         }) {
-            std::mem::forget(task);
-        } else {
-            let waiters = FAVICON_IN_FLIGHT
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&key)
-                .unwrap_or_default();
-            for waiter in waiters {
-                waiter(404, "text/plain", Vec::new());
-            }
+            let _ = error.into_inner().responser.0.send_blocking(CefResponse {
+                mime_type: "text/plain".to_string(),
+                status_code: 404,
+                data: Vec::new(),
+            });
         }
     }
 
-    fn handle_cef(url: &str, responser: Responser) -> bool {
+    fn handle_cef(url: &str, responser: Responser, sender: &Self::Sender) -> bool {
         match Self::parse(url) {
             Ok(Some(request)) => {
-                request.fetch(Box::new(move |status, mime, data| {
-                    let _ = responser.0.send_blocking(CefResponse {
-                        mime_type: mime.to_string(),
-                        status_code: u32::from(status),
-                        data,
-                    });
-                }));
+                request.enqueue(sender, responser);
                 true
             }
             Ok(None) => false,
@@ -278,6 +273,85 @@ impl SchemeProxy for FaviconProxyRequest {
                 true
             }
         }
+    }
+}
+
+fn drain(
+    receiver: Res<FaviconProxyReceiver>,
+    runtime: Res<FaviconProxyRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut in_flight: Query<&mut FaviconInFlight>,
+    mut commands: Commands,
+) {
+    let mut queued: HashMap<String, (FaviconProxyRequest, Vec<Responser>)> = HashMap::new();
+    while let Ok(envelope) = receiver.0.try_recv() {
+        let mut responser = Some(envelope.responser);
+        for mut existing in &mut in_flight {
+            if existing.cache_key == envelope.request.cache_key {
+                if let Some(responser) = responser.take() {
+                    existing.waiters.push(responser);
+                }
+                break;
+            }
+        }
+        let Some(responser) = responser else {
+            continue;
+        };
+        queued
+            .entry(envelope.request.cache_key.clone())
+            .or_insert_with(|| (envelope.request, Vec::new()))
+            .1
+            .push(responser);
+    }
+    for (cache_key, (request, waiters)) in queued {
+        let client = runtime.client.clone();
+        let waker = JobWakeOps::optional_waker(wake.as_deref());
+        if let Some(task) = runtime
+            .pool
+            .spawn(waker, move || request.load_or_fetch(client.as_ref()))
+        {
+            commands.spawn(FaviconInFlight {
+                cache_key,
+                waiters,
+                task,
+            });
+        } else {
+            let response = CefResponse {
+                mime_type: "text/plain".to_string(),
+                status_code: 404,
+                data: Vec::new(),
+            };
+            for waiter in waiters {
+                let _ = waiter.0.send_blocking(response.clone());
+            }
+        }
+    }
+}
+
+fn complete(mut in_flight: Query<(Entity, &mut FaviconInFlight)>, mut commands: Commands) {
+    for (entity, mut entry) in &mut in_flight {
+        let result = match entry.task.poll() {
+            Some(Ok(result)) => result,
+            Some(Err(_)) => None,
+            None if entry.task.is_finished() => None,
+            None => continue,
+        };
+        let response = match result {
+            Some((data, mime)) => CefResponse {
+                mime_type: mime.to_string(),
+                status_code: 200,
+                data,
+            },
+            None => CefResponse {
+                mime_type: "text/plain".to_string(),
+                status_code: 404,
+                data: Vec::new(),
+            },
+        };
+        for waiter in entry.waiters.drain(..) {
+            let _ = waiter.0.send_blocking(response.clone());
+        }
+        commands.entity(entity).despawn();
     }
 }
 
@@ -365,5 +439,41 @@ mod tests {
             FaviconProxyRequest::detect_mime(b"<svg onload=\"alert(1)\"/>"),
             None
         );
+    }
+
+    #[test]
+    fn deduplicates_concurrent_favicon_requests_via_ecs_in_flight_entity() {
+        let mut app = App::new();
+        app.add_plugins(FaviconProxyPlugin);
+        app.world_mut().resource_mut::<FaviconProxyRuntime>().client = None;
+        let sender = app.world().resource::<FaviconProxySender>().clone();
+        let (tx1, rx1) = async_channel::bounded(1);
+        let (tx2, rx2) = async_channel::bounded(1);
+        let url = "vmux://favicon/host/dedup-test.example.invalid.png";
+        assert!(FaviconProxyRequest::handle_cef(
+            url,
+            Responser(tx1),
+            &sender
+        ));
+        assert!(FaviconProxyRequest::handle_cef(
+            url,
+            Responser(tx2),
+            &sender
+        ));
+        for _ in 0..200 {
+            app.update();
+            if !rx1.is_empty() && !rx2.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(rx1.try_recv().unwrap().status_code, 404);
+        assert_eq!(rx2.try_recv().unwrap().status_code, 404);
+        let remaining = app
+            .world_mut()
+            .query::<&FaviconInFlight>()
+            .iter(app.world())
+            .count();
+        assert_eq!(remaining, 0);
     }
 }

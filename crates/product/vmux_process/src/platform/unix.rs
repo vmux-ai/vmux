@@ -11,6 +11,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 use portable_pty::{CommandBuilder, MasterPty, NativePtySystem, PtySize, PtySystem};
+use tokio::runtime::Handle as TokioHandle;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use vmux_api::protocol::ProcessId;
@@ -148,6 +149,7 @@ impl ProcessPlatform for Platform {
     }
 
     fn spawn_pty_reader(
+        runtime: &TokioHandle,
         _id: ProcessId,
         master: &(dyn MasterPty + Send),
         reader: Box<dyn Read + Send>,
@@ -185,7 +187,7 @@ impl ProcessPlatform for Platform {
         }
         let in_flight = Arc::new(AtomicBool::new(false));
         let thread_in_flight = Arc::clone(&in_flight);
-        let handle = Self::blocking_handle().spawn_blocking(move || {
+        let handle = runtime.spawn_blocking(move || {
             Self::run_unix_reader(
                 reader,
                 poll_fd,
