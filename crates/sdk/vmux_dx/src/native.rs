@@ -1,5 +1,4 @@
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -10,6 +9,7 @@ use sha2::{Digest, Sha256};
 use crate::Result;
 use crate::environment::Environment;
 use crate::execution::{Execution, Failure};
+use crate::platform::{Host, PlatformFs};
 use crate::product::ProductMetadata;
 use crate::repository::Checkout;
 use crate::temporary::Temporary;
@@ -143,20 +143,20 @@ impl NativeCommand {
             return Ok(());
         }
         if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent)?;
+            Host::create_dir_all(parent)?;
         }
         let parent = destination
             .parent()
             .ok_or("Copy destination has no parent")?;
         let temporary = Temporary::create(parent, ".vmux-copy")?;
         let staged = temporary.path().join("file");
-        fs::copy(source, &staged)?;
-        fs::rename(staged, destination)?;
+        Host::copy_file(source, &staged)?;
+        Host::rename(staged, destination)?;
         Ok(())
     }
 
     pub(crate) fn checksum(&self, path: &Path) -> Result<String> {
-        let mut file = OpenOptions::new().read(true).open(path)?;
+        let mut file = Host::open_read(path)?;
         let mut hash = Sha256::new();
         let mut buffer = [0; 65536];
         loop {
@@ -250,7 +250,7 @@ impl NativeWeb {
             .join("dx/vmux_website/release/web/public");
         NativeCommand(self.0.clone())
             .copy(&public.join("_home/index.html"), &public.join("index.html"))?;
-        fs::remove_dir_all(public.join("_home"))?;
+        Host::remove_dir_all(public.join("_home"))?;
         Ok(())
     }
 

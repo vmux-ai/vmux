@@ -1,5 +1,4 @@
 use std::ffi::{OsStr, OsString};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use depot::{DepotGit, DepotTools};
@@ -10,7 +9,7 @@ use super::cef::CefManifest;
 use super::{Native, NativeCargo, NativeCommand};
 use crate::Result;
 use crate::execution::Execution;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::{DxPlatform, Host, PlatformFs};
 
 mod depot;
 mod distribution;
@@ -84,8 +83,8 @@ impl CefSourcePreflight {
         if build == self.0.checkout.root || self.0.checkout.root.starts_with(&build) {
             return Err("CEF build directory overlaps repository sources".into());
         }
-        fs::create_dir_all(&build)?;
-        fs::create_dir_all(&dist)?;
+        Host::create_dir_all(&build)?;
+        Host::create_dir_all(&dist)?;
         let capacity = command.text("df", &[OsStr::new("-Pk"), build.as_os_str()])?;
         let available: u64 = capacity
             .lines()

@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
-use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
 
@@ -9,6 +8,7 @@ use vmux_path::{AtomicFile, BoundedFile};
 
 use super::{Native, NativeCommand};
 use crate::Result;
+use crate::platform::{Host, PlatformFs};
 use crate::project_config::DxProjectConfig;
 use crate::temporary::Temporary;
 
@@ -40,10 +40,7 @@ impl WorkspaceRelease {
         }
         print!("{output}");
         if let Some(path) = self.0.env_get("GITHUB_OUTPUT") {
-            OpenOptions::new()
-                .append(true)
-                .open(path)?
-                .write_all(output.as_bytes())?;
+            Host::open_append(path)?.write_all(output.as_bytes())?;
         }
         Ok(())
     }

@@ -1,5 +1,4 @@
 use std::ffi::{OsStr, OsString};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use vmux_path::AtomicFile;
@@ -9,6 +8,7 @@ use super::super::release::WorkspaceRelease;
 use super::super::{Native, NativeCommand};
 use crate::Result;
 use crate::execution::Execution;
+use crate::platform::{Host, PlatformFs};
 use crate::product::ProductMetadata;
 
 pub(super) struct IosSigning(pub(super) Native);
@@ -150,10 +150,10 @@ impl IosPackager {
     pub(super) fn archive_ipa(&self, app: &Path, stage: &Path, host_name: &str) -> Result<()> {
         let version = WorkspaceRelease(self.0.clone()).workspace_version()?;
         let out = app.parent().unwrap().join("ipa");
-        fs::create_dir_all(&out)?;
+        Host::create_dir_all(&out)?;
         let ipa = out.join(format!("{host_name}_{version}_aarch64.ipa"));
         let payload = stage.join("Payload");
-        fs::create_dir(&payload)?;
+        Host::create_dir(&payload)?;
         NativeCommand(self.0.clone()).run(
             "cp",
             &[OsStr::new("-R"), app.as_os_str(), payload.as_os_str()],

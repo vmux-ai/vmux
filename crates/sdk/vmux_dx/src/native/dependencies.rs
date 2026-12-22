@@ -1,5 +1,4 @@
 use std::ffi::{OsStr, OsString};
-use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -11,7 +10,7 @@ use super::cef::CefInstaller;
 use super::{Native, NativeCommand};
 use crate::Result;
 use crate::execution::Execution;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::{DxPlatform, Host, PlatformFs};
 use crate::project_config::{DxProjectConfig, DxProjectConfigOps};
 use crate::temporary::Temporary;
 
@@ -102,7 +101,7 @@ impl BinaryInstaller {
         let directory = destination
             .parent()
             .ok_or("Missing binary destination parent")?;
-        fs::create_dir_all(directory)?;
+        Host::create_dir_all(directory)?;
         let temporary = Temporary::create(directory, ".vmux-tool")?;
         let binary = temporary.path().join("binary");
         NativeCommand(self.0.clone()).copy(source, &binary)?;
@@ -125,7 +124,7 @@ impl BinaryInstaller {
             )
             .into());
         }
-        fs::rename(binary, destination)?;
+        Host::rename(binary, destination)?;
         Host::clear_quarantine(&self.0.env_snapshot(), &self.0.checkout.root, destination);
         Ok(())
     }
@@ -143,7 +142,7 @@ impl BinaryInstaller {
             if value.contains(['\r', '\n']) {
                 return Err("CI tool path must be a single line".into());
             }
-            writeln!(fs::OpenOptions::new().append(true).open(path)?, "{value}")?;
+            writeln!(Host::open_append(path)?, "{value}")?;
         }
         Ok(())
     }
@@ -227,7 +226,7 @@ impl NativeDependencies {
             &format!("https://github.com/WebAssembly/binaryen/releases/download/version_{version}/binaryen-version_{version}-{architecture}.tar.gz"),
             &archive,
         )?;
-        fs::create_dir_all(&directory)?;
+        Host::create_dir_all(&directory)?;
         NativeCommand(self.0.clone()).run(
             "tar",
             &[
@@ -285,7 +284,7 @@ impl CargoEnvironment {
         };
         self.0.env_remove("CEF_PATH");
         if let Some(cache) = cache {
-            fs::create_dir_all(&cache)?;
+            Host::create_dir_all(&cache)?;
             self.0.env_set("CEF_PATH", cache.as_os_str());
         }
         if self.0.env_eq("VMUX_BUILD_PROFILE", "dev") && !self.0.env_present("CARGO_INCREMENTAL") {

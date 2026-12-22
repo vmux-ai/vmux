@@ -1,9 +1,9 @@
 use std::ffi::{OsStr, OsString};
-use std::fs;
 use std::path::PathBuf;
 
 use super::{Native, NativeCargo, NativeCommand};
 use crate::Result;
+use crate::platform::{Host, PlatformFs};
 use crate::project_config::DxProjectConfig;
 use crate::repository::CheckoutOps;
 
@@ -50,7 +50,7 @@ impl ConformanceRunner {
             cargo.cargo(&args)?;
         }
         let output = self.0.checkout.target.join("extension-conformance");
-        fs::create_dir_all(&output)?;
+        Host::create_dir_all(&output)?;
         let harness = CheckoutOps(&self.0.checkout)
             .directory("debug")
             .join(&conformance.harness_bin);

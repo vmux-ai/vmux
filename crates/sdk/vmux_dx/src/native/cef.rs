@@ -1,4 +1,5 @@
 use std::ffi::OsStr;
+#[cfg(test)]
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -9,7 +10,7 @@ use super::cache::SeedCache;
 use super::dependencies::{CargoEnvironment, ToolProbe};
 use super::{Native, NativeCargo, NativeCommand};
 use crate::Result;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::{DxPlatform, Host, PlatformFs};
 use crate::project_config::{DxProjectConfig, DxProjectConfigOps};
 use crate::repository::CheckoutOps;
 use crate::target_lock::TargetLock;
@@ -54,7 +55,7 @@ impl CefManifest {
 
     pub(crate) fn validate(&self, framework: &Path) -> Result<()> {
         let binary = framework.join("Chromium Embedded Framework");
-        if !Host::is_executable(&fs::metadata(&binary)?) {
+        if !Host::is_executable(&Host::metadata(&binary)?) {
             return Err("CEF framework binary is not executable".into());
         }
         let version = self.value("cef_version")?;
@@ -117,7 +118,7 @@ impl MacosCefInstaller {
         let parent = destination
             .parent()
             .ok_or("Missing CEF destination parent")?;
-        fs::create_dir_all(parent)?;
+        Host::create_dir_all(parent)?;
         let _lock = TargetLock::acquire(&self.0.checkout.root, parent)?;
         if manifest.validate(destination).is_ok() {
             return Ok(());
@@ -151,7 +152,7 @@ impl MacosCefInstaller {
             return Err("CEF archive checksum mismatch".into());
         }
         let extracted = temporary.path().join("extracted");
-        fs::create_dir(&extracted)?;
+        Host::create_dir(&extracted)?;
         command.run(
             "tar",
             &[
@@ -230,7 +231,7 @@ impl CefHelper {
             "VMUX_CEF_HELPER_CACHE",
             Host::cef_helper_cache_dir(&home, xdg_cache.as_deref()),
         ));
-        fs::create_dir_all(&cache)?;
+        Host::create_dir_all(&cache)?;
         let _lock = TargetLock::acquire(&self.0.checkout.root, &cache)?;
         let fingerprint = self.fingerprint(&cef.fingerprint_patches)?;
         let stamp = installed.with_file_name(format!(".vmux-{}.fingerprint", cef.helper_bin));
@@ -255,17 +256,17 @@ impl CefHelper {
             let built = CheckoutOps(&self.0.checkout)
                 .directory("debug")
                 .join(&cef.helper_bin);
-            if !Host::is_executable(&fs::metadata(&built)?) {
+            if !Host::is_executable(&Host::metadata(&built)?) {
                 return Err("CEF helper build produced no executable".into());
             }
             let temporary = cached.with_extension("tmp");
             command.copy(&built, &temporary)?;
-            fs::rename(temporary, &cached)?;
+            Host::rename(temporary, &cached)?;
         }
         let temporary = installed.with_extension("tmp");
         command.copy(&cached, &temporary)?;
         Host::set_permissions_mode(&temporary, 0o755)?;
-        fs::rename(temporary, &installed)?;
+        Host::rename(temporary, &installed)?;
         AtomicFile::write(&stamp, format!("{fingerprint}\n").as_bytes())?;
         Ok(())
     }
@@ -314,15 +315,15 @@ impl FrameworkSwap<'_> {
             .destination
             .parent()
             .ok_or("Missing CEF destination parent")?;
-        if fs::symlink_metadata(self.destination).is_err() {
-            fs::rename(self.staged, self.destination)?;
+        if Host::symlink_metadata(self.destination).is_err() {
+            Host::rename(self.staged, self.destination)?;
             return Ok(());
         }
         let backup_root = Temporary::create(parent, ".vmux-cef-backup")?;
         let backup = backup_root.path().join("previous");
-        fs::rename(self.destination, &backup)?;
-        if let Err(error) = fs::rename(self.staged, self.destination) {
-            let _ = fs::rename(&backup, self.destination);
+        Host::rename(self.destination, &backup)?;
+        if let Err(error) = Host::rename(self.staged, self.destination) {
+            let _ = Host::rename(&backup, self.destination);
             return Err(error.into());
         }
         Ok(())

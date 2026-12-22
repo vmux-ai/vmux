@@ -1,5 +1,4 @@
 use std::ffi::OsStr;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use vmux_path::{AtomicFile, BoundedFile};
@@ -8,7 +7,7 @@ use super::dependencies::CargoEnvironment;
 use super::{Native, NativeCommand};
 use crate::Result;
 use crate::execution::Execution;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::{DxPlatform, Host, PlatformFs};
 use crate::signals::SignalDriver;
 use crate::target_lock::TargetLock;
 use crate::temporary::Temporary;
@@ -19,7 +18,7 @@ pub(crate) struct SeedCache(pub(crate) Native);
 
 impl SeedCache {
     pub(super) fn files(path: &Path, output: &mut Vec<PathBuf>) -> Result<()> {
-        for entry in fs::read_dir(path)? {
+        for entry in Host::read_dir(path)? {
             let entry = entry?;
             let name = entry.file_name();
             if matches!(
@@ -106,9 +105,9 @@ impl SeedCache {
         let key = self.seed_key()?;
         let marker = self.0.checkout.target.join(".vmux-seed");
         if marker.is_dir() {
-            fs::remove_dir_all(&marker)?;
+            Host::remove_dir_all(&marker)?;
         }
-        fs::create_dir_all(&marker)?;
+        Host::create_dir_all(&marker)?;
         AtomicFile::write(marker.join(key), b"")?;
         Ok(())
     }
@@ -151,11 +150,11 @@ impl TargetSeeder {
                 let target = Path::new(path).join(relative);
                 let marker = target.join(".vmux-seed").join(&key);
                 if target == self.0.checkout.target
-                    || fs::symlink_metadata(&target).is_ok_and(|metadata| metadata.is_symlink())
+                    || Host::symlink_metadata(&target).is_ok_and(|metadata| metadata.is_symlink())
                 {
                     continue;
                 }
-                let Ok(metadata) = fs::metadata(marker) else {
+                let Ok(metadata) = Host::metadata(marker) else {
                     continue;
                 };
                 let modified = metadata.modified()?;
@@ -166,7 +165,7 @@ impl TargetSeeder {
             newest.map(|(_, target)| target)
         };
         let Some(source) = source else { return Ok(()) };
-        if !source.is_dir() || fs::symlink_metadata(&source)?.is_symlink() {
+        if !source.is_dir() || Host::symlink_metadata(&source)?.is_symlink() {
             return Ok(());
         }
         let source = source.canonicalize()?;
@@ -201,7 +200,7 @@ impl TargetSeeder {
         if self.0.checkout.target.exists() {
             return Err("Target appeared during seed".into());
         }
-        fs::rename(clone, &self.0.checkout.target)?;
+        Host::rename(clone, &self.0.checkout.target)?;
         println!(
             "Seeded target: {} -> {}",
             source.display(),
@@ -277,13 +276,13 @@ impl TargetRelocator {
     }
 
     fn remove_incremental(path: &Path) -> Result<()> {
-        for entry in fs::read_dir(path)? {
+        for entry in Host::read_dir(path)? {
             let entry = entry?;
             if !entry.file_type()?.is_dir() {
                 continue;
             }
             if entry.file_name() == "incremental" {
-                fs::remove_dir_all(entry.path())?;
+                Host::remove_dir_all(entry.path())?;
             } else {
                 Self::remove_incremental(&entry.path())?;
             }

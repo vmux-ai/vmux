@@ -1,5 +1,4 @@
 use std::ffi::{OsStr, OsString};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use vmux_path::AtomicFile;
@@ -15,6 +14,7 @@ use super::release::{NightlyVersion, ReleaseMetadataUpdater, WorkspaceRelease};
 use super::{Native, NativeCommand};
 use crate::Result;
 use crate::execution::Execution;
+use crate::platform::{Host, PlatformFs};
 use crate::repository::CheckoutOps;
 
 pub(crate) struct IntegrationDispatcher(pub(crate) Native);
@@ -101,7 +101,7 @@ impl GitHooks {
             ],
         )?;
         let directory = PathBuf::from(path.trim()).join("hooks");
-        fs::create_dir_all(&directory)?;
+        Host::create_dir_all(&directory)?;
         let hook = directory.join("pre-push");
         AtomicFile::write_with_mode(
             &hook,

@@ -1,12 +1,11 @@
 use std::ffi::OsString;
-use std::fs;
 use std::path::PathBuf;
 
 use super::Native;
 use super::dependencies::TailwindInstaller;
 use crate::Result;
 use crate::execution::Execution;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::{DxPlatform, Host, PlatformFs};
 use crate::tailwind::TailwindPlan;
 
 pub(crate) struct NativeTailwind(pub(crate) Native);
@@ -16,7 +15,7 @@ impl NativeTailwind {
         let path_env = self.0.env_get("PATH")?;
         for directory in std::env::split_paths(&path_env) {
             let candidate = directory.join(program);
-            if fs::metadata(&candidate)
+            if Host::metadata(&candidate)
                 .is_ok_and(|metadata| metadata.is_file() && Host::is_executable(&metadata))
             {
                 return Some(candidate);
@@ -70,7 +69,7 @@ impl NativeTailwind {
             return Ok(Some(binary));
         }
         if let Some(parent) = plan.target.output.parent() {
-            fs::create_dir_all(parent)?;
+            Host::create_dir_all(parent)?;
         }
         let mut command = self.0.command(&binary);
         command.current_dir(&plan.target.root).args(plan.args());

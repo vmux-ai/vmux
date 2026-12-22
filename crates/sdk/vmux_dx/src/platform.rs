@@ -14,8 +14,11 @@ use crate::bundle::BundlePlatform;
 use crate::environment::Environment;
 use crate::signals::Group;
 
+pub(crate) use fs::PlatformFs;
+
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod fallback;
+mod fs;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]

@@ -1,5 +1,4 @@
 use std::ffi::OsStr;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::super::release::WorkspaceRelease;
@@ -7,6 +6,7 @@ use super::super::{Native, NativeCommand};
 use super::IosTarget;
 use crate::Result;
 use crate::execution::Execution;
+use crate::platform::{Host, PlatformFs};
 use crate::product::ProductMetadata;
 use crate::temporary::Temporary;
 
@@ -78,7 +78,7 @@ impl IosResources {
             ]);
         Execution::new(ibtool).run()?;
         command.copy(&stage.path().join("Assets.car"), &app.join("Assets.car"))?;
-        for entry in fs::read_dir(stage.path())? {
+        for entry in Host::read_dir(stage.path())? {
             let entry = entry?;
             let name = entry.file_name();
             let text = name.to_string_lossy();

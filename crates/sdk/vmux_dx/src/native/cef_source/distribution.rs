@@ -1,5 +1,4 @@
 use std::ffi::OsStr;
-use std::fs;
 use std::io::Write;
 use std::path::Path;
 
@@ -9,6 +8,7 @@ use super::super::cef::CefManifest;
 use super::super::{Native, NativeCommand};
 use crate::Result;
 use crate::execution::Execution;
+use crate::platform::{Host, PlatformFs};
 use crate::temporary::Temporary;
 
 const ARCHIVE_SCRIPT: &str = r#"import gzip, pathlib, sys, tarfile
@@ -46,7 +46,7 @@ impl CefDistribution {
         expected: &str,
     ) -> Result<()> {
         let mut archives = Vec::new();
-        for entry in fs::read_dir(cef.join("binary_distrib"))? {
+        for entry in Host::read_dir(cef.join("binary_distrib"))? {
             let path = entry?.path();
             let name = path.file_name().unwrap().to_string_lossy();
             if name.starts_with("cef_binary_") && name.ends_with("_macosarm64_minimal.tar.bz2") {
@@ -69,7 +69,7 @@ impl CefDistribution {
             ],
         )?;
         let mut framework = None;
-        for entry in fs::read_dir(extracted.path())? {
+        for entry in Host::read_dir(extracted.path())? {
             let candidate = entry?
                 .path()
                 .join("Release/Chromium Embedded Framework.framework");
@@ -114,7 +114,7 @@ impl CefDistribution {
             &serde_json::to_vec_pretty(&metadata)?,
         )?;
         if let Some(path) = self.0.env_get("GITHUB_OUTPUT") {
-            let mut output = fs::OpenOptions::new().append(true).open(path)?;
+            let mut output = Host::open_append(path)?;
             writeln!(
                 output,
                 "artifact={}\nchecksum={}\nchecksum_file={}\nmetadata={}",

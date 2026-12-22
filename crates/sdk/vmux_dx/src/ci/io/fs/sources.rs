@@ -8,7 +8,7 @@ use vmux_job::Job;
 
 use super::super::IoJob;
 use super::Location;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::{DxPlatform, Host, PlatformFs};
 
 #[derive(Clone)]
 pub(crate) struct SourceFacts {
@@ -123,12 +123,9 @@ impl SourceFileCapture {
         if metadata.len() > 256 * 1024 * 1024 {
             return Err("CI tracked file exceeds 256 MiB".into());
         }
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        Host::apply_nofollow_nonblock(&mut options);
-        let mut file = options.open(&path).map_err(|error| error.to_string())?;
-        if !file
-            .metadata()
+        let mut file =
+            Host::open_read_nofollow_nonblock(&path).map_err(|error| error.to_string())?;
+        if !Host::file_metadata(&file)
             .map_err(|error| error.to_string())?
             .is_file()
         {
@@ -176,7 +173,7 @@ impl SourceTreeCapture {
         .resolve()?;
         let metadata = path.metadata().map_err(|error| error.to_string())?;
         let mut children = Vec::new();
-        for entry in std::fs::read_dir(&path).map_err(|error| error.to_string())? {
+        for entry in Host::read_dir(&path).map_err(|error| error.to_string())? {
             if vmux_job::blocking::BlockingCancellation::canceled() {
                 return Err("CI source capture canceled".into());
             }
@@ -226,7 +223,7 @@ impl SourceTreeCapture {
                     .into(),
             }
             .resolve()?;
-            for entry in std::fs::read_dir(&path).map_err(|error| error.to_string())? {
+            for entry in Host::read_dir(&path).map_err(|error| error.to_string())? {
                 if vmux_job::blocking::BlockingCancellation::canceled() {
                     return Err("CI source capture canceled".into());
                 }
@@ -267,7 +264,7 @@ impl GitReferenceCapture {
         let git_directory = self.root.join(".git");
         let mut references = Vec::new();
         if !git_directory.is_dir()
-            || std::fs::symlink_metadata(&git_directory)
+            || Host::symlink_metadata(&git_directory)
                 .map_err(|error| error.to_string())?
                 .file_type()
                 .is_symlink()
@@ -295,11 +292,8 @@ impl GitReferenceCapture {
         if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() > 4096 {
             return None;
         }
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        Host::apply_nofollow_nonblock(&mut options);
-        let file = options.open(path).ok()?;
-        let opened = file.metadata().ok()?;
+        let file = Host::open_read_nofollow_nonblock(path).ok()?;
+        let opened = Host::file_metadata(&file).ok()?;
         if !opened.is_file() || opened.len() > 4096 {
             return None;
         }

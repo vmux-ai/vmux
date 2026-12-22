@@ -118,6 +118,7 @@ impl TryFrom<(&super::workflow::Node, &[String])> for NormalizedWorkflow {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct EquivalentWorkflow(pub(super) bool);
 
 impl From<(&str, &str)> for EquivalentWorkflow {
@@ -174,7 +175,7 @@ impl TryFrom<&Value> for PullRequestSpec {
     }
 }
 
-struct WorkspaceVersion(String);
+pub(super) struct WorkspaceVersion(pub(super) String);
 
 impl TryFrom<&str> for WorkspaceVersion {
     type Error = String;
@@ -188,27 +189,6 @@ impl TryFrom<&str> for WorkspaceVersion {
             .and_then(toml::Value::as_str)
             .ok_or("Missing CI workspace version")?;
         Ok(Self(value.into()))
-    }
-}
-
-pub(super) struct VerifiedMerge {
-    pub(super) tree: String,
-    pub(super) release: bool,
-}
-
-impl TryFrom<(&str, &str, &str, &str)> for VerifiedMerge {
-    type Error = String;
-
-    fn try_from((tree, actual, base, head): (&str, &str, &str, &str)) -> Result<Self, Self::Error> {
-        let tree = tree.lines().next().ok_or("Missing CI merge tree")?.trim();
-        GitSha::try_from(tree)?;
-        if actual.trim() != tree {
-            return Err("PR checkout differs from expected base/head merge tree".into());
-        }
-        Ok(Self {
-            tree: tree.into(),
-            release: WorkspaceVersion::try_from(base)?.0 != WorkspaceVersion::try_from(head)?.0,
-        })
     }
 }
 
