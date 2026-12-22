@@ -63,7 +63,17 @@ impl From<&SaveFileDialogRequest> for LinuxZenitySaveCommand {
             args.push(format!("--title={title}"));
         }
         let filename = match (&request.directory, &request.default_name) {
-            (Some(dir), Some(name)) => Some(dir.join(name).to_string_lossy().into_owned()),
+            (Some(dir), Some(name)) => {
+                let base = dir.to_string_lossy();
+                let joined = if base.is_empty() {
+                    name.clone()
+                } else if base.ends_with('/') {
+                    format!("{base}{name}")
+                } else {
+                    format!("{base}/{name}")
+                };
+                Some(joined)
+            }
             (Some(dir), None) => {
                 let mut text = dir.to_string_lossy().into_owned();
                 if !text.ends_with('/') {
@@ -197,7 +207,16 @@ impl From<&SaveFileDialogRequest> for LinuxKdialogSaveCommand {
         }
         args.push("--getsavefilename".to_string());
         let initial = match (&request.directory, &request.default_name) {
-            (Some(dir), Some(name)) => dir.join(name).to_string_lossy().into_owned(),
+            (Some(dir), Some(name)) => {
+                let base = dir.to_string_lossy();
+                if base.is_empty() {
+                    name.clone()
+                } else if base.ends_with('/') {
+                    format!("{base}{name}")
+                } else {
+                    format!("{base}/{name}")
+                }
+            }
             (Some(dir), None) => dir.to_string_lossy().into_owned(),
             (None, Some(name)) => name.clone(),
             (None, None) => ".".to_string(),
