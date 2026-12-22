@@ -1,11 +1,9 @@
 use std::marker::PhantomData;
 
-use bevy_app::{App, Last, Plugin, PostUpdate};
+use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{
-    Add, Commands, DetectChangesMut, Entity, EntityEvent, IntoScheduleConfigs, Mut, On, Query,
-    Remove, ResMut, Resource, With, World,
+    Add, Commands, Entity, EntityEvent, Mut, On, Query, Remove, ResMut, World,
 };
-use bevy_ecs::schedule::ApplyDeferred;
 use bevy_ecs::system::SystemParam;
 use rkyv::api::high::HighSerializer;
 use rkyv::ser::allocator::ArenaHandle;
@@ -15,15 +13,16 @@ use vmux_api::{
 };
 
 pub use bundle::UiPlugin;
+use emit::UiStateEmitPlugin;
+use state::{CacheStore, UiStateCache, UiStateStore};
 pub use state::{UiState, UiStateOps, UiStateWrite, UiStateWriteOps};
-use state::{UiStateCache, UiStateDelivery, UiStateMut};
 
 use crate::ui::{
-    RegisteredUiPermissions, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
-    UiIpcPlugin, UiIpcReady, UiPageActivated, UiPageReady, UiWireFormat,
+    RegisteredUiPermissions, UiIpcBlocked, UiIpcPlugin, UiIpcReady, UiPageActivated, UiPageReady,
 };
 
 mod bundle;
+mod emit;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -48,9 +47,6 @@ impl<S> UiStatePlugin<S> {
         }
     }
 }
-
-#[derive(Resource)]
-struct RegisteredUiStatePostUpdate<S>(PhantomData<fn() -> S>);
 
 impl<S: UiStateSet> Plugin for UiStatePlugin<S> {
     fn build(&self, app: &mut App) {
@@ -92,8 +88,7 @@ impl UiStateRegistrar for StateAppRegistrar<'_> {
                 .add_observer(retry_ready::<S>)
                 .add_observer(retry_unblocked::<S>)
                 .add_observer(retry_permission::<S>)
-                .add_observer(cache_removed::<S>)
-                .add_systems(Last, emit::<S>.in_set(UiStateEmitSet));
+                .add_observer(cache_removed::<S>);
             let permission: &'static [&'static str] = &[S::PERMISSION];
             let mut registered = self
                 .app
@@ -107,19 +102,8 @@ impl UiStateRegistrar for StateAppRegistrar<'_> {
                 registered.0.push(permission);
             }
         }
-        if self.post_update
-            && !self
-                .app
-                .world()
-                .contains_resource::<RegisteredUiStatePostUpdate<S>>()
-        {
-            self.app
-                .insert_resource(RegisteredUiStatePostUpdate::<S>(PhantomData))
-                .add_systems(
-                    PostUpdate,
-                    (emit::<S>, ApplyDeferred).chain().in_set(UiStateFlushSet),
-                );
-        }
+        self.app
+            .add_plugins(UiStateEmitPlugin::<S>::new(self.post_update));
     }
 }
 
@@ -140,10 +124,10 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
             .metadata
             .get(webview)
             .ok()
-            .and_then(state::UiStateCacheMut::<S>::key);
+            .and_then(CacheStore::<S>::key);
         let update = update.into();
         if let Ok(mut updates) = self.updates.get_mut(webview) {
-            UiStateMut(&mut updates).push(key, update, &mut self.cache);
+            UiStateStore::push(&mut updates, key, update, &mut self.cache.0);
             updates.dirty = true;
             return;
         }
@@ -153,7 +137,7 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
             }
             world.resource_scope(|world, mut cache: Mut<UiStateCache<S>>| {
                 if let Some(mut updates) = world.get_mut::<UiState<S>>(webview) {
-                    UiStateMut(&mut updates).push(key, update, &mut cache);
+                    UiStateStore::push(&mut updates, key, update, &mut cache.0);
                     updates.dirty = true;
                     return;
                 }
@@ -161,7 +145,7 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
                     dirty: true,
                     ..Default::default()
                 };
-                UiStateMut(&mut updates).push(key, update, &mut cache);
+                UiStateStore::push(&mut updates, key, update, &mut cache.0);
                 world.entity_mut(webview).insert(updates);
             });
         });
@@ -175,7 +159,7 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
             .metadata
             .get(webview)
             .ok()
-            .and_then(state::UiStateCacheMut::<S>::key);
+            .and_then(CacheStore::<S>::key);
         if let Ok(existing) = self.updates.get(webview)
             && existing.key == key
             && (existing.updates.last() == Some(&state)
@@ -213,9 +197,9 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
         metadata: Option<&crate::PageMetadata>,
         state: Option<S>,
     ) {
-        let key = metadata.and_then(state::UiStateCacheMut::<S>::key);
+        let key = metadata.and_then(CacheStore::<S>::key);
         if let Ok(mut updates) = self.updates.get_mut(webview) {
-            UiStateMut(&mut updates).replace(key, state);
+            UiStateStore::replace(&mut updates, key, state);
             updates.dirty = true;
             return;
         }
@@ -224,14 +208,14 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
                 return;
             }
             if let Some(mut updates) = world.get_mut::<UiState<S>>(webview) {
-                UiStateMut(&mut updates).replace(key, state);
+                UiStateStore::replace(&mut updates, key, state);
                 updates.dirty = true;
             } else {
                 let mut updates = UiState::<S> {
                     dirty: true,
                     ..Default::default()
                 };
-                UiStateMut(&mut updates).replace(key, state);
+                UiStateStore::replace(&mut updates, key, state);
                 world.entity_mut(webview).insert(updates);
             }
         });
@@ -244,19 +228,17 @@ fn collect<S: UiStateContract>(trigger: On<UiStateWrite<S>>, mut writer: UiState
 
 fn replay<S: UiStateContract>(
     trigger: On<UiPageReady>,
-    metadata: Query<&crate::PageMetadata>,
-    mut cache: ResMut<UiStateCache<S>>,
-    mut updates: Query<&mut UiState<S>>,
+    mut store: UiStateStore<S>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
-
-    let key = metadata
+    let key = store
+        .metadata
         .get(entity)
         .ok()
-        .and_then(state::UiStateCacheMut::<S>::key);
-    if let Ok(mut updates) = updates.get_mut(entity) {
-        UiStateMut(&mut updates).bind(key, &mut cache);
+        .and_then(CacheStore::<S>::key);
+    if let Ok(mut updates) = store.updates.get_mut(entity) {
+        UiStateStore::bind(&mut updates, key, &mut store.cache.0);
         if !updates.pending_snapshot {
             updates.pending = None;
             updates.pending_json = None;
@@ -269,7 +251,7 @@ fn replay<S: UiStateContract>(
     let Some(key) = key else {
         return;
     };
-    let Some(state) = state::UiStateCacheMut(&mut cache).get(&key) else {
+    let Some(state) = store.cache.0.get(&key) else {
         return;
     };
     let mut updates = UiState::<S> {
@@ -277,24 +259,23 @@ fn replay<S: UiStateContract>(
         dirty: true,
         ..Default::default()
     };
-    UiStateMut(&mut updates).restore(Some(state));
+    UiStateStore::restore(&mut updates, Some(state));
     commands.entity(entity).try_insert(updates);
 }
 
 fn replay_activated<S: UiStateContract>(
     trigger: On<UiPageActivated>,
-    metadata: Query<&crate::PageMetadata>,
-    mut cache: ResMut<UiStateCache<S>>,
-    mut updates: Query<&mut UiState<S>>,
+    mut store: UiStateStore<S>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
-    let key = metadata
+    let key = store
+        .metadata
         .get(entity)
         .ok()
-        .and_then(state::UiStateCacheMut::<S>::key);
-    if let Ok(mut updates) = updates.get_mut(entity) {
-        UiStateMut(&mut updates).bind(key, &mut cache);
+        .and_then(CacheStore::<S>::key);
+    if let Ok(mut updates) = store.updates.get_mut(entity) {
+        UiStateStore::bind(&mut updates, key, &mut store.cache.0);
         if !updates.synced {
             updates.replay = true;
             updates.dirty = true;
@@ -304,7 +285,7 @@ fn replay_activated<S: UiStateContract>(
     let Some(key) = key else {
         return;
     };
-    let Some(state) = state::UiStateCacheMut(&mut cache).get(&key) else {
+    let Some(state) = store.cache.0.get(&key) else {
         return;
     };
     let mut updates = UiState::<S> {
@@ -312,7 +293,7 @@ fn replay_activated<S: UiStateContract>(
         dirty: true,
         ..Default::default()
     };
-    UiStateMut(&mut updates).restore(Some(state));
+    UiStateStore::restore(&mut updates, Some(state));
     commands.entity(entity).try_insert(updates);
 }
 
@@ -374,66 +355,5 @@ fn cache_removed<S: UiStateContract>(
         return;
     };
     retained.retain();
-    state::UiStateCacheMut(&mut cache).put(key, retained);
-}
-
-fn emit<S>(
-    mut updates: Query<(Entity, &mut UiState<S>)>,
-    authority: Query<(
-        &UiIpcGeneration,
-        &UiIpcNavigationRevision,
-        &UiIpcEpoch,
-        &crate::PageMetadata,
-        Option<&UiWireFormat>,
-    )>,
-    ready: Query<(), With<UiIpcReady>>,
-    blocked: Query<(), With<UiIpcBlocked>>,
-    permissions: Query<&UiEventPermissions>,
-    mut cache: ResMut<UiStateCache<S>>,
-    mut commands: Commands,
-) where
-    S: UiStateContract + serde::Serialize,
-    S::Update: serde::Serialize,
-    UiStateFrame<S, S::Update>:
-        for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>>,
-{
-    for (entity, mut updates) in &mut updates {
-        if !updates.dirty {
-            continue;
-        }
-        let updates = updates.bypass_change_detection();
-        updates.dirty = false;
-        let Ok((generation, navigation_revision, ipc_epoch, metadata, format)) =
-            authority.get(entity)
-        else {
-            continue;
-        };
-        UiStateMut(updates).bind(state::UiStateCacheMut::<S>::key(metadata), &mut cache);
-        if generation.0 == 0
-            || navigation_revision.0 == 0
-            || ipc_epoch.0 == 0
-            || !vmux_api::page::UiPagePermissions::allows_page(
-                permissions.iter(),
-                &metadata.url,
-                S::PERMISSION,
-            )
-        {
-            continue;
-        }
-        let authority = (generation.0, navigation_revision.0, ipc_epoch.0);
-        let wire = format.copied().unwrap_or(UiWireFormat::Binary);
-        state::UiStateEncoder(updates).prepare(entity, authority, wire);
-        if blocked.contains(entity) || !ready.contains(entity) {
-            continue;
-        }
-        if updates.pending.is_some() || updates.pending_json.is_some() {
-            commands.queue(UiStateDelivery::<S> {
-                entity,
-                authority,
-                binary: updates.pending.clone(),
-                json: updates.pending_json.clone(),
-                state: PhantomData,
-            });
-        }
-    }
+    cache.0.put(key, retained);
 }

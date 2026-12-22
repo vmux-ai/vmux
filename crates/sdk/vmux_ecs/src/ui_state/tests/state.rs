@@ -1,14 +1,14 @@
-pub use bevy_app::Update;
-pub use bevy_ecs::prelude::Res;
+pub use bevy_app::{PostUpdate, Update};
+pub use bevy_ecs::prelude::{IntoScheduleConfigs, Res, Resource, With};
 
 pub use crate::event::{
     FileDirtyEvent, FileDocumentKind, FileMetaEvent, FileThemeEvent, FileUiState, FileUiStatePatch,
     FileViewportPatch,
 };
 
-pub(in crate::ui_state) use super::super::state::UiStateCacheMut;
+pub(in crate::ui_state) use super::super::state::{CacheStore, UiStateStore};
 pub use super::super::*;
-pub use crate::ui::UiEmitEvent;
+pub use crate::ui::{UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision};
 pub use vmux_api::git::FileGitState;
 pub use vmux_api::{BinEvent, UiEventPermissions};
 

@@ -208,7 +208,7 @@ fn mount(
                 !blocked,
                 next_generation,
                 stylesheet.map(|sheet| sheet.0.clone()),
-                asset_dir.map(|path| vmux_ecs::FilePathOps(path).as_path().to_path_buf()),
+                asset_dir.map(|path| path.as_ref().to_path_buf()),
                 event_proxy,
             ) {
                 Ok((nav_rev, webview_state)) => {

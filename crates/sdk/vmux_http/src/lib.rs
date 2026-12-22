@@ -229,9 +229,7 @@ fn start_servers(
     shutdown: Option<Res<ShutdownState>>,
     mut commands: Commands,
 ) {
-    if shutdown
-        .is_some_and(|state| vmux_ecs::ShutdownStateOps(&state).phase() != ShutdownPhase::Running)
-    {
+    if shutdown.is_some_and(|state| state.phase != ShutdownPhase::Running) {
         return;
     }
     for (entity, mut server) in &mut pending {

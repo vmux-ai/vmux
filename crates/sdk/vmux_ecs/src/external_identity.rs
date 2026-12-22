@@ -68,19 +68,6 @@ impl<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: Comp
     }
 }
 
-struct ExternalIdentityIndexMut<'a, P: Component, I: Component, M: Component>(
-    &'a mut ExternalIdentityIndex<P, I, M>,
-);
-
-impl<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: Component>
-    ExternalIdentityIndexMut<'_, P, I, M>
-{
-    fn include(&mut self, provider: P, id: I, entity: Entity) {
-        let key = ExternalIdentity { provider, id };
-        self.0.identities.include(key, entity);
-    }
-}
-
 #[derive(Resource)]
 #[vmux_ecs::phantom_default]
 struct ExternalIdentityDirty<P: Component, I: Component, M: Component> {
@@ -133,7 +120,13 @@ fn sync<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: C
     }
     let mut next = ExternalIdentityIndex::default();
     for (entity, provider, id) in &entities {
-        ExternalIdentityIndexMut(&mut next).include(provider.clone(), id.clone(), entity);
+        next.identities.include(
+            ExternalIdentity {
+                provider: provider.clone(),
+                id: id.clone(),
+            },
+            entity,
+        );
     }
     *current = next;
 }

@@ -1,4 +1,6 @@
 use super::super::*;
+use crate::ui::{UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision};
+use bevy_ecs::prelude::{Resource, With};
 use vmux_api::{BinEvent, PageReady};
 
 #[vmux_api::ui_state(Default, Eq)]

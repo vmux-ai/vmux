@@ -46,17 +46,17 @@ impl AddressScope {
     }
 }
 
-struct AddressScopeOps<'a>(&'a AddressScope);
-
-impl AddressScopeOps<'_> {
-    fn advance(&self, address: &PageAddress, url: &str) -> Option<PageAddress> {
-        if !self.0.0.matches(&address.url) || !self.0.0.matches(url) {
-            return None;
+impl From<&PageManifest> for AddressOption {
+    fn from(page: &PageManifest) -> Self {
+        Self {
+            label: page.title.to_string(),
+            label_key: page.title_message_id.unwrap_or_default().to_string(),
+            icon: page.icon,
+            intent: Some(AddressIntent::Navigate {
+                url: page.url.to_string(),
+            }),
+            ..Default::default()
         }
-        let mut next = address.clone();
-        next.url = url.to_string();
-        next.revision = next.revision.saturating_add(1);
-        Some(next)
     }
 }
 
@@ -89,7 +89,7 @@ impl RouteLabels<'_, '_> {
             }
             let rank = pattern.specificity(url);
             if selected.is_none() || rank > specificity {
-                selected = Some(RouteLabel(page).option());
+                selected = Some(AddressOption::from(page));
                 specificity = rank;
             }
         }
@@ -168,9 +168,13 @@ fn retain(pages: Sources, mut commands: Commands) {
         if let Some(current) = current
             && automatic.is_none()
             && current.0.url != metadata.url
-            && let Some(address) =
-                scope.and_then(|scope| AddressScopeOps(scope).advance(&current.0, &metadata.url))
+            && let Some(scope) = scope
+            && scope.0.matches(&current.0.url)
+            && scope.0.matches(&metadata.url)
         {
+            let mut address = current.0.clone();
+            address.url.clone_from(&metadata.url);
+            address.revision = address.revision.saturating_add(1);
             commands
                 .entity(owner)
                 .insert(AddressContribution(address.clone()));
@@ -237,52 +241,6 @@ fn project(routes: RouteLabels, pages: Sources, mut commands: Commands) {
         commands
             .entity(owner)
             .insert((RouteAddress(address.clone()), AddressContribution(address)));
-    }
-}
-
-pub struct RouteLabel<'a>(pub &'a PageManifest);
-
-impl RouteLabel<'_> {
-    pub fn option(&self) -> AddressOption {
-        AddressOption {
-            label: self.0.title.to_string(),
-            label_key: self.0.title_message_id.unwrap_or_default().to_string(),
-            icon: self.0.icon,
-            intent: Some(AddressIntent::Navigate {
-                url: self.0.url.to_string(),
-            }),
-            ..Default::default()
-        }
-    }
-
-    pub fn merge_options(
-        entries: impl IntoIterator<Item = AddressOption>,
-        contextual: &[AddressOption],
-    ) -> Vec<AddressOption> {
-        let mut options = Vec::new();
-        for mut option in entries {
-            if let Some(AddressIntent::Navigate { url }) = &option.intent {
-                for candidate in contextual {
-                    let Some(AddressIntent::Navigate { url: target }) = &candidate.intent else {
-                        continue;
-                    };
-                    if vmux_api::RoutePattern::new(url, true).matches(target) {
-                        option = candidate.clone();
-                        break;
-                    }
-                }
-            }
-            options.push(option);
-        }
-        for candidate in contextual {
-            if !options
-                .iter()
-                .any(|option| option.intent == candidate.intent)
-            {
-                options.push(candidate.clone());
-            }
-        }
-        options
     }
 }
 

@@ -1,9 +1,8 @@
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Commands, Component, Entity, IntoScheduleConfigs, Query, With, Without};
-use vmux_profile::{DirectoryChild, EntryObservation, NativeRelocation};
+use vmux_profile::{NativeRelocation, Product};
 
 use super::relocation::{RelocationSettled, RelocationTask};
 use super::{
@@ -26,26 +25,6 @@ impl Plugin for PrunePlugin {
 
 #[derive(Component)]
 pub(super) struct PruneNode(PathBuf);
-
-struct PruneNodeOps<'a>(&'a PruneNode);
-
-impl PruneNodeOps<'_> {
-    fn observe(&self) -> io::Result<EntryObservation> {
-        NativeRelocation::observe(&self.0.0)
-    }
-
-    fn read_children(&self) -> io::Result<Vec<DirectoryChild>> {
-        NativeRelocation::read_directory_entries(&self.0.0)
-    }
-
-    fn remove_empty(&self) -> io::Result<()> {
-        NativeRelocation::remove_empty_directory(&self.0.0)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0.0
-    }
-}
 
 #[derive(Component)]
 struct PruneParent(Entity);
@@ -74,9 +53,7 @@ fn admit_spaces(
             .entity(root)
             .remove::<MigratingLegacyProfiles>()
             .insert(PruningLegacyProfiles);
-        let legacy_profiles = super::ProfileMigrationSpecOps(spec)
-            .config()
-            .join("profiles");
+        let legacy_profiles = spec.home.join(Product::config_name()).join("profiles");
         match NativeRelocation::observe(&legacy_profiles) {
             Ok(obs) if obs.is_directory() => {
                 commands.spawn((
@@ -106,7 +83,7 @@ fn admit_spaces(
             .entity(root)
             .remove::<PruningLegacyProfiles>()
             .insert(PruningSpaces);
-        let spaces = super::ProfileMigrationSpecOps(spec).spaces();
+        let spaces = spec.data.join("spaces");
         match NativeRelocation::observe(&spaces) {
             Ok(obs) if obs.is_directory() => {
                 commands.spawn((MigrationOwner(root), PruneNode(spaces), PruneScanning));
@@ -132,13 +109,13 @@ fn discover_spaces(
 ) {
     for (entity, owner, node) in &nodes {
         commands.entity(entity).remove::<PruneScanning>();
-        let observed = match PruneNodeOps(node).observe() {
+        let observed = match NativeRelocation::observe(&node.0) {
             Ok(observation) => observation,
             Err(error) => {
                 commands.spawn((
                     MigrationOwner(owner.0),
                     MigrationRefusal {
-                        path: PruneNodeOps(node).path().to_path_buf(),
+                        path: node.0.clone(),
                         operation: "observe_prune_directory",
                         message: error.to_string(),
                     },
@@ -151,13 +128,13 @@ fn discover_spaces(
             commands.entity(entity).insert(PruneSettled);
             continue;
         }
-        let children = match PruneNodeOps(node).read_children() {
+        let children = match NativeRelocation::read_directory_entries(&node.0) {
             Ok(children) => children,
             Err(error) => {
                 commands.spawn((
                     MigrationOwner(owner.0),
                     MigrationRefusal {
-                        path: PruneNodeOps(node).path().to_path_buf(),
+                        path: node.0.clone(),
                         operation: "read_prune_directory",
                         message: error.to_string(),
                     },
@@ -173,7 +150,7 @@ fn discover_spaces(
             commands.spawn((
                 MigrationOwner(owner.0),
                 PruneParent(entity),
-                PruneNode(PruneNodeOps(node).path().join(child.name)),
+                PruneNode(node.0.join(child.name)),
                 PruneScanning,
             ));
         }
@@ -194,13 +171,13 @@ fn execute(
             .entity(entity)
             .remove::<PruneWaitingChildren>()
             .insert(PruneSettled);
-        let observed = match PruneNodeOps(node).observe() {
+        let observed = match NativeRelocation::observe(&node.0) {
             Ok(observation) => observation,
             Err(error) => {
                 commands.spawn((
                     MigrationOwner(owner.0),
                     MigrationRefusal {
-                        path: PruneNodeOps(node).path().to_path_buf(),
+                        path: node.0.clone(),
                         operation: "reobserve_prune_directory",
                         message: error.to_string(),
                     },
@@ -211,13 +188,13 @@ fn execute(
         if !observed.is_directory() {
             continue;
         }
-        let is_empty = match PruneNodeOps(node).read_children() {
+        let is_empty = match NativeRelocation::read_directory_entries(&node.0) {
             Ok(children) => children.is_empty(),
             Err(error) => {
                 commands.spawn((
                     MigrationOwner(owner.0),
                     MigrationRefusal {
-                        path: PruneNodeOps(node).path().to_path_buf(),
+                        path: node.0.clone(),
                         operation: "check_prune_empty",
                         message: error.to_string(),
                     },
@@ -225,11 +202,11 @@ fn execute(
                 continue;
             }
         };
-        if is_empty && let Err(error) = PruneNodeOps(node).remove_empty() {
+        if is_empty && let Err(error) = NativeRelocation::remove_empty_directory(&node.0) {
             commands.spawn((
                 MigrationOwner(owner.0),
                 MigrationRefusal {
-                    path: PruneNodeOps(node).path().to_path_buf(),
+                    path: node.0.clone(),
                     operation: "remove_empty_directory",
                     message: error.to_string(),
                 },

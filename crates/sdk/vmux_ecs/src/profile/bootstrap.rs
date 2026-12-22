@@ -50,36 +50,6 @@ impl ProfileBootstrapSpec {
     }
 }
 
-struct ProfileBootstrapSpecOps<'a>(&'a ProfileBootstrapSpec);
-
-impl ProfileBootstrapSpecOps<'_> {
-    fn display_name_path(&self) -> PathBuf {
-        self.0
-            .paths
-            .shared_data()
-            .join("profiles")
-            .join(self.0.profile.id())
-            .join("display_name")
-    }
-
-    fn read_configured_name(&self) -> Option<String> {
-        if self.0.test {
-            return None;
-        }
-        NativeRelocation::read_display_name(&self.display_name_path())
-            .ok()
-            .flatten()
-    }
-
-    fn fallback_label(&self) -> String {
-        let mut characters = self.0.profile.id().chars();
-        match characters.next() {
-            Some(first) => first.to_uppercase().collect::<String>() + characters.as_str(),
-            None => "Personal".to_string(),
-        }
-    }
-}
-
 #[derive(Component)]
 struct BootstrapPending;
 
@@ -105,7 +75,17 @@ fn read_display_name(
         return;
     }
     for (entity, spec) in &specs {
-        let observed = ProfileBootstrapSpecOps(spec).read_configured_name();
+        let observed = if spec.test {
+            None
+        } else {
+            let path = spec
+                .paths
+                .shared_data()
+                .join("profiles")
+                .join(spec.profile.id())
+                .join("display_name");
+            NativeRelocation::read_display_name(&path).ok().flatten()
+        };
         commands
             .entity(entity)
             .remove::<BootstrapPending>()
@@ -127,7 +107,11 @@ fn resolve_label(
         {
             name.to_string()
         } else {
-            ProfileBootstrapSpecOps(spec).fallback_label()
+            let mut characters = spec.profile.id().chars();
+            match characters.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + characters.as_str(),
+                None => "Personal".to_string(),
+            }
         };
         commands.entity(entity).insert(ResolvedProfileLabel(label));
     }

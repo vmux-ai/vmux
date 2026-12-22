@@ -85,7 +85,12 @@ fn deliver<E>(
     let Ok((generation, revision, epoch)) = authority.get(event.page) else {
         return;
     };
-    if !super::surface::UiReceiveRawOps(&event).matches_authority(generation.0, revision.0, epoch.0)
+    if generation.0 == 0
+        || revision.0 == 0
+        || epoch.0 == 0
+        || event.generation != generation.0
+        || event.navigation_revision != revision.0
+        || event.ipc_epoch != epoch.0
     {
         return;
     }

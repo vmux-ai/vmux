@@ -611,9 +611,7 @@ fn named_operation_and_completed_helpers_drive_success_and_failure() {
         .spawn(OperationBundle::named("demo.err").retained())
         .id();
     assert_eq!(
-        app.world()
-            .get::<OperationKind>(ok_op)
-            .map(|kind| OperationKindOps(kind).as_str()),
+        app.world().get::<OperationKind>(ok_op).map(AsRef::as_ref),
         Some("demo.ok")
     );
     assert_eq!(

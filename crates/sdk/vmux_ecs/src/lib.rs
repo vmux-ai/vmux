@@ -49,8 +49,7 @@ pub use external_identity::{
 pub use file_ui_state::{FileUiStateUpdates, FileUiStateWrite};
 pub use generation::{
     AtGeneration, AtGenerationOps, Generation, GenerationMut, GenerationOps, GenerationPlugin,
-    GenerationSet, GlobalSequence, GlobalSequenceMut, GlobalSequenceOps, SequenceCounter,
-    SequenceCounterMut, SequenceCounterOps, Stale,
+    GenerationSet, GlobalSequence, SequenceCounter, SequenceCounterMut, Stale,
 };
 pub use identity::{
     IdentityIndex, IdentityIndexOps, IdentityIndexPlugin, IdentityIndexSet, IdentityIndexWriter,
@@ -59,20 +58,19 @@ pub use identity::{
 pub use job_wake::{JobWake, JobWakeOps, TaskPoll};
 #[cfg(all(host, feature = "headless-host"))]
 pub use launcher::{
-    CommandBarContribution, CommandBarContributionActivated, CommandBarContributionOps,
-    CommandBarQueryChanged, ContributedCommandChosen, HostsLauncher, InlineTransitionRequested,
-    LauncherDismissRequest, RendersLauncherPanel, RestoreKeyboardToStack, StackInPaneChosen,
-    WorkspaceSelectionStateOps,
+    CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged,
+    ContributedCommandChosen, HostsLauncher, InlineTransitionRequested, LauncherDismissRequest,
+    RendersLauncherPanel, RestoreKeyboardToStack, StackInPaneChosen, WorkspaceSelectionStateOps,
 };
 pub use lease::{LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest, LeaseSet};
 #[cfg(feature = "contracts")]
 pub use notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify, TerminalAlertUnseen};
 pub use operation::{
     Operation, OperationAdmitted, OperationBundle, OperationCompleted, OperationError,
-    OperationErrorOps, OperationKind, OperationKindOps, OperationPlugin, OperationPolicy,
-    OperationRetained, OperationRetry, OperationRetryOps, OperationRetryRequested,
-    OperationRetryWaiting, OperationSet, OperationState, OperationTarget, OperationTargetRevision,
-    OperationTargetRevisionOps, OperationTimeout, TargetedOperations,
+    OperationErrorOps, OperationKind, OperationPlugin, OperationPolicy, OperationRetained,
+    OperationRetry, OperationRetryRequested, OperationRetryWaiting, OperationSet, OperationState,
+    OperationTarget, OperationTargetRevision, OperationTargetRevisionOps, OperationTimeout,
+    TargetedOperations,
 };
 pub use order::{Order, OrderPlugin, OrderPosition, OrderSet, ReorderRequest, Reordered};
 #[cfg(all(host, feature = "host"))]
@@ -93,19 +91,16 @@ pub use process_id::ProcessId;
 #[cfg(all(host, feature = "headless-host"))]
 pub use process_id::ProcessPresentationRequest;
 pub use profile_identity::{ProfileId, ProfileLabel};
-pub use rename::{Icon, IconOps, RenamePlugin, RenameRequest, Renamed};
-pub use resource_path::{ContentDigest, ContentDigestOps, FilePath, FilePathOps};
+pub use rename::{Icon, RenamePlugin, RenameRequest, Renamed};
+pub use resource_path::{ContentDigest, FilePath};
 pub use revision::{BaseRevision, Revision};
 pub use schedule::ScheduleExecutorPlugin;
 pub use selection::{SelectRequest, Selected, SelectionPlugin, SelectionSet};
 pub use shutdown::{
     Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPending, ShutdownPhase, ShutdownPlugin,
-    ShutdownRequest, ShutdownSet, ShutdownState, ShutdownStateMut, ShutdownStateOps,
-    ShutdownTimeout,
+    ShutdownRequest, ShutdownSet, ShutdownState, ShutdownTimeout,
 };
-pub use status::{
-    Busy, Failure, FailureOps, Loading, Progress, ProgressOps, Ready, Retired, StatusPlugin,
-};
+pub use status::{Busy, Failure, Loading, Progress, Ready, Retired, StatusPlugin};
 #[cfg(feature = "store")]
 pub use store::{
     AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, SchemaPlugin, StorePath,

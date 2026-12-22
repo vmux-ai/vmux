@@ -16,35 +16,6 @@ pub struct CommandBarContribution {
     pub pre_filtered: bool,
 }
 
-#[derive(Clone, Copy)]
-pub struct CommandBarContributionOps<'a>(pub &'a CommandBarContribution);
-
-impl CommandBarContributionOps<'_> {
-    pub fn matches(self, query: &str) -> bool {
-        if self.0.pre_filtered {
-            return true;
-        }
-        let query = query.trim();
-        let query = if self.0.query_prefix.is_empty() {
-            query
-        } else {
-            let Some(query) = query.strip_prefix(&self.0.query_prefix) else {
-                return false;
-            };
-            query.trim()
-        };
-        let query = query.to_ascii_lowercase();
-        query.is_empty()
-            || self.0.row.title.to_ascii_lowercase().contains(&query)
-            || self.0.row.subtitle.to_ascii_lowercase().contains(&query)
-            || self
-                .0
-                .keywords
-                .iter()
-                .any(|keyword| keyword.to_ascii_lowercase().contains(&query))
-    }
-}
-
 #[derive(EntityEvent, Clone, Debug)]
 pub struct CommandBarContributionActivated {
     #[event_target]

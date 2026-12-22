@@ -117,18 +117,6 @@ impl OperationRetry {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct OperationRetryOps<'a>(pub &'a OperationRetry);
-
-impl OperationRetryOps<'_> {
-    pub fn exhausted(self) -> bool {
-        self.0
-            .policy
-            .max_attempts
-            .is_some_and(|limit| self.0.attempts >= limit)
-    }
-}
-
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OperationRetryWaiting;
 
@@ -194,12 +182,9 @@ impl OperationKind {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct OperationKindOps<'a>(pub &'a OperationKind);
-
-impl<'a> OperationKindOps<'a> {
-    pub fn as_str(self) -> &'a str {
-        &self.0.0
+impl AsRef<str> for OperationKind {
+    fn as_ref(&self) -> &str {
+        &self.0
     }
 }
 
@@ -213,15 +198,6 @@ pub enum OperationState {
     Succeeded,
     Failed,
     Canceled,
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct OperationStateOps<'a>(pub(super) &'a OperationState);
-
-impl OperationStateOps<'_> {
-    pub(super) fn is_live(self) -> bool {
-        matches!(self.0, OperationState::Pending | OperationState::Running)
-    }
 }
 
 #[vmux_ecs::relation(target = TargetedOperations)]

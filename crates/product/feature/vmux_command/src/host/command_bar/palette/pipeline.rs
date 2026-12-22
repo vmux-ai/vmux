@@ -66,6 +66,33 @@ struct PaletteContributions<'w, 's> {
 }
 
 impl PaletteContributions<'_, '_> {
+    fn matches(contribution: &CommandBarContribution, query: &str) -> bool {
+        if contribution.pre_filtered {
+            return true;
+        }
+        let query = query.trim();
+        let query = if contribution.query_prefix.is_empty() {
+            query
+        } else {
+            let Some(query) = query.strip_prefix(&contribution.query_prefix) else {
+                return false;
+            };
+            query.trim()
+        };
+        let query = query.to_ascii_lowercase();
+        query.is_empty()
+            || contribution.row.title.to_ascii_lowercase().contains(&query)
+            || contribution
+                .row
+                .subtitle
+                .to_ascii_lowercase()
+                .contains(&query)
+            || contribution
+                .keywords
+                .iter()
+                .any(|keyword| keyword.to_ascii_lowercase().contains(&query))
+    }
+
     fn append_matching(
         &self,
         target: Entity,
@@ -79,7 +106,7 @@ impl PaletteContributions<'_, '_> {
             if parent.is_none_or(|parent| parent.parent() == target)
                 && opened.0.picker == contribution.picker
                 && !PaletteQuery(result_query).only_files()
-                && vmux_ecs::CommandBarContributionOps(contribution).matches(result_query)
+                && Self::matches(contribution, result_query)
             {
                 contributed.push((entity, contribution));
             }

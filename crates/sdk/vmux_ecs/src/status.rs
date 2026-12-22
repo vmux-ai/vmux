@@ -35,11 +35,9 @@ impl Failure {
     }
 }
 
-pub struct FailureOps<'a>(pub &'a Failure);
-
-impl<'a> FailureOps<'a> {
-    pub fn message(self) -> &'a str {
-        &self.0.0
+impl AsRef<str> for Failure {
+    fn as_ref(&self) -> &str {
+        &self.0
     }
 }
 
@@ -76,25 +74,6 @@ impl Progress {
     pub fn with_label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self
-    }
-}
-
-pub struct ProgressOps<'a>(pub &'a Progress);
-
-impl ProgressOps<'_> {
-    pub fn fraction(self) -> Option<f32> {
-        let total = self.0.total?;
-        if total == 0 {
-            return None;
-        }
-        Some((self.0.completed.min(total) as f64 / total as f64) as f32)
-    }
-
-    pub const fn is_complete(self) -> bool {
-        match self.0.total {
-            Some(total) => self.0.completed >= total,
-            None => false,
-        }
     }
 }
 
@@ -202,9 +181,7 @@ mod tests {
             .insert(Failure::new("disk unavailable"));
         app.world_mut().flush();
         assert_eq!(
-            app.world()
-                .get::<Failure>(entity)
-                .map(|failure| FailureOps(failure).message()),
+            app.world().get::<Failure>(entity).map(AsRef::as_ref),
             Some("disk unavailable")
         );
         assert!(app.world().get::<Ready>(entity).is_none());
@@ -267,21 +244,5 @@ mod tests {
             app.world().get::<OperationState>(succeeded),
             Some(&OperationState::Succeeded)
         );
-    }
-
-    #[test]
-    fn progress_computes_clamped_fraction_and_completion() {
-        let half = Progress::new(5, Some(10)).with_label("Indexing");
-        assert_eq!(ProgressOps(&half).fraction(), Some(0.5));
-        assert!(!ProgressOps(&half).is_complete());
-        assert_eq!(half.label.as_deref(), Some("Indexing"));
-
-        let over = Progress::new(15, Some(10));
-        assert_eq!(ProgressOps(&over).fraction(), Some(1.0));
-        assert!(ProgressOps(&over).is_complete());
-
-        let unknown = Progress::indeterminate();
-        assert_eq!(ProgressOps(&unknown).fraction(), None);
-        assert!(!ProgressOps(&unknown).is_complete());
     }
 }

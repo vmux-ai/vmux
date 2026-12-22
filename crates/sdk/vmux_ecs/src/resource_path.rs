@@ -28,7 +28,7 @@ impl FilePath {
         if let Ok(canonical) = path.canonicalize() {
             return Self(canonical);
         }
-        let normalized = FilePathOps::normalize_lexical(path);
+        let normalized = Self::lexical(path).0;
         if let Ok(canonical) = normalized.canonicalize() {
             return Self(canonical);
         }
@@ -47,20 +47,7 @@ impl FilePath {
 
     #[cfg(not(feature = "headless-host"))]
     pub fn lexical(path: impl AsRef<Path>) -> Self {
-        Self(FilePathOps::normalize_lexical(path.as_ref()))
-    }
-}
-
-#[derive(Clone, Copy)]
-pub struct FilePathOps<'a>(pub &'a FilePath);
-
-impl<'a> FilePathOps<'a> {
-    pub fn as_path(self) -> &'a Path {
-        &self.0.0
-    }
-
-    #[cfg(not(feature = "headless-host"))]
-    fn normalize_lexical(path: &Path) -> PathBuf {
+        let path = path.as_ref();
         let mut normalized = PathBuf::new();
         for component in path.components() {
             match component {
@@ -77,13 +64,13 @@ impl<'a> FilePathOps<'a> {
                 _ => normalized.push(component.as_os_str()),
             }
         }
-        normalized
+        Self(normalized)
     }
 }
 
 impl AsRef<Path> for FilePath {
     fn as_ref(&self) -> &Path {
-        FilePathOps(self).as_path()
+        &self.0
     }
 }
 
@@ -146,23 +133,9 @@ impl ContentDigest {
     }
 }
 
-pub struct ContentDigestOps<'a>(pub &'a ContentDigest);
-
-impl<'a> ContentDigestOps<'a> {
-    pub fn as_str(&self) -> &'a str {
-        &self.0.0
-    }
-
-    pub fn algorithm(&self) -> Option<&'a str> {
-        self.0.0.split_once(':').map(|(algorithm, _)| algorithm)
-    }
-
-    pub fn hex(&self) -> Option<&'a str> {
-        self.0.0.split_once(':').map(|(_, hex)| hex)
-    }
-
-    pub fn matches_bytes(&self, bytes: &[u8]) -> bool {
-        self.algorithm() == Some("sha256") && ContentDigest::sha256(bytes) == *self.0
+impl AsRef<str> for ContentDigest {
+    fn as_ref(&self) -> &str {
+        &self.0
     }
 }
 
@@ -178,14 +151,8 @@ mod tests {
 
     #[test]
     fn file_path_normalizes_lexical_and_existing_filesystem_paths() {
-        assert_eq!(
-            FilePathOps(&FilePath::lexical("a/./b/../c")).as_path(),
-            Path::new("a/c")
-        );
-        assert_eq!(
-            FilePathOps(&FilePath::lexical("../../a")).as_path(),
-            Path::new("../../a")
-        );
+        assert_eq!(FilePath::lexical("a/./b/../c").as_ref(), Path::new("a/c"));
+        assert_eq!(FilePath::lexical("../../a").as_ref(), Path::new("../../a"));
 
         let directory = tempfile::tempdir().unwrap();
         let canonical_dir = directory.path().canonicalize().unwrap();
@@ -193,11 +160,11 @@ mod tests {
         std::fs::write(&existing, b"hello").unwrap();
 
         assert_eq!(
-            FilePathOps(&FilePath::resolve(&existing)).as_path(),
+            FilePath::resolve(&existing).as_ref(),
             canonical_dir.join("note.md")
         );
         assert_eq!(
-            FilePathOps(&FilePath::resolve(directory.path().join("missing.md"))).as_path(),
+            FilePath::resolve(directory.path().join("missing.md")).as_ref(),
             canonical_dir.join("missing.md")
         );
     }
@@ -205,24 +172,24 @@ mod tests {
     #[test]
     fn content_digest_matches_standard_sha256_vectors_and_files() {
         assert_eq!(
-            ContentDigestOps(&ContentDigest::sha256(b"")).as_str(),
+            ContentDigest::sha256(b"").as_ref(),
             "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
         assert_eq!(
-            ContentDigestOps(&ContentDigest::sha256(b"abc")).as_str(),
+            ContentDigest::sha256(b"abc").as_ref(),
             "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert_eq!(
-            ContentDigestOps(&ContentDigest::sha256(
-                b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
-            ))
-            .as_str(),
+            ContentDigest::sha256(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")
+                .as_ref(),
             "sha256:248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
         );
 
         let parsed = ContentDigest::parse("SHA256:BA7816BF").unwrap();
-        assert_eq!(ContentDigestOps(&parsed).algorithm(), Some("sha256"));
-        assert_eq!(ContentDigestOps(&parsed).hex(), Some("ba7816bf"));
+        assert_eq!(
+            parsed.as_ref().split_once(':'),
+            Some(("sha256", "ba7816bf"))
+        );
         assert!(ContentDigest::parse("missing-colon").is_err());
         assert!(ContentDigest::parse("sha256:not-hex").is_err());
 
@@ -230,7 +197,7 @@ mod tests {
         let file = directory.path().join("sample.txt");
         std::fs::write(&file, b"abc").unwrap();
         let digest = ContentDigest::from_file(&file).unwrap();
-        assert!(ContentDigestOps(&digest).matches_bytes(b"abc"));
-        assert!(!ContentDigestOps(&digest).matches_bytes(b"abd"));
+        assert_eq!(digest, ContentDigest::sha256(b"abc"));
+        assert_ne!(digest, ContentDigest::sha256(b"abd"));
     }
 }

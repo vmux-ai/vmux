@@ -12,8 +12,8 @@ use tokio::task::JoinHandle;
 use vmux_ecs::channel::ChannelWake;
 use vmux_ecs::time::TimeWake;
 use vmux_ecs::{
-    JobWake, Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPending, ShutdownPlugin,
-    ShutdownState, ShutdownTimeout, TaskWake,
+    JobWake, Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPending, ShutdownPhase,
+    ShutdownPlugin, ShutdownState, ShutdownTimeout, TaskWake,
 };
 use vmux_task::TokioTask;
 pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
@@ -351,33 +351,9 @@ impl HeadlessTokioRunner {
         })
     }
 
-    fn begin_shutdown(
-        &self,
-        sub_app: &mut SubApp,
-        exit: AppExit,
-        emit_exit: bool,
-    ) -> (AppExit, Duration) {
-        let world = sub_app.world_mut();
-        let exit = if let Some(mut state) = world.get_resource_mut::<ShutdownState>() {
-            vmux_ecs::ShutdownStateMut(&mut state).begin(exit.clone());
-            vmux_ecs::ShutdownStateOps(&state).exit().unwrap_or(exit)
-        } else {
-            exit
-        };
-        if emit_exit && let Some(mut exits) = world.get_resource_mut::<Messages<AppExit>>() {
-            exits.write(exit.clone());
-        }
-        let _ = world.try_run_schedule(bevy_app::Last);
-        let _ = world.try_run_schedule(Shutdown);
-        let timeout = self
-            .shutdown_timeout
-            .or_else(|| world.get_resource::<ShutdownTimeout>().map(|t| t.0))
-            .unwrap_or(ShutdownTimeout::DEFAULT);
-        (exit, timeout)
-    }
-
     fn finish(&mut self, app: &mut App, exit: AppExit, emit_exit: bool) -> AppExit {
-        let (exit, timeout) = self.begin_shutdown(app.main_mut(), exit, emit_exit);
+        let (exit, timeout) =
+            DrainDeadline::begin_shutdown(self.shutdown_timeout, app.main_mut(), exit, emit_exit);
         let deadline = DrainDeadline(Instant::now().checked_add(timeout));
         while DrainDeadline::has_pending_shutdown(app.main_mut()) && !deadline.expired() {
             app.update();
@@ -404,7 +380,8 @@ impl HeadlessTokioRunner {
         exit: AppExit,
         emit_exit: bool,
     ) -> AppExit {
-        let (exit, timeout) = self.begin_shutdown(sub_app, exit, emit_exit);
+        let (exit, timeout) =
+            DrainDeadline::begin_shutdown(self.shutdown_timeout, sub_app, exit, emit_exit);
         let deadline = DrainDeadline(Instant::now().checked_add(timeout));
         while DrainDeadline::has_pending_shutdown(sub_app) && !deadline.expired() {
             sub_app.update();
@@ -479,10 +456,37 @@ impl DrainDeadline {
         Some(remaining.min(poll_interval))
     }
 
+    fn begin_shutdown(
+        shutdown_timeout: Option<Duration>,
+        sub_app: &mut SubApp,
+        exit: AppExit,
+        emit_exit: bool,
+    ) -> (AppExit, Duration) {
+        let world = sub_app.world_mut();
+        let exit = if let Some(mut state) = world.get_resource_mut::<ShutdownState>() {
+            if state.phase == ShutdownPhase::Running {
+                state.phase = ShutdownPhase::Draining;
+                state.exit = Some(exit.clone());
+            }
+            state.exit.clone().unwrap_or(exit)
+        } else {
+            exit
+        };
+        if emit_exit && let Some(mut exits) = world.get_resource_mut::<Messages<AppExit>>() {
+            exits.write(exit.clone());
+        }
+        let _ = world.try_run_schedule(bevy_app::Last);
+        let _ = world.try_run_schedule(Shutdown);
+        let timeout = shutdown_timeout
+            .or_else(|| world.get_resource::<ShutdownTimeout>().map(|t| t.0))
+            .unwrap_or(ShutdownTimeout::DEFAULT);
+        (exit, timeout)
+    }
+
     fn complete_shutdown(sub_app: &mut SubApp) {
         let world = sub_app.world_mut();
         if let Some(mut state) = world.get_resource_mut::<ShutdownState>() {
-            vmux_ecs::ShutdownStateMut(&mut state).finish();
+            state.phase = ShutdownPhase::Complete;
         }
         if let Err(error) = world.try_run_schedule(ShutdownComplete) {
             tracing::debug!(%error, "no final shutdown schedule participants");

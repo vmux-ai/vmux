@@ -8,13 +8,17 @@ fn fragment_changes_keep_the_retained_page_snapshot() {
         ..Default::default()
     };
     let mut state = UiState::<SnapshotState>::default();
-    crate::ui_state::UiStateMut(&mut state).replace(
-        UiStateCacheMut::<SnapshotState>::key(&metadata),
+    UiStateStore::replace(
+        &mut state,
+        CacheStore::<SnapshotState>::key(&metadata),
         Some(SnapshotState { value: 42 }),
     );
     metadata.url = "git://repository#diff-second".to_string();
-    crate::ui_state::UiStateMut(&mut state)
-        .bind(UiStateCacheMut::<SnapshotState>::key(&metadata), &mut cache);
+    UiStateStore::bind(
+        &mut state,
+        CacheStore::<SnapshotState>::key(&metadata),
+        &mut cache.0,
+    );
     assert_eq!(
         crate::UiStateOps(&state).current(),
         Some(&SnapshotState { value: 42 })

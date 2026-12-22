@@ -84,22 +84,6 @@ impl ProfileMigrationSpec {
     }
 }
 
-pub(super) struct ProfileMigrationSpecOps<'a>(pub(super) &'a ProfileMigrationSpec);
-
-impl ProfileMigrationSpecOps<'_> {
-    pub(super) fn config(&self) -> PathBuf {
-        self.0.home.join(Product::config_name())
-    }
-
-    pub(super) fn spaces(&self) -> PathBuf {
-        self.0.data.join("spaces")
-    }
-
-    fn recording(&self, profile: &str) -> PathBuf {
-        self.0.data.join("profiles").join(profile).join("recording")
-    }
-}
-
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct ProfileMigrationComplete;
 
@@ -221,9 +205,13 @@ fn admit_core_roots(
             commands.entity(root).insert(ProfileMigrationComplete);
             continue;
         }
-        let config = ProfileMigrationSpecOps(spec).config();
-        let spaces = ProfileMigrationSpecOps(spec).spaces();
-        let recording = ProfileMigrationSpecOps(spec).recording("personal");
+        let config = spec.home.join(Product::config_name());
+        let spaces = spec.data.join("spaces");
+        let recording = spec
+            .data
+            .join("profiles")
+            .join("personal")
+            .join("recording");
         let pairs = [
             (config.join("profiles/personal/spaces"), spaces.clone()),
             (config.join("spaces"), spaces),
@@ -260,7 +248,7 @@ fn expand_legacy_profiles(
             .entity(root)
             .remove::<MigratingCoreRoots>()
             .insert(MigratingLegacyProfiles);
-        let profiles_dir = ProfileMigrationSpecOps(spec).config().join("profiles");
+        let profiles_dir = spec.home.join(Product::config_name()).join("profiles");
         let observed = match NativeRelocation::observe(&profiles_dir) {
             Ok(observation) => observation,
             Err(error) => {
