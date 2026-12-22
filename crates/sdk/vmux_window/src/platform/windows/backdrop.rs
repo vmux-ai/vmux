@@ -103,7 +103,7 @@ impl WindowsBuild {
         self.0 >= WIN10_DARK_MODE_BUILD
     }
 
-    pub(crate) const fn supports_win11_chrome(self) -> bool {
+    pub(crate) const fn supports_win11_frame(self) -> bool {
         self.0 >= WIN11_INITIAL_BUILD
     }
 
@@ -174,7 +174,7 @@ impl WindowsBackdropInput {
     }
 
     fn corner_call(self) -> Option<DwmAttributeCall> {
-        if !self.build.supports_win11_chrome() {
+        if !self.build.supports_win11_frame() {
             return None;
         }
         let value = match self.config.corners {
@@ -210,7 +210,7 @@ impl WindowsBackdropInput {
                 (call, None, BackdropOutcome::Applied)
             };
         }
-        if !self.build.supports_win11_chrome() {
+        if !self.build.supports_win11_frame() {
             return (None, Some(solid), BackdropOutcome::SolidFallback);
         }
         let legacy_mica = matches!(
@@ -229,7 +229,7 @@ impl WindowsBackdropInput {
     }
 
     fn caption_call(self, solid: ColorRef, outcome: BackdropOutcome) -> Option<DwmAttributeCall> {
-        if !self.build.supports_win11_chrome() {
+        if !self.build.supports_win11_frame() {
             return None;
         }
         let color = if let Some(rgb) = self.config.caption_color {
