@@ -11080,6 +11080,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_hotkey"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "serde",
+ "vmux_ecs",
+]
+
+[[package]]
 name = "vmux_http"
 version = "0.0.35"
 dependencies = [
