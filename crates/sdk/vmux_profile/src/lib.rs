@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 pub use credentials::CredentialStore;
 pub use lease::DataLease;
+pub use linux_layout::LinuxProfileLayout;
 pub use product::Product;
 pub use relocation::{DirectoryChild, EntryObservation, NativeRelocation};
 pub use remote_app::RemoteAppPaths;
@@ -24,6 +25,8 @@ pub mod driver {
 }
 mod isolation;
 mod lease;
+mod linux_layout;
+pub mod linux_secrets;
 pub mod mcp_credentials;
 mod override_paths;
 mod platform;

@@ -7,31 +7,11 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::path::Path;
-#[cfg(not(target_os = "macos"))]
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub(super) struct UnixPlatform;
 
 impl UnixPlatform {
-    #[cfg(not(target_os = "macos"))]
-    pub(super) fn xdg_data_base(home: PathBuf) -> PathBuf {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .unwrap_or_else(|| home.join(".local/share"))
-    }
-
-    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-    pub(super) fn remote_app_xdg_data_base() -> Option<PathBuf> {
-        std::env::var_os("XDG_DATA_HOME")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
-            })
-    }
-
     pub(super) fn apply_nofollow_nonblock(options: &mut OpenOptions) {
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }

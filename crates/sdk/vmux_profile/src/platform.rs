@@ -94,7 +94,10 @@ pub(crate) trait ProfilePlatform {
         std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some())
     }
 
-    #[cfg(any(not(any(target_os = "macos", target_os = "windows")), test))]
+    #[cfg(any(
+        not(any(target_os = "macos", target_os = "linux", target_os = "windows")),
+        test
+    ))]
     fn write_restricted(path: &Path, bytes: &[u8]) -> Result<(), String> {
         let Some(parent) = path.parent() else {
             return Err("MCP credential path has no parent".to_string());

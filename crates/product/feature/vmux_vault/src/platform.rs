@@ -5,16 +5,20 @@ use zeroize::Zeroizing;
 
 use crate::storage::keys::KeyWriteReceipt;
 
+#[cfg(target_os = "linux")]
+pub(crate) use linux::Platform;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::Platform;
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub(crate) use other::Platform;
 #[cfg(target_os = "windows")]
 pub(crate) use windows::Platform;
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod other;
 #[cfg(unix)]
 mod unix;
@@ -174,9 +178,39 @@ impl WindowsCloudRoots {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
+pub(crate) struct LinuxCloudRoots {
+    pub(crate) home: Option<PathBuf>,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl LinuxCloudRoots {
+    pub(crate) fn candidates(&self, provider: &str) -> Vec<PathBuf> {
+        let Some(home) = self
+            .home
+            .as_ref()
+            .filter(|path| !path.as_os_str().is_empty())
+        else {
+            return Vec::new();
+        };
+        match provider {
+            "Dropbox" => vec![home.join("Dropbox")],
+            "Nextcloud" => vec![home.join("Nextcloud")],
+            "OneDrive" => vec![home.join("OneDrive")],
+            "Google Drive" => vec![home.join("Google Drive")],
+            _ => Vec::new(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use vmux_profile::linux_secrets::{
+        LinuxKeyringBackend, LinuxKeyringTarget, LinuxSecretBytes, LinuxSecretText,
+    };
+
     use super::*;
+    use crate::storage::keys::{VaultCredentialTarget, VaultKeyBlob};
 
     #[test]
     fn windows_cloud_roots_resolves_onedrive_dropbox_and_google_drive_candidates() {
@@ -200,5 +234,53 @@ mod tests {
             vec![home.join("Google Drive"), home.join("My Drive")]
         );
         assert!(env.candidates("Unknown").is_empty());
+    }
+
+    #[test]
+    fn linux_cloud_roots_resolves_dropbox_nextcloud_onedrive_and_google_drive_candidates() {
+        let home = PathBuf::from("/home/alice");
+        let roots = LinuxCloudRoots {
+            home: Some(home.clone()),
+        };
+        assert_eq!(roots.candidates("Dropbox"), vec![home.join("Dropbox")]);
+        assert_eq!(roots.candidates("Nextcloud"), vec![home.join("Nextcloud")]);
+        assert_eq!(roots.candidates("OneDrive"), vec![home.join("OneDrive")]);
+        assert_eq!(
+            roots.candidates("Google Drive"),
+            vec![home.join("Google Drive")]
+        );
+        assert!(roots.candidates("Unknown").is_empty());
+
+        let missing = LinuxCloudRoots { home: None };
+        assert!(missing.candidates("Dropbox").is_empty());
+
+        let empty = LinuxCloudRoots {
+            home: Some(PathBuf::new()),
+        };
+        assert!(empty.candidates("Nextcloud").is_empty());
+    }
+
+    #[test]
+    fn linux_vault_keyring_target_and_blob_round_trip_through_secret_text_codec() {
+        let target = VaultCredentialTarget::new("ai.vmux.safe-storage", "work.vault");
+        let account = target.target_name().unwrap();
+        let keyring_target =
+            LinuxKeyringTarget::new("ai.vmux.safe-storage", &account, "Vmux Safe Storage").unwrap();
+        let store_cmd = keyring_target.store_command(LinuxKeyringBackend::SecretService);
+        assert_eq!(store_cmd.program, "secret-tool");
+        assert_eq!(store_cmd.args[3], "ai.vmux.safe-storage");
+        assert_eq!(store_cmd.args[5], account);
+
+        let key = [0x9au8; 32];
+        let blob = VaultKeyBlob::new("work.vault", &key).unwrap();
+        let encoded_blob = Zeroizing::<Vec<u8>>::from(&blob);
+        let armored = LinuxSecretText::from(encoded_blob.as_slice());
+        let decoded_blob =
+            Zeroizing::<Vec<u8>>::from(LinuxSecretBytes::try_from(armored.as_str()).unwrap());
+        let recovered = VaultKeyBlob::try_from(decoded_blob.as_slice())
+            .unwrap()
+            .key_for("work.vault")
+            .unwrap();
+        assert_eq!(recovered.as_slice(), &key);
     }
 }
