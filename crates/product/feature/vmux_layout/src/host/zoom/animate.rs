@@ -135,16 +135,15 @@ pub(super) fn sync_visibility(
 }
 
 pub(super) fn animate(
-    time: Res<Time>,
     clock: Res<Clock>,
     mut transitions: Query<(Entity, &mut PaneZoomTransition)>,
     mut nodes: Query<&mut Node>,
     mut commands: Commands,
 ) {
+    let now = clock.now();
     for (tab, mut transition) in &mut transitions {
-        transition.elapsed = time
-            .elapsed()
-            .saturating_sub(transition.started)
+        transition.elapsed = now
+            .saturating_duration_since(transition.started)
             .as_secs_f32()
             .min(PaneZoomTransition::DURATION);
         let linear = transition.elapsed / PaneZoomTransition::DURATION;

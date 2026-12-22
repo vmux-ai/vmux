@@ -4,6 +4,7 @@ use bevy::{
     prelude::*,
 };
 use vmux_ecs::LastActivatedAt;
+use vmux_ecs::time::Clock;
 use vmux_flex::prelude::*;
 
 use crate::{
@@ -68,7 +69,7 @@ impl ZoomLayout<'_, '_> {
         leaf: Entity,
         hidden: Vec<Entity>,
         target_zoomed: bool,
-        started: std::time::Duration,
+        started: std::time::Instant,
     ) -> PaneZoomTransition {
         let mut weights = Vec::with_capacity(hidden.len());
         let mut split_entities = Vec::new();
@@ -129,7 +130,7 @@ impl ZoomLayout<'_, '_> {
 }
 
 pub(super) fn toggle_zoom(
-    time: Res<Time>,
+    clock: Res<Clock>,
     mut toggle_requests: MessageReader<ToggleZoomRequest>,
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
@@ -168,7 +169,7 @@ pub(super) fn toggle_zoom(
     if hidden.is_empty() {
         return;
     }
-    let transition = layout.transition(leaf, hidden.clone(), target_zoomed, time.elapsed());
+    let transition = layout.transition(leaf, hidden.clone(), target_zoomed, clock.now());
     let mut tab = commands.entity(tab);
     tab.insert(transition);
     if target_zoomed {
@@ -179,7 +180,7 @@ pub(super) fn toggle_zoom(
 }
 
 pub(super) fn unzoom_on_request(
-    time: Res<Time>,
+    clock: Res<Clock>,
     mut focus_requests: MessageReader<FocusRequest>,
     mut open_requests: MessageReader<OpenRequest>,
     active_tab: ActiveTabParam,
@@ -211,6 +212,6 @@ pub(super) fn unzoom_on_request(
     if hidden.is_empty() {
         return;
     }
-    let transition = layout.transition(leaf, hidden, false, time.elapsed());
+    let transition = layout.transition(leaf, hidden, false, clock.now());
     commands.entity(tab).insert(transition).remove::<Zoomed>();
 }

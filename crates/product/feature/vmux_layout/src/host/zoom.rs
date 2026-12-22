@@ -142,7 +142,7 @@ pub(super) struct PaneZoomTransition {
     gaps: Vec<PaneZoomGap>,
     target_zoomed: bool,
     elapsed: f32,
-    started: std::time::Duration,
+    started: std::time::Instant,
 }
 
 impl PaneZoomTransition {
