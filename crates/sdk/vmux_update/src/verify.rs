@@ -27,17 +27,43 @@ fn inspect_staged(
     mut failed: MessageWriter<UpdateVerificationFailed>,
     mut commands: Commands,
 ) {
+    let valid_hex = |value: &str| {
+        value.len() == 64
+            && value
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    };
+    let ct_eq = |left: &str, right: &str| {
+        let mut diff = u8::from(left.len() != right.len());
+        for (&lhs, &rhs) in left.as_bytes().iter().zip(right.as_bytes()) {
+            diff |= lhs ^ rhs;
+        }
+        std::hint::black_box(diff) == 0
+    };
     for request in requests.read() {
-        let outcome = (|| -> Result<String, String> {
-            let expected_bytes = request.expected_sha256.as_bytes();
-            let valid_hex = expected_bytes.len() == 64
-                && expected_bytes
-                    .iter()
-                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
-            if !valid_hex {
+        let outcome = (|| -> Result<(String, String), String> {
+            let Some(selected) = state.available.as_ref() else {
+                return Err("no update is currently selected for verification".to_string());
+            };
+            if selected.version.trim().is_empty() {
+                return Err("selected update has an empty version".to_string());
+            }
+            let selected_sha256 = selected.artifact.sha256.as_str();
+            if !valid_hex(selected_sha256) {
+                return Err(format!(
+                    "selected update artifact SHA-256 must be 64 lowercase hex characters: '{selected_sha256}'"
+                ));
+            }
+            if !valid_hex(&request.expected_sha256) {
                 return Err(format!(
                     "expected SHA-256 must be 64 lowercase hex characters: '{}'",
                     request.expected_sha256
+                ));
+            }
+            if !ct_eq(&request.expected_sha256, selected_sha256) {
+                return Err(format!(
+                    "expected SHA-256 '{}' does not match selected update '{}' artifact SHA-256 '{selected_sha256}'",
+                    request.expected_sha256, selected.version
                 ));
             }
             let digest = Sha256::digest(&request.payload);
@@ -45,14 +71,9 @@ fn inspect_staged(
             for byte in digest {
                 let _ = write!(&mut actual_hex, "{byte:02x}");
             }
-            let mut diff = 0u8;
-            for (&actual, &expected) in actual_hex.as_bytes().iter().zip(expected_bytes.iter()) {
-                diff |= actual ^ expected;
-            }
-            if std::hint::black_box(diff) != 0 {
+            if !ct_eq(&actual_hex, selected_sha256) {
                 return Err(format!(
-                    "SHA-256 digest mismatch: expected '{}', got '{actual_hex}'",
-                    request.expected_sha256
+                    "SHA-256 digest mismatch: expected '{selected_sha256}', got '{actual_hex}'"
                 ));
             }
             let raw_key = config.public_key.trim();
@@ -70,15 +91,10 @@ fn inspect_staged(
             public_key
                 .verify(&request.payload, &signature, false)
                 .map_err(|error| format!("Minisign signature verification failed: {error}"))?;
-            Ok(actual_hex)
+            Ok((selected.version.clone(), actual_hex))
         })();
         match outcome {
-            Ok(sha256) => {
-                let version = state
-                    .available
-                    .as_ref()
-                    .map(|update| update.version.clone())
-                    .unwrap_or_default();
+            Ok((version, sha256)) => {
                 state.phase = UpdatePhase::Verified;
                 state.last_error = None;
                 let event = UpdateArtifactVerified { version, sha256 };
