@@ -1,22 +1,55 @@
+use std::env;
 use std::ffi::OsString;
 use std::path::Path;
 
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::{IntoScheduleConfigs, Message, MessageReader, MessageWriter};
+
 use crate::platform::{Host, WindowPlatform};
 
-pub struct RelaunchProcess;
+#[derive(Default, Clone, Copy, Debug)]
+pub struct RelaunchPlugin;
 
-impl RelaunchProcess {
-    pub fn plan(
-        exe: &Path,
-        pid: u32,
-        dyld_library_path: Option<&str>,
-        profile: Option<&str>,
-        data_dir: Option<&str>,
-    ) -> Vec<OsString> {
-        let app_bundle = exe.ancestors().nth(3).filter(|path| {
+impl Plugin for RelaunchPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<RelaunchExeRequest>()
+            .add_message::<RelaunchExeSpawned>()
+            .add_systems(Update, spawn.in_set(RelaunchSet::Spawn));
+    }
+}
+
+#[vmux_ecs::system_set]
+pub enum RelaunchSet {
+    Spawn,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct RelaunchExeRequest {
+    pub profile: String,
+    pub restarting: bool,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct RelaunchExeSpawned {
+    pub profile: String,
+    pub restarting: bool,
+}
+
+pub(crate) struct UnixRelaunchSpec<'a> {
+    pub(crate) exe: &'a Path,
+    pub(crate) pid: u32,
+    pub(crate) dyld_library_path: Option<&'a str>,
+    pub(crate) profile: Option<&'a str>,
+    pub(crate) data_dir: Option<&'a str>,
+}
+
+impl From<UnixRelaunchSpec<'_>> for Vec<OsString> {
+    fn from(spec: UnixRelaunchSpec<'_>) -> Self {
+        let app_bundle = spec.exe.ancestors().nth(3).filter(|path| {
             path.extension().and_then(|extension| extension.to_str()) == Some("app")
         });
-        let mut plan: Vec<OsString> = match (app_bundle, dyld_library_path, profile) {
+        let pid = spec.pid;
+        let mut plan: Vec<OsString> = match (app_bundle, spec.dyld_library_path, spec.profile) {
             (Some(app), _, Some(profile)) => vec![
                 "-c".into(),
                 format!(
@@ -40,7 +73,7 @@ impl RelaunchProcess {
                 )
                 .into(),
                 "vmux-relauncher".into(),
-                exe.as_os_str().into(),
+                spec.exe.as_os_str().into(),
                 dyld.into(),
                 profile.into(),
             ],
@@ -51,7 +84,7 @@ impl RelaunchProcess {
                 )
                 .into(),
                 "vmux-relauncher".into(),
-                exe.as_os_str().into(),
+                spec.exe.as_os_str().into(),
                 profile.into(),
             ],
             (None, Some(dyld), None) if !dyld.is_empty() => vec![
@@ -61,18 +94,18 @@ impl RelaunchProcess {
                 )
                 .into(),
                 "vmux-relauncher".into(),
-                exe.as_os_str().into(),
+                spec.exe.as_os_str().into(),
                 dyld.into(),
             ],
             (None, _, None) => vec![
                 "-c".into(),
                 format!("while kill -0 {pid} 2>/dev/null; do sleep 0.2; done; \"$1\"").into(),
                 "vmux-relauncher".into(),
-                exe.as_os_str().into(),
+                spec.exe.as_os_str().into(),
             ],
         };
         if app_bundle.is_some()
-            && let Some(data_dir) = data_dir
+            && let Some(data_dir) = spec.data_dir
         {
             let position = plan.len() - 2;
             let script = plan[1]
@@ -83,13 +116,28 @@ impl RelaunchProcess {
         }
         plan
     }
+}
 
-    pub fn spawn_current_exe(profile: &str) -> Result<(), String> {
-        let exe =
-            std::env::current_exe().map_err(|_| "current_exe() is unavailable".to_string())?;
-        let data_dir = std::env::var("VMUX_DATA_DIR").ok();
-        Host::spawn_relaunch(&exe, profile, data_dir.as_deref())
+fn spawn(
+    mut requests: MessageReader<RelaunchExeRequest>,
+    mut spawned: MessageWriter<RelaunchExeSpawned>,
+) {
+    let Some(request) = requests.read().last().cloned() else {
+        return;
+    };
+    let Ok(exe) = env::current_exe() else {
+        tracing::error!("failed to spawn relauncher: current_exe() is unavailable");
+        return;
+    };
+    let data_dir = env::var("VMUX_DATA_DIR").ok();
+    if let Err(error) = Host::spawn_relaunch(&exe, &request.profile, data_dir.as_deref()) {
+        tracing::error!(%error, profile = %request.profile, "failed to spawn relauncher");
+        return;
     }
+    spawned.write(RelaunchExeSpawned {
+        profile: request.profile,
+        restarting: request.restarting,
+    });
 }
 
 #[cfg(test)]
@@ -99,10 +147,26 @@ mod tests {
 
     use super::*;
 
+    fn plan(
+        exe: &Path,
+        pid: u32,
+        dyld_library_path: Option<&str>,
+        profile: Option<&str>,
+        data_dir: Option<&str>,
+    ) -> Vec<OsString> {
+        Vec::from(UnixRelaunchSpec {
+            exe,
+            pid,
+            dyld_library_path,
+            profile,
+            data_dir,
+        })
+    }
+
     #[test]
     fn relaunch_plan_opens_app_bundle() {
         let exe = Path::new("/Applications/Vmux.app/Contents/MacOS/vmux_desktop");
-        let args = RelaunchProcess::plan(exe, 4242, None, None, None);
+        let args = plan(exe, 4242, None, None, None);
         assert_eq!(args[0], "-c");
         assert!(args[1].to_string_lossy().contains("kill -0 4242"));
         assert!(args[1].to_string_lossy().contains("open \"$1\""));
@@ -112,8 +176,7 @@ mod tests {
     #[test]
     fn relaunch_plan_reexecs_bare_binary_in_dev_with_dyld() {
         let exe = Path::new("/tmp/target/debug/vmux_desktop");
-        let args =
-            RelaunchProcess::plan(exe, 7, Some("/rust/lib:/tmp/target/debug/deps"), None, None);
+        let args = plan(exe, 7, Some("/rust/lib:/tmp/target/debug/deps"), None, None);
         let script = args[1].to_string_lossy();
         assert!(script.contains("kill -0 7"));
         assert!(script.contains("DYLD_LIBRARY_PATH=\"$2\" \"$1\""));
@@ -125,7 +188,7 @@ mod tests {
     #[test]
     fn relaunch_plan_reexecs_bare_binary_without_empty_dyld() {
         let exe = Path::new("/tmp/target/debug/vmux_desktop");
-        let args = RelaunchProcess::plan(exe, 8, Some(""), None, None);
+        let args = plan(exe, 8, Some(""), None, None);
         let script = args[1].to_string_lossy();
         assert!(!script.contains("DYLD_LIBRARY_PATH"));
         assert!(script.contains("\"$1\""));
@@ -136,7 +199,7 @@ mod tests {
     #[test]
     fn relaunch_plan_keeps_shell_syntax_out_of_script() {
         let exe = Path::new("/tmp/$(touch vmux-injected)");
-        let args = RelaunchProcess::plan(exe, 9, Some("`touch vmux-dyld-injected`"), None, None);
+        let args = plan(exe, 9, Some("`touch vmux-dyld-injected`"), None, None);
         let script = args[1].to_string_lossy();
         assert!(!script.contains("vmux-injected"));
         assert!(!script.contains("vmux-dyld-injected"));
@@ -158,7 +221,7 @@ mod tests {
         std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
         let capture = directory.path().join("arguments");
         for profile in [None, Some("work")] {
-            let args = RelaunchProcess::plan(
+            let args = plan(
                 exe,
                 999_999,
                 None,
@@ -185,7 +248,7 @@ mod tests {
     #[test]
     fn relaunch_plan_passes_the_selected_profile() {
         let exe = Path::new("/Applications/Vmux.app/Contents/MacOS/vmux_desktop");
-        let args = RelaunchProcess::plan(exe, 10, None, Some("client-work"), None);
+        let args = plan(exe, 10, None, Some("client-work"), None);
 
         assert!(
             args[1]

@@ -1,8 +1,84 @@
+use std::collections::HashMap;
+
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
+use image::ImageFormat;
+use image::imageops::FilterType;
+use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use vmux_menu::{Entry, EventSender, MenuPlugin, MenuSet, Selection};
 
-use crate::driver::tray::{TrayDriver, TrayRuntime};
+use crate::platform::{Host, WindowPlatform};
+
+const TRAY_ICON_SIZE: u32 = 16;
+
+struct DecodedIcon {
+    rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+}
+
+impl TryFrom<&TrayIconData> for DecodedIcon {
+    type Error = String;
+
+    fn try_from(data: &TrayIconData) -> Result<Self, Self::Error> {
+        if !data.png.is_empty() {
+            let image = image::load_from_memory_with_format(&data.png, ImageFormat::Png)
+                .map_err(|error| error.to_string())?;
+            let rgba = image
+                .resize_exact(TRAY_ICON_SIZE, TRAY_ICON_SIZE, FilterType::Lanczos3)
+                .into_rgba8();
+            return Ok(Self {
+                rgba: rgba.into_raw(),
+                width: TRAY_ICON_SIZE,
+                height: TRAY_ICON_SIZE,
+            });
+        }
+        if data.rgba.is_empty() || data.width == 0 || data.height == 0 {
+            return Err("tray icon data is empty".to_string());
+        }
+        let expected = (data.width as usize)
+            .saturating_mul(data.height as usize)
+            .saturating_mul(4);
+        if data.rgba.len() != expected {
+            return Err(format!(
+                "tray icon RGBA length {} does not match {}x{}",
+                data.rgba.len(),
+                data.width,
+                data.height
+            ));
+        }
+        Ok(Self {
+            rgba: data.rgba.clone(),
+            width: data.width,
+            height: data.height,
+        })
+    }
+}
+
+struct NativeTrayIcon(Icon);
+
+impl TryFrom<&TrayIconData> for NativeTrayIcon {
+    type Error = String;
+
+    fn try_from(data: &TrayIconData) -> Result<Self, Self::Error> {
+        let decoded = DecodedIcon::try_from(data)?;
+        Icon::from_rgba(decoded.rgba, decoded.width, decoded.height)
+            .map(Self)
+            .map_err(|error| error.to_string())
+    }
+}
+
+struct TrayHandle {
+    tray: TrayIcon,
+    items: HashMap<String, MenuItem>,
+}
+
+#[derive(Default)]
+struct TrayRuntime {
+    handle: Option<TrayHandle>,
+    handler_installed: bool,
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct TrayPlugin {
@@ -191,14 +267,63 @@ fn setup(
     };
     let mut ordered: Vec<(Entity, &TrayItem)> = items.iter().collect();
     ordered.sort_by_key(|(_, item)| item.order);
-    let specs: Vec<&TrayItem> = ordered.iter().map(|(_, item)| *item).collect();
-    let bindings = match TrayDriver::install_tray(&mut runtime, &config, &specs, &sender) {
-        Ok(bindings) => bindings,
-        Err(error) => {
-            tracing::error!(%error, "failed to initialize system tray");
-            return;
+    let bindings: Vec<String> = ordered
+        .iter()
+        .map(|(_, item)| format!("vmux_tray_{}", item.id))
+        .collect();
+    if Host::tray_available() {
+        if !runtime.handler_installed {
+            let sender = sender.clone();
+            MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+                sender.send(event.id.0);
+            }));
+            runtime.handler_installed = true;
         }
-    };
+        let menu = Menu::new();
+        let mut native_items = HashMap::with_capacity(ordered.len());
+        for ((_, spec), native_id) in ordered.iter().zip(&bindings) {
+            if spec.separator_before
+                && let Err(error) = menu.append(&PredefinedMenuItem::separator())
+            {
+                tracing::error!(%error, "failed to initialize system tray");
+                return;
+            }
+            let item = MenuItem::with_id(native_id.clone(), &spec.label, spec.enabled, None);
+            if let Err(error) = menu.append(&item) {
+                tracing::error!(%error, "failed to initialize system tray");
+                return;
+            }
+            native_items.insert(spec.id.clone(), item);
+        }
+        let mut builder = TrayIconBuilder::new()
+            .with_menu(Box::new(menu))
+            .with_tooltip(&config.tooltip)
+            .with_icon_as_template(config.icon_as_template);
+        if let Some(title) = &config.title {
+            builder = builder.with_title(title);
+        }
+        if !config.icon.is_empty() {
+            match NativeTrayIcon::try_from(&config.icon) {
+                Ok(icon) => builder = builder.with_icon(icon.0),
+                Err(error) => {
+                    tracing::error!(%error, "failed to initialize system tray");
+                    return;
+                }
+            }
+        }
+        match builder.build() {
+            Ok(tray) => {
+                runtime.handle = Some(TrayHandle {
+                    tray,
+                    items: native_items,
+                });
+            }
+            Err(error) => {
+                tracing::error!(%error, "failed to initialize system tray");
+                return;
+            }
+        }
+    }
     for ((entity, _), native_id) in ordered.into_iter().zip(bindings) {
         commands.entity(entity).insert(Entry::identified(native_id));
     }
@@ -236,14 +361,30 @@ fn apply_updates(
                 item.enabled = enabled;
             }
         }
-        runtime.update_item(&update.id, update.label.as_deref(), update.enabled);
+        if let Some(handle) = &runtime.handle
+            && let Some(item) = handle.items.get(&update.id)
+        {
+            if let Some(label) = update.label.as_deref() {
+                item.set_text(label);
+            }
+            if let Some(enabled) = update.enabled {
+                item.set_enabled(enabled);
+            }
+        }
     }
     if let Some(update) = icon_updates.read().last()
-        && let Err(error) = runtime.update_icon(&update.icon, update.as_template)
+        && let Some(handle) = &runtime.handle
     {
-        tracing::error!(%error, "failed to update tray icon");
+        match NativeTrayIcon::try_from(&update.icon)
+            .and_then(|icon| Host::set_tray_icon(&handle.tray, icon.0, update.as_template))
+        {
+            Ok(()) => {}
+            Err(error) => tracing::error!(%error, "failed to update tray icon"),
+        }
     }
-    runtime.pump_events();
+    if runtime.handle.is_some() {
+        Host::pump_tray_events();
+    }
 }
 
 #[cfg(test)]
@@ -274,7 +415,7 @@ mod tests {
 
     #[test]
     fn decodes_png_icon_to_16x16_rgba() {
-        let decoded = TrayDriver::decode_rgba(&TrayIconData::from_png(sample_png()))
+        let decoded = DecodedIcon::try_from(&TrayIconData::from_png(sample_png()))
             .expect("png icon should decode");
 
         assert_eq!(decoded.width, 16);
@@ -285,9 +426,9 @@ mod tests {
 
     #[test]
     fn rejects_invalid_png_and_mismatched_rgba_dimensions() {
-        assert!(TrayDriver::decode_rgba(&TrayIconData::from_png(vec![1, 2, 3])).is_err());
-        assert!(TrayDriver::decode_rgba(&TrayIconData::from_rgba(vec![0; 8], 4, 4)).is_err());
-        assert!(TrayDriver::decode_rgba(&TrayIconData::default()).is_err());
+        assert!(DecodedIcon::try_from(&TrayIconData::from_png(vec![1, 2, 3])).is_err());
+        assert!(DecodedIcon::try_from(&TrayIconData::from_rgba(vec![0; 8], 4, 4)).is_err());
+        assert!(DecodedIcon::try_from(&TrayIconData::default()).is_err());
     }
 
     #[test]

@@ -3,7 +3,10 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_layout::window::ToggleFullscreenRequest;
-use vmux_window::macos_glass::{NativeWindowGlass, WindowGlassHandles};
+use vmux_window::macos_glass::{
+    MacosGlassPlugin, MacosGlassSet, ToggleNativeFullscreen, WindowBackdrop, WindowGlassInstalled,
+    WindowGlassManaged, WindowSurface,
+};
 
 use crate::platform::{DesktopPlatform, Host};
 
@@ -11,40 +14,51 @@ pub(crate) struct GlassPlugin;
 
 impl Plugin for GlassPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DeadlinePlugin::<RevealActivationRetry>::default())
-            .init_non_send::<WindowGlassHandles>()
-            .add_message::<vmux_input::ExitFullscreenShortcut>()
-            .add_systems(PreUpdate, install_window)
-            .add_systems(
-                Update,
-                (
-                    sync_window_visibility.in_set(vmux_ecs::WindowFullscreenSet),
-                    keep_surface_background,
-                )
-                    .chain(),
+        app.add_plugins((
+            DeadlinePlugin::<RevealActivationRetry>::default(),
+            MacosGlassPlugin,
+        ))
+        .add_message::<vmux_input::ExitFullscreenShortcut>()
+        .configure_sets(
+            Update,
+            MacosGlassSet::SyncState.before(vmux_ecs::WindowFullscreenSet),
+        )
+        .configure_sets(
+            Update,
+            MacosGlassSet::Apply
+                .after(vmux_ecs::WindowFullscreenSet)
+                .after(vmux_command::ReadCommandRequests),
+        )
+        .add_systems(PreUpdate, mark_managed.before(MacosGlassSet::Install))
+        .add_systems(PreUpdate, init_window.after(MacosGlassSet::Install))
+        .add_systems(
+            Update,
+            (
+                sync_window_visibility.in_set(vmux_ecs::WindowFullscreenSet),
+                keep_surface_background,
             )
-            .add_systems(
-                Update,
-                toggle_fullscreen.in_set(vmux_command::ReadCommandRequests),
+                .chain(),
+        )
+        .add_systems(
+            Update,
+            toggle_fullscreen.in_set(vmux_command::ReadCommandRequests),
+        )
+        .add_systems(
+            Last,
+            (
+                reveal_window,
+                restore_fullscreen_after_reveal,
+                activate_revealed_window,
             )
-            .add_systems(
-                Last,
-                (
-                    reveal_window,
-                    restore_fullscreen_after_reveal,
-                    activate_revealed_window,
-                )
-                    .chain()
-                    .in_set(crate::boot_status::WindowRevealSet)
-                    .run_if(not(on_message::<AppExit>)),
-            );
+                .chain()
+                .in_set(crate::boot_status::WindowRevealSet)
+                .run_if(not(on_message::<AppExit>)),
+        );
     }
 }
 
 #[derive(Component, Default)]
 struct WindowGlassState {
-    visible: bool,
-    shadowed: bool,
     revealed: bool,
     revealed_at: Option<Instant>,
     active_confirmed: bool,
@@ -68,23 +82,33 @@ impl GlassAppearance<'_, '_> {
     }
 }
 
-fn install_window(
-    mut handles: NonSendMut<WindowGlassHandles>,
-    windows: Query<(Entity, &Window), (Without<WindowGlassState>, Without<vmux_ecs::TuiWindow>)>,
+fn mark_managed(
+    windows: Query<
+        Entity,
+        (
+            With<Window>,
+            Without<WindowGlassManaged>,
+            Without<vmux_ecs::TuiWindow>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    for entity in &windows {
+        commands.entity(entity).insert(WindowGlassManaged);
+    }
+}
+
+fn init_window(
+    windows: Query<(Entity, &Window, &WindowGlassInstalled), Without<WindowGlassState>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
-    for (entity, window) in &windows {
-        let Some(native) = NativeWindowGlass::install(entity) else {
-            continue;
-        };
-        let state = if native.is_installed() {
+    for (entity, window, installed) in &windows {
+        let state = if installed.has_glass {
             WindowGlassState {
-                visible: true,
-                shadowed: false,
                 revealed: window.visible,
                 revealed_at: window.visible.then_some(now),
                 active_confirmed: window.visible,
@@ -95,8 +119,14 @@ fn install_window(
                 ..default()
             }
         };
-        handles.0.insert(entity, native);
-        commands.entity(entity).insert(state);
+        commands.entity(entity).insert((
+            state,
+            WindowBackdrop {
+                visible: installed.has_glass,
+                shadowed: false,
+            },
+            WindowSurface::default(),
+        ));
     }
 }
 
@@ -123,28 +153,25 @@ fn reveal_window(
 }
 
 fn restore_fullscreen_after_reveal(
-    handles: NonSend<WindowGlassHandles>,
     primary_window: Query<
         (
             Entity,
             &WindowGlassState,
+            Option<&WindowGlassInstalled>,
             &crate::window::PendingFullscreenRestore,
         ),
         With<bevy::window::PrimaryWindow>,
     >,
     mut commands: Commands,
 ) {
-    let Ok((window, state, pending)) = primary_window.single() else {
+    let Ok((window, state, installed, pending)) = primary_window.single() else {
         return;
     };
     if !state.revealed {
         return;
     }
-    if pending.0
-        && let Some(native) = handles.0.get(&window)
-        && !native.is_fullscreen()
-    {
-        native.toggle_fullscreen();
+    if pending.0 && installed.is_some_and(|installed| !installed.native_fullscreen) {
+        commands.trigger(ToggleNativeFullscreen(window));
     }
     commands
         .entity(window)
@@ -191,55 +218,49 @@ fn activate_revealed_window(
 }
 
 fn toggle_fullscreen(
-    handles: NonSend<WindowGlassHandles>,
     focused_window: vmux_layout::window::FocusedWindow,
     mut reader: MessageReader<ToggleFullscreenRequest>,
+    mut commands: Commands,
 ) {
-    let toggle = reader.read().count() > 0;
-    if toggle
-        && let Some(native) = focused_window
-            .entity()
-            .and_then(|window| handles.0.get(&window))
+    if reader.read().count() > 0
+        && let Some(window) = focused_window.entity()
     {
-        native.toggle_fullscreen();
+        commands.trigger(ToggleNativeFullscreen(window));
     }
 }
 
 fn sync_window_visibility(
-    mut handles: NonSendMut<WindowGlassHandles>,
     mut clear_color: ResMut<vmux_layout::window::WindowBackground>,
     appearance: GlassAppearance,
     mut window_q: Query<(
         Entity,
         &mut bevy::window::Window,
         &mut vmux_ecs::WindowFullscreen,
-        &mut WindowGlassState,
+        &WindowGlassInstalled,
+        &mut WindowBackdrop,
     )>,
     focused_window: vmux_layout::window::FocusedWindow,
     mut exit_fullscreen: MessageReader<crate::window::ExitFullscreenRequest>,
     mut shortcut: MessageReader<vmux_input::ExitFullscreenShortcut>,
+    mut commands: Commands,
 ) {
     let mut focused_fullscreen = false;
     let exit_requested = exit_fullscreen.read().count() > 0;
     let shortcut_requested = shortcut.read().count() > 0;
     let exit_fullscreen = exit_requested || shortcut_requested;
-    handles.0.retain(|entity, _| window_q.contains(*entity));
-    for (entity, mut window, mut window_fullscreen, mut state) in &mut window_q {
-        let Some(native) = handles.0.get(&entity) else {
-            continue;
-        };
+    for (entity, mut window, mut window_fullscreen, installed, mut backdrop) in &mut window_q {
         let bevy_fullscreen = matches!(
             window.mode,
             bevy::window::WindowMode::BorderlessFullscreen(_)
                 | bevy::window::WindowMode::Fullscreen(..)
         );
-        let native_fullscreen = native.is_fullscreen();
+        let native_fullscreen = installed.native_fullscreen;
         let fullscreen = bevy_fullscreen || native_fullscreen;
         if focused_window.entity() == Some(entity) {
             focused_fullscreen = fullscreen;
             if exit_fullscreen {
                 if native_fullscreen {
-                    native.toggle_fullscreen();
+                    commands.trigger(ToggleNativeFullscreen(entity));
                 } else {
                     window.mode = bevy::window::WindowMode::Windowed;
                 }
@@ -248,21 +269,15 @@ fn sync_window_visibility(
         if window_fullscreen.0 != fullscreen {
             window_fullscreen.0 = fullscreen;
         }
-
         let visible = !fullscreen;
-        if native.has_backdrop() {
-            native.sync_backdrop_frame();
-            let shadowed = focused_window.entity() == Some(entity) && window.visible && !fullscreen;
-            if state.shadowed != shadowed {
-                native.set_backdrop_shadow(shadowed);
-                state.shadowed = shadowed;
-            }
+        let shadowed = installed.has_backdrop
+            && focused_window.entity() == Some(entity)
+            && window.visible
+            && !fullscreen;
+        let desired = WindowBackdrop { visible, shadowed };
+        if *backdrop != desired {
+            *backdrop = desired;
         }
-        if state.visible == visible {
-            continue;
-        }
-        native.set_glass_visible(visible);
-        state.visible = visible;
     }
 
     let [r, g, b] = appearance.fullscreen_background();
@@ -278,8 +293,8 @@ fn sync_window_visibility(
 }
 
 fn keep_surface_background(
-    windows: Query<
-        (Entity, &vmux_ecs::WindowFullscreen),
+    mut windows: Query<
+        (&vmux_ecs::WindowFullscreen, &mut WindowSurface),
         (With<Window>, Without<vmux_ecs::TuiWindow>),
     >,
     appearance: GlassAppearance,
@@ -290,15 +305,14 @@ fn keep_surface_background(
         .then(|| std::env::var("VMUX_BACKGROUND_WALLPAPER").ok())
         .flatten()
         .filter(|path| !path.is_empty());
-    for (entity, fullscreen) in &windows {
-        NativeWindowGlass::apply_surface_background(
-            entity,
-            (fullscreen.0 || background_mode).then_some(background),
-        );
-        NativeWindowGlass::sync_surface_wallpaper(
-            entity,
-            (!fullscreen.0).then_some(wallpaper.as_deref()).flatten(),
-        );
+    for (fullscreen, mut surface) in &mut windows {
+        let desired = WindowSurface {
+            opaque_srgb: (fullscreen.0 || background_mode).then_some(background),
+            wallpaper: (!fullscreen.0).then(|| wallpaper.clone()).flatten(),
+        };
+        if *surface != desired {
+            *surface = desired;
+        }
     }
 }
 
@@ -412,7 +426,6 @@ mod tests {
                 revealed: true,
                 revealed_at: Some(now),
                 active_confirmed: true,
-                ..default()
             },
         );
         app.update();

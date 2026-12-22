@@ -6,8 +6,7 @@ use bevy_log::BoxedLayer;
 use vmux_profile::ServicePaths;
 use vmux_profile::driver::logging::RollingLog;
 
-use crate::driver::diagnostics::LogFileLayer;
-pub use crate::driver::diagnostics::{LogForward, PanicHook};
+pub use crate::platform::{file_log_layer, install_panic_hook, stderr_log_layer};
 
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]
 pub struct DiagnosticsConfig {
@@ -67,18 +66,13 @@ impl DiagnosticsSetup<'_> {
         bevy_log::LogPlugin {
             filter: self.0.log_filter.clone(),
             custom_layer: Self::file_layer,
-            fmt_layer: LogForward::stderr_layer,
+            fmt_layer: stderr_log_layer,
             ..bevy_log::LogPlugin::default()
         }
     }
 
     pub fn file_layer(app: &mut App) -> Option<BoxedLayer> {
-        let config = app
-            .world()
-            .get_resource::<DiagnosticsConfig>()
-            .cloned()
-            .unwrap_or_default();
-        LogFileLayer(DiagnosticsSetup(&config).rolling_log()).build()
+        file_log_layer(app)
     }
 }
 
@@ -97,7 +91,7 @@ impl Plugin for DiagnosticsPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(self.config.clone());
         if self.config.install_panic_hook {
-            PanicHook::install();
+            install_panic_hook();
         }
         if self.config.install_log_plugin {
             app.add_plugins(DiagnosticsSetup(&self.config).log_plugin());

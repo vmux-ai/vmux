@@ -16,8 +16,6 @@ use vmux_page::{HostedPage, Page, PageAppearance, PageHostPlugin, PageRoot, Page
 #[cfg(feature = "diagnostics")]
 pub use diagnostics::{DiagnosticsConfig, DiagnosticsPlugin, DiagnosticsSetup};
 pub use display::DisplayRelocationPlugin;
-#[cfg(feature = "relaunch")]
-pub use driver::relaunch;
 #[cfg(feature = "mobile")]
 pub use mobile::{MobileConfig, MobilePlugin, MobileRuntime};
 #[cfg(feature = "shutdown-signal")]
@@ -34,21 +32,14 @@ pub mod diagnostics;
 #[cfg(feature = "dialog")]
 pub mod dialog;
 mod display;
-#[cfg(any(
-    feature = "diagnostics",
-    feature = "dialog",
-    feature = "relaunch",
-    feature = "shutdown-signal",
-    feature = "tray",
-    feature = "update",
-    all(target_os = "macos", feature = "macos-glass"),
-))]
-mod driver;
 #[cfg(feature = "mobile")]
 pub mod mobile;
 #[cfg(feature = "notify")]
 pub mod notify;
 #[cfg(any(
+    feature = "diagnostics",
+    feature = "dialog",
+    feature = "macos-glass",
     feature = "notify",
     feature = "relaunch",
     feature = "shutdown-signal",
@@ -56,6 +47,8 @@ pub mod notify;
     all(feature = "native", feature = "menu-native"),
 ))]
 mod platform;
+#[cfg(feature = "relaunch")]
+pub mod relaunch;
 #[cfg(feature = "shutdown-signal")]
 mod shutdown_signal;
 #[cfg(feature = "tray")]
@@ -66,8 +59,12 @@ mod wake;
 
 #[cfg(all(target_os = "macos", feature = "macos-glass"))]
 pub mod macos_glass {
-    pub use crate::driver::glass::{NativeWindowGlass, WindowGlassHandles};
-    pub use crate::driver::splash::{NativeSplashPanel, SplashPanelHandle};
+    pub use crate::platform::macos::{
+        MacosGlassPlugin, MacosGlassSet, MacosSplashPlugin, MacosSplashSet, NativeSplashPanel,
+        NativeWindowGlass, SplashPanel, SplashPanelActive, SplashPanelHandle,
+        ToggleNativeFullscreen, WindowBackdrop, WindowGlassHandles, WindowGlassInstalled,
+        WindowGlassManaged, WindowSurface,
+    };
 }
 
 #[derive(Resource, Clone)]

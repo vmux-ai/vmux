@@ -13,11 +13,11 @@ use vmux_ecs::store::{
     AutoSave, State, StoreDirty, StorePath, WorkspaceRestore, WorkspaceStore,
     WorkspaceStoreValidators,
 };
-use vmux_ecs::{CreatedAt, EntityTarget, PipelinePlugin, PresentSet};
+use vmux_ecs::{CreatedAt, EntityTarget, OperationBundle, PipelinePlugin, PresentSet};
 use vmux_layout::{LayoutRestoreCommitted, LayoutRestoreRequest};
 use vmux_session::Session;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
-use vmux_window::dialog::{DialogLevel, MessageDialogRequest};
+use vmux_window::dialog::{DialogLevel, MessageDialogRequest, NativeDialogPlugin};
 
 use super::LoadStoreSet;
 use super::hydration::DecodeSnapshot;
@@ -28,7 +28,7 @@ pub(super) struct WorkspaceRecoveryPlugin;
 
 impl Plugin for WorkspaceRecoveryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(PipelinePlugin)
+        app.add_plugins((PipelinePlugin, NativeDialogPlugin))
             .add_systems(Startup, load_on_startup.in_set(LoadStoreSet))
             .add_observer(mark_restore_pending)
             .add_observer(prune_restored)
@@ -55,17 +55,18 @@ pub(super) struct Warning {
 impl Command for Warning {
     type Out = ();
 
-    fn apply(self, _world: &mut World) {
+    fn apply(self, world: &mut World) {
         if cfg!(test) || SessionEnvironment::is_test() {
             return;
         }
         let path = self.path.to_string_lossy();
         let description =
             translate_with(self.message, &[("path", TranslationValue::String(&path))]);
-        vmux_window::dialog::NativeDialog::show_message_blocking(
+        world.spawn((
+            OperationBundle::named("space.store_warning"),
             MessageDialogRequest::new(translate("workspace-store-title"), description)
                 .level(DialogLevel::Warning),
-        );
+        ));
     }
 }
 

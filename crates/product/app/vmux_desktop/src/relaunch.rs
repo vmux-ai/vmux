@@ -2,21 +2,29 @@ use bevy::prelude::*;
 use vmux_api::service::RelaunchRequest;
 use vmux_ecs::profile::ProfileSwitchRequested;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
-use vmux_window::relaunch::RelaunchProcess;
+use vmux_window::relaunch::{
+    RelaunchExeRequest, RelaunchExeSpawned, RelaunchPlugin as WindowRelaunchPlugin, RelaunchSet,
+};
 
 pub struct RelaunchPlugin;
 
 impl Plugin for RelaunchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<(RelaunchRequest,)>::default())
-            .add_message::<ProfileSwitchRequested>()
-            .add_message::<RelaunchApplication>()
-            .add_message::<LaunchProfile>()
-            .add_observer(restart_request)
-            .add_systems(
-                Update,
-                (request_profile_launch, relaunch, launch_profiles).chain(),
-            );
+        app.add_plugins((
+            WindowRelaunchPlugin,
+            UiIpcEventPlugin::<(RelaunchRequest,)>::default(),
+        ))
+        .add_message::<ProfileSwitchRequested>()
+        .add_message::<RelaunchApplication>()
+        .add_message::<LaunchProfile>()
+        .add_observer(restart_request)
+        .add_systems(
+            Update,
+            (request_profile_launch, relaunch, launch_profiles)
+                .chain()
+                .before(RelaunchSet::Spawn),
+        )
+        .add_systems(Update, complete.after(RelaunchSet::Spawn));
     }
 }
 
@@ -28,31 +36,45 @@ struct LaunchProfile(String);
 
 fn relaunch(
     mut requests: MessageReader<RelaunchApplication>,
-    mut exit: MessageWriter<AppExit>,
-    mut commands: Commands,
+    mut spawns: MessageWriter<RelaunchExeRequest>,
 ) {
     if requests.read().count() == 0 {
         return;
     }
     let profile = vmux_profile::Profile::current();
-    if let Err(error) = RelaunchProcess::spawn_current_exe(profile.id()) {
-        bevy::log::error!("failed to spawn relauncher: {error}");
-        return;
-    }
-    bevy::log::info!("relaunching");
-    commands.insert_resource(vmux_ecs::service::Restarting);
-    exit.write(AppExit::Success);
+    spawns.write(RelaunchExeRequest {
+        profile: profile.id().to_string(),
+        restarting: true,
+    });
 }
 
-fn launch_profiles(mut requests: MessageReader<LaunchProfile>, mut exits: MessageWriter<AppExit>) {
+fn launch_profiles(
+    mut requests: MessageReader<LaunchProfile>,
+    mut spawns: MessageWriter<RelaunchExeRequest>,
+) {
     let Some(LaunchProfile(profile)) = requests.read().last() else {
         return;
     };
-    if let Err(error) = RelaunchProcess::spawn_current_exe(profile) {
-        bevy::log::error!("failed to launch profile: {error}");
+    spawns.write(RelaunchExeRequest {
+        profile: profile.clone(),
+        restarting: false,
+    });
+}
+
+fn complete(
+    mut spawned: MessageReader<RelaunchExeSpawned>,
+    mut exits: MessageWriter<AppExit>,
+    mut commands: Commands,
+) {
+    let Some(event) = spawned.read().last() else {
         return;
+    };
+    if event.restarting {
+        bevy::log::info!("relaunching");
+        commands.insert_resource(vmux_ecs::service::Restarting);
+    } else {
+        bevy::log::info!(profile = %event.profile, "switching profile");
     }
-    bevy::log::info!(profile, "switching profile");
     exits.write(AppExit::Success);
 }
 

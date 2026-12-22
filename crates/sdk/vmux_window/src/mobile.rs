@@ -399,7 +399,7 @@ fn run_mobile(app: App) -> AppExit {
     runtime.install_ui_slot();
     let background = match runtime.appearance() {
         PageAppearance::Light => (248, 249, 250, 255),
-        PageAppearance::Dark => (10, 10, 10, 255),
+        PageAppearance::Dark | PageAppearance::System => (10, 10, 10, 255),
     };
     let event_runtime = runtime.clone();
     let config = dioxus::mobile::Config::new()
@@ -438,7 +438,7 @@ fn MobilePageRoot() -> Element {
     let stylesheet = runtime.stylesheet().map(str::to_string);
     let body = runtime
         .page()
-        .map(|page| (page.view)())
+        .map(|page| (page.component)())
         .unwrap_or_else(|| rsx! {});
     rsx! {
         if let Some(css) = stylesheet {

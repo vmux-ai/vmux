@@ -3,7 +3,9 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy::winit::WINIT_WINDOWS;
 use bevy_cef::prelude::early_exit_if_subprocess;
-use vmux_window::dialog::{DialogButtons, DialogLevel, MessageDialogRequest, NativeDialog};
+use vmux_window::dialog::{
+    DialogButtons, DialogLevel, MessageDialogRequest, show_blocking_message,
+};
 
 use crate::platform::{DesktopEntry, DesktopPlatform};
 use crate::window::DesktopWindow;
@@ -57,7 +59,7 @@ impl DesktopPlatform for Host {
         let request = MessageDialogRequest::new(title, description)
             .level(DialogLevel::Info)
             .buttons(DialogButtons::YesNo);
-        Some(NativeDialog::show_message_blocking(request))
+        Some(show_blocking_message(request))
     }
 }
 

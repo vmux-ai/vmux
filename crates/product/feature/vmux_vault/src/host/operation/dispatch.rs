@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
@@ -5,10 +6,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_ecs::{
-    Generation, JobWake, OperationBundle, OperationRetained, OperationTarget,
+    Generation, JobWake, OperationBundle, OperationRetained, OperationState, OperationTarget,
     OperationTargetRevision,
 };
-use vmux_window::dialog::FolderPickRequest;
+use vmux_window::dialog::{FolderPickRequest, FolderPickResult};
 
 use crate::platform::{Platform, VaultPlatform};
 use crate::state::{
@@ -20,6 +21,7 @@ use crate::storage::GeneratedRecoveryKey;
 use super::super::key::{
     AcceptedStorage, KeyCanceled, KeyNamespace, KeyPermissions, KeyPortAllocator, VaultNamespace,
 };
+use super::super::process::{ActiveVaultOperation, VaultOperationOutcome};
 use super::super::{
     ReadyVaultOperation, VaultOperationOutput, VaultOperationRequest, VaultOperationTask,
     VaultRecoveryState, VaultRegistry, VaultStatusProjection,
@@ -37,11 +39,19 @@ impl Plugin for DispatchPlugin {
                 generate_recovery_key,
                 create_recovery_key,
                 connect_cloud,
+                finish_cloud_folder_pick,
             )
                 .chain()
                 .in_set(OperationPhase::Dispatch),
         );
     }
+}
+
+#[derive(Component)]
+struct CloudFolderPick {
+    dialog: Entity,
+    provider: String,
+    roots: Vec<PathBuf>,
 }
 
 fn connect_github(
@@ -278,97 +288,105 @@ fn connect_cloud(
         Added<ReadyVaultOperation>,
     >,
     namespaces: Query<
-        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
+        (Entity, &Generation<VaultNamespace>),
         (With<VaultRegistry>, With<KeyNamespace>),
     >,
-    mut ports: KeyPortAllocator,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((namespace, generation, captured)) = namespaces.single() else {
+    let Ok((namespace, generation)) = namespaces.single() else {
         return;
     };
     for (entity, request) in &operations {
-        let storage = captured.0.clone();
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.clone())
-        else {
-            continue;
-        };
-        let completion_wake = wake.clone();
-        let (_sender, receiver) = mpsc::channel();
-        let canceled = Arc::new(AtomicBool::new(false));
         let provider = request.0.provider.clone();
-        let task = IoTaskPool::get().spawn(async move {
-            let result = CloudStorageConnector(&provider)
-                .connect()
-                .await
-                .map(VaultOperationOutput::message);
-            if let Some(wake) = completion_wake {
-                wake.wake();
-            }
-            result
-        });
+        let roots = Platform::cloud_storage_roots(&provider);
         commands.entity(namespace).remove::<VaultStatusProjection>();
-        commands
-            .entity(entity)
-            .remove::<ReadyVaultOperation>()
-            .insert((
-                OperationBundle::named("vault.connect_cloud").running(),
-                OperationRetained,
-                OperationTarget::new(namespace),
-                OperationTargetRevision(generation.value),
-                AcceptedStorage(storage),
-                keys,
-                ingress,
-                KeyCanceled(canceled.clone()),
-                KeyPermissions {
-                    load: false,
-                    observe: false,
-                    create: false,
-                    store: false,
-                },
-                VaultOperationTask {
-                    task,
-                    progress: Mutex::new(receiver),
-                    canceled,
-                },
-            ));
-    }
-}
-
-struct CloudStorageConnector<'a>(&'a str);
-
-impl CloudStorageConnector<'_> {
-    async fn connect(&self) -> Result<String, String> {
-        let provider = self.0;
-        let roots = Platform::cloud_storage_roots(provider);
+        commands.entity(entity).remove::<ReadyVaultOperation>();
         match roots.as_slice() {
-            [] => Err(format!("{provider} is not connected on this device")),
-            [root] => Ok(root.to_string_lossy().into_owned()),
-            roots => {
+            [] => {
+                commands.entity(entity).insert((
+                    OperationTarget::new(namespace),
+                    OperationTargetRevision(generation.value),
+                    VaultOperationOutcome(Err(format!(
+                        "{provider} is not connected on this device"
+                    ))),
+                ));
+            }
+            [root] => {
+                commands.entity(entity).insert((
+                    OperationTarget::new(namespace),
+                    OperationTargetRevision(generation.value),
+                    VaultOperationOutcome(Ok(VaultOperationOutput::message(
+                        root.to_string_lossy().into_owned(),
+                    ))),
+                ));
+            }
+            _ => {
                 let initial = roots
                     .first()
                     .and_then(|root| root.parent())
-                    .unwrap_or_else(|| roots[0].as_path());
-                let Some(folder) = vmux_window::dialog::NativeDialog::pick_folder(
-                    FolderPickRequest::default().in_directory(initial),
-                )
-                .await
-                .ok()
-                .and_then(|result| result.0) else {
-                    return Err(String::new());
-                };
-                let selected = folder.canonicalize().map_err(|error| error.to_string())?;
-                if roots.iter().any(|root| {
-                    root.canonicalize()
-                        .is_ok_and(|root| selected == root || selected.starts_with(root))
-                }) {
-                    Ok(selected.to_string_lossy().into_owned())
-                } else {
-                    Err(format!("selected folder is not in {provider}"))
-                }
+                    .unwrap_or_else(|| roots[0].as_path())
+                    .to_path_buf();
+                let dialog = commands
+                    .spawn((
+                        OperationBundle::named("vault.connect_cloud_folder"),
+                        ChildOf(entity),
+                        OperationTarget::new(namespace),
+                        FolderPickRequest::default().in_directory(initial),
+                    ))
+                    .id();
+                commands.entity(entity).insert((
+                    ActiveVaultOperation,
+                    OperationTarget::new(namespace),
+                    OperationTargetRevision(generation.value),
+                    CloudFolderPick {
+                        dialog,
+                        provider,
+                        roots,
+                    },
+                ));
             }
         }
+    }
+}
+
+fn finish_cloud_folder_pick(
+    pending: Query<(Entity, &CloudFolderPick)>,
+    dialogs: Query<(&OperationState, Option<&FolderPickResult>)>,
+    mut commands: Commands,
+) {
+    for (entity, pick) in &pending {
+        let Ok((state, result)) = dialogs.get(pick.dialog) else {
+            commands
+                .entity(entity)
+                .remove::<(ActiveVaultOperation, CloudFolderPick)>()
+                .insert(VaultOperationOutcome(Err(String::new())));
+            continue;
+        };
+        if matches!(state, OperationState::Pending | OperationState::Running) && result.is_none() {
+            continue;
+        }
+        commands.entity(pick.dialog).try_despawn();
+        let outcome = match result.and_then(|picked| picked.0.as_ref()) {
+            None => Err(String::new()),
+            Some(folder) => match folder.canonicalize() {
+                Err(error) => Err(error.to_string()),
+                Ok(selected) => {
+                    if pick.roots.iter().any(|root| {
+                        root.canonicalize()
+                            .is_ok_and(|root| selected == root || selected.starts_with(root))
+                    }) {
+                        Ok(VaultOperationOutput::message(
+                            selected.to_string_lossy().into_owned(),
+                        ))
+                    } else {
+                        Err(format!("selected folder is not in {}", pick.provider))
+                    }
+                }
+            },
+        };
+        commands
+            .entity(entity)
+            .remove::<(ActiveVaultOperation, CloudFolderPick)>()
+            .insert(VaultOperationOutcome(outcome));
     }
 }

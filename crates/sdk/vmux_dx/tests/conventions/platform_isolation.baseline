@@ -22,5 +22,4 @@ crates/sdk/vmux_feature/src/registration.rs|3
 crates/sdk/vmux_git/src/lib.rs|1
 crates/sdk/vmux_git/src/ui.rs|16
 crates/sdk/vmux_git/src/ui/state.rs|2
-crates/sdk/vmux_window/src/driver.rs|2
-crates/sdk/vmux_window/src/lib.rs|2
+crates/sdk/vmux_window/src/lib.rs|1
