@@ -21,6 +21,13 @@ pub use mutate_value::{
     InspectMutationUnlockRequest, InspectMutationUnlockResponse, InspectRollbackMutationRequest,
     InspectRollbackMutationResponse, MUTATION_BUILD_ENABLED, MutationPolicy, MutationRollbackEntry,
 };
+pub use overlay::{
+    DEFAULT_MAX_EVENT_LOG, ExportInspectJsonRequest, InspectEntitySummary, InspectEventRecord,
+    InspectOverlayPlugin, InspectOverlaySet, InspectOverlayState, InspectResourceSummary,
+    InspectSnapshot, InspectSnapshotUpdated, InspectTab, RecordInspectEventRequest,
+    RefreshInspectSnapshotRequest, SelectInspectEntityRequest, SetInspectFilterRequest,
+    SetInspectTabRequest, ToggleInspectOverlayRequest,
+};
 pub use post_mortem::{MAX_POST_MORTEM_BYTES, MobileInspectOptIn, PostMortemArchive};
 pub use redaction::RedactionRegistry;
 pub use snapshot::{
@@ -41,6 +48,7 @@ pub mod diff;
 mod graph;
 mod mutate_value;
 mod mutation;
+mod overlay;
 mod post_mortem;
 mod redaction;
 mod reflect;
