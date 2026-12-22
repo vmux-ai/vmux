@@ -41,16 +41,27 @@ impl CommandText<'_> {
         if dir.is_empty() || self.0.starts_with('/') || std::path::Path::new(self.0).is_absolute() {
             return self.0.to_string();
         }
-        let sep = if dir.contains('\\') && !dir.contains('/') {
-            '\\'
-        } else {
-            '/'
-        };
-        let trimmed = dir.trim_end_matches(['/', '\\']);
-        if trimmed.is_empty() {
-            format!("{sep}{}", self.0)
-        } else {
+        let bytes = dir.as_bytes();
+        let is_windows_dir = dir.starts_with("\\\\")
+            || (bytes.len() >= 3
+                && bytes[0].is_ascii_alphabetic()
+                && bytes[1] == b':'
+                && matches!(bytes[2], b'\\' | b'/'));
+        if is_windows_dir {
+            let sep = if dir.contains('/') && !dir.contains('\\') {
+                '/'
+            } else {
+                '\\'
+            };
+            let trimmed = dir.trim_end_matches(['/', '\\']);
             format!("{trimmed}{sep}{}", self.0)
+        } else {
+            let trimmed = dir.trim_end_matches('/');
+            if trimmed.is_empty() {
+                format!("/{}", self.0)
+            } else {
+                format!("{trimmed}/{}", self.0)
+            }
         }
     }
 }
@@ -557,5 +568,29 @@ text(await tools.exec_command({cmd:'ls tests'}));"#;
     fn identifies_files_changed_by_a_wrapped_patch_without_executing_the_script() {
         let raw = r#"text(await tools.apply_patch("*** Begin Patch\n*** Update File: a.rs\n@@\n-old\n+new\n*** Add File: b.rs\n+new\n*** End Patch"));"#;
         assert_eq!(Source::edited_paths(raw), ["a.rs", "b.rs"]);
+    }
+
+    #[test]
+    fn join_directory_preserves_posix_backslashes_and_windows_separators() {
+        assert_eq!(
+            CommandText("file.rs").join_directory(std::path::Path::new(r"/tmp/a\")),
+            r"/tmp/a\/file.rs"
+        );
+        assert_eq!(
+            CommandText("src/lib.rs").join_directory(std::path::Path::new("/work/repo")),
+            "/work/repo/src/lib.rs"
+        );
+        assert_eq!(
+            CommandText("src\\lib.rs").join_directory(std::path::Path::new(r"C:\work\repo")),
+            r"C:\work\repo\src\lib.rs"
+        );
+        assert_eq!(
+            CommandText("a.rs").join_directory(std::path::Path::new(r"C:\")),
+            r"C:\a.rs"
+        );
+        assert_eq!(
+            CommandText("a.rs").join_directory(std::path::Path::new(r"\\server\share")),
+            r"\\server\share\a.rs"
+        );
     }
 }

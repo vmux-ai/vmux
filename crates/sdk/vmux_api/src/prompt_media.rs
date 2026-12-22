@@ -84,6 +84,10 @@ impl TryFrom<FileUrlToken<'_>> for String {
 
     fn try_from(token: FileUrlToken<'_>) -> Result<Self, Self::Error> {
         let url = url::Url::parse(token.0).map_err(|_| ())?;
+        if url.scheme() != "file" || !matches!(url.host_str(), None | Some("") | Some("localhost"))
+        {
+            return Err(());
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if let Ok(path) = url.to_file_path() {
             return Ok(path.to_string_lossy().into_owned());
@@ -296,6 +300,16 @@ mod tests {
         );
         assert_eq!(attachments.len(), 2);
         assert_eq!(attachments[1].path, "/tmp/b.mov");
+    }
+
+    #[test]
+    fn remote_file_url_authorities_are_rejected() {
+        assert!(String::try_from(FileUrlToken("file://other-host/tmp/clip.mp4")).is_err());
+        assert!(PromptMediaPaths::videos("watch file://other-host/tmp/clip.mp4").is_empty());
+        assert_eq!(
+            PromptMediaPaths::videos("watch file://localhost/tmp/local%20clip.mp4"),
+            vec!["/tmp/local clip.mp4"]
+        );
     }
 
     #[test]
