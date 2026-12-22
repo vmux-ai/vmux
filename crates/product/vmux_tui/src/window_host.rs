@@ -15,9 +15,17 @@ use crate::world::{DesktopConfig, TuiRuntimePlugin};
 
 static NEXT_WINDOW_HOST_ID: AtomicU64 = AtomicU64::new(1);
 
+struct StoreDirGuard(PathBuf);
+
+impl Drop for StoreDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 pub struct TuiWindowHost {
     app: App,
-    store_dir: PathBuf,
+    _store_dir: StoreDirGuard,
     grid: TuiGrid,
     last_output: String,
     cols: u16,
@@ -61,7 +69,7 @@ impl TuiWindowHost {
         let palette = Theme::new(theme, true).palette();
         let mut host = Self {
             app,
-            store_dir,
+            _store_dir: StoreDirGuard(store_dir),
             grid: TuiGrid::new(cols, rows, palette.fg, palette.bg),
             last_output: String::new(),
             cols,
@@ -165,12 +173,6 @@ impl TuiWindowHostMut<'_> {
     }
 }
 
-impl Drop for TuiWindowHost {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.store_dir);
-    }
-}
-
 #[derive(Clone)]
 struct EnsureStoreDir(PathBuf);
 
@@ -223,7 +225,7 @@ mod tests {
         let palette = Theme::new(theme, true).palette();
         let mut host = TuiWindowHost {
             app,
-            store_dir,
+            _store_dir: StoreDirGuard(store_dir),
             grid: TuiGrid::new(cols, rows, palette.fg, palette.bg),
             last_output: String::new(),
             cols,

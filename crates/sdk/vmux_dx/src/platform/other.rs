@@ -102,11 +102,7 @@ impl DxOsPlatform for super::Host {
     fn terminate_all_children() {}
 
     fn track_signal_group(pid: u32) -> Group {
-        Group {
-            pid,
-            slot: None,
-            armed: true,
-        }
+        Group::new(pid, None)
     }
 
     fn disarm_signal_slot(_index: usize, _pid: u32) {}

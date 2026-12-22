@@ -8,7 +8,7 @@ pub(crate) struct RawGuard {
 }
 
 impl RawGuard {
-    fn enter(mouse_motion: bool) -> io::Result<Self> {
+    fn new(mouse_motion: bool) -> io::Result<Self> {
         let mut original = unsafe { std::mem::zeroed::<libc::termios>() };
         if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut original) } != 0 {
             return Err(io::Error::last_os_error());
@@ -61,7 +61,7 @@ pub(crate) struct TerminalDriver {
 impl TerminalDriver {
     pub(crate) fn enter(mouse_motion: bool) -> io::Result<Self> {
         Ok(Self {
-            _guard: RawGuard::enter(mouse_motion)?,
+            _guard: RawGuard::new(mouse_motion)?,
             pending_input: Vec::new(),
         })
     }

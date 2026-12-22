@@ -6,45 +6,77 @@ use std::time::Duration;
 use crate::Result;
 use crate::platform::{DxPlatform, Host};
 
-#[derive(bevy_ecs::prelude::Resource)]
-pub struct Signals {
+struct SignalsGuard {
     previous: [usize; 3],
     installed: usize,
+}
+
+impl Drop for SignalsGuard {
+    fn drop(&mut self) {
+        Host::restore_signal_handlers(self.previous, self.installed);
+    }
+}
+
+#[derive(bevy_ecs::prelude::Resource)]
+pub struct Signals {
+    _guard: SignalsGuard,
 }
 
 impl Signals {
     pub fn install() -> Result<Self> {
         let (previous, installed) = Host::install_signal_handlers()?;
         Ok(Self {
-            previous,
-            installed,
+            _guard: SignalsGuard {
+                previous,
+                installed,
+            },
         })
     }
 }
 
-impl Drop for Signals {
+struct GroupGuard {
+    pid: u32,
+    slot: Option<usize>,
+    armed: bool,
+}
+
+impl Drop for GroupGuard {
     fn drop(&mut self) {
-        Host::restore_signal_handlers(self.previous, self.installed);
+        if self.armed {
+            Host::terminate_signal_group(self.pid);
+            self.armed = false;
+            if let Some(index) = self.slot.take() {
+                Host::disarm_signal_slot(index, self.pid);
+            }
+        }
     }
 }
 
 pub struct Group {
-    pub(crate) pid: u32,
-    pub(crate) slot: Option<usize>,
-    pub(crate) armed: bool,
+    guard: GroupGuard,
 }
 
 impl Group {
+    pub(crate) fn new(pid: u32, slot: Option<usize>) -> Self {
+        Self {
+            guard: GroupGuard {
+                pid,
+                slot,
+                armed: true,
+            },
+        }
+    }
+
     pub fn disarm(&mut self) {
-        self.armed = false;
-        if let Some(index) = self.slot.take() {
-            Host::disarm_signal_slot(index, self.pid);
+        self.guard.armed = false;
+        if let Some(index) = self.guard.slot.take() {
+            Host::disarm_signal_slot(index, self.guard.pid);
         }
     }
 
     pub fn terminate_and_disarm(&mut self) {
-        if self.armed {
-            Host::terminate_signal_group(self.pid);
+        if self.guard.armed {
+            Host::terminate_signal_group(self.guard.pid);
             self.disarm();
         }
     }
@@ -70,12 +102,6 @@ impl Group {
             }
             thread::sleep(Duration::from_millis(20));
         }
-    }
-}
-
-impl Drop for Group {
-    fn drop(&mut self) {
-        self.terminate_and_disarm();
     }
 }
 
@@ -134,8 +160,8 @@ mod tests {
         let mut group = Host::track_signal_group(pid);
         let status = group.wait(&mut child, true).unwrap();
         assert!(status.success());
-        assert!(!group.armed);
-        assert!(group.slot.is_none());
+        assert!(!group.guard.armed);
+        assert!(group.guard.slot.is_none());
         assert!(!Host::is_signal_tracked(pid));
     }
 }
