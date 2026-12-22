@@ -109,12 +109,12 @@ fn vmux_ecs_widget_module_guard_rejects_widget_state_files_and_dirs() {
 #[test]
 fn mcp_disclosure_loads_meta_tools_declaratively_from_feature_manifest() {
     let root = Workspace::current().0;
-    let disclosure_path = root.join("crates/product/vmux_mcp/src/disclosure.rs");
+    let disclosure_path = root.join("crates/sdk/vmux_mcp/src/disclosure.rs");
     let source = std::fs::read_to_string(&disclosure_path).expect("read disclosure.rs");
     let violations = audit_declarative_disclosure_source(&source);
     assert!(
         violations.is_empty(),
-        "crates/product/vmux_mcp/src/disclosure.rs must load MCP meta-tool definitions from vmux.ron instead of hardcoding inline schemas:\n{}",
+        "crates/sdk/vmux_mcp/src/disclosure.rs must load MCP meta-tool definitions from vmux.ron instead of hardcoding inline schemas:\n{}",
         violations.join("\n")
     );
 }
@@ -126,7 +126,7 @@ fn crate_boundary_audit_catches_forbidden_edges() {
 name = "vmux_sample"
 
 [dependencies]
-vmux_mcp = { path = "../../vmux_mcp" }
+vmux_mcp = { path = "../../../sdk/vmux_mcp" }
 vmux_history = { path = "../vmux_history" }
 "#;
     assert_eq!(

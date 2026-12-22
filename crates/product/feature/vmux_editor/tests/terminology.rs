@@ -30,7 +30,7 @@ impl BrandTerm {
 fn browser_brand_terms_stay_in_browser_compatibility_code() {
     let allowed_prefixes = ["crates/product/feature/vmux_extension/"];
     let allowed_files = [
-        "crates/product/vmux_mcp/src/tools/param.rs",
+        "crates/sdk/vmux_mcp/src/tools/param.rs",
         "crates/product/vmux_browser/src/lib.rs",
         "crates/product/vmux_browser/src/page_life.rs",
     ];

@@ -3,12 +3,11 @@ use std::collections::BTreeSet;
 use bevy::app::{App, Plugin, Startup, Update};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::Browsers;
 use vmux_api::mcp::{
     McpServerEntry, McpServerOperation, McpServerPending, McpServerResult, McpServerStatus,
     McpServersUiState,
 };
-use vmux_ecs::{EntityTarget, OperationRetained, OperationTarget, UiStateWrite};
+use vmux_ecs::{EntityTarget, OperationRetained, OperationTarget, UiIpcReady, UiStateWrite};
 use vmux_feature::manifest::FeatureManifest;
 
 use super::snapshot::{SnapshotContext, SnapshotSet};
@@ -39,7 +38,7 @@ impl Plugin for PublishPlugin {
 fn authorization(
     urls: Query<(Entity, &McpAuthorizationUrl, Option<&OperationTarget>)>,
     mut states: Query<(&mut McpPageState, &EntityTarget<McpConnectionOperation>)>,
-    browsers: Option<NonSend<Browsers>>,
+    ready: Query<(), With<UiIpcReady>>,
     mut open_browsers: MessageWriter<vmux_ecs::browser::BrowserOpenRequest>,
     mut commands: Commands,
 ) {
@@ -57,10 +56,7 @@ fn authorization(
         {
             continue;
         }
-        if browsers
-            .as_deref()
-            .is_some_and(|browsers| !browsers.can_emit_to(&page))
-        {
+        if !ready.contains(page) {
             continue;
         }
         open_browsers.write(vmux_ecs::browser::BrowserOpenRequest {
@@ -144,14 +140,11 @@ fn connections(
     projection: McpServerProjection,
     operations: Query<(Option<&PendingMcpOperation>, Option<&auth::Source>)>,
     snapshots: Query<(&SnapshotContext, &OperationTarget)>,
-    browsers: Option<NonSend<Browsers>>,
+    ready: Query<(), With<UiIpcReady>>,
     mut commands: Commands,
 ) {
-    let Some(browsers) = browsers else {
-        return;
-    };
     for (target, state, binding, snapshot, result) in &states {
-        if !browsers.can_emit_to(&target) {
+        if !ready.contains(target) {
             continue;
         }
         let entries = projection.entries(state);

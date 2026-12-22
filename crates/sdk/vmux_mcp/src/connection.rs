@@ -5,14 +5,13 @@ use std::sync::{
 
 use bevy::app::{App, Plugin};
 use bevy::prelude::*;
-use bevy_cef::prelude::Browsers;
 use vmux_api::mcp::{
     McpAuthorization, McpLinkOpenRequest, McpServerCancelRequest, McpServerEntry,
     McpServerOperation, McpServerRequest, McpServerResult, McpServersRequest, McpServersUiState,
 };
 use vmux_ecs::{
     EntityTarget, Operation, OperationCompleted, OperationRetained, OperationTarget,
-    PageOpenRequest, UiEvent, UiIpcEventPlugin, UiPageReady, UiStatePlugin,
+    PageOpenRequest, UiEvent, UiIpcEventPlugin, UiIpcReady, UiPageReady, UiStatePlugin,
 };
 
 pub(crate) use catalog_rule::CatalogServerRule;
@@ -203,14 +202,11 @@ fn dispose_setup(
 
 fn request_connections(
     trigger: On<UiEvent<McpServersRequest>>,
-    browsers: Option<NonSend<Browsers>>,
+    ready: Query<(), With<UiIpcReady>>,
     mut commands: Commands,
 ) {
     let target = trigger.event_target();
-    if !browsers
-        .as_deref()
-        .is_some_and(|browsers| browsers.can_emit_to(&target))
-    {
+    if !ready.contains(target) {
         return;
     }
     commands.trigger(McpSnapshotRequest { target });

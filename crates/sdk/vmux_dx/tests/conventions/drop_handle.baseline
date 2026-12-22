@@ -1,6 +1,4 @@
 crates/product/feature/vmux_simulator/src/host/stream.rs|StreamServer|1
-crates/product/vmux_mcp/src/mcp_gateway/transport.rs|SseConnection|3
-crates/product/vmux_mcp/src/mcp_gateway/transport.rs|StdioConnection|3
 crates/sdk/vmux_api/src/control.rs|ControlToken|2
 crates/sdk/vmux_api/src/secret.rs|Secret|1
 crates/sdk/vmux_channel/src/lib.rs|ChannelSender|7
@@ -9,6 +7,8 @@ crates/sdk/vmux_channel/src/queue.rs|RawSender|3
 crates/sdk/vmux_job/src/blocking.rs|BlockingTask|3
 crates/sdk/vmux_job/src/blocking.rs|CancellationParticipant|1
 crates/sdk/vmux_job/src/platform/unix.rs|OwnedProcessGroup|1
+crates/sdk/vmux_mcp/src/mcp_gateway/transport.rs|SseConnection|3
+crates/sdk/vmux_mcp/src/mcp_gateway/transport.rs|StdioConnection|3
 crates/sdk/vmux_process/src/pty.rs|NativePty|9
 crates/sdk/vmux_process/src/pty.rs|SpawnedChildGuard|2
 crates/sdk/vmux_process/src/service/connection.rs|ProcessConnection|5

@@ -507,9 +507,9 @@ in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_mcp"
-dir = "crates/product/vmux_mcp"
-tier = "product"
-in_sdk_closure = false
+dir = "crates/sdk/vmux_mcp"
+tier = "sdk"
+in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_input"
