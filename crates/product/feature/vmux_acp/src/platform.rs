@@ -8,23 +8,37 @@ use std::process::Command;
 #[cfg(feature = "service")]
 use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, target_os = "windows")))]
 pub(crate) use fallback::Host;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::Host;
 #[cfg(all(unix, not(target_os = "macos")))]
 pub(crate) use unix::Host;
+#[cfg(target_os = "windows")]
+pub(crate) use windows::Host;
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, target_os = "windows")))]
 mod fallback;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(unix)]
 mod unix;
+#[cfg(target_os = "windows")]
+mod windows;
 
 pub(crate) trait AcpPlatform {
+    fn path_separator() -> char;
+
     #[cfg(feature = "service")]
     fn configure_agent_process_group(command: &mut Command);
+
+    #[cfg(feature = "service")]
+    fn prepare_agent_command(program: &str, args: &[String], env: &[(String, String)]) -> Command {
+        let _ = env;
+        let mut command = Command::new(program);
+        command.args(args);
+        command
+    }
 
     #[cfg(feature = "service")]
     fn wrap_terminal_sandbox(

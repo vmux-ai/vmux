@@ -14,6 +14,10 @@ use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped, TerminalSan
 pub(crate) struct Host;
 
 impl AcpPlatform for Host {
+    fn path_separator() -> char {
+        ':'
+    }
+
     #[cfg(feature = "service")]
     fn configure_agent_process_group(_command: &mut Command) {}
 

@@ -1,3 +1,5 @@
+use crate::platform::{AcpPlatform, Host};
+
 pub(super) struct AcpEnvironment(Vec<(String, String)>);
 
 impl AcpEnvironment {
@@ -30,18 +32,19 @@ impl AcpEnvironment {
         let Some(directory) = prepend else {
             return;
         };
+        let sep = Host::path_separator();
         let existing = self
             .0
             .iter()
-            .find(|(key, _)| key == "PATH")
+            .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
             .map(|(_, value)| value.clone())
             .or_else(|| std::env::var("PATH").ok())
             .filter(|value| !value.is_empty());
         let path = match existing {
-            Some(existing) => format!("{directory}:{existing}"),
+            Some(existing) => format!("{directory}{sep}{existing}"),
             None => directory,
         };
-        self.0.retain(|(key, _)| key != "PATH");
+        self.0.retain(|(key, _)| !key.eq_ignore_ascii_case("PATH"));
         self.0.push(("PATH".to_string(), path));
     }
 

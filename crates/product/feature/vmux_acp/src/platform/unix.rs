@@ -50,6 +50,10 @@ pub(crate) struct Host;
 
 #[cfg(not(target_os = "macos"))]
 impl AcpPlatform for Host {
+    fn path_separator() -> char {
+        ':'
+    }
+
     #[cfg(feature = "service")]
     fn configure_agent_process_group(command: &mut Command) {
         UnixHost::configure_agent_process_group(command);

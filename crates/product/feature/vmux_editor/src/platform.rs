@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::fs::{DirEntry, Metadata, OpenOptions};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -43,6 +44,13 @@ pub(crate) trait EditorPlatform {
         timeout: Duration,
         max_output_bytes: usize,
     ) -> Option<Output>;
+
+    fn prepare_lsp_command(program: &str, args: &[String], path_env: &OsStr) -> Command {
+        let _ = path_env;
+        let mut command = Command::new(program);
+        command.args(args);
+        command
+    }
 
     fn open_external_command(path: &Path) -> Command;
 

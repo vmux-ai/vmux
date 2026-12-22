@@ -15,6 +15,7 @@ use vmux_process::ProcessRuntime;
 use super::protocol::{AcpProjectionSenders, AcpStderrTail, PromptCompletion};
 use super::terminal::AcpTerminals;
 use crate::acp::workspace::WorkspaceLocation;
+use crate::platform::{AcpPlatform, Host};
 
 pub(crate) type AcpProcesses = ProcessRuntime;
 
@@ -166,13 +167,14 @@ impl AcpEnvState {
         if let Some(profile) = self.profile.lock().unwrap().clone() {
             env.push(("VMUX_PROFILE".to_string(), profile));
         }
-        if !env.iter().any(|(key, _)| key == "PATH")
+        if !env.iter().any(|(key, _)| key.eq_ignore_ascii_case("PATH"))
             && let Some(dir) = self.sidecar_dir.lock().unwrap().clone()
         {
+            let sep = Host::path_separator();
             let dir_text = dir.to_string_lossy().into_owned();
             let existing = std::env::var("PATH").unwrap_or_default();
             let already_first = existing
-                .split(':')
+                .split(sep)
                 .next()
                 .is_some_and(|first| first == dir_text);
             let updated = if already_first {
@@ -180,7 +182,7 @@ impl AcpEnvState {
             } else if existing.is_empty() {
                 dir_text
             } else {
-                format!("{dir_text}:{existing}")
+                format!("{dir_text}{sep}{existing}")
             };
             env.push(("PATH".to_string(), updated));
         }

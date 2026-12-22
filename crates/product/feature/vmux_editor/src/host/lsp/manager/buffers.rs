@@ -1,16 +1,17 @@
 use super::ReqKind;
 use crate::EditorSettings;
 use crate::lsp::registry::ServerSpec;
+use crate::lsp::uri::LspFileUri;
 use std::path::Path;
 
 use bevy_ecs::prelude::*;
 use vmux_path::PathIdentity;
 
-use super::{BufferSnapshot, BufferStamp, LspManager, LspOrigin, RequestStamp};
+use super::{BufferSnapshot, BufferStamp, LspLine, LspManager, LspOrigin, RequestStamp};
 
 impl LspManager<'_, '_> {
     pub(super) fn uri_for(path: &Path) -> Option<String> {
-        url::Url::from_file_path(path).ok().map(|u| u.to_string())
+        LspFileUri::try_from(path).ok().map(|uri| uri.0)
     }
 
     pub(super) fn server_overrides(
@@ -37,12 +38,11 @@ impl LspManager<'_, '_> {
     }
 
     pub(super) fn line_len_utf16(&self, entity: Entity, path: &Path, line: u32) -> u32 {
-        match self.editors.get(entity) {
-            Ok((_, editor)) => {
-                super::LspLine::from_rope(&editor.core.buffer.rope, line).utf16_col(u32::MAX)
-            }
-            Err(_) => super::LspLine::read(path, line).utf16_col(u32::MAX),
-        }
+        let text = match self.editors.get(entity) {
+            Ok((_, editor)) => LspLine::from_rope(&editor.core.buffer.rope, line),
+            Err(_) => LspLine::read(path, line),
+        };
+        text.utf16_col(u32::MAX)
     }
 
     pub(super) fn stamp_current(&self, owner: Entity, stamp: &RequestStamp) -> bool {

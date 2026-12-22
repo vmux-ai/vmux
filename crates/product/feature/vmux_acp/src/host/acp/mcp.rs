@@ -112,7 +112,7 @@ impl McpLaunchSpec {
         let Some(dir) = current.parent() else {
             return Err("current executable has no parent directory".to_string());
         };
-        Ok(dir.join("vmux"))
+        Ok(dir.join(format!("vmux{}", std::env::consts::EXE_SUFFIX)))
     }
 }
 

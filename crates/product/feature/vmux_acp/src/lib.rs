@@ -19,6 +19,8 @@ pub(crate) struct Feature;
 mod acp;
 #[cfg(feature = "approvals")]
 pub mod approval;
+#[cfg(any(feature = "app", feature = "service"))]
+pub mod executable;
 #[cfg(feature = "app")]
 mod host;
 #[cfg(any(feature = "app", feature = "service"))]

@@ -13,6 +13,7 @@ use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 use vmux_api::protocol::AcpProviderSession;
 
 use crate::acp::agent_process::AgentProcess;
+use crate::platform::{AcpPlatform, Host};
 
 const MAX_CATALOG_BYTES: usize = 32 * 1024 * 1024;
 
@@ -174,9 +175,12 @@ impl CatalogRequest {
                 self.cwd.display()
             ));
         }
-        let mut command = tokio::process::Command::new(&self.command);
+        let mut command = tokio::process::Command::from(Host::prepare_agent_command(
+            &self.command,
+            &self.args,
+            &self.env,
+        ));
         command
-            .args(&self.args)
             .env_clear()
             .envs(self.env)
             .current_dir(self.cwd)
