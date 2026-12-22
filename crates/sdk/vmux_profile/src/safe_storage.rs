@@ -183,7 +183,11 @@ impl SafeStorageContext {
         let executable = std::env::current_exe().map_err(|error| {
             SafeStorageError::Io(format!("failed to find current executable: {error}"))
         })?;
-        if executable.file_name().and_then(|name| name.to_str()) == Some("vmux_desktop") {
+        if executable
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .is_some_and(|stem| stem.eq_ignore_ascii_case("vmux_desktop"))
+        {
             return Ok(());
         }
         Err(SafeStorageError::DesktopProcessRequired)

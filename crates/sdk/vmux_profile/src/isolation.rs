@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::ProfilePaths;
+use crate::platform::{Platform, ProfilePlatform};
 
 impl ProfilePaths {
     pub fn tool_home(&self) -> PathBuf {
@@ -24,8 +25,7 @@ impl ProfilePaths {
             if let Some(directory) = configured.filter(|dir| !dir.as_os_str().is_empty()) {
                 return directory;
             }
-            let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
-            return home.join(name);
+            return Platform::native_home().join(name);
         }
         self.tool_home().join(name)
     }

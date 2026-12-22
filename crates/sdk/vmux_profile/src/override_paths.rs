@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use crate::platform::{Platform, ProfilePlatform};
 use crate::{BUILD_PROFILE, PlatformDataBase, Product, Profile, ProfilePaths, SessionEnvironment};
 
 struct ResolvedProfileData {
@@ -44,7 +45,7 @@ impl ResolvedProfileData {
                 cargo_test_isolated: true,
             };
         }
-        let base = PlatformDataBase(ProfilePaths::native_home()).resolve();
+        let base = PlatformDataBase(Platform::native_home()).resolve();
         let mut data = base.join(Product::data_name());
         if env_test {
             data = data.join("test");

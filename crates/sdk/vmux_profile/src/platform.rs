@@ -13,21 +13,27 @@ use crate::safe_storage::{SafeStorageContext, SafeStorageError};
 pub(crate) use linux::Platform;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::Platform;
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub(crate) use other::Platform;
+#[cfg(target_os = "windows")]
+pub(crate) use windows::Platform;
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod other;
 #[cfg(unix)]
 mod unix;
+#[cfg(target_os = "windows")]
+mod windows;
 
 pub(crate) type McpCredentialBackend = <Platform as McpCredentialPlatform>::Backend;
 
 pub(crate) trait ProfilePlatform {
+    fn native_home() -> PathBuf;
+
     fn data_base(home: PathBuf) -> PathBuf;
 
     fn remote_app_data_base() -> Option<PathBuf>;
@@ -88,7 +94,7 @@ pub(crate) trait ProfilePlatform {
         std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some())
     }
 
-    #[cfg(any(not(target_os = "macos"), test))]
+    #[cfg(any(not(any(target_os = "macos", target_os = "windows")), test))]
     fn write_restricted(path: &Path, bytes: &[u8]) -> Result<(), String> {
         let Some(parent) = path.parent() else {
             return Err("MCP credential path has no parent".to_string());

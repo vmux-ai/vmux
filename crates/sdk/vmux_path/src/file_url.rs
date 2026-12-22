@@ -1,5 +1,6 @@
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use crate::platform::{Host, PathPlatform};
 
 pub struct FileUrl<'a>(&'a str);
 
@@ -27,8 +28,7 @@ impl<'a> FileUrl<'a> {
         let decoded = percent_encoding::percent_decode_str(&raw)
             .decode_utf8()
             .ok()?;
-        let path = PathBuf::from(decoded.as_ref());
-        path.is_absolute().then_some(path)
+        Host::file_url_to_path(decoded.as_ref())
     }
 
     pub fn from_path(

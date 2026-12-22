@@ -43,12 +43,12 @@ impl Executable {
     }
 
     pub fn find(command: &str) -> Option<Self> {
-        if command.contains(std::path::MAIN_SEPARATOR) {
+        if command.contains('/') || command.contains('\\') {
             return Self::at(command);
         }
         Self::search_paths()
             .into_iter()
-            .map(|directory| directory.join(command))
+            .flat_map(|directory| Host::executable_candidates(&directory, command))
             .find(|path| Host::is_executable(path))
             .map(Self)
     }
