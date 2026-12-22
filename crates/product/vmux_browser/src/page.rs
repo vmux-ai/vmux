@@ -222,7 +222,7 @@ pub(crate) struct PageClock<'w> {
 }
 
 impl PageClock<'_> {
-    pub(crate) fn elapsed(&self) -> std::time::Duration {
+    pub(crate) fn uptime(&self) -> std::time::Duration {
         self.real_time
             .as_deref()
             .map(Time::elapsed)
@@ -254,7 +254,7 @@ fn respond_open_tasks(
     mut commands: Commands,
     mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
 ) {
-    let now = time.elapsed();
+    let now = time.uptime();
     for (entity, task, error, await_snapshot, has_deadline) in &tasks {
         let stack_entry = stacks.get(task.stack).ok();
         let current = stack_entry.is_some_and(|(navigation, _)| {

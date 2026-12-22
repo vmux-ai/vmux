@@ -53,7 +53,7 @@ fn drive(
     if pending.is_empty() {
         return;
     }
-    let now = time.elapsed();
+    let now = time.uptime();
     let instant_threshold = std::time::Duration::from_secs(2);
     let timeout_threshold = std::time::Duration::from_secs(10);
     for (entity, mut nav, deadline) in &mut pending {

@@ -49,7 +49,7 @@ fn handle_open_requests(
     mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
     mut commands: Commands,
 ) {
-    let now = time.elapsed();
+    let now = time.uptime();
     let mut restore_owners = bevy::ecs::entity::EntityHashMap::<Entity>::default();
     let mut split_groups: HashMap<PageOpenId, Vec<Entity>> = HashMap::new();
     for request in reader.read() {
