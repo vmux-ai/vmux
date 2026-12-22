@@ -36,7 +36,17 @@ fn toggle(
     if toggles.read().count().is_multiple_of(2) {
         return;
     }
-    let Some(mut window) = focused_or_first_window(&mut windows) else {
+    let mut target = None;
+    for window in &mut windows {
+        if window.focused {
+            target = Some(window);
+            break;
+        }
+        if target.is_none() {
+            target = Some(window);
+        }
+    }
+    let Some(mut window) = target else {
         return;
     };
     let is_fullscreen = matches!(
@@ -60,24 +70,20 @@ fn exit(
     if !should_exit {
         return;
     }
-    let Some(mut window) = focused_or_first_window(&mut windows) else {
-        return;
-    };
-    window.mode = WindowMode::Windowed;
-}
-
-#[cfg(not(all(target_os = "macos", feature = "native-glass")))]
-fn focused_or_first_window<'a>(windows: &'a mut Query<&mut Window>) -> Option<Mut<'a, Window>> {
     let mut target = None;
-    for window in windows.iter_mut() {
+    for window in &mut windows {
         if window.focused {
-            return Some(window);
+            target = Some(window);
+            break;
         }
         if target.is_none() {
             target = Some(window);
         }
     }
-    target
+    let Some(mut window) = target else {
+        return;
+    };
+    window.mode = WindowMode::Windowed;
 }
 
 #[cfg(not(all(target_os = "macos", feature = "native-glass")))]
