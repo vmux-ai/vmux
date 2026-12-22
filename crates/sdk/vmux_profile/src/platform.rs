@@ -61,6 +61,29 @@ pub(crate) trait ProfilePlatform {
 
     fn safe_storage_root_exists_silently() -> bool;
 
+    fn acquire_root_lock(directory: &Path) -> io::Result<File> {
+        let lock_dir = directory.parent().unwrap_or(directory);
+        std::fs::create_dir_all(lock_dir)?;
+        let lock_path = lock_dir.join(".safe-storage-root.lock");
+        let mut options = OpenOptions::new();
+        options.create(true).read(true).write(true).truncate(false);
+        Self::apply_nofollow_nonblock(&mut options);
+        let file = options.open(&lock_path)?;
+        if !file.metadata()?.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Vmux Safe Storage root lock is not a regular file",
+            ));
+        }
+        loop {
+            match file.lock() {
+                Ok(()) => return Ok(file),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
     fn directory_has_entries(path: &Path) -> bool {
         std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some())
     }

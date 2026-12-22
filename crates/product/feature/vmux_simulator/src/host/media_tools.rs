@@ -8,13 +8,17 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use image::{ImageFormat, Rgba, RgbaImage};
 use vmux_ecs::{JobWake, TaskPoll};
+use vmux_job::Job;
 
 use super::media::{MediaPathGenerator, SimulatorRecordingState};
+use super::media_jobs::{
+    CaptureScreenshotJob, ReadConsoleLogsJob, ReadMediaFileJob, SetAppearanceJob,
+    SetContentSizeJob, StartRecordingJob, StopRecordingJob, WriteMediaFileJob,
+};
 use super::{
     ActiveSimulatorView, Axe, SimulatorControlResponse, SimulatorDevice, SimulatorToolHandleSet,
     ViewSelector,
 };
-use crate::platform::{Host, SimulatorMediaPlatform};
 
 pub(super) struct SimulatorMediaToolsPlugin;
 
@@ -198,7 +202,12 @@ fn handle_record_tool(
                     continue;
                 }
             };
-            let result = Host::start_recording(&device.udid, &path).map(|child| {
+            let result = StartRecordingJob {
+                udid: device.udid.clone(),
+                output: path.clone(),
+            }
+            .run()
+            .map(|child| {
                 let saved = path.to_string_lossy().into_owned();
                 let handle = Arc::new(Mutex::new(Some(child)));
                 started_this_tick.insert(entity, (saved.clone(), Arc::clone(&handle)));
@@ -220,17 +229,18 @@ fn handle_record_tool(
         }) {
             stopped_this_tick.insert(entity);
             let child = handle.lock().ok().and_then(|mut guard| guard.take());
+            let stop_handle = Arc::new(Mutex::new(child));
             commands.entity(entity).remove::<SimulatorRecordingState>();
             let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
             commands.spawn(PendingMediaToolTask {
                 request_id: request.request_id,
                 task: IoTaskPool::get().spawn(async move {
-                    let result = match child {
-                        Some(mut child) => Host::stop_recording(&mut child)
-                            .and_then(|()| Host::verify_output(&PathBuf::from(&saved)))
-                            .map(|()| format!("recording saved: {saved}")),
-                        None => Err("simulator recording handle already closed".to_string()),
-                    };
+                    let result = StopRecordingJob {
+                        handle: stop_handle,
+                        verify_output: Some(PathBuf::from(&saved)),
+                    }
+                    .run()
+                    .map(|()| format!("recording saved: {saved}"));
                     if let Some(wake) = wake {
                         wake.wake();
                     }
@@ -301,12 +311,20 @@ fn handle_visual_diff_tool(
             request_id: request.request_id,
             task: IoTaskPool::get().spawn(async move {
                 let result = (|| {
-                    let baseline = Host::read_bytes(&baseline_path)?;
+                    let baseline = ReadMediaFileJob {
+                        path: baseline_path,
+                    }
+                    .run()?;
                     let current_bytes = if let Some(path) = current_path {
-                        Host::read_bytes(&path)?
+                        ReadMediaFileJob { path }.run()?
                     } else if let Some((device, axe)) = capture {
                         let temp = MediaPathGenerator::temp_file("diff-current", "png");
-                        let captured = Host::screenshot(&device, &axe, &temp);
+                        let captured = CaptureScreenshotJob {
+                            axe: axe.path,
+                            udid: device.udid,
+                            path: temp.clone(),
+                        }
+                        .run();
                         let _ = std::fs::remove_file(&temp);
                         captured?
                     } else {
@@ -320,7 +338,11 @@ fn handle_visual_diff_tool(
                     .compare()?;
                     let diff_path =
                         diff_output.unwrap_or_else(|| MediaPathGenerator::temp_file("diff", "png"));
-                    Host::write_bytes(&diff_path, &outcome.diff_png)?;
+                    WriteMediaFileJob {
+                        path: diff_path.clone(),
+                        bytes: outcome.diff_png,
+                    }
+                    .run()?;
                     Ok(format!(
                         "diff {:.2}% ({}/{} px, {}x{}) saved to {}",
                         f64::from(outcome.diff_ratio_bps) / 100.0,
@@ -366,8 +388,14 @@ fn handle_console_logs_tool(
         commands.spawn(PendingMediaToolTask {
             request_id: request.request_id,
             task: IoTaskPool::get().spawn(async move {
-                let result = Host::read_console_logs(&udid, seconds, filter.as_deref(), limit)
-                    .map(|lines| lines.join("\n"));
+                let result = ReadConsoleLogsJob {
+                    udid,
+                    seconds,
+                    filter,
+                    limit,
+                }
+                .run()
+                .map(|lines| lines.join("\n"));
                 if let Some(wake) = wake {
                     wake.wake();
                 }
@@ -405,7 +433,12 @@ fn handle_ui_config_tool(
                 let mut applied = Vec::new();
                 let mut err = None;
                 if let Some(appearance) = appearance {
-                    match Host::set_appearance(&udid, &appearance) {
+                    match (SetAppearanceJob {
+                        udid: udid.clone(),
+                        appearance: appearance.clone(),
+                    })
+                    .run()
+                    {
                         Ok(()) => applied.push(format!("appearance={appearance}")),
                         Err(message) => err = Some(message),
                     }
@@ -413,7 +446,12 @@ fn handle_ui_config_tool(
                 if err.is_none()
                     && let Some(content_size) = content_size
                 {
-                    match Host::set_content_size(&udid, &content_size) {
+                    match (SetContentSizeJob {
+                        udid,
+                        content_size: content_size.clone(),
+                    })
+                    .run()
+                    {
                         Ok(()) => applied.push(format!("content_size={content_size}")),
                         Err(message) => err = Some(message),
                     }

@@ -19,6 +19,7 @@ pub struct McpProxy {
     server: McpResolvedServer,
     relay: HttpRelay,
     workspace_root: Option<PathBuf>,
+    runtime: vmux_ecs::TokioRuntime,
 }
 
 impl McpProxy {
@@ -43,6 +44,7 @@ impl McpProxy {
             server,
             relay,
             workspace_root,
+            runtime: vmux_ecs::TokioRuntime::new(),
         })
     }
 
@@ -78,10 +80,11 @@ impl McpProxy {
                     args,
                     env,
                     cwd,
+                    runtime: self.runtime.handle.clone(),
                 }
                 .run()
             }
-            spec => stdio::RemoteStdioLoop::new(&self.relay, &spec).run(),
+            spec => stdio::RemoteStdioLoop::new(&self.relay, &spec, &self.runtime.handle).run(),
         }
     }
 
@@ -310,6 +313,7 @@ mod tests {
             data: Cursor::new(b"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}\n".to_vec()),
             wait_on_eof: Some(eof_rx),
         });
+        let runtime = vmux_ecs::TokioRuntime::new();
         SseStdioLoop::new(
             &relay,
             &sse_url,
@@ -317,6 +321,7 @@ mod tests {
             &BTreeMap::new(),
             None,
             &McpAuthSpec::OAuth { scopes: Vec::new() },
+            &runtime.handle,
         )
         .run(&mut input, Arc::clone(&output))
         .unwrap();
@@ -351,6 +356,7 @@ mod tests {
             &BTreeMap::new(),
             None,
             &McpAuthSpec::None,
+            &runtime.handle,
         )
         .run(&mut empty_in, out2)
         .unwrap_err();

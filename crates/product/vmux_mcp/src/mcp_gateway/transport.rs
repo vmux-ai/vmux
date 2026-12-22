@@ -17,7 +17,7 @@ use vmux_profile::{Profile, ProfilePaths};
 
 use crate::mcp_config::{McpAuthSpec, McpResolvedServer, McpServerSpec};
 use crate::mcp_proxy::McpProxy;
-use crate::proxy::{BlockingRuntime, JsonRpcIo, MAX_EVENT_BYTES, SseFramePump, SseStreamClient};
+use crate::proxy::{JsonRpcIo, MAX_EVENT_BYTES, SseFramePump, SseStreamClient};
 
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
 const CHANNEL_BOUND: usize = 64;
@@ -57,6 +57,7 @@ struct SpawnStdioMcp {
     args: Vec<String>,
     env: BTreeMap<String, String>,
     cwd: Option<PathBuf>,
+    runtime: tokio::runtime::Handle,
 }
 
 impl Job for SpawnStdioMcp {
@@ -83,7 +84,7 @@ impl Job for SpawnStdioMcp {
             .take()
             .ok_or("child stdout unavailable")?;
         let (sender, receiver) = bounded::<Value>(CHANNEL_BOUND);
-        BlockingRuntime::handle().spawn_blocking(move || {
+        self.runtime.spawn_blocking(move || {
             let io = JsonRpcIo {
                 max_bytes: MAX_EVENT_BYTES,
             };
@@ -136,6 +137,7 @@ impl StdioConnection {
         env: &BTreeMap<String, String>,
         cwd: Option<&str>,
         workspace_root: Option<&PathBuf>,
+        runtime: &tokio::runtime::Handle,
     ) -> Result<Self, String> {
         let resolved_cwd = cwd
             .map(str::trim)
@@ -151,6 +153,7 @@ impl StdioConnection {
             args: args.to_vec(),
             env: env.clone(),
             cwd: resolved_cwd,
+            runtime: runtime.clone(),
         }
         .run()
     }
@@ -249,6 +252,7 @@ struct SseConnector {
     header_env: BTreeMap<String, String>,
     bearer_env: Option<String>,
     auth: McpAuthSpec,
+    runtime: tokio::runtime::Handle,
 }
 
 impl SseConnector {
@@ -267,7 +271,7 @@ impl SseConnector {
             is_oauth,
             false,
         )?;
-        let mut response = sse.open(&client, &self.url, &initial)?;
+        let mut response = sse.open(&self.runtime, &client, &self.url, &initial)?;
         if response.status() == StatusCode::UNAUTHORIZED && is_oauth {
             let refreshed = relay.headers.build(
                 &self.url,
@@ -277,14 +281,13 @@ impl SseConnector {
                 true,
                 true,
             )?;
-            response = sse.open(&client, &self.url, &refreshed)?;
+            response = sse.open(&self.runtime, &client, &self.url, &refreshed)?;
         }
         if !response.status().is_success() {
             return Err(format!("MCP SSE stream failed ({})", response.status()));
         }
         let base_url = Url::parse(&self.url).map_err(|error| error.to_string())?;
-        let handle = BlockingRuntime::handle();
-        let (endpoint, leftover) = handle.block_on(async {
+        let (endpoint, leftover) = sse.block_on(&self.runtime, async {
             tokio::time::timeout(
                 RESPONSE_TIMEOUT,
                 sse.read_endpoint(&mut response, &base_url),
@@ -296,7 +299,7 @@ impl SseConnector {
             return Err("MCP SSE endpoint origin does not match server URL".to_string());
         }
         let (sender, receiver) = bounded(CHANNEL_BOUND);
-        let task = handle.spawn(
+        let task = self.runtime.spawn(
             SseFramePump {
                 max_bytes: MAX_EVENT_BYTES,
             }
@@ -340,6 +343,7 @@ impl SseConnection {
         profile: &Profile,
         paths: &ProfilePaths,
         workspace_root: Option<PathBuf>,
+        runtime: &tokio::runtime::Handle,
     ) -> Result<Self, String> {
         let McpServerSpec::Sse {
             url,
@@ -364,6 +368,7 @@ impl SseConnection {
             header_env: header_env.clone(),
             bearer_env: bearer_token_env_var.clone(),
             auth: auth.clone(),
+            runtime: runtime.clone(),
         }
         .open()
     }
@@ -418,6 +423,7 @@ impl ExternalConnection {
         paths: &ProfilePaths,
         workspace_root: Option<PathBuf>,
         init_id: u64,
+        runtime: &tokio::runtime::Handle,
     ) -> Result<Self, String> {
         let mut connection = match &server.spec {
             McpServerSpec::Stdio {
@@ -433,6 +439,7 @@ impl ExternalConnection {
                 env,
                 cwd.as_deref(),
                 workspace_root.as_ref(),
+                runtime,
             )?),
             McpServerSpec::Http { .. } => Self::Http(HttpConnection::from_spec(
                 server,
@@ -445,6 +452,7 @@ impl ExternalConnection {
                 profile,
                 paths,
                 workspace_root,
+                runtime,
             )?),
         };
         let init = json!({"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "vmux-mcp-gateway", "version": env!("CARGO_PKG_VERSION")}});

@@ -1,5 +1,3 @@
-use std::sync::Mutex;
-
 use ring::rand::SecureRandom;
 use zeroize::Zeroizing;
 
@@ -8,8 +6,6 @@ use crate::platform::{Platform, ProfilePlatform};
 
 const ROOT_HEADER: &[u8] = b"vmux-safe-storage-root-v1\0";
 const STATE_VERSION: &[u8] = b"1\n";
-
-static ROOT_IO: Mutex<()> = Mutex::new(());
 
 pub(super) struct RootKeyStore {
     context: SafeStorageContext,
@@ -49,7 +45,7 @@ impl RootKeyStore {
         if let Some(key) = cached.as_ref() {
             return Ok(key.duplicate());
         }
-        let _io = ROOT_IO.lock().map_err(|_| SafeStorageError::LockPoisoned)?;
+        let _io = Platform::acquire_root_lock(self.context.directory())?;
         if let Some(payload) = self.read_root(false)? {
             let key = RootKey::try_from(payload.as_slice())?;
             SafeStorageState::new(&self.context).write()?;
@@ -82,7 +78,7 @@ impl RootKeyStore {
         if let Some(key) = cached.as_ref() {
             return Ok(Some(key.duplicate()));
         }
-        let _io = ROOT_IO.lock().map_err(|_| SafeStorageError::LockPoisoned)?;
+        let _io = Platform::acquire_root_lock(self.context.directory())?;
         let Some(payload) = self.read_root(true)? else {
             if self.root_exists_silently() {
                 return Ok(None);

@@ -1,12 +1,12 @@
 use crate::SimulatorPlugin;
 use crate::event::{HardwareButton, SimulatorClipboardOperation, SimulatorUiState};
-use crate::platform::{Host, SimulatorMediaPlatform, SimulatorPlatform};
+use crate::platform::{Host, SimulatorPlatform};
 use crate::url::SimulatorRoute;
 use attachment::{AttachmentFailed, AttachmentSet, Attempt, Phase};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Commands, Query};
-pub(crate) use device::{AccessibilityTree, PngHeader};
+use device::PngHeader;
 pub use device::{Axe, SimulatorDevice};
 pub(crate) use input::{HidPrimitive, HidRequest};
 use stream::StreamServer;
@@ -15,6 +15,7 @@ use vmux_ecs::page::{HostedPage, PageReady};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{EntityTarget, PageMetadata, PipelinePlugin};
 use vmux_ecs::{UiState, UiStatePlugin, UiStateWrite};
+use vmux_job::Job;
 use vmux_layout::stack::{ComputeFocusSet, FocusedStack};
 use vmux_tool::ToolQueryAppExt;
 
@@ -24,6 +25,8 @@ mod core_simulator;
 mod device;
 mod input;
 mod media;
+mod media_jobs;
+mod media_logs;
 mod media_tools;
 mod stream;
 mod tool;
@@ -478,7 +481,12 @@ impl SimulatorScreenshot {
             request_id[2],
             request_id[3]
         ));
-        let png = Host::screenshot(device, axe, &path)?;
+        let png = media_jobs::CaptureScreenshotJob {
+            axe: axe.path.clone(),
+            udid: device.udid.clone(),
+            path: path.clone(),
+        }
+        .run()?;
         let (width, height) = Option::<(u32, u32)>::from(PngHeader(&png))
             .ok_or_else(|| "simulator screenshot is not a valid PNG".to_string())?;
         Ok(Self {

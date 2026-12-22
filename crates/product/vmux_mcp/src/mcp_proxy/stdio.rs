@@ -9,18 +9,27 @@ use vmux_http::StatusCode;
 use vmux_http::client::AsyncHttpClient;
 
 use crate::mcp_config::{McpAuthSpec, McpServerSpec};
-use crate::proxy::{BlockingRuntime, JsonRpcIo, MAX_EVENT_BYTES, SseFramePump, SseStreamClient};
+use crate::proxy::{JsonRpcIo, MAX_EVENT_BYTES, SseFramePump, SseStreamClient};
 
 use super::relay::HttpRelay;
 
 pub(super) struct RemoteStdioLoop<'a> {
     relay: &'a HttpRelay,
     spec: &'a McpServerSpec,
+    runtime: &'a tokio::runtime::Handle,
 }
 
 impl<'a> RemoteStdioLoop<'a> {
-    pub(super) fn new(relay: &'a HttpRelay, spec: &'a McpServerSpec) -> Self {
-        Self { relay, spec }
+    pub(super) fn new(
+        relay: &'a HttpRelay,
+        spec: &'a McpServerSpec,
+        runtime: &'a tokio::runtime::Handle,
+    ) -> Self {
+        Self {
+            relay,
+            spec,
+            runtime,
+        }
     }
 
     pub(super) fn run(&self) -> Result<(), String> {
@@ -62,6 +71,7 @@ impl<'a> RemoteStdioLoop<'a> {
                     header_env,
                     bearer_token_env_var.as_deref(),
                     auth,
+                    self.runtime,
                 )
                 .run(&mut reader, Arc::new(Mutex::new(std::io::stdout())))
             }
@@ -155,6 +165,7 @@ pub(super) struct SseStdioLoop<'a> {
     header_env: &'a BTreeMap<String, String>,
     bearer_env: Option<&'a str>,
     auth: &'a McpAuthSpec,
+    runtime: &'a tokio::runtime::Handle,
 }
 
 impl<'a> SseStdioLoop<'a> {
@@ -165,6 +176,7 @@ impl<'a> SseStdioLoop<'a> {
         header_env: &'a BTreeMap<String, String>,
         bearer_env: Option<&'a str>,
         auth: &'a McpAuthSpec,
+        runtime: &'a tokio::runtime::Handle,
     ) -> Self {
         Self {
             relay,
@@ -173,6 +185,7 @@ impl<'a> SseStdioLoop<'a> {
             header_env,
             bearer_env,
             auth,
+            runtime,
         }
     }
 
@@ -194,7 +207,7 @@ impl<'a> SseStdioLoop<'a> {
             is_oauth,
             false,
         )?;
-        let mut response = sse.open(&stream_client, self.url, &built)?;
+        let mut response = sse.open(self.runtime, &stream_client, self.url, &built)?;
         if response.status() == StatusCode::UNAUTHORIZED && is_oauth {
             let refreshed = self.relay.headers.build(
                 self.url,
@@ -204,14 +217,13 @@ impl<'a> SseStdioLoop<'a> {
                 true,
                 true,
             )?;
-            response = sse.open(&stream_client, self.url, &refreshed)?;
+            response = sse.open(self.runtime, &stream_client, self.url, &refreshed)?;
         }
         if !response.status().is_success() {
             return Err(format!("MCP SSE stream failed ({})", response.status()));
         }
         let base_url = Url::parse(self.url).map_err(|error| error.to_string())?;
-        let handle = BlockingRuntime::handle();
-        let (endpoint, leftover) = handle.block_on(async {
+        let (endpoint, leftover) = sse.block_on(self.runtime, async {
             tokio::time::timeout(
                 Duration::from_secs(60),
                 sse.read_endpoint(&mut response, &base_url),
@@ -223,14 +235,14 @@ impl<'a> SseStdioLoop<'a> {
             return Err("MCP SSE endpoint origin does not match server URL".to_string());
         }
         let (sender, receiver) = crossbeam_channel::bounded::<Value>(64);
-        let sse_task = handle.spawn(
+        let sse_task = self.runtime.spawn(
             SseFramePump {
                 max_bytes: MAX_EVENT_BYTES,
             }
             .pump(response, leftover, sender),
         );
         let sink = Arc::clone(&writer);
-        let writer_task = handle.spawn_blocking(move || {
+        let writer_task = self.runtime.spawn_blocking(move || {
             let io = JsonRpcIo {
                 max_bytes: MAX_EVENT_BYTES,
             };

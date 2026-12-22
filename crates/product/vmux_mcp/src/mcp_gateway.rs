@@ -54,6 +54,7 @@ struct GatewayConnections {
     connections: BTreeMap<String, ActiveConnection>,
     tool_cache: BTreeMap<String, CachedTools>,
     next_id: u64,
+    runtime: Option<vmux_ecs::TokioRuntime>,
 }
 
 impl GatewayConnections {
@@ -79,12 +80,18 @@ impl GatewayConnections {
                 self.connections.remove(&oldest);
             }
             let init_id = self.next_request_id();
+            let runtime = self
+                .runtime
+                .get_or_insert_with(vmux_ecs::TokioRuntime::new)
+                .handle
+                .clone();
             let connection = ExternalConnection::connect(
                 server,
                 &self.profile,
                 &self.paths,
                 workspace_root,
                 init_id,
+                &runtime,
             )?;
             self.connections.insert(
                 server.id.clone(),
@@ -381,9 +388,14 @@ impl McpGateway {
                     connections: BTreeMap::new(),
                     tool_cache: BTreeMap::new(),
                     next_id: 1,
+                    runtime: None,
                 },
             },
         }
+    }
+
+    pub(super) fn attach_runtime(&mut self, runtime: vmux_ecs::TokioRuntime) {
+        self.dispatcher.pool.runtime = Some(runtime);
     }
 
     pub fn qualify(server_id: &str, tool_name: &str) -> String {

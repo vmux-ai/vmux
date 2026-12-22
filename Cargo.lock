@@ -11760,6 +11760,7 @@ dependencies = [
  "vmux_ecs",
  "vmux_feature",
  "vmux_input",
+ "vmux_job",
  "vmux_layout",
  "vmux_page",
  "vmux_path",
