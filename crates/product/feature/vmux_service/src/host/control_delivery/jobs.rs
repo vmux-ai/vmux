@@ -1,7 +1,8 @@
-use bevy_ecs::prelude::Component;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+
+use bevy_ecs::prelude::Component;
 use vmux_api::control::{
     ControlHello, ControlReady, CredentialOffer, CredentialReply, CredentialWithdraw,
 };
@@ -11,7 +12,7 @@ use vmux_transport::SingleWorkerRuntime;
 use vmux_transport::service::ServiceConnection;
 use vmux_transport::service_peer::CodeRequirement;
 
-pub(crate) struct Connection {
+pub(super) struct Connection {
     service: ServiceConnection,
     runtime: SingleWorkerRuntime,
 }
@@ -39,11 +40,11 @@ impl Connection {
 
 #[derive(Clone, Component)]
 #[component(immutable)]
-pub(crate) struct Connect {
-    pub socket: PathBuf,
-    pub requirement: CodeRequirement,
-    pub uid: u32,
-    pub timeout: Duration,
+pub(super) struct Connect {
+    pub(super) socket: PathBuf,
+    pub(super) requirement: CodeRequirement,
+    pub(super) uid: u32,
+    pub(super) timeout: Duration,
 }
 
 impl Job for Connect {
@@ -70,10 +71,10 @@ impl Job for Connect {
 
 #[derive(Clone, Component)]
 #[component(immutable)]
-pub(crate) struct Hello {
-    pub connection: Arc<Connection>,
-    pub request: ControlHello,
-    pub timeout: Duration,
+pub(super) struct Hello {
+    pub(super) connection: Arc<Connection>,
+    pub(super) request: ControlHello,
+    pub(super) timeout: Duration,
 }
 
 impl Job for Hello {
@@ -96,10 +97,10 @@ impl Job for Hello {
 
 #[derive(Clone, Component)]
 #[component(immutable)]
-pub(crate) struct Offer {
-    pub connection: Arc<Connection>,
-    pub request: CredentialOffer,
-    pub timeout: Duration,
+pub(super) struct Offer {
+    pub(super) connection: Arc<Connection>,
+    pub(super) request: CredentialOffer,
+    pub(super) timeout: Duration,
 }
 
 impl Job for Offer {
@@ -122,10 +123,10 @@ impl Job for Offer {
 
 #[derive(Clone, Component)]
 #[component(immutable)]
-pub(crate) struct Withdraw {
-    pub connection: Arc<Connection>,
-    pub request: CredentialWithdraw,
-    pub timeout: Duration,
+pub(super) struct Withdraw {
+    pub(super) connection: Arc<Connection>,
+    pub(super) request: CredentialWithdraw,
+    pub(super) timeout: Duration,
 }
 
 impl Job for Withdraw {

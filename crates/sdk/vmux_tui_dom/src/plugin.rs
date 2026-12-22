@@ -2,9 +2,9 @@ use bevy_app::{App, Plugin};
 use vmux_ecs::{ScheduleExecutorPlugin, UiIpcPlugin};
 use vmux_flex::FlexPlugin;
 
-use crate::driver::terminal::TerminalOptions;
 use crate::render::TuiRenderPlugin;
 use crate::surface::TuiSurfacePlugin;
+use crate::terminal::TerminalOptions;
 use crate::terminal_plugin::{TuiConfig, TuiTerminalPlugin};
 
 pub struct TuiPlugin {

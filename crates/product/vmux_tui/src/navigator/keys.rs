@@ -1,8 +1,8 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Entity, Query};
 
-use crate::driver::io::TuiFs;
 use crate::input::CsiInput;
+use crate::platform::{Host, WorkspacePlatform};
 
 use super::actions::NavigatorNavigation;
 use super::browse::NavigatorListing;
@@ -87,7 +87,7 @@ impl NavigatorKeyInput<'_, '_> {
                 None
             }
             b'~' => {
-                nav.current_dir = TuiFs::home_dir();
+                nav.current_dir = Host::home_dir();
                 nav.filter.clear();
                 NavigatorNavigation::reload(&mut nav, None);
                 None

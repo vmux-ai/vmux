@@ -8,11 +8,11 @@ use vmux_feature::http::Endpoint;
 use vmux_feature::{InstallationScope, ReleaseProvider};
 use vmux_job::{JobOwner, JobOwnership, JobRequest, JobResult};
 
+use super::jobs::{Connect, Hello};
 use super::{
     Binding, Channel, Connected, ControlDeliveryTarget, Current, Delivery, HelloPending, Nonce,
     Pending, ReadyChannels, RetryAt, SessionApplySet, SessionSubmitSet,
 };
-use crate::driver::control_delivery::{Connect, Hello};
 
 pub(super) struct SessionPlugin;
 

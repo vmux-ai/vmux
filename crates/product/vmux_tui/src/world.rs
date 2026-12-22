@@ -39,7 +39,7 @@ use vmux_space::{
 };
 use vmux_terminal::{Terminal, TerminalPlugin, TerminalSettings};
 
-use crate::driver::io::TuiFs;
+use crate::platform::{Host, WorkspacePlatform};
 use crate::service::ServiceBridgePlugin;
 
 pub(crate) use projection::{LayoutProjection, TerminalProcessLookup};
@@ -392,10 +392,10 @@ fn apply_config(
     terminal_settings.confirm_close = false;
     let detected = if cfg!(target_os = "macos")
         && vmux_path::BoundedFile::read_following_symlinks(
-            TuiFs::home_dir().join("Library/Preferences/.GlobalPreferences.plist"),
+            Host::home_dir().join("Library/Preferences/.GlobalPreferences.plist"),
             1024 * 1024,
         )
-        .is_ok_and(|bytes| !TuiFs::plist_has_dark_style(&bytes))
+        .is_ok_and(|bytes| !Host::plist_has_dark_style(&bytes))
     {
         ResolvedScheme::Light
     } else {

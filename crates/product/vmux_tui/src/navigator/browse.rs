@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::driver::io::TuiFs;
+use crate::platform::{Host, WorkspacePlatform};
 use crate::render::SanitizedTerminalText;
 
 use super::{DirRow, FileNavigator};
@@ -66,7 +66,7 @@ impl NavigatorPreview {
             };
         };
         if *is_dir {
-            let children = TuiFs::list_dir(path, show_hidden);
+            let children = Host::list_dir(path, show_hidden);
             let lines = if children.is_empty() {
                 vec!["(empty directory)".to_owned()]
             } else {
@@ -89,7 +89,7 @@ impl NavigatorPreview {
             }
         } else {
             Self {
-                lines: TuiFs::read_preview(path, 48),
+                lines: Host::read_preview(path, 48),
                 is_dir: false,
             }
         }
@@ -110,10 +110,10 @@ impl NavigatorSnapshot {
         filter: &str,
         select_name: Option<&str>,
     ) -> Self {
-        let entries = TuiFs::list_dir(dir, show_hidden);
+        let entries = Host::list_dir(dir, show_hidden);
         let parent_entries = dir
             .parent()
-            .map(|p| TuiFs::list_dir(p, show_hidden))
+            .map(|p| Host::list_dir(p, show_hidden))
             .unwrap_or_default();
         let visible = NavigatorListing {
             filter,

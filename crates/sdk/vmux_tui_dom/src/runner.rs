@@ -5,7 +5,7 @@ use std::time::Duration;
 use bevy_app::{App, AppExit};
 use vmux_ecs::JobWake;
 
-use crate::driver::terminal::{TerminalDriver, TerminalError, TerminalOptions};
+use crate::terminal::{TerminalDriver, TerminalError, TerminalOptions};
 use crate::terminal_plugin::TuiAnimationActive;
 
 struct ChannelWaker(mpsc::SyncSender<()>);

@@ -6,7 +6,7 @@ use vmux_tui_dom::{
     TuiTerminalInput,
 };
 
-use crate::driver::page_host::TuiPageHostRunner;
+use crate::page_host::PageLaunch;
 use crate::workspace_tui::{
     CONTAINERS_PAGE_URL, EDITOR_PAGE_URL, EditorTuiInitRequest, KNOWLEDGE_PAGE_URL,
     KnowledgeTuiInitRequest, TASKS_PAGE_URL, TasksTuiInitRequest, WORKFLOWS_PAGE_URL,
@@ -46,8 +46,8 @@ fn editor_tui_edits_buffer_in_insert_mode_and_saves_to_disk() {
 
     let mut app = App::new();
     app.add_plugins(TuiPlugin::headless(100, 28));
-    let page = TuiPageHostRunner
-        .configure_page(&mut app, EDITOR_PAGE_URL, None, false)
+    let page = PageLaunch::for_test(EDITOR_PAGE_URL, None, false)
+        .configure(&mut app)
         .expect("editor page");
     app.world_mut().write_message(UiReceiveRaw::from_event(
         page,
@@ -88,8 +88,8 @@ fn editor_tui_normalizes_absolute_file_path_syncs_selection_and_hides_sidebar() 
 
     let mut app = App::new();
     app.add_plugins(TuiPlugin::headless(100, 28));
-    let page = TuiPageHostRunner
-        .configure_page(&mut app, EDITOR_PAGE_URL, None, false)
+    let page = PageLaunch::for_test(EDITOR_PAGE_URL, None, false)
+        .configure(&mut app)
         .expect("editor page");
     app.world_mut().write_message(UiReceiveRaw::from_event(
         page,
@@ -151,8 +151,8 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
 
     let mut k_app = App::new();
     k_app.add_plugins(TuiPlugin::headless(100, 28));
-    let k_page = TuiPageHostRunner
-        .configure_page(&mut k_app, KNOWLEDGE_PAGE_URL, None, false)
+    let k_page = PageLaunch::for_test(KNOWLEDGE_PAGE_URL, None, false)
+        .configure(&mut k_app)
         .expect("knowledge");
     k_app.world_mut().write_message(UiReceiveRaw::from_event(
         k_page,
@@ -171,8 +171,8 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
 
     let mut t_app = App::new();
     t_app.add_plugins(TuiPlugin::headless(100, 28));
-    let t_page = TuiPageHostRunner
-        .configure_page(&mut t_app, TASKS_PAGE_URL, None, false)
+    let t_page = PageLaunch::for_test(TASKS_PAGE_URL, None, false)
+        .configure(&mut t_app)
         .expect("tasks");
     t_app.world_mut().write_message(UiReceiveRaw::from_event(
         t_page,
@@ -195,8 +195,8 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
 
     let mut w_app = App::new();
     w_app.add_plugins(TuiPlugin::headless(100, 28));
-    let w_page = TuiPageHostRunner
-        .configure_page(&mut w_app, WORKFLOWS_PAGE_URL, None, false)
+    let w_page = PageLaunch::for_test(WORKFLOWS_PAGE_URL, None, false)
+        .configure(&mut w_app)
         .expect("workflows");
     w_app.world_mut().write_message(UiReceiveRaw::from_event(
         w_page,
@@ -213,8 +213,8 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
 
     let mut c_app = App::new();
     c_app.add_plugins(TuiPlugin::headless(100, 28));
-    TuiPageHostRunner
-        .configure_page(&mut c_app, CONTAINERS_PAGE_URL, None, false)
+    PageLaunch::for_test(CONTAINERS_PAGE_URL, None, false)
+        .configure(&mut c_app)
         .expect("containers");
     for _ in 0..4 {
         c_app.update();

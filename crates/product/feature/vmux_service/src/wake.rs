@@ -3,17 +3,6 @@ use std::task::Waker;
 
 use tokio::sync::mpsc;
 
-pub(crate) mod authorization;
-pub(crate) mod client_operation;
-pub(crate) mod control;
-pub(crate) mod control_delivery;
-pub(crate) mod file;
-pub(crate) mod handoff;
-pub(crate) mod inspect;
-pub(crate) mod pairing;
-pub(crate) mod server;
-pub(crate) mod service;
-
 pub(crate) struct ServiceWake(mpsc::UnboundedSender<()>);
 
 impl ServiceWake {

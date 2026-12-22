@@ -10,7 +10,7 @@ use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
 use vmux_tui_dom::prelude::*;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 
-use crate::driver::io::TuiFs;
+use crate::platform::{Host, WorkspacePlatform};
 
 use super::contract::{
     EncodedKey, TASKS_PAGE_URL, TasksTuiInitRequest, TasksTuiKeyRequest, TasksTuiUiState,
@@ -125,7 +125,7 @@ impl TaskStore<'_> {
 
     fn reload(&mut self) {
         let dir = self.tasks_dir();
-        let files = TuiFs::list_workspace_files(&dir, Some("md"));
+        let files = Host::list_workspace_files(&dir, Some("md"));
         let mut tasks = Vec::new();
         for rel in files {
             if let Ok(raw) =

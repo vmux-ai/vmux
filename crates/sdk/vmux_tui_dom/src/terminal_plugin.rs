@@ -3,10 +3,10 @@ use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
 use vmux_flex::{LayoutContext, PrimaryViewport};
 
-use crate::driver::terminal::{TerminalDriver, TerminalOptions};
 use crate::grid::{CellGrid, TuiHitMap};
 use crate::input::TuiTerminalInput;
 use crate::style::ColorProfile;
+use crate::terminal::{TerminalDriver, TerminalOptions};
 
 #[vmux_ecs::system_set]
 pub enum TuiInputSet {

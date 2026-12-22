@@ -1,51 +1,37 @@
-#[cfg(feature = "runtime")]
 use std::collections::VecDeque;
-#[cfg(feature = "runtime")]
 use std::fs;
-#[cfg(feature = "runtime")]
 use std::io;
-#[cfg(feature = "runtime")]
 use std::path::{Path, PathBuf};
-#[cfg(feature = "runtime")]
 use std::process::Command;
 
-#[cfg(feature = "runtime")]
 use vmux_acp::{AcpAgentConfig, AgentSettings};
-#[cfg(feature = "runtime")]
 use vmux_feature::settings::SettingsSection;
 
-#[cfg(feature = "runtime")]
-use crate::platform::{Host, TuiPlatform};
-#[cfg(feature = "runtime")]
+use super::{Host, TuiPlatform};
 use crate::render::SanitizedTerminalText;
-#[cfg(feature = "runtime")]
 use crate::start_tui::state::ConfiguredAgent;
 
-#[cfg(feature = "runtime")]
-pub(crate) struct TuiFs;
-
-#[cfg(feature = "runtime")]
-impl TuiFs {
-    pub(crate) fn ensure_dir(path: &Path) {
+pub(crate) trait WorkspacePlatform: TuiPlatform {
+    fn ensure_dir(path: &Path) {
         let _ = fs::create_dir_all(path);
     }
 
-    pub(crate) fn remove_dir(path: &Path) {
+    fn remove_dir(path: &Path) {
         let _ = fs::remove_dir_all(path);
     }
 
-    pub(crate) fn home_dir() -> PathBuf {
+    fn home_dir() -> PathBuf {
         std::env::var_os("HOME")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/"))
     }
 
-    pub(crate) fn is_dir(path: &Path) -> bool {
+    fn is_dir(path: &Path) -> bool {
         fs::metadata(path).is_ok_and(|meta| meta.is_dir())
     }
 
-    pub(crate) fn list_dir(path: &Path, show_hidden: bool) -> Vec<(String, PathBuf, bool)> {
+    fn list_dir(path: &Path, show_hidden: bool) -> Vec<(String, PathBuf, bool)> {
         let Ok(read_dir) = fs::read_dir(path) else {
             return Vec::new();
         };
@@ -69,10 +55,10 @@ impl TuiFs {
         entries
     }
 
-    pub(crate) fn read_preview(path: &Path, max_lines: usize) -> Vec<String> {
+    fn read_preview(path: &Path, max_lines: usize) -> Vec<String> {
         let mut options = fs::OpenOptions::new();
         options.read(true);
-        if !Host::prepare_preview_open(path, &mut options) {
+        if !Self::prepare_preview_open(path, &mut options) {
             return vec!["(special file)".to_owned()];
         }
         let Ok(mut file) = options.open(path) else {
@@ -100,11 +86,7 @@ impl TuiFs {
             .collect()
     }
 
-    pub(crate) fn login_shell() -> Option<String> {
-        Host::login_shell()
-    }
-
-    pub(crate) fn plist_has_dark_style(bytes: &[u8]) -> bool {
+    fn plist_has_dark_style(bytes: &[u8]) -> bool {
         const KEY: &[u8] = b"AppleInterfaceStyle";
         bytes.windows(KEY.len()).enumerate().any(|(idx, window)| {
             if window != KEY {
@@ -118,7 +100,7 @@ impl TuiFs {
         })
     }
 
-    pub(crate) fn git_branch(workspace: &Path) -> Option<String> {
+    fn git_branch(workspace: &Path) -> Option<String> {
         let mut current = Some(workspace);
         let mut head_path = None;
         while let Some(dir) = current {
@@ -158,7 +140,7 @@ impl TuiFs {
         (short.chars().count() == 7).then_some(short)
     }
 
-    pub(crate) fn load_agents() -> Vec<ConfiguredAgent> {
+    fn load_agents() -> Vec<ConfiguredAgent> {
         const MAX_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
         let settings_path = vmux_ecs::profile::ProfilePaths::current().settings();
         let settings = vmux_path::BoundedFile::read_following_symlinks_to_string(
@@ -191,11 +173,7 @@ impl TuiFs {
             .collect()
     }
 
-    pub(crate) fn list_filtered_workspace_files(
-        root: &Path,
-        query: &str,
-        limit: usize,
-    ) -> Vec<String> {
+    fn list_filtered_workspace_files(root: &Path, query: &str, limit: usize) -> Vec<String> {
         if limit == 0 || !root.is_dir() {
             return Vec::new();
         }
@@ -252,7 +230,7 @@ impl TuiFs {
         results
     }
 
-    pub(crate) fn list_workspace_files(root: &Path, ext_filter: Option<&str>) -> Vec<String> {
+    fn list_workspace_files(root: &Path, ext_filter: Option<&str>) -> Vec<String> {
         let mut results = Vec::new();
         let mut stack = vec![(root.to_path_buf(), 0usize)];
         while let Some((dir, depth)) = stack.pop() {
@@ -295,7 +273,7 @@ impl TuiFs {
         results
     }
 
-    pub(crate) fn validate_pipe_target(path: &Path) -> Result<(), String> {
+    fn validate_pipe_target(path: &Path) -> Result<(), String> {
         if let Ok(meta) = fs::symlink_metadata(path)
             && !meta.file_type().is_file()
             && !meta.file_type().is_symlink()
@@ -307,7 +285,7 @@ impl TuiFs {
         }
         let mut options = fs::OpenOptions::new();
         options.create(true).append(true);
-        Host::apply_pipe_open_flags(&mut options);
+        Self::apply_pipe_open_flags(&mut options);
         let file = options
             .open(path)
             .map_err(|error| format!("cannot open pipe-pane target {}: {error}", path.display()))?;
@@ -326,8 +304,7 @@ impl TuiFs {
         Ok(())
     }
 
-    pub(crate) fn list_docker_containers() -> Result<Vec<(String, String, String, String)>, String>
-    {
+    fn list_docker_containers() -> Result<Vec<(String, String, String, String)>, String> {
         let mut command = Command::new("docker");
         command.args([
             "ps",
@@ -364,7 +341,7 @@ impl TuiFs {
         Ok(rows)
     }
 
-    pub(crate) fn docker_container_logs(id: &str) -> String {
+    fn docker_container_logs(id: &str) -> String {
         let mut command = Command::new("docker");
         command.args(["logs", "--tail", "80", id]);
         match vmux_job::process::BoundedProcess::run_output(
@@ -388,21 +365,23 @@ impl TuiFs {
     }
 }
 
+impl WorkspacePlatform for Host {}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
 
-    use super::TuiFs;
+    use super::{Host, WorkspacePlatform};
 
     #[test]
     fn auto_light_mode_plist_key_does_not_falsely_report_dark() {
-        assert!(!TuiFs::plist_has_dark_style(
+        assert!(!Host::plist_has_dark_style(
             b"bplist00\x5f\x10\x28AppleInterfaceStyleSwitchesAutomatically\x09"
         ));
-        assert!(TuiFs::plist_has_dark_style(
+        assert!(Host::plist_has_dark_style(
             b"<key>AppleInterfaceStyle</key><string>Dark</string>"
         ));
-        assert!(TuiFs::plist_has_dark_style(
+        assert!(Host::plist_has_dark_style(
             b"bplist00\x5f\x10\x13AppleInterfaceStyle\x54Dark"
         ));
     }
@@ -417,7 +396,7 @@ mod tests {
             format!("ref: refs/heads/{}", "a".repeat(5000)),
         )
         .unwrap();
-        assert_eq!(TuiFs::git_branch(temp.path()), None);
+        assert_eq!(Host::git_branch(temp.path()), None);
     }
 
     #[cfg(unix)]
@@ -429,6 +408,6 @@ mod tests {
         let head = git_dir.join("HEAD");
         let c_head = std::ffi::CString::new(head.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_head.as_ptr(), 0o600) }, 0);
-        assert_eq!(TuiFs::git_branch(temp.path()), None);
+        assert_eq!(Host::git_branch(temp.path()), None);
     }
 }

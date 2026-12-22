@@ -17,9 +17,9 @@ use vmux_setting::state::SettingsUiState;
 use vmux_shortcut::PendingPrefix;
 use vmux_terminal::{PasteBuffer, PasteBufferContent};
 
-use crate::driver::terminal::{TerminalDriver, TerminalIo};
 use crate::input::TuiCopyModeState;
 use crate::navigator::FileNavigator;
+use crate::platform::{Host, TuiPlatform};
 #[cfg(test)]
 use crate::session::PaneDragTarget;
 use crate::session::{
@@ -27,6 +27,7 @@ use crate::session::{
     SidebarResizeDrag, SpacePickerModal, TreePickerModal, TuiDisplay,
 };
 use crate::settings::SettingsModal;
+use crate::terminal::TerminalDriver;
 #[cfg(test)]
 use crate::theme::{BarPosition, Theme, ThemePreset};
 #[cfg(test)]
@@ -323,7 +324,7 @@ fn flush(
     };
     for mut frame in &mut frames {
         if frame.pending_flush {
-            TerminalIo::write_frame(frame.full_clear, &frame.content);
+            Host::write_frame(frame.full_clear, &frame.content);
             frame.full_clear = false;
             frame.pending_flush = false;
         }

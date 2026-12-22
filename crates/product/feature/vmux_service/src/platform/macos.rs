@@ -14,10 +14,10 @@ use super::ServicePlatform;
 use super::unix::{AuthFileLock, RawStdinGuard, UnixHost, UnixServicePlatform};
 use crate::bundle::{AppBundle, EMBEDDED_AGENT_PLIST};
 use crate::cleanup::LegacyRegistrations;
-use crate::driver::service::ServiceFsIo;
 use crate::pairing::PreparedPairing;
 use crate::registry::{Backend, RegistrationError, RegistrationStep};
 use crate::sm_app_service::{AgentService, MainAppService};
+use crate::storage::service::ServiceFsIo;
 use crate::{
     DaemonBinary, LaunchAgent, RemoteAuthorizationStore, RemoteAuthorizationStoreIo,
     RemoteExposureIo, RemotePaths,

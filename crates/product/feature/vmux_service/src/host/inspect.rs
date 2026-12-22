@@ -2,8 +2,9 @@ use std::sync::Arc;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 use vmux_api::inspect::{InspectRemoteRequest, InspectRemoteResponse};
+use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_ecs::service::{Protocols, Register, Wake};
 use vmux_inspect::{
     InspectEntityRequest, InspectEntityResponse, InspectGraphRequest, InspectGraphResponse,
@@ -13,9 +14,10 @@ use vmux_inspect::{
     InspectTraceControlRequest, InspectTraceControlResponse, InspectTraceQueryRequest,
     InspectTraceQueryResponse, InspectWorldRequest, InspectWorldResponse, RuntimeIdentity,
 };
+use vmux_transport::service::{RemoteFuture, ServiceProtocolConnection, ServiceProtocolDriver};
+use vmux_transport::service_peer::LocalPeer;
 
 use super::server::Daemon;
-use crate::driver::inspect::{InspectDriver, InspectInbox};
 
 pub(super) struct DaemonInspectPlugin;
 
@@ -46,6 +48,105 @@ impl Plugin for DaemonInspectPlugin {
                 )
                     .after(InspectProbeUpdateSet),
             );
+    }
+}
+
+struct InspectInput {
+    payload_json: String,
+    reply: oneshot::Sender<(Option<String>, Option<String>)>,
+}
+
+#[derive(Component)]
+struct InspectInbox(mpsc::Receiver<InspectInput>);
+
+#[derive(Clone)]
+struct InspectDriver {
+    tx: mpsc::Sender<InspectInput>,
+    wake: mpsc::UnboundedSender<()>,
+}
+
+impl InspectDriver {
+    fn new(wake: mpsc::UnboundedSender<()>) -> (Self, InspectInbox) {
+        let (tx, rx) = mpsc::channel(32);
+        (Self { tx, wake }, InspectInbox(rx))
+    }
+}
+
+impl ServiceProtocolDriver for InspectDriver {
+    fn connect_local(
+        &self,
+        _client: u64,
+        _peer: &LocalPeer,
+        _admitted: bool,
+        outbound: mpsc::UnboundedSender<ServiceMessage>,
+    ) -> Box<dyn ServiceProtocolConnection> {
+        Box::new(InspectConnection {
+            local: true,
+            driver: self.clone(),
+            outbound,
+        })
+    }
+
+    fn connect(
+        &self,
+        outbound: mpsc::UnboundedSender<ServiceMessage>,
+    ) -> Box<dyn ServiceProtocolConnection> {
+        Box::new(InspectConnection {
+            local: false,
+            driver: self.clone(),
+            outbound,
+        })
+    }
+}
+
+struct InspectConnection {
+    local: bool,
+    driver: InspectDriver,
+    outbound: mpsc::UnboundedSender<ServiceMessage>,
+}
+
+impl ServiceProtocolConnection for InspectConnection {
+    fn dispatch(&mut self, message: ClientMessage) -> RemoteFuture<'_, Result<(), ClientMessage>> {
+        Box::pin(async move {
+            match message {
+                ClientMessage::InspectRequest {
+                    correlation_id,
+                    payload_json,
+                } => {
+                    if !self.local {
+                        let _ = self.outbound.send(ServiceMessage::InspectResponse {
+                            correlation_id,
+                            payload_json: None,
+                            error: Some("service inspection requires local IPC".to_string()),
+                        });
+                        return Ok(());
+                    }
+                    let (reply, result) = oneshot::channel();
+                    let input = InspectInput {
+                        payload_json,
+                        reply,
+                    };
+                    if self.driver.tx.send(input).await.is_ok() {
+                        let _ = self.driver.wake.send(());
+                        if let Ok((payload_json, error)) = result.await {
+                            let _ = self.outbound.send(ServiceMessage::InspectResponse {
+                                correlation_id,
+                                payload_json,
+                                error,
+                            });
+                        }
+                    } else {
+                        let _ = self.outbound.send(ServiceMessage::InspectResponse {
+                            correlation_id,
+                            payload_json: None,
+                            error: Some("service inspect queue unavailable".to_string()),
+                        });
+                    }
+                }
+                other => return Err(other),
+            }
+            Ok(())
+        })
     }
 }
 
@@ -288,13 +389,13 @@ mod tests {
 
         let (reply_a, recv_a) = oneshot::channel();
         let (reply_b, recv_b) = oneshot::channel();
-        tx.send(crate::driver::inspect::InspectInput {
+        tx.send(InspectInput {
             payload_json: serde_json::to_string(&InspectRemoteRequest::Runtimes).unwrap(),
             reply: reply_a,
         })
         .await
         .unwrap();
-        tx.send(crate::driver::inspect::InspectInput {
+        tx.send(InspectInput {
             payload_json: serde_json::to_string(&InspectRemoteRequest::Graph).unwrap(),
             reply: reply_b,
         })

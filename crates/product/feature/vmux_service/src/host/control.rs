@@ -13,10 +13,11 @@ use vmux_feature::{InstallationScope, ReleaseProvider, Set};
 
 use super::peer::{ClientPeer, DesktopPeer, TrustedDesktop};
 use super::server::{Client, Daemon};
-use crate::driver::control::{Driver, Inbox};
+use bridge::{Driver, Inbox};
 use operation::OperationPlugin;
 use reply::ReplyPlugin;
 
+mod bridge;
 mod operation;
 mod reply;
 #[cfg(all(test, target_os = "macos"))]

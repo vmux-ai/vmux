@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub use crate::driver::theme_store::ThemeStore;
+pub use crate::storage::theme::ThemeStore;
 pub use color::{Palette, Rgb};
 
 mod ansi;

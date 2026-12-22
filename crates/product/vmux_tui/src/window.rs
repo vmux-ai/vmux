@@ -11,13 +11,14 @@ use vmux_ecs::agent::{
 };
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 
-use crate::driver::tui_raster::TuiWindowPresenter;
+use crate::platform::{Host, TuiPlatform};
 use crate::{AgentTuiWindowOpen, ThemePreset, TuiWindowHost, TuiWindowHostMut};
 use input::{TuiPointerState, TuiWindowInputPlugin};
 use raster::{
     BASE_FONT_PT, TuiCellMetrics, TuiFramebuffer, TuiGlyphAtlas, TuiGridDims, TuiGridRenderer,
 };
 
+mod font;
 mod input;
 mod raster;
 
@@ -164,7 +165,7 @@ fn tick(
                 phys_h as usize,
                 &mut framebuffer.pixels,
             );
-            if TuiWindowPresenter.present(
+            if Host::present_window(
                 window_entity,
                 phys_w as usize,
                 phys_h as usize,

@@ -8,12 +8,12 @@ use vmux_ecs::profile::{Profile, ProfilePaths};
 use vmux_ecs::store::{AutoSave, StorePath, WorkspaceSaveRequest, WorkspaceStore};
 use vmux_layout::space::Space;
 
-use crate::driver::io::TuiFs;
-use crate::driver::page_host::TuiPageHostRunner;
-use crate::driver::service::ServiceDriver;
-use crate::driver::terminal::{TerminalDriver, TerminalIo};
+use crate::page_host::PageLaunch;
+use crate::platform::{Host, TuiPlatform, WorkspacePlatform};
+use crate::service::bridge::TuiWindowRequest;
 use crate::session::{TuiDisplay, TuiSessionPlugin};
 use crate::start_tui::StartInitRequest;
+use crate::terminal::TerminalDriver;
 use crate::theme::{Theme, ThemePreset, ThemeStore};
 use crate::world::{DesktopConfig, TuiRuntimePlugin};
 
@@ -53,10 +53,10 @@ fn handle_interactive(
         let saved_theme = ThemeStore::load_explicit();
         let mut explicit_theme = saved_theme.is_some();
         let mut theme = saved_theme.unwrap_or_default();
-        let color = TerminalIo::supports_color();
+        let color = Host::supports_color();
         if CliInvocationOps(invocation).flag("list-themes") {
             let output = Theme::new(theme, color).theme_list(theme);
-            TerminalIo::write_stdout(&output);
+            Host::write_stdout(&output);
             commands.entity(entity).insert(CliResult::default());
             continue;
         }
@@ -75,13 +75,13 @@ fn handle_interactive(
             }
             theme = preset;
             explicit_theme = true;
-            if !TerminalIo::is_tty() {
-                TerminalIo::write_stdout(&format!("CLI TUI theme set to {}\n", preset.id()));
+            if !Host::is_tty() {
+                Host::write_stdout(&format!("CLI TUI theme set to {}\n", preset.id()));
                 commands.entity(entity).insert(CliResult::default());
                 continue;
             }
         }
-        if !TerminalIo::is_tty() {
+        if !Host::is_tty() {
             commands.entity(entity).insert(CliResult(Err(
                 "Interactive TUI requires a terminal (TTY); run explicit subcommands like vmux desktop, vmux build, or vmux cache status".into(),
             )));
@@ -89,7 +89,12 @@ fn handle_interactive(
         }
         if env::var_os("VMUX_PROCESS_ID").is_some()
             && !CliInvocationOps(invocation).flag("inline")
-            && ServiceDriver::request_open_tui_window(&cwd, explicit_theme.then_some(theme)).is_ok()
+            && (TuiWindowRequest {
+                cwd: cwd.clone(),
+                theme: explicit_theme.then_some(theme),
+            })
+            .send()
+            .is_ok()
         {
             commands.entity(entity).insert(CliResult::default());
             continue;
@@ -122,17 +127,17 @@ fn handle_start(
             Err(error) => CliResult(Err(error)),
             Ok(init) => {
                 let ops = CliInvocationOps(invocation);
-                if is_tui && !TerminalIo::is_tty() {
+                if is_tui && !Host::is_tty() {
                     CliResult(Err(
                         "vmux tui start requires a terminal (TTY); use vmux start for non-interactive CLI mode"
                             .into(),
                     ))
-                } else if !is_tui && !TerminalIo::is_tty() && !ops.flag("interactive") {
+                } else if !is_tui && !Host::is_tty() && !ops.flag("interactive") {
                     let summary = StartCliSummary(&init).format();
-                    TerminalIo::write_stdout(&summary);
+                    Host::write_stdout(&summary);
                     CliResult::default()
                 } else {
-                    TuiPageHostRunner::run_start_with_init(init, !ops.flag("no-mouse"))
+                    PageLaunch::start(init, !ops.flag("no-mouse")).run()
                 }
             }
         };
@@ -146,15 +151,22 @@ fn handle_pages(
 ) {
     for (entity, invocation) in &invocations {
         let result = match invocation.command.as_str() {
-            "dx.tui.git" => TuiPageHostRunner::run_git(invocation),
-            "dx.tui.edit" => match TuiPageHostRunner::resolve_workspace_path(invocation) {
-                Ok(path) => TuiPageHostRunner::run_open_url(
-                    &format!("file://{path}"),
-                    !CliInvocationOps(invocation).flag("no-mouse"),
-                ),
+            "dx.tui.git" => match PageLaunch::from_git(invocation) {
+                Ok(launch) => launch.run(),
                 Err(error) => CliResult(Err(error)),
             },
-            "dx.tui.open" => TuiPageHostRunner::run_open(invocation),
+            "dx.tui.edit" => match PageLaunch::resolve_workspace(invocation) {
+                Ok(path) => PageLaunch::open_url(
+                    format!("file://{path}"),
+                    !CliInvocationOps(invocation).flag("no-mouse"),
+                )
+                .run(),
+                Err(error) => CliResult(Err(error)),
+            },
+            "dx.tui.open" => match PageLaunch::from_open(invocation) {
+                Ok(launch) => launch.run(),
+                Err(error) => CliResult(Err(error)),
+            },
             _ => continue,
         };
         commands.entity(entity).insert(result);
@@ -165,7 +177,7 @@ impl TryFrom<&CliInvocation> for StartInitRequest {
     type Error = String;
 
     fn try_from(invocation: &CliInvocation) -> Result<Self, Self::Error> {
-        let workspace = TuiPageHostRunner::resolve_workspace_path(invocation)?;
+        let workspace = PageLaunch::resolve_workspace(invocation)?;
         let ops = CliInvocationOps(invocation);
         let prompt_parts = ops.values("prompt");
         let initial_prompt = (!prompt_parts.is_empty()).then(|| prompt_parts.join(" "));
@@ -226,11 +238,11 @@ impl TuiSessionLaunch {
             explicit_theme,
             color,
         } = self;
-        let (cols, rows) = TerminalIo::size();
+        let (cols, rows) = Host::terminal_size();
         let store_dir = ProfilePaths::for_profile(config.profile.clone())
             .profile()
             .join("tui");
-        TuiFs::ensure_dir(&store_dir);
+        Host::ensure_dir(&store_dir);
         let bar_position = ThemeStore::load_bar_position();
         let sidebar_width = ThemeStore::load_sidebar_width();
         let mut app = App::new();

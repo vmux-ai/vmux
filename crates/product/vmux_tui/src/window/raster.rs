@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::driver::tui_raster::TuiMonoFont;
+use super::font::TuiMonoFont;
 use crate::{Rgb, TuiCell, TuiGrid};
 
 pub(super) const BASE_FONT_PT: f32 = 13.5;

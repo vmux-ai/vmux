@@ -7,7 +7,7 @@ use std::task::Waker;
 use super::OpenedTerminal;
 use super::TuiDomPlatform;
 #[cfg(feature = "dom")]
-use crate::driver::terminal::{TerminalError, TerminalOptions};
+use crate::terminal::{TerminalError, TerminalOptions};
 
 pub(crate) struct Host;
 

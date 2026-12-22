@@ -4,7 +4,7 @@ use dioxus_core::ElementId;
 use unicode_segmentation::UnicodeSegmentation;
 use vmux_flex::ComputedNode;
 
-use crate::driver::dom::{TuiDomNode, TuiDomTree};
+use crate::dom::{TuiDomNode, TuiDomTree};
 use crate::elements::NodeKind;
 use crate::grid::{CellGrid, CellGridOps, CellRect, GridLayout, HitRegion, TextCells, TuiHitMap};
 use crate::style::{BorderStyle, CellStyle, Color, Overflow, TextWrap};

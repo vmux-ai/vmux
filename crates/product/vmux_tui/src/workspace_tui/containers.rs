@@ -8,7 +8,7 @@ use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
 use vmux_tui_dom::prelude::*;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 
-use crate::driver::io::TuiFs;
+use crate::platform::{Host, WorkspacePlatform};
 
 use super::contract::{
     CONTAINERS_PAGE_URL, ContainersTuiInitRequest, ContainersTuiKeyRequest, ContainersTuiUiState,
@@ -114,7 +114,7 @@ struct ContainerPoller<'a>(&'a mut ContainersTuiUiState);
 
 impl ContainerPoller<'_> {
     fn refresh(&mut self) {
-        match TuiFs::list_docker_containers() {
+        match Host::list_docker_containers() {
             Ok(rows) => {
                 self.0.containers = rows
                     .into_iter()
@@ -145,7 +145,7 @@ impl ContainerPoller<'_> {
             self.0.logs.clear();
             return;
         };
-        self.0.logs = TuiFs::docker_container_logs(&row.id)
+        self.0.logs = Host::docker_container_logs(&row.id)
             .lines()
             .map(str::to_owned)
             .collect();

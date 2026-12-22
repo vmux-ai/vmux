@@ -15,10 +15,12 @@ pub(crate) use macos::{Host, MacosServicePlatform};
 use crate::DaemonBinary;
 use crate::registry::{Backend, RegistrationError};
 
+pub(crate) mod connection;
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod fallback;
 #[cfg(target_os = "linux")]
 mod linux;
+pub(crate) mod listener;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(any(target_os = "macos", target_os = "linux"))]

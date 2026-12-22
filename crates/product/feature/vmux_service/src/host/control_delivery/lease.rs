@@ -6,11 +6,11 @@ use vmux_api::control::{CredentialOffer, CredentialWithdraw};
 use vmux_ecs::{JobWake, Operation};
 use vmux_job::{JobOwner, JobOwnership, JobRequest, JobResult};
 
+use super::jobs::{Offer, Withdraw};
 use super::{
     Binding, Captured, Channel, Connected, Current, Delivery, LeaseApplySet, LeaseSubmitSet, Nonce,
     Pending, ReadyChannels, RetryAt,
 };
-use crate::driver::control_delivery::{Offer, Withdraw};
 
 pub(super) struct LeasePlugin;
 

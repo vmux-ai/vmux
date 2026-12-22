@@ -322,13 +322,13 @@ impl StatusInfo {
     }
 
     fn pid() -> Option<i32> {
-        crate::driver::service::ServiceFsIo::read_to_string(&ServicePaths::current().pid())
+        crate::storage::service::ServiceFsIo::read_to_string(&ServicePaths::current().pid())
             .ok()
             .and_then(|value| value.trim().parse().ok())
     }
 
     fn identity_short() -> Option<String> {
-        crate::driver::service::ServiceFsIo::read_to_string(&ServicePaths::current().identity())
+        crate::storage::service::ServiceFsIo::read_to_string(&ServicePaths::current().identity())
             .ok()
             .map(|value| {
                 let mut hash: u64 = 5381;

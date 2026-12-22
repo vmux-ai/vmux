@@ -7,16 +7,16 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Generation, GenerationPlugin};
 use vmux_transport::DeviceId;
 
-use crate::driver::ServiceWake;
-pub use crate::driver::authorization::{
-    AccountRelayCredential, AccountRelayCredentialIo, AuthorizationOutcome, AuthorizedDevice,
-    RemoteAuthorizationStore, RemoteAuthorizationStoreIo,
-};
-use crate::driver::authorization::{
+use crate::storage::authorization::{
     AuthenticateDevice, AuthorizationFile, PairDevice, ResetAuthorization, RevalidateAuthorization,
     RevokeAuthorization, StoredAuthorizations, StoredDevice, Token, TokenHash,
 };
-pub(crate) use crate::driver::authorization::{RemoteAuthorizationClient, RemoteAuthorizations};
+pub use crate::storage::authorization::{
+    AuthorizationOutcome, AuthorizedDevice, RemoteAuthorizationStore, RemoteAuthorizationStoreIo,
+};
+pub(crate) use crate::storage::authorization::{RemoteAuthorizationClient, RemoteAuthorizations};
+pub use crate::storage::credential::{AccountRelayCredential, AccountRelayCredentialIo};
+use crate::wake::ServiceWake;
 
 pub struct RemoteAuthorizationPlugin;
 

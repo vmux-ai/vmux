@@ -11,7 +11,8 @@ use vmux_process::{ProcessRuntime, ProcessRuntimeHandle};
 
 pub use super::peer::TrustedDesktop;
 use super::peer::{ClientPeer, DesktopPeer, PendingClient};
-use crate::driver::server::{Connection, ConnectionRuntime, Listener as ListenerDriver};
+use crate::platform::connection::{Connection, ConnectionRuntime};
+use crate::platform::listener::Listener as ListenerDriver;
 use crate::platform::{Host, ServicePlatform};
 use crate::remote::authorization::AuthorizationChannels;
 use crate::remote::client_operation::ClientOperations;

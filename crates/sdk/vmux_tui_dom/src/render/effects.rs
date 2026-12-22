@@ -3,7 +3,7 @@ use bevy_ecs::system::SystemParam;
 use dioxus_core::ElementId;
 use vmux_flex::ComputedNode;
 
-use crate::driver::dom::{TuiDom, TuiDomMut, TuiEffect};
+use crate::dom::{TuiDom, TuiDomMut, TuiEffect};
 use crate::elements::NodeKind;
 use crate::grid::CellRect;
 
