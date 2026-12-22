@@ -9,17 +9,21 @@ use std::path::Path;
 pub(crate) use linux::Platform;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::Platform;
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub(crate) use other::Platform;
+#[cfg(target_os = "windows")]
+pub(crate) use windows::Platform;
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod other;
 #[cfg(all(unix, feature = "runtime"))]
 mod unix;
+#[cfg(target_os = "windows")]
+mod windows;
 
 pub(crate) trait CliPlatform {
     #[cfg(feature = "runtime")]
