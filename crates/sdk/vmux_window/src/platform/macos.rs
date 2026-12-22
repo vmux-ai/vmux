@@ -3,7 +3,16 @@ use std::future::Future;
 #[cfg(feature = "relaunch")]
 use std::path::Path;
 
-#[cfg(all(feature = "native", feature = "menu-native"))]
+#[cfg(all(
+    feature = "native",
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        feature = "menu-native",
+    )
+))]
 use bevy_ecs::entity::Entity;
 #[cfg(feature = "notify")]
 use block2::RcBlock;
@@ -27,6 +36,19 @@ use vmux_ecs::channel::MessageSender;
 #[cfg(feature = "notify")]
 use vmux_ecs::notify::OsNotify;
 
+#[cfg(any(feature = "relaunch", feature = "shutdown-signal"))]
+use super::unix::UnixPlatform;
+#[cfg(all(
+    feature = "native",
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        feature = "menu-native",
+    )
+))]
+use super::{BackdropOutcome, WindowBackdropConfig, WindowGlassStyle};
 #[cfg(any(
     feature = "notify",
     feature = "relaunch",
@@ -34,9 +56,7 @@ use vmux_ecs::notify::OsNotify;
     feature = "tray",
     all(feature = "native", feature = "menu-native"),
 ))]
-use super::WindowPlatform;
-#[cfg(any(feature = "relaunch", feature = "shutdown-signal"))]
-use super::unix::UnixPlatform;
+use super::{SystemAppearance, WindowPlatform};
 #[cfg(feature = "shutdown-signal")]
 use crate::shutdown_signal::ShutdownRequested;
 
@@ -181,5 +201,23 @@ impl WindowPlatform for Platform {
     #[cfg(all(feature = "native", feature = "menu-native"))]
     fn native_menu_window_handle(_window_entity: Entity) -> Option<isize> {
         None
+    }
+
+    fn detect_system_appearance() -> SystemAppearance {
+        SystemAppearance::Unknown
+    }
+
+    #[cfg(feature = "native")]
+    fn apply_window_backdrop(
+        _window_entity: Entity,
+        config: WindowBackdropConfig,
+    ) -> BackdropOutcome {
+        if config.style == WindowGlassStyle::None {
+            BackdropOutcome::SolidFallback
+        } else if cfg!(feature = "macos-glass") {
+            BackdropOutcome::Applied
+        } else {
+            BackdropOutcome::SolidFallback
+        }
     }
 }

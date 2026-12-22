@@ -1,23 +1,114 @@
-#[cfg(feature = "shutdown-signal")]
+#[cfg(all(target_os = "windows", feature = "shutdown-signal"))]
 use std::future::Future;
-#[cfg(feature = "relaunch")]
+#[cfg(all(target_os = "windows", feature = "relaunch"))]
 use std::path::Path;
 
-#[cfg(all(feature = "native", feature = "menu-native"))]
+#[cfg(all(
+    target_os = "windows",
+    feature = "native",
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        feature = "menu-native",
+    )
+))]
 use bevy_ecs::entity::Entity;
-#[cfg(feature = "tray")]
+#[cfg(all(target_os = "windows", feature = "tray"))]
 use tray_icon::{Icon, TrayIcon};
-#[cfg(feature = "shutdown-signal")]
+#[cfg(all(target_os = "windows", feature = "shutdown-signal"))]
 use vmux_ecs::channel::MessageSender;
-#[cfg(feature = "notify")]
+#[cfg(all(target_os = "windows", feature = "notify"))]
 use vmux_ecs::notify::OsNotify;
 
-use super::WindowPlatform;
-#[cfg(feature = "shutdown-signal")]
+#[cfg(all(
+    target_os = "windows",
+    feature = "native",
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        feature = "menu-native",
+    )
+))]
+use super::{BackdropOutcome, WindowBackdropConfig};
+#[cfg(all(
+    target_os = "windows",
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        all(feature = "native", feature = "menu-native"),
+    )
+))]
+use super::{SystemAppearance, WindowPlatform};
+#[cfg(all(target_os = "windows", feature = "shutdown-signal"))]
 use crate::shutdown_signal::ShutdownRequested;
+#[cfg(all(
+    target_os = "windows",
+    feature = "native",
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        feature = "menu-native",
+    )
+))]
+use backdrop::{ColorRef, DwmBackdropPlan, WindowsBackdropInput};
+#[cfg(all(
+    target_os = "windows",
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        all(feature = "native", feature = "menu-native"),
+    )
+))]
+use dwm::PersonalizeRegistry;
+#[cfg(all(
+    target_os = "windows",
+    feature = "native",
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        feature = "menu-native",
+    )
+))]
+use dwm::{OsVersionInfoW, Win32Window};
 
+pub(crate) mod backdrop;
+#[cfg(target_os = "windows")]
+mod dwm;
+
+#[cfg(all(
+    target_os = "windows",
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        all(feature = "native", feature = "menu-native"),
+    )
+))]
 pub(crate) struct Platform;
 
+#[cfg(all(
+    target_os = "windows",
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        all(feature = "native", feature = "menu-native"),
+    )
+))]
 impl WindowPlatform for Platform {
     #[cfg(feature = "notify")]
     fn request_notification_auth() {}
@@ -86,13 +177,26 @@ impl WindowPlatform for Platform {
 
     #[cfg(all(feature = "native", feature = "menu-native"))]
     fn native_menu_window_handle(window_entity: Entity) -> Option<isize> {
-        bevy_winit::WINIT_WINDOWS.with_borrow(|windows| {
-            let window = windows.get_window(window_entity)?;
-            let handle = raw_window_handle::HasWindowHandle::window_handle(&**window).ok()?;
-            match handle.as_raw() {
-                raw_window_handle::RawWindowHandle::Win32(win32) => Some(win32.hwnd.get()),
-                _ => None,
-            }
-        })
+        Win32Window::from_entity(window_entity).map(|window| window.raw_hwnd())
+    }
+
+    fn detect_system_appearance() -> SystemAppearance {
+        PersonalizeRegistry::current_user().read_appearance()
+    }
+
+    #[cfg(feature = "native")]
+    fn apply_window_backdrop(
+        window_entity: Entity,
+        config: WindowBackdropConfig,
+    ) -> BackdropOutcome {
+        let Some(window) = Win32Window::from_entity(window_entity) else {
+            return BackdropOutcome::Unsupported;
+        };
+        let plan = DwmBackdropPlan::from(WindowsBackdropInput {
+            config,
+            build: OsVersionInfoW::current_build(),
+            system_appearance: Self::detect_system_appearance(),
+        });
+        window.apply_backdrop(plan, ColorRef::from(config.fallback_background))
     }
 }

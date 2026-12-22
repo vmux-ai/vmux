@@ -9,7 +9,16 @@ use std::sync::Once;
 
 #[cfg(feature = "diagnostics")]
 use bevy_app::App;
-#[cfg(all(feature = "native", feature = "menu-native"))]
+#[cfg(all(
+    feature = "native",
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        feature = "menu-native",
+    )
+))]
 use bevy_ecs::entity::Entity;
 #[cfg(feature = "diagnostics")]
 use bevy_log::{BoxedFmtLayer, BoxedLayer};
@@ -25,6 +34,7 @@ use tray_icon::{Icon, TrayIcon};
 use vmux_ecs::channel::MessageSender;
 #[cfg(feature = "notify")]
 use vmux_ecs::notify::OsNotify;
+use vmux_page::PageAppearance;
 #[cfg(feature = "diagnostics")]
 use vmux_profile::driver::logging::PanicHook as ProfilePanicHook;
 
@@ -46,17 +56,8 @@ use crate::shutdown_signal::ShutdownRequested;
     )
 ))]
 mod fallback;
-#[cfg(all(
-    target_os = "linux",
-    any(
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-        feature = "tray",
-        all(feature = "native", feature = "menu-native"),
-    )
-))]
-mod linux;
+#[cfg(any(target_os = "linux", test))]
+pub(crate) mod linux;
 #[cfg(all(
     target_os = "macos",
     any(
@@ -71,17 +72,8 @@ mod linux;
 pub(crate) mod macos;
 #[cfg(all(unix, any(feature = "relaunch", feature = "shutdown-signal")))]
 mod unix;
-#[cfg(all(
-    target_os = "windows",
-    any(
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-        feature = "tray",
-        all(feature = "native", feature = "menu-native"),
-    )
-))]
-mod windows;
+#[cfg(any(target_os = "windows", test))]
+pub(crate) mod windows;
 
 #[cfg(all(
     not(any(target_os = "macos", target_os = "linux", target_os = "windows")),
@@ -127,6 +119,83 @@ pub(crate) type Host = macos::Platform;
     )
 ))]
 pub(crate) type Host = windows::Platform;
+
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum WindowGlassStyle {
+    None,
+    #[default]
+    Mica,
+    Acrylic,
+    Tabbed,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum WindowCornerStyle {
+    #[default]
+    Default,
+    Square,
+    Round,
+    RoundSmall,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SurfaceRgb {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+}
+
+impl Default for SurfaceRgb {
+    fn default() -> Self {
+        Self {
+            r: 24,
+            g: 24,
+            b: 27,
+        }
+    }
+}
+
+impl From<[f32; 3]> for SurfaceRgb {
+    fn from([r, g, b]: [f32; 3]) -> Self {
+        Self {
+            r: (r.clamp(0.0, 1.0) * 255.0).round() as u8,
+            g: (g.clamp(0.0, 1.0) * 255.0).round() as u8,
+            b: (b.clamp(0.0, 1.0) * 255.0).round() as u8,
+        }
+    }
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SystemAppearance {
+    Light,
+    #[default]
+    Dark,
+    Unknown,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum BackdropOutcome {
+    Applied,
+    SolidFallback,
+    #[default]
+    Unsupported,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct WindowBackdropConfig {
+    pub style: WindowGlassStyle,
+    pub appearance: PageAppearance,
+    pub corners: WindowCornerStyle,
+    pub frameless: bool,
+    pub caption_color: Option<SurfaceRgb>,
+    pub fallback_background: SurfaceRgb,
+}
 
 #[cfg(feature = "diagnostics")]
 #[allow(unknown_lints, vmux_ecs_free_fn)]
@@ -219,4 +288,14 @@ pub(crate) trait WindowPlatform {
 
     #[cfg(all(feature = "native", feature = "menu-native"))]
     fn native_menu_window_handle(window_entity: Entity) -> Option<isize>;
+
+    #[allow(dead_code)]
+    fn detect_system_appearance() -> SystemAppearance;
+
+    #[cfg(feature = "native")]
+    #[allow(dead_code)]
+    fn apply_window_backdrop(
+        window_entity: Entity,
+        config: WindowBackdropConfig,
+    ) -> BackdropOutcome;
 }
