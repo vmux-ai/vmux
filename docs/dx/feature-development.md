@@ -9,17 +9,40 @@ flowchart LR
     test --> push["4. Push (fmt hook + CI)"]
 ```
 
-## Feature crate anatomy
+## Standard crate layout
 
-Start under `crates/product/feature/` (e.g. `vmux_setting`, `vmux_terminal`, `vmux_layout`):
+Every crate under `crates/sdk/` or `crates/product/` follows the same 4-slice physical layout so opening any crate feels identical:
 
-| Path | Responsibility |
-| --- | --- |
-| `src/feature.ron` | Declares pages, permissions, commands, and MCP tools. |
-| `src/ui.rs` / `src/ui/` | Dioxus `#[component]` views rendering `UiState` and emitting `UiEvent`. |
-| `src/host/` | Bevy plugins, thin handle resources/components, and systems owning state transitions and `IoTask`/`TokioTask`/`JobPlugin` I/O. |
-| `src/platform/` | Optional OS-specific C/ObjC/C++ FFI shims (`macos.rs`, `linux.rs`, `windows.rs`) when Rust cannot express the ABI in a system. |
-| `assets/` | Feature CSS / static assets. |
+```text
+crates/<sdk|product>/vmux_<domain>/
+├── Cargo.toml             # capability features: host, ui, cef, mobile (no OS-negative gates)
+├── src/
+│   ├── feature.ron        # manifest (pages, permissions, commands, tools, demos)
+│   ├── lib.rs             # thin entry: pub mod, re-exports, root <Domain>Plugin + SystemSets
+│   ├── <domain>.rs        # OS-agnostic pure ECS Components, Resources, Messages, EntityEvents
+│   ├── host.rs            # #[cfg(feature = "host")] thin host plugin + phase SystemSets
+│   ├── host/              # vertical host phases/domains (>= 2 children; no src/driver/)
+│   ├── ui.rs              # #[cfg(feature = "ui")] thin UI plugin (UiState projections + UiEvent)
+│   ├── ui/                # dumb Dioxus #[component] views (use_ui_state + send only)
+│   ├── platform.rs        # genuine OS/FFI dispatch only (zero cross-platform domain logic)
+│   ├── platform/          # macos.rs, linux.rs, windows.rs, unix.rs, ios.rs, android.rs, fallback.rs
+│   └── ffi/               # raw C/ObjC/Swift/Kotlin ABI shims only (when needed)
+├── assets/                # crate CSS / static assets (when needed)
+└── tests/                 # plugin-boundary integration tests (<= 1,000L per file)
+```
+
+| Slice | Feature / Target Boundary | Responsibility |
+| --- | --- | --- |
+| `src/lib.rs`, `src/<domain>.rs` | `--no-default-features` (all OSes + mobile + wasm) | Pure Data-Oriented ECS contracts, types, and root `<Domain>Plugin` composition. |
+| `src/host.rs`, `src/host/` | `feature = "host"` | Local I/O, storage, jobs (`IoTask`/`TokioTask`/`JobPlugin`), thin handle resources, and private Bevy systems. |
+| `src/ui.rs`, `src/ui/` | `feature = "ui"` | Dumb Dioxus `#[component]` views rendering `UiState` and emitting typed `UiEvent`. |
+| `src/platform.rs`, `src/platform/`, `src/ffi/` | OS `#[cfg]` / FFI only | Thin OS-specific shims and platform plugins (`Macos*Plugin`, `Linux*Plugin`, `Windows*Plugin`); no shadow global state or cross-platform domain services. |
+
+Physical layout guardrails enforced in CI:
+- **Entrypoint-first**: `lib.rs`, `host.rs`, `ui.rs`, and `platform.rs` stay thin composition and scheduling maps (`<= 1` `impl Plugin` per file); business systems live in vertical child modules.
+- **Filename modules only**: never `mod.rs`; only create a `<name>/` directory when it has `>= 2` non-test children (a sibling `<name>/tests.rs` is allowed).
+- **No catch-all buckets**: never `utils.rs`, `helpers.rs`, `common.rs`, `misc.rs`, `*_io.rs`, or `src/driver/`. Name modules by domain or phase.
+- **Size budgets**: `<= 500` production token lines per file, `<= 100` per system/function/non-driver `impl`, and `<= 300` inline `#[cfg(test)]` token lines (split larger test suites to `<module>/tests.rs` or `tests/<topic>.rs`).
 
 ## Trace one interaction (Settings search)
 
