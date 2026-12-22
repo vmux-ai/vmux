@@ -4,10 +4,10 @@ use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::{Deadline, DeadlinePlugin};
 
+use crate::client::InvalidateSet;
 use crate::client::connection::{ConnectionSource, MobileRoot, SourceEpoch};
 use crate::client::io::{StreamCancel, StreamHandle};
 use crate::client::session::{SelectedSession, SessionGeneration, SessionInvalidateSet};
-use crate::client::{DecideSet, InvalidateSet, MaterializeAdoptSet};
 
 mod adopt;
 mod decide;
@@ -16,31 +16,17 @@ pub(crate) struct MobileStreamPlugin;
 
 impl BevyPlugin for MobileStreamPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DeadlinePlugin::<StreamReconnect>::default())
-            .add_message::<adopt::AdoptedStreamEvent>()
-            .add_systems(
-                PreUpdate,
-                cancel_stale
-                    .in_set(InvalidateSet)
-                    .after(SessionInvalidateSet),
-            )
-            .add_systems(
-                PreUpdate,
-                (
-                    adopt::adopt_reset,
-                    adopt::adopt_open,
-                    adopt::adopt_read,
-                    adopt::dispatch_read_events,
-                )
-                    .chain()
-                    .in_set(MaterializeAdoptSet),
-            )
-            .add_systems(
-                PreUpdate,
-                (decide::ensure_active, decide::advance)
-                    .chain()
-                    .in_set(DecideSet),
-            );
+        app.add_plugins((
+            DeadlinePlugin::<StreamReconnect>::default(),
+            adopt::StreamAdoptPlugin,
+            decide::StreamDecidePlugin,
+        ))
+        .add_systems(
+            PreUpdate,
+            cancel_stale
+                .in_set(InvalidateSet)
+                .after(SessionInvalidateSet),
+        );
     }
 }
 
