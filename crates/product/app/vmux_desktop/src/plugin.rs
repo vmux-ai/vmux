@@ -16,6 +16,7 @@ impl PluginGroup for DesktopPluginGroup {
             .add(crate::os_menu::OsMenuPlugin)
             .add(crate::relaunch::RelaunchPlugin)
             .add(crate::sdk_host::DesktopSdkHostPlugin)
+            .add(crate::platform::DesktopPlatformPlugin)
             .add(crate::platform::SurfacePlatformPlugin)
             .add(vmux_tui::TuiWindowPlugin);
 

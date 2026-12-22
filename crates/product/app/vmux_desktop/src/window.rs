@@ -50,6 +50,7 @@ impl DesktopWindow {
         let focused = !Self::background_enabled();
         Window {
             title: env!("VMUX_BUILD_TITLE").to_string(),
+            name: Host::window_app_id(),
             transparent: true,
             composite_alpha_mode: CompositeAlphaMode::PostMultiplied,
             decorations: true,

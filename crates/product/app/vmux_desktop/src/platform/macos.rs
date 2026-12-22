@@ -26,6 +26,7 @@ use crate::boot_status::SplashStatus;
 use crate::platform::{DesktopEntry, DesktopPlatform};
 use crate::window::DesktopWindow;
 
+pub use desktop::DesktopPlatformPlugin;
 use input::{InputMonitor, InputMonitorOps, WheelInboxCancel};
 pub(crate) use menu::MacosMenuPlugin;
 #[cfg(test)]
@@ -35,6 +36,7 @@ pub(crate) use url::MacosDeepLinkPlugin;
 use window::{MacWindow, MediaPermissionPrompt};
 pub(crate) use window_input::{WindowInputInbox, WindowInputInboxOps};
 
+mod desktop;
 mod input;
 mod menu;
 mod surface;
@@ -58,6 +60,10 @@ impl DesktopPlatform for Host {
 
     fn background_enabled() -> bool {
         DesktopWindow::background_enabled_for(std::env::var("VMUX_BACKGROUND").ok().as_deref())
+    }
+
+    fn window_app_id() -> Option<String> {
+        None
     }
 
     fn focus_window(window_entity: Entity) -> bool {

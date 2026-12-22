@@ -62,10 +62,11 @@ impl Plugin for DeepLinkPlugin {
 }
 
 fn read_launch_args(mut opened: MessageWriter<ExternalUrlOpened>) {
-    for arg in std::env::args().skip(1) {
-        if let Ok(url) = ExternalUrlOpened::try_from(arg) {
-            opened.write(url);
-        }
+    let argv = crate::launch::LaunchArgv {
+        args: std::env::args().collect(),
+    };
+    for url in argv.deep_links() {
+        opened.write(ExternalUrlOpened(url));
     }
 }
 
