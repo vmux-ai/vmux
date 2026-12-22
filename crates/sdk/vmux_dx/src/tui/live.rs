@@ -126,7 +126,9 @@ fn poll_input(
         .saturating_sub(visible);
     let key_controller = LiveKeyController(max_scroll);
     for input in polled {
-        key_controller.apply(input, &mut hud, &mut session, &wake);
+        if let Some(alt_screen) = key_controller.apply(input, &mut hud) {
+            let _ = session.ensure_active(alt_screen, wake.0.clone());
+        }
     }
 }
 
@@ -134,24 +136,18 @@ fn poll_input(
 struct LiveKeyController(usize);
 
 impl LiveKeyController {
-    fn apply(
-        self,
-        input: CockpitInput,
-        hud: &mut Hud,
-        session: &mut TerminalControl,
-        wake: &JobWake,
-    ) {
+    fn apply(self, input: CockpitInput, hud: &mut Hud) -> Option<bool> {
         match input {
             CockpitInput::ToggleExpand => {
                 hud.expanded = !hud.expanded;
                 if hud.expanded {
                     hud.follow_logs = true;
                 }
-                let _ = session.ensure_active(hud.expanded, wake.0.clone());
+                return Some(hud.expanded);
             }
             CockpitInput::Escape if hud.expanded => {
                 hud.expanded = false;
-                let _ = session.ensure_active(false, wake.0.clone());
+                return Some(false);
             }
             CockpitInput::ToggleSidebar if hud.expanded => {
                 hud.sidebar_open = !hud.sidebar_open;
@@ -197,6 +193,7 @@ impl LiveKeyController {
             CockpitInput::Interrupt => Host::request_signal_interrupt(),
             _ => {}
         }
+        None
     }
 }
 
