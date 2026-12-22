@@ -1,6 +1,5 @@
 crates/product/app/vmux_mobile/src/platform/ios/controller.rs|thread_local|1
 crates/product/app/vmux_mobile/src/transition.rs|thread_local|1
-crates/product/feature/vmux_acp/src/driver/conversation/process.rs|mutable_static|1
 crates/product/feature/vmux_knowledge/src/storage/agent_config.rs|mutable_static|1
 crates/product/feature/vmux_remote/src/client/runtime.rs|thread_local|1
 crates/product/feature/vmux_session/src/platform/video.rs|mutable_static|1
@@ -16,7 +15,6 @@ crates/product/vmux_browser/src/window_drag.rs|mutable_static|1
 crates/product/vmux_mcp/src/mcp_gateway/handle.rs|mutable_static|1
 crates/product/vmux_mcp/src/proxy.rs|mutable_static|1
 crates/product/vmux_process/src/platform.rs|mutable_static|1
-crates/sdk/vmux_dx/src/driver/tui/progress.rs|mutable_static|4
 crates/sdk/vmux_feature/src/manifest.rs|mutable_static|1
 crates/sdk/vmux_i18n/src/cache.rs|thread_local|1
 crates/sdk/vmux_job/src/blocking.rs|thread_local|2
@@ -25,5 +23,4 @@ crates/sdk/vmux_page/src/webview/dom/surface.rs|mutable_static|1
 crates/sdk/vmux_profile/src/safe_storage/root.rs|mutable_static|1
 crates/sdk/vmux_tui_dom/src/platform/unix.rs|mutable_static|1
 crates/sdk/vmux_ui/src/transport.rs|thread_local|1
-crates/sdk/vmux_window/src/driver/glass.rs|thread_local|1
 crates/sdk/vmux_window/src/mobile.rs|thread_local|1

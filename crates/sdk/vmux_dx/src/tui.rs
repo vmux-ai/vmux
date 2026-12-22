@@ -13,13 +13,15 @@ use crate::repository::Checkout;
 use crate::tui_render::{CockpitPlugin, CockpitSet, TerminalMode};
 use crate::{Accepted, Completed, ExecutionSet, Running, Settings, Step};
 use cockpit::CockpitSessionPlugin;
+use control::{LiveOutput, TerminalControl};
 use events::HudEventsPlugin;
 use inspect::InspectCockpit;
 use live::HudLivePlugin;
 use progress::HudProgressPlugin;
-use terminal::{LiveWriter, RawTerminalSession};
+use terminal::{LiveWriter, RawTerminalSession, TerminalProbe};
 
 mod cockpit;
+mod control;
 mod events;
 mod inspect;
 mod live;
@@ -36,13 +38,14 @@ pub(crate) struct TuiPlugin;
 
 impl bevy_app::Plugin for TuiPlugin {
     fn build(&self, app: &mut App) {
-        let (interactive, color, width, theme) = LiveWriter::probe_terminal();
+        let probe = TerminalProbe::current();
         app.insert_resource(TerminalMode {
-            interactive,
-            color,
-            width,
-            theme,
+            interactive: probe.interactive,
+            color: probe.color,
+            width: probe.width,
+            theme: probe.theme,
         })
+        .insert_resource(LiveWriter::new())
         .insert_resource(Hud::new())
         .insert_resource(TerminalSession::default())
         .add_message::<StorageReported>()
@@ -110,7 +113,6 @@ pub(super) enum PresentSet {
 
 #[derive(Resource)]
 pub(crate) struct Hud {
-    pub(super) writer: LiveWriter,
     pub(super) frame: usize,
     pub(super) last_tick: Instant,
     pub(super) active_step: Option<Entity>,
@@ -134,7 +136,6 @@ impl Hud {
         let embedded_page = std::env::var_os("VMUX_PROCESS_ID").is_some_and(|v| !v.is_empty());
         let expanded = std::env::var_os("VMUX_DX_TUI_EXPANDED").is_some_and(|v| v == "1");
         Self {
-            writer: LiveWriter::new(),
             frame: 0,
             last_tick: Instant::now(),
             active_step: None,

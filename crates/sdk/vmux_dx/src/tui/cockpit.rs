@@ -23,7 +23,7 @@ use crate::{Predecessor, Step, Tail};
 use super::inspect::InspectCockpit;
 use super::{
     CleanConfirming, CleanPreviewed, CockpitActive, FailedDiagnostic, FinishedInspections, Hud,
-    HudSession, IncomingCockpits, InspectJob, PromptActive, TerminalSession, TuiSet,
+    HudSession, IncomingCockpits, InspectJob, LiveOutput, PromptActive, TerminalControl, TuiSet,
 };
 
 pub(super) struct CockpitSessionPlugin;
@@ -52,6 +52,7 @@ fn start(
     requests: IncomingCockpits,
     mut mode: ResMut<TerminalMode>,
     mut hud: ResMut<Hud>,
+    mut output: LiveOutput,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
@@ -63,10 +64,10 @@ fn start(
             continue;
         }
         if vmux_ecs::cli::CliInvocationOps(invocation).flag("list-themes") {
-            let output = crate::tui_render::TerminalModeOps(*mode)
+            let text = crate::tui_render::TerminalModeOps(*mode)
                 .theme()
                 .theme_list(mode.theme);
-            hud.writer.write_stdout(&output);
+            output.write_stdout(&text);
             commands.entity(entity).insert(CliResult::default());
             continue;
         }
@@ -86,8 +87,7 @@ fn start(
                 continue;
             }
             if !mode.interactive {
-                hud.writer
-                    .write_stdout(&format!("CLI TUI theme set to {}\n", preset.id()));
+                output.write_stdout(&format!("CLI TUI theme set to {}\n", preset.id()));
                 commands.entity(entity).insert(CliResult::default());
                 continue;
             }
@@ -213,7 +213,7 @@ fn cancel(
     inspecting: Query<(Entity, &InspectJob), Without<CliResult>>,
     mut jobs: Query<(&Flight, &mut OperationState), With<InspectCockpit>>,
     active: Query<(Entity, &CockpitActive), Without<CliResult>>,
-    mut session: ResMut<TerminalSession>,
+    mut session: TerminalControl,
     mut commands: Commands,
 ) {
     let Some(signal) = Host::signal_pending() else {
@@ -233,7 +233,7 @@ fn cancel(
         }
     }
     for (root, handle) in &active {
-        session.0.deactivate();
+        session.deactivate();
         commands.entity(handle.0).despawn();
         commands
             .entity(root)
@@ -247,6 +247,7 @@ fn prompt_clean(
     mode: Res<TerminalMode>,
     existing: Query<(), With<CleanConfirming>>,
     mut hud: ResMut<Hud>,
+    mut output: LiveOutput,
     mut commands: Commands,
 ) {
     for preview in previews.read() {
@@ -255,8 +256,8 @@ fn prompt_clean(
         }
         hud.live_session_active = false;
         hud.expanded = false;
-        hud.writer.stop_ticker();
-        hud.writer.clear_transient();
+        output.stop_ticker();
+        output.clear_transient();
         let prompt = commands
             .spawn((
                 CleanPrompt {
@@ -279,14 +280,14 @@ fn prompt_clean(
 
 fn cancel_prompt(
     active: Query<(Entity, &PromptActive), With<CleanConfirming>>,
-    mut session: ResMut<TerminalSession>,
+    mut session: TerminalControl,
     mut commands: Commands,
 ) {
     if Host::signal_pending().is_none() {
         return;
     }
     for (root, handle) in &active {
-        session.0.deactivate();
+        session.deactivate();
         commands.entity(handle.0).despawn();
         commands
             .entity(root)
@@ -305,13 +306,12 @@ fn drive_terminal(
     let has_prompt = !interactive.prompts.is_empty();
     if !has_cockpit && !has_prompt {
         if !hud.live_session_active {
-            interactive.session.0.deactivate();
+            interactive.session.deactivate();
         }
         return;
     }
     if let Err(error) = interactive
         .session
-        .0
         .ensure_active(has_cockpit, wake.0.clone())
     {
         interactive.fail(format!("Failed to initialize TUI: {error}"));
@@ -327,7 +327,7 @@ fn drive_terminal(
     for (_, _, mut frame) in &mut interactive.prompts {
         frame.0 = frame.0.wrapping_add(1);
     }
-    match interactive.session.0.poll_keys() {
+    match interactive.session.poll_keys() {
         Ok(polled) => {
             for input in polled {
                 keys.write(TerminalKey(input));
@@ -353,13 +353,13 @@ struct InteractivePanels<'w, 's> {
         With<Cockpit>,
     >,
     prompts: Query<'w, 's, (Entity, &'static ChildOf, &'static mut PromptFrame), With<CleanPrompt>>,
-    session: ResMut<'w, TerminalSession>,
+    session: TerminalControl<'w>,
     commands: Commands<'w, 's>,
 }
 
 impl InteractivePanels<'_, '_> {
     fn fail(&mut self, message: String) {
-        self.session.0.deactivate();
+        self.session.deactivate();
         for (entity, parent, _, _) in &self.cockpits {
             self.commands.entity(entity).despawn();
             self.commands
@@ -398,12 +398,12 @@ fn persist_theme(
 fn flush_interactive(
     cockpits: Query<&RenderedFrame, With<Cockpit>>,
     prompts: Query<&RenderedFrame, With<CleanPrompt>>,
-    mut session: ResMut<TerminalSession>,
+    mut session: TerminalControl,
 ) {
     if let Some(frame) = cockpits.iter().next() {
-        session.0.flush_screen(&frame.0);
+        session.flush_screen(&frame.0);
     } else if let Some(frame) = prompts.iter().next() {
-        session.0.flush_inline(&frame.0);
+        session.flush_inline(&frame.0);
     }
 }
 
@@ -414,22 +414,22 @@ fn finish(
         Without<CliResult>,
     >,
     mut mode: ResMut<TerminalMode>,
-    mut hud: ResMut<Hud>,
-    mut session: ResMut<TerminalSession>,
+    mut output: LiveOutput,
+    mut session: TerminalControl,
     mut commands: Commands,
 ) {
     for decision in decisions.read() {
         let Ok((mut invocation, handle, hud_session)) = requests.get_mut(decision.root) else {
             continue;
         };
-        session.0.deactivate();
+        session.deactivate();
         commands.entity(handle.0).despawn();
         commands.entity(decision.root).remove::<CockpitActive>();
         mode.theme = decision.theme;
         let Some(command_id) = decision.action.command_id() else {
             if mode.interactive {
                 let theme = crate::tui_render::TerminalModeOps(*mode).theme();
-                hud.writer.write_block(&format!(
+                output.write_block(&format!(
                     "  {}  {}\n",
                     theme.accent("✦"),
                     theme.muted("See you next build.")
@@ -475,8 +475,8 @@ fn finish(
 fn finish_prompt(
     mut decisions: MessageReader<PromptDecided>,
     mut roots: Query<(&mut Tail, &PromptActive), With<CleanConfirming>>,
-    mut hud: ResMut<Hud>,
-    mut session: ResMut<TerminalSession>,
+    mut output: LiveOutput,
+    mut session: TerminalControl,
     mode: Res<TerminalMode>,
     mut commands: Commands,
 ) {
@@ -484,7 +484,7 @@ fn finish_prompt(
         let Ok((mut tail, handle)) = roots.get_mut(decision.root) else {
             continue;
         };
-        session.0.deactivate();
+        session.deactivate();
         commands.entity(handle.0).despawn();
         commands
             .entity(decision.root)
@@ -509,7 +509,7 @@ fn finish_prompt(
         } else if mode.interactive {
             let line = crate::tui_render::ProgressRenderer(*mode)
                 .notice_line(NoticeStyle::Detail, "Kept preview only; no caches deleted.");
-            hud.writer.write_block(&line);
+            output.write_block(&line);
         }
     }
 }

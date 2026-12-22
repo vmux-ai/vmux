@@ -111,9 +111,9 @@ fn receive_cleanups(cleanup: Res<CleanupQueue>, mut commands: Commands) {
             witness.insert(ReapRequest::new(data));
         } else {
             commands.spawn((
-                Root(data.root()),
-                data.io(),
-                data.flight(),
+                Root(data.retained.route.root),
+                data.retained.io.clone(),
+                data.retained.route.flight.clone(),
                 CleanupWitness,
                 ReapRequest::new(data),
             ));

@@ -8,17 +8,19 @@ use crossbeam_channel::Receiver;
 use crate::CaptureSize;
 use crate::recording::BgraFrame;
 
-pub(super) struct GifFrame {
-    pub(super) rgba: Vec<u8>,
-    pub(super) width: u32,
-    pub(super) height: u32,
+#[allow(dead_code)]
+pub(crate) struct GifFrame {
+    pub(crate) rgba: Vec<u8>,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
 }
 
-pub(super) struct GifScaleInput {
-    pub(super) width: u32,
-    pub(super) height: u32,
-    pub(super) bgra: Vec<u8>,
-    pub(super) max_edge: u32,
+#[allow(dead_code)]
+pub(crate) struct GifScaleInput {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) bgra: Vec<u8>,
+    pub(crate) max_edge: u32,
 }
 
 impl TryFrom<GifScaleInput> for GifFrame {
@@ -47,14 +49,16 @@ impl TryFrom<GifScaleInput> for GifFrame {
     }
 }
 
-pub(super) struct GifEncoder {
-    pub(super) path: PathBuf,
-    pub(super) rx: Receiver<GifFrame>,
-    pub(super) fps: u32,
+#[allow(dead_code)]
+pub(crate) struct GifEncoder {
+    pub(crate) path: PathBuf,
+    pub(crate) rx: Receiver<GifFrame>,
+    pub(crate) fps: u32,
 }
 
+#[allow(dead_code)]
 impl GifEncoder {
-    pub(super) fn run(self) -> Result<(), String> {
+    pub(crate) fn run(self) -> Result<(), String> {
         let mut encoder: Option<gif::Encoder<BufWriter<File>>> = None;
         let mut canvas_size: Option<(u32, u32)> = None;
         let delay = (100 / self.fps.max(1)) as u16;

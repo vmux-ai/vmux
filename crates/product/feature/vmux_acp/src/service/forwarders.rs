@@ -8,10 +8,24 @@ use vmux_api::protocol::{AcpSpawnWithMcp, AgentRequestId, ServiceMessage};
 use super::catalog::CatalogRequest;
 use super::runtime::AcpService;
 
+struct AbortHandle(JoinHandle<()>);
+
+impl AbortHandle {
+    fn new(handle: JoinHandle<()>) -> Self {
+        Self(handle)
+    }
+}
+
+impl Drop for AbortHandle {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 pub(super) struct SessionForwarders {
     outbound: mpsc::UnboundedSender<ServiceMessage>,
-    command_subscription: Option<JoinHandle<()>>,
-    sessions: HashMap<String, JoinHandle<()>>,
+    command_subscription: Option<AbortHandle>,
+    sessions: HashMap<String, AbortHandle>,
 }
 
 impl SessionForwarders {
@@ -28,12 +42,10 @@ impl SessionForwarders {
         for sid in self.sessions.keys() {
             service.broker.attach_browser(sid, &self.outbound).await;
         }
-        if let Some(task) = self.command_subscription.take() {
-            task.abort();
-        }
+        self.command_subscription = None;
         let mut messages = service.outbound.subscribe();
         let outbound = self.outbound.clone();
-        self.command_subscription = Some(tokio::spawn(async move {
+        self.command_subscription = Some(AbortHandle::new(tokio::spawn(async move {
             loop {
                 match messages.recv().await {
                     Ok(message) => {
@@ -47,7 +59,7 @@ impl SessionForwarders {
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
             }
-        }));
+        })));
     }
 
     pub(super) async fn attach(&mut self, service: &AcpService, sid: String, include_status: bool) {
@@ -90,25 +102,12 @@ impl SessionForwarders {
                 }
             }
         });
-        self.sessions.insert(sid, task);
+        self.sessions.insert(sid, AbortHandle::new(task));
     }
 
     pub(super) async fn detach(&mut self, service: &AcpService, sid: &str) {
-        if let Some(task) = self.sessions.remove(sid) {
-            task.abort();
-        }
+        self.sessions.remove(sid);
         service.broker.detach_browser(sid, &self.outbound).await;
-    }
-}
-
-impl Drop for SessionForwarders {
-    fn drop(&mut self) {
-        if let Some(task) = self.command_subscription.take() {
-            task.abort();
-        }
-        for (_, task) in self.sessions.drain() {
-            task.abort();
-        }
     }
 }
 
@@ -225,7 +224,7 @@ impl SessionLauncher {
 
 pub(super) struct CatalogTasks {
     outbound: mpsc::UnboundedSender<ServiceMessage>,
-    tasks: HashMap<u64, JoinHandle<()>>,
+    tasks: HashMap<u64, AbortHandle>,
 }
 
 impl CatalogTasks {
@@ -237,7 +236,7 @@ impl CatalogTasks {
     }
 
     pub(super) fn prune(&mut self) {
-        self.tasks.retain(|_, task| !task.is_finished());
+        self.tasks.retain(|_, task| !task.0.is_finished());
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -251,9 +250,7 @@ impl CatalogTasks {
         env: Vec<(String, String)>,
         cwd: String,
     ) {
-        if let Some(task) = self.tasks.remove(&request_id) {
-            task.abort();
-        }
+        self.tasks.remove(&request_id);
         let outbound = self.outbound.clone();
         let task = tokio::spawn(async move {
             let result = CatalogRequest {
@@ -277,20 +274,10 @@ impl CatalogTasks {
                 error,
             });
         });
-        self.tasks.insert(request_id, task);
+        self.tasks.insert(request_id, AbortHandle::new(task));
     }
 
     pub(super) fn cancel(&mut self, request_id: u64) {
-        if let Some(task) = self.tasks.remove(&request_id) {
-            task.abort();
-        }
-    }
-}
-
-impl Drop for CatalogTasks {
-    fn drop(&mut self) {
-        for (_, task) in self.tasks.drain() {
-            task.abort();
-        }
+        self.tasks.remove(&request_id);
     }
 }

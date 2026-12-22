@@ -35,24 +35,97 @@ use crate::dialog::{MessageDialogRequest, MessageDialogResult};
 #[cfg(feature = "shutdown-signal")]
 use crate::shutdown_signal::ShutdownRequested;
 
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+#[cfg(all(
+    not(any(target_os = "macos", target_os = "linux", target_os = "windows")),
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        all(feature = "native", feature = "menu-native"),
+    )
+))]
 mod fallback;
-#[cfg(target_os = "linux")]
+#[cfg(all(
+    target_os = "linux",
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        all(feature = "native", feature = "menu-native"),
+    )
+))]
 mod linux;
-#[cfg(target_os = "macos")]
+#[cfg(all(
+    target_os = "macos",
+    any(
+        feature = "macos-glass",
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        all(feature = "native", feature = "menu-native"),
+    )
+))]
 pub(crate) mod macos;
 #[cfg(all(unix, any(feature = "relaunch", feature = "shutdown-signal")))]
 mod unix;
-#[cfg(target_os = "windows")]
+#[cfg(all(
+    target_os = "windows",
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        all(feature = "native", feature = "menu-native"),
+    )
+))]
 mod windows;
 
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+#[cfg(all(
+    not(any(target_os = "macos", target_os = "linux", target_os = "windows")),
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        all(feature = "native", feature = "menu-native"),
+    )
+))]
 pub(crate) type Host = fallback::Platform;
-#[cfg(target_os = "linux")]
+#[cfg(all(
+    target_os = "linux",
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        all(feature = "native", feature = "menu-native"),
+    )
+))]
 pub(crate) type Host = linux::Platform;
-#[cfg(target_os = "macos")]
+#[cfg(all(
+    target_os = "macos",
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        all(feature = "native", feature = "menu-native"),
+    )
+))]
 pub(crate) type Host = macos::Platform;
-#[cfg(target_os = "windows")]
+#[cfg(all(
+    target_os = "windows",
+    any(
+        feature = "notify",
+        feature = "relaunch",
+        feature = "shutdown-signal",
+        feature = "tray",
+        all(feature = "native", feature = "menu-native"),
+    )
+))]
 pub(crate) type Host = windows::Platform;
 
 #[cfg(feature = "diagnostics")]
@@ -109,6 +182,13 @@ pub fn show_blocking_message(request: MessageDialogRequest) -> bool {
     }
 }
 
+#[cfg(any(
+    feature = "notify",
+    feature = "relaunch",
+    feature = "shutdown-signal",
+    feature = "tray",
+    all(feature = "native", feature = "menu-native"),
+))]
 pub(crate) trait WindowPlatform {
     #[cfg(feature = "notify")]
     fn request_notification_auth();

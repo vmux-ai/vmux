@@ -13,7 +13,7 @@ use vmux_path::{BoundedFile, FileLock};
 use crate::Result;
 use crate::platform::{DxPlatform, Host, PlatformFs};
 use crate::tui::progress_feed::ProgressFeed;
-use crate::tui::terminal::LiveWriter;
+use crate::tui::terminal::TerminalProbe;
 
 pub struct TargetLock {
     file: Arc<File>,
@@ -82,7 +82,7 @@ impl TargetLock {
     }
 
     fn waiting(target: &Path) {
-        if !LiveWriter::probe_terminal().0 {
+        if !TerminalProbe::current().interactive {
             if let Some(holder) = ProgressFeed::global().lock_holder() {
                 eprintln!(
                     "waiting for target cache lock: {} (held by {holder})",
