@@ -26,6 +26,8 @@ mod compiler_inputs;
 mod crate_boundaries;
 #[path = "conventions/driver_purity.rs"]
 mod driver_purity;
+#[path = "conventions/drop_handle_purity.rs"]
+mod drop_handle_purity;
 #[path = "conventions/dx_isolation.rs"]
 mod dx_isolation;
 #[path = "conventions/entity_relationships.rs"]
@@ -36,6 +38,8 @@ mod feature_ui_gating;
 mod file_size;
 #[path = "conventions/free_fn_debt.rs"]
 mod free_fn_debt;
+#[path = "conventions/global_state.rs"]
+mod global_state;
 #[path = "conventions/inventory_registries.rs"]
 mod inventory_registries;
 #[path = "conventions/layout_boundaries.rs"]
@@ -44,6 +48,8 @@ mod layout_boundaries;
 mod non_driver_impl;
 #[path = "conventions/platform_isolation.rs"]
 mod platform_isolation;
+#[path = "conventions/platform_purity.rs"]
+mod platform_purity;
 #[path = "conventions/plugin_bootstrap.rs"]
 mod plugin_bootstrap;
 #[path = "conventions/pure_data_debt.rs"]
