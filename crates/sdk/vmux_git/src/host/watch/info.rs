@@ -69,14 +69,15 @@ impl RepoInfoCache {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct RepoInfoCacheOps<'a>(pub &'a RepoInfoCache);
+pub trait RepoInfoLookup {
+    fn cached_main_worktree_root(&self, path: &Path) -> Option<PathBuf>;
+}
 
-impl RepoInfoCacheOps<'_> {
-    pub fn cached_main_worktree_root(self, path: &Path) -> Option<PathBuf> {
+impl RepoInfoLookup for RepoInfoCache {
+    fn cached_main_worktree_root(&self, path: &Path) -> Option<PathBuf> {
         let mut selected = None;
         let mut length = 0;
-        for entry in self.0.entries.values() {
+        for entry in self.entries.values() {
             let Some(info) = entry.info.as_ref() else {
                 continue;
             };
@@ -86,10 +87,6 @@ impl RepoInfoCacheOps<'_> {
             }
         }
         selected
-    }
-
-    pub(super) fn maintenance_needed(self, now: Instant) -> bool {
-        self.0.maintenance_dirty || now >= self.0.next_gc
     }
 }
 

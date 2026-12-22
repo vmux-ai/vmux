@@ -12,7 +12,7 @@ use vmux_path::PathIdentity;
 use super::super::runtime::GitRuntime;
 use super::super::worktree::RepoInfo;
 use super::deadline::RepoInfoMaintenanceDeadline;
-use super::info::{RepoInfoCache, RepoInfoCacheMut, RepoInfoCacheOps};
+use super::info::{RepoInfoCache, RepoInfoCacheMut};
 use super::{GitWatch, WatchPhaseSet};
 
 pub(super) struct RepoInfoPlugin;
@@ -104,7 +104,8 @@ fn maintenance_needed(
     mut removed_presented: RemovedComponents<PagePresented>,
     mut removed_focused: RemovedComponents<vmux_ecs::KeyboardOwner>,
 ) -> bool {
-    RepoInfoCacheOps(&repo_info).maintenance_needed(Instant::now())
+    repo_info.maintenance_dirty
+        || Instant::now() >= repo_info.next_gc
         || !active.is_empty()
         || removed_presented.read().next().is_some()
         || removed_focused.read().next().is_some()

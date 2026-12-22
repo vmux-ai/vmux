@@ -12,7 +12,7 @@ use crate::state::{GitCatalogEntries, GitCatalogPatch, GitCatalogProgress, GitUi
 
 use super::super::job::CatalogJob;
 use super::super::read::SourceIdentity;
-use super::super::repository::{GitCatalogPage, GitCatalogSnapshot, GitRepository};
+use super::super::repository::{GitCatalogPage, GitCatalogSnapshot, GitRepository, RepositoryExt};
 use super::super::state::{
     CatalogRevisionAccepts, CatalogRevisionFinished, GitCatalogRevision, GitState,
 };
@@ -194,16 +194,11 @@ fn start_jobs(
         let Some(owner) = jobs.owner(entity) else {
             continue;
         };
-        let repo_root = crate::core::repository::GitRepositoryOps(&repository)
-            .path()
-            .to_string_lossy()
-            .into_owned();
+        let repo_root = repository.path().to_string_lossy().into_owned();
         let mut cached = None;
         for snapshot in &snapshots {
             if snapshot.owner == owner
-                && snapshot
-                    .source
-                    .matches(crate::core::repository::GitRepositoryOps(&repository).path())
+                && snapshot.source.matches(repository.path())
                 && snapshot.catalog == job.catalog
                 && snapshot.branch == job.current_branch
                 && snapshot.revision == job.revision
@@ -241,8 +236,7 @@ fn start_jobs(
             ));
             continue;
         }
-        let source =
-            SourceIdentity::capture(crate::core::repository::GitRepositoryOps(&repository).path());
+        let source = SourceIdentity::capture(repository.path());
         entity_commands.insert((
             GitJobRunning,
             CatalogReadSource(source),
@@ -317,17 +311,13 @@ fn materialize_snapshots(
     mut commands: Commands,
 ) {
     for (entity, owner, job, repository, source, output) in &outputs {
-        let valid = source
-            .0
-            .matches(crate::core::repository::GitRepositoryOps(repository).path());
+        let valid = source.0.matches(repository.path());
         let result = match &output.0 {
             Ok(snapshot) if valid => {
                 if states.get(owner.webview).is_ok_and(|(state, revision)| {
                     state.snapshot.nonce == job.revision
                         && PathIdentity::resolve(&state.snapshot.workspace)
-                            == PathIdentity::resolve(
-                                crate::core::repository::GitRepositoryOps(repository).path(),
-                            )
+                            == PathIdentity::resolve(repository.path())
                         && CatalogRevisionAccepts::from((revision, job.catalog, job.generation)).0
                 }) {
                     for (previous, snapshot) in &snapshots {
@@ -360,10 +350,7 @@ fn materialize_snapshots(
             .remove::<CatalogSnapshotOutput>()
             .insert(CatalogOutput {
                 catalog: job.catalog,
-                repo_root: crate::core::repository::GitRepositoryOps(repository)
-                    .path()
-                    .to_string_lossy()
-                    .into_owned(),
+                repo_root: repository.path().to_string_lossy().into_owned(),
                 offset: job.offset,
                 revision: job.revision,
                 generation: job.generation,

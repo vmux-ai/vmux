@@ -3,10 +3,32 @@ use std::path::{Path, PathBuf};
 
 use crate::core::command::GitCommand;
 
-use super::{GitError, GitRepositoryCmd, GitRepositoryOps};
+use super::branch_diff::BranchDiffOps;
+use super::branch_highlight::BranchHighlightOps;
+use super::branch_paths::BranchPathsOps;
+use super::branch_spool::BranchSpoolOps;
+use super::{GitError, GitRepository, GitRepositoryCmd};
 
-impl GitRepositoryOps<'_> {
-    pub(super) fn branch_diff_spool_for_paths_at_against(
+pub(super) trait BranchUntrackedOps {
+    fn branch_diff_spool_for_paths_at_against(
+        &self,
+        reference: &str,
+        merge_base: &str,
+        prefix: &Path,
+        paths: &[PathBuf],
+        output: &mut std::fs::File,
+    ) -> Result<(), GitError>;
+
+    fn append_untracked_diff(
+        &self,
+        output: &mut std::fs::File,
+        prefix: &Path,
+        path: &Path,
+    ) -> Result<(), GitError>;
+}
+
+impl BranchUntrackedOps for GitRepository {
+    fn branch_diff_spool_for_paths_at_against(
         &self,
         reference: &str,
         merge_base: &str,
@@ -14,8 +36,8 @@ impl GitRepositoryOps<'_> {
         paths: &[PathBuf],
         output: &mut std::fs::File,
     ) -> Result<(), GitError> {
-        let reference = GitRepositoryCmd(&self.0.0).revision(reference)?;
-        let merge_base = GitRepositoryCmd(&self.0.0).revision(merge_base)?;
+        let reference = GitRepositoryCmd(&self.0).revision(reference)?;
+        let merge_base = GitRepositoryCmd(&self.0).revision(merge_base)?;
         let branch = self.branch_diff_context_against(reference, merge_base.to_string());
         let mut root_paths = Vec::new();
         let mut nested_paths = vec![Vec::new(); branch.submodules.len()];
@@ -56,7 +78,7 @@ impl GitRepositoryOps<'_> {
             if nested_paths[index].is_empty() {
                 continue;
             }
-            GitRepositoryOps(repository).branch_diff_spool_for_paths_at(
+            repository.branch_diff_spool_for_paths_at(
                 reference,
                 &prefix.join(path),
                 &nested_paths[index],

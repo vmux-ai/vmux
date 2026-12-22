@@ -10,7 +10,8 @@ use objc2_app_kit::NSView;
 #[cfg(target_os = "macos")]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-pub use inbox::{PointerInbox, PointerInboxHandle};
+use inbox::PointerInboxQuery;
+pub use inbox::{PointerInbox, PointerInboxPort};
 pub use state::{
     PointerCapture, PointerCaptureMut, PointerCaptureRef, PointerInput, PointerState,
     PointerStateMut, PointerUpdated, WindowGesture,
@@ -96,7 +97,7 @@ fn translate(
 ) {
     let mut samples = Vec::<PointerInput>::new();
     for event in cursors.read() {
-        if PointerInboxHandle(&inbox).uses_native(event.window) {
+        if inbox.uses_native(event.window) {
             continue;
         }
         let Ok((_, window, pointer)) = windows.get(event.window) else {
@@ -110,7 +111,7 @@ fn translate(
         ));
     }
     for event in buttons.read() {
-        if PointerInboxHandle(&inbox).uses_native(event.window) {
+        if inbox.uses_native(event.window) {
             continue;
         }
         let Ok((_, window, pointer)) = windows.get(event.window) else {
@@ -143,9 +144,7 @@ fn translate(
         samples.push(input);
     }
     for (entity, window, pointer) in &windows {
-        if PointerInboxHandle(&inbox).uses_native(entity)
-            || samples.iter().any(|sample| sample.window == entity)
-        {
+        if inbox.uses_native(entity) || samples.iter().any(|sample| sample.window == entity) {
             continue;
         }
         if let Some(position) = window.physical_cursor_position()

@@ -6,7 +6,7 @@ use bevy::{
 use vmux_flex::prelude::*;
 
 use super::super::{OverlayInput, Pane, PaneSplit, PaneSplitDirection};
-use super::{PaneDrag, PaneSize, PointerResizeSet, ResizeGrip, ResizeGripMasks, ResizeGripOps};
+use super::{PaneDrag, PaneSize, PointerResizeSet, ResizeGrip, ResizeGripMasks};
 use crate::stack::ActiveTabParam;
 
 pub(super) struct PointerResizePlugin;
@@ -152,7 +152,7 @@ impl ResizeScene<'_, '_> {
                     continue;
                 }
                 let grip = ResizeGrip::between(split.direction, *previous, *next);
-                if !ResizeGripOps(&grip).contains(hit) {
+                if !grip.bounds.contains(hit) {
                     continue;
                 }
                 let icon = if pressed {

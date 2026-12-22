@@ -357,10 +357,8 @@ fn a_replaced_discovered_git_marker_refuses_read_admission() {
         .query_filtered::<Entity, With<RepositoryJob>>()
         .single(pages.0.world())
         .unwrap();
-    let (repository, is_worktree) =
-        crate::core::repository::GitRepositoryOps::discover_with_worktree(&nested).unwrap();
-    let source =
-        SourceIdentity::capture(crate::core::repository::GitRepositoryOps(&repository).path());
+    let (repository, is_worktree) = GitRepository::discover_with_worktree(&nested).unwrap();
+    let source = SourceIdentity::capture(repository.path());
     pages.0.world_mut().entity_mut(job).insert((
         GitJobRunning,
         RepositoryDiscovery {

@@ -5,14 +5,24 @@ use crate::core::worktree::{CheckoutInfo, SubmoduleCheckout};
 use crate::platform::{GitPlatform, Host};
 
 use super::review_diff::DiffFileContent;
-use super::{GitError, GitRepository, GitRepositoryOps};
+use super::{GitError, GitRepository};
 
-impl GitRepositoryOps<'_> {
-    pub(super) fn read_diff_file(&self, path: &Path) -> Result<DiffFileContent, GitError> {
-        RegularDiffFile::read_in(&self.0.0, path)
+pub(super) trait BranchHighlightOps {
+    fn read_diff_file(&self, path: &Path) -> Result<DiffFileContent, GitError>;
+
+    fn safe_relative_path(path: &Path) -> bool;
+
+    fn branch_submodules(&self) -> Vec<(PathBuf, GitRepository, String)>;
+
+    fn branch_checkout(&self, reference: &str) -> Option<GitRepository>;
+}
+
+impl BranchHighlightOps for GitRepository {
+    fn read_diff_file(&self, path: &Path) -> Result<DiffFileContent, GitError> {
+        RegularDiffFile::read_in(&self.0, path)
     }
 
-    pub(super) fn safe_relative_path(path: &Path) -> bool {
+    fn safe_relative_path(path: &Path) -> bool {
         !path.as_os_str().is_empty()
             && path.components().all(|component| {
                 matches!(
@@ -22,8 +32,8 @@ impl GitRepositoryOps<'_> {
             })
     }
 
-    pub(super) fn branch_submodules(&self) -> Vec<(PathBuf, GitRepository, String)> {
-        SubmoduleCheckout::list(&self.0.0)
+    fn branch_submodules(&self) -> Vec<(PathBuf, GitRepository, String)> {
+        SubmoduleCheckout::list(&self.0)
             .into_iter()
             .map(|submodule| {
                 (
@@ -35,9 +45,9 @@ impl GitRepositoryOps<'_> {
             .collect()
     }
 
-    pub(super) fn branch_checkout(&self, reference: &str) -> Option<GitRepository> {
-        let checkout = CheckoutInfo::try_from(self.0.0.as_path()).ok()?;
-        let root = self.0.0.canonicalize().ok()?;
+    fn branch_checkout(&self, reference: &str) -> Option<GitRepository> {
+        let checkout = CheckoutInfo::try_from(self.0.as_path()).ok()?;
+        let root = self.0.canonicalize().ok()?;
         let holder = checkout
             .branch_holders()
             .ok()?
@@ -52,7 +62,7 @@ struct RegularDiffFile(PathBuf);
 
 impl RegularDiffFile {
     fn read_in(repo_root: &Path, path: &Path) -> Result<DiffFileContent, GitError> {
-        if !GitRepositoryOps::safe_relative_path(path) {
+        if !GitRepository::safe_relative_path(path) {
             return Err(GitError("invalid branch diff path".to_string()));
         }
         let root = repo_root

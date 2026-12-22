@@ -15,7 +15,9 @@ use super::super::diff::{
 };
 use super::super::job::{BranchFilesJob, CatalogJob, CommitJob, DiffJob, FetchJob, RepositoryJob};
 use super::super::read::{PageRepositorySource, RepositoryRequestIdentity};
-use super::super::repository::GitRepository;
+#[cfg(test)]
+use super::super::repository::RepositorySummaryLoader;
+use super::super::repository::{GitRepository, RepositoryExt};
 use super::super::state::{
     GitCatalogRevision, GitDiffProjectionState, GitDiffRevealRanges, GitState, GitStates,
 };
@@ -445,10 +447,7 @@ fn failure_outputs(
             }
         } else if states.contains(job.webview) {
             let current = authority.is_some_and(|repository| {
-                states.repository_matches(
-                    job.webview,
-                    crate::core::repository::GitRepositoryOps(repository).path(),
-                )
+                states.repository_matches(job.webview, repository.path())
             });
             if !current {
                 if !operation {
@@ -476,12 +475,8 @@ fn failure_outputs(
                 states.apply_error(job.webview, &output.0);
             }
         } else if files.contains(job.webview) {
-            let current = authority.is_some_and(|repository| {
-                files.repository_matches(
-                    job.webview,
-                    crate::core::repository::GitRepositoryOps(repository).path(),
-                )
-            });
+            let current = authority
+                .is_some_and(|repository| files.repository_matches(job.webview, repository.path()));
             if !current {
                 if !operation {
                     commands.entity(entity).despawn();

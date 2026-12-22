@@ -8,6 +8,7 @@ use bevy_ecs::schedule::ApplyDeferred;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{JobWake, UiEvent, UiPlugin};
 
+use super::repository::RepositorySnapshotExt;
 use super::runtime::{GitRuntime, GitTask};
 use crate::event::{
     GitRepositorySnapshot, RepositorySummary, RepositorySummaryRequest, RepositorySummaryResult,

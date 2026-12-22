@@ -61,12 +61,9 @@ ref_wrapper|vmux_feature::http::CredentialOps
 ref_wrapper|vmux_feature::http::EndpointOps
 ref_wrapper|vmux_feature::manifest::FeatureManifestOps
 ref_wrapper|vmux_feature::registry::RegistryOps
-ref_wrapper|vmux_git::core::repository::GitRepositoryOps
 ref_wrapper|vmux_git::host::runtime::GitRuntimeOps
 ref_wrapper|vmux_git::host::status::FileGitOps
 ref_wrapper|vmux_git::host::watch::info::RepoInfoCacheMut
-ref_wrapper|vmux_git::host::watch::info::RepoInfoCacheOps
-ref_wrapper|vmux_input::pointer::inbox::PointerInboxHandle
 ref_wrapper|vmux_input::pointer::state::PointerCaptureMut
 ref_wrapper|vmux_input::pointer::state::PointerCaptureRef
 ref_wrapper|vmux_input::pointer::state::PointerStateMut
@@ -78,7 +75,6 @@ ref_wrapper|vmux_layout::host::hosted_page::SurfaceHandoffOps
 ref_wrapper|vmux_layout::host::overlay::LayoutOverlayActiveOps
 ref_wrapper|vmux_layout::host::overlay::LayoutOverlayDismissRevisionMut
 ref_wrapper|vmux_layout::host::page_context::PendingWorkspaceSelectionOps
-ref_wrapper|vmux_layout::host::pane::resize::ResizeGripOps
 ref_wrapper|vmux_layout::host::side_sheet::SideSheetSectionsExpandedMut
 ref_wrapper|vmux_layout::host::state_source::StateRevisionMut
 ref_wrapper|vmux_layout::host::worktree::TabWorktreeReadyOps

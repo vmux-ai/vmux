@@ -5,15 +5,25 @@ use std::process::Command;
 use crate::core::command::GitCommand;
 
 use super::review_diff::DiffFileContent;
-use super::{GitError, GitRepositoryOps};
+use super::{GitError, GitRepository};
 
-impl GitRepositoryOps<'_> {
-    pub(super) fn diff_text(
+pub(super) trait DiffSpoolOps {
+    fn diff_text(&self, target: &Path, cached: bool, context: u32) -> Result<String, GitError>;
+
+    fn diff_spool(
         &self,
         target: &Path,
         cached: bool,
         context: u32,
-    ) -> Result<String, GitError> {
+    ) -> Result<tempfile::NamedTempFile, GitError>;
+
+    fn diff_command(&self, target: &Path, cached: bool, context: u32) -> Command;
+
+    fn staged_lines(&self, target: &Path) -> HashSet<u32>;
+}
+
+impl DiffSpoolOps for GitRepository {
+    fn diff_text(&self, target: &Path, cached: bool, context: u32) -> Result<String, GitError> {
         let mut command = self.diff_command(target, cached, context);
         let output = GitCommand::output(&mut command)?;
         if output.status.success() {
@@ -24,7 +34,7 @@ impl GitRepositoryOps<'_> {
         ))
     }
 
-    pub(super) fn diff_spool(
+    fn diff_spool(
         &self,
         target: &Path,
         cached: bool,
@@ -36,7 +46,7 @@ impl GitRepositoryOps<'_> {
 
     fn diff_command(&self, target: &Path, cached: bool, context: u32) -> Command {
         let unified = format!("--unified={context}");
-        let mut command = GitCommand::literal(&self.0.0);
+        let mut command = GitCommand::literal(&self.0);
         command
             .arg("diff")
             .arg("--no-ext-diff")
@@ -48,7 +58,7 @@ impl GitRepositoryOps<'_> {
         command
     }
 
-    pub(super) fn staged_lines(&self, target: &Path) -> HashSet<u32> {
+    fn staged_lines(&self, target: &Path) -> HashSet<u32> {
         let Ok(ranges) = self
             .diff_spool(target, true, 0)
             .and_then(DiffFileContent::read_hunk_ranges)

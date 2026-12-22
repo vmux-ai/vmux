@@ -3,13 +3,16 @@
 use sha2::Digest;
 
 #[cfg(feature = "host")]
-pub use core::{GitError, GitRepository, GitRepositoryOps, worktree};
+pub use core::{
+    GitError, GitRepository, RepositoryDiffExt, RepositoryExt, RepositoryOperations,
+    RepositorySnapshotExt, worktree,
+};
 #[cfg(feature = "desktop")]
 pub use host::GitPlugin;
 #[cfg(feature = "host")]
 pub use host::{
     FileGit, FileGitOps, GitDiffSource, GitHostPlugin, GitRuntime, GitRuntimeOps, GitTask,
-    RepoInfoCache, RepoInfoCacheMut, RepoInfoCacheOps, RepositoryProvisionCompleted,
+    RepoInfoCache, RepoInfoCacheMut, RepoInfoLookup, RepositoryProvisionCompleted,
     RepositoryProvisionOperation, RepositoryProvisionRequest, RepositorySource,
 };
 #[cfg(feature = "tui")]

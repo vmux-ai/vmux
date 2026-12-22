@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use bevy_ecs::prelude::Entity;
 use vmux_path::PathIdentity;
 
-#[cfg(test)]
-use super::super::repository::GitRepository;
 use super::super::repository::{GitCommand, GitError};
+#[cfg(test)]
+use super::super::repository::{GitRepository, RepositoryExt};
 use super::super::worktree::RepoInfo;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -32,9 +32,7 @@ impl GitWatchTarget {
     #[cfg(test)]
     pub(super) fn for_checkout(file: &Path) -> Result<(PathBuf, Vec<Self>), GitError> {
         let repository = GitRepository::discover(file)?;
-        let root = crate::core::repository::GitRepositoryOps(&repository)
-            .path()
-            .to_path_buf();
+        let root = repository.path().to_path_buf();
         let subscription = GitWatchSubscription::read(&root)?;
         Ok((subscription.repo_root, subscription.targets))
     }

@@ -48,22 +48,12 @@ pub struct PaneDrag {
 
 pub(super) const RESIZE_STEP: f32 = 0.05;
 
+pub const RESIZE_GRIP_MINIMUM_WIDTH: f32 = 12.0;
+
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct ResizeGrip {
-    bounds: ComputedNode,
+    pub(super) bounds: ComputedNode,
     previous_cursor: Option<CursorIcon>,
-}
-
-pub struct ResizeGripOps<'a>(pub &'a ResizeGrip);
-
-impl ResizeGripOps<'_> {
-    pub fn minimum_width(scale: f32) -> f32 {
-        12.0 * scale
-    }
-
-    pub fn contains(self, point: Vec2) -> bool {
-        self.0.bounds.contains(point)
-    }
 }
 
 impl ResizeGrip {
@@ -83,13 +73,13 @@ impl ResizeGrip {
         match direction {
             PaneSplitDirection::Row => {
                 let padding =
-                    ((ResizeGripOps::minimum_width(scale) - (max.x - min.x)) * 0.5).max(0.0);
+                    ((RESIZE_GRIP_MINIMUM_WIDTH * scale - (max.x - min.x)) * 0.5).max(0.0);
                 min.x -= padding;
                 max.x += padding;
             }
             PaneSplitDirection::Column => {
                 let padding =
-                    ((ResizeGripOps::minimum_width(scale) - (max.y - min.y)) * 0.5).max(0.0);
+                    ((RESIZE_GRIP_MINIMUM_WIDTH * scale - (max.y - min.y)) * 0.5).max(0.0);
                 min.y -= padding;
                 max.y += padding;
             }

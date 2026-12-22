@@ -1,4 +1,7 @@
-pub use repository::{GitError, GitRepository, GitRepositoryOps};
+pub use repository::{
+    GitError, GitRepository, RepositoryDiffExt, RepositoryExt, RepositoryOperations,
+    RepositorySnapshotExt,
+};
 
 pub(crate) mod command;
 pub(crate) mod highlight;
