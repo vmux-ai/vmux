@@ -18,7 +18,7 @@ pub(super) struct Keychain {
 }
 
 impl Keychain {
-    pub(super) fn capture(root: &Path, environment: &Environment) -> Result<Self> {
+    pub(super) fn new(root: &Path, environment: &Environment) -> Result<Self> {
         let mut command = environment.command("security", root);
         command.args(["list-keychains", "-d", "user"]);
         let output = String::from_utf8(Execution::new(command).output(None)?.stdout)?;

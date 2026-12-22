@@ -1,7 +1,6 @@
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::task::Waker;
 use std::time::Duration;
 
 use bevy::prelude::App;
@@ -17,7 +16,7 @@ use vmux_transport::service::{
     RemoteFuture, RemoteOperationStore, ServiceProtocolConnection, ServiceProtocolDriver,
 };
 
-use super::bridge::ServiceDriver;
+use super::bridge::{ServiceDriver, WakerSlot};
 
 type ProtocolList = Vec<Arc<dyn ServiceProtocolDriver>>;
 
@@ -52,7 +51,7 @@ impl EmbeddedService {
         let (cmd_tx, cmd_rx) = tokio_mpsc::unbounded_channel::<ClientMessage>();
         let (raw_tx, mut raw_rx) = tokio_mpsc::unbounded_channel::<ServiceMessage>();
         let (msg_tx, msg_rx) = tokio_mpsc::unbounded_channel::<ServiceMessage>();
-        let waker = Arc::new(Mutex::new(None::<Waker>));
+        let waker = WakerSlot::default();
         let stop = Arc::new(AtomicBool::new(false));
         let (worker, registered_protocols) = EmbeddedWorker(runtime.clone()).spawn(
             Arc::clone(&stop),
@@ -61,13 +60,13 @@ impl EmbeddedService {
             process_runtime.clone(),
             bundle,
         )?;
-        let forward_waker = Arc::clone(&waker);
+        let forward_waker = waker.clone();
         runtime.handle.spawn(async move {
             while let Some(message) = raw_rx.recv().await {
                 if msg_tx.send(message).is_err() {
                     break;
                 }
-                ServiceDriver::notify(&forward_waker);
+                forward_waker.wake();
             }
         });
         let driver = Self::spawn_bridge(

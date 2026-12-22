@@ -16,8 +16,17 @@ use crate::platform::{DxPlatform, Host};
 use crate::tui::progress_feed::ProgressFeed;
 use crate::tui::terminal::TerminalProbe;
 
+struct TargetLockGuard(Arc<File>);
+
+impl Drop for TargetLockGuard {
+    fn drop(&mut self) {
+        let _ = self.0.set_len(0);
+        let _ = self.0.unlock();
+    }
+}
+
 pub struct TargetLock {
-    file: Arc<File>,
+    _guard: TargetLockGuard,
 }
 
 impl TargetLock {
@@ -31,7 +40,9 @@ impl TargetLock {
         match FileLock::try_lock_exclusive(&file) {
             Ok(()) => {
                 WriteLockHolder(file.clone()).run();
-                Ok(Some(Self { file }))
+                Ok(Some(Self {
+                    _guard: TargetLockGuard(file),
+                }))
             }
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(error)) => Err(error.into()),
@@ -69,7 +80,9 @@ impl TargetLock {
         }
         WriteLockHolder(file.clone()).run();
         ProgressFeed::global().set_lock_holder(None);
-        let lease = Self { file };
+        let lease = Self {
+            _guard: TargetLockGuard(file),
+        };
         Self::check()?;
         Ok(lease)
     }
@@ -122,13 +135,6 @@ impl TargetLock {
         CreateDirAll(lock_root.clone()).run()?;
         Host::set_permissions_mode(&lock_root, 0o700)?;
         Ok(lock_root.join(format!("{}.lock", key.trim())))
-    }
-}
-
-impl Drop for TargetLock {
-    fn drop(&mut self) {
-        let _ = self.file.set_len(0);
-        let _ = self.file.unlock();
     }
 }
 
@@ -271,7 +277,7 @@ mod tests {
         file.try_lock().unwrap();
         let duplicate = file.try_clone().unwrap();
         let lock = TargetLock {
-            file: Arc::new(file),
+            _guard: TargetLockGuard(Arc::new(file)),
         };
         let contender = OpenOptions::new().write(true).open(&path).unwrap();
         assert!(matches!(

@@ -28,7 +28,7 @@ impl IosSigning {
         let provisioning = self.0.env_required("APPLE_IOS_PROVISIONING_PROFILE")?;
         self.0.env_set("APPLE_SIGNING_IDENTITY", identity);
         self.0.env_set("VMUX_BUILD_PROFILE", "release");
-        let mut keychain = Keychain::capture(&self.0.checkout.root, &self.0.env_snapshot())?;
+        let mut keychain = Keychain::new(&self.0.checkout.root, &self.0.env_snapshot())?;
         if self.0.env_present("APPLE_IOS_CERTIFICATE")
             || self.0.env_present("APPLE_IOS_CERTIFICATE_PASSWORD")
         {

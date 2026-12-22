@@ -1,4 +1,7 @@
+use std::sync::atomic::Ordering;
+
 use bevy::prelude::*;
+use tokio::sync::mpsc as tokio_mpsc;
 use vmux_ecs::JobWake;
 use vmux_ecs::service::{
     ServiceConnected, ServiceInbound, ServiceMessageIngressSet, ServicePersistent, ServiceRequest,
@@ -25,7 +28,7 @@ impl Default for ServiceBridgePlugin {
 impl Plugin for ServiceBridgePlugin {
     fn build(&self, app: &mut App) {
         let driver =
-            ServiceDriver::connect(self.prefer_daemon).expect("service bridge must initialize");
+            ServiceDriver::new(self.prefer_daemon).expect("service bridge must initialize");
         app.insert_resource(ServiceBridge(driver))
             .add_message::<ServiceRequest>()
             .add_message::<ServiceInbound>()
@@ -40,7 +43,7 @@ struct ServiceBridge(ServiceDriver);
 
 fn connect(bridge: Res<ServiceBridge>, mut commands: Commands) {
     let mut entity = commands.spawn((Name::new("TUI service bridge"), ServiceConnected));
-    if bridge.0.is_daemon() {
+    if bridge.0.is_daemon {
         entity.insert(ServicePersistent);
     }
 }
@@ -55,13 +58,25 @@ fn ingress(
     if let Some(wake) = wake.as_ref()
         && wake.is_changed()
     {
-        bridge.0.set_waker(wake.0.clone());
+        bridge.0.waker.set(wake.0.clone());
     }
-    let (messages, disconnected) = bridge.0.drain();
-    for message in messages {
-        inbound.write(ServiceInbound(message));
+    let mut disconnected = bridge.0.disconnected.load(Ordering::Acquire);
+    if let Ok(mut rx) = bridge.0.msg_rx.lock() {
+        loop {
+            match rx.try_recv() {
+                Ok(message) => {
+                    inbound.write(ServiceInbound(message));
+                }
+                Err(tokio_mpsc::error::TryRecvError::Empty) => break,
+                Err(tokio_mpsc::error::TryRecvError::Disconnected) => {
+                    disconnected = true;
+                    break;
+                }
+            }
+        }
     }
     if disconnected {
+        bridge.0.disconnected.store(true, Ordering::Release);
         for entity in &connected {
             commands
                 .entity(entity)
@@ -73,6 +88,13 @@ fn ingress(
 
 fn egress(bridge: Res<ServiceBridge>, mut requests: MessageReader<ServiceRequest>) {
     for request in requests.read() {
-        bridge.0.send(request.0.clone());
+        if let Ok(tx) = bridge.0.cmd_tx.lock()
+            && tx
+                .as_ref()
+                .is_none_or(|sender| sender.send(request.0.clone()).is_err())
+        {
+            bridge.0.disconnected.store(true, Ordering::Release);
+            bridge.0.waker.wake();
+        }
     }
 }

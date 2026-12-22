@@ -71,11 +71,30 @@ impl TuiWindowRequest {
     }
 }
 
+#[derive(Clone, Default)]
+pub(super) struct WakerSlot(Arc<Mutex<Option<Waker>>>);
+
+impl WakerSlot {
+    pub(super) fn set(&self, waker: Waker) {
+        if let Ok(mut slot) = self.0.lock() {
+            *slot = Some(waker);
+        }
+    }
+
+    pub(super) fn wake(&self) {
+        if let Ok(slot) = self.0.lock()
+            && let Some(waker) = slot.as_ref()
+        {
+            waker.wake_by_ref();
+        }
+    }
+}
+
 pub(crate) struct ServiceDriver {
     pub(super) is_daemon: bool,
     pub(super) cmd_tx: Mutex<Option<tokio_mpsc::UnboundedSender<ClientMessage>>>,
     pub(super) msg_rx: Mutex<tokio_mpsc::UnboundedReceiver<ServiceMessage>>,
-    pub(super) waker: Arc<Mutex<Option<Waker>>>,
+    pub(super) waker: WakerSlot,
     pub(super) stop: Arc<AtomicBool>,
     pub(super) disconnected: Arc<AtomicBool>,
     pub(super) reader: Mutex<Option<JoinHandle<()>>>,
@@ -121,62 +140,12 @@ impl Drop for ServiceDriver {
 }
 
 impl ServiceDriver {
-    pub(crate) fn connect(prefer_daemon: bool) -> Result<Self, String> {
+    pub(crate) fn new(prefer_daemon: bool) -> Result<Self, String> {
         let runtime = TokioRuntime::new();
         if prefer_daemon && let Some(driver) = DaemonConnector(runtime.clone()).connect() {
             return Ok(driver);
         }
         EmbeddedService(runtime).start()
-    }
-
-    pub(crate) fn is_daemon(&self) -> bool {
-        self.is_daemon
-    }
-
-    pub(crate) fn set_waker(&self, waker: Waker) {
-        if let Ok(mut slot) = self.waker.lock() {
-            *slot = Some(waker);
-        }
-    }
-
-    pub(crate) fn send(&self, message: ClientMessage) {
-        if let Ok(tx) = self.cmd_tx.lock()
-            && tx
-                .as_ref()
-                .is_none_or(|sender| sender.send(message).is_err())
-        {
-            self.disconnected.store(true, Ordering::Release);
-            Self::notify(&self.waker);
-        }
-    }
-
-    pub(crate) fn drain(&self) -> (Vec<ServiceMessage>, bool) {
-        let mut messages = Vec::new();
-        let mut disconnected = self.disconnected.load(Ordering::Acquire);
-        if let Ok(mut rx) = self.msg_rx.lock() {
-            loop {
-                match rx.try_recv() {
-                    Ok(message) => messages.push(message),
-                    Err(tokio_mpsc::error::TryRecvError::Empty) => break,
-                    Err(tokio_mpsc::error::TryRecvError::Disconnected) => {
-                        disconnected = true;
-                        break;
-                    }
-                }
-            }
-        }
-        if disconnected {
-            self.disconnected.store(true, Ordering::Release);
-        }
-        (messages, disconnected)
-    }
-
-    pub(super) fn notify(waker: &Arc<Mutex<Option<Waker>>>) {
-        if let Ok(slot) = waker.lock()
-            && let Some(waker) = slot.as_ref()
-        {
-            waker.wake_by_ref();
-        }
     }
 }
 
@@ -206,29 +175,29 @@ impl DaemonConnector {
         })?;
         let (cmd_tx, mut cmd_rx) = tokio_mpsc::unbounded_channel::<ClientMessage>();
         let (msg_tx, msg_rx) = tokio_mpsc::unbounded_channel::<ServiceMessage>();
-        let waker = Arc::new(Mutex::new(None::<Waker>));
+        let waker = WakerSlot::default();
         let disconnected = Arc::new(AtomicBool::new(false));
         let read_conn = Arc::clone(&connection);
         let read_disconnected = Arc::clone(&disconnected);
-        let read_waker = Arc::clone(&waker);
+        let read_waker = waker.clone();
         let reader = runtime.handle.spawn(async move {
             while let Ok(Some(message)) = read_conn.recv().await {
                 if msg_tx.send(message).is_err() {
                     break;
                 }
-                ServiceDriver::notify(&read_waker);
+                read_waker.wake();
             }
             read_disconnected.store(true, Ordering::Release);
-            ServiceDriver::notify(&read_waker);
+            read_waker.wake();
         });
         let write_conn = Arc::clone(&connection);
         let write_disconnected = Arc::clone(&disconnected);
-        let write_waker = Arc::clone(&waker);
+        let write_waker = waker.clone();
         let writer = runtime.handle.spawn(async move {
             while let Some(message) = cmd_rx.recv().await {
                 if write_conn.send(&message).await.is_err() {
                     write_disconnected.store(true, Ordering::Release);
-                    ServiceDriver::notify(&write_waker);
+                    write_waker.wake();
                     break;
                 }
             }

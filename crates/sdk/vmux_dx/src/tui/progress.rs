@@ -228,19 +228,33 @@ impl StepCounter<'_, '_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(SystemParam)]
+struct StepHud<'w> {
+    mode: Res<'w, TerminalMode>,
+    hud: ResMut<'w, Hud>,
+    output: LiveOutput<'w>,
+    terminal: TerminalControl<'w>,
+}
+
+impl StepHud<'_> {
+    fn deactivate_live(&mut self) {
+        if self.hud.live_session_active {
+            self.terminal.deactivate();
+            self.hud.live_session_active = false;
+            self.hud.expanded = false;
+        }
+    }
+}
+
 fn track_steps(
     mut steps: RunningSteps,
     counter: StepCounter,
     mut sessions: Query<&mut HudSession>,
-    mode: Res<TerminalMode>,
-    mut hud: ResMut<Hud>,
-    mut output: LiveOutput,
-    mut terminal: TerminalControl,
+    mut display: StepHud,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    if !mode.interactive {
+    if !display.mode.interactive {
         return;
     }
     for (entity, name, parent, passthrough, running, completed, state, timing) in &mut steps {
@@ -256,27 +270,23 @@ fn track_steps(
             ProgressFeed::global().push_recent_log(&format!("▸ {}", name.as_str()));
             if passthrough {
                 ProgressFeed::global().set_quiet(false);
-                if hud.live_session_active {
-                    terminal.deactivate();
-                    hud.live_session_active = false;
-                    hud.expanded = false;
-                }
-                output.stop_ticker();
-                output.clear_transient();
+                display.deactivate_live();
+                display.output.stop_ticker();
+                display.output.clear_transient();
                 let (done, total) = counter.counts(parent.parent());
-                let banner = crate::tui_render::ProgressRenderer(*mode).step_banner(
+                let banner = crate::tui_render::ProgressRenderer(*display.mode).step_banner(
                     done,
                     total,
                     name.as_str(),
                 );
-                output.write_block(&banner);
-                hud.active_step = Some(entity);
-                hud.active_passthrough = true;
+                display.output.write_block(&banner);
+                display.hud.active_step = Some(entity);
+                display.hud.active_passthrough = true;
             } else {
                 ProgressFeed::global().set_quiet(true);
-                hud.active_step = Some(entity);
-                hud.active_passthrough = false;
-                output.start_ticker(wake.0.clone());
+                display.hud.active_step = Some(entity);
+                display.hud.active_passthrough = false;
+                display.output.start_ticker(wake.0.clone());
             }
             commands.entity(entity).insert(StepTiming {
                 started,
@@ -294,21 +304,17 @@ fn track_steps(
             timing.reported_done = true;
             let elapsed = timing.started.elapsed();
             timing.finished = Some(elapsed);
-            if hud.active_step == Some(entity) {
-                hud.active_step = None;
-                hud.active_passthrough = false;
-                output.stop_ticker();
+            if display.hud.active_step == Some(entity) {
+                display.hud.active_step = None;
+                display.hud.active_passthrough = false;
+                display.output.stop_ticker();
             }
             let _ = session.last_step_detail.take();
             if *state == OperationState::Failed {
-                if hud.live_session_active {
-                    terminal.deactivate();
-                    hud.live_session_active = false;
-                    hud.expanded = false;
-                }
-                let line = crate::tui_render::ProgressRenderer(*mode)
+                display.deactivate_live();
+                let line = crate::tui_render::ProgressRenderer(*display.mode)
                     .step_fail_line(name.as_str(), elapsed);
-                output.write_block(&line);
+                display.output.write_block(&line);
             }
         }
     }

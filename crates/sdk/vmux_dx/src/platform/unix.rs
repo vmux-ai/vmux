@@ -218,11 +218,7 @@ impl DxOsPlatform for super::Host {
                 libc::kill(-pgid, pending);
             }
         }
-        Group {
-            pid,
-            slot: slot_index,
-            armed: true,
-        }
+        Group::new(pid, slot_index)
     }
 
     fn disarm_signal_slot(index: usize, pid: u32) {

@@ -14,9 +14,21 @@ use crate::platform::{DxPlatform, Host};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
-pub struct Temporary {
+struct TemporaryGuard {
     path: PathBuf,
     retained: Arc<AtomicBool>,
+}
+
+impl Drop for TemporaryGuard {
+    fn drop(&mut self) {
+        if !self.retained.load(Ordering::Acquire) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+pub struct Temporary {
+    guard: TemporaryGuard,
 }
 
 impl Temporary {
@@ -27,25 +39,19 @@ impl Temporary {
         CreateDir(path.clone()).run()?;
         Host::set_permissions_mode(&path, 0o700)?;
         Ok(Self {
-            path,
-            retained: Arc::new(AtomicBool::new(false)),
+            guard: TemporaryGuard {
+                path,
+                retained: Arc::new(AtomicBool::new(false)),
+            },
         })
     }
 
     pub fn path(&self) -> &Path {
-        &self.path
+        &self.guard.path
     }
 
     #[cfg(feature = "development")]
     pub fn retention(&self) -> Arc<AtomicBool> {
-        self.retained.clone()
-    }
-}
-
-impl Drop for Temporary {
-    fn drop(&mut self) {
-        if !self.retained.load(Ordering::Acquire) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
+        self.guard.retained.clone()
     }
 }
