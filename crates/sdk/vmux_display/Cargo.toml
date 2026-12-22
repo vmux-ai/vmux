@@ -1,0 +1,19 @@
+[package]
+name = "vmux_display"
+description = "Pure Data-Oriented ECS Bevy plugin for multi-display discovery and hotplug tracking"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bevy", "ecs", "display", "monitor", "multi-monitor"]
+categories = ["gui", "os"]
+
+[dependencies]
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+serde = { workspace = true }
+
+[lints]
+workspace = true
