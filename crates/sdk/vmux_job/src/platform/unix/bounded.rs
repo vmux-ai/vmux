@@ -4,8 +4,8 @@ use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, St
 use std::thread;
 use std::time::Duration;
 
-use super::super::handle::{BoundedProcessOptions, ProcessError};
 use super::{BoundedOutput, Deadline, OwnedProcessGroup, OwnedProcessGroupIo, ProcessGroup};
+use crate::handle::{BoundedProcessOptions, ProcessError};
 
 pub(super) struct BoundedRunner {
     group: OwnedProcessGroup,

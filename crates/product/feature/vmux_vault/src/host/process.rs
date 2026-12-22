@@ -134,7 +134,7 @@ impl GitProcesses<'_> {
         GitProcessTask(self.tasks.spawn(wake, move || {
             let mut command = Command::new("git");
             command.current_dir(&directory);
-            vmux_job::process::GitEnv.scrub(&mut command);
+            vmux_job::process::GitEnv::scrub(&mut command);
             command.args([
                 "-c",
                 "protocol.ext.allow=never",
@@ -168,7 +168,7 @@ impl GitProcesses<'_> {
     pub(crate) fn spawn_global(&self, wake: &VaultWake, args: Vec<String>) -> GitProcessTask {
         GitProcessTask(self.tasks.spawn(wake, move || {
             let mut command = Command::new("git");
-            vmux_job::process::GitEnv.scrub(&mut command);
+            vmux_job::process::GitEnv::scrub(&mut command);
             let output = command
                 .args([
                     "-c",

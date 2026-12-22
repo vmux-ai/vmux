@@ -32,7 +32,7 @@ impl GitCommand {
             "-c",
             "protocol.fd.allow=never",
         ]);
-        GitEnv.scrub(&mut command);
+        GitEnv::scrub(&mut command);
         for variable in GitProcess::local_env_vars() {
             command.env_remove(variable);
         }

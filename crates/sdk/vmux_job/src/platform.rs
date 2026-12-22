@@ -1,14 +1,12 @@
-pub use git::{GIT_ISOLATED_ENV_VARS, GitEnv};
-#[cfg(unix)]
-pub use handle::{BoundedProcessOptions, ProcessError, Reaper};
+pub use crate::git::{GIT_ISOLATED_ENV_VARS, GitEnv};
+pub use crate::handle::{BoundedProcessOptions, ProcessError, Reaper};
 #[cfg(unix)]
 pub use unix::{
     BoundedOutput, BoundedProcess, Descriptors, OwnedProcessGroup, OwnedProcessGroupIo,
     ProcessGroup,
 };
 
-mod git;
-#[cfg(unix)]
-mod handle;
+#[cfg(not(unix))]
+mod fallback;
 #[cfg(unix)]
 mod unix;
