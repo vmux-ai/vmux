@@ -301,12 +301,12 @@ fn capture(
         included = true;
     }
     if captured.commit && !included {
-        if let Ok(mut state) = stores.get_mut(vmux_ecs::EntityTargetOps(captured.target).entity()) {
-            if state.saving == Some(captured.revision) {
-                state.saving = None;
-                state.dirty = Some(state.dirty.unwrap_or_default().max(captured.revision));
-                state.error = Some("Workspace commit has no current included requirement".into());
-            }
+        if let Ok(mut state) = stores.get_mut(vmux_ecs::EntityTargetOps(captured.target).entity())
+            && state.saving == Some(captured.revision)
+        {
+            state.saving = None;
+            state.dirty = Some(state.dirty.unwrap_or_default().max(captured.revision));
+            state.error = Some("Workspace commit has no current included requirement".into());
         }
         return;
     }
