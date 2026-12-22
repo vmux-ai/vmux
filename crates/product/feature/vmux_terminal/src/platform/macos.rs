@@ -17,6 +17,13 @@ pub(crate) struct MacProcessSamplerBackend {
 impl TerminalPlatform for Host {
     type ProcessSamplerBackend = MacProcessSamplerBackend;
 
+    fn default_shell() -> String {
+        std::env::var("SHELL")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| "/bin/zsh".to_string())
+    }
+
     fn needs_initial_discovery(backend: &Self::ProcessSamplerBackend) -> bool {
         !backend.discovered
     }

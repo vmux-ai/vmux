@@ -5,17 +5,19 @@ use std::path::Path;
 use std::process::Child;
 use std::time::Duration;
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub(crate) use fallback::Host;
 #[cfg(target_os = "linux")]
 pub(crate) use linux::Host;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::Host;
+#[cfg(target_os = "windows")]
+pub(crate) use windows::Host;
 
 use crate::DaemonBinary;
 use crate::registry::{Backend, RegistrationError};
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod fallback;
 #[cfg(any(target_os = "linux", test))]
 mod linux;
@@ -23,6 +25,8 @@ mod linux;
 pub(crate) mod macos;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod unix;
+#[cfg(any(target_os = "windows", test))]
+mod windows;
 
 pub(crate) trait ServicePlatform {
     type LocalStream: Read + Write;
