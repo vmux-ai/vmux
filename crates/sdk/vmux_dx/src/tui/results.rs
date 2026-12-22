@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::time::Clock;
 
 use crate::Artifact;
 use crate::tui_render::{ErrorHint, PromptRenderer, SummaryRenderer, TerminalMode};
@@ -77,7 +78,7 @@ fn present(
                         s.profile.as_deref(),
                         artifact,
                         s.free_bytes,
-                        s.started.elapsed(),
+                        Clock::real().elapsed_since(s.started),
                     );
                     output.write_block(&card);
                 }
