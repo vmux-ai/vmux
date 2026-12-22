@@ -16,6 +16,9 @@ use crate::session::{TuiDisplay, TuiSessionPlugin};
 use crate::start_tui::StartInitRequest;
 use crate::terminal::TerminalDriver;
 use crate::theme::{Theme, ThemePreset, ThemeStore};
+use crate::tty_session::{
+    TtySessionLaunchOptions, TtySessionPlugin, TtySessionProfile, TtyTerminalModes,
+};
 use crate::world::{DesktopConfig, TuiRuntimePlugin};
 
 pub struct TuiPlugin;
@@ -88,7 +91,12 @@ fn handle_interactive(
             )));
             continue;
         }
-        if env::var_os("VMUX_PROCESS_ID").is_some()
+        let launch_options = TtySessionLaunchOptions::from(invocation);
+        let login_session = launch_options.login_session_flag
+            || env::var_os("VMUX_LOGIN_SESSION")
+                .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
+        if !login_session
+            && env::var_os("VMUX_PROCESS_ID").is_some()
             && !CliInvocationOps(invocation).flag("inline")
             && (TuiWindowRequest {
                 cwd: cwd.clone(),
@@ -108,6 +116,7 @@ fn handle_interactive(
             theme,
             explicit_theme,
             color,
+            launch_options,
         })
         .run(config, store_dir)
         {
@@ -178,6 +187,17 @@ fn handle_pages(
     }
 }
 
+impl From<&CliInvocation> for TtySessionLaunchOptions {
+    fn from(invocation: &CliInvocation) -> Self {
+        let ops = CliInvocationOps(invocation);
+        Self {
+            login_session_flag: ops.flag("login-session"),
+            no_mouse_flag: ops.flag("no-mouse"),
+            ascii_box_flag: ops.flag("ascii"),
+        }
+    }
+}
+
 impl TryFrom<&CliInvocation> for StartInitRequest {
     type Error = String;
 
@@ -234,6 +254,7 @@ struct TuiSessionLaunch {
     theme: ThemePreset,
     explicit_theme: bool,
     color: bool,
+    launch_options: TtySessionLaunchOptions,
 }
 
 impl TuiSessionLaunch {
@@ -242,6 +263,7 @@ impl TuiSessionLaunch {
             theme,
             explicit_theme,
             color,
+            launch_options,
         } = self;
         let (cols, rows) = Host::terminal_size();
         let bar_position = ThemeStore::load_bar_position();
@@ -254,6 +276,12 @@ impl TuiSessionLaunch {
                 store_root: store_dir.clone(),
                 config,
                 prefer_daemon: true,
+            },
+            TtySessionPlugin {
+                login_session_flag: launch_options.login_session_flag,
+                no_mouse_flag: launch_options.no_mouse_flag,
+                ascii_box_flag: launch_options.ascii_box_flag,
+                environment: None,
             },
             TuiSessionPlugin {
                 cols,
@@ -274,8 +302,13 @@ impl TuiSessionLaunch {
             .iter(app.world())
             .next()
             .is_some_and(|d| d.focus_follows_mouse);
-        let driver =
-            TerminalDriver::enter(focus_follows_mouse).map_err(|error| error.to_string())?;
+        let profile = app
+            .world()
+            .get_resource::<TtySessionProfile>()
+            .cloned()
+            .unwrap_or_default();
+        let modes = TtyTerminalModes::from((&profile, focus_follows_mouse));
+        let driver = TerminalDriver::try_from(modes).map_err(|error| error.to_string())?;
         app.insert_resource(driver);
         loop {
             app.update();
@@ -284,7 +317,13 @@ impl TuiSessionLaunch {
                 .query_filtered::<&mut TuiDisplay, With<PrimaryWindow>>()
                 .iter_mut(app.world_mut())
                 .next()
-                .and_then(|mut display| display.exit.take());
+                .and_then(|mut display| display.exit.take())
+                .or_else(|| {
+                    app.should_exit().map(|exit| match exit {
+                        AppExit::Success => Ok(()),
+                        AppExit::Error(code) => Err(format!("TUI exited with status {code}")),
+                    })
+                });
             if let Some(outcome) = outcome {
                 let save_path = app
                     .world_mut()

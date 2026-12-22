@@ -6,6 +6,8 @@
             (id: "theme", long: Some("theme"), short: Some('t'), value_name: Some("THEME"), values: ["catppuccin-mocha", "catppuccin-latte", "catppuccin-frappe", "catppuccin-macchiato", "tokyo-night", "dracula", "rose-pine", "kanagawa", "nord", "gruvbox-dark", "one-dark", "github-dark", "github-light", "solarized-dark", "solarized-light"], help: Some("Select and persist the CLI TUI color theme")),
             (id: "list-themes", long: Some("list-themes"), flag: true, help: Some("List available CLI TUI color themes")),
             (id: "no-mouse", long: Some("no-mouse"), flag: true, global: true, help: Some("Disable terminal mouse capture")),
+            (id: "login-session", long: Some("login-session"), flag: true, help: Some("Run directly as a Linux TTY or SSH login multiplexer session")),
+            (id: "ascii", long: Some("ascii"), flag: true, help: Some("Force ASCII box-drawing fallback for constrained terminals")),
         ], commands: [
             (id: "dx.tui.git", name: "git", about: Some("Open the Git review page in the full-screen TUI sharing canonical ECS"), arguments: [
                 (id: "path", index: Some(1), value_name: Some("PATH"), help: Some("Repository or directory path (defaults to current directory)")),
