@@ -1,0 +1,23 @@
+[package]
+name = "vmux_webview"
+description = "Engine-agnostic Bevy ECS webview automation, DOM snapshot, mailbox, frame, and drag-region core"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bevy", "ecs", "webview", "dom", "vmux"]
+categories = ["gui", "web-programming"]
+
+[dependencies]
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+bevy_math = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["headless-host"] }
+vmux_page = { version = "=0.0.35", path = "../vmux_page" }
+
+[lints]
+workspace = true

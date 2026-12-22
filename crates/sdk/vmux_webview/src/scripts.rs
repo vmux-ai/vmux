@@ -1,14 +1,14 @@
-pub(crate) struct InteractionScript(pub(crate) [i32; 4]);
+pub struct InteractionScript(pub [i32; 4]);
 
 impl InteractionScript {
-    pub(crate) fn click_js(bbox: [i32; 4]) -> String {
+    pub fn click_js(bbox: [i32; 4]) -> String {
         let (cx, cy) = Self(bbox).center();
         format!(
             "(()=>{{const el=document.elementFromPoint({cx},{cy});if(!el)return;el.scrollIntoView({{block:'center'}});if(typeof el.focus==='function')el.focus();el.click();}})()"
         )
     }
 
-    pub(crate) fn fill_js(bbox: [i32; 4], value: &str, submit: bool) -> String {
+    pub fn fill_js(bbox: [i32; 4], value: &str, submit: bool) -> String {
         let (cx, cy) = Self(bbox).center();
         let encoded = serde_json::to_string(value).unwrap_or_else(|_| "\"\"".into());
         let submit_js = if submit {
@@ -21,14 +21,14 @@ impl InteractionScript {
         )
     }
 
-    pub(crate) fn hover_js(bbox: [i32; 4]) -> String {
+    pub fn hover_js(bbox: [i32; 4]) -> String {
         let (cx, cy) = Self(bbox).center();
         format!(
             "(()=>{{const el=document.elementFromPoint({cx},{cy});if(!el)return;const init={{bubbles:true,cancelable:true,clientX:{cx},clientY:{cy}}};for(const t of ['pointerover','pointerenter','mouseover','mouseenter','pointermove','mousemove'])el.dispatchEvent(new MouseEvent(t,init));}})()"
         )
     }
 
-    pub(crate) fn select_js(bbox: [i32; 4], value: &str) -> String {
+    pub fn select_js(bbox: [i32; 4], value: &str) -> String {
         let (cx, cy) = Self(bbox).center();
         let encoded = serde_json::to_string(value).unwrap_or_else(|_| "\"\"".into());
         format!(
@@ -36,14 +36,14 @@ impl InteractionScript {
         )
     }
 
-    pub(crate) fn center(self) -> (i32, i32) {
+    pub fn center(self) -> (i32, i32) {
         (
             self.0[0].saturating_add(self.0[2] / 2),
             self.0[1].saturating_add(self.0[3] / 2),
         )
     }
 
-    pub(crate) fn in_viewport(self, viewport: Option<(i32, i32)>) -> bool {
+    pub fn in_viewport(self, viewport: Option<(i32, i32)>) -> bool {
         let (cx, cy) = self.center();
         if cx < 0 || cy < 0 {
             return false;
@@ -52,10 +52,10 @@ impl InteractionScript {
     }
 }
 
-pub(crate) struct ScrollScript<'a> {
-    pub(crate) to: Option<&'a str>,
-    pub(crate) delta: Option<i32>,
-    pub(crate) anchor: Option<[i32; 4]>,
+pub struct ScrollScript<'a> {
+    pub to: Option<&'a str>,
+    pub delta: Option<i32>,
+    pub anchor: Option<[i32; 4]>,
 }
 
 impl From<ScrollScript<'_>> for String {
@@ -86,9 +86,9 @@ impl From<ScrollScript<'_>> for String {
     }
 }
 
-pub(crate) struct KeyChordScript<'a> {
-    pub(crate) chord: &'a str,
-    pub(crate) anchor: Option<[i32; 4]>,
+pub struct KeyChordScript<'a> {
+    pub chord: &'a str,
+    pub anchor: Option<[i32; 4]>,
 }
 
 impl From<KeyChordScript<'_>> for String {

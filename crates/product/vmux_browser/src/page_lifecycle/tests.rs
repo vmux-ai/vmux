@@ -1,15 +1,15 @@
 use super::{OpenPageDropdown, PageLifecyclePlugin, PageLifecycleSet};
 use crate::native_focus::HostedSurfaceGeneration;
-use crate::page_mailbox::{
-    PageLifecycleEnvelope, PageLifecycleMailbox, PageLifecycleReceiver, PageMetadataMailbox,
-    PageMetadataReceiver, PageMetadataUpdate,
-};
 use crate::present::PaneFrame;
 use bevy::prelude::{
     App, Commands, IntoScheduleConfigs, Local, MinimalPlugins, On, Res, ResMut, Resource, Update,
 };
 use bevy_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_page::LifecycleUpdate;
+use vmux_webview::mailbox::{
+    PageLifecycleEnvelope, PageLifecycleMailbox, PageLifecycleReceiver, PageMetadataMailbox,
+    PageMetadataReceiver, PageMetadataUpdate,
+};
 
 #[derive(Default, Resource)]
 struct ReadyEvents(usize);
@@ -54,7 +54,7 @@ fn first_paint_survives_an_interaction_epoch_change_before_mount_delivery() {
     app.init_resource::<ReadyEvents>()
         .init_resource::<OpenPageDropdown>()
         .add_plugins((
-            crate::native_bridge::NativeHistoryPlugin,
+            crate::native_history::NativeHistoryPlugin,
             PageLifecyclePlugin,
         ))
         .add_observer(record_ready);
@@ -122,7 +122,7 @@ fn stale_ready_does_not_activate_a_new_navigation() {
     app.init_resource::<ReadyEvents>()
         .init_resource::<OpenPageDropdown>()
         .add_plugins((
-            crate::native_bridge::NativeHistoryPlugin,
+            crate::native_history::NativeHistoryPlugin,
             PageLifecyclePlugin,
         ))
         .add_observer(record_ready);
@@ -168,7 +168,7 @@ fn document_reload_advances_the_authoritative_navigation_revision() {
     app.init_resource::<ReadyEvents>()
         .init_resource::<OpenPageDropdown>()
         .add_plugins((
-            crate::native_bridge::NativeHistoryPlugin,
+            crate::native_history::NativeHistoryPlugin,
             PageLifecyclePlugin,
         ))
         .add_observer(record_ready);
@@ -230,7 +230,7 @@ fn newer_navigation_rejects_stale_lifecycle_in_the_same_batch() {
     app.init_resource::<ReadyEvents>()
         .init_resource::<OpenPageDropdown>()
         .add_plugins((
-            crate::native_bridge::NativeHistoryPlugin,
+            crate::native_history::NativeHistoryPlugin,
             PageLifecyclePlugin,
         ))
         .add_observer(record_ready);
@@ -284,7 +284,7 @@ fn newer_navigation_rejects_stale_lifecycle_in_the_same_batch() {
 fn exhausted_frame_recovery_fails_the_surface_handoff() {
     let mut app = App::new();
     app.init_resource::<OpenPageDropdown>().add_plugins((
-        crate::native_bridge::NativeHistoryPlugin,
+        crate::native_history::NativeHistoryPlugin,
         PageLifecyclePlugin,
     ));
     let lifecycle = PageLifecycleMailbox::default();
@@ -361,7 +361,7 @@ fn ready_waits_for_the_surface_components_queued_in_the_same_frame() {
         .insert_resource(LifecycleSender(lifecycle.clone()))
         .add_observer(record_ready)
         .add_plugins((
-            crate::native_bridge::NativeHistoryPlugin,
+            crate::native_history::NativeHistoryPlugin,
             PageLifecyclePlugin,
         ))
         .add_systems(
@@ -517,7 +517,7 @@ fn metadata_from_a_previous_subtree_route_is_rejected() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
-        crate::native_bridge::NativeHistoryPlugin,
+        crate::native_history::NativeHistoryPlugin,
         PageLifecyclePlugin,
     ));
     let mailbox = PageMetadataMailbox::default();
@@ -561,7 +561,7 @@ fn metadata_from_a_previous_interaction_epoch_is_rejected() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
-        crate::native_bridge::NativeHistoryPlugin,
+        crate::native_history::NativeHistoryPlugin,
         PageLifecyclePlugin,
     ));
     let mailbox = PageMetadataMailbox::default();
@@ -613,7 +613,7 @@ impl HistoryLifecycleFixture {
         let mailbox = PageLifecycleMailbox::default();
         let mut app = App::new();
         app.add_plugins((
-            crate::native_bridge::NativeHistoryPlugin,
+            crate::native_history::NativeHistoryPlugin,
             PageLifecyclePlugin,
         ))
         .add_message::<crate::NavigationRequest>();

@@ -1,11 +1,71 @@
 use std::sync::{Arc, Mutex};
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::Resource;
+use bevy_math::Vec2;
 
-pub(crate) use crate::native_history::{
-    HistoryClaims, NativeHistoryPlugin, NativeHistoryReceiveSet,
-};
-use crate::present::WindowedFrameRect;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowedFrameRect {
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl WindowedFrameRect {
+    pub fn for_page(pane: Self, header: Option<Self>, visible_pane_count: usize) -> Self {
+        let Some(header) = header else {
+            return pane;
+        };
+        let (left, right) = if visible_pane_count == 1 {
+            (header.left.ceil(), header.right().floor())
+        } else {
+            (pane.left.ceil(), pane.right().floor())
+        };
+        let top = header.bottom().ceil().max(pane.top.ceil());
+        let bottom = pane.bottom().floor();
+        if right <= left || bottom <= top {
+            return pane;
+        }
+        Self {
+            left,
+            top,
+            width: right - left,
+            height: bottom - top,
+        }
+    }
+
+    pub fn all_corners(layout_hidden: bool, visible_pane_count: usize) -> bool {
+        layout_hidden || visible_pane_count > 1
+    }
+
+    pub fn right(self) -> f32 {
+        self.left + self.width
+    }
+
+    pub fn bottom(self) -> f32 {
+        self.top + self.height
+    }
+
+    pub fn contains(self, point: Vec2) -> bool {
+        point.x >= self.left
+            && point.x <= self.right()
+            && point.y >= self.top
+            && point.y <= self.bottom()
+    }
+
+    pub fn needs_reveal(became_visible: bool, browser_ready: bool, was_raised: bool) -> bool {
+        became_visible || (browser_ready && !was_raised)
+    }
+
+    pub fn is_visible(
+        renderable: bool,
+        tab_active: bool,
+        stack_active: bool,
+        stack_previous: bool,
+    ) -> bool {
+        renderable && tab_active && (stack_active || stack_previous)
+    }
+}
 
 #[derive(Resource, Clone, Default)]
 pub struct WindowedPageFrames(Arc<Mutex<Vec<WindowedFrameRect>>>);
@@ -54,7 +114,7 @@ impl WindowedPageFramesQuery for WindowedPageFrames {
     }
 }
 
-pub(crate) trait WindowedPageFramesStore {
+pub trait WindowedPageFramesStore {
     fn set_frames(&self, frames: Vec<WindowedFrameRect>);
 
     fn bounds(&self) -> Option<WindowedFrameRect>;
@@ -118,6 +178,7 @@ mod tests {
         assert!(!frames.windowed_page_changed(Vec2::new(10.0, 10.0), Vec2::new(90.0, 90.0)));
         assert!(frames.windowed_page_changed(Vec2::new(90.0, 50.0), Vec2::new(120.0, 50.0)));
         assert!(frames.windowed_page_changed(Vec2::new(120.0, 50.0), Vec2::new(104.0, 50.0)));
-        assert!(frames.windowed_page_changed(Vec2::new(104.0, 50.0), Vec2::new(90.0, 50.0)));
+        assert!(frames.windowed_page_edge_contains(Vec2::new(96.0, 50.0), 8.0));
+        assert!(!frames.windowed_page_edge_contains(Vec2::new(50.0, 50.0), 8.0));
     }
 }

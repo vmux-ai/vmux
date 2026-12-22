@@ -16,17 +16,17 @@ use crate::native_focus::NativeFocusPlugin;
 use crate::page_backend::wkwebview::WkWebViewPageBackendPlugin;
 use crate::page_discovery::{PageDiscoveryPlugin, PageDiscoverySet};
 use crate::page_lifecycle::{PageLifecyclePlugin, PageLifecycleSet};
-use crate::page_mailbox::{
-    PageConsoleMailbox, PageConsoleReceiver, PageConsoleSender, PageLifecycleMailbox,
-    PageLifecycleReceiver, PageLifecycleSender, PageMetadataMailbox, PageMetadataReceiver,
-    PageMetadataSender,
-};
 use crate::platform::BrowserPlatform;
 use host_focus::HostFocusPlatformPlugin;
 use presentation::SurfacePresentationPlugin;
 use renderer::PageRendererPlugin;
 use simulator_frame::SimulatorFramePool;
 use surface_open::SurfaceOpenPlugin;
+use vmux_webview::mailbox::{
+    PageConsoleMailbox, PageConsoleReceiver, PageConsoleSender, PageLifecycleMailbox,
+    PageLifecycleReceiver, PageLifecycleSender, PageMetadataMailbox, PageMetadataReceiver,
+    PageMetadataSender,
+};
 
 mod embedder;
 mod host_focus;

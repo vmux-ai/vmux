@@ -1,16 +1,16 @@
 use vmux_ecs::browser::SensitiveUrl;
 
-pub(crate) struct CookieConsentUrl<'a>(pub &'a str);
+pub struct CookieConsentUrl<'a>(pub &'a str);
 
 impl CookieConsentUrl<'_> {
-    pub(crate) fn should_inject(&self) -> bool {
+    pub fn should_inject(&self) -> bool {
         let url = self.0.trim();
         (url.starts_with("http://") || url.starts_with("https://"))
             && !SensitiveUrl(url).is_sensitive()
     }
 }
 
-pub(crate) const AUTO_REJECT_COOKIE_BANNERS_JS: &str = r#"(()=>{
+pub const AUTO_REJECT_COOKIE_BANNERS_JS: &str = r#"(()=>{
 if(window.__vmuxCookieRejectInstalled)return;
 window.__vmuxCookieRejectInstalled=true;
 const exactSelectors=[

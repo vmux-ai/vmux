@@ -1,12 +1,12 @@
 use super::frame::{CommandBarWindowedOpen, WindowedFrameRect};
 use crate::host::CommandBarRoute;
-use crate::native_bridge::{WindowedPageFrames, WindowedPageFramesStore};
 use bevy::prelude::*;
 use bevy_cef::prelude::{Browsers, HostWindow, WebviewWindowed};
 use vmux_command::{CommandBar, CommandBarNativeSize};
 use vmux_ecs::KeyboardOwner;
 use vmux_ecs::overlay::{OverlayState, WindowOverlay};
 use vmux_flex::prelude::{Display, Node, Visibility};
+use vmux_webview::{WindowedPageFrames, WindowedPageFramesStore};
 
 pub(super) struct CommandBarPresentationPlugin;
 

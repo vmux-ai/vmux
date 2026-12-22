@@ -373,6 +373,12 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
+name = "vmux_webview"
+dir = "crates/sdk/vmux_webview"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
 name = "vmux_window"
 dir = "crates/sdk/vmux_window"
 tier = "sdk"

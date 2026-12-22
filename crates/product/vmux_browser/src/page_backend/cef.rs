@@ -26,8 +26,10 @@ struct CefPendingEval {
     request_id: String,
 }
 
-impl From<(String, CefEvalResultEvent)> for PageEvalCompleted {
-    fn from((request_id, raw): (String, CefEvalResultEvent)) -> Self {
+struct CefEvalRaw(String, CefEvalResultEvent);
+
+impl From<CefEvalRaw> for PageEvalCompleted {
+    fn from(CefEvalRaw(request_id, raw): CefEvalRaw) -> Self {
         if !raw.success {
             let error = serde_json::from_str::<serde_json::Value>(&raw.result_json)
                 .ok()
@@ -263,7 +265,7 @@ fn drain_evals(
         };
         let request_id = item.request_id.clone();
         commands.entity(entity).try_despawn();
-        completed.write(PageEvalCompleted::from((request_id, event)));
+        completed.write(PageEvalCompleted::from(CefEvalRaw(request_id, event)));
     }
 }
 
@@ -310,7 +312,7 @@ mod tests {
 
     #[test]
     fn cef_eval_raw_extracts_value_and_exception_details() {
-        let ok = PageEvalCompleted::from((
+        let ok = PageEvalCompleted::from(CefEvalRaw(
             "eval-1".into(),
             CefEvalResultEvent {
                 webview: Entity::PLACEHOLDER,
@@ -321,7 +323,7 @@ mod tests {
         ));
         assert_eq!(ok.result.unwrap(), r#"{"count":3,"ok":true}"#);
 
-        let undef = PageEvalCompleted::from((
+        let undef = PageEvalCompleted::from(CefEvalRaw(
             "eval-2".into(),
             CefEvalResultEvent {
                 webview: Entity::PLACEHOLDER,
@@ -332,7 +334,7 @@ mod tests {
         ));
         assert_eq!(undef.result.unwrap(), "null");
 
-        let exc = PageEvalCompleted::from((
+        let exc = PageEvalCompleted::from(CefEvalRaw(
             "eval-3".into(),
             CefEvalResultEvent {
                 webview: Entity::PLACEHOLDER,

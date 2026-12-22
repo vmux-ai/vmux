@@ -1,32 +1,60 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::{Component, Entity, Message};
 use vmux_page::LifecycleUpdate;
 
-pub(crate) struct PageMetadataUpdate {
-    pub(crate) webview: Entity,
-    pub(crate) generation: u64,
-    pub(crate) navigation_revision: u64,
-    pub(crate) ipc_epoch: u64,
-    pub(crate) page_url: String,
-    pub(crate) title: Option<String>,
-    pub(crate) favicon: Option<String>,
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub struct HostedPageLifecycle {
+    pub mount_revision: u64,
+    pub remount_revision: u64,
+    pub navigation_revision: u64,
+    pub frames_applied: u64,
+    pub frame_revision_delivered: u64,
+    pub frame_revision_applied: u64,
+    pub frame_revision_painted: u64,
+    pub frame_pending: bool,
+    pub ui_events: u64,
+    pub host_events: u64,
+    pub hydration_frame_count: Option<u64>,
+    pub listeners: usize,
+    pub measurements: usize,
+}
+
+pub trait HostedPageLifecycleState {
+    fn painted_after(&self, navigation_revision: u64) -> bool;
+}
+
+impl HostedPageLifecycleState for HostedPageLifecycle {
+    fn painted_after(&self, navigation_revision: u64) -> bool {
+        self.navigation_revision > navigation_revision
+            && self.frame_revision_painted >= self.navigation_revision
+    }
+}
+
+pub struct PageMetadataUpdate {
+    pub webview: Entity,
+    pub generation: u64,
+    pub navigation_revision: u64,
+    pub ipc_epoch: u64,
+    pub page_url: String,
+    pub title: Option<String>,
+    pub favicon: Option<String>,
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct PageMetadataMailbox {
-    pending: Arc<Mutex<HashMap<(Entity, u64, u64, u64), PageMetadataUpdate>>>,
+pub struct PageMetadataMailbox {
+    pending: Arc<Mutex<HashMap<PageLifecycleKey, PageMetadataUpdate>>>,
 }
 
 impl PageMetadataMailbox {
-    pub(crate) fn send(&self, update: PageMetadataUpdate) {
-        let key = (
-            update.webview,
-            update.generation,
-            update.navigation_revision,
-            update.ipc_epoch,
-        );
+    pub fn send(&self, update: PageMetadataUpdate) {
+        let key = PageLifecycleKey {
+            webview: update.webview,
+            generation: update.generation,
+            navigation_revision: update.navigation_revision,
+            ipc_epoch: update.ipc_epoch,
+        };
         let mut pending = self
             .pending
             .lock()
@@ -44,7 +72,7 @@ impl PageMetadataMailbox {
         pending.insert(key, update);
     }
 
-    pub(crate) fn drain_into(&self, updates: &mut Vec<PageMetadataUpdate>) {
+    pub fn drain_into(&self, updates: &mut Vec<PageMetadataUpdate>) {
         updates.clear();
         let mut pending = self
             .pending
@@ -55,27 +83,27 @@ impl PageMetadataMailbox {
 }
 
 #[derive(Component, Clone)]
-pub(crate) struct PageMetadataSender(pub(crate) PageMetadataMailbox);
+pub struct PageMetadataSender(pub PageMetadataMailbox);
 
 #[derive(Component)]
-pub(crate) struct PageMetadataReceiver(pub(crate) PageMetadataMailbox);
+pub struct PageMetadataReceiver(pub PageMetadataMailbox);
 
 #[derive(Message)]
-pub(crate) struct PageLifecycleEnvelope {
-    pub(crate) at: std::time::Instant,
-    pub(crate) webview: Entity,
-    pub(crate) generation: u64,
-    pub(crate) navigation_revision: u64,
-    pub(crate) ipc_epoch: u64,
-    pub(crate) update: LifecycleUpdate,
+pub struct PageLifecycleEnvelope {
+    pub at: std::time::Instant,
+    pub webview: Entity,
+    pub generation: u64,
+    pub navigation_revision: u64,
+    pub ipc_epoch: u64,
+    pub update: LifecycleUpdate,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct PageLifecycleKey {
-    pub(crate) webview: Entity,
-    pub(crate) generation: u64,
-    pub(crate) navigation_revision: u64,
-    pub(crate) ipc_epoch: u64,
+pub struct PageLifecycleKey {
+    pub webview: Entity,
+    pub generation: u64,
+    pub navigation_revision: u64,
+    pub ipc_epoch: u64,
 }
 
 impl From<&PageLifecycleEnvelope> for PageLifecycleKey {
@@ -90,29 +118,29 @@ impl From<&PageLifecycleEnvelope> for PageLifecycleKey {
 }
 
 #[derive(Default)]
-pub(crate) struct PageLifecycleBatch {
-    pub(crate) document_observed_at: Option<std::time::Instant>,
-    pub(crate) mounts: u64,
-    pub(crate) ready: Option<u64>,
-    pub(crate) remounts: u64,
-    pub(crate) frame_pending: Option<bool>,
-    pub(crate) frame_delivered: Option<u64>,
-    pub(crate) frames_applied: u64,
-    pub(crate) frame_applied: Option<u64>,
-    pub(crate) frame_painted: Option<u64>,
-    pub(crate) frame_failed: Option<u64>,
-    pub(crate) ui_events: u64,
-    pub(crate) host_events: u64,
-    pub(crate) listeners_cleared: bool,
-    pub(crate) listeners_added: usize,
-    pub(crate) measurements_cleared: bool,
-    pub(crate) measurement_delta: i64,
+pub struct PageLifecycleBatch {
+    pub document_observed_at: Option<std::time::Instant>,
+    pub mounts: u64,
+    pub ready: Option<u64>,
+    pub remounts: u64,
+    pub frame_pending: Option<bool>,
+    pub frame_delivered: Option<u64>,
+    pub frames_applied: u64,
+    pub frame_applied: Option<u64>,
+    pub frame_painted: Option<u64>,
+    pub frame_failed: Option<u64>,
+    pub ui_events: u64,
+    pub host_events: u64,
+    pub listeners_cleared: bool,
+    pub listeners_added: usize,
+    pub measurements_cleared: bool,
+    pub measurement_delta: i64,
 }
 
 #[derive(Message)]
-pub(crate) struct PageLifecycleBatchEnvelope {
-    pub(crate) key: PageLifecycleKey,
-    pub(crate) batch: PageLifecycleBatch,
+pub struct PageLifecycleBatchEnvelope {
+    pub key: PageLifecycleKey,
+    pub batch: PageLifecycleBatch,
 }
 
 impl PageLifecycleBatch {
@@ -184,12 +212,12 @@ struct PageLifecyclePending {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct PageLifecycleMailbox {
+pub struct PageLifecycleMailbox {
     pending: Arc<Mutex<PageLifecyclePending>>,
 }
 
 impl PageLifecycleMailbox {
-    pub(crate) fn send(&self, envelope: PageLifecycleEnvelope) {
+    pub fn send(&self, envelope: PageLifecycleEnvelope) {
         let mut pending = self
             .pending
             .lock()
@@ -211,7 +239,7 @@ impl PageLifecycleMailbox {
             .record(envelope.update, envelope.at);
     }
 
-    pub(crate) fn drain_into(
+    pub fn drain_into(
         &self,
         batches: &mut Vec<(PageLifecycleKey, PageLifecycleBatch)>,
         semantic: &mut Vec<PageLifecycleEnvelope>,
@@ -228,26 +256,26 @@ impl PageLifecycleMailbox {
 }
 
 #[derive(Component, Clone)]
-pub(crate) struct PageLifecycleSender(pub(crate) PageLifecycleMailbox);
+pub struct PageLifecycleSender(pub PageLifecycleMailbox);
 
 #[derive(Component)]
-pub(crate) struct PageLifecycleReceiver(pub(crate) PageLifecycleMailbox);
+pub struct PageLifecycleReceiver(pub PageLifecycleMailbox);
 
-pub(crate) struct PageConsoleUpdate {
-    pub(crate) webview: Entity,
-    pub(crate) level: String,
-    pub(crate) text: String,
+pub struct PageConsoleUpdate {
+    pub webview: Entity,
+    pub level: String,
+    pub text: String,
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct PageConsoleMailbox {
+pub struct PageConsoleMailbox {
     pending: Arc<Mutex<VecDeque<PageConsoleUpdate>>>,
 }
 
 impl PageConsoleMailbox {
     const MAX_PENDING: usize = 256;
 
-    pub(crate) fn send(&self, update: PageConsoleUpdate) {
+    pub fn send(&self, update: PageConsoleUpdate) {
         let mut pending = self
             .pending
             .lock()
@@ -258,7 +286,7 @@ impl PageConsoleMailbox {
         pending.push_back(update);
     }
 
-    pub(crate) fn drain_into(&self, out: &mut Vec<PageConsoleUpdate>) {
+    pub fn drain_into(&self, out: &mut Vec<PageConsoleUpdate>) {
         out.clear();
         let mut pending = self
             .pending
@@ -269,7 +297,7 @@ impl PageConsoleMailbox {
 }
 
 #[derive(Component, Clone)]
-pub(crate) struct PageConsoleSender(pub(crate) PageConsoleMailbox);
+pub struct PageConsoleSender(pub PageConsoleMailbox);
 
 #[derive(Component)]
-pub(crate) struct PageConsoleReceiver(pub(crate) PageConsoleMailbox);
+pub struct PageConsoleReceiver(pub PageConsoleMailbox);

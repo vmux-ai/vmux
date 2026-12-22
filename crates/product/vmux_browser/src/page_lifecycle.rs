@@ -8,7 +8,7 @@ use vmux_layout::overlay::{LayoutOverlayDismissRevision, LayoutOverlayOpened};
 use vmux_page::{LifecycleUpdate, PageInteractiveState};
 
 use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
-use crate::page_mailbox::{
+use vmux_webview::mailbox::{
     PageLifecycleBatchEnvelope, PageLifecycleEnvelope, PageLifecycleReceiver, PageMetadataReceiver,
 };
 
@@ -30,7 +30,7 @@ impl Plugin for PageLifecyclePlugin {
                     PageLifecycleSet::Paint,
                 )
                     .chain()
-                    .after(crate::native_bridge::NativeHistoryReceiveSet),
+                    .after(crate::native_history::NativeHistoryReceiveSet),
             )
             .add_systems(
                 Update,
@@ -115,7 +115,7 @@ fn invalidate_documents(
         &BinIpcEpoch,
         &BinIpcNavigationRevision,
     )>,
-    mut history: crate::native_bridge::HistoryClaims,
+    mut history: crate::native_history::HistoryClaims,
 ) {
     let semantic: Vec<_> = semantic.read().collect();
     for envelope in batches.read() {
@@ -163,7 +163,7 @@ fn apply_semantic(
     hierarchy: vmux_layout::window::WindowHierarchy,
     mut layouts: Query<(Entity, &HostWindow, &mut LayoutOverlayDismissRevision), With<LayoutCef>>,
     mut open_dropdown: ResMut<OpenPageDropdown>,
-    mut history: crate::native_bridge::HistoryClaims,
+    mut history: crate::native_history::HistoryClaims,
     mut commands: Commands,
 ) {
     for envelope in semantic.read() {

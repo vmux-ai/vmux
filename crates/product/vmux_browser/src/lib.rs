@@ -27,8 +27,6 @@ pub use infrastructure::{InfrastructureWebview, PopupWebview, RetiredInfrastruct
 #[cfg(feature = "host")]
 pub use input::WindowPointerRegions;
 #[cfg(feature = "host")]
-pub use native_bridge::{WindowedPageFrames, WindowedPageFramesQuery};
-#[cfg(feature = "host")]
 pub use navigation::OpenHistoryRequest;
 #[cfg(feature = "host")]
 use platform::BrowserPlatform;
@@ -58,7 +56,12 @@ use vmux_layout::event::{
 #[cfg(feature = "host")]
 pub use vmux_layout::{Browser, Loading};
 #[cfg(feature = "host")]
-pub use window_drag::{PublishedWindowDragRegions, WindowDragRegion, WindowDragRegions};
+pub use vmux_webview::{
+    HostedPageLifecycle, HostedPageLifecycleState, PublishedWindowDragRegions, WindowDragRegion,
+    WindowedPageFrames, WindowedPageFramesQuery,
+};
+#[cfg(feature = "host")]
+pub use window_drag::WindowDragRegions;
 
 #[vmux_feature::manifest]
 pub(crate) struct Feature;
@@ -69,10 +72,6 @@ mod appearance;
 mod cef_bridge;
 #[cfg(feature = "host")]
 mod command;
-#[cfg(feature = "host")]
-mod cookie_consent;
-#[cfg(feature = "host")]
-mod dom_snapshot;
 #[cfg(feature = "host")]
 mod frame_rate;
 #[cfg(feature = "host")]
@@ -87,8 +86,6 @@ mod infrastructure;
 mod input;
 #[cfg(feature = "host")]
 mod layout_placement;
-#[cfg(feature = "host")]
-mod native_bridge;
 #[cfg(all(feature = "host", any(target_os = "macos", test)))]
 mod native_focus;
 #[cfg(feature = "host")]
@@ -109,14 +106,10 @@ mod page_eval;
 mod page_life;
 #[cfg(all(feature = "host", target_os = "macos"))]
 mod page_lifecycle;
-#[cfg(all(feature = "host", target_os = "macos"))]
-mod page_mailbox;
 #[cfg(feature = "host")]
 mod page_network;
 #[cfg(feature = "host")]
 mod page_read;
-#[cfg(feature = "host")]
-mod page_scripts;
 #[cfg(feature = "host")]
 mod page_wait;
 #[cfg(feature = "host")]
@@ -166,37 +159,6 @@ pub struct BrowserLoadSet;
 #[cfg(feature = "host")]
 #[derive(SystemSet, Debug, Hash, PartialEq, Eq, Clone)]
 pub struct BrowserOverlaySet;
-
-#[cfg(feature = "host")]
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct HostedPageLifecycle {
-    pub mount_revision: u64,
-    pub remount_revision: u64,
-    pub navigation_revision: u64,
-    pub frames_applied: u64,
-    pub frame_revision_delivered: u64,
-    pub frame_revision_applied: u64,
-    pub frame_revision_painted: u64,
-    pub frame_pending: bool,
-    pub ui_events: u64,
-    pub host_events: u64,
-    pub hydration_frame_count: Option<u64>,
-    pub listeners: usize,
-    pub measurements: usize,
-}
-
-#[cfg(feature = "host")]
-pub trait HostedPageLifecycleState {
-    fn painted_after(&self, navigation_revision: u64) -> bool;
-}
-
-#[cfg(feature = "host")]
-impl HostedPageLifecycleState for HostedPageLifecycle {
-    fn painted_after(&self, navigation_revision: u64) -> bool {
-        self.navigation_revision > navigation_revision
-            && self.frame_revision_painted >= self.navigation_revision
-    }
-}
 
 #[cfg(feature = "host")]
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -261,7 +223,7 @@ impl bevy::prelude::Plugin for BrowserPlugin {
             host::AgentBrowserPlugin,
             vmux_command::CommandBarPlugin,
             BrowserToolPlugin,
-            native_bridge::NativeHistoryPlugin,
+            native_history::NativeHistoryPlugin,
             platform::BrowserPlatformPlugin,
         ));
         for authority in BridgeOrigin::BUILTIN {
