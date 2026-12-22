@@ -42,15 +42,28 @@ impl Plugin for MonitorPollingPlugin {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(SystemParam)]
+struct PollDelta<'w> {
+    real_time: Option<Res<'w, Time<Real>>>,
+    virtual_time: Option<Res<'w, Time>>,
+}
+
+impl PollDelta<'_> {
+    fn delta(&self) -> Duration {
+        self.real_time
+            .as_deref()
+            .map(Time::delta)
+            .or_else(|| self.virtual_time.as_deref().map(Time::delta))
+            .unwrap_or_default()
+    }
+}
+
 fn request_process_list(
-    real_time: Option<Res<Time<Real>>>,
-    virtual_time: Option<Res<Time>>,
+    time: PollDelta,
     clock: Option<Res<Clock>>,
     mut runtime: Query<(Entity, &mut ProcessMonitor)>,
     connected: Option<Single<(), With<ServiceConnected>>>,
-    monitors: Query<(), (With<ProcessMonitorView>, With<KeyboardOwner>)>,
-    claimed: Query<(), (With<ProcessMonitorView>, Added<KeyboardOwner>)>,
+    monitors: Query<Ref<KeyboardOwner>, With<ProcessMonitorView>>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
@@ -60,13 +73,9 @@ fn request_process_list(
     let Ok((entity, mut runtime)) = runtime.single_mut() else {
         return;
     };
-    let delta = real_time
-        .as_deref()
-        .map(Time::delta)
-        .or_else(|| virtual_time.as_deref().map(Time::delta))
-        .unwrap_or_default();
-    runtime.process_poll.tick(delta);
-    if (!claimed.is_empty() || runtime.process_poll.just_finished()) && connected.is_some() {
+    let claimed = monitors.iter().any(|owner| owner.is_added());
+    runtime.process_poll.tick(time.delta());
+    if (claimed || runtime.process_poll.just_finished()) && connected.is_some() {
         service_requests.write(ServiceRequest(ClientMessage::ListProcesses));
     }
     if let Some(clock) = clock.as_deref() {
@@ -84,19 +93,29 @@ fn request_process_list(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn sample_process_usage(
-    real_time: Option<Res<Time<Real>>>,
-    virtual_time: Option<Res<Time>>,
+    time: PollDelta,
     mut runtime: Query<(Entity, &mut ProcessMonitor)>,
-    monitors: Query<(), (With<ProcessMonitorView>, With<KeyboardOwner>)>,
-    claimed: Query<(), (With<ProcessMonitorView>, Added<KeyboardOwner>)>,
-    opened: Query<(), Added<ProcessMonitorView>>,
+    monitors: Query<(Ref<ProcessMonitorView>, Option<Ref<KeyboardOwner>>)>,
     mut service_processes: Query<(&ProcessPid, &mut Usage), With<ServiceProcess>>,
     local_processes: Query<(Entity, &ProcessPid), With<LocalVmuxProcess>>,
     mut commands: Commands,
 ) {
-    if monitors.is_empty() {
+    let mut has_focused = false;
+    let mut claimed = false;
+    let mut opened = false;
+    for (view, owner) in &monitors {
+        if view.is_added() {
+            opened = true;
+        }
+        if let Some(owner) = owner {
+            has_focused = true;
+            if owner.is_added() {
+                claimed = true;
+            }
+        }
+    }
+    if !has_focused {
         return;
     }
     let Ok((runtime_entity, mut runtime)) = runtime.single_mut() else {
@@ -106,17 +125,11 @@ fn sample_process_usage(
         .iter_mut()
         .map(|(pid, _)| pid.0)
         .collect::<Vec<_>>();
-    let delta = real_time
-        .as_deref()
-        .map(Time::delta)
-        .or_else(|| virtual_time.as_deref().map(Time::delta))
-        .unwrap_or_default();
-    let Some(snapshot) = runtime.sampler.refresh(
-        delta,
-        !claimed.is_empty(),
-        !opened.is_empty() || !claimed.is_empty(),
-        service_roots,
-    ) else {
+    let Some(snapshot) =
+        runtime
+            .sampler
+            .refresh(time.delta(), claimed, opened || claimed, service_roots)
+    else {
         return;
     };
     runtime.cpu_ready = snapshot.cpu_ready;

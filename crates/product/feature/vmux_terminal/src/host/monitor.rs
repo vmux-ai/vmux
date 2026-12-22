@@ -1,6 +1,5 @@
-use std::collections::HashMap;
-
 use crate::settings::TerminalSettings;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::time::Real;
 use vmux_ecs::notify::{BellReceived, TerminalAlertUnseen};
@@ -19,7 +18,10 @@ impl Plugin for TerminalMonitorPlugin {
         app.add_systems(
             Update,
             (
-                track_activity_and_bell,
+                track_activity,
+                ApplyDeferred,
+                track_bell,
+                ApplyDeferred,
                 check_silence,
                 clear_alerts_on_focus,
             )
@@ -36,33 +38,62 @@ struct TerminalActivityState {
     silence_triggered: bool,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn track_activity_and_bell(
+#[derive(SystemParam)]
+struct MonitorTabs<'w, 's> {
+    active_tab: ActiveTabParam<'w, 's>,
+    tabs: TabHierarchy<'w, 's>,
+}
+
+impl MonitorTabs<'_, '_> {
+    fn current(&self) -> Option<Entity> {
+        self.active_tab.get()
+    }
+
+    fn is_background(&self, entity: Entity, current_tab: Option<Entity>) -> bool {
+        self.tabs
+            .entity(entity)
+            .is_some_and(|tab| Some(tab) != current_tab)
+    }
+
+    fn is_active(&self, entity: Entity, current_tab: Entity) -> bool {
+        self.tabs.entity(entity) == Some(current_tab)
+    }
+}
+
+#[derive(SystemParam)]
+struct MonitorClock<'w> {
+    real_time: Option<Res<'w, Time<Real>>>,
+    virtual_time: Option<Res<'w, Time>>,
+}
+
+impl MonitorClock<'_> {
+    fn elapsed_secs_f64(&self) -> f64 {
+        self.real_time
+            .as_deref()
+            .map(Time::elapsed_secs_f64)
+            .or_else(|| self.virtual_time.as_deref().map(Time::elapsed_secs_f64))
+            .unwrap_or(0.0)
+    }
+}
+
+fn track_activity(
     mut viewport_updates: MessageReader<TerminalViewportUpdate>,
-    mut bells: MessageReader<BellReceived>,
     process_index: Single<&TerminalProcessIndex>,
     settings: Option<Res<TerminalSettings>>,
-    active_tab: ActiveTabParam,
-    tabs: TabHierarchy,
-    real_time: Option<Res<Time<Real>>>,
-    virtual_time: Option<Res<Time>>,
+    tabs: MonitorTabs,
+    clock: MonitorClock,
     mut states: Query<
         (
             Option<&mut TerminalActivityState>,
-            Option<&TerminalAlertUnseen>,
+            Option<&mut TerminalAlertUnseen>,
         ),
         (With<Terminal>, Without<ProcessExited>),
     >,
     mut commands: Commands,
 ) {
-    let now = real_time
-        .as_deref()
-        .map(Time::elapsed_secs_f64)
-        .or_else(|| virtual_time.as_deref().map(Time::elapsed_secs_f64))
-        .unwrap_or(0.0);
+    let now = clock.elapsed_secs_f64();
     let monitor_activity = settings.as_deref().is_some_and(|t| t.monitor_activity);
-    let current_tab = active_tab.get();
-    let mut pending_alerts: HashMap<Entity, TerminalAlertUnseen> = HashMap::new();
+    let current_tab = tabs.current();
 
     for update in viewport_updates.read() {
         if update.patch.changed_lines.is_empty() {
@@ -86,46 +117,53 @@ fn track_activity_and_bell(
                 });
             }
         }
-        let is_background = tabs
-            .entity(entity)
-            .is_some_and(|tab| Some(tab) != current_tab);
-        if monitor_activity && is_background {
-            let entry = pending_alerts
-                .entry(entity)
-                .or_insert_with(|| existing_alert.copied().unwrap_or_default());
-            entry.activity = true;
+        if monitor_activity && tabs.is_background(entity, current_tab) {
+            match existing_alert {
+                Some(mut alert) => alert.activity = true,
+                None => {
+                    commands.entity(entity).insert(TerminalAlertUnseen {
+                        activity: true,
+                        ..Default::default()
+                    });
+                }
+            }
         }
     }
+}
 
+fn track_bell(
+    mut bells: MessageReader<BellReceived>,
+    process_index: Single<&TerminalProcessIndex>,
+    tabs: MonitorTabs,
+    mut states: Query<Option<&mut TerminalAlertUnseen>, (With<Terminal>, Without<ProcessExited>)>,
+    mut commands: Commands,
+) {
+    let current_tab = tabs.current();
     for bell in bells.read() {
         let Some(entity) = process_index.by_process.get(&bell.process_id).copied() else {
             continue;
         };
-        let Ok((_, existing_alert)) = states.get(entity) else {
+        let Ok(existing_alert) = states.get_mut(entity) else {
             continue;
         };
-        let is_background = tabs
-            .entity(entity)
-            .is_some_and(|tab| Some(tab) != current_tab);
-        if is_background {
-            let entry = pending_alerts
-                .entry(entity)
-                .or_insert_with(|| existing_alert.copied().unwrap_or_default());
-            entry.bell = true;
+        if tabs.is_background(entity, current_tab) {
+            match existing_alert {
+                Some(mut alert) => alert.bell = true,
+                None => {
+                    commands.entity(entity).insert(TerminalAlertUnseen {
+                        bell: true,
+                        ..Default::default()
+                    });
+                }
+            }
         }
-    }
-
-    for (entity, alert) in pending_alerts {
-        commands.entity(entity).insert(alert);
     }
 }
 
 fn check_silence(
     settings: Option<Res<TerminalSettings>>,
-    active_tab: ActiveTabParam,
-    tabs: TabHierarchy,
-    real_time: Option<Res<Time<Real>>>,
-    virtual_time: Option<Res<Time>>,
+    tabs: MonitorTabs,
+    clock: MonitorClock,
     mut terminals: Query<
         (
             Entity,
@@ -140,28 +178,20 @@ fn check_silence(
     if silence_secs == 0 {
         return;
     }
-    let now = real_time
-        .as_deref()
-        .map(Time::elapsed_secs_f64)
-        .or_else(|| virtual_time.as_deref().map(Time::elapsed_secs_f64))
-        .unwrap_or(0.0);
-    let current_tab = active_tab.get();
+    let now = clock.elapsed_secs_f64();
+    let current_tab = tabs.current();
     for (entity, mut state, alert) in &mut terminals {
         if state.silence_triggered || now - state.last_output_secs < silence_secs as f64 {
             continue;
         }
         state.silence_triggered = true;
-        let is_background = tabs
-            .entity(entity)
-            .is_some_and(|tab| Some(tab) != current_tab);
-        if is_background {
+        if tabs.is_background(entity, current_tab) {
             match alert {
                 Some(mut alert) => alert.silence = true,
                 None => {
                     commands.entity(entity).insert(TerminalAlertUnseen {
-                        activity: false,
                         silence: true,
-                        bell: false,
+                        ..Default::default()
                     });
                 }
             }
@@ -170,16 +200,15 @@ fn check_silence(
 }
 
 fn clear_alerts_on_focus(
-    active_tab: ActiveTabParam,
-    tabs: TabHierarchy,
+    tabs: MonitorTabs,
     alerted: Query<Entity, With<TerminalAlertUnseen>>,
     mut commands: Commands,
 ) {
-    let Some(current_tab) = active_tab.get() else {
+    let Some(current_tab) = tabs.current() else {
         return;
     };
     for entity in &alerted {
-        if tabs.entity(entity) == Some(current_tab) {
+        if tabs.is_active(entity, current_tab) {
             commands.entity(entity).remove::<TerminalAlertUnseen>();
         }
     }
