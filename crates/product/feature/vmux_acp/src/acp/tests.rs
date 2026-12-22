@@ -59,7 +59,7 @@ impl RemoteFixture {
             crate::service::runtime::AcpService::new(Handle::current(), wake.clone(), processes);
         let (driver, inbox) =
             crate::service::remote::AgentRemoteBridge::new(service.sessions.clone(), wake.clone());
-        let driver: Arc<dyn vmux_transport::service::RemoteDriver> = Arc::new(driver);
+        let driver: Arc<dyn RemoteDriver> = Arc::new(driver);
         let operations = Arc::new(ScriptedOperations {
             replies: std::sync::Mutex::new(replies.iter().copied().collect()),
             events: std::sync::Mutex::new(Vec::new()),
