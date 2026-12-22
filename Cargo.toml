@@ -97,6 +97,7 @@ rfd = "0.17"
 rkyv = { version = "0.8", features = ["alloc"] }
 uuid = { version = "1", features = ["v4", "serde", "js"] }
 vmux_dialog = { version = "=0.0.35", path = "crates/sdk/vmux_dialog" }
+vmux_tray = { version = "=0.0.35", path = "crates/sdk/vmux_tray" }
 
 quinn = { version = "0.11", default-features = false, features = [
     "runtime-tokio",
