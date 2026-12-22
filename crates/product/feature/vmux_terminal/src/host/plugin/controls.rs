@@ -30,7 +30,8 @@ impl Plugin for TerminalControlsPlugin {
             .add_systems(
                 Update,
                 (
-                    navigate_terminals,
+                    close_focused_terminal,
+                    focus_sibling_terminal,
                     clear,
                     enter_copy_mode,
                     send_prefix,
@@ -141,26 +142,38 @@ fn enter_copy_mode(
     }
 }
 
-fn navigate_terminals(
+fn close_focused_terminal(
     mut close_requests: MessageReader<TerminalCloseRequest>,
-    mut next_requests: MessageReader<TerminalNextRequest>,
-    mut previous_requests: MessageReader<TerminalPrevRequest>,
     focus: FocusedStack,
     terminals: Query<&ChildOf, With<Terminal>>,
     mut stack_close_requests: MessageWriter<StackCloseRequest>,
-    mut stack_focus_requests: MessageWriter<FocusRequest>,
 ) {
     let terminal_is_focused = focus
         .stack
         .is_some_and(|stack| terminals.iter().any(|child_of| child_of.get() == stack));
     if !terminal_is_focused {
         close_requests.clear();
-        next_requests.clear();
-        previous_requests.clear();
         return;
     }
     for _ in close_requests.read() {
         stack_close_requests.write(StackCloseRequest);
+    }
+}
+
+fn focus_sibling_terminal(
+    mut next_requests: MessageReader<TerminalNextRequest>,
+    mut previous_requests: MessageReader<TerminalPrevRequest>,
+    focus: FocusedStack,
+    terminals: Query<&ChildOf, With<Terminal>>,
+    mut stack_focus_requests: MessageWriter<FocusRequest>,
+) {
+    let terminal_is_focused = focus
+        .stack
+        .is_some_and(|stack| terminals.iter().any(|child_of| child_of.get() == stack));
+    if !terminal_is_focused {
+        next_requests.clear();
+        previous_requests.clear();
+        return;
     }
     for _ in next_requests.read() {
         stack_focus_requests.write(FocusRequest(vmux_layout::target::SiblingDirection::Next));

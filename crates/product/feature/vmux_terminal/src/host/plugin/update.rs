@@ -68,7 +68,8 @@ impl Plugin for TerminalUpdatePlugin {
                     (
                         recover_on_service_reconnect,
                         ApplyDeferred,
-                        send_service_requests,
+                        send_create_requests,
+                        send_attach_requests,
                     )
                         .chain(),
                     apply_process_start,
@@ -174,24 +175,23 @@ fn recover_on_service_reconnect(
     }
 }
 
-fn send_service_requests(
-    grids: Query<&TerminalGridSize>,
+fn send_create_requests(
     pending_create: Query<
         (
             Entity,
             &ProcessId,
             &TerminalLaunch,
+            Option<&TerminalGridSize>,
             Has<crate::AgentRunTerminal>,
         ),
         (With<Terminal>, With<PendingServiceCreate>),
     >,
-    pending_attach: Query<(Entity, &ProcessId), (With<Terminal>, With<PendingServiceAttach>)>,
     awaiting_create: Query<(), (With<Terminal>, With<AwaitingProcessCreated>)>,
     connected: Option<Single<(), With<ServiceConnected>>>,
     persistent_service: Query<(), With<ServicePersistent>>,
-    mut commands: Commands,
-    mut service_requests: MessageWriter<ServiceRequest>,
     settings: Res<TerminalSettings>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+    mut commands: Commands,
 ) {
     if connected.is_none() {
         return;
@@ -200,7 +200,7 @@ fn send_service_requests(
     let persistent = !persistent_service.is_empty();
     let create_budget =
         PendingServiceCreate::MAX_CONCURRENT.saturating_sub(awaiting_create.iter().count());
-    for (entity, process_id, launch, agent_run) in pending_create.iter().take(create_budget) {
+    for (entity, process_id, launch, grid, agent_run) in pending_create.iter().take(create_budget) {
         let mut env = launch.env.clone();
         if agent_run {
             vmux_process::LoginShellEnvironment::merge(
@@ -216,8 +216,8 @@ fn send_service_requests(
             args: launch.args.clone(),
             cwd: launch.cwd.clone(),
             env,
-            cols: grids.get(entity).map(|grid| grid.cols).unwrap_or(80),
-            rows: grids.get(entity).map(|grid| grid.rows).unwrap_or(24),
+            cols: grid.map(|grid| grid.cols).unwrap_or(80),
+            rows: grid.map(|grid| grid.rows).unwrap_or(24),
             persistent,
             history_limit,
         }));
@@ -226,12 +226,26 @@ fn send_service_requests(
             .remove::<PendingServiceCreate>()
             .insert(AwaitingProcessCreated);
     }
+}
 
-    for (entity, pid) in &pending_attach {
+fn send_attach_requests(
+    pending_attach: Query<
+        (Entity, &ProcessId, Option<&TerminalGridSize>),
+        (With<Terminal>, With<PendingServiceAttach>),
+    >,
+    connected: Option<Single<(), With<ServiceConnected>>>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+    mut commands: Commands,
+) {
+    if connected.is_none() {
+        return;
+    }
+
+    for (entity, pid, grid) in &pending_attach {
         service_requests.write(ServiceRequest(ClientMessage::AttachProcess {
             process_id: *pid,
         }));
-        if let Ok(grid) = grids.get(entity) {
+        if let Some(grid) = grid {
             service_requests.write(ServiceRequest(ClientMessage::ResizeProcess {
                 process_id: *pid,
                 cols: grid.cols,
@@ -411,11 +425,16 @@ fn apply_process_exits(
 }
 
 fn apply_service_errors(
-    grids: Query<&TerminalGridSize>,
     mut errors: MessageReader<TerminalServiceError>,
-    terminals: Query<Has<crate::AgentRunTerminal>, ServiceTerminalFilter>,
+    terminals: Query<
+        (
+            Has<crate::AgentRunTerminal>,
+            Option<&TerminalLaunch>,
+            Option<&TerminalGridSize>,
+        ),
+        ServiceTerminalFilter,
+    >,
     process_index: Single<&TerminalProcessIndex>,
-    launches: Query<&TerminalLaunch>,
     persistent_service: Query<(), With<ServicePersistent>>,
     settings: Res<TerminalSettings>,
     mut service_requests: MessageWriter<ServiceRequest>,
@@ -430,17 +449,14 @@ fn apply_service_errors(
             .and_then(|id| id.parse::<ProcessId>().ok())
             && !restarted_missing_processes.contains(&stale_pid)
             && let Some(entity) = process_index.by_process.get(&stale_pid).copied()
-            && let Ok(agent_run) = terminals.get(entity)
+            && let Ok((agent_run, existing_launch, grid)) = terminals.get(entity)
         {
-            let mut launch = launches
-                .get(entity)
-                .cloned()
-                .unwrap_or_else(|_| TerminalLaunch {
-                    command: TerminalBundle::default_shell(&settings),
-                    args: vec![],
-                    cwd: String::new(),
-                    env: vec![],
-                });
+            let mut launch = existing_launch.cloned().unwrap_or_else(|| TerminalLaunch {
+                command: TerminalBundle::default_shell(&settings),
+                args: vec![],
+                cwd: String::new(),
+                env: vec![],
+            });
             let new_id = ProcessId::new();
             if agent_run {
                 vmux_process::LoginShellEnvironment::merge(
@@ -460,8 +476,8 @@ fn apply_service_errors(
                 args: launch.args,
                 cwd: launch.cwd,
                 env: launch.env,
-                cols: grids.get(entity).map(|grid| grid.cols).unwrap_or(80),
-                rows: grids.get(entity).map(|grid| grid.rows).unwrap_or(24),
+                cols: grid.map(|grid| grid.cols).unwrap_or(80),
+                rows: grid.map(|grid| grid.rows).unwrap_or(24),
                 persistent,
                 history_limit,
             }));
