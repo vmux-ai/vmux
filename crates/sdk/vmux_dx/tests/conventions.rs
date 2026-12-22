@@ -81,6 +81,8 @@ mod ui_state;
 mod ui_tokens;
 #[path = "conventions/unused_deps.rs"]
 mod unused_deps;
+#[path = "conventions/vmux_lint_allows.rs"]
+mod vmux_lint_allows;
 
 struct Workspace(PathBuf);
 
