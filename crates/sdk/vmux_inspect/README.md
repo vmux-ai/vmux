@@ -1,6 +1,6 @@
 # `vmux_inspect`
 
-Renderer-free Bevy ECS inspection probe, plugin graph, redaction, and snapshot diff engine for Vmux.
+Built-in Bevy ECS DevTools overlay plugin (`InspectOverlayPlugin`) and renderer-free ECS inspection probe, plugin graph, redaction, and snapshot diff engine (`InspectProbePlugin`) for Vmux SDK applications.
 
 Part of the [Vmux Framework](https://vmux.ai/docs/framework) pure-Rust Bevy ECS + Dioxus application SDK.
 For most external applications, depend on the [`vmux_sdk`](https://crates.io/crates/vmux_sdk) facade crate and enable the corresponding feature flag.
