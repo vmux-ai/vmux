@@ -67,8 +67,10 @@ fn reset(
             directory: root.0.clone(),
             generation: clock.generation,
         };
-        let mut state = State::default();
-        state.phase = vmux_ecs::store::Phase::Materialize;
+        let mut state = State {
+            phase: vmux_ecs::store::Phase::Materialize,
+            ..Default::default()
+        };
         let repair = writing.is_some() || repair_required || repair_suspended;
         if repair {
             let revision = state

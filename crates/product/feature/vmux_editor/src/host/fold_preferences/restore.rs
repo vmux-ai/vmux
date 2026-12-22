@@ -69,8 +69,10 @@ fn reset(
             }
         }
         let ticket = tickets.issue(owner, root.0.clone());
-        let mut state = State::default();
-        state.phase = Phase::Materialize;
+        let state = State {
+            phase: Phase::Materialize,
+            ..Default::default()
+        };
         commands
             .entity(owner)
             .remove::<(Loaded, Saving, Retry, Reload)>()
