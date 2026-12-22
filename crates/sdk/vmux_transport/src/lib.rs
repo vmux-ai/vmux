@@ -1,4 +1,7 @@
 pub use device::DeviceId;
+pub use local_endpoint::{
+    HostName, LinuxExeRequirement, NamedPipeAddress, PeerCredentials, WindowsImageRequirement,
+};
 pub use pairing::{PairingDeepLink, PairingLink, PairingLinkError, PairingWebUrl};
 pub use quic::{
     Accepted, ClientCredential, ClientSetup, CloseCode, MessageType, PeerRole, Protocol,
@@ -8,6 +11,7 @@ pub use runtime::SingleWorkerRuntime;
 
 pub mod device;
 pub mod framing;
+pub mod local_endpoint;
 pub mod pairing;
 #[cfg(all(not(target_os = "ios"), feature = "service"))]
 mod platform;

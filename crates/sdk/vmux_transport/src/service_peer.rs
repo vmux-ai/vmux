@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use crate::platform::{Host, TransportPlatform};
+use crate::local_endpoint::PeerCredentials;
+use crate::platform::{Host, LocalStream, TransportPlatform};
 
 #[derive(Clone, Debug)]
 pub struct CodeRequirement(String);
@@ -14,39 +15,76 @@ impl CodeRequirement {
 #[derive(Clone, Copy, Debug)]
 pub struct LocalPeer {
     uid: u32,
+    gid: Option<u32>,
     pid: Option<u32>,
     verified_code: bool,
 }
 
 impl LocalPeer {
     pub fn inspect(
-        stream: &tokio::net::UnixStream,
+        stream: &LocalStream,
         requirement: Option<&CodeRequirement>,
     ) -> std::io::Result<Self> {
-        let (uid, pid) = Host::peer_cred(stream)?;
+        let credentials = Host::peer_cred(stream)?;
         let verified_code = match requirement {
             Some(requirement) => Host::verify_peer_code(stream, &requirement.0).unwrap_or(false),
             None => false,
         };
         Ok(Self {
-            uid,
-            pid,
+            uid: credentials.uid,
+            gid: credentials.gid,
+            pid: credentials.pid,
             verified_code,
         })
+    }
+
+    pub fn host_name() -> Option<String> {
+        Host::host_name()
+    }
+
+    pub fn credentials(&self) -> PeerCredentials {
+        PeerCredentials {
+            uid: self.uid,
+            gid: self.gid,
+            pid: self.pid,
+        }
     }
 
     pub fn uid(&self) -> u32 {
         self.uid
     }
+
+    pub fn gid(&self) -> Option<u32> {
+        self.gid
+    }
+
     pub fn pid(&self) -> Option<u32> {
         self.pid
     }
+
     pub fn verified_code(&self) -> bool {
         self.verified_code
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
+mod host_name_tests {
+    use super::*;
+
+    #[test]
+    fn local_host_name_returns_non_empty_name_on_supported_desktop_os() {
+        if cfg!(any(
+            target_os = "macos",
+            target_os = "linux",
+            target_os = "windows"
+        )) {
+            let name = LocalPeer::host_name().expect("desktop host name");
+            assert!(!name.trim().is_empty());
+        }
+    }
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 mod tests {
     use super::*;
 
@@ -56,9 +94,15 @@ mod tests {
         let expected = CodeRequirement::for_binary(&std::env::current_exe().unwrap()).unwrap();
         let peer = LocalPeer::inspect(&server, Some(&expected)).unwrap();
         assert_eq!(peer.uid(), unsafe { libc::geteuid() });
+        assert_eq!(peer.gid(), Some(unsafe { libc::getegid() }));
         assert_eq!(peer.pid(), Some(std::process::id()));
         assert!(peer.verified_code());
-        let foreign = CodeRequirement::for_binary(Path::new("/bin/ls")).unwrap();
+        let foreign_path = if cfg!(target_os = "macos") {
+            "/bin/ls"
+        } else {
+            "/bin/sh"
+        };
+        let foreign = CodeRequirement::for_binary(Path::new(foreign_path)).unwrap();
         assert!(
             !LocalPeer::inspect(&server, Some(&foreign))
                 .unwrap()
@@ -67,6 +111,7 @@ mod tests {
         assert!(!LocalPeer::inspect(&server, None).unwrap().verified_code());
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn an_unsigned_file_cannot_become_a_trusted_executable_requirement() {
         let path = std::env::temp_dir().join(format!("vmx235-unsigned-{}", std::process::id()));
@@ -74,5 +119,14 @@ mod tests {
         let rejected = CodeRequirement::for_binary(&path).is_err();
         std::fs::remove_file(path).unwrap();
         assert!(rejected);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_directory_or_missing_path_cannot_become_a_trusted_executable_requirement() {
+        let missing =
+            std::env::temp_dir().join(format!("vmx974-missing-exe-{}", std::process::id()));
+        assert!(CodeRequirement::for_binary(&missing).is_err());
+        assert!(CodeRequirement::for_binary(&std::env::temp_dir()).is_err());
     }
 }

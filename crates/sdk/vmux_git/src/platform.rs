@@ -4,6 +4,7 @@ use std::fs::{self, File, Metadata, OpenOptions};
 use std::io;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 #[cfg(feature = "desktop")]
 use bevy_app::App;
@@ -12,19 +13,29 @@ use vmux_api::FileDirEntry;
 
 use crate::core::repository::GitError;
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub(crate) use fallback::Host;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) use unix::Host;
+#[cfg(target_os = "windows")]
+pub(crate) use windows::Host;
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod fallback;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod unix;
+#[cfg(target_os = "windows")]
+mod windows;
 
 const MAX_GIT_POINTER_BYTES: u64 = 64 * 1024;
 
 pub(crate) trait GitPlatform {
+    fn configure_command(command: &mut Command);
+
+    fn git_executable() -> OsString;
+
+    fn gh_executable() -> OsString;
+
     fn metadata_identity(metadata: &Metadata) -> (u64, u64);
 
     fn metadata_marker(metadata: &Metadata) -> (u64, u64, u64, i64, i64);

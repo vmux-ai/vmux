@@ -25,6 +25,7 @@ pub(crate) struct Feature;
 pub mod event;
 pub mod review;
 pub mod state;
+pub mod windows_exec;
 
 pub const GIT_PAGE_URL: &str = "git://";
 

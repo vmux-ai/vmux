@@ -21,7 +21,8 @@ impl GitCommand {
     pub(crate) const OPERATION_TIMEOUT: Duration = Duration::from_secs(900);
 
     pub(crate) fn command(root: &Path) -> Command {
-        let mut command = Command::new("git");
+        let mut command = Command::new(Host::git_executable());
+        Host::configure_command(&mut command);
         command.current_dir(root).args([
             "-c",
             "core.fsmonitor=false",
@@ -138,7 +139,8 @@ impl GitProcess {
     fn local_env_vars() -> &'static [String] {
         static VARS: OnceLock<Vec<String>> = OnceLock::new();
         VARS.get_or_init(|| {
-            let mut command = Command::new("git");
+            let mut command = Command::new(Host::git_executable());
+            Host::configure_command(&mut command);
             command.args(["rev-parse", "--local-env-vars"]);
             Self(command)
                 .run(None, Self::TIMEOUT)
@@ -164,6 +166,7 @@ impl GitProcess {
 
     fn clone_from(command: &Command) -> Self {
         let mut cloned = Command::new(command.get_program());
+        Host::configure_command(&mut cloned);
         cloned.args(command.get_args());
         if let Some(directory) = command.get_current_dir() {
             cloned.current_dir(directory);

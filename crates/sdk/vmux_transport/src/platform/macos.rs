@@ -1,9 +1,13 @@
 use std::ffi::c_void;
+use std::future::Future;
 use std::io;
 use std::os::fd::AsRawFd;
 use std::path::Path;
 
 use tokio::net::UnixStream;
+use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+
+use crate::local_endpoint::{HostName, PeerCredentials};
 
 use super::TransportPlatform;
 
@@ -70,6 +74,35 @@ impl TransportPlatform for Host {
 
     fn current_euid() -> Option<u32> {
         Some(unsafe { libc::geteuid() })
+    }
+
+    fn host_name() -> Option<String> {
+        let mut buffer = [0u8; 256];
+        let status =
+            unsafe { libc::gethostname(buffer.as_mut_ptr().cast::<libc::c_char>(), buffer.len()) };
+        if status != 0 {
+            return None;
+        }
+        buffer[255] = 0;
+        HostName::try_from(&buffer[..]).ok().map(String::from)
+    }
+
+    fn connect_socket(path: &Path) -> impl Future<Output = io::Result<UnixStream>> + Send {
+        let path = path.to_path_buf();
+        async move { UnixStream::connect(path).await }
+    }
+
+    fn split_socket(stream: UnixStream) -> (OwnedReadHalf, OwnedWriteHalf) {
+        stream.into_split()
+    }
+
+    fn peer_cred(stream: &UnixStream) -> io::Result<PeerCredentials> {
+        let credentials = stream.peer_cred()?;
+        Ok(PeerCredentials {
+            uid: credentials.uid(),
+            gid: Some(credentials.gid()),
+            pid: credentials.pid().map(|pid| pid as u32),
+        })
     }
 }
 
