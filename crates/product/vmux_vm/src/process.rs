@@ -30,21 +30,20 @@ pub(crate) struct Process {
 }
 
 impl Process {
-    pub(crate) fn spawn(command: &mut Command) -> io::Result<Self> {
+    pub(crate) fn new(command: &mut Command, supervised: bool) -> io::Result<Self> {
         vmux_job::process::Descriptors::isolate(command)?;
-        Ok(Self {
-            child: command.stdin(Stdio::null()).spawn()?,
-            supervised: false,
-        })
-    }
-
-    pub(crate) fn supervised(command: &mut Command) -> io::Result<Self> {
-        vmux_job::process::Descriptors::isolate(command)?;
-        command.process_group(0);
-        Ok(Self {
-            child: command.stdin(Stdio::piped()).spawn()?,
-            supervised: true,
-        })
+        if supervised {
+            command.process_group(0);
+            Ok(Self {
+                child: command.stdin(Stdio::piped()).spawn()?,
+                supervised: true,
+            })
+        } else {
+            Ok(Self {
+                child: command.stdin(Stdio::null()).spawn()?,
+                supervised: false,
+            })
+        }
     }
 }
 
@@ -87,27 +86,26 @@ impl Drop for Process {
 pub(crate) struct Lease(File);
 
 impl Lease {
-    pub(crate) fn acquire(directory: &Path) -> io::Result<Self> {
-        Self::named(directory, "engine.lock")
-    }
-
-    pub(crate) fn named(directory: &Path, name: &str) -> io::Result<Self> {
+    pub(crate) fn new(directory: &Path, name: &str) -> io::Result<Self> {
         Ok(Self(ProcessFs::open_lease(directory, name)?))
     }
 }
 
-pub struct NetworkProxy;
+pub struct NetworkProxy {
+    pub settings: Settings,
+    pub ssh_port: u16,
+}
 
 impl NetworkProxy {
-    pub fn run(settings: Settings, ssh_port: u16) -> io::Result<()> {
-        let _lease = Lease::named(&settings.directory, "network.lock")?;
+    pub fn run(self) -> io::Result<()> {
+        let _lease = Lease::new(&self.settings.directory, "network.lock")?;
         let mut command = Command::new(Executable::find("gvproxy")?);
         vmux_job::process::Descriptors::isolate(&mut command)?;
-        let paths = SettingsPaths::from(&settings);
+        let paths = SettingsPaths::from(&self.settings);
         let sock = format!("unixgram://{}", paths.network_socket.display());
         let api = format!("unix://{}", paths.network_api.display());
         command
-            .args(["-ssh-port", &ssh_port.to_string()])
+            .args(["-ssh-port", &self.ssh_port.to_string()])
             .args(["-listen-vfkit", &sock])
             .args(["-services", &api])
             .stdin(Stdio::null());
@@ -203,7 +201,7 @@ mod tests {
         command
             .args(["-c", "read line; sleep 0.1; touch \"$1\"", "cleanup"])
             .arg(&marker);
-        let mut process = Process::supervised(&mut command).unwrap();
+        let mut process = Process::new(&mut command, true).unwrap();
         process.child.stdin.take();
         drop(process);
         assert!(marker.exists());

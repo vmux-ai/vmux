@@ -181,7 +181,7 @@ fn initialize(mut engines: InitializingEngines, mut commands: Commands) {
             commands.entity(entity).insert(Failure(error.to_string()));
             continue;
         }
-        let lease = match Lease::acquire(&settings.directory) {
+        let lease = match Lease::new(&settings.directory, "engine.lock") {
             Ok(lease) => lease,
             Err(error)
                 if error.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline.0 =>
@@ -224,7 +224,7 @@ fn initialize(mut engines: InitializingEngines, mut commands: Commands) {
         }
         commands.entity(entity).insert(published);
         let network = ProcessFs::reserve_loopback_port().and_then(|ssh_port| {
-            Process::supervised(
+            Process::new(
                 Command::new(ProcessFs::named_helper(
                     &launcher.0,
                     &settings,
@@ -233,6 +233,7 @@ fn initialize(mut engines: InitializingEngines, mut commands: Commands) {
                 .arg("network")
                 .arg(settings.directory.join("settings.ron"))
                 .arg(ssh_port.to_string()),
+                true,
             )
         });
         match network {
@@ -273,7 +274,7 @@ fn launch(
             ProcessFs::named_helper(&launcher.0, settings, " - Linux").and_then(|helper| {
                 let mut command = Platform::machine_command(&helper, settings, &configuration)?;
                 command.env("VMUX_ENGINE_PARENT", std::process::id().to_string());
-                Process::spawn(&mut command)
+                Process::new(&mut command, false)
             });
         match machine {
             Ok(process) => {
@@ -552,7 +553,7 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let mut settings = Settings::new(directory.path().join("engine"), directory.path());
             SettingsIo::validate(&mut settings).unwrap();
-            let lease = Lease::acquire(&settings.directory).unwrap();
+            let lease = Lease::new(&settings.directory, "engine.lock").unwrap();
             let mut app = App::new();
             app.add_plugins(EnginePlugin);
             let engine = app
@@ -581,7 +582,7 @@ mod tests {
                 Network,
                 Name::new("Test network"),
                 ChildOf(self.engine),
-                Process::spawn(&mut command).unwrap(),
+                Process::new(&mut command, false).unwrap(),
             ));
         }
 
@@ -592,7 +593,7 @@ mod tests {
                 Machine,
                 Name::new("Test machine"),
                 ChildOf(self.engine),
-                Process::spawn(&mut command).unwrap(),
+                Process::new(&mut command, false).unwrap(),
             ));
         }
 
@@ -622,7 +623,7 @@ mod tests {
         let mut settings = Settings::new(directory.path().join("engine"), directory.path());
         SettingsIo::validate(&mut settings).unwrap();
         std::fs::create_dir(settings.directory.join("engine-state.json")).unwrap();
-        let lease = Lease::acquire(&settings.directory).unwrap();
+        let lease = Lease::new(&settings.directory, "engine.lock").unwrap();
         let mut app = App::new();
         app.add_plugins(EnginePlugin);
         let engine = app
@@ -699,7 +700,7 @@ mod tests {
             .spawn((
                 Network,
                 ChildOf(fixture.engine),
-                Process::supervised(&mut command).unwrap(),
+                Process::new(&mut command, true).unwrap(),
             ))
             .id();
         fixture.app.update();

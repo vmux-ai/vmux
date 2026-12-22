@@ -75,7 +75,11 @@ impl Invocation {
                 .to_string_lossy()
                 .parse::<u16>()
                 .map_err(io::Error::other)?;
-            return NetworkProxy::run(settings, port);
+            return NetworkProxy {
+                settings,
+                ssh_port: port,
+            }
+            .run();
         }
         if self.command == "native" || self.command == "run" {
             if self.command == "native" {

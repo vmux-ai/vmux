@@ -102,139 +102,87 @@ impl VmPlatform for Platform {
 }
 
 #[cfg(target_arch = "aarch64")]
-struct NativeContext {
+struct ContextGuard {
     library: Library,
-    firmware: PathBuf,
     id: u32,
     consumed: bool,
 }
 
 #[cfg(target_arch = "aarch64")]
-impl NativeContext {
-    fn run(settings: Settings) -> io::Result<()> {
-        let _lease = Lease::named(&settings.directory, "machine.lock")?;
-        let mut context = Self::new()?;
-        context.configure(&settings)?;
-        ParentWatch(settings.clone()).monitor()?;
-        let enter = context.function::<unsafe extern "C" fn(u32) -> i32>(b"krun_start_enter\0")?;
-        context.consumed = true;
-        Self::check(unsafe { enter(context.id) }, "start VM")
-    }
-
-    fn new() -> io::Result<Self> {
-        for (path, firmware) in [
-            (
-                "/opt/homebrew/opt/libkrun/lib/libkrun.1.dylib",
-                "/opt/homebrew/opt/libkrunfw/lib/libkrunfw.5.dylib",
-            ),
-            (
-                "/usr/local/opt/libkrun/lib/libkrun.1.dylib",
-                "/usr/local/opt/libkrunfw/lib/libkrunfw.5.dylib",
-            ),
-        ] {
-            if !Path::new(path).exists() {
-                continue;
-            }
-            let library = unsafe { Library::new(path) }.map_err(io::Error::other)?;
-            let create =
-                unsafe { library.get::<unsafe extern "C" fn() -> i32>(b"krun_create_ctx\0") }
-                    .map_err(io::Error::other)?;
-            let id = unsafe { create() };
-            Self::check(id, "create VM")?;
-            return Ok(Self {
-                library,
-                firmware: PathBuf::from(firmware),
-                id: id as u32,
-                consumed: false,
-            });
+impl Drop for ContextGuard {
+    fn drop(&mut self) {
+        if self.consumed {
+            return;
         }
-        Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            "libkrun is not installed",
-        ))
+        if let Ok(free) = unsafe {
+            self.library
+                .get::<unsafe extern "C" fn(u32) -> i32>(b"krun_free_ctx\0")
+        } {
+            unsafe { free(self.id) };
+        }
     }
+}
 
-    fn function<T: Copy>(&self, name: &[u8]) -> io::Result<T> {
+#[cfg(target_arch = "aarch64")]
+struct FirmwareImage(PathBuf);
+
+#[cfg(target_arch = "aarch64")]
+impl FirmwareImage {
+    fn write_kernel(&self, directory: &Path) -> io::Result<PathBuf> {
+        let firmware = unsafe { Library::new(&self.0) }.map_err(io::Error::other)?;
+        let load = unsafe {
+            firmware.get::<unsafe extern "C" fn(*mut u64, *mut u64, *mut usize) -> *const u8>(
+                b"krunfw_get_kernel\0",
+            )
+        }
+        .map_err(io::Error::other)?;
+        let mut base = 0;
+        let mut entry = 0;
+        let mut length = 0;
+        let image = unsafe { load(&mut base, &mut entry, &mut length) };
+        if image.is_null() || !(64..=256 * 1024 * 1024).contains(&length) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid firmware kernel image",
+            ));
+        }
+        let image = unsafe { std::slice::from_raw_parts(image, length) };
+        if &image[56..60] != b"ARMd" {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "firmware kernel is not an ARM64 Linux image",
+            ));
+        }
+        let path = directory.join("kernel.raw");
+        vmux_path::AtomicFile::write(&path, image)?;
+        Ok(path)
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+struct KrunFfi<'a> {
+    library: &'a Library,
+    id: u32,
+}
+
+#[cfg(target_arch = "aarch64")]
+impl KrunFfi<'_> {
+    fn symbol<T: Copy>(&self, name: &[u8]) -> io::Result<T> {
         let symbol = unsafe { self.library.get::<T>(name) }.map_err(io::Error::other)?;
         Ok(*symbol)
     }
 
-    fn configure(&self, settings: &Settings) -> io::Result<()> {
-        let kernel = self.kernel_image(settings)?;
-        let load_kernel = self.function::<unsafe extern "C" fn(
-            u32,
-            *const i8,
-            u32,
-            *const i8,
-            *const i8,
-        ) -> i32>(b"krun_set_kernel\0")?;
-        let kernel = Self::string(kernel)?;
+    fn path(&self, name: &[u8], path: &Path) -> io::Result<()> {
+        let configure = self.symbol::<unsafe extern "C" fn(u32, *const i8) -> i32>(name)?;
+        let path = Self::string(path)?;
         Self::check(
-            unsafe {
-                load_kernel(
-                    self.id,
-                    kernel.as_ptr(),
-                    0,
-                    std::ptr::null(),
-                    std::ptr::null(),
-                )
-            },
-            "configure Linux kernel",
-        )?;
-        let configure =
-            self.function::<unsafe extern "C" fn(u32, u8, u32) -> i32>(b"krun_set_vm_config\0")?;
-        Self::check(
-            unsafe { configure(self.id, settings.cpus, settings.memory_mib) },
-            "configure VM",
-        )?;
-        let paths = SettingsPaths::from(settings);
-        self.path(b"krun_set_root\0", &paths.rootfs)?;
-        self.path(
-            b"krun_set_console_output\0",
-            &settings.directory.join("guest.log"),
-        )?;
-
-        let disk = self.function::<unsafe extern "C" fn(
-            u32,
-            *const i8,
-            *const i8,
-            u32,
-            bool,
-            bool,
-            u32,
-        ) -> i32>(b"krun_add_disk3\0")?;
-        let disk_path = Self::string(paths.disk)?;
-        Self::check(
-            unsafe {
-                disk(
-                    self.id,
-                    c"data".as_ptr(),
-                    disk_path.as_ptr(),
-                    0,
-                    false,
-                    false,
-                    2,
-                )
-            },
-            "attach data disk",
-        )?;
-
-        let shared = self.function::<unsafe extern "C" fn(u32, *const i8, *const i8) -> i32>(
-            b"krun_add_virtiofs\0",
-        )?;
-        let shared_path = Self::string(&settings.shared_directory)?;
-        Self::check(
-            unsafe { shared(self.id, c"vmux-shared".as_ptr(), shared_path.as_ptr()) },
-            "share project directory",
-        )?;
-
-        self.network(settings)?;
-
-        self.init(settings)
+            unsafe { configure(self.id, path.as_ptr()) },
+            "configure VM path",
+        )
     }
 
-    fn init(&self, settings: &Settings) -> io::Result<()> {
-        let execute = self.function::<unsafe extern "C" fn(
+    fn exec(&self, settings: &Settings) -> io::Result<()> {
+        let execute = self.symbol::<unsafe extern "C" fn(
             u32,
             *const i8,
             *const *const i8,
@@ -270,70 +218,30 @@ impl NativeContext {
         )
     }
 
-    fn network(&self, settings: &Settings) -> io::Result<()> {
-        let paths = SettingsPaths::from(settings);
+    fn network(&self, paths: &SettingsPaths) -> io::Result<()> {
         let network = self
-            .function::<unsafe extern "C" fn(u32, *const i8, i32, *mut u8, u32, u32) -> i32>(
+            .symbol::<unsafe extern "C" fn(u32, *const i8, i32, *mut u8, u32, u32) -> i32>(
                 b"krun_add_net_unixgram\0",
             )?;
-        let network_path = Self::string(paths.network_socket)?;
+        let network_path = Self::string(&paths.network_socket)?;
         let mut mac = [0x5a, 0x94, 0xef, 0xe4, 0x0c, 0xee];
         Self::check(
             unsafe { network(self.id, network_path.as_ptr(), -1, mac.as_mut_ptr(), 0, 1) },
             "attach network",
         )?;
 
-        let vsock = self.function::<unsafe extern "C" fn(u32, u32, *const i8, bool) -> i32>(
+        let vsock = self.symbol::<unsafe extern "C" fn(u32, u32, *const i8, bool) -> i32>(
             b"krun_add_vsock_port2\0",
         )?;
         for (port, path, label) in [
-            (2375, paths.transport_socket, "attach Docker socket"),
-            (2376, paths.guest_control, "attach guest control socket"),
+            (2375, &paths.transport_socket, "attach Docker socket"),
+            (2376, &paths.guest_control, "attach guest control socket"),
         ] {
             let path = Self::string(path)?;
             Self::check(unsafe { vsock(self.id, port, path.as_ptr(), true) }, label)?;
         }
 
         Ok(())
-    }
-
-    fn kernel_image(&self, settings: &Settings) -> io::Result<PathBuf> {
-        let firmware = unsafe { Library::new(&self.firmware) }.map_err(io::Error::other)?;
-        let load = unsafe {
-            firmware.get::<unsafe extern "C" fn(*mut u64, *mut u64, *mut usize) -> *const u8>(
-                b"krunfw_get_kernel\0",
-            )
-        }
-        .map_err(io::Error::other)?;
-        let mut base = 0;
-        let mut entry = 0;
-        let mut length = 0;
-        let image = unsafe { load(&mut base, &mut entry, &mut length) };
-        if image.is_null() || !(64..=256 * 1024 * 1024).contains(&length) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "invalid firmware kernel image",
-            ));
-        }
-        let image = unsafe { std::slice::from_raw_parts(image, length) };
-        if &image[56..60] != b"ARMd" {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "firmware kernel is not an ARM64 Linux image",
-            ));
-        }
-        let path = settings.directory.join("kernel.raw");
-        vmux_path::AtomicFile::write(&path, image)?;
-        Ok(path)
-    }
-
-    fn path(&self, name: &[u8], path: &Path) -> io::Result<()> {
-        let configure = self.function::<unsafe extern "C" fn(u32, *const i8) -> i32>(name)?;
-        let path = Self::string(path)?;
-        Self::check(
-            unsafe { configure(self.id, path.as_ptr()) },
-            "configure VM path",
-        )
     }
 
     fn string(path: impl AsRef<Path>) -> io::Result<CString> {
@@ -352,14 +260,134 @@ impl NativeContext {
 }
 
 #[cfg(target_arch = "aarch64")]
-impl Drop for NativeContext {
-    fn drop(&mut self) {
-        if self.consumed {
-            return;
+struct NativeContext {
+    guard: ContextGuard,
+    firmware: FirmwareImage,
+}
+
+#[cfg(target_arch = "aarch64")]
+impl NativeContext {
+    fn run(settings: Settings) -> io::Result<()> {
+        let _lease = Lease::new(&settings.directory, "machine.lock")?;
+        let mut context = Self::new()?;
+        context.configure(&settings)?;
+        ParentWatch(settings.clone()).monitor()?;
+        let ffi = KrunFfi {
+            library: &context.guard.library,
+            id: context.guard.id,
+        };
+        let enter = ffi.symbol::<unsafe extern "C" fn(u32) -> i32>(b"krun_start_enter\0")?;
+        let id = context.guard.id;
+        context.guard.consumed = true;
+        KrunFfi::check(unsafe { enter(id) }, "start VM")
+    }
+
+    fn new() -> io::Result<Self> {
+        for (path, firmware) in [
+            (
+                "/opt/homebrew/opt/libkrun/lib/libkrun.1.dylib",
+                "/opt/homebrew/opt/libkrunfw/lib/libkrunfw.5.dylib",
+            ),
+            (
+                "/usr/local/opt/libkrun/lib/libkrun.1.dylib",
+                "/usr/local/opt/libkrunfw/lib/libkrunfw.5.dylib",
+            ),
+        ] {
+            if !Path::new(path).exists() {
+                continue;
+            }
+            let library = unsafe { Library::new(path) }.map_err(io::Error::other)?;
+            let create =
+                unsafe { library.get::<unsafe extern "C" fn() -> i32>(b"krun_create_ctx\0") }
+                    .map_err(io::Error::other)?;
+            let id = unsafe { create() };
+            KrunFfi::check(id, "create VM")?;
+            return Ok(Self {
+                guard: ContextGuard {
+                    library,
+                    id: id as u32,
+                    consumed: false,
+                },
+                firmware: FirmwareImage(PathBuf::from(firmware)),
+            });
         }
-        if let Ok(free) = self.function::<unsafe extern "C" fn(u32) -> i32>(b"krun_free_ctx\0") {
-            unsafe { free(self.id) };
-        }
+        Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "libkrun is not installed",
+        ))
+    }
+
+    fn configure(&self, settings: &Settings) -> io::Result<()> {
+        let ffi = KrunFfi {
+            library: &self.guard.library,
+            id: self.guard.id,
+        };
+        let kernel = KrunFfi::string(self.firmware.write_kernel(&settings.directory)?)?;
+        let load_kernel =
+            ffi.symbol::<unsafe extern "C" fn(u32, *const i8, u32, *const i8, *const i8) -> i32>(
+                b"krun_set_kernel\0",
+            )?;
+        KrunFfi::check(
+            unsafe {
+                load_kernel(
+                    ffi.id,
+                    kernel.as_ptr(),
+                    0,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                )
+            },
+            "configure Linux kernel",
+        )?;
+        let configure =
+            ffi.symbol::<unsafe extern "C" fn(u32, u8, u32) -> i32>(b"krun_set_vm_config\0")?;
+        KrunFfi::check(
+            unsafe { configure(ffi.id, settings.cpus, settings.memory_mib) },
+            "configure VM",
+        )?;
+        let paths = SettingsPaths::from(settings);
+        ffi.path(b"krun_set_root\0", &paths.rootfs)?;
+        ffi.path(
+            b"krun_set_console_output\0",
+            &settings.directory.join("guest.log"),
+        )?;
+
+        let disk = ffi.symbol::<unsafe extern "C" fn(
+            u32,
+            *const i8,
+            *const i8,
+            u32,
+            bool,
+            bool,
+            u32,
+        ) -> i32>(b"krun_add_disk3\0")?;
+        let disk_path = KrunFfi::string(&paths.disk)?;
+        KrunFfi::check(
+            unsafe {
+                disk(
+                    ffi.id,
+                    c"data".as_ptr(),
+                    disk_path.as_ptr(),
+                    0,
+                    false,
+                    false,
+                    2,
+                )
+            },
+            "attach data disk",
+        )?;
+
+        let shared = ffi.symbol::<unsafe extern "C" fn(u32, *const i8, *const i8) -> i32>(
+            b"krun_add_virtiofs\0",
+        )?;
+        let shared_path = KrunFfi::string(&settings.shared_directory)?;
+        KrunFfi::check(
+            unsafe { shared(ffi.id, c"vmux-shared".as_ptr(), shared_path.as_ptr()) },
+            "share project directory",
+        )?;
+
+        ffi.network(&paths)?;
+        ffi.exec(settings)
     }
 }
 
