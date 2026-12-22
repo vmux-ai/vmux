@@ -23,8 +23,8 @@ use crate::page_mailbox::{
     PageMetadataSender, PageMetadataUpdate,
 };
 use crate::platform::SchemeProxy;
-use crate::platform::favicon::FaviconProxyRequest;
-use crate::platform::map_tile::MapTileRequest;
+use crate::platform::favicon::{FaviconProxyRequest, FaviconProxySender};
+use crate::platform::map_tile::{MapTileProxySender, MapTileRequest};
 
 static PAGE_WAKE_PENDING: AtomicBool = AtomicBool::new(false);
 pub(super) static PAGE_RENDER_DIRTY: LazyLock<Mutex<HashSet<Entity>>> =
@@ -37,6 +37,8 @@ pub(super) struct PageEmbedder {
     lifecycle: PageLifecycleSender,
     console: PageConsoleSender,
     requester: Requester,
+    favicon: Option<FaviconProxySender>,
+    map_tile: Option<MapTileProxySender>,
     waker: PageWaker,
 }
 
@@ -59,6 +61,8 @@ impl PageEmbedder {
             }),
             assets: Rc::new(PageAssets {
                 requester: self.requester.clone(),
+                favicon: self.favicon.clone(),
+                map_tile: self.map_tile.clone(),
                 waker: self.waker.clone(),
                 page_url,
                 simulator_frames: SimulatorFrameProxy::default(),
@@ -80,6 +84,8 @@ impl PageEmbedder {
     pub(super) fn load(
         requester: Option<&Requester>,
         bin_ipc: Option<&BinIpcEventRawSender>,
+        favicon: Option<&FaviconProxySender>,
+        map_tile: Option<&MapTileProxySender>,
         metadata: Option<&PageMetadataSender>,
         lifecycle: Option<&PageLifecycleSender>,
         console: Option<&PageConsoleSender>,
@@ -101,6 +107,8 @@ impl PageEmbedder {
             lifecycle,
             console,
             requester,
+            favicon: favicon.cloned(),
+            map_tile: map_tile.cloned(),
             waker: PageWaker::from_proxy(proxy),
         })
     }
@@ -281,18 +289,46 @@ impl RendererOutbox for PageOutbox {
 
 struct PageAssets {
     requester: Requester,
+    favicon: Option<FaviconProxySender>,
+    map_tile: Option<MapTileProxySender>,
     waker: PageWaker,
     page_url: Rc<RefCell<String>>,
     simulator_frames: SimulatorFrameProxy,
+}
+
+impl PageAssets {
+    fn forward_response(rx: async_channel::Receiver<CefResponse>, reply: AssetReply, label: &str) {
+        let label = label.to_string();
+        bevy::tasks::IoTaskPool::get()
+            .spawn(async move {
+                match rx.recv().await {
+                    Ok(response) => reply.respond(
+                        response.status_code as u16,
+                        &response.mime_type,
+                        response.data,
+                    ),
+                    Err(_) => {
+                        error!("browser_platform: {label} responder dropped");
+                        reply.fail("responder dropped");
+                    }
+                }
+            })
+            .detach();
+    }
 }
 
 impl RendererAssets for PageAssets {
     fn fetch(&self, url: &str, reply: AssetReply) {
         match FaviconProxyRequest::parse(url) {
             Ok(Some(request)) => {
-                request.fetch(Box::new(move |status, mime, data| {
-                    reply.respond(status, mime, data);
-                }));
+                if let Some(sender) = &self.favicon {
+                    let (tx, rx) = async_channel::bounded::<CefResponse>(1);
+                    request.enqueue(sender, Responser(tx));
+                    RendererWake::wake(&self.waker);
+                    Self::forward_response(rx, reply, "favicon proxy");
+                } else {
+                    reply.fail("favicon proxy unavailable");
+                }
                 return;
             }
             Ok(None) => {}
@@ -304,9 +340,14 @@ impl RendererAssets for PageAssets {
         }
         match MapTileRequest::parse(url) {
             Ok(Some(request)) => {
-                request.fetch(Box::new(move |status, mime, data| {
-                    reply.respond(status, mime, data);
-                }));
+                if let Some(sender) = &self.map_tile {
+                    let (tx, rx) = async_channel::bounded::<CefResponse>(1);
+                    request.enqueue(sender, Responser(tx));
+                    RendererWake::wake(&self.waker);
+                    Self::forward_response(rx, reply, "map tile proxy");
+                } else {
+                    reply.fail("map tile proxy unavailable");
+                }
                 return;
             }
             Ok(None) => {}

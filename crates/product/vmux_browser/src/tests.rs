@@ -46,9 +46,22 @@ fn a_handoff_waits_for_the_frame_from_its_new_navigation() {
 
 #[test]
 fn custom_scheme_proxy_rejects_invalid_favicon_and_map_requests_and_passes_through_pages() {
+    let mut app = App::new();
+    app.add_plugins((
+        platform::favicon::FaviconProxyPlugin,
+        platform::map_tile::MapTileProxyPlugin,
+    ));
+    let favicon = app
+        .world()
+        .resource::<platform::favicon::FaviconProxySender>()
+        .clone();
+    let map_tile = app
+        .world()
+        .resource::<platform::map_tile::MapTileProxySender>()
+        .clone();
     let handle = |url: &str, responser: bevy_cef::core::prelude::Responser| {
-        platform::favicon::FaviconProxyRequest::handle_cef(url, responser.clone())
-            || platform::map_tile::MapTileRequest::handle_cef(url, responser)
+        platform::favicon::FaviconProxyRequest::handle_cef(url, responser.clone(), &favicon)
+            || platform::map_tile::MapTileRequest::handle_cef(url, responser, &map_tile)
     };
     let (tx, rx) = async_channel::bounded(1);
     assert!(handle(

@@ -3,8 +3,12 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
+
+use bevy_ecs::prelude::Resource;
+use vmux_ecs::{TokioRuntime, TokioTaskHandle};
 
 use super::{Host, SessionPlatform};
 
@@ -12,22 +16,82 @@ use super::{Host, SessionPlatform};
 pub(crate) struct Source(Arc<RegisteredFile>);
 
 struct RegisteredFile {
+    port: u16,
     token: String,
     file: File,
     size: u64,
     mime: &'static str,
 }
 
-struct Server {
-    port: u16,
-    files: Arc<Mutex<HashMap<String, Weak<RegisteredFile>>>>,
+#[derive(Resource, Default)]
+pub(crate) struct VideoServer {
+    pub(crate) state: Option<Result<VideoServerHandle, String>>,
+    pub(crate) task: Option<TokioTaskHandle>,
 }
 
-static SERVER: OnceLock<Result<Server, String>> = OnceLock::new();
+impl Drop for VideoServer {
+    fn drop(&mut self) {
+        if let Some(Ok(handle)) = &self.state {
+            handle.shutdown.store(true, Ordering::Release);
+            let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, handle.port));
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct VideoServerHandle {
+    port: u16,
+    files: Arc<Mutex<HashMap<String, Weak<RegisteredFile>>>>,
+    shutdown: Arc<AtomicBool>,
+}
 
 impl Source {
-    pub(crate) fn open(path: &Path) -> io::Result<Self> {
-        let server = Server::shared()?;
+    pub(crate) fn url(&self) -> String {
+        format!("http://127.0.0.1:{}/{}", self.0.port, self.0.token)
+    }
+
+    pub(crate) fn path(path: &str) -> PathBuf {
+        if let Some(relative) = path.strip_prefix("~/")
+            && let Some(home) = std::env::var_os("HOME")
+        {
+            return PathBuf::from(home).join(relative);
+        }
+        PathBuf::from(path)
+    }
+}
+
+impl VideoServerHandle {
+    pub(crate) fn start(runtime: &TokioRuntime) -> io::Result<(Self, TokioTaskHandle)> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let port = listener.local_addr()?.port();
+        let files = Arc::new(Mutex::new(HashMap::new()));
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let worker_files = Arc::clone(&files);
+        let worker_shutdown = Arc::clone(&shutdown);
+        let worker_runtime = runtime.clone();
+        let join = runtime.handle.spawn_blocking(move || {
+            for stream in listener.incoming().flatten() {
+                if worker_shutdown.load(Ordering::Acquire) {
+                    break;
+                }
+                let files = Arc::clone(&worker_files);
+                worker_runtime.handle.spawn_blocking(move || {
+                    let _ = Self::serve(stream, port, &files);
+                });
+            }
+        });
+        let task = vmux_ecs::TokioTask::new(join).0;
+        Ok((
+            Self {
+                port,
+                files,
+                shutdown,
+            },
+            task,
+        ))
+    }
+
+    pub(crate) fn open(&self, path: &Path) -> io::Result<Source> {
         let mut options = OpenOptions::new();
         options.read(true);
         Host::prepare_regular_read(path, &mut options)?;
@@ -47,62 +111,17 @@ impl Source {
         } else {
             mime
         };
-        let source = Self(Arc::new(RegisteredFile {
+        let source = Source(Arc::new(RegisteredFile {
+            port: self.port,
             token: uuid::Uuid::new_v4().to_string(),
             file,
             size: metadata.len(),
             mime,
         }));
-        let mut files = server
-            .files
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut files = self.files.lock().unwrap_or_else(|error| error.into_inner());
         files.retain(|_, file| file.strong_count() != 0);
         files.insert(source.0.token.clone(), Arc::downgrade(&source.0));
         Ok(source)
-    }
-
-    pub(crate) fn url(&self) -> String {
-        let port = Server::shared()
-            .expect("a registered source has a server")
-            .port;
-        format!("http://127.0.0.1:{port}/{}", self.0.token)
-    }
-
-    pub(crate) fn path(path: &str) -> PathBuf {
-        if let Some(relative) = path.strip_prefix("~/")
-            && let Some(home) = std::env::var_os("HOME")
-        {
-            return PathBuf::from(home).join(relative);
-        }
-        PathBuf::from(path)
-    }
-}
-
-impl Server {
-    fn shared() -> io::Result<&'static Self> {
-        match SERVER.get_or_init(|| Self::start().map_err(|error| error.to_string())) {
-            Ok(server) => Ok(server),
-            Err(error) => Err(io::Error::other(error.clone())),
-        }
-    }
-
-    fn start() -> io::Result<Self> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-        let port = listener.local_addr()?.port();
-        let files = Arc::new(Mutex::new(HashMap::new()));
-        static RUNTIME: OnceLock<vmux_ecs::TokioRuntime> = OnceLock::new();
-        let handle = &RUNTIME.get_or_init(vmux_ecs::TokioRuntime::new).handle;
-        for _ in 0..4 {
-            let listener = listener.try_clone()?;
-            let files = files.clone();
-            handle.spawn_blocking(move || {
-                for stream in listener.incoming().flatten() {
-                    let _ = Self::serve(stream, port, &files);
-                }
-            });
-        }
-        Ok(Self { port, files })
     }
 
     fn serve(
@@ -326,7 +345,13 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("clip.mov");
         std::fs::write(&path, b"0123456789").unwrap();
-        let source = Source::open(&path).unwrap();
+        let runtime = TokioRuntime::new();
+        let (handle, task) = VideoServerHandle::start(&runtime).unwrap();
+        let server = VideoServer {
+            state: Some(Ok(handle.clone())),
+            task: Some(task),
+        };
+        let source = handle.open(&path).unwrap();
         let client = Client::new(&source);
         let partial = client.request("GET", "Range: bytes=3-6\r\n");
         assert!(partial.starts_with("HTTP/1.1 206"));
@@ -347,6 +372,7 @@ mod tests {
         assert!(client.request("GET", "").ends_with("\r\n\r\n0123456789"));
         drop(source);
         assert!(client.request("GET", "").starts_with("HTTP/1.1 404"));
+        drop(server);
     }
 
     #[test]

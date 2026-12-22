@@ -1,23 +1,21 @@
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
+use async_channel::{Receiver, Sender};
+use bevy::prelude::*;
 use bevy_cef::core::prelude::{CefResponse, Responser};
 use vmux_ecs::profile::ProfilePaths;
+use vmux_ecs::{JobWake, JobWakeOps};
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest};
-use vmux_job::blocking::BlockingPool;
+use vmux_job::blocking::{BlockingPool, BlockingTask};
 use vmux_path::{AtomicFile, BoundedFile};
 
 use super::SchemeProxy;
-use super::favicon::ProxyReply;
 
 const MAX_TILE_BYTES: usize = 512 * 1024;
 const TILE_WORKER_COUNT: usize = 4;
 const TILE_QUEUE_CAPACITY: usize = 128;
 const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
-
-static TILE_POOL: LazyLock<BlockingPool> =
-    LazyLock::new(|| BlockingPool::new("vmux-map-tile", TILE_WORKER_COUNT, TILE_QUEUE_CAPACITY));
 
 const TRANSPARENT_PNG: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
@@ -27,15 +25,52 @@ const TRANSPARENT_PNG: &[u8] = &[
     0x42, 0x60, 0x82,
 ];
 
-static TILE_CLIENT: LazyLock<Option<HttpClient>> = LazyLock::new(|| {
-    HttpClient::new(HttpClientConfig {
-        connect_timeout: Duration::from_secs(3),
-        timeout: Duration::from_secs(6),
-        user_agent: Some(concat!("Vmux/", env!("CARGO_PKG_VERSION"), " (+https://vmux.ai)").into()),
-        ..Default::default()
-    })
-    .ok()
-});
+pub(crate) struct MapTileProxyPlugin;
+
+impl Plugin for MapTileProxyPlugin {
+    fn build(&self, app: &mut App) {
+        let (sender, receiver) = async_channel::unbounded();
+        let client = HttpClient::new(HttpClientConfig {
+            connect_timeout: Duration::from_secs(3),
+            timeout: Duration::from_secs(6),
+            user_agent: Some(
+                concat!("Vmux/", env!("CARGO_PKG_VERSION"), " (+https://vmux.ai)").into(),
+            ),
+            ..Default::default()
+        })
+        .ok();
+        app.insert_resource(MapTileProxySender(sender))
+            .insert_resource(MapTileProxyReceiver(receiver))
+            .insert_resource(MapTileProxyRuntime {
+                pool: BlockingPool::new("vmux-map-tile", TILE_WORKER_COUNT, TILE_QUEUE_CAPACITY),
+                client,
+            })
+            .add_systems(PostUpdate, (complete, drain).chain());
+    }
+}
+
+pub(crate) struct MapTileProxyEnvelope {
+    pub(crate) request: MapTileRequest,
+    pub(crate) responser: Responser,
+}
+
+#[derive(Resource, Clone)]
+pub(crate) struct MapTileProxySender(pub(crate) Sender<MapTileProxyEnvelope>);
+
+#[derive(Resource)]
+struct MapTileProxyReceiver(Receiver<MapTileProxyEnvelope>);
+
+#[derive(Resource)]
+struct MapTileProxyRuntime {
+    pool: BlockingPool,
+    client: Option<HttpClient>,
+}
+
+#[derive(Component)]
+struct MapTileInFlight {
+    responser: Responser,
+    task: BlockingTask<Vec<u8>>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MapTileTheme {
@@ -85,7 +120,7 @@ impl MapTileRequest {
         is_test && !is_demo
     }
 
-    fn load_or_fetch(self) -> Vec<u8> {
+    fn load_or_fetch(self, client: Option<&HttpClient>) -> Vec<u8> {
         let cache = self.cache_path();
         if let Ok(cached) = BoundedFile::read_regular(&cache, MAX_TILE_BYTES as u64)
             && cached.starts_with(PNG_MAGIC)
@@ -95,7 +130,7 @@ impl MapTileRequest {
         if Self::is_offline_test() {
             return TRANSPARENT_PNG.to_vec();
         }
-        let Some(client) = TILE_CLIENT.as_ref() else {
+        let Some(client) = client else {
             return TRANSPARENT_PNG.to_vec();
         };
         let Ok(url) = url::Url::parse(&self.upstream_url()) else {
@@ -116,9 +151,19 @@ impl MapTileRequest {
         let _ = AtomicFile::write(&cache, &bytes);
         bytes
     }
+
+    fn png_response(data: Vec<u8>) -> CefResponse {
+        CefResponse {
+            mime_type: "image/png".to_string(),
+            status_code: 200,
+            data,
+        }
+    }
 }
 
 impl SchemeProxy for MapTileRequest {
+    type Sender = MapTileProxySender;
+
     fn parse(request_url: &str) -> Result<Option<Self>, &'static str> {
         let parsed = url::Url::parse(request_url).map_err(|_| "map tile URL is invalid")?;
         if parsed.scheme() != "vmux" || parsed.host_str() != Some("map") {
@@ -153,31 +198,23 @@ impl SchemeProxy for MapTileRequest {
         Ok(Some(Self { theme, zoom, x, y }))
     }
 
-    fn fetch(self, reply: ProxyReply) {
-        let slot = Arc::new(Mutex::new(Some(reply)));
-        let task_slot = Arc::clone(&slot);
-        if let Some(task) = TILE_POOL.spawn(None, move || {
-            let bytes = self.load_or_fetch();
-            if let Some(reply) = task_slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                reply(200, "image/png", bytes);
-            }
+    fn enqueue(self, sender: &Self::Sender, responser: Responser) {
+        if let Err(error) = sender.0.try_send(MapTileProxyEnvelope {
+            request: self,
+            responser,
         }) {
-            std::mem::forget(task);
-        } else if let Some(reply) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            reply(200, "image/png", TRANSPARENT_PNG.to_vec());
+            let _ = error
+                .into_inner()
+                .responser
+                .0
+                .send_blocking(Self::png_response(TRANSPARENT_PNG.to_vec()));
         }
     }
 
-    fn handle_cef(url: &str, responser: Responser) -> bool {
+    fn handle_cef(url: &str, responser: Responser, sender: &Self::Sender) -> bool {
         match Self::parse(url) {
             Ok(Some(request)) => {
-                request.fetch(Box::new(move |status, mime, data| {
-                    let _ = responser.0.send_blocking(CefResponse {
-                        mime_type: mime.to_string(),
-                        status_code: u32::from(status),
-                        data,
-                    });
-                }));
+                request.enqueue(sender, responser);
                 true
             }
             Ok(None) => false,
@@ -191,6 +228,49 @@ impl SchemeProxy for MapTileRequest {
                 true
             }
         }
+    }
+}
+
+fn drain(
+    receiver: Res<MapTileProxyReceiver>,
+    runtime: Res<MapTileProxyRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    while let Ok(envelope) = receiver.0.try_recv() {
+        let request = envelope.request;
+        let client = runtime.client.clone();
+        let waker = JobWakeOps::optional_waker(wake.as_deref());
+        if let Some(task) = runtime
+            .pool
+            .spawn(waker, move || request.load_or_fetch(client.as_ref()))
+        {
+            commands.spawn(MapTileInFlight {
+                responser: envelope.responser,
+                task,
+            });
+        } else {
+            let _ = envelope
+                .responser
+                .0
+                .send_blocking(MapTileRequest::png_response(TRANSPARENT_PNG.to_vec()));
+        }
+    }
+}
+
+fn complete(mut in_flight: Query<(Entity, &mut MapTileInFlight)>, mut commands: Commands) {
+    for (entity, mut entry) in &mut in_flight {
+        let bytes = match entry.task.poll() {
+            Some(Ok(bytes)) => bytes,
+            Some(Err(_)) => TRANSPARENT_PNG.to_vec(),
+            None if entry.task.is_finished() => TRANSPARENT_PNG.to_vec(),
+            None => continue,
+        };
+        let _ = entry
+            .responser
+            .0
+            .send_blocking(MapTileRequest::png_response(bytes));
+        commands.entity(entity).despawn();
     }
 }
 
@@ -226,5 +306,36 @@ mod tests {
         assert!(MapTileRequest::parse("vmux://map/tiles/light/19/0/0.png").is_err());
         assert!(MapTileRequest::parse("vmux://map/tiles/light/2/4/0.png").is_err());
         assert!(MapTileRequest::parse("vmux://map/tiles/light/2/0/0.svg").is_err());
+    }
+
+    #[test]
+    fn serves_transparent_fallback_via_ecs_when_client_is_absent() {
+        let mut app = App::new();
+        app.add_plugins(MapTileProxyPlugin);
+        app.world_mut().resource_mut::<MapTileProxyRuntime>().client = None;
+        let sender = app.world().resource::<MapTileProxySender>().clone();
+        let (tx, rx) = async_channel::bounded(1);
+        assert!(MapTileRequest::handle_cef(
+            "vmux://map/tiles/light/18/262143/262143.png",
+            Responser(tx),
+            &sender,
+        ));
+        for _ in 0..200 {
+            app.update();
+            if !rx.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let response = rx.try_recv().unwrap();
+        assert_eq!(response.status_code, 200);
+        assert_eq!(response.mime_type, "image/png");
+        assert_eq!(response.data, TRANSPARENT_PNG);
+        let remaining = app
+            .world_mut()
+            .query::<&MapTileInFlight>()
+            .iter(app.world())
+            .count();
+        assert_eq!(remaining, 0);
     }
 }

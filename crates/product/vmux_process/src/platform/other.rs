@@ -4,6 +4,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use portable_pty::{CommandBuilder, MasterPty, NativePtySystem, PtySize, PtySystem};
+use tokio::runtime::Handle as TokioHandle;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use vmux_api::protocol::ProcessId;
@@ -22,6 +23,7 @@ impl ProcessPlatform for Platform {
     fn kill_process_group(_pid: u32) {}
 
     fn spawn_pty_reader(
+        runtime: &TokioHandle,
         _id: ProcessId,
         _master: &(dyn MasterPty + Send),
         mut reader: Box<dyn Read + Send>,
@@ -29,7 +31,7 @@ impl ProcessPlatform for Platform {
         wake_tx: mpsc::UnboundedSender<()>,
         send_delay: Duration,
     ) -> Result<(Self::PtyReaderState, JoinHandle<()>), String> {
-        let handle = Self::blocking_handle().spawn_blocking(move || {
+        let handle = runtime.spawn_blocking(move || {
             let mut buf = [0u8; 4096];
             loop {
                 match reader.read(&mut buf) {
@@ -111,12 +113,15 @@ impl ProcessPlatform for Platform {
         let mut child = pair.slave.spawn_command(cmd).ok()?;
         drop(pair.slave);
         let (tx, mut rx) = oneshot::channel();
-        Self::blocking_handle().spawn_blocking(move || {
-            let mut reader = reader.take(CAPTURE_MAX_BYTES as u64 + 1);
-            let mut buf = Vec::new();
-            let _ = reader.read_to_end(&mut buf);
-            let _ = tx.send(buf);
-        });
+        std::thread::Builder::new()
+            .name("vmux-pty-capture".to_string())
+            .spawn(move || {
+                let mut reader = reader.take(CAPTURE_MAX_BYTES as u64 + 1);
+                let mut buf = Vec::new();
+                let _ = reader.read_to_end(&mut buf);
+                let _ = tx.send(buf);
+            })
+            .ok()?;
         let mut exited = false;
         for _ in 0..CAPTURE_POLL_ATTEMPTS {
             if matches!(child.try_wait(), Ok(Some(_))) {

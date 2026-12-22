@@ -6,13 +6,14 @@ use super::{
     AttachedRoute, Attaching, Attempt, AttemptAxe, AttemptDevice, Busy, NativeTask, Phase, Pixels,
     Points, SessionSet,
 };
-use crate::platform::{Host, SimulatorMediaPlatform};
+use crate::platform::{HidBrokerPlatform, Host, SimulatorMediaPlatform};
 use crate::url::SimulatorRoute;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{
     EntityTarget, JobWake, OperationCompleted, OperationState, OperationTarget, PageMetadata,
+    TokioRuntime,
 };
 
 pub(super) struct AttachmentSessionPlugin;
@@ -122,7 +123,12 @@ type HidRequests<'w, 's> = Query<
     Attaching,
 >;
 
-fn connect_hid(requests: HidRequests, wake: Option<Res<JobWake>>, mut commands: Commands) {
+fn connect_hid(
+    requests: HidRequests,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, phase, state, axe, device, result) in &requests {
         if *phase != Phase::Hid
             || !matches!(state, OperationState::Pending | OperationState::Running)
@@ -133,12 +139,14 @@ fn connect_hid(requests: HidRequests, wake: Option<Res<JobWake>>, mut commands: 
             commands.entity(entity).insert(Phase::Clipboard);
             continue;
         }
-        let axe = Axe::at(axe.path.clone());
-        let device = SimulatorDevice::from(device);
+        let handle = runtime.handle.clone();
+        let axe_path = axe.path.clone();
+        let udid = device.udid.clone();
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move {
-                HidBroker::start(&axe, &device)
+                Host::start_hid_broker(&handle, axe_path, udid)
+                    .map(|sender| HidBroker { sender })
                     .map_err(|error| format!("could not start simulator input: {error}"))
             },
             wake,

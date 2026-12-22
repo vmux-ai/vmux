@@ -8,6 +8,7 @@ use std::time::Duration;
 use bevy_ecs::prelude::*;
 use bevy_platform::cell::SyncCell;
 use portable_pty::{CommandBuilder, MasterPty, PtySize};
+use tokio::runtime::Handle as TokioHandle;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use vmux_api::protocol::ProcessId;
@@ -160,6 +161,7 @@ pub(crate) struct NativePty {
 impl NativePty {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn spawn(
+        runtime: &TokioHandle,
         id: ProcessId,
         command: &str,
         mut args: Vec<String>,
@@ -188,6 +190,7 @@ impl NativePty {
 
         let (pty_tx, pty_rx) = mpsc::unbounded_channel();
         let (reader_state, reader_thread) = Platform::spawn_pty_reader(
+            runtime,
             id,
             pair.master.as_ref(),
             reader,

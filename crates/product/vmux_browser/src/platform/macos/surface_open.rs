@@ -26,6 +26,8 @@ use crate::HostedPageLifecycle;
 use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use crate::page_discovery::{OpenScratch, PageClaims, WaitingReport};
 use crate::page_mailbox::{PageConsoleSender, PageLifecycleSender, PageMetadataSender};
+use crate::platform::favicon::FaviconProxySender;
+use crate::platform::map_tile::MapTileProxySender;
 use crate::present::WindowFrameQueries;
 
 type ReplacedSurfaceComponents = (
@@ -374,6 +376,8 @@ fn open_wanted(
     mut open: SurfaceOpenContext,
     requester: Option<Res<Requester>>,
     bin_ipc: Option<Res<BinIpcEventRawSender>>,
+    favicon: Option<Res<FaviconProxySender>>,
+    map_tile: Option<Res<MapTileProxySender>>,
     frame_queries: WindowFrameQueries,
     primary_windows: Query<Entity, With<PrimaryWindow>>,
     metadata_sender: Query<&PageMetadataSender>,
@@ -388,6 +392,8 @@ fn open_wanted(
     let embedder = match PageEmbedder::load(
         requester.as_deref(),
         bin_ipc.as_deref(),
+        favicon.as_deref(),
+        map_tile.as_deref(),
         metadata_sender.single().ok(),
         lifecycle_sender.single().ok(),
         console_sender.single().ok(),
