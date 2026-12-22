@@ -1,5 +1,5 @@
 use std::num::NonZeroU8;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Wake, Waker};
@@ -193,29 +193,32 @@ impl Fixture {
 
 #[test]
 fn output_paths_use_defaults_and_custom_values() {
-    let default_directory = Path::new("/tmp/def");
+    let default_directory = std::env::temp_dir().join("def");
     let paths =
-        OutputPaths::resolve(None, None, false, "20260623-101010-001", default_directory).unwrap();
+        OutputPaths::resolve(None, None, false, "20260623-101010-001", &default_directory).unwrap();
     assert_eq!(
         paths.mp4,
-        PathBuf::from("/tmp/def/vmux-20260623-101010-001.mp4")
+        default_directory.join("vmux-20260623-101010-001.mp4")
     );
     assert!(paths.gif.is_none());
 
+    let custom_directory = std::env::temp_dir().join("out");
     let paths = OutputPaths::resolve(
-        Some(Path::new("/tmp/out")),
+        Some(&custom_directory),
         Some("feature-x"),
         true,
         "ts",
-        default_directory,
+        &default_directory,
     )
     .unwrap();
-    assert_eq!(paths.mp4, PathBuf::from("/tmp/out/feature-x.mp4"));
-    assert_eq!(paths.gif, Some(PathBuf::from("/tmp/out/feature-x.gif")));
+    assert_eq!(paths.mp4, custom_directory.join("feature-x.mp4"));
+    assert_eq!(paths.gif, Some(custom_directory.join("feature-x.gif")));
     assert!(
-        OutputPaths::resolve(None, Some("../../escape"), false, "ts", default_directory).is_err()
+        OutputPaths::resolve(None, Some("../../escape"), false, "ts", &default_directory).is_err()
     );
-    assert!(OutputPaths::resolve(None, Some("/tmp/evil"), false, "ts", default_directory).is_err());
+    assert!(
+        OutputPaths::resolve(None, Some("/tmp/evil"), false, "ts", &default_directory).is_err()
+    );
 }
 
 #[test]
