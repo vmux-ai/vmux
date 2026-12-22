@@ -6,6 +6,8 @@ use vmux_session::{AgentTurnMeta, Route, RunState, Session, SessionId, Transcrip
 use super::super::group::ChatMessages;
 use super::HistorySet;
 use crate::event::{ChatHistoryMoreRequest, ChatViewport, ChatViewportChanged};
+use crate::host::media::hydration::ChatAttachmentHydrating;
+use crate::host::session::ChatTranscriptHistory;
 use crate::host::{
     ChatAttachmentHydrationRequest, ChatAttachmentProjection, ChatHistoryQuery, ChatHistoryResult,
     ChatSnapshotProjection, ChatTranscriptProjection, HandoffMessages, SessionView, TranscriptPage,
@@ -86,9 +88,7 @@ fn request_more(
         }
         return;
     }
-    let Some(query) = crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
-        .start_history_query(webview, session)
-    else {
+    let Some(query) = transcript.start_history_query(webview, session) else {
         return;
     };
     commands.spawn(query);
@@ -200,10 +200,8 @@ fn apply_results(
             commands.entity(entity).despawn();
             continue;
         };
-        let mut changed = crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
-            .finish_history_query(result);
-        changed |= crate::host::media::hydration::ChatAttachmentProjectionOps(attachments)
-            .hydrate_transcript(&mut transcript.state);
+        let mut changed = transcript.finish_history_query(result);
+        changed |= attachments.hydrate_transcript(&mut transcript.state);
         commands.entity(entity).despawn();
         if changed {
             commands.trigger(
@@ -213,8 +211,7 @@ fn apply_results(
                 ),
             );
         }
-        let paths = crate::host::media::hydration::ChatAttachmentProjectionOps(attachments)
-            .hydration_paths(&transcript.state, &snapshot.0);
+        let paths = attachments.hydration_paths(&transcript.state, &snapshot.0);
         if !paths.is_empty() {
             commands.trigger(ChatAttachmentHydrationRequest {
                 webview: result.webview,

@@ -175,7 +175,7 @@ fn change_provider(
             if stage.0 != request.stage {
                 stage.0.clone_from(&request.stage);
             }
-            super::types::StageChangedAtMut(&mut changed_at).record_transition(now);
+            changed_at.0 = now.max(changed_at.0.saturating_add(1));
             source_updated_at.0 = request.source_updated_at;
         } else {
             commands.spawn((

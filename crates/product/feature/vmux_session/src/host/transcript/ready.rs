@@ -11,6 +11,8 @@ use vmux_session::{
 use super::push::PushWorld;
 use super::{Binding, ChatProjection, ReadySet};
 use crate::event::{ChatViewport, ChatViewportState};
+use crate::host::media::hydration::ChatAttachmentHydrating;
+use crate::host::session::ChatTranscriptTailMerging;
 use crate::host::{
     ChatAttachmentHydrationRequest, ChatAttachmentProjection, ChatSnapshotProjection, ChatSynced,
     ChatTranscriptProjection, HandoffMessages, ImportedConversation, PendingAgentChoice,
@@ -40,17 +42,12 @@ impl PushWorld<'_, '_> {
             return false;
         };
         let mut transcript_changed = if initialized {
-            crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
-                .merge_tail(projection.transcript)
+            transcript.merge_tail(projection.transcript)
         } else {
-            crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
-                .replace_tail(projection.transcript)
+            transcript.replace_tail(projection.transcript)
         };
-        transcript_changed |=
-            crate::host::media::hydration::ChatAttachmentProjectionOps(attachments)
-                .hydrate_transcript(&mut transcript.state);
-        crate::host::media::hydration::ChatAttachmentProjectionOps(attachments)
-            .hydrate_snapshot(&mut projection.snapshot);
+        transcript_changed |= attachments.hydrate_transcript(&mut transcript.state);
+        attachments.hydrate_snapshot(&mut projection.snapshot);
         snapshot.0 = projection.snapshot;
         if !initialized && let Ok(session_id) = self.session_ids.get(session) {
             commands.trigger(
@@ -77,8 +74,7 @@ impl PushWorld<'_, '_> {
                 ),
             );
         }
-        let paths = crate::host::media::hydration::ChatAttachmentProjectionOps(attachments)
-            .hydration_paths(&transcript.state, &snapshot.0);
+        let paths = attachments.hydration_paths(&transcript.state, &snapshot.0);
         if !paths.is_empty() {
             commands.trigger(ChatAttachmentHydrationRequest { webview, paths });
         }
@@ -208,16 +204,12 @@ fn sync_views(
                 && vmux_ecs::EntityTargetOps(*target).entity() == session_entity
         });
         if already_bound {
-            crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
-                .merge_tail(projection.transcript);
+            transcript.merge_tail(projection.transcript);
         } else {
-            crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
-                .replace_tail(projection.transcript);
+            transcript.replace_tail(projection.transcript);
         }
-        crate::host::media::hydration::ChatAttachmentProjectionOps(attachments)
-            .hydrate_transcript(&mut transcript.state);
-        crate::host::media::hydration::ChatAttachmentProjectionOps(attachments)
-            .hydrate_snapshot(&mut projection.snapshot);
+        attachments.hydrate_transcript(&mut transcript.state);
+        attachments.hydrate_snapshot(&mut projection.snapshot);
         snapshot.0 = projection.snapshot;
         let session = world
             .session_ids
@@ -248,11 +240,10 @@ fn sync_views(
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
                 webview,
-                &crate::host::media::hydration::ChatAttachmentProjectionOps(attachments).state(),
+                &attachments.state(),
             ),
         );
-        let paths = crate::host::media::hydration::ChatAttachmentProjectionOps(attachments)
-            .hydration_paths(&transcript.state, &snapshot.0);
+        let paths = attachments.hydration_paths(&transcript.state, &snapshot.0);
         if !paths.is_empty() {
             commands.trigger(ChatAttachmentHydrationRequest { webview, paths });
         }

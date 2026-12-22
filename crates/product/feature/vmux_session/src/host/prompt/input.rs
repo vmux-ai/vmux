@@ -4,7 +4,8 @@ use vmux_api::protocol::{AgentAttachment, ClientMessage, SharedMessage};
 use vmux_ecs::service::ServiceRequest;
 use vmux_session::{AgentConversationTitle, QueuedPrompts, RunState, SessionId};
 
-use super::super::composer::{ComposerChanged, ComposerState};
+use super::super::composer::{ComposerChanged, ComposerEditing, ComposerState};
+use super::super::media::attachments::ChatAttachmentSelecting;
 use super::super::session::{ChatAttachmentProjection, SessionView, SessionViews};
 use crate::event::{
     ChatApproval, ChatCancel, ChatCancelQueuedPrompt, ChatChoiceSelected, ChatClearQueue,
@@ -104,14 +105,10 @@ fn restore(
             commands.entity(session).remove::<RecoveredDraft>();
             continue;
         }
-        if !super::super::composer::ComposerStateOps(&composer)
-            .draft()
-            .is_empty()
-        {
+        if !composer.draft().is_empty() {
             continue;
         }
-        let effect =
-            super::super::composer::ComposerStateMut(&mut composer).effect(draft.0.clone(), true);
+        let effect = composer.apply_effect(draft.0.clone(), true);
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(view, &effect),
         );
@@ -185,18 +182,15 @@ fn submit(
         *state = RunState::Idle;
         commands.entity(session).remove::<vmux_session::RunError>();
     }
-    let effect =
-        super::super::composer::ComposerStateMut(&mut composer).effect(String::new(), true);
+    let effect = composer.apply_effect(String::new(), true);
     commands
         .trigger(vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect));
     commands.trigger(ComposerChanged::new(webview));
-    if super::super::media::attachments::ChatAttachmentProjectionMut(&mut selected).clear_selected()
-    {
+    if selected.clear_selected() {
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
                 webview,
-                &super::super::media::attachments::ChatAttachmentProjectionMut(&mut selected)
-                    .state(),
+                &selected.selected_state(),
             ),
         );
     }
@@ -334,15 +328,9 @@ fn escape(
     let Ok(mut composer) = composers.get_mut(webview) else {
         return;
     };
-    if !running
-        && queues.empty(session_entity)
-        && !super::super::composer::ComposerStateOps(&composer)
-            .draft()
-            .is_empty()
-    {
+    if !running && queues.empty(session_entity) && !composer.draft().is_empty() {
         commands.entity(session_entity).remove::<RecoveredDraft>();
-        let effect =
-            super::super::composer::ComposerStateMut(&mut composer).effect(String::new(), true);
+        let effect = composer.apply_effect(String::new(), true);
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect),
         );

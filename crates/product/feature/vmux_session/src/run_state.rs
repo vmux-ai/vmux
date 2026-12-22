@@ -33,11 +33,9 @@ pub struct Authentication {
     pub pending: bool,
 }
 
-pub struct RunStateOps<'a>(pub &'a RunState);
-
-impl RunStateOps<'_> {
-    pub fn status(self) -> &'static str {
-        match self.0 {
+impl AsRef<str> for RunState {
+    fn as_ref(&self) -> &str {
+        match self {
             RunState::Idle => "idle",
             RunState::Streaming => "streaming",
             RunState::AwaitingApproval => "awaiting",

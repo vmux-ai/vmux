@@ -10,7 +10,7 @@ use crate::onboarding::{
     OnboardingUiState,
 };
 pub use draft::ProvidersChanged;
-use draft::{Catalog, Draft, DraftPlugin, DraftRecord, Entered};
+use draft::{Catalog, Draft, DraftPlugin, Entered, OnboardingDraftOps};
 use views::ViewsPlugin;
 pub use views::{SetupTarget, SetupView};
 
@@ -253,7 +253,7 @@ fn connect(
     }
     draft.session_id.clear();
     if let Some(agent) = catalog.0.iter().find(|agent| agent.id == *agent_id) {
-        DraftRecord(&mut draft).reply("", &agent.name);
+        draft.record_reply("", &agent.name);
     }
     let cwd = match projects.path() {
         Ok(path) => path.to_path_buf(),
@@ -301,7 +301,7 @@ fn authentication_chosen(
     {
         draft.key_entry_requested = false;
         draft.dirty = true;
-        DraftRecord(&mut draft).reply("onboarding-connect", "");
+        draft.record_reply("onboarding-connect", "");
     }
 }
 
@@ -343,7 +343,7 @@ fn request_key(
     draft.key_entry_requested = event.requested;
     draft.dirty = true;
     if event.requested {
-        DraftRecord(&mut draft).reply("onboarding-use-key", "");
+        draft.record_reply("onboarding-use-key", "");
     }
 }
 

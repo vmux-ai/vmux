@@ -9,8 +9,8 @@ use vmux_api::session::{
     RemoteEvent, RemoteSession, RemoteStatus, SessionId,
 };
 
-use super::prompt::AttachmentPreviews;
-use super::state::{ChatRuntime, ChatUiStateProjection, RepublishChatUiState};
+use super::prompt::{AttachmentPreviewHydration, AttachmentPreviews};
+use super::state::{ChatRuntime, ChatUiStateProjection, ChatUiStateWriting, RepublishChatUiState};
 use crate::event::{ChatSnapshot, ChatTranscriptState, PendingApproval};
 
 #[cfg(test)]
@@ -266,8 +266,8 @@ fn emit_snapshot(
     if !refresh && !snapshot.is_changed() && !transcript.is_changed() {
         return;
     }
-    super::state::ChatUiStateProjectionMut(&mut projection).write(&snapshot.0);
-    super::state::ChatUiStateProjectionMut(&mut projection).write(&transcript.state);
+    projection.write(&snapshot.0);
+    projection.write(&transcript.state);
 }
 
 fn project_snapshot(
@@ -298,15 +298,15 @@ fn project_snapshot(
         return;
     };
     let running = matches!(conversation.status, RemoteStatus::Streaming);
-    let mut items = LogOps(log).chat_items(&live.0, running);
+    let mut items = log.chat_items(&live.0, running);
     for item in &mut items {
         let ChatItem::User { attachments, .. } = item else {
             continue;
         };
-        super::prompt::AttachmentPreviewsOps(previews).hydrate(attachments);
+        previews.hydrate(attachments);
     }
     let total = items.len() as u32;
-    let speaker = AgentsOps(agents).named(&session.name);
+    let speaker = agents.0.iter().find(|agent| agent.name == session.name);
     let approval = conversation.approval.as_ref().map(|pending| {
         PendingApproval::new(pending.call_id.clone(), pending.name.clone(), &pending.args)
     });
@@ -375,21 +375,15 @@ fn receive_agents(
     }
 }
 
-struct AgentsOps<'a>(&'a Agents);
-
-impl<'a> AgentsOps<'a> {
-    fn named(&self, name: &str) -> Option<&'a RemoteAgent> {
-        self.0.0.iter().find(|agent| agent.name == name)
-    }
+pub trait ConversationLogItems {
+    fn chat_items(&self, live_turn: &str, running: bool) -> Vec<ChatItem>;
 }
 
-pub struct LogOps<'a>(pub &'a Log);
-
-impl LogOps<'_> {
-    pub fn chat_items(&self, live_turn: &str, running: bool) -> Vec<ChatItem> {
-        let mut messages = Vec::with_capacity(self.0.events.len() + 1);
-        let mut timestamps = Vec::with_capacity(self.0.events.len() + 1);
-        for event in &self.0.events {
+impl ConversationLogItems for Log {
+    fn chat_items(&self, live_turn: &str, running: bool) -> Vec<ChatItem> {
+        let mut messages = Vec::with_capacity(self.events.len() + 1);
+        let mut timestamps = Vec::with_capacity(self.events.len() + 1);
+        for event in &self.events {
             messages.push(event.message.clone());
             timestamps.push(event.created_at_ms);
         }

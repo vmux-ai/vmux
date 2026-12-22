@@ -3,7 +3,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::session::{EventId, Message};
 use vmux_ecs::{CreatedAt, Order};
 
-use super::{ConversationEvent, EventIdentity, MessageContent, Retired};
+use super::{ConversationEvent, EventIdentity, EventOrdering, MessageContent, Retired};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Transcript {
@@ -78,7 +78,7 @@ impl Transcripts<'_, '_> {
             .filter_map(|child| {
                 let (identity, content, created_at, order) = self.events.get(child).ok()?;
                 Some((
-                    super::EventIdentityOps(identity).order(order),
+                    identity.order(order),
                     content.0.clone(),
                     created_at.0.max(0) as u64,
                     identity.event_id.clone(),
@@ -128,7 +128,7 @@ impl TranscriptEvents<'_, '_> {
                 let (identity, content, created_at, order) = self.events.get(entity).ok()?;
                 Some((
                     entity,
-                    super::EventIdentityOps(identity).order(order),
+                    identity.order(order),
                     content.0.clone(),
                     created_at.0.max(0) as u64,
                     identity.event_id.clone(),
@@ -164,7 +164,7 @@ impl TranscriptEvents<'_, '_> {
             let Some(position) = cache.indices.get(&entity).copied() else {
                 return false;
             };
-            if cache.order[position].1 != super::EventIdentityOps(identity).order(order) {
+            if cache.order[position].1 != identity.order(order) {
                 return false;
             }
             count += 1;
@@ -179,7 +179,7 @@ impl TranscriptEvents<'_, '_> {
         let Ok((identity, content, created_at, order)) = self.events.get(entity) else {
             return false;
         };
-        if cache.order[index].1 != super::EventIdentityOps(identity).order(order) {
+        if cache.order[index].1 != identity.order(order) {
             return false;
         }
         cache.transcript.messages[index].clone_from(&content.0);

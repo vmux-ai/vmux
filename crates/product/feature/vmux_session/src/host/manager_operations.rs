@@ -65,12 +65,14 @@ pub(super) struct FinishSet;
 #[derive(Resource, Default)]
 pub(super) struct Sequence(u32);
 
-pub(super) struct SequenceMut<'a>(pub(super) &'a mut Sequence);
+pub(super) trait OperationSequencing {
+    fn next_order(&mut self) -> Option<vmux_ecs::Order>;
+}
 
-impl SequenceMut<'_> {
-    pub(super) fn next(&mut self) -> Option<vmux_ecs::Order> {
-        self.0.0 = self.0.0.checked_add(1)?;
-        Some(vmux_ecs::Order(self.0.0))
+impl OperationSequencing for Sequence {
+    fn next_order(&mut self) -> Option<vmux_ecs::Order> {
+        self.0 = self.0.checked_add(1)?;
+        Some(vmux_ecs::Order(self.0))
     }
 }
 

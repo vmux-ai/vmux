@@ -5,7 +5,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::session::{ClientOpId, EventId, Message};
 use vmux_ecs::{CreatedAt, IdentityIndex, Order};
 
-use super::types::{ReplayAlias, SourceBlock, TargetBlock};
+use super::types::{EventOrdering, MessageSlots, ReplayAlias, SourceBlock, TargetBlock};
 use super::{
     ConversationEvent, EventIdentity, MaterializedEvent, MessageContent, NativeAlias, SnapshotEvent,
 };
@@ -201,7 +201,7 @@ impl EventIndex {
                     let spread = bindings.first().is_some_and(|(first, _, _)| {
                         bindings.iter().any(|(entity, _, _)| entity != first)
                     });
-                    if spread && super::MessageContentOps::slots(message).len() > covered {
+                    if spread && message.slots().len() > covered {
                         required = required.saturating_add(1);
                     }
                     continue;
@@ -212,12 +212,8 @@ impl EventIndex {
             }
             required = required.saturating_add(1);
         }
-        self.latest_sequences
-            .get(&session)
-            .copied()
-            .unwrap_or_default()
-            .checked_add(required)
-            .is_some()
+        let latest = self.latest_sequences.get(&session).copied().unwrap_or(0);
+        latest.checked_add(required).is_some()
     }
 
     pub(super) fn session(&self, id: &SessionId) -> Option<Entity> {
@@ -233,7 +229,7 @@ impl EventIndex {
     ) {
         let sequence = self.latest_sequences.entry(session).or_default();
         *sequence = (*sequence).max(identity.sequence);
-        let position = super::EventIdentityOps(identity).order(order);
+        let position = identity.order(order);
         if let Some(entity) = self.events.get(&(session, identity.event_id.clone())) {
             self.event_order.insert(*entity, position);
         }

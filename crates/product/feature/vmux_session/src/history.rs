@@ -9,6 +9,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::session::{AssistantBlock, Message};
 use vmux_ecs::{CreatedAt, EntityTarget, Order};
 
+use crate::conversation::EventOrdering;
 use crate::{
     ConversationEvent, EventIdentity, MessageContent, ProviderKind, ProviderSessionId,
     ProviderSessionKey, Session, SessionId, TranscriptReadySet,
@@ -50,7 +51,7 @@ pub struct Window {
     pub request_id: u64,
     pub has_older: bool,
     pub loading: bool,
-    before: Option<Boundary>,
+    pub(super) before: Option<Boundary>,
 }
 
 impl Window {
@@ -81,18 +82,6 @@ impl Window {
     }
 }
 
-pub struct WindowOps<'a>(pub &'a Window);
-
-impl WindowOps<'_> {
-    pub(super) fn matches(&self, page: Page) -> bool {
-        self.0.generation == page.generation && self.0.request_id == page.request_id
-    }
-
-    pub(super) fn pending(&self, page: Page) -> bool {
-        self.matches(page) && self.0.loading && self.0.before == Some(page.before)
-    }
-}
-
 pub struct WindowMut<'a>(pub &'a mut Window);
 
 impl WindowMut<'_> {
@@ -100,18 +89,17 @@ impl WindowMut<'_> {
         if self.0.generation != generation || self.0.loading || !self.0.has_older {
             return None;
         }
-        let before = self.0.before?;
-        self.0.request_id = self.0.request_id.checked_add(1)?;
-        self.0.loading = true;
+        let (before, request_id) = (self.0.before?, self.0.request_id.checked_add(1)?);
+        (self.0.request_id, self.0.loading) = (request_id, true);
         Some(Page {
             generation,
-            request_id: self.0.request_id,
+            request_id,
             before,
         })
     }
 
     pub fn finish(&mut self, page: Page) {
-        if WindowOps(self.0).matches(page) {
+        if (self.0.generation, self.0.request_id) == (page.generation, page.request_id) {
             self.0.loading = false;
         }
     }
@@ -223,7 +211,7 @@ impl Versions<'_, '_> {
         let (_, kind, provider) = self.sessions.get(session).ok()?;
         for (parent, file_kind, file_provider, file) in &self.files {
             if parent.parent() == session && file_kind == kind && file_provider == provider {
-                return Some(crate::conversation::FileHistoryOps(file).facts());
+                return Some(FileFacts::from(file));
             }
         }
         None
@@ -281,11 +269,7 @@ impl Versions<'_, '_> {
                 let Ok((identity, _, _, order)) = self.events.get(child) else {
                     continue;
                 };
-                let key = (
-                    crate::conversation::EventIdentityOps(&identity).order(order),
-                    position,
-                    child,
-                );
+                let key = (identity.order(order), position, child);
                 if selected.len() < 512 {
                     selected.push(Reverse(key));
                     continue;

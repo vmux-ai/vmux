@@ -14,7 +14,7 @@ use crate::SessionSummary;
 use crate::event::{
     ManagerCategorySelected, ManagerDateFilterAdded, ManagerFilterAdded, ManagerFilterRemoved,
     ManagerModeChanged, ManagerQueryChanged, ManagerSelectionChanged, ManagerSelectionCleared,
-    ManagerWithinFilterAdded, SessionRepositories,
+    ManagerWithinFilterAdded, SessionRepositories, SessionRepositoryLookup,
 };
 use crate::manager::{SessionFilter, UpdatedFilter};
 
@@ -58,8 +58,7 @@ impl ManagerFilterOps<'_> {
     ) -> Vec<(String, usize)> {
         let mut projects = HashMap::<String, usize>::new();
         for session in sessions {
-            if let Some(repository) =
-                crate::event::SessionRepositoriesOps(repositories).get(&session.id)
+            if let Some(repository) = repositories.find_session(&session.id)
                 && !repository.project.is_empty()
             {
                 *projects.entry(repository.project).or_default() += 1;

@@ -164,7 +164,7 @@ impl Log {
 
 #[test]
 fn groups_agent_activity_into_one_turn() {
-    let items = LogOps(&Log::sample()).chat_items("", false);
+    let items = Log::sample().chat_items("", false);
 
     assert_eq!(items.len(), 2);
     assert!(matches!(items[0], ChatItem::User { .. }));
@@ -176,7 +176,7 @@ fn groups_agent_activity_into_one_turn() {
 
 #[test]
 fn streaming_delta_extends_the_live_turn() {
-    let items = LogOps(&Log::sample()).chat_items("partial", true);
+    let items = Log::sample().chat_items("partial", true);
 
     let ChatItem::Turn(turn) = &items[1] else {
         panic!("expected a turn");
@@ -200,7 +200,7 @@ fn live_turn_without_an_agent_event_has_no_timestamp() {
         ),
     };
 
-    let items = LogOps(&log).chat_items("partial", true);
+    let items = log.chat_items("partial", true);
 
     assert!(matches!(
         &items[1],

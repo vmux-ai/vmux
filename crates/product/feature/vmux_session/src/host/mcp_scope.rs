@@ -5,7 +5,7 @@ use vmux_ecs::{EntityTarget, UiStateWrite};
 use crate::event::{SessionMcpScopeState, ToggleSessionMcpServer};
 use crate::host::session::{SessionView, SessionViews};
 use crate::state::ChatUiState;
-use crate::{Session, SessionMcpScope, SessionMcpScopeMut};
+use crate::{Session, SessionMcpScope};
 
 pub(super) struct McpScopePlugin;
 
@@ -33,10 +33,17 @@ fn apply(
         return;
     }
     if let Ok(mut scope) = scopes.get_mut(session) {
-        SessionMcpScopeMut(&mut scope).toggle(id);
+        if let Some(pos) = scope.disabled_servers.iter().position(|entry| entry == id) {
+            scope.disabled_servers.remove(pos);
+        } else {
+            scope.disabled_servers.push(id.to_string());
+            scope.disabled_servers.sort();
+            scope.disabled_servers.dedup();
+        }
     } else {
-        let mut scope = SessionMcpScope::default();
-        SessionMcpScopeMut(&mut scope).toggle(id);
+        let scope = SessionMcpScope {
+            disabled_servers: vec![id.to_string()],
+        };
         commands.entity(session).insert(scope);
     }
 }

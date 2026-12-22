@@ -1,6 +1,7 @@
 use bevy_ecs::prelude::Entity;
 use vmux_api::session::Message;
 
+use super::MessageContentUnits;
 use super::index::EventIndex;
 use super::materializer::EventMaterializer;
 
@@ -59,11 +60,11 @@ impl EventMaterializer<'_, '_> {
                 }
                 continue;
             }
-            if super::MessageContentOps(current).same_unit(*target, message, *source) {
+            if current.same_unit(*target, message, *source) {
                 continue;
             }
             if let Ok(mut current) = self.existing.get_mut(*entity) {
-                super::MessageContentMut(&mut current).replace_unit(*target, message, *source);
+                current.replace_unit(*target, message, *source);
             }
         }
     }

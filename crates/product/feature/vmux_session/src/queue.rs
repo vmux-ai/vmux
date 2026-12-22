@@ -24,14 +24,6 @@ pub struct PromptQueue {
     root: Option<Entity>,
 }
 
-struct PromptQueueMut<'a>(&'a mut PromptQueue);
-
-impl PromptQueueMut<'_> {
-    fn changed(self) {
-        self.0.revision = self.0.revision.wrapping_add(1);
-    }
-}
-
 #[derive(Component)]
 struct Root;
 
@@ -120,7 +112,7 @@ fn enqueue(
     queue.next_id = queue.next_id.wrapping_add(1);
     queue.next_order += 1;
     queue.paused = false;
-    PromptQueueMut(&mut queue).changed();
+    queue.revision = queue.revision.wrapping_add(1);
     commands.spawn((
         ChildOf(root),
         QueuedPrompt {
@@ -194,12 +186,10 @@ impl QueuedPrompts<'_, '_> {
         let Some(root) = self.root(session) else {
             return true;
         };
-        for (_, parent, _, item, _, _, _) in &self.items {
-            if parent.parent() == root && !item.consumed {
-                return false;
-            }
-        }
-        true
+        !self
+            .items
+            .iter()
+            .any(|(_, parent, _, item, ..)| parent.parent() == root && !item.consumed)
     }
 
     pub fn request_flush(&mut self, session: Entity) -> bool {
@@ -211,7 +201,7 @@ impl QueuedPrompts<'_, '_> {
         };
         queue.paused = false;
         queue.flush_pending = true;
-        PromptQueueMut(&mut queue).changed();
+        queue.revision = queue.revision.wrapping_add(1);
         true
     }
 
@@ -224,7 +214,7 @@ impl QueuedPrompts<'_, '_> {
     pub fn cancel_flush(&mut self, session: Entity) {
         if let Ok(mut queue) = self.queues.get_mut(session) {
             queue.flush_pending = false;
-            PromptQueueMut(&mut queue).changed();
+            queue.revision = queue.revision.wrapping_add(1);
         }
     }
 
@@ -232,7 +222,7 @@ impl QueuedPrompts<'_, '_> {
         if let Ok(mut queue) = self.queues.get_mut(session) {
             queue.paused = false;
             queue.flush_pending = false;
-            PromptQueueMut(&mut queue).changed();
+            queue.revision = queue.revision.wrapping_add(1);
         }
     }
 
@@ -265,7 +255,7 @@ impl QueuedPrompts<'_, '_> {
         if self.empty(session) {
             self.resume(session);
         } else if let Ok(mut queue) = self.queues.get_mut(session) {
-            PromptQueueMut(&mut queue).changed();
+            queue.revision = queue.revision.wrapping_add(1);
         }
         true
     }
@@ -360,7 +350,7 @@ impl PromptItems<'_, '_, '_> {
         }
         let first = first?;
         queue.flush_pending = false;
-        PromptQueueMut(&mut queue).changed();
+        queue.revision = queue.revision.wrapping_add(1);
         Some((first, text, attachments))
     }
 }

@@ -3,11 +3,13 @@ use bevy_ecs::prelude::*;
 use vmux_command::CommandDispatch;
 use vmux_ui::prompt_recall::PromptHistoryDirection;
 
-use super::super::composer::{ComposerChanged, ComposerState};
-use super::super::session::{ChatSnapshotProjection, ChatTranscriptProjection, SessionView};
+use super::super::composer::{ComposerChanged, ComposerEditing, ComposerState};
+use super::super::session::{
+    ChatSnapshotProjection, ChatTranscriptHistory, ChatTranscriptProjection, SessionView,
+};
 use super::types::{
     ActiveComposerMenu, ChatHistoryNewerBinding, ChatHistoryOlderBinding, ChatListNextBinding,
-    ChatListPreviousBinding, ChatListSelection, ChatLists,
+    ChatListPreviousBinding, ChatListSelecting, ChatListSelection, ChatLists,
 };
 use crate::event::{
     ChatBranchesRequest, ChatComposerMenuKind, ChatComposerMenuRequest, ChatComposerMenuState,
@@ -147,10 +149,7 @@ fn move_list(
     let Ok(composer) = composers.get(caller) else {
         return;
     };
-    let Some(list) = lists.active(
-        caller,
-        super::super::composer::ComposerStateOps(composer).draft(),
-    ) else {
+    let Some(list) = lists.active(caller, composer.draft()) else {
         return;
     };
     let Ok(mut selection) = selections.get_mut(caller) else {
@@ -158,8 +157,7 @@ fn move_list(
     };
     let kind = list.kind;
     let len = list.len;
-    let mut selection_mut = super::types::ChatListSelectionMut(&mut selection);
-    let selected = selection_mut.current(&list);
+    let selected = selection.current(&list);
     if len == 0 {
         *selected = 0;
     } else if next {
@@ -201,17 +199,13 @@ fn select_list(
     let Ok(composer) = composers.get(webview) else {
         return;
     };
-    let Some(list) = lists.active(
-        webview,
-        super::super::composer::ComposerStateOps(composer).draft(),
-    ) else {
+    let Some(list) = lists.active(webview, composer.draft()) else {
         return;
     };
     let Ok(mut selection) = selections.get_mut(webview) else {
         return;
     };
-    super::types::ChatListSelectionMut(&mut selection)
-        .update(&list, trigger.event().payload.index as usize);
+    selection.update(&list, trigger.event().payload.index as usize);
     commands.trigger(
         vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
             webview,
@@ -254,15 +248,13 @@ fn composer_menu(
     menu.index = trigger.event().payload.index as usize;
     if let Ok(mut selection) = selections.get_mut(webview) {
         match menu.menu {
-            Some(kind) => super::types::ChatListSelectionMut(&mut selection)
-                .open_composer_menu(kind, menu.index),
-            None => super::types::ChatListSelectionMut(&mut selection).close_composer_menu(),
+            Some(kind) => selection.open_composer_menu(kind, menu.index),
+            None => selection.close_composer_menu(),
         }
     }
     if menu.menu.is_some()
         && let Ok(mut composer) = composers.get_mut(webview)
-        && let Some(effect) =
-            super::super::composer::ComposerStateMut(&mut composer).dismiss_selector()
+        && let Some(effect) = composer.dismiss_selector()
     {
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect),
@@ -312,10 +304,8 @@ fn move_history(
     let Ok((mut composer, transcript, snapshot)) = views.get_mut(caller) else {
         return;
     };
-    let history =
-        super::super::session::ChatTranscriptProjectionOps(transcript).prompt_history(snapshot);
-    let effect =
-        super::super::composer::ComposerStateMut(&mut composer).recall(&history, direction);
+    let history = transcript.prompt_history(snapshot);
+    let effect = composer.recall_history(&history, direction);
     commands
         .trigger(vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(caller, &effect));
     commands.trigger(ComposerChanged::new(caller));

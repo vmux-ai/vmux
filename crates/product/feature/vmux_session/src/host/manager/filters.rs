@@ -1,7 +1,7 @@
 use super::ManagerFilterOps;
 use crate::SessionSummary;
-use crate::event::SessionRepositories;
-use crate::manager::{SessionFilter, StageGroup};
+use crate::event::{SessionRepositories, SessionRepositoryLookup};
+use crate::manager::{SessionFilter, StageGroup, UpdatedFilterMatching};
 
 impl ManagerFilterOps<'_> {
     pub(super) fn stage(filters: &[SessionFilter]) -> Option<&str> {
@@ -35,15 +35,13 @@ impl ManagerFilterOps<'_> {
                 {
                     return true;
                 }
-                crate::event::SessionRepositoriesOps(repositories)
-                    .get(&session.id)
+                repositories
+                    .find_session(&session.id)
                     .is_some_and(|repository| {
                         repository.project == *project || repository.project_url == *project
                     })
             }
-            SessionFilter::Updated(updated) => {
-                crate::manager::UpdatedFilterOps(updated).matches(session.last_activated_at)
-            }
+            SessionFilter::Updated(updated) => updated.matches(session.last_activated_at),
         }
     }
 

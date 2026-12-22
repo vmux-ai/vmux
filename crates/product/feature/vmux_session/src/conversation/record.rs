@@ -5,7 +5,7 @@ use vmux_ecs::{CreatedAt, Order};
 use super::index::EventIndex;
 use super::materializer::EventMaterializer;
 use super::types::{ImportedEvent, MaterializationSource, OperationEvent};
-use super::{EventIdentity, Retired};
+use super::{EventIdentity, MessageSlots, Retired};
 
 impl EventMaterializer<'_, '_> {
     #[allow(clippy::too_many_arguments)]
@@ -51,7 +51,7 @@ impl EventMaterializer<'_, '_> {
         if !index.unit_positions.contains_key(&(entity, None))
             && !index.unit_positions.contains_key(&(entity, Some(0)))
         {
-            for slot in super::MessageContentOps::slots(&event.message) {
+            for slot in event.message.slots() {
                 index.unit_positions.insert((entity, slot), slots.len());
                 slots.push((entity, slot));
             }

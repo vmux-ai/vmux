@@ -9,7 +9,7 @@ use vmux_session::{CatalogSnapshot, Route, SessionSummaryProjection};
 
 use super::PublishSet;
 use super::queries::{SessionCatalogUiStateComponent, SessionDetailView, SessionScopeView};
-use crate::event::SessionRepositories;
+use crate::event::{SessionRepositories, SessionRepositoryLookup};
 use crate::state::{
     Navigation, NavigationProject, NavigationSession, SessionCatalogUiState,
     SessionCatalogUiStatePatch, SessionDetailUiState, SessionScopeUiState,
@@ -63,20 +63,13 @@ impl SessionDetailUiState {
         repositories: &SessionRepositories,
         plan: Option<vmux_api::session::PlanSnapshot>,
     ) -> Self {
-        let id = match Route::parse(&page.url) {
-            Some(Route::Session(id)) => id.0,
-            Some(Route::Manager | Route::Provider { .. } | Route::Setup) | None => {
-                return Self::default();
-            }
+        let Some(Route::Session(id)) = Route::parse(&page.url) else {
+            return Self::default();
         };
-        let session = catalog
-            .sessions
-            .iter()
-            .find(|session| session.id == id)
-            .cloned();
-        let repository = session.as_ref().and_then(|session| {
-            crate::event::SessionRepositoriesOps(repositories).get(&session.id)
-        });
+        let session = catalog.sessions.iter().find(|s| s.id == id.0).cloned();
+        let repository = session
+            .as_ref()
+            .and_then(|s| repositories.find_session(&s.id));
         Self {
             session,
             repository,
@@ -114,8 +107,8 @@ impl Navigation {
                 continue;
             }
             let presentation = SessionSummaryProjection::new(session, &catalog.stages, now);
-            let project_url = crate::event::SessionRepositoriesOps(repositories)
-                .get(&session.id)
+            let project_url = repositories
+                .find_session(&session.id)
                 .map(|repository| repository.project_url)
                 .unwrap_or_default();
             sessions.push(NavigationSession {

@@ -43,17 +43,21 @@ pub struct ChatUiStateProjection {
     patches: Vec<ChatUiStatePatch>,
 }
 
-pub struct ChatUiStateProjectionMut<'a>(pub &'a mut ChatUiStateProjection);
+pub trait ChatUiStateWriting {
+    fn write<T>(&mut self, payload: &T)
+    where
+        T: Clone + Into<ChatUiStatePatch>;
+}
 
-impl ChatUiStateProjectionMut<'_> {
-    pub fn write<T>(&mut self, payload: &T)
+impl ChatUiStateWriting for ChatUiStateProjection {
+    fn write<T>(&mut self, payload: &T)
     where
         T: Clone + Into<ChatUiStatePatch>,
     {
         let patch = payload.clone().into();
         #[cfg(not(host))]
-        vmux_api::UiStateProjection::apply(&mut self.0.state, patch.clone());
-        self.0.patches.push(patch);
+        vmux_api::UiStateProjection::apply(&mut self.state, patch.clone());
+        self.patches.push(patch);
     }
 }
 
@@ -85,7 +89,7 @@ fn publish_composer_effects(
         return;
     };
     for PublishComposerEffect(effect) in effects.read() {
-        ChatUiStateProjectionMut(&mut projection).write(effect);
+        projection.write(effect);
     }
 }
 

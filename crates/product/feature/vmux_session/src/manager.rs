@@ -232,17 +232,16 @@ impl UpdatedFilter {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct UpdatedFilterOps<'a>(pub(crate) &'a UpdatedFilter);
+pub(crate) trait UpdatedFilterMatching {
+    fn matches(&self, timestamp: i64) -> bool;
+}
 
-impl UpdatedFilterOps<'_> {
-    pub(crate) fn matches(self, timestamp: i64) -> bool {
-        match self.0.comparison {
-            UpdatedComparison::Before | UpdatedComparison::OnOrBefore => {
-                timestamp < self.0.threshold
-            }
+impl UpdatedFilterMatching for UpdatedFilter {
+    fn matches(&self, timestamp: i64) -> bool {
+        match self.comparison {
+            UpdatedComparison::Before | UpdatedComparison::OnOrBefore => timestamp < self.threshold,
             UpdatedComparison::After | UpdatedComparison::OnOrAfter | UpdatedComparison::Within => {
-                timestamp >= self.0.threshold
+                timestamp >= self.threshold
             }
         }
     }

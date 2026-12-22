@@ -281,14 +281,13 @@ impl ResumeCatalog<'_, '_> {
             .map(|(id, _, _, _)| id.0.as_str())
             .unwrap_or("in_progress");
         for (updated_at, entry) in sessions {
-            let mut stage = default_stage;
-            let mut runtime = "inactive";
+            let (mut stage, mut runtime) = (default_stage, "inactive");
             if entry.kind == "session" {
                 if let Some((_, current, state)) =
                     self.states.iter().find(|(id, _, _)| id.0 == entry.sid)
                 {
                     stage = &current.0.0;
-                    runtime = state.map_or("inactive", |state| crate::RunStateOps(state).status());
+                    runtime = state.map_or("inactive", AsRef::as_ref);
                 }
             } else if let Some(provider) = self.providers.get(&entry.kind, &entry.sid) {
                 for (kind, id, current, changed, source) in &self.provider_stages {
@@ -302,8 +301,7 @@ impl ResumeCatalog<'_, '_> {
                     }
                 }
             }
-            entry.stage = stage.to_string();
-            entry.runtime = runtime.to_string();
+            (entry.stage, entry.runtime) = (stage.to_string(), runtime.to_string());
             if let Some((_, name, order, terminal)) =
                 self.stages.iter().find(|(id, _, _, _)| id.0 == stage)
             {
@@ -400,14 +398,16 @@ fn query(
     let Ok(mut projection) = projections.get_mut(webview) else {
         return;
     };
-    let Some(request_id) = super::session::ChatResumeProjectionMut(&mut projection)
-        .start(request.active, request.query.clone())
-    else {
+    let Some(request_id) = super::session::ChatResumeQuerying::start(
+        &mut *projection,
+        request.active,
+        request.query.clone(),
+    ) else {
         return;
     };
     if request.active {
         let response = catalog.page(request_id, &request.query, 0);
-        super::session::ChatResumeProjectionMut(&mut projection).finish(&response);
+        super::session::ChatResumeQuerying::finish(&mut *projection, &response);
     }
     commands.trigger(UiStateWrite::<ChatUiState>::from_event(
         webview,
