@@ -42,19 +42,22 @@ impl Installation {
     }
 }
 
-struct InstallationOps<'a>(&'a Installation);
+trait SwipeInstallation {
+    fn script(&self) -> String;
+    fn accepts(&self, event: &HistorySwipeRaw, current_url: &str) -> bool;
+}
 
-impl InstallationOps<'_> {
+impl SwipeInstallation for Installation {
     fn script(&self) -> String {
         let recognizer = HistorySwipe::script("emit(direction, token);");
         format!(
             "(() => {{ const emit = window.cef?.historySwipe; if (typeof emit !== 'function') return; const token = '{}'; {recognizer} }})();",
-            self.0.token,
+            self.token,
         )
     }
 
     fn accepts(&self, event: &HistorySwipeRaw, current_url: &str) -> bool {
-        !self.0.token.is_empty() && self.0.token == event.token && event.page_url == current_url
+        !self.token.is_empty() && self.token == event.token && event.page_url == current_url
     }
 }
 
@@ -142,7 +145,7 @@ fn sync(
             continue;
         }
         let installation = Installation::new();
-        if native.inject(event.webview, &InstallationOps(&installation).script()) {
+        if native.inject(event.webview, &installation.script()) {
             *current = installation;
         }
     }
@@ -156,7 +159,7 @@ fn sync(
         let Some(url) = native.url(event.webview) else {
             continue;
         };
-        if !InstallationOps(installation).accepts(event, &url) {
+        if !installation.accepts(event, &url) {
             continue;
         }
         let operation = match event.direction {
@@ -208,9 +211,7 @@ mod tests {
             self.app
                 .world()
                 .get::<Installation>(self.owner)
-                .is_some_and(|installation| {
-                    InstallationOps(installation).accepts(event, &event.page_url)
-                })
+                .is_some_and(|installation| installation.accepts(event, &event.page_url))
         }
     }
 
@@ -277,13 +278,13 @@ mod tests {
             token: installation.token.clone(),
             direction: HistorySwipeDirection::Back,
         };
-        assert!(InstallationOps(&installation).accepts(&event, "https://example.com/"));
-        assert!(!InstallationOps(&installation).accepts(&event, "https://example.com/next"));
+        assert!(installation.accepts(&event, "https://example.com/"));
+        assert!(!installation.accepts(&event, "https://example.com/next"));
         let next = Installation::new();
-        assert!(!InstallationOps(&next).accepts(&event, "https://example.com/"));
+        assert!(!next.accepts(&event, "https://example.com/"));
         event.page_url = "https://other.example.com/".to_string();
-        assert!(!InstallationOps(&installation).accepts(&event, "https://example.com/"));
+        assert!(!installation.accepts(&event, "https://example.com/"));
         event.page_url = "https://example.com/next#section".to_string();
-        assert!(InstallationOps(&installation).accepts(&event, "https://example.com/next#section"));
+        assert!(installation.accepts(&event, "https://example.com/next#section"));
     }
 }

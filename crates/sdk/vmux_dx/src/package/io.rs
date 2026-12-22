@@ -54,7 +54,7 @@ fn collect<J: StorageJob>(
         });
         if !current
             || parent.parent() != owner.0
-            || !vmux_job::JobOwnerOps(job_owner).accepts(Some(parent))
+            || !vmux_job::JobOwnership::accepts(job_owner, Some(parent))
         {
             commands
                 .entity(entity)

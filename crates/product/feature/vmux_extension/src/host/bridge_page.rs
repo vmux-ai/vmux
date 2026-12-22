@@ -296,10 +296,7 @@ mod tests {
             app.world_mut()
                 .query::<&vmux_browser::RetiredInfrastructureWebview>()
                 .iter(app.world())
-                .any(
-                    |retired| vmux_browser::RetiredInfrastructureWebviewOps(retired)
-                        .contains(entity)
-                )
+                .any(|retired| retired.0 == entity)
         );
     }
 

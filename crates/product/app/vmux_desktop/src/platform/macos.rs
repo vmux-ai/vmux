@@ -16,7 +16,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSNotification, NSNotificationCenter, NSObjectProtocol};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_flex::ComputedNodeOps;
+use vmux_flex::NodeGeometry;
 use vmux_flex::prelude::*;
 use vmux_input::{PointerInbox, PointerInboxHandle, PointerUpdated, WheelInbox};
 use vmux_setting::{ResolvedScheme, SystemAppearance};
@@ -281,7 +281,7 @@ fn grab_key_window_on_pane_hover(
             continue;
         }
         if panes.iter().any(|(pane, node)| {
-            hierarchy.get(pane) == Some(event.window) && ComputedNodeOps(node).contains(position)
+            hierarchy.get(pane) == Some(event.window) && node.contains(position)
         }) {
             requests.write(KeyWindowRequest(event.window));
         }

@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{CreatedAt, EntityTarget, JobWake};
-use vmux_job::{BlockingRuntime, BlockingRuntimeOps};
+use vmux_job::BlockingRuntime;
 use vmux_session::history::{
     Prepare as HistoryPrepare, Read as HistoryRead, Ready as HistoryReady,
     Versions as HistoryVersions,
@@ -202,7 +202,7 @@ fn start_reads(
             continue;
         };
         let path = file.0.clone();
-        let Some(task) = BlockingRuntimeOps(&workers).spawn_long(
+        let Some(task) = workers.spawn_long(
             vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
             move || source.before(&path, page.before, &known),
         ) else {

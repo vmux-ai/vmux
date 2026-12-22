@@ -72,7 +72,7 @@ impl WindowPlatform for Platform {
     ) -> impl Future<Output = ()> + Send {
         async move {
             let _ = tokio::signal::ctrl_c().await;
-            let _ = vmux_ecs::channel::MessageSenderOps(&sender).send(ShutdownRequested);
+            let _ = sender.send(ShutdownRequested);
             wake();
             let _ = tokio::signal::ctrl_c().await;
             std::process::exit(130);

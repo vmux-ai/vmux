@@ -4,7 +4,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_math::Vec2;
 use taffy::style_helpers;
 
-pub use computed::{ComputedNode, ComputedNodeOps, Insets, LogicalComputedNode};
+pub use computed::{ComputedNode, Insets, LogicalComputedNode, NodeGeometry};
 pub use node::{
     AlignItems, Display, FlexDirection, JustifyContent, Node, PositionType, UiRect, Val,
 };
@@ -48,8 +48,8 @@ pub mod prelude {
     pub use crate::WindowViewportPlugin;
     pub use crate::{
         AlignItems, ComputedNode, Display, FlexDirection, FlexPlugin, FlexViewport, Insets,
-        JustifyContent, LayoutContext, LayoutSystems, LogicalComputedNode, Node, PositionType,
-        PrimaryViewport, UiRect, Val, Visibility,
+        JustifyContent, LayoutContext, LayoutSystems, LogicalComputedNode, Node, NodeGeometry,
+        PositionType, PrimaryViewport, UiRect, Val, Visibility,
     };
 }
 

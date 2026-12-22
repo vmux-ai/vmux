@@ -74,7 +74,7 @@ impl AcpSessions {
         let mcp_servers =
             AcpMcpServers::from_sources(mcp_command, mcp_args, managed_mcp_servers, cwd.clone());
         let (response, receiver) = oneshot::channel();
-        vmux_ecs::channel::SpawnSenderOps(&self.spawns)
+        self.spawns
             .send(SpawnAcpSession {
                 sid,
                 agent_id,
@@ -103,36 +103,26 @@ impl AcpSessions {
         preferred_mode: Option<String>,
     ) -> bool {
         let (response, receiver) = oneshot::channel();
-        if vmux_ecs::channel::SpawnSenderOps(&self.prompts)
-            .send(SendAcpPrompt {
-                sid,
-                text,
-                context,
-                attachments,
-                preferred_mode,
-                response: Some(response),
-            })
-            .is_err()
-        {
-            return false;
-        }
-        receiver.await.unwrap_or(false)
+        let request = SendAcpPrompt {
+            sid,
+            text,
+            context,
+            attachments,
+            preferred_mode,
+            response: Some(response),
+        };
+        self.prompts.send(request).is_ok() && receiver.await.unwrap_or(false)
     }
 
     pub async fn approve(&self, sid: String, call_id: String, decision: ApprovalDecision) -> bool {
         let (response, receiver) = oneshot::channel();
-        if vmux_ecs::channel::SpawnSenderOps(&self.approvals)
-            .send(ApproveAcpTool {
-                sid,
-                call_id,
-                decision,
-                response: Some(response),
-            })
-            .is_err()
-        {
-            return false;
-        }
-        receiver.await.unwrap_or(false)
+        let request = ApproveAcpTool {
+            sid,
+            call_id,
+            decision,
+            response: Some(response),
+        };
+        self.approvals.send(request).is_ok() && receiver.await.unwrap_or(false)
     }
 
     pub async fn set_config(
@@ -143,43 +133,31 @@ impl AcpSessions {
         value: String,
     ) -> bool {
         let (response, receiver) = oneshot::channel();
-        if vmux_ecs::channel::SpawnSenderOps(&self.configs)
-            .send(SetAcpConfig {
-                sid,
-                request_id,
-                config_id,
-                value,
-                response: Some(response),
-            })
-            .is_err()
-        {
-            return false;
-        }
-        receiver.await.unwrap_or(false)
+        let request = SetAcpConfig {
+            sid,
+            request_id,
+            config_id,
+            value,
+            response: Some(response),
+        };
+        self.configs.send(request).is_ok() && receiver.await.unwrap_or(false)
     }
 
     pub async fn cancel(&self, sid: String) -> bool {
         let (response, receiver) = oneshot::channel();
-        if vmux_ecs::channel::SpawnSenderOps(&self.cancels)
-            .send(CancelAcpSession {
-                sid,
-                response: Some(response),
-            })
-            .is_err()
-        {
-            return false;
-        }
-        receiver.await.unwrap_or(false)
+        let request = CancelAcpSession {
+            sid,
+            response: Some(response),
+        };
+        self.cancels.send(request).is_ok() && receiver.await.unwrap_or(false)
     }
 
     pub async fn remote_sessions(&self) -> Vec<RemoteSession> {
         let (response, receiver) = oneshot::channel();
-        if vmux_ecs::channel::SpawnSenderOps(&self.lists)
-            .send(ListAcpSessions {
-                response: Some(response),
-            })
-            .is_err()
-        {
+        let request = ListAcpSessions {
+            response: Some(response),
+        };
+        if self.lists.send(request).is_err() {
             return Vec::new();
         }
         receiver.await.unwrap_or_default()
@@ -187,26 +165,20 @@ impl AcpSessions {
 
     pub async fn remote_session(&self, sid: String) -> Option<RemoteSession> {
         let (response, receiver) = oneshot::channel();
-        vmux_ecs::channel::SpawnSenderOps(&self.lookups)
-            .send(FindAcpSession {
-                sid,
-                response: Some(response),
-            })
-            .ok()?;
+        let request = FindAcpSession {
+            sid,
+            response: Some(response),
+        };
+        self.lookups.send(request).ok()?;
         receiver.await.ok().flatten()
     }
 
     pub async fn close(&self, sid: String) -> bool {
         let (response, receiver) = oneshot::channel();
-        if vmux_ecs::channel::SpawnSenderOps(&self.closes)
-            .send(CloseAcpSession {
-                sid,
-                response: Some(response),
-            })
-            .is_err()
-        {
-            return false;
-        }
-        receiver.await.unwrap_or(false)
+        let request = CloseAcpSession {
+            sid,
+            response: Some(response),
+        };
+        self.closes.send(request).is_ok() && receiver.await.unwrap_or(false)
     }
 }

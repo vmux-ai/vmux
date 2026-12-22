@@ -401,7 +401,10 @@ fn closing_the_last_history_view_cancels_its_pending_page() {
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let (release_tx, release_rx) = mpsc::sync_channel(1);
         blockers.push(
-            vmux_job::BlockingRuntimeOps(fixture.app.world().resource::<BlockingRuntime>())
+            fixture
+                .app
+                .world()
+                .resource::<BlockingRuntime>()
                 .spawn_long(None, move || {
                     started_tx.send(()).unwrap();
                     let _ = release_rx.recv_timeout(Duration::from_secs(5));
@@ -486,7 +489,7 @@ impl FailedReadFixture {
             let (started_tx, started_rx) = mpsc::sync_channel(1);
             let (release_tx, release_rx) = mpsc::sync_channel(1);
             blockers.push(
-                vmux_job::BlockingRuntimeOps(&workers)
+                workers
                     .spawn_long(None, move || {
                         started_tx.send(()).unwrap();
                         let _ = release_rx.recv_timeout(Duration::from_secs(5));

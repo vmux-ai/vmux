@@ -4,7 +4,7 @@ use std::time::Duration;
 use uuid::Uuid;
 use vmux_api::control::{CredentialOffer, CredentialWithdraw};
 use vmux_ecs::{JobWake, Operation};
-use vmux_job::{JobOwner, JobOwnerOps, JobRequest, JobResult};
+use vmux_job::{JobOwner, JobOwnership, JobRequest, JobResult};
 
 use super::{
     Binding, Captured, Channel, Connected, Current, Delivery, LeaseApplySet, LeaseSubmitSet, Nonce,
@@ -50,7 +50,7 @@ fn offered(
             || nonce.0 != captured.nonce
             || delivery.generation != captured.generation
             || delivery.operation != Some(captured.operation)
-            || !JobOwnerOps(accepted).accepts(Some(parent))
+            || !accepted.accepts(Some(parent))
             || !current.valid(binding)
         {
             continue;
@@ -93,7 +93,7 @@ fn withdrawn(
             || nonce.0 != captured.nonce
             || delivery.generation != captured.generation
             || delivery.operation != Some(captured.operation)
-            || !JobOwnerOps(accepted).accepts(Some(parent))
+            || !accepted.accepts(Some(parent))
             || !current.valid(binding)
         {
             continue;

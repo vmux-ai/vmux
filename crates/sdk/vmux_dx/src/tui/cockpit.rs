@@ -137,7 +137,7 @@ fn open(
             commands.entity(job_entity).despawn();
             continue;
         };
-        if handle.0 != job_entity || !vmux_job::JobOwnerOps(owner).accepts(Some(parent)) {
+        if handle.0 != job_entity || !vmux_job::JobOwnership::accepts(owner, Some(parent)) {
             commands.entity(job_entity).despawn();
             continue;
         }

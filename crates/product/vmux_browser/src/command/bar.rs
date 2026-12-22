@@ -78,57 +78,6 @@ fn dispatch_open_target(
     }
 }
 
-struct OpenPageTargetOps<'a>(#[allow(dead_code)] &'a OpenPageTarget);
-
-impl OpenPageTargetOps<'_> {
-    fn resolve_explicit_path(value: &str) -> Option<std::path::PathBuf> {
-        let trimmed = value.trim();
-        let home = std::env::var("HOME").ok().map(std::path::PathBuf::from);
-        if trimmed == "~" {
-            return home;
-        }
-        if let Some(rest) = trimmed.strip_prefix("~/") {
-            return home.map(|home| home.join(rest));
-        }
-        if trimmed.starts_with('/') || trimmed.starts_with("./") || trimmed.starts_with("../") {
-            return Some(std::path::PathBuf::from(trimmed));
-        }
-        None
-    }
-
-    fn expanded_file_url(value: &str) -> String {
-        let Some(path) = value.strip_prefix("file://") else {
-            return value.to_string();
-        };
-        if path != "~" && !path.starts_with("~/") {
-            return value.to_string();
-        }
-        match Self::resolve_explicit_path(path) {
-            Some(expanded) => format!("file://{}", expanded.display()),
-            None => value.to_string(),
-        }
-    }
-
-    fn normalize_url(value: &str, search_engine: Option<&SearchEngine>) -> String {
-        let value = value.trim();
-        let query = vmux_path::NavigationText::new(value);
-        if query.is_data_uri() || (value.contains("://") && query.looks_like_url()) {
-            value.to_string()
-        } else if query.looks_like_url() {
-            let before_slash = value.split('/').next().unwrap_or(value);
-            if vmux_path::NavigationText::is_loopback_host(before_slash) {
-                format!("http://{value}")
-            } else {
-                format!("https://{value}")
-            }
-        } else if let Some(search_engine) = search_engine {
-            search_engine.query_url(value)
-        } else {
-            value.to_string()
-        }
-    }
-}
-
 #[derive(SystemParam)]
 struct SearchEngines<'w, 's> {
     manifests: Query<'w, 's, &'static FeatureManifest>,
@@ -150,6 +99,53 @@ impl SearchEngines<'_, '_> {
             }
         }
         None
+    }
+
+    fn resolve_explicit_path(&self, value: &str) -> Option<std::path::PathBuf> {
+        let trimmed = value.trim();
+        let home = std::env::var("HOME").ok().map(std::path::PathBuf::from);
+        if trimmed == "~" {
+            return home;
+        }
+        if let Some(rest) = trimmed.strip_prefix("~/") {
+            return home.map(|home| home.join(rest));
+        }
+        if trimmed.starts_with('/') || trimmed.starts_with("./") || trimmed.starts_with("../") {
+            return Some(std::path::PathBuf::from(trimmed));
+        }
+        None
+    }
+
+    fn expanded_file_url(&self, value: &str) -> String {
+        let Some(path) = value.strip_prefix("file://") else {
+            return value.to_string();
+        };
+        if path != "~" && !path.starts_with("~/") {
+            return value.to_string();
+        }
+        match self.resolve_explicit_path(path) {
+            Some(expanded) => format!("file://{}", expanded.display()),
+            None => value.to_string(),
+        }
+    }
+
+    fn normalize_url(&self, value: &str, search_engine: Option<&SearchEngine>) -> String {
+        let value = value.trim();
+        let query = vmux_path::NavigationText::new(value);
+        if query.is_data_uri() || (value.contains("://") && query.looks_like_url()) {
+            value.to_string()
+        } else if query.looks_like_url() {
+            let before_slash = value.split('/').next().unwrap_or(value);
+            if vmux_path::NavigationText::is_loopback_host(before_slash) {
+                format!("http://{value}")
+            } else {
+                format!("https://{value}")
+            }
+        } else if let Some(search_engine) = search_engine {
+            search_engine.query_url(value)
+        } else {
+            value.to_string()
+        }
     }
 }
 
@@ -181,8 +177,8 @@ fn open(
         .as_deref()
         .map(|locale| locale.0.clone())
         .unwrap_or_else(Locale::preferred);
-    let value = OpenPageTargetOps::expanded_file_url(&request.value);
-    if let Some(expanded) = OpenPageTargetOps::resolve_explicit_path(&value)
+    let value = search_engines.expanded_file_url(&request.value);
+    if let Some(expanded) = search_engines.resolve_explicit_path(&value)
         && expanded.exists()
     {
         let directory = if expanded.is_dir() {
@@ -212,7 +208,7 @@ fn open(
             .map(|setting| setting.0.as_str())
             .unwrap_or("google");
         let search_engine = search_engines.resolve(search_engine);
-        let url = OpenPageTargetOps::normalize_url(&value, search_engine.as_ref());
+        let url = search_engines.normalize_url(&value, search_engine.as_ref());
         let inline_transitioned = if matches!(request.open, None | Some(OpenTarget::InPlace))
             && VmuxRoute::parse(&url).is_some_and(|route| route.supports_inline_transition())
             && let Some(stack) = inline_stack

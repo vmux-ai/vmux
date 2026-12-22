@@ -3,7 +3,7 @@ use objc2::rc::Retained;
 use objc2::{runtime::Sel, sel};
 use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem};
 use objc2_foundation::MainThreadMarker;
-use vmux_browser::{HostFocusIntent, HostFocusIntentOps, HostFocusTarget};
+use vmux_browser::{HostFocusIntent, HostFocusQuery, HostFocusTarget};
 use vmux_command::ReadCommandRequests;
 use vmux_ecs::page::BindsEditingChords;
 
@@ -72,7 +72,7 @@ impl EditMenuControl for EditMenuHandles {
     }
 
     fn items_enabled(intent: HostFocusIntent, binds_chords: bool) -> bool {
-        match HostFocusIntentOps(&intent).kind() {
+        match intent.kind() {
             HostFocusTarget::WinitHost => false,
             HostFocusTarget::HostedPane => !binds_chords,
             HostFocusTarget::Windowed | HostFocusTarget::LayoutView => true,
@@ -110,7 +110,7 @@ fn sync_edit_items(
     if handles.items.is_empty() {
         return;
     }
-    let binds_chords = HostFocusIntentOps(intent)
+    let binds_chords = intent
         .hosted_pane_entity()
         .is_some_and(|pane| chord_panes.contains(pane));
     let enabled = EditMenuHandles::items_enabled(*intent, binds_chords);

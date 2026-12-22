@@ -60,53 +60,61 @@ impl From<&ComputedNode> for LogicalComputedNode {
     }
 }
 
-pub struct ComputedNodeOps<'a>(pub &'a ComputedNode);
+pub trait NodeGeometry {
+    fn min(&self) -> Vec2;
+    fn max(&self) -> Vec2;
+    fn contains(&self, point: Vec2) -> bool;
+    fn overlaps_rows(&self, other: ComputedNode) -> bool;
+    fn overlaps_columns(&self, other: ComputedNode) -> bool;
+    fn is_empty(&self) -> bool;
+    fn scale(&self) -> f32;
+    fn local_point(&self, point: Vec2) -> Option<Vec2>;
+    fn padding_box(&self) -> Vec2;
+}
 
-impl ComputedNodeOps<'_> {
-    pub fn min(&self) -> Vec2 {
-        self.0.center - self.0.size * 0.5
+impl NodeGeometry for ComputedNode {
+    fn min(&self) -> Vec2 {
+        self.center - self.size * 0.5
     }
 
-    pub fn max(&self) -> Vec2 {
-        self.0.center + self.0.size * 0.5
+    fn max(&self) -> Vec2 {
+        self.center + self.size * 0.5
     }
 
-    pub fn contains(&self, point: Vec2) -> bool {
+    fn contains(&self, point: Vec2) -> bool {
         let min = self.min();
         let max = self.max();
         point.x >= min.x && point.x <= max.x && point.y >= min.y && point.y <= max.y
     }
 
-    pub fn overlaps_rows(&self, other: ComputedNode) -> bool {
-        self.min().y.max(ComputedNodeOps(&other).min().y)
-            < self.max().y.min(ComputedNodeOps(&other).max().y)
+    fn overlaps_rows(&self, other: ComputedNode) -> bool {
+        self.min().y.max(other.min().y) < self.max().y.min(other.max().y)
     }
 
-    pub fn overlaps_columns(&self, other: ComputedNode) -> bool {
-        self.min().x.max(ComputedNodeOps(&other).min().x)
-            < self.max().x.min(ComputedNodeOps(&other).max().x)
+    fn overlaps_columns(&self, other: ComputedNode) -> bool {
+        self.min().x.max(other.min().x) < self.max().x.min(other.max().x)
     }
 
-    pub fn is_empty(&self) -> bool {
-        !(self.0.size.x > 0.0
-            && self.0.size.y > 0.0
-            && self.0.size.x.is_finite()
-            && self.0.size.y.is_finite())
+    fn is_empty(&self) -> bool {
+        !(self.size.x > 0.0
+            && self.size.y > 0.0
+            && self.size.x.is_finite()
+            && self.size.y.is_finite())
     }
 
-    pub fn scale(&self) -> f32 {
-        1.0 / self.0.inverse_scale_factor.max(1.0e-6)
+    fn scale(&self) -> f32 {
+        1.0 / self.inverse_scale_factor.max(1.0e-6)
     }
 
-    pub fn local_point(&self, point: Vec2) -> Option<Vec2> {
+    fn local_point(&self, point: Vec2) -> Option<Vec2> {
         if !self.contains(point) {
             return None;
         }
         Some((point - self.min()) / self.scale())
     }
 
-    pub fn padding_box(&self) -> Vec2 {
-        self.0.size + self.0.padding.min + self.0.padding.max
+    fn padding_box(&self) -> Vec2 {
+        self.size + self.padding.min + self.padding.max
     }
 }
 
@@ -128,17 +136,17 @@ mod tests {
     fn corners_sit_half_a_size_either_side_of_the_centre() {
         let rect = ComputedNode::at(Vec2::new(400.0, 300.0), Vec2::new(200.0, 100.0));
 
-        assert_eq!(ComputedNodeOps(&rect).min(), Vec2::new(300.0, 250.0));
-        assert_eq!(ComputedNodeOps(&rect).max(), Vec2::new(500.0, 350.0));
+        assert_eq!(rect.min(), Vec2::new(300.0, 250.0));
+        assert_eq!(rect.max(), Vec2::new(500.0, 350.0));
     }
 
     #[test]
     fn edges_and_corners_count_as_inside() {
         let rect = ComputedNode::at(Vec2::new(100.0, 100.0), Vec2::new(50.0, 50.0));
 
-        assert!(ComputedNodeOps(&rect).contains(Vec2::new(75.0, 75.0)));
-        assert!(ComputedNodeOps(&rect).contains(Vec2::new(125.0, 125.0)));
-        assert!(!ComputedNodeOps(&rect).contains(Vec2::new(74.9, 100.0)));
+        assert!(rect.contains(Vec2::new(75.0, 75.0)));
+        assert!(rect.contains(Vec2::new(125.0, 125.0)));
+        assert!(!rect.contains(Vec2::new(74.9, 100.0)));
     }
 
     #[test]
@@ -151,8 +159,8 @@ mod tests {
         let logical = LogicalComputedNode::from(rect).0;
 
         assert_eq!(logical.size, Vec2::new(772.0, 84.0));
-        assert_eq!(ComputedNodeOps(&logical).min(), Vec2::new(8.0, 0.0));
-        assert_eq!(ComputedNodeOps(&logical).scale(), 1.0);
+        assert_eq!(logical.min(), Vec2::new(8.0, 0.0));
+        assert_eq!(logical.scale(), 1.0);
     }
 
     #[test]
@@ -162,15 +170,12 @@ mod tests {
             ..ComputedNode::at(Vec2::new(300.0, 200.0), Vec2::new(400.0, 300.0))
         };
 
-        assert_eq!(ComputedNodeOps(&rect).min(), Vec2::new(100.0, 50.0));
+        assert_eq!(rect.min(), Vec2::new(100.0, 50.0));
         assert_eq!(
-            ComputedNodeOps(&rect).local_point(Vec2::new(300.0, 250.0)),
+            rect.local_point(Vec2::new(300.0, 250.0)),
             Some(Vec2::splat(100.0))
         );
-        assert_eq!(
-            ComputedNodeOps(&rect).local_point(Vec2::new(99.0, 250.0)),
-            None
-        );
+        assert_eq!(rect.local_point(Vec2::new(99.0, 250.0)), None);
     }
 
     #[test]
@@ -183,24 +188,22 @@ mod tests {
             ..ComputedNode::at(Vec2::ZERO, Vec2::new(100.0, 50.0))
         };
 
-        assert_eq!(ComputedNodeOps(&rect).padding_box(), Vec2::new(110.0, 60.0));
+        assert_eq!(rect.padding_box(), Vec2::new(110.0, 60.0));
     }
 
     #[test]
     fn an_unscaled_rect_survives_conversion_to_logical() {
         let rect = ComputedNode::from_origin(Vec2::new(400.0, 300.0));
 
-        assert_eq!(ComputedNodeOps(&rect).scale(), 1.0);
+        assert_eq!(rect.scale(), 1.0);
         assert_eq!(LogicalComputedNode::from(rect).0, rect);
-        assert_eq!(ComputedNodeOps(&rect).min(), Vec2::ZERO);
+        assert_eq!(rect.min(), Vec2::ZERO);
     }
 
     #[test]
     fn a_rect_with_no_area_or_a_broken_one_is_empty() {
-        assert!(ComputedNodeOps(&ComputedNode::at(Vec2::ZERO, Vec2::new(0.0, 10.0))).is_empty());
-        assert!(
-            ComputedNodeOps(&ComputedNode::at(Vec2::ZERO, Vec2::new(f32::NAN, 10.0))).is_empty()
-        );
-        assert!(!ComputedNodeOps(&ComputedNode::at(Vec2::ZERO, Vec2::new(1.0, 1.0))).is_empty());
+        assert!(ComputedNode::at(Vec2::ZERO, Vec2::new(0.0, 10.0)).is_empty());
+        assert!(ComputedNode::at(Vec2::ZERO, Vec2::new(f32::NAN, 10.0)).is_empty());
+        assert!(!ComputedNode::at(Vec2::ZERO, Vec2::new(1.0, 1.0)).is_empty());
     }
 }

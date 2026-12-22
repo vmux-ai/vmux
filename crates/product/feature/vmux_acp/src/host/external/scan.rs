@@ -4,7 +4,7 @@ use std::time::Instant;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{ArchivedAt, CreatedAt, EntityTarget, JobWake};
-use vmux_job::{BlockingRuntime, BlockingRuntimeOps};
+use vmux_job::BlockingRuntime;
 use vmux_session::provider::{
     Capability as CatalogCapability, Discovery as CatalogDiscovery, Entries as ProviderEntries,
     Generation as CatalogGeneration, Origin as CatalogOrigin, Read as CatalogRead,
@@ -134,7 +134,7 @@ fn scan(
             SourceKind::Vibe => Box::new(super::vibe::Reader::at(&paths.vibe)),
         };
         let started_at = Instant::now();
-        let Some(task) = BlockingRuntimeOps(&workers).spawn(
+        let Some(task) = workers.spawn(
             vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
             move || reader.read(),
         ) else {

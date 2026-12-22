@@ -176,7 +176,7 @@ fn mount(
     {
         let target_window = windows.target(child_of, is_root);
         let resolved_bounds = computed
-            .filter(|node| !vmux_flex::ComputedNodeOps(node).is_empty())
+            .filter(|node| !vmux_flex::NodeGeometry::is_empty(*node))
             .map(PageBounds::from_computed)
             .or_else(|| {
                 target_window
@@ -313,19 +313,18 @@ fn sync_bounds(
     #[cfg(native_host)] mut native_pages: native::NativePages,
 ) {
     for (entity, child_of, computed, is_root, mut bounds) in &mut pages {
-        let next = if let Some(node) =
-            computed.filter(|node| !vmux_flex::ComputedNodeOps(node).is_empty())
-        {
-            PageBounds::from_computed(node)
-        } else {
-            let Some(window) = windows
-                .target(child_of, is_root)
-                .and_then(|id| windows.get(id))
-            else {
-                continue;
+        let next =
+            if let Some(node) = computed.filter(|node| !vmux_flex::NodeGeometry::is_empty(*node)) {
+                PageBounds::from_computed(node)
+            } else {
+                let Some(window) = windows
+                    .target(child_of, is_root)
+                    .and_then(|id| windows.get(id))
+                else {
+                    continue;
+                };
+                PageBounds::from_window(window)
             };
-            PageBounds::from_window(window)
-        };
         if *bounds != next {
             *bounds = next;
             #[cfg(native_host)]

@@ -1,3 +1,4 @@
+use std::ops::Deref;
 use std::task::Waker;
 
 use bevy_app::{App, Plugin, PreUpdate};
@@ -5,8 +6,8 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
-use crate::queue::{Channel, ChannelSendError, RawReceiver, RawSender};
-use crate::{AsyncChannelPlugin, ChannelDrain, ChannelSet, ChannelWake};
+use crate::queue::{Channel, RawReceiver};
+use crate::{AsyncChannelPlugin, ChannelDrain, ChannelSender, ChannelSet, ChannelWake};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SpawnMode;
@@ -31,7 +32,7 @@ impl<B: Bundle> Plugin for AsyncChannelPlugin<B, SpawnMode> {
             && !app.world().contains_resource::<SpawnSender<B>>()
         {
             let (sender, receiver) = Channel::<B>::open(self.capacity, None);
-            app.insert_resource(SpawnSender { sender })
+            app.insert_resource(SpawnSender(ChannelSender { sender }))
                 .insert_resource(SpawnChannel { receiver });
         }
         app.add_systems(
@@ -47,31 +48,19 @@ impl<B: Bundle> Plugin for AsyncChannelPlugin<B, SpawnMode> {
 }
 
 #[derive(Resource)]
-pub struct SpawnSender<B: Bundle> {
-    sender: RawSender<B>,
-}
+pub struct SpawnSender<B: Bundle>(pub ChannelSender<B>);
 
 impl<B: Bundle> Clone for SpawnSender<B> {
     fn clone(&self) -> Self {
-        Self {
-            sender: self.sender.clone(),
-        }
+        Self(self.0.clone())
     }
 }
 
-pub struct SpawnSenderOps<'a, B: Bundle>(pub &'a SpawnSender<B>);
+impl<B: Bundle> Deref for SpawnSender<B> {
+    type Target = ChannelSender<B>;
 
-impl<B: Bundle> SpawnSenderOps<'_, B> {
-    pub fn send(&self, bundle: B) -> Result<(), ChannelSendError<B>> {
-        self.0.sender.send(bundle)
-    }
-
-    pub fn is_closed(&self) -> bool {
-        self.0.sender.is_closed()
-    }
-
-    pub fn bind_waker(&self, waker: Waker) {
-        self.0.sender.bind_custom_waker(waker);
+    fn deref(&self) -> &Self::Target {
+        &self.0
     }
 }
 
@@ -81,45 +70,65 @@ pub struct SpawnChannel<B: Bundle> {
     receiver: RawReceiver<B>,
 }
 
-#[derive(Component)]
-#[component(on_insert = bind_inserted_wake::<B>)]
-pub struct SpawnReceiver<B: Bundle> {
+pub struct SpawnQueue<B: Bundle> {
     receiver: RawReceiver<B>,
 }
 
-pub struct SpawnReceiverOps<'a, B: Bundle>(pub &'a SpawnReceiver<B>);
-
-impl<B: Bundle> SpawnReceiverOps<'_, B> {
+impl<B: Bundle> SpawnQueue<B> {
     pub fn unbounded() -> (SpawnSender<B>, SpawnReceiver<B>) {
         let (sender, receiver) = Channel::open(None, None);
-        (SpawnSender { sender }, SpawnReceiver { receiver })
+        (
+            SpawnSender(ChannelSender { sender }),
+            SpawnReceiver(Self { receiver }),
+        )
     }
 
     pub fn bounded(capacity: usize) -> (SpawnSender<B>, SpawnReceiver<B>) {
         let (sender, receiver) = Channel::open(Some(capacity), None);
-        (SpawnSender { sender }, SpawnReceiver { receiver })
+        (
+            SpawnSender(ChannelSender { sender }),
+            SpawnReceiver(Self { receiver }),
+        )
     }
 
     pub fn unbounded_with_waker(waker: Waker) -> (SpawnSender<B>, SpawnReceiver<B>) {
         let (sender, receiver) = Channel::open(None, Some(waker));
-        (SpawnSender { sender }, SpawnReceiver { receiver })
+        (
+            SpawnSender(ChannelSender { sender }),
+            SpawnReceiver(Self { receiver }),
+        )
     }
 
     pub fn bounded_with_waker(capacity: usize, waker: Waker) -> (SpawnSender<B>, SpawnReceiver<B>) {
         let (sender, receiver) = Channel::open(Some(capacity), Some(waker));
-        (SpawnSender { sender }, SpawnReceiver { receiver })
+        (
+            SpawnSender(ChannelSender { sender }),
+            SpawnReceiver(Self { receiver }),
+        )
     }
 
     pub fn close(&self) {
-        self.0.receiver.close();
+        self.receiver.close();
     }
 
     pub fn close_and_clear(&self) {
-        self.0.receiver.close_and_clear();
+        self.receiver.close_and_clear();
     }
 
     pub fn is_disconnected(&self) -> bool {
-        self.0.receiver.is_disconnected()
+        self.receiver.is_disconnected()
+    }
+}
+
+#[derive(Component)]
+#[component(on_insert = bind_inserted_wake::<B>)]
+pub struct SpawnReceiver<B: Bundle>(pub SpawnQueue<B>);
+
+impl<B: Bundle> Deref for SpawnReceiver<B> {
+    type Target = SpawnQueue<B>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
     }
 }
 
@@ -139,7 +148,7 @@ fn bind_inserted_wake<B: Bundle>(world: DeferredWorld, context: HookContext) {
         .map(|wake| wake.0.clone())
         && let Some(channel) = world.get::<SpawnReceiver<B>>(context.entity)
     {
-        channel.receiver.bind_auto_waker(&wake);
+        channel.0.receiver.bind_auto_waker(&wake);
     }
 }
 
@@ -155,7 +164,7 @@ fn bind_wake<B: Bundle>(
         channel.receiver.bind_auto_waker(&wake.0);
     }
     for channel in &components {
-        channel.receiver.bind_auto_waker(&wake.0);
+        channel.0.receiver.bind_auto_waker(&wake.0);
     }
 }
 
@@ -171,7 +180,7 @@ fn drain<B: Bundle>(
         }
     }
     for channel in &components {
-        let (items, _) = channel.receiver.drain_all();
+        let (items, _) = channel.0.receiver.drain_all();
         for item in items {
             commands.spawn(item);
         }

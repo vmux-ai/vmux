@@ -3,7 +3,7 @@ use std::task::Wake;
 use std::time::Duration;
 
 use vmux_ecs::profile::ActiveProfile;
-use vmux_job::blocking::{BlockingPool, BlockingRuntime, BlockingRuntimeOps, BlockingTask, Lane};
+use vmux_job::blocking::{BlockingPool, BlockingRuntime, BlockingTask, Lane};
 
 use super::super::fold_filesystem::{FileStore, FileWake};
 use super::super::fold_preferences::{Root, Snapshot};
@@ -27,7 +27,7 @@ impl BlockedWorker {
     fn new(runtime: &BlockingRuntime) -> Self {
         let (started, running) = mpsc::sync_channel(1);
         let (release, blocked) = mpsc::sync_channel(1);
-        let task = BlockingRuntimeOps(runtime)
+        let task = runtime
             .try_spawn(Lane::Short, None, move || {
                 started.send(()).unwrap();
                 blocked.recv_timeout(Duration::from_secs(5)).unwrap();

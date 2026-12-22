@@ -4,7 +4,7 @@ use bevy::winit::WINIT_WINDOWS;
 use objc2_app_kit::{NSResponder, NSView};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use crate::host_focus::{HostFocusIntent, HostFocusIntentOps};
+use crate::host_focus::{HostFocusIntent, HostFocusQuery};
 
 pub(crate) struct HostFocusPlatformPlugin;
 
@@ -31,7 +31,7 @@ fn apply_winit(
     mut windows: Query<(Entity, &mut KeyWindowHandoff), With<Window>>,
 ) {
     for (window, mut handoff) in &mut windows {
-        if !HostFocusIntentOps(&intent).is_winit_host() || Some(window) != focused_window.entity() {
+        if !intent.is_winit_host() || Some(window) != focused_window.entity() {
             handoff.0 = false;
             continue;
         }

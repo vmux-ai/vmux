@@ -84,11 +84,13 @@ impl TryFrom<&str> for PageWaitRequestId {
     }
 }
 
-struct PageWaitOperationOps<'a>(&'a PageWaitOperation);
+trait WaitCondition {
+    fn matches(&self, raw: &RawSnapshot, snapshot: &Snapshot) -> bool;
+}
 
-impl PageWaitOperationOps<'_> {
+impl WaitCondition for PageWaitOperation {
     fn matches(&self, raw: &RawSnapshot, snapshot: &Snapshot) -> bool {
-        let Some(needle) = self.0.text.as_deref() else {
+        let Some(needle) = self.text.as_deref() else {
             return true;
         };
         let needle_lower = needle.to_lowercase();
@@ -205,7 +207,7 @@ fn observe(
             .and_then(|json| serde_json::from_str::<RawSnapshot>(json).ok());
         if let Some(raw) = parsed {
             let snapshot = Snapshot::from(raw.clone());
-            if PageWaitOperationOps(&operation).matches(&raw, &snapshot) {
+            if operation.matches(&raw, &snapshot) {
                 let refs = snapshot
                     .nodes
                     .iter()

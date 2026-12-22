@@ -141,34 +141,34 @@ impl RemoteAuthorizationClient<'_> {
     ) -> std::io::Result<Option<AuthorizationOutcome>> {
         let (response, receiver) = oneshot::channel();
         match credential {
-            ClientCredential::Device(device_token) => {
-                vmux_ecs::channel::SpawnSenderOps(&self.0.authenticate_device)
-                    .send(AuthenticateDevice {
-                        client_id,
-                        device_token,
-                        response: Some(response),
-                    })
-                    .map_err(|_| {
-                        std::io::Error::new(
-                            std::io::ErrorKind::BrokenPipe,
-                            "remote authorization runtime unavailable",
-                        )
-                    })?
-            }
-            ClientCredential::Pairing(pairing_token) => {
-                vmux_ecs::channel::SpawnSenderOps(&self.0.pair_device)
-                    .send(PairDevice {
-                        client_id,
-                        pairing_token,
-                        response: Some(response),
-                    })
-                    .map_err(|_| {
-                        std::io::Error::new(
-                            std::io::ErrorKind::BrokenPipe,
-                            "remote authorization runtime unavailable",
-                        )
-                    })?
-            }
+            ClientCredential::Device(device_token) => self
+                .0
+                .authenticate_device
+                .send(AuthenticateDevice {
+                    client_id,
+                    device_token,
+                    response: Some(response),
+                })
+                .map_err(|_| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::BrokenPipe,
+                        "remote authorization runtime unavailable",
+                    )
+                })?,
+            ClientCredential::Pairing(pairing_token) => self
+                .0
+                .pair_device
+                .send(PairDevice {
+                    client_id,
+                    pairing_token,
+                    response: Some(response),
+                })
+                .map_err(|_| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::BrokenPipe,
+                        "remote authorization runtime unavailable",
+                    )
+                })?,
         }
         receiver.await.map_err(|_| {
             std::io::Error::new(
@@ -184,7 +184,8 @@ impl RemoteAuthorizationClient<'_> {
         device_token: String,
     ) -> std::io::Result<bool> {
         let (response, receiver) = oneshot::channel();
-        vmux_ecs::channel::SpawnSenderOps(&self.0.revalidate)
+        self.0
+            .revalidate
             .send(RevalidateAuthorization {
                 client_id,
                 device_token,
@@ -207,7 +208,8 @@ impl RemoteAuthorizationClient<'_> {
     #[allow(dead_code)]
     pub(crate) async fn revoke(&self, client_id: DeviceId) -> std::io::Result<bool> {
         let (response, receiver) = oneshot::channel();
-        vmux_ecs::channel::SpawnSenderOps(&self.0.revoke)
+        self.0
+            .revoke
             .send(RevokeAuthorization {
                 client_id,
                 response: Some(response),
@@ -229,7 +231,8 @@ impl RemoteAuthorizationClient<'_> {
     #[allow(dead_code)]
     pub(crate) async fn reset(&self) -> std::io::Result<()> {
         let (response, receiver) = oneshot::channel();
-        vmux_ecs::channel::SpawnSenderOps(&self.0.reset)
+        self.0
+            .reset
             .send(ResetAuthorization {
                 response: Some(response),
             })

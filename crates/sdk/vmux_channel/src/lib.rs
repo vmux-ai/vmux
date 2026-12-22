@@ -3,6 +3,7 @@ extern crate self as vmux_channel;
 use std::any::TypeId;
 use std::fmt;
 use std::marker::PhantomData;
+use std::ops::Deref;
 use std::sync::Weak;
 use std::task::Waker;
 
@@ -11,12 +12,10 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
-pub use message::{MessageChannel, MessageMode, MessageSender, MessageSenderOps};
+pub use message::{MessageChannel, MessageMode, MessageSender, MessageSenderHandle};
 use queue::{Channel, RawReceiver, RawSender};
 pub use queue::{ChannelSendError, ChannelSendErrorKind};
-pub use spawn::{
-    SpawnChannel, SpawnMode, SpawnReceiver, SpawnReceiverOps, SpawnSender, SpawnSenderOps,
-};
+pub use spawn::{SpawnChannel, SpawnMode, SpawnQueue, SpawnReceiver, SpawnSender};
 pub use vmux_macro::channels;
 
 #[doc(hidden)]
@@ -96,7 +95,7 @@ pub enum ChannelSet {
 pub struct ChannelDrain(TypeId);
 
 pub struct ChannelSender<T: Send + Sync + 'static> {
-    sender: RawSender<T>,
+    pub(crate) sender: RawSender<T>,
 }
 
 impl<T: Send + Sync + 'static> Clone for ChannelSender<T> {
@@ -112,6 +111,26 @@ impl<T: Send + Sync + 'static> Drop for ChannelSender<T> {
 }
 
 impl<T: Send + Sync + 'static> ChannelSender<T> {
+    pub fn unbounded() -> (Self, AsyncChannel<T>) {
+        let (sender, receiver) = Channel::open(None, None);
+        (Self { sender }, AsyncChannel(ChannelReceiver { receiver }))
+    }
+
+    pub fn bounded(capacity: usize) -> (Self, AsyncChannel<T>) {
+        let (sender, receiver) = Channel::open(Some(capacity), None);
+        (Self { sender }, AsyncChannel(ChannelReceiver { receiver }))
+    }
+
+    pub fn unbounded_with_waker(waker: Waker) -> (Self, AsyncChannel<T>) {
+        let (sender, receiver) = Channel::open(None, Some(waker));
+        (Self { sender }, AsyncChannel(ChannelReceiver { receiver }))
+    }
+
+    pub fn bounded_with_waker(capacity: usize, waker: Waker) -> (Self, AsyncChannel<T>) {
+        let (sender, receiver) = Channel::open(Some(capacity), Some(waker));
+        (Self { sender }, AsyncChannel(ChannelReceiver { receiver }))
+    }
+
     pub fn send(&self, item: T) -> Result<(), ChannelSendError<T>> {
         self.sender.send(item)
     }
@@ -125,56 +144,41 @@ impl<T: Send + Sync + 'static> ChannelSender<T> {
     }
 }
 
-#[derive(Component)]
-#[component(on_insert = clear_closed::<T>)]
-pub struct AsyncChannel<T: Send + Sync + 'static> {
+pub struct ChannelReceiver<T: Send + Sync + 'static> {
     receiver: RawReceiver<T>,
 }
 
-pub struct AsyncChannelOps<'a, T: Send + Sync + 'static>(pub &'a AsyncChannel<T>);
-
-impl<T: Send + Sync + 'static> AsyncChannelOps<'_, T> {
-    pub fn unbounded() -> (ChannelSender<T>, AsyncChannel<T>) {
-        let (sender, receiver) = Channel::open(None, None);
-        (ChannelSender { sender }, AsyncChannel { receiver })
-    }
-
-    pub fn bounded(capacity: usize) -> (ChannelSender<T>, AsyncChannel<T>) {
-        let (sender, receiver) = Channel::open(Some(capacity), None);
-        (ChannelSender { sender }, AsyncChannel { receiver })
-    }
-
-    pub fn unbounded_with_waker(waker: Waker) -> (ChannelSender<T>, AsyncChannel<T>) {
-        let (sender, receiver) = Channel::open(None, Some(waker));
-        (ChannelSender { sender }, AsyncChannel { receiver })
-    }
-
-    pub fn bounded_with_waker(
-        capacity: usize,
-        waker: Waker,
-    ) -> (ChannelSender<T>, AsyncChannel<T>) {
-        let (sender, receiver) = Channel::open(Some(capacity), Some(waker));
-        (ChannelSender { sender }, AsyncChannel { receiver })
-    }
-
+impl<T: Send + Sync + 'static> ChannelReceiver<T> {
     pub fn try_recv(&self) -> Option<T> {
-        self.0.receiver.try_recv()
+        self.receiver.try_recv()
     }
 
     pub fn drain(&self) -> Vec<T> {
-        self.0.receiver.drain_all().0
+        self.receiver.drain_all().0
     }
 
     pub fn close(&self) {
-        self.0.receiver.close();
+        self.receiver.close();
     }
 
     pub fn close_and_clear(&self) {
-        self.0.receiver.close_and_clear();
+        self.receiver.close_and_clear();
     }
 
     pub fn is_disconnected(&self) -> bool {
-        self.0.receiver.is_disconnected()
+        self.receiver.is_disconnected()
+    }
+}
+
+#[derive(Component)]
+#[component(on_insert = clear_closed::<T>)]
+pub struct AsyncChannel<T: Send + Sync + 'static>(pub ChannelReceiver<T>);
+
+impl<T: Send + Sync + 'static> Deref for AsyncChannel<T> {
+    type Target = ChannelReceiver<T>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
     }
 }
 
@@ -182,23 +186,7 @@ impl<T: Send + Sync + 'static> AsyncChannelOps<'_, T> {
 pub struct ChannelReceived<T: Send + Sync + 'static> {
     #[event_target]
     pub entity: Entity,
-    item: Option<T>,
-}
-
-pub struct ChannelReceivedOps<'a, T: Send + Sync + 'static>(pub &'a ChannelReceived<T>);
-
-impl<'a, T: Send + Sync + 'static> ChannelReceivedOps<'a, T> {
-    pub fn get(&self) -> Option<&'a T> {
-        self.0.item.as_ref()
-    }
-}
-
-pub struct ChannelReceivedMut<'a, T: Send + Sync + 'static>(pub &'a mut ChannelReceived<T>);
-
-impl<T: Send + Sync + 'static> ChannelReceivedMut<'_, T> {
-    pub fn take(&mut self) -> Option<T> {
-        self.0.item.take()
-    }
+    pub item: Option<T>,
 }
 
 #[derive(Component)]
@@ -235,7 +223,7 @@ impl<T: Send + Sync + 'static> Command for DeliverEntityItem<T> {
         let Some(current) = world.get::<AsyncChannel<T>>(self.entity) else {
             return;
         };
-        if !current.receiver.same_channel(&expected) {
+        if !current.0.receiver.same_channel(&expected) {
             return;
         }
         world.trigger(ChannelReceived {
@@ -261,7 +249,7 @@ impl<T: Send + Sync + 'static> Command for MarkChannelClosed<T> {
         let Some(current) = world.get::<AsyncChannel<T>>(self.entity) else {
             return;
         };
-        if !current.receiver.same_channel(&expected) {
+        if !current.0.receiver.same_channel(&expected) {
             return;
         }
         world
@@ -276,7 +264,7 @@ fn clear_closed<T: Send + Sync + 'static>(mut world: DeferredWorld, context: Hoo
         .map(|wake| wake.0.clone())
         && let Some(channel) = world.get::<AsyncChannel<T>>(context.entity)
     {
-        channel.receiver.bind_auto_waker(&wake);
+        channel.0.receiver.bind_auto_waker(&wake);
     }
     world
         .commands()
@@ -292,7 +280,7 @@ fn bind_entity_wake<T: Send + Sync + 'static>(
         return;
     };
     for channel in &channels {
-        channel.receiver.bind_auto_waker(&wake.0);
+        channel.0.receiver.bind_auto_waker(&wake.0);
     }
 }
 
@@ -301,8 +289,8 @@ type EntityChannels<'w, 's, T> =
 
 fn drain_entities<T: Send + Sync + 'static>(channels: EntityChannels<T>, mut commands: Commands) {
     for (entity, channel, closed) in &channels {
-        let (items, disconnected) = channel.receiver.drain_all();
-        let identity = channel.receiver.downgrade();
+        let (items, disconnected) = channel.0.receiver.drain_all();
+        let identity = channel.0.receiver.downgrade();
         for item in items {
             commands.queue(DeliverEntityItem {
                 entity,
@@ -350,14 +338,14 @@ mod on_insert_wake_tests {
         let mut world = World::new();
         world.insert_resource(ChannelWake(Waker::from(counter.clone())));
 
-        let (tx_async, rx_async) = AsyncChannelOps::<u32>::unbounded();
+        let (tx_async, rx_async) = ChannelSender::<u32>::unbounded();
         world.spawn(rx_async);
         tx_async.send(1).unwrap();
         assert_eq!(counter.0.load(Ordering::Relaxed), 1);
 
-        let (tx_spawn, rx_spawn) = SpawnReceiverOps::<Ping>::unbounded();
+        let (tx_spawn, rx_spawn) = SpawnQueue::<Ping>::unbounded();
         world.spawn(rx_spawn);
-        SpawnSenderOps(&tx_spawn).send(Ping).unwrap();
+        tx_spawn.send(Ping).unwrap();
         assert_eq!(counter.0.load(Ordering::Relaxed), 2);
     }
 }

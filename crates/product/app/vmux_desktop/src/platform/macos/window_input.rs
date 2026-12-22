@@ -7,7 +7,7 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSEvent, NSEventType, NSWindowStyleMask};
 use objc2_foundation::{NSString, NSUserDefaults};
-use vmux_flex::{ComputedNode, ComputedNodeOps};
+use vmux_flex::{ComputedNode, NodeGeometry};
 
 use crate::window_input::{WindowInput, WindowInputKind};
 use crate::window_interaction::WindowFrame;
@@ -167,7 +167,7 @@ impl WindowInputInboxOps for WindowInputInbox {
             .borrow()
             .pane_grips
             .iter()
-            .any(|(owner, grip)| *owner == window && ComputedNodeOps(grip).contains(position))
+            .any(|(owner, grip)| *owner == window && grip.contains(position))
     }
 
     fn cancel_captured(&self) {
@@ -243,9 +243,10 @@ impl WindowInputInboxOps for WindowInputInbox {
                         && cursor.y <= frame.y + frame.height
                 });
                 let pane = position.is_some_and(|position| {
-                    mailbox.pane_grips.iter().any(|(owner, grip)| {
-                        *owner == window && ComputedNodeOps(grip).contains(position)
-                    })
+                    mailbox
+                        .pane_grips
+                        .iter()
+                        .any(|(owner, grip)| *owner == window && grip.contains(position))
                 });
                 if drag || edge || pane {
                     if !mailbox.suppressed.contains(&window) {

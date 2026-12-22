@@ -201,8 +201,8 @@ mod tests {
         fn start() -> Self {
             let (outgoing, sent) = mpsc::channel();
             let (apply_edit_tx, apply_edits) =
-                vmux_ecs::channel::AsyncChannelOps::<ApplyEditInput>::unbounded();
-            let (log_tx, logs) = vmux_ecs::channel::AsyncChannelOps::<ServerLogInput>::unbounded();
+                vmux_ecs::channel::ChannelSender::<ApplyEditInput>::unbounded();
+            let (log_tx, logs) = vmux_ecs::channel::ChannelSender::<ServerLogInput>::unbounded();
             let (diagnostics, inbox) = LspDiagnosticsSender::channel();
             let reader = Reader::new(
                 PendingMap::default(),
@@ -386,11 +386,7 @@ mod tests {
             h.sent.try_recv().is_err(),
             "the world answers applyEdit, not the reader"
         );
-        assert!(
-            vmux_ecs::channel::AsyncChannelOps(&h.apply_edits)
-                .try_recv()
-                .is_some()
-        );
+        assert!(h.apply_edits.try_recv().is_some());
     }
 
     #[test]
@@ -399,9 +395,7 @@ mod tests {
         let reply = h.reply_to(json!({"id": 9, "method": "workspace/applyEdit", "params": 7}));
         assert_eq!(reply["error"]["code"], -32602);
         assert!(
-            vmux_ecs::channel::AsyncChannelOps(&h.apply_edits)
-                .try_recv()
-                .is_none(),
+            h.apply_edits.try_recv().is_none(),
             "nothing reaches the world"
         );
     }
@@ -414,7 +408,7 @@ mod tests {
             "params": {"type": 1, "message": "boom"},
         }));
         assert_eq!(
-            vmux_ecs::channel::AsyncChannelOps(&h.logs)
+            h.logs
                 .try_recv()
                 .expect("a log notification should be observable")
                 .text,

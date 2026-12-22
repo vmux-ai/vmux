@@ -104,7 +104,10 @@ fn replacement_owner_waits_for_started_old_io_before_reading_its_snapshot() {
     let ticket = host.app.world().get::<Scope>(host.root).unwrap().0.clone();
     let (started, running) = mpsc::sync_channel(1);
     let (release, blocked) = mpsc::sync_channel(1);
-    let blocker = BlockingRuntimeOps(host.app.world().resource::<BlockingRuntime>())
+    let blocker = host
+        .app
+        .world()
+        .resource::<BlockingRuntime>()
         .try_spawn(Lane::Short, None, move || {
             started.send(()).unwrap();
             blocked.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -155,16 +158,14 @@ fn saturated_native_queue_wakes_and_retries_pending_load() {
     );
     let (started, running) = mpsc::sync_channel(1);
     let (release, blocked) = mpsc::sync_channel(1);
-    let first = BlockingRuntimeOps(&runtime)
+    let first = runtime
         .try_spawn(Lane::Short, None, move || {
             started.send(()).unwrap();
             blocked.recv_timeout(Duration::from_secs(5)).unwrap();
         })
         .unwrap();
     running.recv_timeout(Duration::from_secs(5)).unwrap();
-    let second = BlockingRuntimeOps(&runtime)
-        .try_spawn(Lane::Short, None, || ())
-        .unwrap();
+    let second = runtime.try_spawn(Lane::Short, None, || ()).unwrap();
     let mut host = HostFixture::new(&path);
     host.app.insert_resource(runtime);
     host.app.update();
@@ -198,16 +199,14 @@ fn queued_save_for_retired_owner_cannot_overwrite_replacement_snapshot() {
     let (started, running) = mpsc::sync_channel(1);
     let (release, blocked) = mpsc::sync_channel(1);
     let runtime = host.app.world().resource::<BlockingRuntime>();
-    let first = BlockingRuntimeOps(runtime)
+    let first = runtime
         .try_spawn(Lane::Short, None, move || {
             started.send(()).unwrap();
             blocked.recv_timeout(Duration::from_secs(5)).unwrap();
         })
         .unwrap();
     running.recv_timeout(Duration::from_secs(5)).unwrap();
-    let second = BlockingRuntimeOps(runtime)
-        .try_spawn(Lane::Short, None, || ())
-        .unwrap();
+    let second = runtime.try_spawn(Lane::Short, None, || ()).unwrap();
     let ticket = host.app.world().get::<Scope>(host.root).unwrap().0.clone();
     host.app.world_mut().write_message(UpdateRequest {
         ticket,

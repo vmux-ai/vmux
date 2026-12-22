@@ -1,8 +1,7 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::channel::{
-    AsyncChannel, AsyncChannelPlugin, ChannelClosed, ChannelReceived, ChannelSender, MessageSender,
-    SpawnSender,
+    AsyncChannelPlugin, ChannelClosed, ChannelReceived, ChannelSender, MessageSender, SpawnSender,
 };
 use vmux_app::prelude::*;
 
@@ -154,7 +153,7 @@ fn seed_channels(
     mut ledger: ResMut<ChannelLedger>,
     mut commands: Commands,
 ) {
-    let (stream_tx, stream_rx) = AsyncChannel::<String>::unbounded();
+    let (stream_tx, stream_rx) = ChannelSender::<String>::unbounded();
     let worker = commands.spawn((StreamWorker, stream_rx)).id();
     ledger.worker = Some(worker);
     ledger.stream_tx = Some(stream_tx.clone());
@@ -218,7 +217,7 @@ fn on_toggle_stream(
     if let Some(worker) = ledger.worker.take() {
         commands.entity(worker).despawn();
     }
-    let (stream_tx, stream_rx) = AsyncChannel::<String>::unbounded();
+    let (stream_tx, stream_rx) = ChannelSender::<String>::unbounded();
     let worker = commands.spawn((StreamWorker, stream_rx)).id();
     ledger.worker = Some(worker);
     ledger.stream_tx = Some(stream_tx);
@@ -238,7 +237,7 @@ fn collect_jobs(jobs: Query<&IncomingJob, Added<IncomingJob>>, mut ledger: ResMu
 }
 
 fn on_chunk_received(mut trigger: On<ChannelReceived<String>>, mut ledger: ResMut<ChannelLedger>) {
-    if let Some(chunk) = trigger.event_mut().take() {
+    if let Some(chunk) = trigger.event_mut().item.take() {
         ledger.chunks.push(chunk);
     }
 }

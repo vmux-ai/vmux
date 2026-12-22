@@ -12,7 +12,7 @@ use vmux_ecs::{
 };
 
 pub use blocking::{
-    BlockingCancellation, BlockingPool, BlockingRuntime, BlockingRuntimeOps, BlockingTask,
+    BlockingCancellation, BlockingPool, BlockingPools, BlockingRuntime, BlockingTask,
     CancellationGroup, CancellationParticipant, Lane, SpawnError,
 };
 pub use plugin::{JobList, JobPlugin};
@@ -152,11 +152,13 @@ impl<J: Job> JobOwner<J> {
     }
 }
 
-pub struct JobOwnerOps<'a, J: Job>(pub &'a JobOwner<J>);
+pub trait JobOwnership {
+    fn accepts(&self, parent: Option<&ChildOf>) -> bool;
+}
 
-impl<J: Job> JobOwnerOps<'_, J> {
-    pub fn accepts(self, parent: Option<&ChildOf>) -> bool {
-        parent.map(ChildOf::parent) == self.0.owner
+impl<J: Job> JobOwnership for JobOwner<J> {
+    fn accepts(&self, parent: Option<&ChildOf>) -> bool {
+        parent.map(ChildOf::parent) == self.owner
     }
 }
 
@@ -249,7 +251,7 @@ fn accept<J: Job>(requests: PendingJobs<J>, mut commands: Commands) {
             continue;
         }
         if let Some(owner) = owner {
-            if !JobOwnerOps(owner).accepts(parent) {
+            if !owner.accepts(parent) {
                 continue;
             }
         } else {
@@ -295,7 +297,7 @@ fn submit<J: Job>(
             Ok((state, ticket, parent)) => {
                 matches!(state, OperationState::Pending | OperationState::Running)
                     && ticket.task == native
-                    && JobOwnerOps(&captured.owner).accepts(parent)
+                    && captured.owner.accepts(parent)
             }
             Err(_) => false,
         };
@@ -306,7 +308,7 @@ fn submit<J: Job>(
         let job = captured.input.clone();
         let lane = job.lane();
         let wake = wake.as_deref().map(|wake| wake.0.clone());
-        match BlockingRuntimeOps(&runtime).try_spawn(lane, wake, move || job.run()) {
+        match runtime.try_spawn(lane, wake, move || job.run()) {
             Ok(task) => {
                 commands.entity(native).try_insert((
                     OperationState::Running,
@@ -345,7 +347,7 @@ fn collect<J: Job>(
                 Ok((state, ticket, parent)) => {
                     matches!(state, OperationState::Pending | OperationState::Running)
                         && ticket.task == native
-                        && JobOwnerOps(&captured.owner).accepts(parent)
+                        && captured.owner.accepts(parent)
                 }
                 Err(_) => false,
             },
@@ -384,7 +386,7 @@ fn cancel<J: Job>(
     mut commands: Commands,
 ) {
     for (entity, owner, parent, state, submitted) in &jobs {
-        let changed_owner = !JobOwnerOps(owner).accepts(parent);
+        let changed_owner = !owner.accepts(parent);
         if !changed_owner && matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }

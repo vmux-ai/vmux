@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use vmux_ecs::{
     Active, BaseRevision, EntityTarget, Operation, OperationError, OperationState, Revision,
 };
-use vmux_job::{JobOwner, JobOwnerOps, JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_job::{JobOwner, JobOwnership, JobPlugin, JobRequest, JobResult, JobSet};
 
 use super::codec::Content;
 use super::file::FileJob;
@@ -191,7 +191,7 @@ fn finish(
             *state = OperationState::Canceled;
             continue;
         };
-        if !JobOwnerOps(job_owner).accepts(Some(owner))
+        if !job_owner.accepts(Some(owner))
             || owner.parent() != parent.parent()
             || *kind != *current_kind
             || file.pending != Some(operation)

@@ -40,9 +40,8 @@ impl AcpProjectionSenders {
         tokio::sync::mpsc::UnboundedReceiver<()>,
     ) {
         let (wake_tx, wake_rx) = tokio::sync::mpsc::unbounded_channel();
-        let (events, receiver) = vmux_ecs::channel::AsyncChannelOps::unbounded_with_waker(
-            crate::acp::AcpWake::waker(wake_tx),
-        );
+        let (events, receiver) =
+            ChannelSender::unbounded_with_waker(crate::acp::AcpWake::waker(wake_tx));
         (Self { events }, receiver, wake_rx)
     }
 

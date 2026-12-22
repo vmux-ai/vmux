@@ -323,7 +323,7 @@ mod tests {
                 .expect("toggle tray item entity exists")
         };
 
-        vmux_menu::EventDispatch(app.world().resource::<EventSender>()).send(toggle_native_id);
+        app.world().resource::<EventSender>().send(toggle_native_id);
         app.world_mut()
             .resource_mut::<Messages<TrayItemUpdate>>()
             .write(TrayItemUpdate {

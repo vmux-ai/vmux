@@ -286,7 +286,7 @@ fn project(
             for (page, frame, visibility) in &pages {
                 if hierarchy.get(page) == Some(window)
                     && !matches!(visibility, Some(Visibility::Hidden))
-                    && vmux_flex::ComputedNodeOps(frame).contains(position)
+                    && vmux_flex::NodeGeometry::contains(frame, position)
                 {
                     state.windowed = true;
                     break;
@@ -320,11 +320,13 @@ impl RecentBrowserInteraction {
     }
 }
 
-pub(crate) struct RecentBrowserInteractionOps<'a>(pub(crate) &'a RecentBrowserInteraction);
+pub(crate) trait RecentInteraction {
+    fn is_active(&self) -> bool;
+}
 
-impl RecentBrowserInteractionOps<'_> {
-    pub(crate) fn active(&self) -> bool {
-        self.0.at.elapsed() < std::time::Duration::from_secs(2)
+impl RecentInteraction for RecentBrowserInteraction {
+    fn is_active(&self) -> bool {
+        self.at.elapsed() < std::time::Duration::from_secs(2)
     }
 }
 

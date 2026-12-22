@@ -35,12 +35,9 @@ impl PageManifestOps<'_> {
     }
 
     pub fn answers_for(self, url: &str) -> bool {
-        let permissions = vmux_api::UiEventPermissions {
-            url: self.0.url,
-            owns_subtree: self.0.owns_subtree,
-            permissions: &[],
-        };
-        vmux_api::page::UiPermissionCheck(&permissions).answers_for(url)
+        vmux_api::RoutePattern::new(self.0.url, self.0.owns_subtree)
+            .specificity(url)
+            .is_some()
     }
 
     pub fn routes(self, url: &str) -> bool {

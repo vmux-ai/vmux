@@ -58,7 +58,7 @@ fn deliver(
     if !vmux_ecs::UiEmitEventOps(event).matches_authority(generation.0, revision.0, epoch.0) {
         return;
     }
-    if !vmux_api::page::UiPermissionCheck::allows_page(
+    if !vmux_api::page::UiPagePermissions::allows_page(
         permissions.iter(),
         &metadata.url,
         event.permission,

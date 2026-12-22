@@ -185,7 +185,7 @@ fn startup_menu_bar_routes_command_events_and_wakes_job_wake() {
     app.world_mut().run_schedule(PreUpdate);
 
     let sender = app.world().resource::<EventSender>().clone();
-    vmux_menu::EventDispatch(&sender).send("terminal_next");
+    sender.send("terminal_next");
     assert_eq!(wakes.0.load(Ordering::Acquire), 1);
 
     app.world_mut().run_schedule(Update);

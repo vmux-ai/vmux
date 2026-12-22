@@ -367,8 +367,6 @@ fn present_context(
 
 #[cfg(test)]
 mod tests {
-    use crate::EventDispatch;
-
     use super::*;
 
     #[test]
@@ -409,8 +407,8 @@ mod tests {
         assert!(app.world().get::<Transient>(context_entry).is_some());
 
         let sender = app.world().resource::<EventSender>().clone();
-        EventDispatch(&sender).send(bar_id);
-        EventDispatch(&sender).send(context_id);
+        sender.send(bar_id);
+        sender.send(context_id);
         app.update();
 
         assert!(app.world().get_entity(entry).is_ok());
@@ -451,7 +449,7 @@ mod tests {
             .and_then(|entry| entry.id.clone())
             .unwrap();
         let sender = app.world().resource::<EventSender>().clone();
-        EventDispatch(&sender).send(selected_id);
+        sender.send(selected_id);
         app.update();
 
         assert!(app.world().get_entity(first_root).is_err());

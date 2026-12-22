@@ -10,7 +10,7 @@ pub(crate) use macos::Host;
 #[cfg(target_os = "windows")]
 pub(crate) use windows::Host;
 
-use crate::{About, Entry, EventDispatch, EventSender, NativeMenuWindow, Predefined};
+use crate::{About, Entry, EventSender, NativeMenuWindow, Predefined};
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod fallback;
@@ -31,7 +31,7 @@ pub(crate) trait MenuPlatform {
     fn install_event_handler(sender: &EventSender) {
         let sender = sender.clone();
         MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-            EventDispatch(&sender).send(event.id.0);
+            sender.send(event.id.0);
         }));
     }
 

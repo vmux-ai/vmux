@@ -70,63 +70,26 @@ impl Declaration {
         let vis = &item.vis;
         let crate_path = &self.crate_path;
 
-        let mut open_stmts = Vec::new();
-        let mut open_waker_stmts = Vec::new();
-        let mut sender_inits = Vec::new();
-        let mut receiver_idents = Vec::new();
-        let mut plugin_exprs = Vec::new();
-
+        let mut expanded = ExpandedChannels::default();
         for (index, field) in self.fields.iter().enumerate() {
-            let ident = &field.ident;
-            match &field.kind {
-                FieldKind::Default => {
-                    sender_inits.push(quote!(#ident: ::core::default::Default::default()));
-                }
-                FieldKind::Spawn { payload, manual } => {
-                    let rx = format_ident!("__vmux_channel_rx_{index}");
-                    open_stmts.push(quote! {
-                        let (#ident, #rx) = #crate_path::SpawnReceiverOps::<#payload>::unbounded();
-                    });
-                    open_waker_stmts.push(quote! {
-                        let (#ident, #rx) = #crate_path::SpawnReceiverOps::<#payload>::unbounded_with_waker(
-                            ::core::clone::Clone::clone(&__vmux_channel_waker),
-                        );
-                    });
-                    sender_inits.push(quote!(#ident));
-                    receiver_idents.push(rx);
-                    if !manual {
-                        plugin_exprs.push(quote! {
-                            #crate_path::AsyncChannelPlugin::spawn::<#payload>().components()
-                        });
-                    }
-                }
-                FieldKind::Entity { payload, manual } => {
-                    let rx = format_ident!("__vmux_channel_rx_{index}");
-                    open_stmts.push(quote! {
-                        let (#ident, #rx) = #crate_path::AsyncChannelOps::<#payload>::unbounded();
-                    });
-                    open_waker_stmts.push(quote! {
-                        let (#ident, #rx) = #crate_path::AsyncChannelOps::<#payload>::unbounded_with_waker(
-                            ::core::clone::Clone::clone(&__vmux_channel_waker),
-                        );
-                    });
-                    sender_inits.push(quote!(#ident));
-                    receiver_idents.push(rx);
-                    if !manual {
-                        plugin_exprs.push(quote! {
-                            #crate_path::AsyncChannelPlugin::<#payload>::default()
-                        });
-                    }
-                }
-            }
+            field.expand(index, crate_path, &mut expanded);
         }
 
-        let receiver_bundle =
-            chunk_tuple(receiver_idents.iter().map(|ident| quote!(#ident)).collect());
-        let add_plugins = if plugin_exprs.is_empty() {
+        let open_stmts = &expanded.open_stmts;
+        let open_waker_stmts = &expanded.open_waker_stmts;
+        let sender_inits = &expanded.sender_inits;
+        let receiver_bundle = chunk_tuple(
+            expanded
+                .receiver_idents
+                .iter()
+                .map(|ident| quote!(#ident))
+                .collect(),
+        );
+        let add_plugins = if expanded.plugin_exprs.is_empty() {
             quote!(let _ = app;)
         } else {
-            let chunks = plugin_exprs
+            let chunks = expanded
+                .plugin_exprs
                 .chunks(8)
                 .map(|chunk| quote!(app.add_plugins((#(#chunk,)*));));
             quote!(#(#chunks)*)
@@ -157,6 +120,15 @@ impl Declaration {
             }
         }
     }
+}
+
+#[derive(Default)]
+struct ExpandedChannels {
+    open_stmts: Vec<TokenStream>,
+    open_waker_stmts: Vec<TokenStream>,
+    sender_inits: Vec<TokenStream>,
+    receiver_idents: Vec<Ident>,
+    plugin_exprs: Vec<TokenStream>,
 }
 
 fn chunk_tuple(items: Vec<TokenStream>) -> TokenStream {
@@ -240,6 +212,52 @@ impl ChannelField {
             }
         };
         Ok(Self { ident, kind })
+    }
+
+    fn expand(&self, index: usize, crate_path: &Path, out: &mut ExpandedChannels) {
+        let ident = &self.ident;
+        match &self.kind {
+            FieldKind::Default => {
+                out.sender_inits
+                    .push(quote!(#ident: ::core::default::Default::default()));
+            }
+            FieldKind::Spawn { payload, manual } => {
+                let rx = format_ident!("__vmux_channel_rx_{index}");
+                out.open_stmts.push(quote! {
+                    let (#ident, #rx) = #crate_path::SpawnQueue::<#payload>::unbounded();
+                });
+                out.open_waker_stmts.push(quote! {
+                    let (#ident, #rx) = #crate_path::SpawnQueue::<#payload>::unbounded_with_waker(
+                        ::core::clone::Clone::clone(&__vmux_channel_waker),
+                    );
+                });
+                out.sender_inits.push(quote!(#ident));
+                out.receiver_idents.push(rx);
+                if !manual {
+                    out.plugin_exprs.push(quote! {
+                        #crate_path::AsyncChannelPlugin::spawn::<#payload>().components()
+                    });
+                }
+            }
+            FieldKind::Entity { payload, manual } => {
+                let rx = format_ident!("__vmux_channel_rx_{index}");
+                out.open_stmts.push(quote! {
+                    let (#ident, #rx) = #crate_path::ChannelSender::<#payload>::unbounded();
+                });
+                out.open_waker_stmts.push(quote! {
+                    let (#ident, #rx) = #crate_path::ChannelSender::<#payload>::unbounded_with_waker(
+                        ::core::clone::Clone::clone(&__vmux_channel_waker),
+                    );
+                });
+                out.sender_inits.push(quote!(#ident));
+                out.receiver_idents.push(rx);
+                if !manual {
+                    out.plugin_exprs.push(quote! {
+                        #crate_path::AsyncChannelPlugin::<#payload>::default()
+                    });
+                }
+            }
+        }
     }
 }
 
@@ -333,9 +351,9 @@ mod tests {
         };
         let declaration = Declaration::parse(quote!(), item, "::vmux_channel").unwrap();
         let output = declaration.expand().to_string();
-        assert!(output.contains("SpawnReceiverOps :: < SpawnWork > :: unbounded_with_waker"));
-        assert!(output.contains("AsyncChannelOps :: < OrderedEvent > :: unbounded_with_waker"));
-        assert!(output.contains("AsyncChannelOps :: < RunStatus > :: unbounded_with_waker"));
+        assert!(output.contains("SpawnQueue :: < SpawnWork > :: unbounded_with_waker"));
+        assert!(output.contains("ChannelSender :: < OrderedEvent > :: unbounded_with_waker"));
+        assert!(output.contains("ChannelSender :: < RunStatus > :: unbounded_with_waker"));
         assert!(output.contains("AsyncChannelPlugin :: spawn :: < SpawnWork > () . components ()"));
         assert!(output.contains("AsyncChannelPlugin :: < RunStatus > :: default ()"));
         assert!(!output.contains("AsyncChannelPlugin :: < OrderedEvent >"));
@@ -378,6 +396,6 @@ mod tests {
             Declaration::parse(quote!(crate = ::my_ecs::channel), item, "::vmux_channel").unwrap();
         let output = declaration.expand().to_string();
         assert!(output.contains("__vmux_channel_waker : :: std :: task :: Waker"));
-        assert!(output.contains(":: my_ecs :: channel :: AsyncChannelOps :: < WakeEvent >"));
+        assert!(output.contains(":: my_ecs :: channel :: ChannelSender :: < WakeEvent >"));
     }
 }

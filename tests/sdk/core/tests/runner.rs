@@ -124,7 +124,7 @@ fn headless_tokio_runner_composes_channels_deadlines_and_shutdown_without_deskto
         .clone();
     runtime.spawn(async move {
         ready_rx.await.unwrap();
-        vmux_app::ecs::channel::MessageSenderOps(&sender)
+        sender
             .send(IncomingCommand("sync".into()))
             .unwrap();
     });

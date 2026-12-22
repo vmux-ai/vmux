@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tracing::warn;
 use vmux_ecs::{Active, BaseRevision, Cwd, EntityTarget, Operation, OperationState, Revision};
-use vmux_job::{JobOwner, JobOwnerOps, JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_job::{JobOwner, JobOwnership, JobPlugin, JobRequest, JobResult, JobSet};
 
 use super::codec::{Codec, Content};
 use super::{File, Loaded, Reconcile, Records, Saved, ScopeRequest, Scoped};
@@ -140,7 +140,7 @@ fn finish(
     mut commands: Commands,
 ) {
     for (operation, target, revision, mut result, owner, parent) in &mut results {
-        if !JobOwnerOps(owner).accepts(parent) {
+        if !owner.accepts(parent) {
             continue;
         }
         let Ok(file) = files.get(vmux_ecs::EntityTargetOps(*target).entity()) else {

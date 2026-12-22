@@ -89,7 +89,7 @@ fn deliver<E>(
     {
         return;
     }
-    if !vmux_api::page::UiPermissionCheck::allows_page(
+    if !vmux_api::page::UiPagePermissions::allows_page(
         permissions.iter(),
         &event.page_url,
         E::PERMISSION,

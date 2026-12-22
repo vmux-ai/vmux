@@ -379,7 +379,7 @@ fn forward_host_emit(
     if blocked.contains(host_emit.webview()) {
         return;
     }
-    if !vmux_api::page::UiPermissionCheck::allows_page(
+    if !vmux_api::page::UiPagePermissions::allows_page(
         permissions.iter(),
         page.page.url,
         host_emit.permission(),

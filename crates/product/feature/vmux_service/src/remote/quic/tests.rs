@@ -152,9 +152,7 @@ pub(crate) mod live {
                         .get::<vmux_ecs::channel::SpawnReceiver<
                             crate::driver::authorization::AuthenticateDevice,
                         >>(entity)
-                        .is_none_or(|receiver| {
-                            vmux_ecs::channel::SpawnReceiverOps(receiver).is_disconnected()
-                        })
+                        .is_none_or(|receiver| receiver.is_disconnected())
                     {
                         break;
                     }

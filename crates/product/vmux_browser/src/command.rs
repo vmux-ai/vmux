@@ -100,19 +100,6 @@ impl OpenRequest {
     }
 }
 
-pub(crate) struct OpenRequestOps<'a>(pub(crate) &'a OpenRequest);
-
-impl OpenRequestOps<'_> {
-    pub(crate) fn resolved_url(&self, startup_url: Option<&str>) -> String {
-        for candidate in [self.0.url.as_deref(), startup_url] {
-            if let Some(url) = candidate.filter(|url| !url.is_empty()) {
-                return url.to_string();
-            }
-        }
-        String::new()
-    }
-}
-
 #[vmux_command::command(
     change = {
         "browser_zoom_in" => ZoomChange::In,

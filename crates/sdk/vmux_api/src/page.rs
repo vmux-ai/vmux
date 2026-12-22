@@ -7,26 +7,38 @@ pub struct UiEventPermissions {
     pub permissions: &'static [&'static str],
 }
 
-pub struct UiPermissionCheck<'a>(pub &'a UiEventPermissions);
+pub trait UiPermissionMatch {
+    fn answers_for(&self, page_url: &str) -> bool;
+    fn allows(&self, page_url: &str, permission: &str) -> bool;
+}
 
-impl UiPermissionCheck<'_> {
-    pub fn allows(&self, page_url: &str, permission: &str) -> bool {
-        self.answers_for(page_url) && self.0.permissions.contains(&permission)
+impl UiPermissionMatch for UiEventPermissions {
+    fn answers_for(&self, page_url: &str) -> bool {
+        crate::RoutePattern::new(self.url, self.owns_subtree)
+            .specificity(page_url)
+            .is_some()
     }
 
-    pub fn answers_for(&self, page_url: &str) -> bool {
-        self.specificity(page_url).is_some()
+    fn allows(&self, page_url: &str, permission: &str) -> bool {
+        self.answers_for(page_url) && self.permissions.contains(&permission)
     }
+}
 
-    pub fn allows_page<'a>(
-        pages: impl IntoIterator<Item = &'a UiEventPermissions>,
-        page_url: &str,
-        permission: &str,
-    ) -> bool {
+pub trait UiPagePermissions {
+    fn allows_page(self, page_url: &str, permission: &str) -> bool;
+}
+
+impl<'a, I> UiPagePermissions for I
+where
+    I: IntoIterator<Item = &'a UiEventPermissions>,
+{
+    fn allows_page(self, page_url: &str, permission: &str) -> bool {
         let mut specificity = None;
         let mut allowed = false;
-        for page in pages {
-            let Some(candidate) = UiPermissionCheck(page).specificity(page_url) else {
+        for page in self {
+            let Some(candidate) =
+                crate::RoutePattern::new(page.url, page.owns_subtree).specificity(page_url)
+            else {
                 continue;
             };
             match specificity {
@@ -41,10 +53,6 @@ impl UiPermissionCheck<'_> {
             }
         }
         allowed
-    }
-
-    fn specificity(&self, page_url: &str) -> Option<(bool, usize)> {
-        crate::RoutePattern::new(self.0.url, self.0.owns_subtree).specificity(page_url)
     }
 }
 
@@ -104,9 +112,9 @@ mod tests {
             permissions: &["ToolsRefreshRequest"],
         };
 
-        assert!(UiPermissionCheck(&permissions).allows("vmux://tools/npm", "ToolsRefreshRequest"));
-        assert!(!UiPermissionCheck(&permissions).allows("vmux://tools/npm", "ToolInstallRequest"));
-        assert!(!UiPermissionCheck(&permissions).allows("vmux://layout/", "ToolsRefreshRequest"));
+        assert!(permissions.allows("vmux://tools/npm", "ToolsRefreshRequest"));
+        assert!(!permissions.allows("vmux://tools/npm", "ToolInstallRequest"));
+        assert!(!permissions.allows("vmux://layout/", "ToolsRefreshRequest"));
     }
 
     #[test]
@@ -124,20 +132,8 @@ mod tests {
             },
         ];
 
-        assert!(UiPermissionCheck::allows_page(
-            &pages,
-            "vmux://tools/lsp",
-            "LspRequest"
-        ));
-        assert!(!UiPermissionCheck::allows_page(
-            &pages,
-            "vmux://tools/lsp",
-            "BroadRequest"
-        ));
-        assert!(UiPermissionCheck::allows_page(
-            &pages,
-            "vmux://tools/npm",
-            "BroadRequest"
-        ));
+        assert!((&pages).allows_page("vmux://tools/lsp", "LspRequest"));
+        assert!(!(&pages).allows_page("vmux://tools/lsp", "BroadRequest"));
+        assert!((&pages).allows_page("vmux://tools/npm", "BroadRequest"));
     }
 }

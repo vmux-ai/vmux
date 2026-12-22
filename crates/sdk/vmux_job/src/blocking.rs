@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::fmt;
+use std::ops::Deref;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak, mpsc};
@@ -9,14 +10,13 @@ use bevy_ecs::prelude::Resource;
 
 type Work = Box<dyn FnOnce() + Send + 'static>;
 
-#[derive(Resource)]
-pub struct BlockingRuntime {
+pub struct BlockingPools {
     short: BlockingPool,
     long: BlockingPool,
     process: BlockingPool,
 }
 
-impl Default for BlockingRuntime {
+impl Default for BlockingPools {
     fn default() -> Self {
         Self {
             short: BlockingPool::new("vmux-blocking-short", 4, 64),
@@ -26,55 +26,63 @@ impl Default for BlockingRuntime {
     }
 }
 
-impl BlockingRuntime {
-    pub fn new(short: BlockingPool, long: BlockingPool, process: BlockingPool) -> Self {
-        Self {
-            short,
-            long,
-            process,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub struct BlockingRuntimeOps<'a>(pub &'a BlockingRuntime);
-
-impl BlockingRuntimeOps<'_> {
+impl BlockingPools {
     pub fn try_spawn<T: Send + 'static>(
-        self,
+        &self,
         lane: Lane,
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Result<BlockingTask<T>, SpawnError> {
         match lane {
-            Lane::Short => self.0.short.try_spawn(wake, run),
-            Lane::Long => self.0.long.try_spawn(wake, run),
-            Lane::Process => self.0.process.try_spawn(wake, run),
+            Lane::Short => self.short.try_spawn(wake, run),
+            Lane::Long => self.long.try_spawn(wake, run),
+            Lane::Process => self.process.try_spawn(wake, run),
         }
     }
 
     pub fn spawn<T: Send + 'static>(
-        self,
+        &self,
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<BlockingTask<T>> {
-        self.0.short.spawn(wake, run)
+        self.short.spawn(wake, run)
     }
 
     pub fn spawn_long<T: Send + 'static>(
-        self,
+        &self,
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<BlockingTask<T>> {
-        self.0.long.spawn(wake, run)
+        self.long.spawn(wake, run)
     }
 
     pub fn spawn_process<T: Send + 'static>(
-        self,
+        &self,
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Result<BlockingTask<T>, SpawnError> {
-        self.0.process.enqueue(wake, run, true)
+        self.process.enqueue(wake, run, true)
+    }
+}
+
+#[derive(Resource, Default)]
+pub struct BlockingRuntime(pub BlockingPools);
+
+impl BlockingRuntime {
+    pub fn new(short: BlockingPool, long: BlockingPool, process: BlockingPool) -> Self {
+        Self(BlockingPools {
+            short,
+            long,
+            process,
+        })
+    }
+}
+
+impl Deref for BlockingRuntime {
+    type Target = BlockingPools;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
     }
 }
 
