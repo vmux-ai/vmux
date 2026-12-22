@@ -97,6 +97,8 @@ mod oauth_callback;
 #[cfg(feature = "host")]
 mod open;
 #[cfg(feature = "host")]
+mod platform;
+#[cfg(feature = "host")]
 mod presentation;
 #[cfg(feature = "host")]
 pub mod protocol;

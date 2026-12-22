@@ -5,6 +5,7 @@ use vmux_api::mcp::McpLinkOpenRequest;
 use vmux_ecs::{JobWake, PageOpenRequest, PageOpenTarget, TaskPoll, UiEvent};
 
 use super::{ConnectionSet, McpCatalogServer, McpPageState, snapshot};
+use crate::platform::{McpPlatform, Platform};
 
 pub(super) struct LinksPlugin;
 
@@ -25,31 +26,6 @@ pub(super) struct ExternalLink(pub(super) String);
 
 #[derive(Component)]
 struct ExternalLinkTask(Task<Result<(), String>>);
-
-struct SystemBrowser<'a>(&'a str);
-
-impl SystemBrowser<'_> {
-    fn open(self) -> Result<(), String> {
-        let mut command = if cfg!(target_os = "macos") {
-            let mut cmd = std::process::Command::new("open");
-            cmd.arg(self.0);
-            cmd
-        } else if cfg!(target_os = "windows") {
-            let mut cmd = std::process::Command::new("rundll32.exe");
-            cmd.args(["url.dll,FileProtocolHandler", self.0]);
-            cmd
-        } else {
-            let mut cmd = std::process::Command::new("xdg-open");
-            cmd.arg(self.0);
-            cmd
-        };
-        let status = command.status().map_err(|error| error.to_string())?;
-        if !status.success() {
-            return Err(format!("System browser failed ({status})"));
-        }
-        Ok(())
-    }
-}
 
 fn open(
     trigger: On<UiEvent<McpLinkOpenRequest>>,
@@ -107,7 +83,7 @@ fn start(
         commands
             .entity(entity)
             .insert(ExternalLinkTask(IoTaskPool::get().spawn(async move {
-                let result = SystemBrowser(&url).open();
+                let result = Platform::open_external_url(&url);
                 if let Some(wake) = wake {
                     let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
                 }

@@ -3,12 +3,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use vmux_path::AtomicFile;
-#[cfg(any(target_os = "macos", all(test, unix)))]
 use zeroize::Zeroizing;
 
 use crate::ProfilePaths;
 use crate::mcp_credentials::McpOauthCredentials;
-#[cfg(any(target_os = "macos", all(test, unix)))]
 use crate::safe_storage::{SafeStorageContext, SafeStorageError};
 
 #[cfg(target_os = "linux")]
@@ -44,22 +42,25 @@ pub(crate) trait ProfilePlatform {
 
     fn relocate_no_replace(source: &Path, target: &Path) -> io::Result<()>;
 
-    #[cfg(any(target_os = "macos", all(test, unix)))]
+    fn read_existing_account_envelope(
+        context_dir: &Path,
+        file_path: &Path,
+    ) -> Result<Option<Vec<u8>>, String>;
+
+    fn acquire_account_lock(context_dir: &Path, lock_path: &Path) -> Result<File, String>;
+
     fn read_safe_storage_root(
         context: &SafeStorageContext,
         silent: bool,
     ) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError>;
 
-    #[cfg(any(target_os = "macos", all(test, unix)))]
     fn write_safe_storage_root(
         context: &SafeStorageContext,
         payload: &[u8],
     ) -> Result<(), SafeStorageError>;
 
-    #[cfg(any(target_os = "macos", all(test, unix)))]
     fn safe_storage_root_exists_silently() -> bool;
 
-    #[cfg(any(target_os = "macos", all(test, unix)))]
     fn directory_has_entries(path: &Path) -> bool {
         std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some())
     }
@@ -74,7 +75,6 @@ pub(crate) trait ProfilePlatform {
         AtomicFile::write_private(path, bytes).map_err(|error| error.to_string())
     }
 
-    #[cfg(any(target_os = "macos", all(test, unix)))]
     fn write_protected(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
         let Some(parent) = path.parent() else {
             return Err(io::Error::other("Vmux Safe Storage path has no parent"));

@@ -2,7 +2,6 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
-#[cfg(all(test, unix))]
 use zeroize::Zeroizing;
 
 #[cfg(unix)]
@@ -10,9 +9,7 @@ use super::unix::UnixPlatform;
 use super::{McpCredentialPlatform, ProfilePlatform};
 use crate::ProfilePaths;
 use crate::mcp_credentials::McpOauthCredentials;
-use crate::safe_storage::SafeStorageName;
-#[cfg(all(test, unix))]
-use crate::safe_storage::{SafeStorageContext, SafeStorageError};
+use crate::safe_storage::{SafeStorageContext, SafeStorageError, SafeStorageName};
 use crate::storage::fs::ProfileFs;
 
 pub(crate) struct Platform;
@@ -91,7 +88,33 @@ impl ProfilePlatform for Platform {
         ))
     }
 
-    #[cfg(all(test, unix))]
+    fn read_existing_account_envelope(
+        context_dir: &Path,
+        file_path: &Path,
+    ) -> Result<Option<Vec<u8>>, String> {
+        #[cfg(unix)]
+        {
+            UnixPlatform::read_existing_account_envelope(context_dir, file_path)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (context_dir, file_path);
+            Err("account credentials are not supported on this platform".into())
+        }
+    }
+
+    fn acquire_account_lock(context_dir: &Path, lock_path: &Path) -> Result<File, String> {
+        #[cfg(unix)]
+        {
+            UnixPlatform::acquire_account_lock(context_dir, lock_path)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (context_dir, lock_path);
+            Err("account credentials are not supported on this platform".into())
+        }
+    }
+
     fn read_safe_storage_root(
         _context: &SafeStorageContext,
         _silent: bool,
@@ -99,7 +122,6 @@ impl ProfilePlatform for Platform {
         Err(SafeStorageError::DesktopProcessRequired)
     }
 
-    #[cfg(all(test, unix))]
     fn write_safe_storage_root(
         _context: &SafeStorageContext,
         _payload: &[u8],
@@ -107,7 +129,6 @@ impl ProfilePlatform for Platform {
         Err(SafeStorageError::DesktopProcessRequired)
     }
 
-    #[cfg(all(test, unix))]
     fn safe_storage_root_exists_silently() -> bool {
         false
     }

@@ -32,6 +32,8 @@ pub(crate) trait VmPlatform {
 
     fn require_native_backend() -> io::Result<()>;
 
+    fn run_native(settings: Settings) -> io::Result<()>;
+
     fn unix_http_exchange(
         socket: &Path,
         timeout: Duration,

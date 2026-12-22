@@ -35,6 +35,10 @@ impl Fixture {
             source,
         }
     }
+
+    fn store(&self) -> RootKeyStore {
+        RootKeyStore::new(self.context.clone())
+    }
 }
 
 impl NativeRoot {
@@ -104,7 +108,7 @@ impl RootFixture for NativeRoot {
 fn native_root_payload_preserves_the_existing_versioned_format() {
     let payload = NativeRoot::payload(7);
     let fixture = Fixture::new(Some(payload.clone()));
-    let key = fixture.context.root_key(false).unwrap();
+    let key = fixture.store().root_key(false).unwrap();
     assert_eq!(RootKeyPayload::from(&key).0.as_slice(), payload);
     assert_eq!(key.as_bytes(), &[7; 32]);
     assert_eq!(
@@ -125,11 +129,12 @@ fn concurrent_context_clones_authorize_once_and_share_envelope_access() {
         let barrier = barrier.clone();
         tasks.push(thread::spawn(move || {
             barrier.wait();
-            let cipher = SafeStorageCipher::new(context.root_key(false).unwrap());
+            let cipher =
+                SafeStorageCipher::new(RootKeyStore::new(context).root_key(false).unwrap());
             cipher.wrap_vault_key("vault", b"secret").unwrap()
         }));
     }
-    let cipher = SafeStorageCipher::new(fixture.context.root_key(false).unwrap());
+    let cipher = SafeStorageCipher::new(fixture.store().root_key(false).unwrap());
     for task in tasks {
         let envelope = task.join().unwrap();
         assert_eq!(
@@ -147,11 +152,11 @@ fn concurrent_context_clones_authorize_once_and_share_envelope_access() {
 fn independent_contexts_do_not_share_unlocked_root_authority() {
     let first = Fixture::new(Some(NativeRoot::payload(17)));
     let second = Fixture::new(Some(NativeRoot::payload(29)));
-    let envelope = SafeStorageCipher::new(first.context.root_key(false).unwrap())
+    let envelope = SafeStorageCipher::new(first.store().root_key(false).unwrap())
         .wrap_vault_key("vault", b"secret")
         .unwrap();
     assert!(
-        SafeStorageCipher::new(second.context.root_key(false).unwrap())
+        SafeStorageCipher::new(second.store().root_key(false).unwrap())
             .unwrap_vault_key("vault", &envelope)
             .is_err()
     );
@@ -171,12 +176,12 @@ fn independent_root_creation_preserves_one_fixed_native_identity() {
     let ready = barrier.clone();
     let task = thread::spawn(move || {
         ready.wait();
-        SafeStorageCipher::new(first.root_key(true).unwrap())
+        SafeStorageCipher::new(RootKeyStore::new(first).root_key(true).unwrap())
             .wrap_vault_key("vault", b"secret")
             .unwrap()
     });
     barrier.wait();
-    let cipher = SafeStorageCipher::new(second.root_key(true).unwrap());
+    let cipher = SafeStorageCipher::new(RootKeyStore::new(second).root_key(true).unwrap());
     assert_eq!(
         cipher
             .unwrap_vault_key("vault", &task.join().unwrap())
@@ -191,11 +196,11 @@ fn independent_root_creation_preserves_one_fixed_native_identity() {
 #[test]
 fn silent_missing_root_never_creates_or_caches_authority() {
     let fixture = Fixture::new(None);
-    assert!(fixture.context.root_key_silent().unwrap().is_none());
+    assert!(fixture.store().root_key_silent().unwrap().is_none());
     assert_eq!(fixture.source.writes.load(Ordering::SeqCst), 0);
     assert_eq!(fixture.source.authorizations.load(Ordering::SeqCst), 0);
     *fixture.source.payload.lock().unwrap() = Some(Zeroizing::new(NativeRoot::payload(31)));
-    let key = fixture.context.root_key_silent().unwrap().unwrap();
+    let key = fixture.store().root_key_silent().unwrap().unwrap();
     assert_eq!(key.as_bytes(), &[31; 32]);
     assert_eq!(fixture.source.reads.load(Ordering::SeqCst), 2);
 }
@@ -213,11 +218,11 @@ fn lost_root_refuses_replacement_for_every_encrypted_storage_domain() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, b"existing encrypted state").unwrap();
         assert!(matches!(
-            fixture.context.root_key(true),
+            fixture.store().root_key(true),
             Err(SafeStorageError::MissingRoot)
         ));
         assert!(matches!(
-            fixture.context.root_key_silent(),
+            fixture.store().root_key_silent(),
             Err(SafeStorageError::MissingRoot)
         ));
         assert_eq!(fixture.source.writes.load(Ordering::SeqCst), 0);
@@ -233,7 +238,7 @@ fn locked_keychain_silent_read_returns_none_instead_of_missing_root() {
     std::fs::write(&path, b"existing encrypted state").unwrap();
     fixture.source.locked_silent.store(true, Ordering::SeqCst);
 
-    assert!(fixture.context.root_key_silent().unwrap().is_none());
+    assert!(fixture.store().root_key_silent().unwrap().is_none());
 }
 
 #[test]
@@ -241,10 +246,10 @@ fn denied_or_corrupt_root_reads_do_not_poison_the_context_cache() {
     for denied in [true, false] {
         let fixture = Fixture::new(Some(b"corrupt root".to_vec()));
         fixture.source.denied.store(denied, Ordering::SeqCst);
-        assert!(fixture.context.root_key(false).is_err());
+        assert!(fixture.store().root_key(false).is_err());
         *fixture.source.payload.lock().unwrap() = Some(Zeroizing::new(NativeRoot::payload(41)));
         assert_eq!(
-            fixture.context.root_key(false).unwrap().as_bytes(),
+            fixture.store().root_key(false).unwrap().as_bytes(),
             &[41; 32]
         );
         assert_eq!(fixture.source.reads.load(Ordering::SeqCst), 2);
@@ -256,10 +261,10 @@ fn failed_marker_publication_is_not_acknowledged_as_an_unlocked_cache() {
     let fixture = Fixture::new(Some(NativeRoot::payload(43)));
     let marker = fixture.context.directory().join("version");
     std::fs::create_dir_all(&marker).unwrap();
-    assert!(fixture.context.root_key(false).is_err());
+    assert!(fixture.store().root_key(false).is_err());
     std::fs::remove_dir(marker).unwrap();
     assert_eq!(
-        fixture.context.root_key(false).unwrap().as_bytes(),
+        fixture.store().root_key(false).unwrap().as_bytes(),
         &[43; 32]
     );
     assert_eq!(fixture.source.reads.load(Ordering::SeqCst), 2);
@@ -269,15 +274,15 @@ fn failed_marker_publication_is_not_acknowledged_as_an_unlocked_cache() {
 #[test]
 fn an_unlocked_context_cannot_bypass_another_contexts_desktop_access() {
     let fixture = Fixture::new(Some(NativeRoot::payload(47)));
-    fixture.context.root_key(false).unwrap();
+    fixture.store().root_key(false).unwrap();
     let restricted =
         SafeStorageContext::for_environment(fixture.directory.path().to_path_buf(), false);
     assert!(matches!(
-        restricted.root_key(false),
+        RootKeyStore::new(restricted.clone()).root_key(false),
         Err(SafeStorageError::DesktopProcessRequired)
     ));
     assert!(matches!(
-        restricted.root_key_silent(),
+        RootKeyStore::new(restricted).root_key_silent(),
         Err(SafeStorageError::DesktopProcessRequired)
     ));
 }
@@ -288,7 +293,7 @@ fn native_io_retains_the_context_until_drain_then_releases_its_root() {
     let lifetime = Arc::downgrade(&fixture.context.access);
     let context = fixture.context.clone();
     let (entered, release) = fixture.source.block();
-    let task = thread::spawn(move || context.root_key(false).unwrap());
+    let task = thread::spawn(move || RootKeyStore::new(context).root_key(false).unwrap());
     entered.recv_timeout(Duration::from_secs(5)).unwrap();
     drop(fixture.context);
     assert!(lifetime.upgrade().is_some());
@@ -304,7 +309,7 @@ fn test_context_protected_io_preserves_the_production_namespace() {
     std::fs::create_dir_all(production.parent().unwrap()).unwrap();
     std::fs::write(&production, b"production envelope").unwrap();
     let context = SafeStorageContext::for_environment(directory.path().to_path_buf(), true);
-    let cipher = SafeStorageCipher::new(context.root_key(true).unwrap());
+    let cipher = SafeStorageCipher::new(RootKeyStore::new(context.clone()).root_key(true).unwrap());
     let envelope = cipher.wrap_vault_key("test", b"test key").unwrap();
     context
         .protected_file("vault/key.bin")

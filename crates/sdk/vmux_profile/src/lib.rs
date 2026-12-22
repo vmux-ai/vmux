@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 
-#[cfg(target_os = "macos")]
 pub use credentials::CredentialStore;
 pub use lease::DataLease;
 pub use product::Product;
@@ -15,9 +14,7 @@ pub use storage::{
     VAULT_IGNORED_ROOTS, VAULT_IGNORED_SUFFIXES, VaultSyncPolicy,
 };
 
-#[cfg(target_os = "macos")]
 pub mod account_credentials;
-#[cfg(target_os = "macos")]
 mod credentials;
 pub mod driver {
     #[cfg(feature = "logging")]

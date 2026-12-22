@@ -30,7 +30,7 @@ impl ProtectedFile {
         })
     }
 
-    pub(crate) fn remove(&self) -> Result<(), SafeStorageError> {
+    pub fn remove(&self) -> Result<(), SafeStorageError> {
         ProfileFs::remove_optional(&self.path).map_err(|error| {
             SafeStorageError::Io(format!("failed to remove {}: {error}", self.path.display()))
         })
