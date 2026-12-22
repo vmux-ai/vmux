@@ -56,6 +56,7 @@ bevy_winit = { version = "0.20.1", default-features = false, features = [
 ] }
 bevy_world_serialization = "0.20.1"
 bevy_cef = { package = "vmux_cef", version = "=0.0.35", path = "patches/bevy_cef-0.5.2" }
+vmux_acl = { version = "=0.0.35", path = "crates/sdk/vmux_acl" }
 moonshine-save = "0.8.0"
 tokio = { version = "1", features = [
     "rt-multi-thread",

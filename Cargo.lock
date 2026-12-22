@@ -10276,6 +10276,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_acl"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "ron",
+ "serde",
+ "serde_json",
+ "vmux_ecs",
+]
+
+[[package]]
 name = "vmux_acp"
 version = "0.0.35"
 dependencies = [
