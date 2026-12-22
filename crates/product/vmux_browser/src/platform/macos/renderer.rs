@@ -1,7 +1,8 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
+use bevy::ecs::entity::EntityHashSet;
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration};
@@ -15,7 +16,7 @@ use vmux_page::{
 };
 
 use super::MacosUpdateSet;
-use super::embedder::PAGE_RENDER_DIRTY;
+use super::embedder::{PageRenderDirty, PageRenderDirtyReceiver, PageRenderDirtySender};
 use super::presentation::NativeFinalizeSet;
 use crate::command::StopLoadingRequested;
 use crate::native_focus::{
@@ -25,14 +26,19 @@ use crate::page_lifecycle::ClosePageDropdownsRequested;
 
 const CLOSE_PAGE_DROPDOWNS: &str = "for (const popup of document.querySelectorAll('[data-vmux-dropdown-popup]:popover-open')) popup.hidePopover();";
 
-static RETIREMENT_WAKE_POOL: LazyLock<BlockingPool> =
-    LazyLock::new(|| BlockingPool::new("vmux-retired-wake", 1, 8));
-
 pub(super) struct PageRendererPlugin;
 
 impl Plugin for PageRendererPlugin {
     fn build(&self, app: &mut App) {
+        let (dirty_tx, dirty_rx) = async_channel::unbounded();
         app.init_non_send::<PageRenderer>()
+            .insert_resource(PageRenderDirtySender {
+                sender: dirty_tx,
+                wake_pending: Arc::new(AtomicBool::new(false)),
+            })
+            .insert_resource(PageRenderDirtyReceiver(dirty_rx))
+            .add_message::<PageRenderDirty>()
+            .add_systems(First, accept_wakes)
             .add_systems(Update, dismiss_popups)
             .add_systems(
                 Update,
@@ -42,7 +48,10 @@ impl Plugin for PageRendererPlugin {
             )
             .add_systems(
                 PostUpdate,
-                render.after(NativeFinalizeSet).after(WryWebViewSet::Sync),
+                (drain_dirty_renders, render)
+                    .chain()
+                    .after(NativeFinalizeSet)
+                    .after(WryWebViewSet::Sync),
             )
             .add_systems(PostUpdate, focus.in_set(FocusSet::Apply))
             .add_observer(close_dropdowns)
@@ -56,6 +65,7 @@ impl Plugin for PageRendererPlugin {
 pub(crate) struct PageRenderer {
     retired: Vec<RetiredPage>,
     retirement_wake_pending: Arc<AtomicBool>,
+    retirement_wake_pool: BlockingPool,
 }
 
 impl Default for PageRenderer {
@@ -63,6 +73,7 @@ impl Default for PageRenderer {
         Self {
             retired: Vec::new(),
             retirement_wake_pending: Arc::new(AtomicBool::new(false)),
+            retirement_wake_pool: BlockingPool::new("vmux-retired-wake", 1, 8),
         }
     }
 }
@@ -207,7 +218,7 @@ impl PageRenderer {
         let pending = self.retirement_wake_pending.clone();
         let fallback_pending = self.retirement_wake_pending.clone();
         let proxy: EventLoopProxy<WinitUserEvent> = (**proxy).clone();
-        if let Some(task) = RETIREMENT_WAKE_POOL.spawn(None, move || {
+        if let Some(task) = self.retirement_wake_pool.spawn(None, move || {
             std::thread::sleep(delay);
             pending.store(false, Ordering::Release);
             let _ = proxy.send_event(WinitUserEvent::WakeUp);
@@ -217,6 +228,10 @@ impl PageRenderer {
             fallback_pending.store(false, Ordering::Release);
         }
     }
+}
+
+fn accept_wakes(dirty: Res<PageRenderDirtySender>) {
+    dirty.wake_pending.store(false, Ordering::Release);
 }
 
 fn reload(
@@ -301,25 +316,31 @@ fn stop_loading(
     }
 }
 
+fn drain_dirty_renders(
+    receiver: Res<PageRenderDirtyReceiver>,
+    mut dirty: MessageWriter<PageRenderDirty>,
+) {
+    let mut seen = EntityHashSet::default();
+    while let Ok(entity) = receiver.0.try_recv() {
+        if seen.insert(entity) {
+            dirty.write(PageRenderDirty(entity));
+        }
+    }
+}
+
 fn render(
+    mut dirty: MessageReader<PageRenderDirty>,
     views: Option<NonSend<WryWebViews>>,
     ready_spares: Query<(), (With<vmux_layout::warm_page::WarmPageSpare>, With<PageReady>)>,
 ) {
     let Some(views) = views else {
         return;
     };
-    let mut dirty = Vec::new();
-    {
-        let mut pending = PAGE_RENDER_DIRTY
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        dirty.extend(pending.drain());
-    }
-    for entity in dirty.drain(..) {
-        let Some(surface) = views.active.get(&entity) else {
+    for event in dirty.read() {
+        let Some(surface) = views.active.get(&event.0) else {
             continue;
         };
-        if ready_spares.contains(entity) {
+        if ready_spares.contains(event.0) {
             continue;
         }
         surface.flush_dom();

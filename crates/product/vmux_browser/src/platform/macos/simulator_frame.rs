@@ -1,8 +1,8 @@
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bevy::prelude::error;
+use bevy::prelude::{Resource, error};
 use vmux_job::blocking::BlockingPool;
 use vmux_page::AssetReply;
 
@@ -11,13 +11,18 @@ use super::{Host, MacosTransport};
 const SIMULATOR_FRAME_WORKER_COUNT: usize = 2;
 const SIMULATOR_FRAME_QUEUE_CAPACITY: usize = 16;
 
-static SIMULATOR_FRAME_POOL: LazyLock<BlockingPool> = LazyLock::new(|| {
-    BlockingPool::new(
-        "vmux-sim-frame",
-        SIMULATOR_FRAME_WORKER_COUNT,
-        SIMULATOR_FRAME_QUEUE_CAPACITY,
-    )
-});
+#[derive(Resource, Clone)]
+pub(super) struct SimulatorFramePool(pub(super) Arc<BlockingPool>);
+
+impl Default for SimulatorFramePool {
+    fn default() -> Self {
+        Self(Arc::new(BlockingPool::new(
+            "vmux-sim-frame",
+            SIMULATOR_FRAME_WORKER_COUNT,
+            SIMULATOR_FRAME_QUEUE_CAPACITY,
+        )))
+    }
+}
 
 pub(super) struct SimulatorFrameRequest {
     pub(super) port: u16,
@@ -27,6 +32,7 @@ pub(super) struct SimulatorFrameRequest {
 
 pub(super) struct SimulatorFrameProxy {
     current_job: Arc<AtomicU64>,
+    pool: SimulatorFramePool,
 }
 
 struct SimulatorFrameJob {
@@ -42,6 +48,13 @@ pub(super) struct SimulatorFrame {
 }
 
 impl SimulatorFrameProxy {
+    pub(super) fn new(pool: SimulatorFramePool) -> Self {
+        Self {
+            current_job: Arc::new(AtomicU64::new(0)),
+            pool,
+        }
+    }
+
     pub(super) fn fetch(&self, request: SimulatorFrameRequest, reply: AssetReply) {
         let previous = self
             .current_job
@@ -57,20 +70,12 @@ impl SimulatorFrameProxy {
             request,
             reply: Arc::clone(&slot),
         };
-        if let Some(task) = SIMULATOR_FRAME_POOL.spawn(None, move || {
+        if let Some(task) = self.pool.0.spawn(None, move || {
             job.run();
         }) {
             std::mem::forget(task);
         } else if let Some(reply) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
             reply.fail("simulator frame queue full");
-        }
-    }
-}
-
-impl Default for SimulatorFrameProxy {
-    fn default() -> Self {
-        Self {
-            current_job: Arc::new(AtomicU64::new(0)),
         }
     }
 }

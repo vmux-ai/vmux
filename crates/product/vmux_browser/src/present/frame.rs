@@ -59,6 +59,13 @@ impl WindowedFrameRect {
         self.top + self.height
     }
 
+    pub(crate) fn contains(self, point: Vec2) -> bool {
+        point.x >= self.left
+            && point.x <= self.right()
+            && point.y >= self.top
+            && point.y <= self.bottom()
+    }
+
     pub(super) fn needs_reveal(
         became_visible: bool,
         browser_ready: bool,

@@ -1,9 +1,9 @@
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::core::prelude::{
@@ -17,7 +17,7 @@ use vmux_page::{
 };
 use vmux_ui::hooks::EventListenerError;
 
-use super::simulator_frame::{SimulatorFrameProxy, SimulatorFrameRequest};
+use super::simulator_frame::{SimulatorFramePool, SimulatorFrameProxy, SimulatorFrameRequest};
 use crate::page_mailbox::{
     PageConsoleSender, PageConsoleUpdate, PageLifecycleEnvelope, PageLifecycleSender,
     PageMetadataSender, PageMetadataUpdate,
@@ -26,9 +26,70 @@ use crate::platform::SchemeProxy;
 use crate::platform::favicon::{FaviconProxyRequest, FaviconProxySender};
 use crate::platform::map_tile::{MapTileProxySender, MapTileRequest};
 
-static PAGE_WAKE_PENDING: AtomicBool = AtomicBool::new(false);
-pub(super) static PAGE_RENDER_DIRTY: LazyLock<Mutex<HashSet<Entity>>> =
-    LazyLock::new(|| Mutex::new(HashSet::new()));
+#[derive(Resource, Clone)]
+pub(super) struct PageRenderDirtySender {
+    pub(super) sender: async_channel::Sender<Entity>,
+    pub(super) wake_pending: Arc<AtomicBool>,
+}
+
+#[derive(Resource)]
+pub(super) struct PageRenderDirtyReceiver(pub(super) async_channel::Receiver<Entity>);
+
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct PageRenderDirty(pub(super) Entity);
+
+#[derive(SystemParam)]
+pub(super) struct PageEmbedderSources<'w, 's> {
+    requester: Option<Res<'w, Requester>>,
+    bin_ipc: Option<Res<'w, BinIpcEventRawSender>>,
+    favicon: Option<Res<'w, FaviconProxySender>>,
+    map_tile: Option<Res<'w, MapTileProxySender>>,
+    dirty_renders: Option<Res<'w, PageRenderDirtySender>>,
+    simulator_frames: Option<Res<'w, SimulatorFramePool>>,
+    mailboxes: Query<
+        'w,
+        's,
+        (
+            &'static PageMetadataSender,
+            &'static PageLifecycleSender,
+            &'static PageConsoleSender,
+        ),
+    >,
+}
+
+impl PageEmbedderSources<'_, '_> {
+    pub(super) fn load(
+        &self,
+        proxy: Option<&EventLoopProxyWrapper>,
+    ) -> Result<PageEmbedder, &'static str> {
+        let Some(requester) = self.requester.as_deref().cloned() else {
+            return Err("no Requester resource, the CEF custom scheme plugin has not built yet");
+        };
+        let Some(bin_ipc) = self.bin_ipc.as_deref().map(|sender| sender.0.clone()) else {
+            return Err("no BinIpcEventRawSender resource, the cef ipc plugin has not built yet");
+        };
+        let Ok((metadata, lifecycle, console)) = self.mailboxes.single() else {
+            return Err("no page metadata mailboxes");
+        };
+        let Some(dirty_renders) = self.dirty_renders.as_deref() else {
+            return Err("no page render dirty sender");
+        };
+        let Some(simulator_frames) = self.simulator_frames.as_deref().cloned() else {
+            return Err("no simulator frame pool");
+        };
+        Ok(PageEmbedder {
+            bin_ipc,
+            metadata: metadata.clone(),
+            lifecycle: lifecycle.clone(),
+            console: console.clone(),
+            requester,
+            favicon: self.favicon.as_deref().cloned(),
+            map_tile: self.map_tile.as_deref().cloned(),
+            simulator_frames,
+            waker: PageWaker::from_parts(proxy, Some(dirty_renders)),
+        })
+    }
+}
 
 #[derive(Clone)]
 pub(super) struct PageEmbedder {
@@ -39,6 +100,7 @@ pub(super) struct PageEmbedder {
     requester: Requester,
     favicon: Option<FaviconProxySender>,
     map_tile: Option<MapTileProxySender>,
+    simulator_frames: SimulatorFramePool,
     waker: PageWaker,
 }
 
@@ -65,7 +127,7 @@ impl PageEmbedder {
                 map_tile: self.map_tile.clone(),
                 waker: self.waker.clone(),
                 page_url,
-                simulator_frames: SimulatorFrameProxy::default(),
+                simulator_frames: SimulatorFrameProxy::new(self.simulator_frames.clone()),
             }),
             waker: Rc::new(self.waker.for_entity(entity)),
             lifecycle: Rc::new(PageLifecycleOutbox {
@@ -79,38 +141,6 @@ impl PageEmbedder {
             navigation_revision,
             ipc_epoch,
         }
-    }
-
-    pub(super) fn load(
-        requester: Option<&Requester>,
-        bin_ipc: Option<&BinIpcEventRawSender>,
-        favicon: Option<&FaviconProxySender>,
-        map_tile: Option<&MapTileProxySender>,
-        metadata: Option<&PageMetadataSender>,
-        lifecycle: Option<&PageLifecycleSender>,
-        console: Option<&PageConsoleSender>,
-        proxy: Option<&EventLoopProxyWrapper>,
-    ) -> Result<Self, &'static str> {
-        let Some(requester) = requester.cloned() else {
-            return Err("no Requester resource, the CEF custom scheme plugin has not built yet");
-        };
-        let Some(bin_ipc) = bin_ipc.map(|sender| sender.0.clone()) else {
-            return Err("no BinIpcEventRawSender resource, the cef ipc plugin has not built yet");
-        };
-        let metadata = metadata.ok_or("no page metadata sender")?.clone();
-        let lifecycle = lifecycle.ok_or("no page lifecycle sender")?.clone();
-        let console = console.ok_or("no page console sender")?.clone();
-
-        Ok(Self {
-            bin_ipc,
-            metadata,
-            lifecycle,
-            console,
-            requester,
-            favicon: favicon.cloned(),
-            map_tile: map_tile.cloned(),
-            waker: PageWaker::from_proxy(proxy),
-        })
     }
 }
 
@@ -146,24 +176,52 @@ pub(super) struct PageWaker {
 
 struct PageWake {
     proxy: Option<EventLoopProxy<WinitUserEvent>>,
+    dirty_tx: Option<async_channel::Sender<Entity>>,
+    wake_pending: Arc<AtomicBool>,
     dirty: Option<Entity>,
 }
 
 impl PageWaker {
-    pub(super) fn accept_wakes() {
-        PAGE_WAKE_PENDING.store(false, Ordering::Release);
-    }
-
+    #[cfg(test)]
     pub(super) fn from_proxy(proxy: Option<&EventLoopProxyWrapper>) -> Self {
-        Self::new(proxy.map(|proxy| (*proxy).clone()), None)
+        Self::from_parts(proxy, None)
     }
 
-    fn for_entity(&self, entity: Entity) -> Self {
-        Self::new(self.state.proxy.clone(), Some(entity))
+    pub(super) fn from_parts(
+        proxy: Option<&EventLoopProxyWrapper>,
+        dirty_renders: Option<&PageRenderDirtySender>,
+    ) -> Self {
+        Self::new(
+            proxy.map(|proxy| (*proxy).clone()),
+            dirty_renders.map(|dirty| dirty.sender.clone()),
+            dirty_renders
+                .map(|dirty| Arc::clone(&dirty.wake_pending))
+                .unwrap_or_else(|| Arc::new(AtomicBool::new(false))),
+            None,
+        )
     }
 
-    fn new(proxy: Option<EventLoopProxy<WinitUserEvent>>, dirty: Option<Entity>) -> Self {
-        let state = Arc::new(PageWake { proxy, dirty });
+    pub(super) fn for_entity(&self, entity: Entity) -> Self {
+        Self::new(
+            self.state.proxy.clone(),
+            self.state.dirty_tx.clone(),
+            Arc::clone(&self.state.wake_pending),
+            Some(entity),
+        )
+    }
+
+    fn new(
+        proxy: Option<EventLoopProxy<WinitUserEvent>>,
+        dirty_tx: Option<async_channel::Sender<Entity>>,
+        wake_pending: Arc<AtomicBool>,
+        dirty: Option<Entity>,
+    ) -> Self {
+        let state = Arc::new(PageWake {
+            proxy,
+            dirty_tx,
+            wake_pending,
+            dirty,
+        });
         Self {
             task: std::task::Waker::from(state.clone()),
             state,
@@ -183,16 +241,13 @@ impl RendererWake for PageWaker {
 
 impl PageWake {
     fn wake(&self) {
-        if let Some(entity) = self.dirty {
-            PAGE_RENDER_DIRTY
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .insert(entity);
+        if let (Some(entity), Some(dirty_tx)) = (self.dirty, self.dirty_tx.as_ref()) {
+            let _ = dirty_tx.try_send(entity);
         }
         let Some(proxy) = self.proxy.as_ref() else {
             return;
         };
-        if PAGE_WAKE_PENDING.swap(true, Ordering::AcqRel) {
+        if self.wake_pending.swap(true, Ordering::AcqRel) {
             return;
         }
         let _ = proxy.send_event(WinitUserEvent::WakeUp);

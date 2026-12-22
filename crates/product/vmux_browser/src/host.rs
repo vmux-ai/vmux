@@ -5,7 +5,6 @@ pub(crate) use agent::AgentBrowserPlugin;
 pub use agent_pane::AgentBrowserResolve;
 use bevy::prelude::*;
 use bevy_cef::core::prelude::CommandLineConfig;
-use std::sync::{LazyLock, Mutex};
 use vmux_command::CommandBarPanelActive;
 use vmux_ecs::bookmark::BookmarkContextMenuActive;
 use vmux_flex::prelude::*;
@@ -153,25 +152,13 @@ impl LayoutFrameRateState {
     pub(crate) const PAGE_MAX: i32 = 60;
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct CommandBarRoute {
     pub(crate) generation: u64,
     pub(crate) owns_input: bool,
     pub(crate) frame: Option<CommandBarWindowedFrame>,
     pub(crate) scale: f32,
 }
-
-#[cfg(test)]
-impl CommandBarRoute {
-    pub(crate) fn current() -> Self {
-        *NATIVE_COMMAND_BAR_ROUTE
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-}
-
-pub(crate) static NATIVE_COMMAND_BAR_ROUTE: LazyLock<Mutex<CommandBarRoute>> =
-    LazyLock::new(|| Mutex::new(CommandBarRoute::default()));
 
 #[derive(Component, Clone, Debug)]
 pub(crate) struct PageOpenFallbackDeferred;

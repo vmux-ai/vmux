@@ -1,57 +1,96 @@
-use bevy::math::Vec2;
-use bevy_cef::core::prelude::NativeMouseButtons;
+use std::sync::{Arc, Mutex};
+
+use bevy::prelude::*;
 
 pub(crate) use crate::native_history::{
     HistoryClaims, NativeHistoryPlugin, NativeHistoryReceiveSet,
 };
-use crate::platform::{BrowserPlatform, Host};
-#[cfg(test)]
 use crate::present::WindowedFrameRect;
 
-pub struct NativeBridge;
+#[derive(Resource, Clone, Default)]
+pub struct WindowedPageFrames(Arc<Mutex<Vec<WindowedFrameRect>>>);
 
-impl NativeBridge {
-    pub fn windowed_page_changed(previous: Vec2, current: Vec2) -> bool {
-        Host::windowed_page_changed(previous, current)
-    }
+pub trait WindowedPageFramesQuery {
+    fn windowed_page_changed(&self, previous: Vec2, current: Vec2) -> bool;
 
-    pub fn windowed_page_edge_contains(point: Vec2, margin: f32) -> bool {
-        Host::windowed_page_edge_contains(point, margin)
-    }
+    fn windowed_page_edge_contains(&self, point: Vec2, margin: f32) -> bool;
 
-    pub fn windowed_page_contains_point(x_px: f32, y_px: f32) -> bool {
-        Host::windowed_page_contains_point(x_px, y_px)
-    }
+    fn windowed_page_contains_point(&self, x_px: f32, y_px: f32) -> bool;
+}
 
-    pub fn command_bar_contains_point(x_px: f32, y_px: f32) -> bool {
-        Host::command_bar_contains_point(x_px, y_px)
-    }
-
-    pub fn queue_command_bar_pointer_move(x: f32, y: f32, buttons: NativeMouseButtons) -> bool {
-        Host::queue_command_bar_pointer_move(x, y, buttons)
-    }
-
-    pub fn queue_command_bar_pointer_button(x: f32, y: f32, button: u8, released: bool) -> bool {
-        Host::queue_command_bar_pointer_button(x, y, button, released)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn frame_contains(frame: WindowedFrameRect, point: Vec2) -> bool {
-        point.x >= frame.left
-            && point.x <= frame.right()
-            && point.y >= frame.top
-            && point.y <= frame.bottom()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn crosses_frames(frames: &[WindowedFrameRect], from: Vec2, to: Vec2) -> bool {
-        let previous = frames
-            .iter()
-            .position(|frame| Self::frame_contains(*frame, from));
-        let current = frames
-            .iter()
-            .position(|frame| Self::frame_contains(*frame, to));
+impl WindowedPageFramesQuery for WindowedPageFrames {
+    fn windowed_page_changed(&self, previous: Vec2, current: Vec2) -> bool {
+        let frames = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        let previous = frames.iter().position(|frame| frame.contains(previous));
+        let current = frames.iter().position(|frame| frame.contains(current));
         previous != current
+    }
+
+    fn windowed_page_edge_contains(&self, point: Vec2, margin: f32) -> bool {
+        let frames = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        for frame in frames.iter() {
+            if !frame.contains(point) {
+                continue;
+            }
+            let distance = (point.x - frame.left)
+                .min(frame.right() - point.x)
+                .min(point.y - frame.top)
+                .min(frame.bottom() - point.y);
+            if distance <= margin {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn windowed_page_contains_point(&self, x_px: f32, y_px: f32) -> bool {
+        let point = Vec2::new(x_px, y_px);
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .copied()
+            .any(|frame| frame.contains(point))
+    }
+}
+
+pub(crate) trait WindowedPageFramesStore {
+    fn set_frames(&self, frames: Vec<WindowedFrameRect>);
+
+    fn bounds(&self) -> Option<WindowedFrameRect>;
+}
+
+impl WindowedPageFramesStore for WindowedPageFrames {
+    fn set_frames(&self, mut frames: Vec<WindowedFrameRect>) {
+        let mut stored = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::mem::swap(&mut *stored, &mut frames);
+    }
+
+    fn bounds(&self) -> Option<WindowedFrameRect> {
+        let frames = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let first = *frames.first()?;
+        let mut left = first.left;
+        let mut top = first.top;
+        let mut right = first.right();
+        let mut bottom = first.bottom();
+        for frame in &frames[1..] {
+            left = left.min(frame.left);
+            top = top.min(frame.top);
+            right = right.max(frame.right());
+            bottom = bottom.max(frame.bottom());
+        }
+        Some(WindowedFrameRect {
+            left,
+            top,
+            width: right - left,
+            height: bottom - top,
+        })
     }
 }
 
@@ -61,7 +100,8 @@ mod tests {
 
     #[test]
     fn crossing_native_surfaces_wakes_but_motion_within_one_surface_does_not() {
-        let frames = [
+        let frames = WindowedPageFrames::default();
+        frames.set_frames(vec![
             WindowedFrameRect {
                 left: 0.0,
                 top: 0.0,
@@ -74,26 +114,10 @@ mod tests {
                 width: 100.0,
                 height: 100.0,
             },
-        ];
-        assert!(!NativeBridge::crosses_frames(
-            &frames,
-            Vec2::new(10.0, 10.0),
-            Vec2::new(90.0, 90.0)
-        ));
-        assert!(NativeBridge::crosses_frames(
-            &frames,
-            Vec2::new(90.0, 50.0),
-            Vec2::new(120.0, 50.0)
-        ));
-        assert!(NativeBridge::crosses_frames(
-            &frames,
-            Vec2::new(120.0, 50.0),
-            Vec2::new(104.0, 50.0)
-        ));
-        assert!(NativeBridge::crosses_frames(
-            &frames,
-            Vec2::new(104.0, 50.0),
-            Vec2::new(90.0, 50.0)
-        ));
+        ]);
+        assert!(!frames.windowed_page_changed(Vec2::new(10.0, 10.0), Vec2::new(90.0, 90.0)));
+        assert!(frames.windowed_page_changed(Vec2::new(90.0, 50.0), Vec2::new(120.0, 50.0)));
+        assert!(frames.windowed_page_changed(Vec2::new(120.0, 50.0), Vec2::new(104.0, 50.0)));
+        assert!(frames.windowed_page_changed(Vec2::new(104.0, 50.0), Vec2::new(90.0, 50.0)));
     }
 }

@@ -1,6 +1,6 @@
 use super::frame::{CommandBarWindowedOpen, WindowedFrameRect};
-use crate::host::{CommandBarRoute, NATIVE_COMMAND_BAR_ROUTE};
-use crate::platform::{BrowserPlatform, CommandBarPointerEvent, Host};
+use crate::host::CommandBarRoute;
+use crate::native_bridge::{WindowedPageFrames, WindowedPageFramesStore};
 use bevy::prelude::*;
 use bevy_cef::prelude::{Browsers, HostWindow, WebviewWindowed};
 use vmux_command::{CommandBar, CommandBarNativeSize};
@@ -12,11 +12,9 @@ pub(super) struct CommandBarPresentationPlugin;
 
 impl Plugin for CommandBarPresentationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.init_resource::<CommandBarRoute>().add_systems(
             PostUpdate,
-            (sync_windowed, flush_pointer)
-                .chain()
-                .in_set(crate::BrowserSystemSet::SyncWindowedCommandBar),
+            sync_windowed.in_set(crate::BrowserSystemSet::SyncWindowedCommandBar),
         );
     }
 }
@@ -41,12 +39,14 @@ impl CommandBarWindowedFrame {
         display != Display::None && visibility == Visibility::Hidden
     }
 
-    pub(super) fn publish_route(owns_input: bool, frame: Option<Self>, scale: f32) {
-        let mut stored = NATIVE_COMMAND_BAR_ROUTE
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let generation = stored.generation.wrapping_add(1);
-        *stored = CommandBarRoute {
+    pub(super) fn publish_route(
+        route: &mut CommandBarRoute,
+        owns_input: bool,
+        frame: Option<Self>,
+        scale: f32,
+    ) {
+        let generation = route.generation.wrapping_add(1);
+        *route = CommandBarRoute {
             generation,
             owns_input,
             frame,
@@ -106,10 +106,21 @@ impl CommandBarWindowedFrame {
 #[derive(bevy::ecs::system::SystemParam)]
 struct CommandBarWindowedSync<'w, 's> {
     browsers: NonSend<'w, Browsers>,
+    frames: Option<Res<'w, WindowedPageFrames>>,
+    route: ResMut<'w, CommandBarRoute>,
     commands: Commands<'w, 's>,
 }
 
 impl CommandBarWindowedSync<'_, '_> {
+    fn publish_route(
+        &mut self,
+        owns_input: bool,
+        frame: Option<CommandBarWindowedFrame>,
+        scale: f32,
+    ) {
+        CommandBarWindowedFrame::publish_route(&mut self.route, owns_input, frame, scale);
+    }
+
     fn set_open(&mut self, entity: Entity, was_open: bool, open: bool) {
         if open && !was_open {
             self.commands.entity(entity).insert(CommandBarWindowedOpen);
@@ -133,19 +144,23 @@ impl CommandBarWindowedSync<'_, '_> {
         size_changed: bool,
     ) {
         let measured = native_size.map(|size| Vec2::new(size.shell_width, size.shell_height));
+        let bounds = self
+            .frames
+            .as_deref()
+            .and_then(WindowedPageFramesStore::bounds);
         let Some(frame) = CommandBarWindowedFrame::compute(
             window.resolution.physical_width() as f32,
             window.resolution.physical_height() as f32,
             scale,
             measured,
-            Host::windowed_page_bounds(),
+            bounds,
         ) else {
-            CommandBarWindowedFrame::publish_route(owns_input, None, scale);
+            self.publish_route(owns_input, None, scale);
             self.browsers.set_windowed_hidden(&entity, true);
             return;
         };
         if render_hidden {
-            CommandBarWindowedFrame::publish_route(owns_input, None, scale);
+            self.publish_route(owns_input, None, scale);
             if !owns_input {
                 self.browsers.set_windowed_focus(&entity, false);
             }
@@ -166,7 +181,7 @@ impl CommandBarWindowedSync<'_, '_> {
             self.set_open(entity, was_open, false);
             return;
         }
-        CommandBarWindowedFrame::publish_route(owns_input, Some(frame), scale);
+        self.publish_route(owns_input, Some(frame), scale);
         self.browsers.set_windowed_frame(
             &entity,
             frame.left_px,
@@ -229,11 +244,11 @@ fn sync_windowed(
         native_size,
     )) = modal_q.single()
     else {
-        CommandBarWindowedFrame::publish_route(false, None, 1.0);
+        sync.publish_route(false, None, 1.0);
         return;
     };
     if shown_inline {
-        CommandBarWindowedFrame::publish_route(false, None, 1.0);
+        sync.publish_route(false, None, 1.0);
         if is_windowed {
             sync.browsers.set_windowed_focus(&entity, false);
             sync.browsers.set_windowed_hidden(&entity, true);
@@ -246,7 +261,7 @@ fn sync_windowed(
     let owns_input = state.owns_input();
     let render_hidden = CommandBarWindowedFrame::should_render_hidden(node.display, *visibility);
     if !open && !render_hidden {
-        CommandBarWindowedFrame::publish_route(owns_input, None, 1.0);
+        sync.publish_route(owns_input, None, 1.0);
         if is_windowed {
             sync.browsers.set_windowed_focus(&entity, false);
             sync.browsers.set_windowed_hidden(&entity, true);
@@ -255,12 +270,12 @@ fn sync_windowed(
         return;
     }
     if !sync.browsers.has_browser(entity) {
-        CommandBarWindowedFrame::publish_route(owns_input, None, 1.0);
+        sync.publish_route(owns_input, None, 1.0);
         return;
     }
     let window_entity = host_window.map(|h| h.0).or(focused_window.entity());
     let Some(window) = window_entity.and_then(|entity| windows.get(entity).ok()) else {
-        CommandBarWindowedFrame::publish_route(owns_input, None, 1.0);
+        sync.publish_route(owns_input, None, 1.0);
         if is_windowed {
             sync.browsers.set_windowed_hidden(&entity, true);
         }
@@ -277,7 +292,7 @@ fn sync_windowed(
                 width_px: size.shell_width * scale,
                 height_px: size.shell_height * scale,
             });
-        CommandBarWindowedFrame::publish_route(owns_input, frame, scale);
+        sync.publish_route(owns_input, frame, scale);
         sync.set_open(entity, was_open, open);
         return;
     }
@@ -291,34 +306,4 @@ fn sync_windowed(
         native_size,
         native_size_changed.contains(entity),
     );
-}
-
-fn flush_pointer(
-    browsers: NonSend<Browsers>,
-    modal_q: Query<Entity, (With<WindowOverlay>, With<WebviewWindowed>, With<CommandBar>)>,
-) {
-    let Ok(entity) = modal_q.single() else {
-        return;
-    };
-    for event in Host::drain_command_bar_pointer_events() {
-        match event {
-            CommandBarPointerEvent::Move { position, buttons } => {
-                browsers.send_native_mouse_move(&entity, buttons, position, false);
-            }
-            CommandBarPointerEvent::Button {
-                position,
-                button,
-                released,
-            } => {
-                bevy::log::info!(
-                    ?entity,
-                    ?position,
-                    ?button,
-                    released,
-                    "command bar native pointer forwarded"
-                );
-                browsers.send_mouse_click(&entity, position, button, released);
-            }
-        }
-    }
 }

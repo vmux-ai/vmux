@@ -112,9 +112,8 @@ crates/product/vmux_browser/src/cef_bridge.rs|CefUiBridgePlugin|1
 crates/product/vmux_browser/src/host.rs|CefStartup|2
 crates/product/vmux_browser/src/host.rs|PageOpenResponse|1
 crates/product/vmux_browser/src/lib.rs|BrowserPlugin|1
-crates/product/vmux_browser/src/native_bridge.rs|NativeBridge|6
 crates/product/vmux_browser/src/page_life.rs|PageLifePlugin|1
-crates/product/vmux_browser/src/platform/macos.rs|Host|4
+crates/product/vmux_browser/src/platform/macos.rs|Host|1
 crates/product/vmux_mcp/src/protocol.rs|McpResponse|4
 crates/product/vmux_mcp/src/proxy.rs|BlockingRuntime|1
 crates/product/vmux_process/src/login_shell.rs|LoginShellEnvironment|11

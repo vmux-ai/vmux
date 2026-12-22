@@ -5,8 +5,9 @@ use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_page::{PagePlacement, SiblingOrder};
 
 use super::MacosBrowserPlugin;
-use super::embedder::{PageOutbox, PageWaker};
+use super::embedder::{PageOutbox, PageRenderDirty, PageRenderDirtySender, PageWaker};
 use super::presentation::{Placement, PresentationCompleted, SurfacePresentationPlugin};
+use super::renderer::PageRendererPlugin;
 use super::simulator_frame::{SimulatorFrame, SimulatorFrameRequest};
 use super::surface_state::{
     AppliedSurfacePresentation, CachedNativeFrame, SURFACE_SETTLE_TIMEOUT, SurfaceHistory,
@@ -599,4 +600,37 @@ fn simulator_frame_requests_use_the_documents_same_origin_host() {
         .unwrap()
         .is_some()
     );
+}
+
+#[test]
+fn page_waker_routes_dirty_entities_through_ecs_channel_with_dedup() {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        crate::native_focus::NativeFocusPlugin,
+        PageRendererPlugin,
+    ))
+    .add_message::<vmux_ecs::overlay::PopupDismissRequest>()
+    .init_non_send::<vmux_page::WryWebViews>();
+    app.world_mut().spawn(vmux_ecs::ResolvedColorScheme(
+        vmux_ecs::ResolvedScheme::Light,
+    ));
+    let page_a = app.world_mut().spawn_empty().id();
+    let page_b = app.world_mut().spawn_empty().id();
+    let dirty_sender = app.world().resource::<PageRenderDirtySender>().clone();
+    let root_waker = PageWaker::from_parts(None, Some(&dirty_sender));
+    let waker_a = root_waker.for_entity(page_a);
+    let waker_b = root_waker.for_entity(page_b);
+
+    vmux_page::Wake::wake(&waker_a);
+    vmux_page::Wake::wake(&waker_a);
+    vmux_page::Wake::wake(&waker_b);
+    app.update();
+
+    let messages = app
+        .world()
+        .resource::<bevy::ecs::message::Messages<PageRenderDirty>>();
+    let mut cursor = messages.get_cursor();
+    let drained: Vec<_> = cursor.read(messages).map(|dirty| dirty.0).collect();
+    assert_eq!(drained, vec![page_a, page_b]);
 }

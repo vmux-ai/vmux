@@ -4,9 +4,8 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS};
 use bevy_cef::core::prelude::{
-    BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers, Requester,
+    BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
 };
-use bevy_cef::prelude::BinIpcEventRawSender;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{PageMetadata, ResolvedColorScheme};
@@ -19,15 +18,12 @@ use vmux_page::{
 };
 
 use super::MacosUpdateSet;
-use super::embedder::PageEmbedder;
+use super::embedder::{PageEmbedder, PageEmbedderSources};
 use super::presentation::Placement;
 use super::renderer::{PageRenderer, PageSurfaceLifecycle};
 use crate::HostedPageLifecycle;
 use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use crate::page_discovery::{OpenScratch, PageClaims, WaitingReport};
-use crate::page_mailbox::{PageConsoleSender, PageLifecycleSender, PageMetadataSender};
-use crate::platform::favicon::FaviconProxySender;
-use crate::platform::map_tile::MapTileProxySender;
 use crate::present::WindowFrameQueries;
 
 type ReplacedSurfaceComponents = (
@@ -43,29 +39,44 @@ type ReplacedSurfaceComponents = (
     vmux_layout::hosted_page::SurfaceTransitionReady,
 );
 
-type InspectedWanted = (
-    Entity,
-    Option<HostedSurface>,
-    bool,
-    u64,
-    bool,
-    String,
-    bool,
-    bool,
-);
+struct InspectedSurface {
+    window_entity: Entity,
+    current: Option<HostedSurface>,
+    reactivating: bool,
+    baseline_navigation_revision: u64,
+    instance_changed: bool,
+    url: String,
+    blocked: bool,
+    is_warm_spare: bool,
+}
+
+#[derive(Message, Clone)]
+struct PendingSurfaceBuild {
+    entity: Entity,
+    registration: PageRegistration,
+    window_entity: Entity,
+    replacing: bool,
+    url: String,
+    blocked: bool,
+}
 
 pub(super) struct SurfaceOpenPlugin;
 
 impl Plugin for SurfaceOpenPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Clock>()
+            .add_message::<PendingSurfaceBuild>()
             .add_systems(
                 Update,
                 retire_released_surfaces.in_set(MacosUpdateSet::Retire),
             )
             .add_systems(
                 Update,
-                (open_wanted, bevy::ecs::schedule::ApplyDeferred)
+                (
+                    resolve_wanted,
+                    build_wanted,
+                    bevy::ecs::schedule::ApplyDeferred,
+                )
                     .chain()
                     .in_set(MacosUpdateSet::Open),
             );
@@ -109,33 +120,20 @@ trait SurfaceOpener {
         registration: PageRegistration,
         primary_window: Option<Entity>,
         claim_changed: bool,
-    ) -> Option<InspectedWanted>;
+    ) -> Option<InspectedSurface>;
 
-    #[allow(clippy::too_many_arguments)]
     fn reuse_hosted(
         &mut self,
         entity: Entity,
         registration: PageRegistration,
-        window_entity: Entity,
-        current: Option<&HostedSurface>,
+        inspected: &InspectedSurface,
         has_surface: bool,
-        reactivating: bool,
-        instance_changed: bool,
-        baseline_navigation_revision: u64,
-        url: &str,
-        blocked: bool,
     ) -> bool;
 
-    #[allow(clippy::too_many_arguments)]
     fn build_hosted(
         &mut self,
         embedder: &PageEmbedder,
-        entity: Entity,
-        registration: PageRegistration,
-        window_entity: Entity,
-        replacing: bool,
-        url: String,
-        blocked: bool,
+        build: PendingSurfaceBuild,
         appearance: Appearance,
     );
 }
@@ -147,7 +145,7 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
         registration: PageRegistration,
         primary_window: Option<Entity>,
         claim_changed: bool,
-    ) -> Option<InspectedWanted> {
+    ) -> Option<InspectedSurface> {
         let page = registration.page;
         let entities = self.state.p0();
         let Some(window_entity) = entities.host_window(entity).or(primary_window) else {
@@ -173,36 +171,32 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
         let blocked = candidate.contains::<vmux_layout::hosted_page::SurfaceBlocked>()
             || candidate.contains::<vmux_ecs::PageTransition>();
         let is_warm_spare = candidate.contains::<vmux_layout::warm_page::WarmPageSpare>();
-        Some((
+        Some(InspectedSurface {
             window_entity,
-            candidate.get::<HostedSurface>().cloned(),
+            current: candidate.get::<HostedSurface>().cloned(),
             reactivating,
             baseline_navigation_revision,
             instance_changed,
             url,
             blocked,
             is_warm_spare,
-        ))
+        })
     }
 
     fn reuse_hosted(
         &mut self,
         entity: Entity,
         registration: PageRegistration,
-        window_entity: Entity,
-        current: Option<&HostedSurface>,
+        inspected: &InspectedSurface,
         has_surface: bool,
-        reactivating: bool,
-        instance_changed: bool,
-        baseline_navigation_revision: u64,
-        url: &str,
-        blocked: bool,
     ) -> bool {
         let now = Duration::from_secs_f64(self.time.elapsed_secs_f64());
         let page = registration.page;
         let placement = registration.placement;
-        let Some(current) =
-            current.filter(|current| current.window == window_entity && has_surface)
+        let Some(current) = inspected
+            .current
+            .as_ref()
+            .filter(|current| current.window == inspected.window_entity && has_surface)
         else {
             return false;
         };
@@ -213,11 +207,12 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
         if !same_page && !same_document {
             return false;
         }
+        let url = inspected.url.as_str();
         let route_changed = current.url != url;
         let placement_changed = current.placement != placement;
         let fragment_only =
             same_page && route_changed && current.url.split('#').next() == url.split('#').next();
-        if fragment_only && !reactivating && !instance_changed {
+        if fragment_only && !inspected.reactivating && !inspected.instance_changed {
             self.state
                 .p1()
                 .0
@@ -225,7 +220,11 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
                 .get(&entity)
                 .expect("the page was just found")
                 .set_url(url);
-        } else if same_document || route_changed || reactivating || instance_changed {
+        } else if same_document
+            || route_changed
+            || inspected.reactivating
+            || inspected.instance_changed
+        {
             let instance = {
                 let entities = self.state.p0();
                 let Ok(candidate) = entities.get(entity) else {
@@ -239,7 +238,7 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
                 let Ok((mut route, mut interactive)) = webview_states.get_mut(entity) else {
                     return true;
                 };
-                if blocked {
+                if inspected.blocked {
                     *interactive = interactive.with_interactive(false);
                 }
                 let ipc_epoch = interactive.ipc_epoch;
@@ -258,15 +257,18 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
             } else {
                 info!("browser_platform: navigated {entity:?} to {}", page.url);
             }
-            if reactivating && let Ok(mut handoff) = self.state.p3().get_mut(entity) {
-                SurfaceHandoffMut(&mut handoff).begin_navigation(baseline_navigation_revision, now);
+            if inspected.reactivating
+                && let Ok(mut handoff) = self.state.p3().get_mut(entity)
+            {
+                SurfaceHandoffMut(&mut handoff)
+                    .begin_navigation(inspected.baseline_navigation_revision, now);
             }
         }
-        if same_document || route_changed || placement_changed || instance_changed {
+        if same_document || route_changed || placement_changed || inspected.instance_changed {
             self.commands.entity(entity).insert(HostedSurface {
                 placement,
                 page,
-                window: window_entity,
+                window: inspected.window_entity,
                 url: url.to_string(),
             });
         }
@@ -276,15 +278,13 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
     fn build_hosted(
         &mut self,
         embedder: &PageEmbedder,
-        entity: Entity,
-        registration: PageRegistration,
-        window_entity: Entity,
-        replacing: bool,
-        url: String,
-        blocked: bool,
+        build: PendingSurfaceBuild,
         appearance: Appearance,
     ) {
         let elapsed = Duration::from_secs_f64(self.time.elapsed_secs_f64());
+        let entity = build.entity;
+        let registration = build.registration;
+        let window_entity = build.window_entity;
         let page = registration.page;
         let placement = registration.placement;
         let bounds = wry::Rect {
@@ -307,10 +307,10 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
                 WryWebViewBuilder {
                     page,
                     bounds,
-                    embed: embedder.embed(entity, &url, generation),
+                    embed: embedder.embed(entity, &build.url, generation),
                     instance,
                     appearance,
-                    interactive: !blocked,
+                    interactive: !build.blocked,
                 }
                 .build(&**window),
             )
@@ -322,12 +322,12 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
                     .report_waiting("primary window has no winit window yet");
             }
             Some(Ok((surface, mut webview_state))) => {
-                if replacing {
+                if build.replacing {
                     self.commands
                         .entity(entity)
                         .remove::<ReplacedSurfaceComponents>();
                 }
-                webview_state.interactive.sync_pending |= blocked;
+                webview_state.interactive.sync_pending |= build.blocked;
                 let ipc_epoch = webview_state.interactive.ipc_epoch;
                 let navigation_revision = surface.navigation_revision();
                 if Placement::paints_in_front(placement) {
@@ -347,7 +347,7 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
                         placement,
                         page,
                         window: window_entity,
-                        url,
+                        url: build.url,
                     },
                     HostedSurfaceGeneration(generation),
                     HostedPageLifecycle::default(),
@@ -372,54 +372,20 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
     }
 }
 
-fn open_wanted(
+fn resolve_wanted(
     mut open: SurfaceOpenContext,
-    requester: Option<Res<Requester>>,
-    bin_ipc: Option<Res<BinIpcEventRawSender>>,
-    favicon: Option<Res<FaviconProxySender>>,
-    map_tile: Option<Res<MapTileProxySender>>,
     frame_queries: WindowFrameQueries,
     primary_windows: Query<Entity, With<PrimaryWindow>>,
-    metadata_sender: Query<&PageMetadataSender>,
-    lifecycle_sender: Query<&PageLifecycleSender>,
-    console_sender: Query<&PageConsoleSender>,
-    appearance: Single<&ResolvedColorScheme>,
+    mut pending: MessageWriter<PendingSurfaceBuild>,
 ) {
     if open.scratch.discovery.wanted.is_empty() {
         return;
     }
     let primary_window = primary_windows.iter().next();
-    let embedder = match PageEmbedder::load(
-        requester.as_deref(),
-        bin_ipc.as_deref(),
-        favicon.as_deref(),
-        map_tile.as_deref(),
-        metadata_sender.single().ok(),
-        lifecycle_sender.single().ok(),
-        console_sender.single().ok(),
-        open.proxy.as_deref(),
-    ) {
-        Ok(embedder) => embedder,
-        Err(reason) => {
-            open.scratch.discovery.retry_wanted();
-            open.scratch.report_waiting(reason);
-            return;
-        }
-    };
-    let appearance = PageRenderer::appearance(appearance.0);
     let mut wanted = std::mem::take(&mut open.scratch.discovery.wanted);
     for (entity, registration, _, claim_changed) in wanted.drain(..) {
-        let placement = registration.placement;
-        let Some((
-            window_entity,
-            current,
-            reactivating,
-            baseline_navigation_revision,
-            instance_changed,
-            url,
-            blocked,
-            is_warm_spare,
-        )) = open.inspect_wanted(entity, registration, primary_window, claim_changed)
+        let Some(inspected) =
+            open.inspect_wanted(entity, registration, primary_window, claim_changed)
         else {
             continue;
         };
@@ -428,35 +394,51 @@ fn open_wanted(
             frame_queries.presentation(entity),
             PresentationLayer::Current | PresentationLayer::Incoming
         );
-        if !has_surface && placement == PagePlacement::Pane && !page_active && !is_warm_spare {
+        if !has_surface
+            && registration.placement == PagePlacement::Pane
+            && !page_active
+            && !inspected.is_warm_spare
+        {
             continue;
         }
-        if open.reuse_hosted(
-            entity,
-            registration,
-            window_entity,
-            current.as_ref(),
-            has_surface,
-            reactivating,
-            instance_changed,
-            baseline_navigation_revision,
-            &url,
-            blocked,
-        ) {
+        if open.reuse_hosted(entity, registration, &inspected, has_surface) {
             continue;
         }
-        open.build_hosted(
-            &embedder,
+        pending.write(PendingSurfaceBuild {
             entity,
             registration,
-            window_entity,
-            current.is_some(),
-            url,
-            blocked,
-            appearance,
-        );
+            window_entity: inspected.window_entity,
+            replacing: inspected.current.is_some(),
+            url: inspected.url,
+            blocked: inspected.blocked,
+        });
     }
     open.scratch.discovery.wanted = wanted;
+}
+
+fn build_wanted(
+    mut open: SurfaceOpenContext,
+    embedder: PageEmbedderSources,
+    appearance: Single<&ResolvedColorScheme>,
+    mut pending: MessageReader<PendingSurfaceBuild>,
+) {
+    if pending.is_empty() {
+        return;
+    }
+    let embedder = match embedder.load(open.proxy.as_deref()) {
+        Ok(embedder) => embedder,
+        Err(reason) => {
+            for build in pending.read() {
+                open.scratch.discovery.retry(build.entity);
+            }
+            open.scratch.report_waiting(reason);
+            return;
+        }
+    };
+    let appearance = PageRenderer::appearance(appearance.0);
+    for build in pending.read() {
+        open.build_hosted(&embedder, build.clone(), appearance);
+    }
 }
 
 fn retire_released_surfaces(
