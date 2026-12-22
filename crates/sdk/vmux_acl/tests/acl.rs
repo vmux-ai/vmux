@@ -845,3 +845,137 @@ fn audit_event_emitted_automatically_and_manifest_roundtrips_ron_and_json() {
         }
     );
 }
+
+#[test]
+fn canonical_origin_default_ports_ipv6_and_malformed_rejection() {
+    let mut app = build_app();
+    register_grant(
+        &mut app,
+        CapabilityGrant {
+            id: "net-allow-web".into(),
+            windows: vec![WindowPattern::Any],
+            origins: vec![OriginPattern::Any],
+            network: NetworkScope {
+                allow_origins: vec![
+                    OriginPattern::Scheme("https".into()),
+                    OriginPattern::Scheme("http".into()),
+                ],
+                deny_origins: vec![],
+            },
+            ..Default::default()
+        },
+    );
+    register_grant(
+        &mut app,
+        CapabilityGrant {
+            id: "net-deny-internal".into(),
+            windows: vec![WindowPattern::Any],
+            origins: vec![OriginPattern::Any],
+            network: NetworkScope {
+                allow_origins: vec![],
+                deny_origins: vec![
+                    OriginPattern::Exact("https://blocked.internal".into()),
+                    OriginPattern::Exact("http://blocked.internal".into()),
+                    OriginPattern::Exact("https://[::1]".into()),
+                ],
+            },
+            ..Default::default()
+        },
+    );
+    register_grant(
+        &mut app,
+        CapabilityGrant {
+            id: "subject-internal".into(),
+            windows: vec![WindowPattern::Exact("main".into())],
+            origins: vec![
+                OriginPattern::Exact("https://app.internal".into()),
+                OriginPattern::Exact("http://app.internal".into()),
+            ],
+            ipc: IpcScope {
+                allow_events: vec!["app.ping".into()],
+                deny_events: vec![],
+            },
+            ..Default::default()
+        },
+    );
+
+    let ctx = subject("browser", "vmux://browser");
+    for denied in [
+        "https://blocked.internal",
+        "https://blocked.internal:443",
+        "HTTPS://BLOCKED.INTERNAL:443/",
+        "http://blocked.internal",
+        "http://blocked.internal:80",
+        "https://[::1]:443",
+        "https://[0:0:0:0:0:0:0:1]:443/",
+    ] {
+        assert_eq!(
+            check_network(&mut app, ctx.clone(), denied),
+            AclDecision::Denied {
+                reason: DenialReason::ExplicitlyDenied
+            },
+            "expected explicit deny for {denied}"
+        );
+    }
+
+    for distinct in [
+        "https://blocked.internal:444",
+        "http://blocked.internal:81",
+        "https://[::1]:444",
+    ] {
+        assert_eq!(
+            check_network(&mut app, ctx.clone(), distinct),
+            AclDecision::Allowed {
+                matched_grant: "net-allow-web".into()
+            },
+            "expected distinct non-default port to remain allowed for {distinct}"
+        );
+    }
+
+    for malformed in [
+        "https://blocked.internal:99999",
+        "https://blocked.internal:",
+        "https://blocked.internal:abc",
+        "https://blocked.internal/extra",
+        "https://blocked.internal//",
+        "https://user@blocked.internal",
+        "https://[not-ipv6]:443",
+        "blocked.internal",
+    ] {
+        assert_eq!(
+            check_network(&mut app, ctx.clone(), malformed),
+            AclDecision::Denied {
+                reason: DenialReason::NoMatchingGrant
+            },
+            "expected malformed origin rejection for {malformed}"
+        );
+    }
+
+    for matching_subject in [
+        "https://app.internal",
+        "https://app.internal:443",
+        "HTTPS://APP.INTERNAL:443/",
+        "http://app.internal:80",
+    ] {
+        assert_eq!(
+            check_ipc(&mut app, subject("main", matching_subject), "app.ping"),
+            AclDecision::Allowed {
+                matched_grant: "subject-internal".into()
+            },
+            "expected subject match for {matching_subject}"
+        );
+    }
+    for non_matching_subject in [
+        "https://app.internal:444",
+        "http://app.internal:81",
+        "https://app.internal/path",
+    ] {
+        assert_eq!(
+            check_ipc(&mut app, subject("main", non_matching_subject), "app.ping"),
+            AclDecision::Denied {
+                reason: DenialReason::NoMatchingGrant
+            },
+            "expected subject mismatch for {non_matching_subject}"
+        );
+    }
+}

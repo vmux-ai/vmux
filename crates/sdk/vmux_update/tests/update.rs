@@ -444,44 +444,57 @@ fn tampered_payload_bad_sha256_and_bad_or_legacy_signature_emit_verification_fai
     let cases = [
         (
             "tampered_payload_against_original_hash",
+            SHA256_TEST_LOWER,
             b"Test".to_vec(),
             SHA256_TEST_LOWER.to_string(),
             MINISIGN_PREHASED_SIG_FOR_TEST.to_string(),
         ),
         (
             "tampered_payload_with_recomputed_hash_fails_minisign",
+            SHA256_CAPITAL_TEST_LOWER,
             b"Test".to_vec(),
             SHA256_CAPITAL_TEST_LOWER.to_string(),
             MINISIGN_PREHASED_SIG_FOR_TEST.to_string(),
         ),
         (
             "uppercase_sha256_rejected",
+            SHA256_TEST_LOWER,
             b"test".to_vec(),
             SHA256_TEST_LOWER.to_uppercase(),
             MINISIGN_PREHASED_SIG_FOR_TEST.to_string(),
         ),
         (
             "short_sha256_rejected",
+            SHA256_TEST_LOWER,
             b"test".to_vec(),
             "9f86d081".to_string(),
             MINISIGN_PREHASED_SIG_FOR_TEST.to_string(),
         ),
         (
             "malformed_signature_rejected",
+            SHA256_TEST_LOWER,
             b"test".to_vec(),
             SHA256_TEST_LOWER.to_string(),
             "not-a-valid-minisign-signature".to_string(),
         ),
         (
             "legacy_non_prehashed_signature_rejected",
+            SHA256_TEST_LOWER,
             b"test".to_vec(),
             SHA256_TEST_LOWER.to_string(),
             MINISIGN_LEGACY_SIG_FOR_TEST.to_string(),
         ),
     ];
 
-    for (label, payload, expected_sha256, signature) in cases {
+    for (label, manifest_sha256, payload, expected_sha256, signature) in cases {
         let mut app = test_app(default_config());
+        let mut artifact = sample_artifact("https://cdn.example.com/app.tar.gz");
+        artifact.sha256 = manifest_sha256.to_string();
+        app.world_mut().write_message(UpdateManifestReceived {
+            manifest: sample_manifest("1.2.0", UpdateChannel::Stable, "macos-aarch64", artifact),
+        });
+        app.update();
+
         app.world_mut().write_message(VerifyStagedArtifactRequest {
             payload,
             expected_sha256,
@@ -498,4 +511,103 @@ fn tampered_payload_bad_sha256_and_bad_or_legacy_signature_emit_verification_fai
         assert!(out.observed_verified.is_empty(), "case={label}");
         assert_eq!(out.verify_failed.len(), 1, "case={label}");
     }
+}
+
+#[test]
+fn verification_requires_selected_update_and_rejects_artifact_substitution() {
+    let mut no_selection_app = test_app(default_config());
+    no_selection_app
+        .world_mut()
+        .write_message(VerifyStagedArtifactRequest {
+            payload: b"test".to_vec(),
+            expected_sha256: SHA256_TEST_LOWER.to_string(),
+            signature: MINISIGN_PREHASED_SIG_FOR_TEST.to_string(),
+        });
+    no_selection_app.update();
+
+    let state = no_selection_app.world().resource::<UpdateState>();
+    assert_eq!(state.phase, UpdatePhase::Failed);
+    assert!(
+        state
+            .last_error
+            .as_deref()
+            .is_some_and(|msg| msg.contains("selected"))
+    );
+    let out = no_selection_app.world().resource::<RecordedOutputs>();
+    assert!(out.verified.is_empty());
+    assert!(out.observed_verified.is_empty());
+    assert_eq!(out.verify_failed.len(), 1);
+
+    let mut substituted_app = test_app(default_config());
+    let mut selected_artifact = sample_artifact("https://cdn.example.com/app-2.0.0.tar.gz");
+    selected_artifact.sha256 = SHA256_CAPITAL_TEST_LOWER.to_string();
+    substituted_app
+        .world_mut()
+        .write_message(UpdateManifestReceived {
+            manifest: sample_manifest(
+                "2.0.0",
+                UpdateChannel::Stable,
+                "macos-aarch64",
+                selected_artifact,
+            ),
+        });
+    substituted_app.update();
+
+    substituted_app
+        .world_mut()
+        .write_message(VerifyStagedArtifactRequest {
+            payload: b"test".to_vec(),
+            expected_sha256: SHA256_TEST_LOWER.to_string(),
+            signature: MINISIGN_PREHASED_SIG_FOR_TEST.to_string(),
+        });
+    substituted_app.update();
+
+    let state = substituted_app.world().resource::<UpdateState>();
+    assert_eq!(state.phase, UpdatePhase::Failed);
+    assert!(
+        state
+            .last_error
+            .as_deref()
+            .is_some_and(|msg| msg.contains("2.0.0"))
+    );
+    let out = substituted_app.world().resource::<RecordedOutputs>();
+    assert!(out.verified.is_empty());
+    assert!(out.observed_verified.is_empty());
+    assert_eq!(out.verify_failed.len(), 1);
+
+    let mut matching_app = test_app(default_config());
+    matching_app
+        .world_mut()
+        .write_message(UpdateManifestReceived {
+            manifest: sample_manifest(
+                "2.1.0",
+                UpdateChannel::Stable,
+                "macos-aarch64",
+                sample_artifact("https://cdn.example.com/app-2.1.0.tar.gz"),
+            ),
+        });
+    matching_app.update();
+
+    matching_app
+        .world_mut()
+        .write_message(VerifyStagedArtifactRequest {
+            payload: b"test".to_vec(),
+            expected_sha256: SHA256_TEST_LOWER.to_string(),
+            signature: MINISIGN_PREHASED_SIG_FOR_TEST.to_string(),
+        });
+    matching_app.update();
+
+    let state = matching_app.world().resource::<UpdateState>();
+    assert_eq!(state.phase, UpdatePhase::Verified);
+    assert_eq!(state.last_error, None);
+    let out = matching_app.world().resource::<RecordedOutputs>();
+    assert_eq!(
+        out.verified,
+        vec![UpdateArtifactVerified {
+            version: "2.1.0".to_string(),
+            sha256: SHA256_TEST_LOWER.to_string(),
+        }]
+    );
+    assert_eq!(out.observed_verified, out.verified);
+    assert!(out.verify_failed.is_empty());
 }

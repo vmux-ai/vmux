@@ -467,3 +467,42 @@ fn consent_gating_only_emits_upload_requests_under_opt_in_upload() {
         }]
     );
 }
+
+#[test]
+fn same_second_fallback_report_ids_are_distinct_and_do_not_overwrite() {
+    let temp = TempDir::new().unwrap();
+    let mut app = test_app(temp.path(), 8, CrashConsent::LocalOnly);
+
+    app.world_mut().write_message(WriteCrashReportRequest {
+        report: sample_report("", "first crash in same second", 1_700_000_999),
+    });
+    wait_until(&mut app, |app| {
+        app.world().resource::<RecordedEvents>().persisted.len() == 1
+    });
+
+    app.world_mut().write_message(WriteCrashReportRequest {
+        report: sample_report("", "second crash in same second", 1_700_000_999),
+    });
+    wait_until(&mut app, |app| {
+        app.world().resource::<RecordedEvents>().persisted.len() == 2
+    });
+
+    let persisted = app.world().resource::<RecordedEvents>().persisted.clone();
+    assert_eq!(persisted.len(), 2);
+    assert_ne!(persisted[0].report_id, persisted[1].report_id);
+    assert_ne!(persisted[0].path, persisted[1].path);
+    assert!(persisted[0].path.is_file());
+    assert!(persisted[1].path.is_file());
+
+    let first: CrashReport =
+        serde_json::from_str(&std::fs::read_to_string(&persisted[0].path).unwrap()).unwrap();
+    let second: CrashReport =
+        serde_json::from_str(&std::fs::read_to_string(&persisted[1].path).unwrap()).unwrap();
+    assert_eq!(first.message, "first crash in same second");
+    assert_eq!(second.message, "second crash in same second");
+    assert_eq!(first.report_id, persisted[0].report_id);
+    assert_eq!(second.report_id, persisted[1].report_id);
+
+    let pending = app.world().resource::<PendingCrashReports>();
+    assert_eq!(pending.reports.len(), 2);
+}

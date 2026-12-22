@@ -26,6 +26,9 @@ pub enum CrashSet {
     Apply,
 }
 
+#[derive(Resource, Default)]
+struct CrashReportSequence(u64);
+
 pub struct CrashPlugin;
 
 impl Plugin for CrashPlugin {
@@ -36,6 +39,7 @@ impl Plugin for CrashPlugin {
             .init_resource::<CrashReportFormat>()
             .init_resource::<BreadcrumbRing>()
             .init_resource::<PendingCrashReports>()
+            .init_resource::<CrashReportSequence>()
             .add_message::<RecordBreadcrumbRequest>()
             .add_message::<ScanCrashReportsRequest>()
             .add_message::<CrashReportsDiscovered>()
@@ -101,6 +105,7 @@ fn dispatch_write(
     format: Res<CrashReportFormat>,
     ring: Res<BreadcrumbRing>,
     clock: Res<Clock>,
+    mut sequence: ResMut<CrashReportSequence>,
     mut commands: Commands,
 ) {
     let now_secs = u64::try_from(clock.unix_millis().max(0)).unwrap_or(0) / 1_000;
@@ -128,7 +133,8 @@ fn dispatch_write(
             report.breadcrumbs = ring.entries.iter().cloned().collect();
         }
         if report.report_id.is_empty() {
-            report.report_id = format!("report-{}", report.timestamp_unix_secs);
+            sequence.0 = sequence.0.wrapping_add(1);
+            report.report_id = format!("report-{}-{}", report.timestamp_unix_secs, sequence.0);
         }
         commands.spawn((
             OperationBundle::named("crash-write"),

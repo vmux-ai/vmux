@@ -1,3 +1,4 @@
+use std::net::Ipv6Addr;
 use std::path::{Component, Path, PathBuf};
 
 use crate::policy::{
@@ -92,64 +93,79 @@ impl OriginMatcher<'_> {
     }
 
     pub(crate) fn matches(&self, pattern: &OriginPattern) -> bool {
+        let Some(actual) = self.canonical_origin() else {
+            return false;
+        };
         match pattern {
-            OriginPattern::Exact(expected) => {
-                let actual = self.0.trim().trim_end_matches('/');
-                let target = expected.trim().trim_end_matches('/');
-                !actual.is_empty() && actual.eq_ignore_ascii_case(target)
+            OriginPattern::Exact(expected) => OriginMatcher(expected)
+                .canonical_origin()
+                .is_some_and(|target| actual == target),
+            OriginPattern::Scheme(expected) => PatternMatcher(expected)
+                .normalized_scheme()
+                .is_some_and(|target| actual.0.eq_ignore_ascii_case(target)),
+            OriginPattern::Localhost => {
+                matches!(actual.1.as_str(), "localhost" | "127.0.0.1" | "[::1]")
             }
-            OriginPattern::Scheme(expected) => self.matches_scheme(expected),
-            OriginPattern::Localhost => self.is_localhost(),
-            OriginPattern::Any => !self.0.trim().is_empty(),
+            OriginPattern::Any => true,
         }
     }
 
-    fn matches_scheme(&self, expected: &str) -> bool {
-        let Some(target) = PatternMatcher(expected).normalized_scheme() else {
-            return false;
-        };
-        let Some((scheme, rest)) = self.0.trim().split_once(':') else {
-            return false;
-        };
-        if rest.is_empty() {
-            return false;
+    fn canonical_origin(&self) -> Option<(String, String, Option<u16>)> {
+        let trimmed = self.0.trim();
+        if trimmed.is_empty()
+            || trimmed
+                .bytes()
+                .any(|byte| byte.is_ascii_whitespace() || byte.is_ascii_control())
+        {
+            return None;
         }
-        PatternMatcher(scheme)
-            .normalized_scheme()
-            .is_some_and(|actual| actual.eq_ignore_ascii_case(target))
-    }
-
-    fn is_localhost(&self) -> bool {
-        let Some((scheme, rest)) = self.0.trim().split_once("://") else {
-            return false;
-        };
-        if PatternMatcher(scheme).normalized_scheme().is_none() {
-            return false;
+        let (scheme_raw, rest) = trimmed.split_once("://")?;
+        let mut scheme_chars = scheme_raw.chars();
+        if !scheme_chars.next()?.is_ascii_alphabetic()
+            || !scheme_chars.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.'))
+        {
+            return None;
         }
-        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-        if authority.is_empty() || authority.contains('@') {
-            return false;
+        let scheme = scheme_raw.to_ascii_lowercase();
+        let authority = rest.strip_suffix('/').unwrap_or(rest);
+        if authority.is_empty() || authority.contains(['/', '?', '#', '@', '\\']) {
+            return None;
         }
-        if let Some(after_bracket) = authority.strip_prefix('[') {
-            let Some((host, remainder)) = after_bracket.split_once(']') else {
-                return false;
+        let (host, explicit_port) = if let Some(after_bracket) = authority.strip_prefix('[') {
+            let (host_raw, remainder) = after_bracket.split_once(']')?;
+            let addr: Ipv6Addr = host_raw.parse().ok()?;
+            let port = if remainder.is_empty() {
+                None
+            } else {
+                Some(Self::parse_port(remainder.strip_prefix(':')?)?)
             };
-            let port_ok = remainder.is_empty()
-                || remainder.strip_prefix(':').is_some_and(|port| {
-                    !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())
-                });
-            return port_ok && host == "::1";
-        }
-        let host = match authority.split_once(':') {
-            Some((host, port)) => {
-                if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
-                    return false;
-                }
-                host
+            (format!("[{addr}]"), port)
+        } else {
+            if authority.contains(['[', ']']) {
+                return None;
             }
-            None => authority,
+            let (host_raw, port) = match authority.split_once(':') {
+                Some((host_raw, port_raw)) => (host_raw, Some(Self::parse_port(port_raw)?)),
+                None => (authority, None),
+            };
+            if host_raw.is_empty() || host_raw.contains(':') {
+                return None;
+            }
+            (host_raw.to_ascii_lowercase(), port)
         };
-        host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1"
+        let default_port = match scheme.as_str() {
+            "http" | "ws" => Some(80),
+            "https" | "wss" => Some(443),
+            _ => None,
+        };
+        Some((scheme, host, explicit_port.or(default_port)))
+    }
+
+    fn parse_port(raw: &str) -> Option<u16> {
+        if raw.is_empty() || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        raw.parse::<u16>().ok()
     }
 }
 
