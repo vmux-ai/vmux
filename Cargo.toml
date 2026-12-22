@@ -105,6 +105,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rcgen = "0.14"
 ring = "0.17"
 syntect = { version = "5", default-features = false, features = ["parsing", "dump-load", "regex-fancy"] }
+vmux_autostart = { version = "=0.0.35", path = "crates/sdk/vmux_autostart" }
 
 [profile.dev]
 opt-level = 1

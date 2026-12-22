@@ -10461,6 +10461,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_autostart"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "serde",
+ "tempfile",
+ "vmux_path",
+]
+
+[[package]]
 name = "vmux_bookmark"
 version = "0.0.35"
 dependencies = [
