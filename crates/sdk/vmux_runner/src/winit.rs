@@ -43,7 +43,18 @@ fn bind(
 }
 
 #[derive(Default)]
-pub struct WinitWake(Option<EventLoopProxy<WinitUserEvent>>);
+struct WakeOnDrop(Option<EventLoopProxy<WinitUserEvent>>);
+
+impl Drop for WakeOnDrop {
+    fn drop(&mut self) {
+        if let Some(proxy) = &self.0 {
+            let _ = proxy.send_event(WinitUserEvent::WakeUp);
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct WinitWake(WakeOnDrop);
 
 impl WinitWake {
     pub fn waker(proxy: Option<&EventLoopProxyWrapper>) -> Waker {
@@ -55,11 +66,11 @@ impl WinitWake {
     }
 
     pub fn beside(proxy: Option<&EventLoopProxyWrapper>) -> Self {
-        Self(proxy.map(|proxy| (**proxy).clone()))
+        Self(WakeOnDrop(proxy.map(|proxy| (**proxy).clone())))
     }
 
     pub fn now(&self) {
-        let Some(proxy) = &self.0 else {
+        let Some(proxy) = &self.0.0 else {
             return;
         };
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
@@ -72,12 +83,6 @@ impl std::task::Wake for WinitWake {
     }
 
     fn wake_by_ref(self: &Arc<Self>) {
-        self.now();
-    }
-}
-
-impl Drop for WinitWake {
-    fn drop(&mut self) {
         self.now();
     }
 }

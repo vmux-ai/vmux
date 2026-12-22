@@ -260,11 +260,11 @@ fn rejects_client_selected_context_authority() {
 #[test]
 fn connection_counter_enforces_limit() {
     let counter = Arc::new(AtomicUsize::new(0));
-    let first = CounterGuard::try_acquire(&counter, 1).unwrap();
+    let first = CounterGuard::new(&counter, 1).unwrap();
 
-    assert!(CounterGuard::try_acquire(&counter, 1).is_none());
+    assert!(CounterGuard::new(&counter, 1).is_none());
     drop(first);
-    assert!(CounterGuard::try_acquire(&counter, 1).is_some());
+    assert!(CounterGuard::new(&counter, 1).is_some());
 }
 
 #[test]

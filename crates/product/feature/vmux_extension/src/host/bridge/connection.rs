@@ -147,13 +147,13 @@ impl BridgeAcceptLoop {
             loop {
                 match listener.accept_connection() {
                     Ok((stream, _)) => {
-                        let Some(active_permit) = CounterGuard::try_acquire(
+                        let Some(active_permit) = CounterGuard::new(
                             &active_connections,
                             ExtensionBridgeServer::MAX_CONNECTIONS,
                         ) else {
                             continue;
                         };
-                        let Some(unauthenticated_permit) = CounterGuard::try_acquire(
+                        let Some(unauthenticated_permit) = CounterGuard::new(
                             &unauthenticated_connections,
                             ExtensionBridgeServer::MAX_UNAUTHENTICATED_CONNECTIONS,
                         ) else {
@@ -211,7 +211,7 @@ pub(super) struct CounterGuard {
 }
 
 impl CounterGuard {
-    pub(super) fn try_acquire(counter: &Arc<AtomicUsize>, limit: usize) -> Option<Self> {
+    pub(super) fn new(counter: &Arc<AtomicUsize>, limit: usize) -> Option<Self> {
         counter
             .try_update(Ordering::AcqRel, Ordering::Acquire, |c| {
                 (c < limit).then_some(c + 1)

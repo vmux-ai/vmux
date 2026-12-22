@@ -14,10 +14,10 @@ pub(crate) struct Host;
 impl TransportPlatform for Host {
     fn code_requirement(path: &Path) -> io::Result<String> {
         let path = std::fs::canonicalize(path)?;
-        let url = Object::url(&path)?;
+        let url = Object::try_from(path.as_path())?;
         let mut pointer = std::ptr::null();
         let status = unsafe { SecStaticCodeCreateWithPath(url.0, 0, &mut pointer) };
-        let code = Object::status(status, pointer)?;
+        let code = Object::new(status, pointer)?;
         let status = unsafe { SecStaticCodeCheckValidity(code.0, 0, std::ptr::null()) };
         if status != 0 {
             return Err(io::Error::other(format!(
@@ -26,10 +26,10 @@ impl TransportPlatform for Host {
         }
         let mut pointer = std::ptr::null();
         let status = unsafe { SecCodeCopyDesignatedRequirement(code.0, 0, &mut pointer) };
-        let requirement = Object::status(status, pointer)?;
+        let requirement = Object::new(status, pointer)?;
         let mut pointer = std::ptr::null();
         let status = unsafe { SecRequirementCopyString(requirement.0, 0, &mut pointer) };
-        Object::status(status, pointer)?.text()
+        String::try_from(Object::new(status, pointer)?)
     }
 
     fn verify_peer_code(stream: &UnixStream, requirement: &str) -> io::Result<bool> {
@@ -53,18 +53,18 @@ impl TransportPlatform for Host {
         let bytes = unsafe {
             std::slice::from_raw_parts(token.as_ptr().cast::<u8>(), std::mem::size_of_val(&token))
         };
-        let audit = Object::data(bytes)?;
+        let audit = Object::try_from(bytes)?;
         let key = unsafe { kSecGuestAttributeAudit };
-        let attributes = Object::dictionary(key, audit.0)?;
+        let attributes = Object::try_from((key, audit.0))?;
         let mut pointer = std::ptr::null();
         let status = unsafe {
             SecCodeCopyGuestWithAttributes(std::ptr::null(), attributes.0, 0, &mut pointer)
         };
-        let guest = Object::status(status, pointer)?;
-        let text = Object::string(requirement)?;
+        let guest = Object::new(status, pointer)?;
+        let text = Object::try_from(requirement)?;
         let mut pointer = std::ptr::null();
         let status = unsafe { SecRequirementCreateWithString(text.0, 0, &mut pointer) };
-        let requirement = Object::status(status, pointer)?;
+        let requirement = Object::new(status, pointer)?;
         Ok(unsafe { SecCodeCheckValidity(guest.0, 0, requirement.0) } == 0)
     }
 
@@ -76,7 +76,7 @@ impl TransportPlatform for Host {
 struct Object(NativeRef);
 
 impl Object {
-    fn status(status: i32, pointer: NativeRef) -> io::Result<Self> {
+    fn new(status: i32, pointer: NativeRef) -> io::Result<Self> {
         if status != 0 || pointer.is_null() {
             return Err(io::Error::other(format!(
                 "native signing operation failed: {status}"
@@ -84,8 +84,12 @@ impl Object {
         }
         Ok(Self(pointer))
     }
+}
 
-    fn url(path: &Path) -> io::Result<Self> {
+impl TryFrom<&Path> for Object {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
         let bytes = path.as_os_str().as_encoded_bytes();
         let pointer = unsafe {
             CFURLCreateFromFileSystemRepresentation(
@@ -95,10 +99,14 @@ impl Object {
                 false,
             )
         };
-        Self::status(0, pointer)
+        Self::new(0, pointer)
     }
+}
 
-    fn string(text: &str) -> io::Result<Self> {
+impl TryFrom<&str> for Object {
+    type Error = io::Error;
+
+    fn try_from(text: &str) -> io::Result<Self> {
         let pointer = unsafe {
             CFStringCreateWithBytes(
                 std::ptr::null(),
@@ -108,16 +116,24 @@ impl Object {
                 false,
             )
         };
-        Self::status(0, pointer)
+        Self::new(0, pointer)
     }
+}
 
-    fn data(bytes: &[u8]) -> io::Result<Self> {
+impl TryFrom<&[u8]> for Object {
+    type Error = io::Error;
+
+    fn try_from(bytes: &[u8]) -> io::Result<Self> {
         let pointer =
             unsafe { CFDataCreate(std::ptr::null(), bytes.as_ptr(), bytes.len() as isize) };
-        Self::status(0, pointer)
+        Self::new(0, pointer)
     }
+}
 
-    fn dictionary(key: NativeRef, value: NativeRef) -> io::Result<Self> {
+impl TryFrom<(NativeRef, NativeRef)> for Object {
+    type Error = io::Error;
+
+    fn try_from((key, value): (NativeRef, NativeRef)) -> io::Result<Self> {
         let pointer = unsafe {
             CFDictionaryCreate(
                 std::ptr::null(),
@@ -128,11 +144,15 @@ impl Object {
                 std::ptr::null(),
             )
         };
-        Self::status(0, pointer)
+        Self::new(0, pointer)
     }
+}
 
-    fn text(&self) -> io::Result<String> {
-        let length = unsafe { CFStringGetLength(self.0) };
+impl TryFrom<Object> for String {
+    type Error = io::Error;
+
+    fn try_from(object: Object) -> io::Result<Self> {
+        let length = unsafe { CFStringGetLength(object.0) };
         let maximum = unsafe { CFStringGetMaximumSizeForEncoding(length, 0x08000100) };
         if !(0..=65535).contains(&maximum) {
             return Err(io::Error::other("signing requirement exceeds native bound"));
@@ -140,7 +160,7 @@ impl Object {
         let mut bytes = vec![0u8; maximum as usize + 1];
         if !unsafe {
             CFStringGetCString(
-                self.0,
+                object.0,
                 bytes.as_mut_ptr().cast(),
                 bytes.len() as isize,
                 0x08000100,

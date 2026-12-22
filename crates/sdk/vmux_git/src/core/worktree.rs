@@ -55,12 +55,16 @@ impl TryFrom<&Path> for CheckoutInfo {
     }
 }
 
-struct RepositoryWorktreeLock(File);
+struct WorktreeFileLockGuard(File);
 
-impl Drop for RepositoryWorktreeLock {
+impl Drop for WorktreeFileLockGuard {
     fn drop(&mut self) {
         Host::unlock_worktree_file(&self.0);
     }
+}
+
+struct RepositoryWorktreeLock {
+    _guard: WorktreeFileLockGuard,
 }
 
 impl RepositoryWorktreeLock {
@@ -68,7 +72,9 @@ impl RepositoryWorktreeLock {
         let path = CheckoutInfo::try_from(root)?
             .common_dir
             .join("vmux-worktrees.lock");
-        Ok(Self(Host::open_worktree_lock(&path)?))
+        Ok(Self {
+            _guard: WorktreeFileLockGuard(Host::open_worktree_lock(&path)?),
+        })
     }
 }
 

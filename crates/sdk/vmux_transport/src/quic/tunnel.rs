@@ -9,16 +9,19 @@ use quinn::udp::{RecvMeta, Transmit};
 use quinn::{AsyncUdpSocket, UdpPoller};
 
 #[derive(Debug)]
+struct PumpAbortGuard(tokio::task::JoinHandle<()>);
+
+impl Drop for PumpAbortGuard {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+#[derive(Debug)]
 pub struct TunnelSocket {
     control: quinn::Connection,
     inbox: tokio::sync::Mutex<tokio::sync::mpsc::Receiver<Bytes>>,
-    pump: tokio::task::JoinHandle<()>,
-}
-
-impl Drop for TunnelSocket {
-    fn drop(&mut self) {
-        self.pump.abort();
-    }
+    _pump: PumpAbortGuard,
 }
 
 impl TunnelSocket {
@@ -51,7 +54,7 @@ impl TunnelSocket {
         Arc::new(Self {
             control,
             inbox: tokio::sync::Mutex::new(rx),
-            pump,
+            _pump: PumpAbortGuard(pump),
         })
     }
 
