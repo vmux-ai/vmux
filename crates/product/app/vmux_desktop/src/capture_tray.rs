@@ -28,7 +28,10 @@ impl Plugin for RecordingTrayPlugin {
                     .after(vmux_setting::SettingsLoadSet)
                     .before(TraySet::Setup),
             )
-            .add_systems(Update, forward_recording.in_set(ReadCommandRequests))
+            .add_systems(
+                Update,
+                (forward_pause, forward_resume, forward_finish).in_set(ReadCommandRequests),
+            )
             .add_systems(Update, sync_recording.before(TraySet::Apply));
     }
 }
@@ -104,22 +107,30 @@ fn contribute_items(locale: Option<Res<ResolvedLocale>>, mut commands: Commands)
     ));
 }
 
-fn forward_recording(
-    mut pause: MessageReader<PauseRecordingRequest>,
-    mut resume: MessageReader<ResumeRecordingRequest>,
-    mut finish: MessageReader<FinishRecordingRequest>,
-    mut pause_requests: MessageWriter<CaptureRecordingPauseRequest>,
-    mut resume_requests: MessageWriter<CaptureRecordingResumeRequest>,
-    mut finish_requests: MessageWriter<CaptureRecordingFinishRequest>,
+fn forward_pause(
+    mut requests: MessageReader<PauseRecordingRequest>,
+    mut out: MessageWriter<CaptureRecordingPauseRequest>,
 ) {
-    for _ in pause.read() {
-        pause_requests.write(CaptureRecordingPauseRequest);
+    for _ in requests.read() {
+        out.write(CaptureRecordingPauseRequest);
     }
-    for _ in resume.read() {
-        resume_requests.write(CaptureRecordingResumeRequest);
+}
+
+fn forward_resume(
+    mut requests: MessageReader<ResumeRecordingRequest>,
+    mut out: MessageWriter<CaptureRecordingResumeRequest>,
+) {
+    for _ in requests.read() {
+        out.write(CaptureRecordingResumeRequest);
     }
-    for _ in finish.read() {
-        finish_requests.write(CaptureRecordingFinishRequest);
+}
+
+fn forward_finish(
+    mut requests: MessageReader<FinishRecordingRequest>,
+    mut out: MessageWriter<CaptureRecordingFinishRequest>,
+) {
+    for _ in requests.read() {
+        out.write(CaptureRecordingFinishRequest);
     }
 }
 

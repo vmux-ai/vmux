@@ -42,9 +42,12 @@ impl Plugin for DaemonInspectPlugin {
             .add_systems(
                 Update,
                 (
-                    reply_world_and_graph,
+                    reply_runtimes,
+                    reply_graph,
+                    reply_world,
                     reply_details,
-                    reply_trace_and_snapshots,
+                    reply_trace,
+                    reply_snapshots,
                 )
                     .after(InspectProbeUpdateSet),
             );
@@ -293,24 +296,25 @@ impl ReplySink<'_, '_> {
     }
 }
 
-fn reply_world_and_graph(
-    mut runtimes: MessageReader<InspectRuntimesResponse>,
-    mut graphs: MessageReader<InspectGraphResponse>,
-    mut worlds: MessageReader<InspectWorldResponse>,
-    mut sink: ReplySink,
-) {
+fn reply_runtimes(mut runtimes: MessageReader<InspectRuntimesResponse>, mut sink: ReplySink) {
     for resp in runtimes.read() {
         sink.send(
             resp.correlation_id,
             Ok(InspectRemoteResponse::Runtimes(resp.runtimes.clone())),
         );
     }
+}
+
+fn reply_graph(mut graphs: MessageReader<InspectGraphResponse>, mut sink: ReplySink) {
     for resp in graphs.read() {
         sink.send(
             resp.correlation_id,
             Ok(InspectRemoteResponse::Graph(resp.graph.clone())),
         );
     }
+}
+
+fn reply_world(mut worlds: MessageReader<InspectWorldResponse>, mut sink: ReplySink) {
     for resp in worlds.read() {
         sink.send(
             resp.correlation_id,
@@ -338,11 +342,9 @@ fn reply_details(
     }
 }
 
-fn reply_trace_and_snapshots(
+fn reply_trace(
     mut trace_queries: MessageReader<InspectTraceQueryResponse>,
     mut trace_controls: MessageReader<InspectTraceControlResponse>,
-    mut captures: MessageReader<InspectSnapshotCaptured>,
-    mut lists: MessageReader<InspectSnapshotsListed>,
     mut sink: ReplySink,
 ) {
     for resp in trace_queries.read() {
@@ -359,6 +361,13 @@ fn reply_trace_and_snapshots(
             }),
         );
     }
+}
+
+fn reply_snapshots(
+    mut captures: MessageReader<InspectSnapshotCaptured>,
+    mut lists: MessageReader<InspectSnapshotsListed>,
+    mut sink: ReplySink,
+) {
     for resp in captures.read() {
         sink.send(
             resp.correlation_id,

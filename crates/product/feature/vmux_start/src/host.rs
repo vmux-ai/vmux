@@ -86,10 +86,9 @@ struct CommandBarFocusRequested {
 }
 
 #[derive(SystemParam)]
-struct StartPromptContext<'w, 's> {
+struct LauncherTabContext<'w, 's> {
     directories: Query<'w, 's, Ref<'static, vmux_command::CommandBarWorkDirectory>>,
     parents: Query<'w, 's, &'static ChildOf>,
-    spaces: vmux_layout::space::SpaceHierarchy<'w, 's>,
     tabs: Query<
         'w,
         's,
@@ -99,13 +98,9 @@ struct StartPromptContext<'w, 's> {
             Option<Ref<'static, TabWorktree>>,
         ),
     >,
-    context: Single<'w, 's, Ref<'static, CommandBarContextSnapshot>>,
-    pages: Single<'w, 's, Ref<'static, CommandBarPagesSnapshot>>,
-    projects: Single<'w, 's, Ref<'static, CommandBarProjectRoots>>,
-    work: Single<'w, 's, Ref<'static, CommandBarWorkSnapshot>>,
 }
 
-impl StartPromptContext<'_, '_> {
+impl LauncherTabContext<'_, '_> {
     fn tab(&self, webview: Entity) -> Option<Entity> {
         let mut current = webview;
         for _ in 0..32 {
@@ -122,10 +117,6 @@ impl StartPromptContext<'_, '_> {
             .directories
             .get(webview)
             .is_ok_and(|cwd| cwd.is_changed())
-            || self.context.is_changed()
-            || self.pages.is_changed()
-            || self.projects.is_changed()
-            || self.work.is_changed()
         {
             return true;
         }
@@ -150,20 +141,47 @@ impl StartPromptContext<'_, '_> {
             })
             .unwrap_or_default()
     }
+}
 
-    #[allow(clippy::too_many_arguments)]
+#[derive(SystemParam)]
+struct StartPromptProjector<'w, 's> {
+    spaces: vmux_layout::space::SpaceHierarchy<'w, 's>,
+    context: Single<'w, 's, Ref<'static, CommandBarContextSnapshot>>,
+    pages: Single<'w, 's, Ref<'static, CommandBarPagesSnapshot>>,
+    projects: Single<'w, 's, Ref<'static, CommandBarProjectRoots>>,
+    work: Single<'w, 's, Ref<'static, CommandBarWorkSnapshot>>,
+    tab_gather: TabGather<'w, 's>,
+    projector: CommandBarProjector<'w, 's>,
+    locale: Option<Res<'w, ResolvedLocale>>,
+}
+
+impl StartPromptProjector<'_, '_> {
+    fn is_changed(&self) -> bool {
+        self.context.is_changed()
+            || self.pages.is_changed()
+            || self.projects.is_changed()
+            || self.work.is_changed()
+            || self
+                .locale
+                .as_ref()
+                .is_some_and(|locale| locale.is_changed())
+    }
+
     fn project(
         &self,
-        projector: &CommandBarProjector,
-        tabs: &TabGather,
         active_tab: Option<Entity>,
         webview: Entity,
+        cwd: String,
         git: Option<&vmux_git::worktree::RepoInfo>,
         mut projects: Vec<vmux_api::space::ProjectRow>,
-        locale: &Locale,
     ) -> CommandBarOpenEvent {
+        let locale = self
+            .locale
+            .as_deref()
+            .map(|locale| locale.0.clone())
+            .unwrap_or_else(Locale::preferred);
         let context_label = self.context.label.clone();
-        let mut payload = projector.project(CommandBarOpenProjection {
+        let mut payload = self.projector.project(CommandBarOpenProjection {
             open_id: OpenId::NONE,
             native_windowed: false,
             context: (**self.context).clone(),
@@ -172,10 +190,9 @@ impl StartPromptContext<'_, '_> {
             projects: (**self.projects).clone(),
             work: (**self.work).clone(),
             locale: locale.clone(),
-            tabs: tabs.tabs(active_tab, &context_label, locale),
+            tabs: self.tab_gather.tabs(active_tab, &context_label, &locale),
             target: Some(OpenTarget::InPlace),
         });
-        let cwd = self.cwd(webview, active_tab);
         let base = CommandBarPromptContext {
             slash_commands: SlashCommand::entries(false, |key| locale.translate(key)),
             space_id: self.spaces.id(webview).unwrap_or_default(),
@@ -220,81 +237,76 @@ impl StartPromptContext<'_, '_> {
     }
 }
 
-fn sync_pages(
-    tab_gather: TabGather,
-    prompt_context: StartPromptContext,
-    contributions: (
-        Query<
-            (),
-            Or<(
-                Changed<ContributedPage>,
-                Changed<ContributedCommand>,
-                Changed<ClaimedUrl>,
-                Changed<ContributedAgentModels>,
-                Changed<ContributedAgentModes>,
-                Changed<vmux_layout::space::SpaceOfflineMode>,
-            )>,
-        >,
-        RemovedComponents<ContributedPage>,
-        RemovedComponents<ContributedCommand>,
-        RemovedComponents<ClaimedUrl>,
-        RemovedComponents<ContributedAgentModels>,
-        RemovedComponents<ContributedAgentModes>,
-    ),
-    locale: Option<Res<ResolvedLocale>>,
-    focused: vmux_layout::stack::FocusedStack,
-    starts: Query<
-        (
-            Entity,
-            &PageMetadata,
-            Has<StartWorkSynced>,
-            Has<KeyboardOwner>,
-            Option<&GitProjection>,
-            Option<&ProjectRowsProjection>,
-        ),
-        (
-            With<HostsLauncher>,
-            Without<crate::StartInlineTransitionView>,
-        ),
+#[derive(SystemParam)]
+struct ContributionChanges<'w, 's> {
+    changed: Query<
+        'w,
+        's,
+        (),
+        Or<(
+            Changed<ContributedPage>,
+            Changed<ContributedCommand>,
+            Changed<ClaimedUrl>,
+            Changed<ContributedAgentModels>,
+            Changed<ContributedAgentModes>,
+            Changed<vmux_layout::space::SpaceOfflineMode>,
+        )>,
     >,
-    added_keyboard_targets: Query<(), Added<KeyboardOwner>>,
+    removed_pages: RemovedComponents<'w, 's, ContributedPage>,
+    removed_commands: RemovedComponents<'w, 's, ContributedCommand>,
+    removed_claims: RemovedComponents<'w, 's, ClaimedUrl>,
+    removed_models: RemovedComponents<'w, 's, ContributedAgentModels>,
+    removed_modes: RemovedComponents<'w, 's, ContributedAgentModes>,
+}
+
+impl ContributionChanges<'_, '_> {
+    fn is_changed(&mut self) -> bool {
+        let page = self.removed_pages.read().count() > 0;
+        let command = self.removed_commands.read().count() > 0;
+        let claim = self.removed_claims.read().count() > 0;
+        let model = self.removed_models.read().count() > 0;
+        let mode = self.removed_modes.read().count() > 0;
+        !self.changed.is_empty() || page || command || claim || model || mode
+    }
+}
+
+type LauncherPages<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static PageMetadata,
+        Has<StartWorkSynced>,
+        Option<Ref<'static, KeyboardOwner>>,
+        Option<&'static GitProjection>,
+        Option<&'static ProjectRowsProjection>,
+    ),
+    (
+        With<HostsLauncher>,
+        Without<crate::StartInlineTransitionView>,
+    ),
+>;
+
+#[allow(clippy::too_many_arguments)]
+fn sync_pages(
+    tab_context: LauncherTabContext,
+    prompt_projector: StartPromptProjector,
+    mut contributions: ContributionChanges,
+    focused: vmux_layout::stack::FocusedStack,
+    starts: LauncherPages,
     mut repo_info: Option<Single<&mut vmux_git::RepoInfoCache>>,
     space_projects: vmux_space::SpaceProjects,
-    projector: CommandBarProjector,
     mut commands: Commands,
 ) {
-    let (
-        contribution_changes,
-        mut removed_pages,
-        mut removed_commands,
-        mut removed_claims,
-        mut removed_models,
-        mut removed_modes,
-    ) = contributions;
     let focus_changed = focused.is_changed();
-    let page_removed = removed_pages.read().count() > 0;
-    let command_removed = removed_commands.read().count() > 0;
-    let claim_removed = removed_claims.read().count() > 0;
-    let model_removed = removed_models.read().count() > 0;
-    let mode_removed = removed_modes.read().count() > 0;
-    let contributions_changed = !contribution_changes.is_empty()
-        || page_removed
-        || command_removed
-        || claim_removed
-        || model_removed
-        || mode_removed;
-    let changed = contributions_changed
-        || focus_changed
-        || locale.as_ref().is_some_and(|locale| locale.is_changed());
-    let locale = locale
-        .as_deref()
-        .map(|locale| locale.0.clone())
-        .unwrap_or_else(Locale::preferred);
-    for (e, meta, synced, keyboard_target, last_git, last_projects) in &starts {
+    let changed = contributions.is_changed() || focus_changed || prompt_projector.is_changed();
+    for (e, meta, synced, keyboard, last_git, last_projects) in &starts {
         if !meta.url.starts_with(StartPlugin::url()) {
             continue;
         }
-        let tab = prompt_context.tab(e);
+        let keyboard_target = keyboard.is_some();
+        let keyboard_added = keyboard.is_some_and(|owner| owner.is_added());
+        let tab = tab_context.tab(e);
         let projected_rows = space_projects.selector_rows(e);
         let projects_changed =
             last_projects.is_none_or(|projection| projection.0 != projected_rows);
@@ -302,14 +314,14 @@ fn sync_pages(
             && synced
             && !changed
             && !projects_changed
-            && !prompt_context.changed(e, tab)
+            && !tab_context.changed(e, tab)
         {
             if let Some(cache) = repo_info.as_mut() {
                 vmux_git::RepoInfoCacheMut(cache.bypass_change_detection()).release(e);
             }
             continue;
         }
-        let cwd = prompt_context.cwd(e, tab);
+        let cwd = tab_context.cwd(e, tab);
         let git_info = repo_info.as_mut().and_then(|cache| {
             let cache = cache.bypass_change_detection();
             if cwd.is_empty() {
@@ -324,14 +336,13 @@ fn sync_pages(
             }
         });
         let git_changed = last_git.is_none_or(|projection| projection.0 != git_info);
-        let focus_requested =
-            keyboard_target && (!synced || added_keyboard_targets.contains(e) || focus_changed);
+        let focus_requested = keyboard_target && (!synced || keyboard_added || focus_changed);
         if !changed
             && synced
             && !focus_requested
             && !git_changed
             && !projects_changed
-            && !prompt_context.changed(e, tab)
+            && !tab_context.changed(e, tab)
         {
             continue;
         }
@@ -339,15 +350,7 @@ fn sync_pages(
             GitProjection(git_info.clone()),
             ProjectRowsProjection(projected_rows.clone()),
         ));
-        let payload = prompt_context.project(
-            &projector,
-            &tab_gather,
-            tab,
-            e,
-            git_info.as_ref(),
-            projected_rows,
-            &locale,
-        );
+        let payload = prompt_projector.project(tab, e, cwd, git_info.as_ref(), projected_rows);
         commands.trigger(vmux_ecs::UiStateWrite::<
             vmux_api::command_bar::CommandBarUiState,
         >::from_event(e, &payload));

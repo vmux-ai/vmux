@@ -18,7 +18,12 @@ impl Plugin for WindowFullscreenPlatformPlugin {
         #[cfg(not(all(target_os = "macos", feature = "native-glass")))]
         app.add_message::<vmux_layout::window::ToggleFullscreenRequest>()
             .add_message::<vmux_input::ExitFullscreenShortcut>()
-            .add_systems(Update, toggle.in_set(vmux_command::ReadCommandRequests))
+            .add_systems(
+                Update,
+                (toggle, exit)
+                    .chain()
+                    .in_set(vmux_command::ReadCommandRequests),
+            )
             .add_systems(Update, (sync, restore).in_set(WindowFullscreenSet));
     }
 }
@@ -26,13 +31,9 @@ impl Plugin for WindowFullscreenPlatformPlugin {
 #[cfg(not(all(target_os = "macos", feature = "native-glass")))]
 fn toggle(
     mut toggles: MessageReader<vmux_layout::window::ToggleFullscreenRequest>,
-    mut exits: MessageReader<ExitFullscreenRequest>,
-    mut shortcuts: MessageReader<vmux_input::ExitFullscreenShortcut>,
     mut windows: Query<&mut Window>,
 ) {
-    let toggle_count = toggles.read().count();
-    let exit = exits.read().count() > 0 || shortcuts.read().count() > 0;
-    if toggle_count == 0 && !exit {
+    if toggles.read().count().is_multiple_of(2) {
         return;
     }
     let mut target = None;
@@ -48,19 +49,41 @@ fn toggle(
     let Some(mut window) = target else {
         return;
     };
-    if exit {
-        window.mode = WindowMode::Windowed;
-    } else if toggle_count % 2 == 1 {
-        let is_fullscreen = matches!(
-            window.mode,
-            WindowMode::BorderlessFullscreen(_) | WindowMode::Fullscreen(..)
-        );
-        window.mode = if is_fullscreen {
-            WindowMode::Windowed
-        } else {
-            WindowMode::BorderlessFullscreen(MonitorSelection::Current)
-        };
+    let is_fullscreen = matches!(
+        window.mode,
+        WindowMode::BorderlessFullscreen(_) | WindowMode::Fullscreen(..)
+    );
+    window.mode = if is_fullscreen {
+        WindowMode::Windowed
+    } else {
+        WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+    };
+}
+
+#[cfg(not(all(target_os = "macos", feature = "native-glass")))]
+fn exit(
+    mut exits: MessageReader<ExitFullscreenRequest>,
+    mut shortcuts: MessageReader<vmux_input::ExitFullscreenShortcut>,
+    mut windows: Query<&mut Window>,
+) {
+    let should_exit = exits.read().count() > 0 || shortcuts.read().count() > 0;
+    if !should_exit {
+        return;
     }
+    let mut target = None;
+    for window in &mut windows {
+        if window.focused {
+            target = Some(window);
+            break;
+        }
+        if target.is_none() {
+            target = Some(window);
+        }
+    }
+    let Some(mut window) = target else {
+        return;
+    };
+    window.mode = WindowMode::Windowed;
 }
 
 #[cfg(not(all(target_os = "macos", feature = "native-glass")))]

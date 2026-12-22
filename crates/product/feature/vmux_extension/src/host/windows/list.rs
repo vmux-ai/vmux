@@ -56,7 +56,7 @@ fn get_last_focused(
                 .lookup
                 .windows
                 .iter()
-                .filter(|(_, _, snapshot, _, owner)| {
+                .filter(|(_, _, snapshot, _, owner, ..)| {
                     snapshot.focused && owner.is_some_and(|owner| owner.0 == caller_id)
                 })
                 .map(|(_, wid, ..)| wid.0)
