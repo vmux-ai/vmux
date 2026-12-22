@@ -31,12 +31,13 @@ pub(super) enum Step {
     Project,
 }
 
-pub struct Host;
+pub struct Host(Vec<OsString>);
 
 impl Host {
     pub fn selected(arguments: Vec<OsString>) -> bool {
+        let host = Self(arguments);
         let mut app = App::new();
-        app.insert_resource(Input(arguments))
+        app.insert_resource(Input(host.0))
             .insert_resource(Probe)
             .add_plugins(WorkspacePlugin);
         app.world_mut().spawn(
