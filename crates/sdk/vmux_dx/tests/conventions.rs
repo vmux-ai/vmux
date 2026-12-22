@@ -36,6 +36,8 @@ mod entity_relationships;
 mod feature_ui_gating;
 #[path = "conventions/file_size.rs"]
 mod file_size;
+#[path = "conventions/flag_manifests.rs"]
+mod flag_manifests;
 #[path = "conventions/free_fn_debt.rs"]
 mod free_fn_debt;
 #[path = "conventions/global_state.rs"]

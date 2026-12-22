@@ -29,6 +29,7 @@ impl Plugin for CliPlugin {
         app.add_plugins((vmux_dx::DxPlugin, crate::ProductDxPlugin));
         app.add_plugins((
             crate::agent::AgentCliPlugin,
+            crate::flags::FlagsCliPlugin,
             vmux_tui::TuiPlugin,
             CliRuntimePlugin,
         ))

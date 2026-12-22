@@ -20,6 +20,8 @@ impl Fixture {
                 class: Class::Release,
                 default,
                 owner: "vmux".into(),
+                description: String::new(),
+                requires: Vec::new(),
                 expiry: None,
                 lifecycle: Lifecycle::Persistent,
                 offline: OfflinePolicy::Default,

@@ -14,6 +14,11 @@ pub use vmux_macro::cli_command;
 pub use vmux_macro::feature_manifest as manifest;
 
 #[cfg(feature = "ecs")]
+pub use flag_gate::{
+    FlagGatedSurface, GatedSurfaceKind, ManifestCapabilityGate, ManifestFlagDefinition,
+    ManifestFlagGatePlugin, ManifestFlagGateSet, ManifestGateIndex, ManifestGates,
+};
+#[cfg(feature = "ecs")]
 pub use runtime::{
     Changed, Current, Decided, Definition, DevelopmentOverride, EvaluationFailure, Failure,
     FeaturePlugin, Generation, InstallationScope, OverridePolicy, Provider, Receive, RefreshFailed,
@@ -38,6 +43,8 @@ mod composition;
 #[cfg(feature = "cache")]
 pub mod experiment;
 pub mod flag;
+#[cfg(feature = "ecs")]
+pub mod flag_gate;
 #[cfg(all(feature = "page", target_os = "macos"))]
 mod host;
 #[cfg(feature = "hosting")]

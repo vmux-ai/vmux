@@ -1,6 +1,37 @@
 (
     cli: (
         default: "app.open",
-        commands: [],
+        commands: [
+            (
+                id: "flags",
+                name: "flags",
+                about: "Inspect and override feature flags",
+                subcommand_required: true,
+                arguments: [
+                    (id: "profile", long: "profile", value_name: "PROFILE", global: true, help: "Vmux profile name (defaults to VMUX_PROFILE)"),
+                    (id: "root", long: "root", value_name: "PATH", global: true, help: "Workspace root path for manifest discovery"),
+                ],
+                commands: [
+                    (
+                        id: "flags.list",
+                        name: "list",
+                        about: "List declared feature flags and effective overrides",
+                        arguments: [
+                            (id: "json", long: "json", flag: true, help: "Output flag catalog as JSON"),
+                        ],
+                    ),
+                    (
+                        id: "flags.set",
+                        name: "set",
+                        about: "Set or reset a local feature flag override",
+                        arguments: [
+                            (id: "key", index: 1, required: true, value_name: "KEY", help: "Feature flag key"),
+                            (id: "value", index: 2, required: true, value_name: "VALUE", values: ["on", "off", "reset"], help: "Override value (on, off, reset)"),
+                            (id: "json", long: "json", flag: true, help: "Output updated flag state as JSON"),
+                        ],
+                    ),
+                ],
+            ),
+        ],
     ),
 )

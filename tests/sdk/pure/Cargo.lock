@@ -3997,7 +3997,19 @@ dependencies = [
  "sha2",
  "vmux_api",
  "vmux_ecs",
+ "vmux_flag",
  "vmux_macro",
+]
+
+[[package]]
+name = "vmux_flag"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "serde",
+ "sha2",
+ "vmux_ecs",
 ]
 
 [[package]]
@@ -4266,9 +4278,12 @@ dependencies = [
  "bevy_ecs",
  "bevy_math",
  "bevy_window",
+ "serde",
+ "serde_json",
  "tracing",
  "vmux_ecs",
  "vmux_page",
+ "vmux_path",
  "vmux_runner",
 ]
 

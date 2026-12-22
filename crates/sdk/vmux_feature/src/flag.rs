@@ -134,6 +134,10 @@ pub struct Declaration {
     #[serde(default)]
     pub owner: String,
     #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub requires: Vec<String>,
+    #[serde(default)]
     pub expiry: Option<String>,
     #[serde(default)]
     pub lifecycle: Lifecycle,
@@ -142,16 +146,39 @@ pub struct Declaration {
 }
 
 impl Declaration {
-    pub fn validate(&self) -> Result<(), String> {
-        if self.key.is_empty()
-            || self.key.len() > 128
-            || !self.key.bytes().all(|byte| {
+    pub fn is_valid_key(key: &str) -> bool {
+        !key.is_empty()
+            && key.len() <= 128
+            && key.bytes().all(|byte| {
                 byte.is_ascii_lowercase()
                     || byte.is_ascii_digit()
                     || matches!(byte, b'.' | b'_' | b'-')
             })
-        {
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if !Self::is_valid_key(&self.key) {
             return Err("invalid flag key".into());
+        }
+        for (index, prerequisite) in self.requires.iter().enumerate() {
+            if !Self::is_valid_key(prerequisite) {
+                return Err(format!(
+                    "flag {} has invalid prerequisite key {}",
+                    self.key, prerequisite
+                ));
+            }
+            if prerequisite == &self.key {
+                return Err(format!("flag {} cannot require itself", self.key));
+            }
+            if self.requires[..index]
+                .iter()
+                .any(|prev| prev == prerequisite)
+            {
+                return Err(format!(
+                    "flag {} lists duplicate prerequisite {}",
+                    self.key, prerequisite
+                ));
+            }
         }
         self.default.validate()?;
         if self.default.value_type() != self.value_type {

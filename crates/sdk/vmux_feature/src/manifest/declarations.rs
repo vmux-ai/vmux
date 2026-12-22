@@ -49,6 +49,8 @@ pub struct Command {
     pub toolbar: Option<CommandToolbar>,
     #[serde(default)]
     pub mcp: Option<CommandMcp>,
+    #[serde(default)]
+    pub flag: Option<String>,
 }
 
 impl Command {
@@ -185,6 +187,8 @@ pub struct Tool {
     pub group: Option<String>,
     #[serde(default)]
     pub pane_action: Option<PaneToolAction>,
+    #[serde(default)]
+    pub flag: Option<String>,
 }
 
 impl Tool {
@@ -193,6 +197,11 @@ impl Tool {
             && group.trim().is_empty()
         {
             return Err(format!("tool {} has empty group", self.name));
+        }
+        if let Some(flag) = &self.flag
+            && !crate::flag::Declaration::is_valid_key(flag)
+        {
+            return Err(format!("invalid tool flag key {flag} for {}", self.name));
         }
         self.input_schema
             .validate()

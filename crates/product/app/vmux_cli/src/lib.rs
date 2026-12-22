@@ -10,6 +10,8 @@ pub use product_dx::ProductDxPlugin;
 mod agent;
 mod command;
 pub mod desktop_launch;
+#[cfg(feature = "runtime")]
+mod flags;
 mod platform;
 #[cfg(feature = "runtime")]
 mod plugin;

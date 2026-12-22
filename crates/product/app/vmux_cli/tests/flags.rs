@@ -1,0 +1,238 @@
+use assert_cmd::Command;
+use predicates::str::contains;
+use serde_json::Value;
+
+fn setup_workspace(root: &std::path::Path) {
+    std::fs::write(root.join("Cargo.toml"), "[workspace]\nmembers = []\n").unwrap();
+    let feat_dir = root.join("crates/product/feature/vmux_demo/src");
+    std::fs::create_dir_all(&feat_dir).unwrap();
+    std::fs::write(
+        feat_dir.join("vmux.ron"),
+        r#"(
+            name: "demo",
+            flags: [
+                (
+                    key: "demo.parent",
+                    type: Boolean,
+                    class: Release,
+                    default: Boolean(false),
+                    owner: "demo-team",
+                    description: "Parent release flag",
+                ),
+                (
+                    key: "demo.child",
+                    type: Boolean,
+                    class: Experiment,
+                    default: Boolean(true),
+                    owner: "demo-team",
+                    description: "Child flag requiring parent",
+                    requires: ["demo.parent"],
+                ),
+                (
+                    key: "demo.killswitch",
+                    type: Boolean,
+                    class: Operational,
+                    default: Boolean(true),
+                    owner: "ops",
+                    description: "Operational kill switch",
+                ),
+            ],
+        )"#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn flags_list_outputs_catalog_table_and_json_with_env_precedence() {
+    let data = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    setup_workspace(workspace.path());
+
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_DATA_DIR", data.path())
+        .env("VMUX_PROFILE", "flags-test")
+        .env_remove("VMUX_FLAG")
+        .args([
+            "flags",
+            "list",
+            "--root",
+            workspace.path().to_str().unwrap(),
+        ])
+        .assert()
+        .success()
+        .stdout(contains("demo.parent"))
+        .stdout(contains("demo.child"))
+        .stdout(contains("Parent release flag"))
+        .stdout(contains("default"));
+
+    let output = Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_DATA_DIR", data.path())
+        .env("VMUX_PROFILE", "flags-test")
+        .env_remove("VMUX_FLAG")
+        .args([
+            "flags",
+            "list",
+            "--json",
+            "--root",
+            workspace.path().to_str().unwrap(),
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let rows: Vec<Value> = serde_json::from_slice(&output).unwrap();
+    assert_eq!(rows.len(), 3);
+    let child = rows.iter().find(|r| r["key"] == "demo.child").unwrap();
+    assert_eq!(child["kind"], "experiment");
+    assert_eq!(child["source"], "default");
+    assert_eq!(child["enabled"], false);
+    assert_eq!(child["owner"], "demo-team");
+    assert_eq!(child["description"], "Child flag requiring parent");
+
+    let env_output = Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_DATA_DIR", data.path())
+        .env("VMUX_PROFILE", "flags-test")
+        .env("VMUX_FLAG", "demo.parent=on,demo.killswitch=off")
+        .args([
+            "flags",
+            "list",
+            "--json",
+            "--root",
+            workspace.path().to_str().unwrap(),
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let env_rows: Vec<Value> = serde_json::from_slice(&env_output).unwrap();
+    let parent = env_rows.iter().find(|r| r["key"] == "demo.parent").unwrap();
+    assert_eq!(parent["source"], "env");
+    assert_eq!(parent["enabled"], true);
+    let child = env_rows.iter().find(|r| r["key"] == "demo.child").unwrap();
+    assert_eq!(child["source"], "default");
+    assert_eq!(child["enabled"], true);
+    let ks = env_rows
+        .iter()
+        .find(|r| r["key"] == "demo.killswitch")
+        .unwrap();
+    assert_eq!(ks["kind"], "kill_switch");
+    assert_eq!(ks["source"], "env");
+    assert_eq!(ks["enabled"], false);
+}
+
+#[test]
+fn flags_set_persists_local_overrides_respects_env_precedence_and_validates_keys() {
+    let data = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    setup_workspace(workspace.path());
+    let root_arg = workspace.path().to_str().unwrap();
+
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_DATA_DIR", data.path())
+        .env("VMUX_PROFILE", "alpha")
+        .env_remove("VMUX_FLAG")
+        .args(["flags", "set", "demo.parent", "on", "--root", root_arg])
+        .assert()
+        .success()
+        .stdout(contains("demo.parent = true (source: local)"));
+
+    let override_file = data.path().join("profiles/alpha/flag-overrides.ron");
+    assert!(override_file.is_file());
+
+    let listed = Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_DATA_DIR", data.path())
+        .env("VMUX_PROFILE", "alpha")
+        .env_remove("VMUX_FLAG")
+        .args(["flags", "list", "--json", "--root", root_arg])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let rows: Vec<Value> = serde_json::from_slice(&listed).unwrap();
+    let parent = rows.iter().find(|r| r["key"] == "demo.parent").unwrap();
+    assert_eq!(parent["source"], "local");
+    assert_eq!(parent["enabled"], true);
+    let child = rows.iter().find(|r| r["key"] == "demo.child").unwrap();
+    assert_eq!(child["enabled"], true);
+
+    let beta_listed = Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_DATA_DIR", data.path())
+        .env("VMUX_PROFILE", "beta")
+        .env_remove("VMUX_FLAG")
+        .args(["flags", "list", "--json", "--root", root_arg])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let beta_rows: Vec<Value> = serde_json::from_slice(&beta_listed).unwrap();
+    let beta_parent = beta_rows
+        .iter()
+        .find(|r| r["key"] == "demo.parent")
+        .unwrap();
+    assert_eq!(beta_parent["source"], "default");
+    assert_eq!(beta_parent["enabled"], false);
+
+    let env_over_local = Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_DATA_DIR", data.path())
+        .env("VMUX_PROFILE", "alpha")
+        .env("VMUX_FLAG", "demo.parent=off")
+        .args(["flags", "list", "--json", "--root", root_arg])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let env_rows: Vec<Value> = serde_json::from_slice(&env_over_local).unwrap();
+    let env_parent = env_rows.iter().find(|r| r["key"] == "demo.parent").unwrap();
+    assert_eq!(env_parent["source"], "env");
+    assert_eq!(env_parent["enabled"], false);
+
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_DATA_DIR", data.path())
+        .env("VMUX_PROFILE", "alpha")
+        .env_remove("VMUX_FLAG")
+        .args(["flags", "set", "demo.parent", "off", "--root", root_arg])
+        .assert()
+        .success()
+        .stdout(contains("demo.parent = false (source: local)"));
+
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_DATA_DIR", data.path())
+        .env("VMUX_PROFILE", "alpha")
+        .env_remove("VMUX_FLAG")
+        .args(["flags", "set", "demo.parent", "reset", "--root", root_arg])
+        .assert()
+        .success()
+        .stdout(contains("demo.parent = false (source: default)"));
+
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_DATA_DIR", data.path())
+        .env("VMUX_PROFILE", "alpha")
+        .args(["flags", "set", "Bad.Key", "on", "--root", root_arg])
+        .assert()
+        .failure()
+        .stderr(contains("invalid feature flag key"));
+
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_DATA_DIR", data.path())
+        .env("VMUX_PROFILE", "alpha")
+        .args(["flags", "set", "does.not.exist", "on", "--root", root_arg])
+        .assert()
+        .failure()
+        .stderr(contains("unknown feature flag"));
+}
