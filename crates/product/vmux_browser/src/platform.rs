@@ -2,10 +2,9 @@ use std::process::Command;
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use bevy_cef::core::prelude::{NativeMouseButtons, Responser};
-use bevy_cef::prelude::{Browsers, CefPlugin, CustomSchemeProxy, PointerButton};
+use bevy_cef::core::prelude::Responser;
+use bevy_cef::prelude::{Browsers, CefPlugin, CustomSchemeProxy};
 
-use crate::present::WindowedFrameRect;
 #[cfg(not(target_os = "macos"))]
 use fallback::FallbackBrowserPlugin;
 use favicon::{FaviconProxyPlugin, FaviconProxyRequest, FaviconProxySender};
@@ -24,20 +23,6 @@ pub(crate) mod map_tile;
 pub(crate) type Host = fallback::Host;
 #[cfg(target_os = "macos")]
 pub(crate) type Host = macos::Host;
-
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum CommandBarPointerEvent {
-    Move {
-        position: Vec2,
-        buttons: NativeMouseButtons,
-    },
-    Button {
-        position: Vec2,
-        button: PointerButton,
-        released: bool,
-    },
-}
 
 pub(crate) trait SchemeProxy: Sized {
     type Sender;
@@ -61,24 +46,6 @@ pub(crate) trait BrowserPlatform {
     fn supports_auth_modal() -> bool;
 
     fn external_open_command(url: &str) -> Command;
-
-    fn windowed_page_changed(previous: Vec2, current: Vec2) -> bool;
-
-    fn windowed_page_edge_contains(point: Vec2, margin: f32) -> bool;
-
-    fn windowed_page_contains_point(x_px: f32, y_px: f32) -> bool;
-
-    fn command_bar_contains_point(x_px: f32, y_px: f32) -> bool;
-
-    fn set_windowed_page_frames(frames: Vec<WindowedFrameRect>) -> Vec<WindowedFrameRect>;
-
-    fn windowed_page_bounds() -> Option<WindowedFrameRect>;
-
-    fn drain_command_bar_pointer_events() -> Vec<CommandBarPointerEvent>;
-
-    fn queue_command_bar_pointer_move(x_px: f32, y_px: f32, buttons: NativeMouseButtons) -> bool;
-
-    fn queue_command_bar_pointer_button(x_px: f32, y_px: f32, button: u8, released: bool) -> bool;
 }
 
 pub(crate) struct BrowserPlatformPlugin;

@@ -1,11 +1,9 @@
 use std::process::Command;
 
 use bevy::prelude::*;
-use bevy_cef::core::prelude::NativeMouseButtons;
 use bevy_cef::prelude::{Browsers, CefPlugin};
 
-use crate::platform::{BrowserPlatform, CommandBarPointerEvent};
-use crate::present::WindowedFrameRect;
+use crate::platform::BrowserPlatform;
 
 pub(crate) struct Host;
 
@@ -36,52 +34,6 @@ impl BrowserPlatform for Host {
             cmd.arg(url);
             cmd
         }
-    }
-
-    fn windowed_page_changed(_previous: Vec2, _current: Vec2) -> bool {
-        false
-    }
-
-    fn windowed_page_edge_contains(_point: Vec2, _margin: f32) -> bool {
-        false
-    }
-
-    fn windowed_page_contains_point(_x_px: f32, _y_px: f32) -> bool {
-        false
-    }
-
-    fn command_bar_contains_point(_x_px: f32, _y_px: f32) -> bool {
-        false
-    }
-
-    fn set_windowed_page_frames(mut frames: Vec<WindowedFrameRect>) -> Vec<WindowedFrameRect> {
-        frames.clear();
-        frames
-    }
-
-    fn windowed_page_bounds() -> Option<WindowedFrameRect> {
-        None
-    }
-
-    fn drain_command_bar_pointer_events() -> Vec<CommandBarPointerEvent> {
-        Vec::new()
-    }
-
-    fn queue_command_bar_pointer_move(
-        _x_px: f32,
-        _y_px: f32,
-        _buttons: NativeMouseButtons,
-    ) -> bool {
-        false
-    }
-
-    fn queue_command_bar_pointer_button(
-        _x_px: f32,
-        _y_px: f32,
-        _button: u8,
-        _released: bool,
-    ) -> bool {
-        false
     }
 }
 

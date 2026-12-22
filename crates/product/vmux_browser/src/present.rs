@@ -1,5 +1,5 @@
 use crate::host::LayoutPointerCapture;
-use crate::platform::{BrowserPlatform, Host};
+use crate::native_bridge::{WindowedPageFrames, WindowedPageFramesStore};
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use bevy_cef::prelude::{BinIpcSurfaceGeneration, Browsers, WebviewSource, WebviewWindowed};
@@ -30,7 +30,8 @@ pub(crate) struct PresentPlugin;
 
 impl Plugin for PresentPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
+        app.init_resource::<WindowedPageFrames>()
+            .add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
             .add_plugins(crate::viewport::ViewportPlugin)
             .add_plugins((
                 crate::layout_placement::LayoutPlacementPlugin,
@@ -218,6 +219,7 @@ struct VisibleWindowedFrameApplier<'w, 's> {
     tracker: WindowedFrameTracker<'w, 's>,
     settings: Res<'w, LayoutSettings>,
     clear_color: Res<'w, vmux_layout::window::WindowBackground>,
+    frames: Option<Res<'w, WindowedPageFrames>>,
 }
 
 impl VisibleWindowedFrameApplier<'_, '_> {
@@ -456,7 +458,9 @@ fn sync_windowed_frames(
     applier
         .tracker
         .cleanup_untracked(&tracked_q, &current_windowed);
-    let _ = Host::set_windowed_page_frames(visible_frames);
+    if let Some(frames) = applier.frames.as_deref() {
+        frames.set_frames(visible_frames);
+    }
 }
 
 fn apply_repaint_nudge(browsers: NonSend<Browsers>, ready: Query<Entity, Changed<PageReady>>) {

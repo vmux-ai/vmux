@@ -92,13 +92,6 @@ impl PageDiscovery {
         self.claims.remove(&entity);
         self.retry.insert(entity);
     }
-
-    pub(crate) fn retry_wanted(&mut self) {
-        for (entity, _, _, _) in &self.wanted {
-            self.claims.remove(entity);
-            self.retry.insert(*entity);
-        }
-    }
 }
 
 #[derive(Resource, Default)]

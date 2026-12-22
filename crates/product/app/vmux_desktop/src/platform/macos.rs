@@ -372,6 +372,7 @@ fn install_input_wake_monitor(
     pointer_inbox: Res<PointerInbox>,
     wheel_inbox: Res<WheelInbox>,
     window_inputs: NonSend<WindowInputInbox>,
+    windowed_frames: Option<Res<vmux_browser::WindowedPageFrames>>,
     mut handles: NonSendMut<NativeInputHandles>,
 ) {
     if Host::background_enabled() {
@@ -389,6 +390,9 @@ fn install_input_wake_monitor(
         pointer: pointer_inbox.clone(),
         wheel: wheel_inbox.clone(),
         windows: window_inputs.clone(),
+        windowed_frames: windowed_frames
+            .map(|frames| frames.clone())
+            .unwrap_or_default(),
         cef_wake_policy: cef_wake_policy.clone(),
         wake: wake.clone(),
     };

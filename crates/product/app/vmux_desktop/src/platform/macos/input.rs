@@ -9,6 +9,7 @@ use objc2::MainThreadMarker;
 use objc2::runtime::{AnyClass, NSObjectProtocol};
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSEventType, NSWindow};
 use vmux_api::input::KeyModifiers;
+use vmux_browser::{WindowedPageFrames, WindowedPageFramesQuery};
 use vmux_ecs::time::Clock;
 use vmux_input::{
     NativeWheelInput, PointerInbox, PointerInboxPort, PointerInput, WheelInbox, WheelInboxHandle,
@@ -22,6 +23,7 @@ pub(super) struct InputMonitor {
     pub(super) pointer: PointerInbox,
     pub(super) wheel: WheelInbox,
     pub(super) windows: WindowInputInbox,
+    pub(super) windowed_frames: WindowedPageFrames,
     pub(super) cef_wake_policy: MessageLoopWakePolicy,
     pub(super) wake: Arc<dyn Fn(Duration) + Send + Sync>,
 }
@@ -210,23 +212,24 @@ impl InputMonitorDetail for InputMonitor {
     ) {
         let event_type = event.r#type();
         let page_changed = match (previous, position) {
-            (Some(previous), Some(position)) => {
-                vmux_browser::NativeBridge::windowed_page_changed(previous, position)
-            }
+            (Some(previous), Some(position)) => self
+                .windowed_frames
+                .windowed_page_changed(previous, position),
             _ => false,
         };
         let scale = MainThreadMarker::new()
             .and_then(|marker| event.window(marker))
             .map_or(1.0, |window| window.backingScaleFactor() as f32);
         let near_edge = position.is_some_and(|position| {
-            vmux_browser::NativeBridge::windowed_page_edge_contains(
+            self.windowed_frames.windowed_page_edge_contains(
                 position,
                 vmux_layout::pane::RESIZE_GRIP_MINIMUM_WIDTH * scale * 0.5,
             )
         });
         let over_grip = position.is_some_and(|position| self.windows.grip_inside(source, position));
         let sampled = position.is_some_and(|position| {
-            vmux_browser::NativeBridge::windowed_page_contains_point(position.x, position.y)
+            self.windowed_frames
+                .windowed_page_contains_point(position.x, position.y)
         });
         if motion {
             let interval = if event_type == NSEventType::MouseMoved {

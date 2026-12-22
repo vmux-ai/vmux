@@ -1,19 +1,17 @@
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
 use std::process::Command;
-use std::sync::{LazyLock, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::winit::WINIT_WINDOWS;
-use bevy_cef::core::prelude::NativeMouseButtons;
-use bevy_cef::prelude::{Browsers, CefPlugin, PointerButton};
+use bevy_cef::prelude::{Browsers, CefPlugin};
 use objc2_app_kit::{NSView, NSWindow};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_ecs::PageOpenSet;
 use vmux_page::{WryWebViewPlugin, WryWebViewSet};
 
-use crate::host::NATIVE_COMMAND_BAR_ROUTE;
 use crate::native_focus::NativeFocusPlugin;
 use crate::page_backend::wkwebview::WkWebViewPageBackendPlugin;
 use crate::page_discovery::{PageDiscoveryPlugin, PageDiscoverySet};
@@ -23,12 +21,11 @@ use crate::page_mailbox::{
     PageLifecycleReceiver, PageLifecycleSender, PageMetadataMailbox, PageMetadataReceiver,
     PageMetadataSender,
 };
-use crate::platform::{BrowserPlatform, CommandBarPointerEvent};
-use crate::present::WindowedFrameRect;
-use embedder::PageWaker;
+use crate::platform::BrowserPlatform;
 use host_focus::HostFocusPlatformPlugin;
 use presentation::SurfacePresentationPlugin;
 use renderer::PageRendererPlugin;
+use simulator_frame::SimulatorFramePool;
 use surface_open::SurfaceOpenPlugin;
 
 mod embedder;
@@ -42,66 +39,9 @@ mod surface_state;
 #[cfg(test)]
 mod tests;
 
-static BRIDGE: LazyLock<Mutex<NativeBridgeState>> = LazyLock::new(Default::default);
-
-#[derive(Default)]
-struct NativeBridgeState {
-    frames: Vec<WindowedFrameRect>,
-    pointer_events: Vec<CommandBarPointerEvent>,
-}
-
 pub(crate) struct Host;
 
 impl Host {
-    fn frame_contains(frame: WindowedFrameRect, point: Vec2) -> bool {
-        point.x >= frame.left
-            && point.x <= frame.right()
-            && point.y >= frame.top
-            && point.y <= frame.bottom()
-    }
-
-    fn frames_union(frames: &[WindowedFrameRect]) -> Option<WindowedFrameRect> {
-        let first = *frames.first()?;
-        let mut left = first.left;
-        let mut top = first.top;
-        let mut right = first.right();
-        let mut bottom = first.bottom();
-        for frame in &frames[1..] {
-            left = left.min(frame.left);
-            top = top.min(frame.top);
-            right = right.max(frame.right());
-            bottom = bottom.max(frame.bottom());
-        }
-        Some(WindowedFrameRect {
-            left,
-            top,
-            width: right - left,
-            height: bottom - top,
-        })
-    }
-
-    fn command_bar_local_position(x_px: f32, y_px: f32) -> Option<Vec2> {
-        let route = *NATIVE_COMMAND_BAR_ROUTE
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !route.owns_input {
-            return None;
-        }
-        let frame = route.frame?;
-        if x_px < frame.left_px
-            || x_px > frame.left_px + frame.width_px
-            || y_px < frame.top_px
-            || y_px > frame.top_px + frame.height_px
-        {
-            return None;
-        }
-        let scale = route.scale.max(1.0e-6);
-        Some(Vec2::new(
-            (x_px - frame.left_px) / scale,
-            (y_px - frame.top_px) / scale,
-        ))
-    }
-
     fn os_crypt_key() -> Result<bevy_cef::CefOsCryptKey, String> {
         let key = vmux_ecs::profile::safe_storage::SafeStorage::browser_key()
             .map_err(|error| error.to_string())?;
@@ -199,109 +139,6 @@ impl BrowserPlatform for Host {
         cmd.arg(url);
         cmd
     }
-
-    fn windowed_page_changed(previous: Vec2, current: Vec2) -> bool {
-        let bridge = BRIDGE.lock().unwrap_or_else(|error| error.into_inner());
-        let previous = bridge
-            .frames
-            .iter()
-            .position(|frame| Self::frame_contains(*frame, previous));
-        let current = bridge
-            .frames
-            .iter()
-            .position(|frame| Self::frame_contains(*frame, current));
-        previous != current
-    }
-
-    fn windowed_page_edge_contains(point: Vec2, margin: f32) -> bool {
-        let bridge = BRIDGE.lock().unwrap_or_else(|error| error.into_inner());
-        for frame in &bridge.frames {
-            if !Self::frame_contains(*frame, point) {
-                continue;
-            }
-            let distance = (point.x - frame.left)
-                .min(frame.right() - point.x)
-                .min(point.y - frame.top)
-                .min(frame.bottom() - point.y);
-            if distance <= margin {
-                return true;
-            }
-        }
-        false
-    }
-
-    fn windowed_page_contains_point(x_px: f32, y_px: f32) -> bool {
-        let point = Vec2::new(x_px, y_px);
-        BRIDGE
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .frames
-            .iter()
-            .copied()
-            .any(|frame| Self::frame_contains(frame, point))
-    }
-
-    fn command_bar_contains_point(x_px: f32, y_px: f32) -> bool {
-        Self::command_bar_local_position(x_px, y_px).is_some()
-    }
-
-    fn set_windowed_page_frames(mut frames: Vec<WindowedFrameRect>) -> Vec<WindowedFrameRect> {
-        let mut bridge = BRIDGE
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        std::mem::swap(&mut bridge.frames, &mut frames);
-        frames.clear();
-        frames
-    }
-
-    fn windowed_page_bounds() -> Option<WindowedFrameRect> {
-        let bridge = BRIDGE
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        Self::frames_union(&bridge.frames)
-    }
-
-    fn drain_command_bar_pointer_events() -> Vec<CommandBarPointerEvent> {
-        std::mem::take(
-            &mut BRIDGE
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .pointer_events,
-        )
-    }
-
-    fn queue_command_bar_pointer_move(x_px: f32, y_px: f32, buttons: NativeMouseButtons) -> bool {
-        let Some(position) = Self::command_bar_local_position(x_px, y_px) else {
-            return false;
-        };
-        BRIDGE
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .pointer_events
-            .push(CommandBarPointerEvent::Move { position, buttons });
-        true
-    }
-
-    fn queue_command_bar_pointer_button(x_px: f32, y_px: f32, button: u8, released: bool) -> bool {
-        let Some(position) = Self::command_bar_local_position(x_px, y_px) else {
-            return false;
-        };
-        let button = match button {
-            1 => PointerButton::Secondary,
-            2 => PointerButton::Middle,
-            _ => PointerButton::Primary,
-        };
-        BRIDGE
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .pointer_events
-            .push(CommandBarPointerEvent::Button {
-                position,
-                button,
-                released,
-            });
-        true
-    }
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -319,68 +156,64 @@ impl Plugin for MacosBrowserPlugin {
         let lifecycle = PageLifecycleMailbox::default();
         let console = PageConsoleMailbox::default();
         let startup = Mutex::new(Some((metadata, lifecycle, console)));
-        app.configure_sets(
-            PostUpdate,
-            WryWebViewSet::Sync.before(vmux_ecs::UiStateFlushSet),
-        )
-        .configure_sets(
-            PostUpdate,
-            vmux_ecs::UiStateFlushSet
-                .after(vmux_flex::prelude::LayoutSystems::Layout)
-                .after(crate::BrowserSystemSet::SyncWindowedFrames),
-        )
-        .configure_sets(
-            PostUpdate,
-            crate::BrowserSystemSet::HostFocusApplied.after(presentation::NativeFinalizeSet),
-        )
-        .configure_sets(
-            Update,
-            (
-                PageDiscoverySet,
-                MacosUpdateSet::Retire,
-                MacosUpdateSet::Open,
-                PageLifecycleSet::Interaction,
-                PageLifecycleSet::Apply,
-                PageLifecycleSet::Metadata,
-                PageLifecycleSet::Dropdowns,
-                PageLifecycleSet::Paint,
-                MacosUpdateSet::Appearance,
+        app.init_resource::<SimulatorFramePool>()
+            .configure_sets(
+                PostUpdate,
+                WryWebViewSet::Sync.before(vmux_ecs::UiStateFlushSet),
             )
-                .chain()
-                .after(PageOpenSet::HandleKnownPages),
-        )
-        .add_message::<vmux_layout::presentation::NativeSurfaceReused>()
-        .add_message::<vmux_ecs::overlay::PopupDismissRequest>()
-        .add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
-        .add_plugins((
-            WryWebViewPlugin,
-            NativeFocusPlugin,
-            SurfacePresentationPlugin,
-            PageLifecyclePlugin,
-            PageDiscoveryPlugin,
-            SurfaceOpenPlugin,
-            PageRendererPlugin,
-        ))
-        .add_systems(Startup, move |mut commands: Commands| {
-            let (metadata, lifecycle, console) = startup
-                .lock()
-                .unwrap()
-                .take()
-                .expect("page metadata runtime can only start once");
-            commands.spawn((
-                Name::new("Page metadata"),
-                PageMetadataSender(metadata.clone()),
-                PageMetadataReceiver(metadata),
-                PageLifecycleSender(lifecycle.clone()),
-                PageLifecycleReceiver(lifecycle),
-                PageConsoleSender(console.clone()),
-                PageConsoleReceiver(console),
-            ));
-        })
-        .add_systems(First, accept_wakes);
+            .configure_sets(
+                PostUpdate,
+                vmux_ecs::UiStateFlushSet
+                    .after(vmux_flex::prelude::LayoutSystems::Layout)
+                    .after(crate::BrowserSystemSet::SyncWindowedFrames),
+            )
+            .configure_sets(
+                PostUpdate,
+                crate::BrowserSystemSet::HostFocusApplied.after(presentation::NativeFinalizeSet),
+            )
+            .configure_sets(
+                Update,
+                (
+                    PageDiscoverySet,
+                    MacosUpdateSet::Retire,
+                    MacosUpdateSet::Open,
+                    PageLifecycleSet::Interaction,
+                    PageLifecycleSet::Apply,
+                    PageLifecycleSet::Metadata,
+                    PageLifecycleSet::Dropdowns,
+                    PageLifecycleSet::Paint,
+                    MacosUpdateSet::Appearance,
+                )
+                    .chain()
+                    .after(PageOpenSet::HandleKnownPages),
+            )
+            .add_message::<vmux_layout::presentation::NativeSurfaceReused>()
+            .add_message::<vmux_ecs::overlay::PopupDismissRequest>()
+            .add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
+            .add_plugins((
+                WryWebViewPlugin,
+                NativeFocusPlugin,
+                SurfacePresentationPlugin,
+                PageLifecyclePlugin,
+                PageDiscoveryPlugin,
+                SurfaceOpenPlugin,
+                PageRendererPlugin,
+            ))
+            .add_systems(Startup, move |mut commands: Commands| {
+                let (metadata, lifecycle, console) = startup
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .expect("page metadata runtime can only start once");
+                commands.spawn((
+                    Name::new("Page metadata"),
+                    PageMetadataSender(metadata.clone()),
+                    PageMetadataReceiver(metadata),
+                    PageLifecycleSender(lifecycle.clone()),
+                    PageLifecycleReceiver(lifecycle),
+                    PageConsoleSender(console.clone()),
+                    PageConsoleReceiver(console),
+                ));
+            });
     }
-}
-
-fn accept_wakes(_: bevy::ecs::system::NonSendMarker) {
-    PageWaker::accept_wakes();
 }

@@ -27,7 +27,7 @@ pub use infrastructure::{InfrastructureWebview, PopupWebview, RetiredInfrastruct
 #[cfg(feature = "host")]
 pub use input::WindowPointerRegions;
 #[cfg(feature = "host")]
-pub use native_bridge::NativeBridge;
+pub use native_bridge::{WindowedPageFrames, WindowedPageFramesQuery};
 #[cfg(feature = "host")]
 pub use navigation::OpenHistoryRequest;
 #[cfg(feature = "host")]

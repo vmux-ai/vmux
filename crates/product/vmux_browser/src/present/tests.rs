@@ -2,7 +2,6 @@ use super::frame::HiddenWebviewSizing;
 use super::layout::LayoutPresentationPlugin;
 use super::*;
 use crate::host::CommandBarRoute;
-use crate::native_bridge::NativeBridge;
 use bevy_cef::prelude::*;
 use vmux_ecs::overlay::{OverlayState, WindowOverlay};
 use vmux_ecs::{KeyboardOwner, PagePresented};
@@ -609,13 +608,10 @@ fn windowed_frame_hit_test_uses_physical_page_bounds() {
         height: 300.0,
     };
 
-    assert!(NativeBridge::frame_contains(frame, Vec2::new(100.0, 50.0)));
-    assert!(NativeBridge::frame_contains(frame, Vec2::new(500.0, 350.0)));
-    assert!(!NativeBridge::frame_contains(frame, Vec2::new(99.0, 200.0)));
-    assert!(!NativeBridge::frame_contains(
-        frame,
-        Vec2::new(300.0, 351.0)
-    ));
+    assert!(frame.contains(Vec2::new(100.0, 50.0)));
+    assert!(frame.contains(Vec2::new(500.0, 350.0)));
+    assert!(!frame.contains(Vec2::new(99.0, 200.0)));
+    assert!(!frame.contains(Vec2::new(300.0, 351.0)));
 }
 
 #[test]
@@ -671,14 +667,14 @@ fn published_route_is_the_only_source_of_command_bar_hit_state() {
         height_px: 100.0,
     };
 
-    let before = CommandBarRoute::current().generation;
-    CommandBarWindowedFrame::publish_route(true, Some(frame), 2.0);
-    let published = CommandBarRoute::current();
-    assert_eq!(published.generation, before.wrapping_add(1));
-    assert_eq!(published.scale, 2.0);
+    let mut route = CommandBarRoute::default();
+    let before = route.generation;
+    CommandBarWindowedFrame::publish_route(&mut route, true, Some(frame), 2.0);
+    assert_eq!(route.generation, before.wrapping_add(1));
+    assert_eq!(route.scale, 2.0);
 
-    CommandBarWindowedFrame::publish_route(false, Some(frame), 1.0);
-    assert!(!CommandBarRoute::current().owns_input);
+    CommandBarWindowedFrame::publish_route(&mut route, false, Some(frame), 1.0);
+    assert!(!route.owns_input);
 }
 
 #[test]
