@@ -1,0 +1,132 @@
+name: Windows SDK
+
+on:
+  pull_request:
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "crates/sdk/**"
+      - "crates/product/app/vmux_desktop/build.rs"
+      - "crates/product/feature/vmux_layout/build.rs"
+      - "crates/product/feature/vmux_session/build.rs"
+      - ".github/workflows/windows-sdk.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "crates/sdk/**"
+      - "crates/product/app/vmux_desktop/build.rs"
+      - "crates/product/feature/vmux_layout/build.rs"
+      - "crates/product/feature/vmux_session/build.rs"
+      - ".github/workflows/windows-sdk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-sdk-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  VMUX_SKIP_DX_BUILD: "1"
+
+jobs:
+  test-windows-sdk:
+    name: Test Windows SDK
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-sdk
+      - name: Check Windows-compatible SDK crates
+        shell: pwsh
+        run: |
+          cargo check --locked --lib --tests `
+            -p vmux_macro `
+            -p vmux_api `
+            -p vmux_time `
+            -p vmux_channel `
+            -p vmux_task `
+            -p vmux_flex `
+            -p vmux_markdown `
+            -p vmux_i18n `
+            -p vmux_store `
+            -p vmux_dialog `
+            -p vmux_display `
+            -p vmux_hotkey `
+            -p vmux_inspect `
+            -p vmux_job `
+            -p vmux_query `
+            -p vmux_http `
+            -p vmux_quic `
+            -p vmux_test `
+            -p vmux_ui `
+            -p vmux_runner `
+            -p vmux_capture `
+            -p vmux_tui_dom
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check --locked -p vmux_lsp --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check --locked -p vmux_transport --no-default-features --lib --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check --locked -p vmux_ecs --no-default-features --features contracts,store,records,ui,cli,watch --lib --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check --locked -p vmux_project --no-default-features --features contracts --lib --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check --locked -p vmux_capture --features screenshots,recording --lib --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test Windows-compatible SDK crates
+        shell: pwsh
+        run: |
+          cargo test --locked `
+            -p vmux_macro `
+            -p vmux_api `
+            -p vmux_time `
+            -p vmux_channel `
+            -p vmux_task `
+            -p vmux_flex `
+            -p vmux_markdown `
+            -p vmux_i18n `
+            -p vmux_store `
+            -p vmux_dialog `
+            -p vmux_display `
+            -p vmux_hotkey `
+            -p vmux_inspect `
+            -p vmux_job `
+            -p vmux_query `
+            -p vmux_http `
+            -p vmux_quic `
+            -p vmux_test `
+            -p vmux_ui `
+            -p vmux_runner `
+            -p vmux_capture `
+            -p vmux_tui_dom
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p vmux_ui --features widgets
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p vmux_capture --features screenshots,recording --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p vmux_transport --no-default-features --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p vmux_ecs --no-default-features --features contracts,store,records,ui,cli,watch --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p vmux_project --no-default-features --features contracts --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p vmux_page --features native --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p vmux_menu --features native --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p vmux_window --features native,menu-native --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p vmux_sdk --no-default-features --features ecs,window-native,menu-native,ui --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

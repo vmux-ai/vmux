@@ -128,6 +128,7 @@ pub(crate) trait CapturePlatform {
             .open(&staging)?;
         let write_result = io::copy(&mut reader, &mut writer).and_then(|_| writer.sync_all());
         drop(writer);
+        drop(reader);
         if let Err(error) = write_result {
             let _ = std::fs::remove_file(&staging);
             return Err(error);
