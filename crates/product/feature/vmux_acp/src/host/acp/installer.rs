@@ -12,6 +12,7 @@ use super::mcp::McpLaunchSpec;
 use super::registry::{BinaryTarget, PackageDist};
 use super::{AcpInstallKey, AcpInstallRequest, AcpLaunch, InstallState};
 use crate::AcpSessionId;
+use crate::platform::{AcpPlatform, Host};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ResolvedAgent {
@@ -57,24 +58,25 @@ impl SpawnMessage {
         env.push(("VMUX_ANCHOR".to_string(), anchor.0.to_string()));
         env.push(("VMUX_PROFILE".to_string(), profile.to_string()));
         if let Some(dir) = McpLaunchSpec::sidecar_dir() {
+            let sep = Host::path_separator();
             let dir_text = dir.to_string_lossy().into_owned();
             let existing = env
                 .iter()
-                .find(|(key, _)| key == "PATH")
+                .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
                 .map(|(_, value)| value.clone())
                 .or_else(|| std::env::var("PATH").ok())
                 .unwrap_or_default();
             let already_first = existing
-                .split(':')
+                .split(sep)
                 .next()
                 .is_some_and(|first| first == dir_text);
             if !already_first {
                 let updated = if existing.is_empty() {
                     dir_text
                 } else {
-                    format!("{dir_text}:{existing}")
+                    format!("{dir_text}{sep}{existing}")
                 };
-                env.retain(|(key, _)| key != "PATH");
+                env.retain(|(key, _)| !key.eq_ignore_ascii_case("PATH"));
                 env.push(("PATH".to_string(), updated));
             }
         }

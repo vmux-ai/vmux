@@ -27,6 +27,7 @@ use self::transport::{
     AcpApprovalCommand, AcpConfigCommand, AcpMcpServers, AcpProjectionSenders, AcpPromptCommand,
     AcpShared, AcpTransport, AcpTransportInputs,
 };
+use crate::platform::{AcpPlatform, Host};
 
 pub(crate) mod agent_process;
 pub(crate) mod projection;
@@ -308,10 +309,12 @@ fn spawn(
                     .find(|(key, _)| key == "VMUX_PROFILE")
                     .map(|(_, value)| value.clone())
             });
-            let mut launch = tokio::process::Command::new(std::mem::take(&mut request.command));
+            let command = std::mem::take(&mut request.command);
+            let args = std::mem::take(&mut request.args);
+            let mut launch =
+                tokio::process::Command::from(Host::prepare_agent_command(&command, &args, &env));
             vmux_process::LoginShellEnvironment::apply_isolation(launch.as_std_mut());
             launch
-                .args(std::mem::take(&mut request.args))
                 .envs(env)
                 .current_dir(&cwd)
                 .stdin(Stdio::piped())

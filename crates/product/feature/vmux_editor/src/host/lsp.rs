@@ -34,6 +34,7 @@ pub mod server_request;
 pub mod store;
 pub mod target;
 mod tool_runtime;
+pub mod uri;
 pub mod wire;
 pub mod workspace_edit;
 

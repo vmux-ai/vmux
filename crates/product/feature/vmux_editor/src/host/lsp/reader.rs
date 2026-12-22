@@ -9,6 +9,7 @@ use serde_json::Value;
 use crate::lsp::client::ServerClient;
 use crate::lsp::framing::LspFrame;
 use crate::lsp::server_request::{ApplyEditInput, ReplyHandle, ServerInputSender, ServerLogInput};
+use crate::lsp::uri::LspFileUri;
 use crate::lsp::wire::{ErrorCode, Incoming, RequestId};
 use crate::lsp::{LspDiagnosticsSender, PathDiagnostics, PendingMap};
 
@@ -31,9 +32,7 @@ impl Reader {
         inputs: ServerInputSender,
         root: &std::path::Path,
     ) -> Self {
-        let root_uri = url::Url::from_file_path(root)
-            .map(|u| u.to_string())
-            .unwrap_or_default();
+        let root_uri = LspFileUri::try_from(root).map_or_else(|_| String::new(), |u| u.0);
         let root_name = root
             .file_name()
             .and_then(|n| n.to_str())

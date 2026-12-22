@@ -16,12 +16,12 @@ pub(crate) struct LspLine(String);
 
 impl LspLine {
     pub(crate) fn new(text: String) -> Self {
-        Self(text)
+        Self(text.trim_end_matches(['\r', '\n']).to_string())
     }
 
     #[cfg(test)]
     pub(super) fn from_file_line(line: &FileLine) -> Self {
-        Self(line.spans.iter().map(|span| span.text.as_str()).collect())
+        Self::new(line.spans.iter().map(|span| span.text.as_str()).collect())
     }
 
     pub(super) fn from_rope(rope: &ropey::Rope, line: u32) -> Self {
@@ -47,7 +47,7 @@ impl LspLine {
         else {
             return Self::default();
         };
-        Self(
+        Self::new(
             content
                 .lines()
                 .nth(line as usize)
@@ -70,7 +70,7 @@ impl LspLine {
         let Some(text) = content.as_deref() else {
             return Self::default();
         };
-        Self(
+        Self::new(
             text.lines()
                 .nth(line as usize)
                 .unwrap_or_default()
@@ -247,5 +247,46 @@ impl LspManager<'_, '_> {
             },
             buffers: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lsp_line_strips_crlf_cr_and_lf_for_utf16_and_char_columns() {
+        let crlf = LspLine::new("let 😀 = 1;\r\n".to_string());
+        assert_eq!(crlf.as_str(), "let 😀 = 1;");
+        assert_eq!(crlf.utf16_col(u32::MAX), 11);
+        assert_eq!(crlf.char_col(11), 10);
+        assert_eq!(crlf.char_col(99), 10);
+
+        let cr = LspLine::new("abc\r".to_string());
+        assert_eq!(cr.as_str(), "abc");
+        assert_eq!(cr.utf16_col(u32::MAX), 3);
+
+        let rope = ropey::Rope::from_str("first\r\nlet 🦀 = 2;\r\n");
+        let line0 = LspLine::from_rope(&rope, 0);
+        let line1 = LspLine::from_rope(&rope, 1);
+        assert_eq!(line0.as_str(), "first");
+        assert_eq!(line0.utf16_col(u32::MAX), 5);
+        assert_eq!(line1.as_str(), "let 🦀 = 2;");
+        assert_eq!(line1.utf16_col(5), 6);
+        assert_eq!(line1.char_col(6), 5);
+        assert_eq!(line1.utf16_col(u32::MAX), 11);
+    }
+
+    #[test]
+    fn lsp_line_read_strips_crlf_from_disk_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("crlf.rs");
+        std::fs::write(&file, "fn a() {}\r\nlet 😀 = 1;\r\n").unwrap();
+        let line0 = LspLine::read(&file, 0);
+        let line1 = LspLine::read(&file, 1);
+        assert_eq!(line0.as_str(), "fn a() {}");
+        assert_eq!(line1.as_str(), "let 😀 = 1;");
+        assert_eq!(line1.utf16_col(u32::MAX), 11);
+        assert_eq!(line1.char_col(9), 8);
     }
 }

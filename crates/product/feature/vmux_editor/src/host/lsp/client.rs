@@ -7,9 +7,11 @@ use crate::lsp::reader::Reader;
 use crate::lsp::registry::ServerSpec;
 use crate::lsp::server_request::ServerInputSender;
 use crate::lsp::store::PackageStore;
+use crate::lsp::uri::{LspFilePath, LspFileUri};
+use crate::platform::{EditorPlatform, Host};
 use std::collections::HashMap;
 use std::io::BufReader;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -142,7 +144,7 @@ pub struct ServerClient {
 
 impl ServerClient {
     pub(crate) fn path_from_uri(uri: &str) -> Option<PathBuf> {
-        url::Url::parse(uri).ok()?.to_file_path().ok()
+        LspFilePath::try_from(uri).ok().map(|path| path.0)
     }
 }
 
@@ -180,10 +182,9 @@ struct ServerCommand<'a>(&'a ServerSpec);
 impl ServerCommand<'_> {
     fn spawn(&self, root: &std::path::Path) -> std::io::Result<Child> {
         let path = PackageStore::at(ProfilePaths::current().lsp()).server_path_env();
-        let mut command = Command::new(&self.0.command);
+        let mut command = Host::prepare_lsp_command(&self.0.command, &self.0.args, &path);
         vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
         command
-            .args(&self.0.args)
             .current_dir(root)
             .env("PATH", path)
             .stdin(Stdio::piped())
@@ -327,8 +328,8 @@ impl RpcChannel<'_> {
     }
 
     fn initialize(&self, root: &std::path::Path) -> std::io::Result<Capabilities> {
-        let root_uri = url::Url::from_file_path(root)
-            .map(|u| u.to_string())
+        let root_uri = LspFileUri::try_from(root)
+            .map(|uri| uri.0)
             .unwrap_or_default();
         let params = serde_json::json!({
             "processId": std::process::id(),

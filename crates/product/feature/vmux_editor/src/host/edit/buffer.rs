@@ -2,7 +2,9 @@ use std::path::PathBuf;
 
 use ropey::Rope;
 use unicode_segmentation::UnicodeSegmentation;
-use vmux_ecs::event::FileEncoding;
+use vmux_ecs::event::{FileEncoding, FileLineEnding};
+
+use crate::host::shape::BufferShape;
 
 #[derive(bevy_ecs::prelude::Component)]
 pub struct TextBuffer {
@@ -78,10 +80,8 @@ impl TextBufferOps<'_> {
         }
         let slice = self.0.rope.line(line);
         let mut n = slice.len_chars();
-        if n > 0 && slice.char(n - 1) == '\n' {
-            n -= 1;
-            n -= usize::from(n > 0 && slice.char(n - 1) == '\r');
-        }
+        n -= usize::from(n > 0 && slice.char(n - 1) == '\n');
+        n -= usize::from(n > 0 && slice.char(n - 1) == '\r');
         n
     }
 
@@ -121,6 +121,23 @@ impl TextBufferOps<'_> {
     }
 }
 
+struct CrlfNormalizedText(String);
+
+impl From<&str> for CrlfNormalizedText {
+    fn from(input: &str) -> Self {
+        let mut out = String::with_capacity(input.len());
+        let mut previous_cr = false;
+        for ch in input.chars() {
+            if ch == '\n' && !previous_cr {
+                out.push('\r');
+            }
+            out.push(ch);
+            previous_cr = ch == '\r';
+        }
+        Self(out)
+    }
+}
+
 #[derive(Debug)]
 pub struct LspEditedText(pub String);
 
@@ -131,6 +148,7 @@ impl TryFrom<(&TextBuffer, &[lsp_types::TextEdit])> for LspEditedText {
         (buffer, edits): (&TextBuffer, &[lsp_types::TextEdit]),
     ) -> Result<Self, Self::Error> {
         let ops = TextBufferOps(buffer);
+        let preserve_crlf = BufferShape::detect(&buffer.rope).line_ending == FileLineEnding::Crlf;
         let mut ranges = Vec::with_capacity(edits.len());
         for edit in edits {
             let start = ops.lsp_position_to_char(edit.range.start);
@@ -149,7 +167,11 @@ impl TryFrom<(&TextBuffer, &[lsp_types::TextEdit])> for LspEditedText {
         let mut rope = buffer.rope.clone();
         for (start, end, text) in ranges.into_iter().rev() {
             rope.remove(start..end);
-            rope.insert(start, text);
+            if preserve_crlf && text.contains('\n') {
+                rope.insert(start, &CrlfNormalizedText::from(text).0);
+            } else {
+                rope.insert(start, text);
+            }
         }
         Ok(Self(rope.to_string()))
     }
@@ -406,5 +428,53 @@ mod tests {
             .unwrap()
             .0;
         assert_eq!(out, "A\nB\n");
+    }
+
+    #[test]
+    fn crlf_positions_clamping_utf16_and_multiline_edits_preserve_crlf() {
+        let b = TextBuffer::sample("let 😀 = old;\r\nlet 🦀 = val;\r\n");
+        let ops = TextBufferOps(&b);
+        assert_eq!(ops.line_len_chars(0), 12);
+        assert_eq!(ops.line_len_chars(1), 12);
+        assert_eq!(
+            ops.lsp_position_to_char(lsp_types::Position {
+                line: 0,
+                character: 99,
+            }),
+            12
+        );
+        assert_eq!(
+            ops.lsp_position_to_char(lsp_types::Position {
+                line: 1,
+                character: 0,
+            }),
+            14
+        );
+
+        let renamed = LspEditedText::try_from((
+            &b,
+            &[
+                TextBuffer::edit((0, 9), (0, 12), "new"),
+                TextBuffer::edit((1, 9), (1, 12), "res"),
+            ][..],
+        ))
+        .unwrap()
+        .0;
+        assert_eq!(renamed, "let 😀 = new;\r\nlet 🦀 = res;\r\n");
+
+        let joined = LspEditedText::try_from((&b, &[TextBuffer::edit((0, 13), (1, 0), " ")][..]))
+            .unwrap()
+            .0;
+        assert_eq!(joined, "let 😀 = old; let 🦀 = val;\r\n");
+
+        let multiline_lf =
+            LspEditedText::try_from((&b, &[TextBuffer::edit((0, 0), (1, 13), "a\nb\r\nc")][..]))
+                .unwrap()
+                .0;
+        assert_eq!(multiline_lf, "a\r\nb\r\nc\r\n");
+
+        let lone_cr = TextBuffer::sample("ab\rcd");
+        assert_eq!(TextBufferOps(&lone_cr).line_len_chars(0), 2);
+        assert_eq!(TextBufferOps(&lone_cr).line_len_chars(1), 2);
     }
 }
