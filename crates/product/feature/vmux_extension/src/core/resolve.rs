@@ -286,17 +286,40 @@ fn restore(
 }
 
 #[derive(SystemParam)]
-struct WriteEffects<'w> {
+struct WriteEffects<'w, 's> {
+    installs: Query<'w, 's, &'static InstallRequest>,
     updates: MessageWriter<'w, Reconcile>,
     changed: MessageWriter<'w, Changed>,
     cleanup: MessageWriter<'w, CleanupRequest>,
+}
+
+impl WriteEffects<'_, '_> {
+    fn publish_success(&mut self, ticket: &Ticket, writing: &Writing, revision: Revision) {
+        self.updates.write(Reconcile {
+            ticket: ticket.clone(),
+            snapshot: writing.snapshot.clone(),
+            revision,
+        });
+        self.changed.write(Changed(ticket.owner));
+        if let Some((id, profile)) = &writing.cleanup {
+            self.cleanup.write(CleanupRequest {
+                ticket: ticket.clone(),
+                id: id.clone(),
+                profile: profile.clone(),
+                package: !self
+                    .installs
+                    .iter()
+                    .any(|install| install.ticket == *ticket && install.id == *id)
+                    && !writing.snapshot.entries.iter().any(|entry| entry.id == *id),
+            });
+        }
+    }
 }
 
 fn finish(
     mut completed: MessageReader<WriteCompleted>,
     mut roots: Query<(&Root, &Scope, &Writing, &mut State, &mut Revision)>,
     states: Query<&OperationState>,
-    installs: Query<&InstallRequest>,
     mut effects: WriteEffects,
     mut commands: Commands,
 ) {
@@ -331,34 +354,16 @@ fn finish(
                         ticket.owner,
                         completion.revision,
                     ));
-                } else {
-                    if state.saving == Some(completion.revision) {
-                        state.loaded = Some(completion.revision);
-                        state.saving = None;
-                        state.error = None;
-                    }
+                } else if state.saving == Some(completion.revision) {
+                    state.loaded = Some(completion.revision);
+                    state.saving = None;
+                    state.error = None;
                 }
                 *revision = Revision(completion.revision);
-                effects.updates.write(Reconcile {
-                    ticket: ticket.clone(),
-                    snapshot: writing.snapshot.clone(),
-                    revision: *revision,
-                });
                 commands
                     .entity(ticket.owner)
                     .remove::<(WriteError, RepairRequired, RepairSuspended)>();
-                effects.changed.write(Changed(ticket.owner));
-                if let Some((id, profile)) = &writing.cleanup {
-                    effects.cleanup.write(CleanupRequest {
-                        ticket: ticket.clone(),
-                        id: id.clone(),
-                        profile: profile.clone(),
-                        package: !installs
-                            .iter()
-                            .any(|install| install.ticket == *ticket && install.id == *id)
-                            && !writing.snapshot.entries.iter().any(|entry| entry.id == *id),
-                    });
-                }
+                effects.publish_success(ticket, writing, *revision);
             }
             Err(error) => {
                 if writing.managed {
@@ -367,18 +372,7 @@ fn finish(
                         completion.revision,
                         error.clone(),
                     ));
-                } else if completion.result.is_ok() {
-                    if state.saving == Some(completion.revision) {
-                        state.saving = None;
-                        state.dirty =
-                            Some(state.dirty.unwrap_or_default().max(completion.revision));
-                        state.error = Some(error.clone());
-                    }
-                    commands
-                        .entity(ticket.owner)
-                        .remove::<RepairSuspended>()
-                        .insert(RepairRequired);
-                } else if *revision == writing.base {
+                } else if completion.result.is_err() && *revision == writing.base {
                     *state = writing.before.clone();
                 } else {
                     if state.saving == Some(completion.revision) {
@@ -386,6 +380,12 @@ fn finish(
                         state.dirty =
                             Some(state.dirty.unwrap_or_default().max(completion.revision));
                         state.error = Some(error.clone());
+                    }
+                    if completion.result.is_ok() {
+                        commands
+                            .entity(ticket.owner)
+                            .remove::<RepairSuspended>()
+                            .insert(RepairRequired);
                     }
                 }
                 commands
