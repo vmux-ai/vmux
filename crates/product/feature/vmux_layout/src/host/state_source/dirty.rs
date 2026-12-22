@@ -34,7 +34,12 @@ impl Plugin for DirtyPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(retire_window_geometry)
             .add_observer(retire_window_focus)
-            .add_systems(PostUpdate, detect.in_set(LayoutStateSourceSet::MarkDirty));
+            .add_systems(
+                PostUpdate,
+                (detect_window_changes, detect_state_changes)
+                    .chain()
+                    .in_set(LayoutStateSourceSet::MarkDirty),
+            );
     }
 }
 
@@ -290,25 +295,28 @@ struct PageStateRemovalChanges {
     geometry: bool,
 }
 
-fn detect(
-    changes: StateChanges,
-    geometry: LayoutGeometryChanges,
-    mut removals: PageStateRemovals,
+type RevisionWindowTarget<'w, 's> = Single<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut StateRevision,
+        &'static mut LayoutGeometryRevision,
+        Option<&'static WindowFocusReceipt>,
+    ),
+>;
+
+fn detect_window_changes(
     focused_window: FocusedWindow,
-    focused_stack: FocusedStack,
-    settings: Option<Res<LayoutSettings>>,
-    repo_info: Option<Single<Ref<RepoInfoCache>>>,
     windows: Query<
         (Entity, Ref<Window>, Option<&WindowGeometryReceipt>),
         Or<(Changed<Window>, Without<WindowGeometryReceipt>)>,
     >,
-    mut state: Single<(Entity, &mut StateRevision, Option<&WindowFocusReceipt>)>,
-    mut geometry_revision: Single<&mut LayoutGeometryRevision>,
+    mut revision: RevisionWindowTarget,
     mut commands: Commands,
 ) {
-    let removals = removals.changes();
     let current = focused_window.entity();
-    let (owner, revision, focus) = &mut *state;
+    let (owner, state_revision, geometry_revision, focus) = &mut *revision;
     let previous = focus.and_then(|focus| focus.0);
     let focused_window_changed = previous != current;
     if focus.is_none() || focused_window_changed {
@@ -322,20 +330,33 @@ fn detect(
             commands.entity(entity).insert(WindowGeometryReceipt(next));
         }
     }
+    if focused_window_changed {
+        super::StateRevisionMut(state_revision).advance();
+    }
+    if focused_window_changed || window_geometry_changed {
+        geometry_revision.0 = geometry_revision.0.wrapping_add(1);
+    }
+}
+
+fn detect_state_changes(
+    changes: StateChanges,
+    geometry: LayoutGeometryChanges,
+    mut removals: PageStateRemovals,
+    focused_stack: FocusedStack,
+    settings: Option<Res<LayoutSettings>>,
+    repo_info: Option<Single<Ref<RepoInfoCache>>>,
+    mut revision: Single<(&mut StateRevision, &mut LayoutGeometryRevision)>,
+) {
+    let removals = removals.changes();
     let settings_changed = settings.as_ref().is_some_and(|s| s.is_changed());
-    let resource_changed = focused_window_changed
-        || focused_stack.is_changed()
+    let resource_changed = focused_stack.is_changed()
         || settings_changed
         || repo_info.as_ref().is_some_and(|value| value.is_changed());
+    let (state_revision, geometry_revision) = &mut *revision;
     if resource_changed || changes.any() || removals.state {
-        super::StateRevisionMut(revision).advance();
+        super::StateRevisionMut(state_revision).advance();
     }
-    if focused_window_changed
-        || settings_changed
-        || window_geometry_changed
-        || geometry.any()
-        || removals.geometry
-    {
+    if settings_changed || geometry.any() || removals.geometry {
         geometry_revision.0 = geometry_revision.0.wrapping_add(1);
     }
 }

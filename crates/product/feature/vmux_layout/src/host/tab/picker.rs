@@ -30,7 +30,12 @@ impl Plugin for TabPickerPlugin {
             .add_message::<JumpToNodeRequest>()
             .add_message::<CommandBarOpenRequest>()
             .add_systems(Update, jump_to_node.in_set(TabHandleSet::Manage))
-            .add_systems(Update, open_command_bar.in_set(WriteCommandBarRequests))
+            .add_systems(
+                Update,
+                (open_choose_tree, open_find_window, open_rename_tab)
+                    .chain()
+                    .in_set(WriteCommandBarRequests),
+            )
             .add_observer(contribute)
             .add_observer(activate_contribution);
     }
@@ -112,47 +117,67 @@ fn jump_to_node(
     }
 }
 
-fn open_command_bar(
-    mut choose_tree: MessageReader<ChooseTreeRequest>,
-    mut find_window: MessageReader<FindWindowRequest>,
-    mut rename_prompts: MessageReader<RenameTabPromptRequest>,
+fn open_choose_tree(
+    mut requests: MessageReader<ChooseTreeRequest>,
     locale: Option<Res<ResolvedLocale>>,
     mut open: MessageWriter<CommandBarOpenRequest>,
 ) {
+    if requests.read().count() == 0 {
+        return;
+    }
     let locale = locale
         .as_deref()
-        .map(|l| l.0.clone())
-        .unwrap_or_else(Locale::preferred);
-    if choose_tree.read().count() > 0 {
-        open.write(CommandBarOpenRequest::picker_with(
-            CommandBarPicker::new(CHOOSE_TREE_PICKER),
-            Vec::new(),
-            String::new(),
-            locale.translate("command-choose-tree"),
-            false,
-            true,
-        ));
+        .map_or_else(Locale::preferred, |l| l.0.clone());
+    open.write(CommandBarOpenRequest::picker_with(
+        CommandBarPicker::new(CHOOSE_TREE_PICKER),
+        Vec::new(),
+        String::new(),
+        locale.translate("command-choose-tree"),
+        false,
+        true,
+    ));
+}
+
+fn open_find_window(
+    mut requests: MessageReader<FindWindowRequest>,
+    locale: Option<Res<ResolvedLocale>>,
+    mut open: MessageWriter<CommandBarOpenRequest>,
+) {
+    if requests.read().count() == 0 {
+        return;
     }
-    if find_window.read().count() > 0 {
-        open.write(CommandBarOpenRequest::picker_with(
-            CommandBarPicker::new(FIND_WINDOW_PICKER),
-            Vec::new(),
-            String::new(),
-            locale.translate("command-find-window"),
-            true,
-            false,
-        ));
+    let locale = locale
+        .as_deref()
+        .map_or_else(Locale::preferred, |l| l.0.clone());
+    open.write(CommandBarOpenRequest::picker_with(
+        CommandBarPicker::new(FIND_WINDOW_PICKER),
+        Vec::new(),
+        String::new(),
+        locale.translate("command-find-window"),
+        true,
+        false,
+    ));
+}
+
+fn open_rename_tab(
+    mut requests: MessageReader<RenameTabPromptRequest>,
+    locale: Option<Res<ResolvedLocale>>,
+    mut open: MessageWriter<CommandBarOpenRequest>,
+) {
+    if requests.read().count() == 0 {
+        return;
     }
-    if rename_prompts.read().count() > 0 {
-        open.write(CommandBarOpenRequest::picker_with(
-            CommandBarPicker::new(RENAME_TAB_PICKER),
-            Vec::new(),
-            String::new(),
-            locale.translate("command-rename-tab-prompt"),
-            true,
-            false,
-        ));
-    }
+    let locale = locale
+        .as_deref()
+        .map_or_else(Locale::preferred, |l| l.0.clone());
+    open.write(CommandBarOpenRequest::picker_with(
+        CommandBarPicker::new(RENAME_TAB_PICKER),
+        Vec::new(),
+        String::new(),
+        locale.translate("command-rename-tab-prompt"),
+        true,
+        false,
+    ));
 }
 
 #[derive(SystemParam)]

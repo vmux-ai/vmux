@@ -217,6 +217,48 @@ impl TaskProjection<'_, '_> {
     }
 }
 
+#[derive(SystemParam)]
+struct SectionsProjection<'w, 's> {
+    sections: SideSheetSections<'w, 's>,
+    changed: Query<'w, 's, (), Changed<SideSheetSectionsExpanded>>,
+    removed: RemovedComponents<'w, 's, SideSheetSectionsExpanded>,
+}
+
+impl SectionsProjection<'_, '_> {
+    fn is_changed(&mut self) -> bool {
+        let mut changed = !self.changed.is_empty();
+        changed |= !self.removed.is_empty();
+        self.removed.clear();
+        changed
+    }
+
+    fn projects_expanded(&self, pane: Entity) -> bool {
+        self.sections.under(pane).projects
+    }
+}
+
+#[derive(SystemParam)]
+struct PendingSelectionProjection<'w, 's> {
+    selections: Query<'w, 's, Ref<'static, crate::page_context::PendingWorkspaceSelection>>,
+    removed: RemovedComponents<'w, 's, crate::page_context::PendingWorkspaceSelection>,
+}
+
+impl PendingSelectionProjection<'_, '_> {
+    fn is_changed(&mut self) -> bool {
+        let changed = self.selections.iter().any(|p| p.is_changed()) || !self.removed.is_empty();
+        self.removed.clear();
+        changed
+    }
+
+    fn for_tab(
+        &self,
+        tab: Option<Entity>,
+    ) -> Option<crate::page_context::PendingWorkspaceSelection> {
+        tab.and_then(|tab| self.selections.get(tab).ok())
+            .map(|pending| (*pending).clone())
+    }
+}
+
 type ActiveSessionLayouts<'w, 's> = Query<
     'w,
     's,
@@ -233,14 +275,9 @@ type ActiveSessionLayouts<'w, 's> = Query<
 
 fn publish(
     layouts: ActiveSessionLayouts,
-    sections: SideSheetSections,
-    changed_sections: Query<(), Changed<SideSheetSectionsExpanded>>,
-    mut removed_sections: RemovedComponents<SideSheetSectionsExpanded>,
+    mut sections: SectionsProjection,
     focus: crate::stack::FocusedStack,
-    pending_selections: Query<Ref<crate::page_context::PendingWorkspaceSelection>>,
-    mut removed_pending_selections: RemovedComponents<
-        crate::page_context::PendingWorkspaceSelection,
-    >,
+    mut pending_selections: PendingSelectionProjection,
     mut tasks: TaskProjection,
     mut git: GitSelectionProjection,
     mut commands: Commands,
@@ -252,10 +289,8 @@ fn publish(
     );
     let tasks_changed = tasks.is_changed();
     let git_changed = git.is_changed();
-    let sections_changed = !changed_sections.is_empty() || removed_sections.read().count() > 0;
-    let pending_changed =
-        pending_selections.iter().any(|p| p.is_changed()) || !removed_pending_selections.is_empty();
-    removed_pending_selections.clear();
+    let sections_changed = sections.is_changed();
+    let pending_changed = pending_selections.is_changed();
     let global_changed =
         tasks_changed || git_changed || sections_changed || pending_changed || focus.is_changed();
     for (entity, owner, panes, projects, team, current) in &layouts {
@@ -269,10 +304,7 @@ fn publish(
         let panes = panes.as_deref().map_or(&empty_panes, |v| &v.0);
         let projects = projects.as_deref().map_or(&empty_projects, |v| &v.0);
         let team = team.as_deref().map_or(&empty_team, |v| &v.0);
-        let pending_selection = focus
-            .tab
-            .and_then(|tab| pending_selections.get(tab).ok())
-            .map(|pending| (*pending).clone());
+        let pending_selection = pending_selections.for_tab(focus.tab);
         let focused_pane = focus.pane.map(Entity::to_bits);
         let mut session = ActiveSession::from_projections(panes, projects, team).or_else(|| {
             let previous = current?.0.session.as_ref()?;
@@ -300,7 +332,7 @@ fn publish(
                 focused_pane == Some(active.pane_id),
             );
             if let Some(project) = active.project.as_mut() {
-                project.expanded = sections.under(Entity::from_bits(active.pane_id)).projects;
+                project.expanded = sections.projects_expanded(Entity::from_bits(active.pane_id));
             }
         }
         let event = ActiveSessionState { session };

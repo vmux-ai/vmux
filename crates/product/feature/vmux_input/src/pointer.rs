@@ -35,7 +35,13 @@ impl Plugin for PointerPlugin {
             )
             .add_systems(
                 PreUpdate,
-                (initialize, ApplyDeferred, receive, translate)
+                (
+                    initialize,
+                    ApplyDeferred,
+                    receive,
+                    translate,
+                    translate_focus,
+                )
                     .chain()
                     .after(InputSystems)
                     .in_set(PointerSet::Receive),
@@ -90,7 +96,6 @@ fn receive(
 fn translate(
     mut cursors: MessageReader<CursorMoved>,
     mut buttons: MessageReader<MouseButtonInput>,
-    mut focus: MessageReader<WindowFocused>,
     windows: Query<(Entity, &Window, &PointerState)>,
     inbox: Res<PointerInbox>,
     mut writer: MessageWriter<PointerInput>,
@@ -161,6 +166,12 @@ fn translate(
     for input in samples {
         writer.write(input);
     }
+}
+
+fn translate_focus(
+    mut focus: MessageReader<WindowFocused>,
+    mut writer: MessageWriter<PointerInput>,
+) {
     for event in focus.read() {
         if !event.focused {
             writer.write(PointerInput::cancel(event.window));

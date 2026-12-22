@@ -46,7 +46,14 @@ impl Plugin for CapturePlugin {
                 Update,
                 (screenshot, record_start, record_stop).in_set(ToolDispatchSet),
             )
-            .add_systems(PostUpdate, route_queries)
+            .add_systems(
+                PostUpdate,
+                (
+                    route_screenshot_queries,
+                    route_record_start_queries,
+                    route_record_stop_queries,
+                ),
+            )
             .add_systems(
                 Update,
                 (
@@ -141,13 +148,6 @@ struct RecordStopTool {
     name: Option<String>,
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
-struct CaptureQueryWriters<'w> {
-    screenshot: MessageWriter<'w, ScreenshotRequest>,
-    record_start: MessageWriter<'w, RecordStartRequest>,
-    record_stop: MessageWriter<'w, RecordStopRequest>,
-}
-
 fn screenshot(
     mut commands: Commands,
     requests: Query<(Entity, &ScreenshotTool), AddedTool<ScreenshotTool>>,
@@ -236,20 +236,24 @@ fn record_stop(
     }
 }
 
-fn route_queries(
-    mut screenshots: MessageReader<ToolQueryMessage<AgentScreenshot>>,
-    mut record_starts: MessageReader<ToolQueryMessage<AgentRecordStart>>,
-    mut record_stops: MessageReader<ToolQueryMessage<AgentRecordStop>>,
-    mut writers: CaptureQueryWriters,
+fn route_screenshot_queries(
+    mut requests: MessageReader<ToolQueryMessage<AgentScreenshot>>,
+    mut writer: MessageWriter<ScreenshotRequest>,
 ) {
-    for request in screenshots.read() {
-        writers.screenshot.write(ScreenshotRequest {
+    for request in requests.read() {
+        writer.write(ScreenshotRequest {
             request_id: request.request_id.0,
             pane: request.payload.pane.clone(),
         });
     }
-    for request in record_starts.read() {
-        writers.record_start.write(RecordStartRequest {
+}
+
+fn route_record_start_queries(
+    mut requests: MessageReader<ToolQueryMessage<AgentRecordStart>>,
+    mut writer: MessageWriter<RecordStartRequest>,
+) {
+    for request in requests.read() {
+        writer.write(RecordStartRequest {
             request_id: request.request_id.0,
             gif: request.payload.gif,
             max_secs: request.payload.max_secs,
@@ -257,8 +261,14 @@ fn route_queries(
             show_cursor: request.payload.show_cursor,
         });
     }
-    for request in record_stops.read() {
-        writers.record_stop.write(RecordStopRequest {
+}
+
+fn route_record_stop_queries(
+    mut requests: MessageReader<ToolQueryMessage<AgentRecordStop>>,
+    mut writer: MessageWriter<RecordStopRequest>,
+) {
+    for request in requests.read() {
+        writer.write(RecordStopRequest {
             request_id: request.request_id.0,
             dir: request.payload.dir.clone(),
             name: request.payload.name.clone(),

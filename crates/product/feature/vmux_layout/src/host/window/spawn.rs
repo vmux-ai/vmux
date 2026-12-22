@@ -118,7 +118,6 @@ fn spawn(
     projection: crate::presentation::Projection,
     transitions: Query<&crate::presentation::Transition>,
     mut tabs: TabSpawner,
-    mut commands: Commands,
 ) {
     for request in reader.read() {
         let Ok(startup_url) = spaces.get(request.space) else {
@@ -144,30 +143,32 @@ fn spawn(
             pane: leaf,
             stack,
         } = tabs.spawn(request.space, request.primary_window, settings.pane.gap);
-        commands.entity(tab_e).insert(Tab {
+        tabs.commands.entity(tab_e).insert(Tab {
             name: request.name.clone().unwrap_or_default(),
             startup_dir,
         });
         if let Some(retired) = request.retire_tab {
             let visible = projection.retained(retired).unwrap_or(retired);
             let pending = transitions.get(retired).ok();
-            commands
+            tabs.commands
                 .entity(tab_e)
                 .insert(crate::presentation::Transition::retiring(
                     visible, retired, pending,
                 ));
         } else if let Some(previous) = previous {
-            commands
+            tabs.commands
                 .entity(tab_e)
                 .insert(crate::presentation::Transition::retain(previous));
         }
         if !request.focus {
-            commands.entity(tab_e).insert(LastActivatedAt(0));
-            commands.entity(leaf).insert(LastActivatedAt(0));
-            commands.entity(stack).insert(LastActivatedAt(0));
+            tabs.commands.entity(tab_e).insert(LastActivatedAt(0));
+            tabs.commands.entity(leaf).insert(LastActivatedAt(0));
+            tabs.commands.entity(stack).insert(LastActivatedAt(0));
         }
         if let Some(prompt) = &request.content.pending_prompt {
-            commands.entity(stack).insert(PendingPrompt(prompt.clone()));
+            tabs.commands
+                .entity(stack)
+                .insert(PendingPrompt(prompt.clone()));
         }
         let url = request
             .content

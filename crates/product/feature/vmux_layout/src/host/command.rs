@@ -38,10 +38,8 @@ impl Plugin for LayoutRequestPlugin {
 
 fn switch_tab(
     trigger: On<vmux_ecs::UiEvent<SwitchTabRequest>>,
-    child_of: Query<&ChildOf>,
-    launcher_hosts: Query<(), With<HostsLauncher>>,
-    leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
-    pane_children: Query<&Children, With<Pane>>,
+    launcher_hosts: Query<&ChildOf, With<HostsLauncher>>,
+    leaf_panes: Query<(Entity, &Children), (With<Pane>, Without<PaneSplit>)>,
     stacks: Query<(), (With<Stack>, Without<crate::presentation::Retiring>)>,
     scope: crate::window::WindowScope,
     mut chosen: MessageWriter<StackInPaneChosen>,
@@ -52,23 +50,20 @@ fn switch_tab(
     let request = &trigger.event().payload;
     let target = leaf_panes
         .iter()
-        .find(|pane| pane.to_bits() == request.pane && scope.contains_current_space(webview, *pane))
-        .and_then(|pane| pane_children.get(pane).ok())
-        .and_then(|children| {
+        .find(|(pane, _)| {
+            pane.to_bits() == request.pane && scope.contains_current_space(webview, *pane)
+        })
+        .and_then(|(_, children)| {
             children
                 .iter()
                 .filter(|stack| stacks.contains(*stack))
                 .nth(request.index)
         });
-    let source = if launcher_hosts.contains(webview) {
-        child_of
-            .get(webview)
-            .ok()
-            .map(Relationship::get)
-            .filter(|stack| stacks.contains(*stack))
-    } else {
-        None
-    };
+    let source = launcher_hosts
+        .get(webview)
+        .ok()
+        .map(Relationship::get)
+        .filter(|stack| stacks.contains(*stack));
     if let Some(target) = target {
         chosen.write(StackInPaneChosen { stack: target });
         if let Some(source) = source
