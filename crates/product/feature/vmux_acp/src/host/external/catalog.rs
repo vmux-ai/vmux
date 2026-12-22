@@ -60,7 +60,7 @@ impl bevy_app::prelude::Plugin for CatalogPlugin {
         )
         .add_systems(
             Update,
-            (register, refresh, cancel)
+            (register, refresh, fail_unavailable, cancel)
                 .chain()
                 .in_set(CatalogPhase::Register),
         );
@@ -299,23 +299,30 @@ fn refresh(
     state.refresh |= changed;
 }
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn cancel(
-    witness: CatalogWitness,
+fn fail_unavailable(
     connected: Query<(), With<ServiceConnected>>,
     unavailable: Query<(), With<vmux_ecs::service::ServiceUnavailable>>,
     mut state: Single<&mut CatalogControl>,
+    sources: Query<(Entity, &CatalogOrigin, &CatalogCapability), With<CatalogSource>>,
+    mut commands: Commands,
+) {
+    if !state.active || !connected.is_empty() || unavailable.is_empty() {
+        return;
+    }
+    for (entity, origin, capability) in &sources {
+        if *origin == CatalogOrigin::Acp && *capability != CatalogCapability::Failed {
+            commands.entity(entity).insert(CatalogCapability::Failed);
+        }
+    }
+    state.refresh = true;
+}
+
+fn cancel(
+    witness: CatalogWitness,
+    connected: Query<(), With<ServiceConnected>>,
+    mut state: Single<&mut CatalogControl>,
     mut requests: MessageWriter<ServiceRequest>,
-    sources: Query<
-        (
-            Entity,
-            &CatalogOrigin,
-            Option<&EntityTarget<CatalogRead>>,
-            &CatalogCapability,
-            Has<RetiringCatalog>,
-        ),
-        With<CatalogSource>,
-    >,
+    sources: Query<(Option<&EntityTarget<CatalogRead>>, Has<RetiringCatalog>), With<CatalogSource>>,
     operations: Query<
         (
             Entity,
@@ -335,14 +342,6 @@ fn cancel(
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
     let online = !connected.is_empty();
-    if state.active && !online && !unavailable.is_empty() {
-        for (entity, origin, _, capability, _) in &sources {
-            if *origin == CatalogOrigin::Acp && *capability != CatalogCapability::Failed {
-                commands.entity(entity).insert(CatalogCapability::Failed);
-            }
-        }
-        state.refresh = true;
-    }
     for (entity, parent, read, status, started, binding, has_deadline) in &operations {
         if !matches!(
             status,
@@ -354,7 +353,7 @@ fn cancel(
         let timeout = elapsed.is_some_and(|elapsed| elapsed >= CATALOG_REQUEST_TIMEOUT);
         let retiring = sources
             .get(parent.parent())
-            .is_ok_and(|(_, _, _, _, retiring)| retiring);
+            .is_ok_and(|(_, retiring)| retiring);
         let revoked = binding.is_some_and(|(binding, source)| !witness.accepts(binding, source));
         if state.active && online && !timeout && !retiring && !revoked {
             if let Some(elapsed) = elapsed
@@ -390,7 +389,7 @@ fn cancel(
         if !online {
             state.refresh = true;
         }
-        if let Ok((_, _, target, _, _)) = sources.get(parent.parent())
+        if let Ok((target, _)) = sources.get(parent.parent())
             && target.is_some_and(|target| vmux_ecs::EntityTargetOps(*target).entity() == entity)
         {
             commands

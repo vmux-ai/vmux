@@ -41,7 +41,7 @@ impl Plugin for InstalledPlugin {
             )
             .add_systems(
                 Update,
-                (invalidate, queue, lease, receipt)
+                (invalidate_packages, invalidate_stale, queue, lease, receipt)
                     .chain()
                     .in_set(InstalledPhase::Scan),
             );
@@ -143,21 +143,11 @@ impl Context<'_, '_> {
     }
 }
 
-fn invalidate(
+fn invalidate_packages(
     context: Context,
-    definitions: Query<(Entity, Ref<RegistryAgent>, &ChildOf, Option<&Checked>)>,
-    probes: Query<
-        (
-            Entity,
-            &Checked,
-            &Selected,
-            Option<&OperationTarget>,
-            &OperationState,
-        ),
-        With<Probe>,
-    >,
+    definitions: Query<(Entity, &RegistryAgent, Has<Checked>)>,
+    probes: Query<(Entity, &Selected, &OperationState), With<Probe>>,
     mut packages: MessageReader<AcpPackageChanged>,
-    mut tools: MessageReader<ToolInventoryChanged>,
     mut inspections: MessageReader<InspectRequest>,
     mut commands: Commands,
 ) {
@@ -165,10 +155,6 @@ fn invalidate(
     let mut changed = std::collections::BTreeSet::new();
     for package in packages.read() {
         changed.insert(package.agent_id.clone());
-    }
-    let mut refresh_all = false;
-    for tool in tools.read() {
-        refresh_all |= tool.0.is("acp");
     }
     for inspection in inspections.read() {
         let Some(source) = &source else {
@@ -178,7 +164,7 @@ fn invalidate(
             continue;
         }
         changed.insert(inspection.id.clone());
-        for (_, agent, _, _) in &definitions {
+        for (_, agent, _) in &definitions {
             let runtime = match agent.distribution.preferred_runtime() {
                 Runtime::None => None,
                 Runtime::Node => Some("node"),
@@ -193,10 +179,40 @@ fn invalidate(
             }
         }
     }
+    if changed.is_empty() {
+        return;
+    }
+    for (entity, agent, checked) in &definitions {
+        if checked && changed.contains(&agent.id) {
+            commands
+                .entity(entity)
+                .remove::<(Checked, InstalledAgent, InstalledLaunch, Receipt)>();
+        }
+    }
+    for (entity, selected, state) in &probes {
+        if matches!(state, OperationState::Pending | OperationState::Running)
+            && changed.contains(&selected.0.id)
+        {
+            commands.entity(entity).insert(OperationState::Canceled);
+        }
+    }
+}
+
+fn invalidate_stale(
+    context: Context,
+    definitions: Query<(Entity, Ref<RegistryAgent>, &ChildOf, Option<&Checked>)>,
+    probes: Query<(Entity, &Checked, Option<&OperationTarget>, &OperationState), With<Probe>>,
+    mut tools: MessageReader<ToolInventoryChanged>,
+    mut commands: Commands,
+) {
+    let source = context.source();
+    let mut refresh_all = false;
+    for tool in tools.read() {
+        refresh_all |= tool.0.is("acp");
+    }
     for (entity, agent, parent, checked) in &definitions {
         if checked.is_some()
             && (refresh_all
-                || changed.contains(&agent.id)
                 || agent.is_changed()
                 || source.as_ref() != checked
                 || source
@@ -208,7 +224,7 @@ fn invalidate(
                 .remove::<(Checked, InstalledAgent, InstalledLaunch, Receipt)>();
         }
     }
-    for (entity, probe_source, selected, target, state) in &probes {
+    for (entity, probe_source, target, state) in &probes {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
@@ -219,11 +235,7 @@ fn invalidate(
                     !agent.is_changed() && parent.parent() == probe_source.catalog
                 })
         });
-        if refresh_all
-            || changed.contains(&selected.0.id)
-            || source.as_ref() != Some(probe_source)
-            || !valid
-        {
+        if refresh_all || source.as_ref() != Some(probe_source) || !valid {
             commands.entity(entity).insert(OperationState::Canceled);
         }
     }

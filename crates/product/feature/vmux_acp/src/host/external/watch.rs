@@ -1,6 +1,5 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
-use std::task::Waker;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -33,7 +32,8 @@ impl bevy_app::prelude::Plugin for WatchPlugin {
         app.add_systems(
             Update,
             (
-                mark_activation_dirty.in_set(ExternalPhase::MarkDirty),
+                (mark_activation_dirty, mark_removal_activation_dirty)
+                    .in_set(ExternalPhase::MarkDirty),
                 activate.in_set(ExternalPhase::Activate),
                 forward_events.in_set(ExternalPhase::ForwardEvents),
                 watch.in_set(ExternalPhase::Watch),
@@ -46,6 +46,7 @@ impl bevy_app::prelude::Plugin for WatchPlugin {
 struct RuntimeActivation<'w, 's> {
     runtime: Query<'w, 's, (Entity, &'static mut Runtime, &'static SourcePaths)>,
     native_sources: NativeSources<'w, 's>,
+    wake: Option<Res<'w, JobWake>>,
     commands: Commands<'w, 's>,
 }
 
@@ -56,7 +57,6 @@ impl RuntimeActivation<'_, '_> {
         watch_codex_activity: bool,
         manager: bool,
         conversation_paths: HashSet<ConversationTarget>,
-        wake: Option<Waker>,
     ) {
         if sources.is_empty() && !watch_codex_activity && conversation_paths.is_empty() {
             for (entity, _, _) in &mut self.runtime {
@@ -89,6 +89,7 @@ impl RuntimeActivation<'_, '_> {
         let Some(paths) = SourcePaths::current() else {
             return;
         };
+        let wake = vmux_ecs::JobWakeOps::optional_waker(self.wake.as_deref());
         let events = SourceWatchEvents::start(wake);
         let mut conversation_watch = ConversationWatch::start(events.sender.clone());
         conversation_watch.set_paths(conversation_paths);
@@ -112,10 +113,9 @@ impl RuntimeActivation<'_, '_> {
 
 fn activate(
     manager_activity: Activity<SessionManagerView>,
-    session_activity: Activity<SessionView>,
     acp: ProviderEntries,
     view_targets: SessionViews,
-    views: Query<Entity, With<SessionView>>,
+    views: Query<(Entity, Has<PageReady>), With<SessionView>>,
     sessions: Query<
         (
             Entity,
@@ -129,14 +129,13 @@ fn activate(
     >,
     mut dirty: ResMut<ActivationDirty>,
     mut activation: RuntimeActivation,
-    wake: Option<Res<JobWake>>,
 ) {
     if !dirty.0 {
         return;
     }
     dirty.0 = false;
     let manager = Activity::present(manager_activity);
-    let session = Activity::present(session_activity);
+    let session = views.iter().any(|(_, ready)| ready);
     let available = SourceKind::ALL
         .into_iter()
         .filter(|source| acp.allows_fallback(&AgentFamily::from(*source)))
@@ -145,7 +144,7 @@ fn activate(
     let viewed = if session {
         views
             .iter()
-            .filter_map(|view| view_targets.session(view))
+            .filter_map(|(view, _)| view_targets.session(view))
             .collect::<HashSet<_>>()
     } else {
         HashSet::new()
@@ -184,14 +183,7 @@ fn activate(
             }
         }
     }
-    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
-    activation.apply(
-        sources,
-        watch_codex_activity,
-        manager,
-        conversation_paths,
-        wake,
-    );
+    activation.apply(sources, watch_codex_activity, manager, conversation_paths);
 }
 
 fn mark_activation_dirty(
@@ -225,6 +217,19 @@ fn mark_activation_dirty(
         ),
     >,
     targets: Query<(), Changed<EntityTarget<Session>>>,
+    mut dirty: ResMut<ActivationDirty>,
+) {
+    let changed = acp.is_changed()
+        || !managers.is_empty()
+        || !views.is_empty()
+        || !sessions.is_empty()
+        || !targets.is_empty();
+    if changed {
+        dirty.0 = true;
+    }
+}
+
+fn mark_removal_activation_dirty(
     mut removed_managers: RemovedComponents<SessionManagerView>,
     mut removed_views: RemovedComponents<SessionView>,
     mut removed_ready: RemovedComponents<PageReady>,
@@ -239,18 +244,13 @@ fn mark_activation_dirty(
     let session_removed = removed_sessions.read().count() > 0;
     let provider_removed = removed_providers.read().count() > 0;
     let target_removed = removed_targets.read().count() > 0;
-    let changed = acp.is_changed()
-        || !managers.is_empty()
-        || !views.is_empty()
-        || !sessions.is_empty()
-        || !targets.is_empty()
-        || manager_removed
+    if manager_removed
         || view_removed
         || ready_removed
         || session_removed
         || provider_removed
-        || target_removed;
-    if changed {
+        || target_removed
+    {
         dirty.0 = true;
     }
 }

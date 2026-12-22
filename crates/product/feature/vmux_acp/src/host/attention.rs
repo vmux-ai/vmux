@@ -85,9 +85,12 @@ fn mark_done(
     mut reader: MessageReader<AgentAttention>,
     mut notify: MessageWriter<OsNotify>,
     context: AttentionContext,
-    entities: Query<()>,
-    meta: Query<(&Profile, Option<&SessionId>, Option<&Agent>)>,
-    last_notified: Query<&LastAttentionNotified>,
+    targets: Query<(
+        Option<&Profile>,
+        Option<&SessionId>,
+        Option<&Agent>,
+        Option<&LastAttentionNotified>,
+    )>,
     real_time: Option<Res<Time<Real>>>,
     virtual_time: Option<Res<Time>>,
     mut commands: Commands,
@@ -99,26 +102,24 @@ fn mark_done(
         .unwrap_or(0.0);
     let mut notified_this_frame = HashSet::new();
     for att in reader.read() {
-        if !entities.contains(att.entity) {
+        let Ok((profile, session, agent, last)) = targets.get(att.entity) else {
             continue;
-        }
+        };
         if context.viewed(att.entity) {
             commands.entity(att.entity).try_remove::<AgentDoneUnseen>();
             continue;
         }
         commands.entity(att.entity).try_insert(AgentDoneUnseen);
         let recently_notified = !notified_this_frame.insert(att.entity)
-            || last_notified
-                .get(att.entity)
-                .is_ok_and(|last| now - last.0 < LastAttentionNotified::DEDUP_WINDOW_SECS);
+            || last.is_some_and(|last| now - last.0 < LastAttentionNotified::DEDUP_WINDOW_SECS);
         if recently_notified {
             continue;
         }
         commands
             .entity(att.entity)
             .try_insert(LastAttentionNotified(now));
-        let (name, sid) = match meta.get(att.entity) {
-            Ok((profile, session, agent)) => {
+        let (name, sid) = match profile {
+            Some(profile) => {
                 let sid = session
                     .map(|s| s.0.clone())
                     .filter(|s| !s.is_empty())
@@ -126,7 +127,7 @@ fn mark_done(
                     .unwrap_or_default();
                 (profile.name.clone(), sid)
             }
-            Err(_) => ("Agent".to_string(), String::new()),
+            None => ("Agent".to_string(), String::new()),
         };
         let short_sid: String = sid.chars().take(8).collect();
         let title = att
