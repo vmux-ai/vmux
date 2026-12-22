@@ -1,0 +1,14 @@
+[Unit]
+Description=Vmux Background Workspace Service
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/vmux_service
+Restart=on-failure
+RestartSec=2
+Environment=VMUX_BUILD_PROFILE={{PROFILE}}
+
+[Install]
+WantedBy=graphical-session.target
