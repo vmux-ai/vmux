@@ -1,9 +1,10 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
-use crate::driver::tui::LiveProgress;
 use crate::policy::GIB;
 use crate::tui_render::TerminalMode;
+
+use super::progress_feed::ProgressFeed;
 
 use super::{
     ArtifactObserved, Hud, HudSession, Notice, NoticeTone, PresentSet, StoragePhase,
@@ -83,7 +84,7 @@ fn present_storage(
         }
         if mode.interactive && !silent {
             if let Some(warning) = &report.warning {
-                LiveProgress::push_recent_log(&format!("! {warning}"));
+                ProgressFeed::global().push_recent_log(&format!("! {warning}"));
             }
             if matches!(
                 report.phase,
@@ -101,39 +102,38 @@ fn present_storage(
                     theme.green(&format!("{:.1} GiB", report.free_bytes as f64 / GIB as f64)),
                     theme.gold(&format!("{:.1} GiB", cache as f64 / GIB as f64)),
                 );
-                crate::driver::tui::LiveWriterMut(&mut hud.writer).write_block(&text);
+                hud.writer.write_block(&text);
             }
             continue;
         }
         match report.phase {
             StoragePhase::Check => {
                 if !defer_check && !duplicate {
-                    crate::driver::tui::LiveWriterMut(&mut hud.writer)
+                    hud.writer
                         .write_stdout(&format!("Build storage: {free_label}\n"));
                 }
             }
             StoragePhase::Preflight => {
                 if !duplicate {
-                    crate::driver::tui::LiveWriterMut(&mut hud.writer)
+                    hud.writer
                         .write_stdout(&format!("Build storage: {free_label}\n"));
                 }
             }
             StoragePhase::Finish => {
                 let profile = report.profile.as_deref().unwrap_or("dev");
-                crate::driver::tui::LiveWriterMut(&mut hud.writer).write_stdout(&format!(
+                hud.writer.write_stdout(&format!(
                     "Build storage: {free_label} after {profile} build\n"
                 ));
             }
             StoragePhase::Report | StoragePhase::CleanPreview | StoragePhase::CleanApplied => {
                 let cache = report.cache_bytes.unwrap_or(0) as f64 / GIB as f64;
-                crate::driver::tui::LiveWriterMut(&mut hud.writer).write_stdout(&format!(
+                hud.writer.write_stdout(&format!(
                     "Build storage: {free_label}, {cache:.1} GiB of compile caches\n"
                 ));
             }
         }
         if let Some(warning) = &report.warning {
-            crate::driver::tui::LiveWriterMut(&mut hud.writer)
-                .write_stderr(&format!("{warning}\n"));
+            hud.writer.write_stderr(&format!("{warning}\n"));
         }
     }
 }
@@ -150,17 +150,15 @@ fn present_notices(
             .and_then(|root| sessions.get(root).ok())
             .is_some_and(|session| session.silent);
         if mode.interactive && !silent {
-            LiveProgress::push_recent_log(&notice.text);
+            ProgressFeed::global().push_recent_log(&notice.text);
             continue;
         }
         match notice.tone {
             NoticeTone::Stdout => {
-                crate::driver::tui::LiveWriterMut(&mut hud.writer)
-                    .write_stdout(&format!("{}\n", notice.text));
+                hud.writer.write_stdout(&format!("{}\n", notice.text));
             }
             NoticeTone::Info | NoticeTone::Warning => {
-                crate::driver::tui::LiveWriterMut(&mut hud.writer)
-                    .write_stderr(&format!("{}\n", notice.text));
+                hud.writer.write_stderr(&format!("{}\n", notice.text));
             }
         }
     }

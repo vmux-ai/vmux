@@ -12,6 +12,7 @@ use crate::Result;
 use crate::bundle::BundlePlatform;
 #[cfg(feature = "development")]
 use crate::environment::Environment;
+use crate::execution::Failure;
 use crate::signals::Group;
 
 pub(crate) use fs::PlatformFs;
@@ -146,6 +147,19 @@ pub(crate) trait DxPlatform {
     fn signal_pending() -> Option<i32>;
 
     fn request_signal_interrupt();
+
+    #[cfg(any(feature = "development", test))]
+    fn signal_alive(pid: u32) -> bool {
+        i32::try_from(pid).is_ok_and(vmux_job::process::ProcessGroup::alive)
+    }
+
+    fn terminate_signal_group(pid: u32) {
+        vmux_job::process::ProcessGroup::kill_pid(pid);
+    }
+
+    fn check_signal() -> Result<()> {
+        Self::signal_pending().map_or(Ok(()), |signal| Err(Failure::interrupted(signal).into()))
+    }
 
     #[cfg(feature = "development")]
     fn terminal_size() -> (u16, u16);

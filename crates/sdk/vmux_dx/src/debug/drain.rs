@@ -3,14 +3,14 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{JobWake, OperationState};
 
+use super::jobs::{
+    AcquiredLock, CleanupFlight, CleanupQueue, Flight, PendingFlight, PendingValue, ProcessValue,
+    ReapRequest, TemporaryValue,
+};
 use super::queries::{Finishing, Scope};
 use super::state::{After, CleanupWitness, OutputsDropped, Reaping, Released, Sent, Submitted};
 use super::{Admitted, Complete, Failed, Io, Lease, Queued, Request, Root, Stage};
 use crate::Completion;
-use crate::driver::debug::{
-    AcquiredLock, CleanupFlight, CleanupQueue, Flight, PendingValue, ProcessValue, ReapRequest,
-    TemporaryValue,
-};
 use crate::execution::Failure;
 
 pub(super) struct DrainPlugin;
@@ -87,11 +87,12 @@ fn release(
         let Ok(owner) = roots.get(entity) else {
             continue;
         };
-        if flights.iter().any(|(root, flight)| {
-            root.0 == owner.0 && crate::driver::debug::FlightOps(flight).pending()
-        }) {
+        if flights
+            .iter()
+            .any(|(root, flight)| root.0 == owner.0 && flight.pending())
+        {
             continue;
-        };
+        }
         commands.entity(entity).remove::<Lease>();
         for (result, parent) in &results {
             if parent.parent() == entity {
@@ -105,7 +106,7 @@ fn release(
 }
 
 fn receive_cleanups(cleanup: Res<CleanupQueue>, mut commands: Commands) {
-    while let Some((entity, data)) = crate::driver::debug::CleanupQueueOps(&cleanup).receive() {
+    while let Some((entity, data)) = cleanup.receiver.try_recv() {
         if let Ok(mut witness) = commands.get_entity(entity) {
             witness.insert(ReapRequest::new(data));
         } else {
@@ -127,10 +128,14 @@ fn reap(
     mut commands: Commands,
 ) {
     for (entity, request) in &pending {
+        let state = request.data.clone();
         if let Ok(task) = runtime.try_spawn(
             vmux_job::blocking::Lane::Process,
             Some(wake.0.clone()),
-            crate::driver::debug::ReapJob(request).into_work(),
+            move || {
+                let data = state.lock().unwrap().take();
+                drop(data);
+            },
         ) {
             commands.entity(entity).insert(Reaping(task));
         }
@@ -156,11 +161,13 @@ fn released(
         let Ok(owner) = dropped.get(entity) else {
             continue;
         };
-        if flights.iter().any(|(root, flight)| {
-            root.0 == owner.0 && crate::driver::debug::FlightOps(flight).pending()
-        }) || cleanups.iter().any(|(root, flight)| {
-            root.0 == owner.0 && crate::driver::debug::CleanupFlightOps(flight).pending()
-        }) {
+        if flights
+            .iter()
+            .any(|(root, flight)| root.0 == owner.0 && flight.pending())
+            || cleanups
+                .iter()
+                .any(|(root, flight)| root.0 == owner.0 && flight.pending())
+        {
             continue;
         }
         commands.entity(entity).insert(Released);
@@ -176,9 +183,7 @@ type Drained<'w, 's> = Query<
 
 fn forget_cleanups(witnesses: Drained, mut commands: Commands) {
     for (entity, io, output) in &witnesses {
-        if !crate::driver::debug::FlightOps(io).pending()
-            && !crate::driver::debug::CleanupFlightOps(output).pending()
-        {
+        if !io.pending() && !output.pending() {
             commands.entity(entity).despawn();
         }
     }
@@ -206,9 +211,10 @@ fn finish(
         if complete.is_none() && failed.is_none() {
             continue;
         }
-        if flights.iter().any(|(root, flight)| {
-            root.0 == captured.root && crate::driver::debug::FlightOps(flight).pending()
-        }) {
+        if flights
+            .iter()
+            .any(|(root, flight)| root.0 == captured.root && flight.pending())
+        {
             continue;
         }
         let current = ownership.get(entity).is_ok_and(|(parent, root, attempt)| {

@@ -15,12 +15,12 @@ use super::state::PurposeKind;
 use super::state::Received;
 use super::state::RecoveryFailure;
 use super::state::Submitted;
-use crate::driver::debug::Flight;
-use crate::driver::debug::Task;
-use crate::driver::package::CleanupCapture;
-use crate::driver::package::Scoped;
+use crate::debug::jobs::Task;
+use crate::debug::jobs::{Flight, PendingFlight};
 use crate::execution::Failure;
-use crate::signals::SignalDriver;
+use crate::package::jobs::CleanupCapture;
+use crate::package::jobs::Scoped;
+use crate::platform::{DxPlatform, Host};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -102,13 +102,14 @@ fn cleanup_guards(
             && states
                 .get(scope.context)
                 .is_ok_and(|state| *state == OperationState::Running)
-            && SignalDriver::pending().is_none();
+            && Host::signal_pending().is_none();
         if *phase == CleanupPhase::Start && live && !released {
             continue;
         };
-        if flights.iter().any(|(witness, flight)| {
-            witness.owner == scope.owner && crate::driver::debug::FlightOps(flight).pending()
-        }) {
+        if flights
+            .iter()
+            .any(|(witness, flight)| witness.owner == scope.owner && (flight).pending())
+        {
             continue;
         };
         let arguments = match *phase {
@@ -230,9 +231,9 @@ fn retire_guards(
     for (entity, scope, phase, failure, directory) in &guards {
         if *phase != CleanupPhase::Done
             || scopes.contains(scope.owner)
-            || flights.iter().any(|(witness, flight)| {
-                witness.owner == scope.owner && crate::driver::debug::FlightOps(flight).pending()
-            })
+            || flights
+                .iter()
+                .any(|(witness, flight)| witness.owner == scope.owner && (flight).pending())
         {
             continue;
         };
@@ -282,7 +283,7 @@ fn forget_witnesses(
     mut commands: Commands,
 ) {
     for (entity, witness, flight) in &witnesses {
-        if crate::driver::debug::FlightOps(flight).pending() {
+        if (flight).pending() {
             continue;
         };
         if !scopes.contains(witness.owner)

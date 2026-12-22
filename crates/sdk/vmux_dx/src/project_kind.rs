@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::Result;
-use crate::driver::fs::DxFsIo;
+use crate::platform::{Host, PlatformFs};
 use crate::project_config::{DxProjectConfig, ProjectConfigLoader};
 use crate::tailwind::{TailwindConfig, TailwindPlan};
 
@@ -83,7 +83,8 @@ impl ProjectKind {
 
     pub fn has_packager_config(&self) -> bool {
         let root = self.root();
-        DxFsIo::is_regular_non_symlink_file(&root.join("Packager.toml"))
+        Host::symlink_metadata(root.join("Packager.toml"))
+            .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
             || ManifestMetadata(root).has_packager_metadata()
     }
 
@@ -129,11 +130,14 @@ struct ParsedManifest {
 impl ParsedManifest {
     fn load(dir: &Path) -> Result<Option<Self>> {
         let path = dir.join("Cargo.toml");
-        if !DxFsIo::is_regular_non_symlink_file(&path) {
+        if !Host::symlink_metadata(&path)
+            .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+        {
             return Ok(None);
         }
-        let source = DxFsIo::read_to_string(&path)
-            .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+        let source =
+            vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
+                .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
         let table: toml::Table = toml::from_str(&source)
             .map_err(|error| format!("Invalid {}: {error}", path.display()))?;
         Ok(Some(Self { table }))

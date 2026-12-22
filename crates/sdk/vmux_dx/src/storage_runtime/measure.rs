@@ -21,11 +21,11 @@ use super::queries::ProtectCandidates;
 use super::queries::Receipts;
 use super::queries::Requests;
 use super::queries::Retention;
-use crate::driver::storage::Capture;
-use crate::driver::storage::Open;
-use crate::driver::storage::OpenedFile;
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
+use crate::storage_runtime::jobs::Capture;
+use crate::storage_runtime::jobs::Open;
+use crate::storage_runtime::jobs::OpenedFile;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -346,12 +346,12 @@ fn locks(
             else {
                 continue;
             };
-            match crate::driver::fs::DxFsIo::try_lock_file(file) {
-                Ok(true) => {
+            match vmux_path::FileLock::try_lock_exclusive(file) {
+                Ok(()) => {
                     io.commands.entity(*profile).insert(Lock(file.clone()));
                 }
-                Ok(false) => {}
-                Err(error) => {
+                Err(std::fs::TryLockError::WouldBlock) => {}
+                Err(std::fs::TryLockError::Error(error)) => {
                     io.fail(entity, Failure::message(error.to_string()));
                 }
             }

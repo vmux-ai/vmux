@@ -26,7 +26,6 @@ crates/product/vmux_browser/src/lib.rs|4
 crates/product/vmux_browser/src/native_focus.rs|3
 crates/product/vmux_browser/src/page_backend.rs|1
 crates/product/vmux_tui/src/world.rs|1
-crates/sdk/vmux_dx/src/driver/source.rs|1
 crates/sdk/vmux_feature/src/lib.rs|4
 crates/sdk/vmux_feature/src/registration.rs|3
 crates/sdk/vmux_git/src/lib.rs|1

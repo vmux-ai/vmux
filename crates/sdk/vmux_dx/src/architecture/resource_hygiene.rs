@@ -4,7 +4,6 @@ use std::path::Path;
 use syn::{GenericArgument, Item, ItemStruct, PathArguments, Type};
 
 use crate::Result;
-use crate::driver::fs::DxFsIo;
 
 use super::scope::PathScope;
 use super::spec::{LayerSpec, ResourceHygieneRule};
@@ -39,7 +38,9 @@ impl<'a> ResourceHygieneScanner<'a> {
             if !self.scope.matches(&rel) {
                 continue;
             }
-            let Ok(source) = DxFsIo::read_to_string(&path) else {
+            let Ok(source) =
+                vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
+            else {
                 continue;
             };
             sites.extend(self.scan_source(&rel, &source));

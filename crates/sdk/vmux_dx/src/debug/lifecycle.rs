@@ -15,10 +15,10 @@ use super::{
     Root, Sequence,
 };
 use crate::Settings;
-use crate::driver::debug::{AcquireTarget, AcquiredLock, RunProcess};
+use crate::debug::jobs::{AcquireTarget, AcquiredLock, RunProcess};
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 use crate::repository::Checkout;
-use crate::signals::SignalDriver;
 
 pub(super) struct LifecyclePlugin;
 
@@ -228,8 +228,8 @@ fn cancel(
         if failure.is_none() {
             let failure = match parent_failure {
                 Some(failure) => failure.clone(),
-                None if SignalDriver::pending().is_some() => {
-                    Failed(Failure::interrupted(SignalDriver::pending().unwrap()))
+                None if Host::signal_pending().is_some() => {
+                    Failed(Failure::interrupted(Host::signal_pending().unwrap()))
                 }
                 None => Failed(Failure::message("Debug request owner is no longer active")),
             };

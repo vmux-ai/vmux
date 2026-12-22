@@ -10,11 +10,11 @@ use super::{
     Step,
 };
 use crate::Settings;
-use crate::debug::{Complete, Facts, Failed, IoWriter};
-use crate::driver::debug::{
+use crate::debug::jobs::{
     CaptureOutput, CreateDirectory, DirectoryEntries, HashInput, InspectPath, PathMetadata,
     ReadDirectory, RemoveDirectory, RenamePath, WriteFile,
 };
+use crate::debug::{Complete, Facts, Failed, IoWriter};
 use crate::execution::Failure;
 
 pub(super) struct SeedPlugin;

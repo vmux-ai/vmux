@@ -250,7 +250,8 @@ impl MacosLintProbe<'_> {
             }
             let current = self.0.join(file);
             if current.is_file() {
-                let bytes = crate::driver::fs::DxFsIo::read(&current)?;
+                let bytes =
+                    vmux_path::BoundedFile::read_following_symlinks(&current, 64 * 1024 * 1024)?;
                 if rules::SourceBytes(&bytes).mentions_macos_cfg() {
                     selection.macos_lint = true;
                     return Ok(());

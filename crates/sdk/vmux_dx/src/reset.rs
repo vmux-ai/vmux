@@ -7,19 +7,19 @@ use vmux_ecs::JobWake;
 use vmux_ecs::{Cwd, Operation, OperationState};
 use vmux_job::JobSet;
 
-use crate::driver::debug::Flight;
-use crate::driver::reset::Rename;
-use crate::driver::storage::{
-    Canonicalize, Capture, DirectoryEntries, Done, Inspect, PathMetadata, ReadDirectory, Remove,
-    StorageJob,
-};
+use crate::debug::jobs::{Flight, PendingFlight};
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
 use crate::process_observation;
-use crate::signals::SignalDriver;
+use crate::storage_runtime::jobs::{
+    Canonicalize, Capture, DirectoryEntries, Done, Inspect, PathMetadata, ReadDirectory, Remove,
+    StorageJob,
+};
 use crate::{Attempt, Completion, Settings};
+use jobs::Rename;
 
 mod io;
+pub(crate) mod jobs;
 mod steps;
 
 pub(crate) struct ResetPlugin;
@@ -321,11 +321,11 @@ fn cancel(
         }) && states
             .get(request.context)
             .is_ok_and(|state| *state == OperationState::Running);
-        if valid && SignalDriver::pending().is_none() {
+        if valid && Host::signal_pending().is_none() {
             continue;
         }
         commands.entity(entity).insert(Failed(Failure::interrupted(
-            SignalDriver::pending().unwrap_or(15),
+            Host::signal_pending().unwrap_or(15),
         )));
         for (child, owner) in &io {
             if owner.0 == entity {
@@ -373,9 +373,11 @@ fn finish(
     mut commands: Commands,
 ) {
     for (entity, request, _parent, failed) in &requests {
-        if lifetimes.flights.iter().any(|(owner, flight)| {
-            owner.0 == entity && crate::driver::debug::FlightOps(flight).pending()
-        }) {
+        if lifetimes
+            .flights
+            .iter()
+            .any(|(owner, flight)| owner.0 == entity && (flight).pending())
+        {
             continue;
         }
         if lifetimes

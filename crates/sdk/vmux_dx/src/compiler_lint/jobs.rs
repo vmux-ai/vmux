@@ -1,12 +1,12 @@
 use std::fs;
 use std::io::Read as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use bevy_ecs::prelude::*;
 use vmux_job::Job;
 use vmux_job::blocking::{BlockingCancellation, Lane};
 
-use crate::driver::debug::{Done, FileBytes, IoJob};
+use crate::debug::jobs::{Done, FileBytes, IoJob};
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
 
@@ -35,7 +35,24 @@ impl Job for Prepare {
             self.root.join(".vmux/dylint-drivers"),
         ];
         for directory in &directories {
-            Self::validate(directory)?;
+            match fs::symlink_metadata(directory) {
+                Ok(metadata) if !metadata.is_dir() || metadata.is_symlink() => {
+                    return Err(Failure::message(
+                        "Compiler tools require dedicated nonsymlink cache directories",
+                    ));
+                }
+                Ok(_) => {
+                    let canonical = fs::canonicalize(directory)
+                        .map_err(|error| Failure::message(error.to_string()))?;
+                    if canonical != *directory {
+                        return Err(Failure::message(
+                            "Compiler tools require dedicated nonsymlink cache directories",
+                        ));
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(Failure::message(error.to_string())),
+            }
         }
         for directory in &directories {
             if BlockingCancellation::canceled() {
@@ -46,38 +63,29 @@ impl Job for Prepare {
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(Failure::message(error.to_string())),
             }
-            Self::validate(directory)?;
-        }
-        for directory in &directories {
-            Self::validate(directory)?;
+            match fs::symlink_metadata(directory) {
+                Ok(metadata) if !metadata.is_dir() || metadata.is_symlink() => {
+                    return Err(Failure::message(
+                        "Compiler tools require dedicated nonsymlink cache directories",
+                    ));
+                }
+                Ok(_) => {
+                    let canonical = fs::canonicalize(directory)
+                        .map_err(|error| Failure::message(error.to_string()))?;
+                    if canonical != *directory {
+                        return Err(Failure::message(
+                            "Compiler tools require dedicated nonsymlink cache directories",
+                        ));
+                    }
+                }
+                Err(error) => return Err(Failure::message(error.to_string())),
+            }
         }
         Ok(Done)
     }
 
     fn lane(&self) -> Lane {
         Lane::Process
-    }
-}
-
-impl Prepare {
-    fn validate(path: &Path) -> Result<(), Failure> {
-        match fs::symlink_metadata(path) {
-            Ok(metadata) if !metadata.is_dir() || metadata.is_symlink() => Err(Failure::message(
-                "Compiler tools require dedicated nonsymlink cache directories",
-            )),
-            Ok(_) => {
-                let canonical =
-                    fs::canonicalize(path).map_err(|error| Failure::message(error.to_string()))?;
-                if canonical != path {
-                    return Err(Failure::message(
-                        "Compiler tools require dedicated nonsymlink cache directories",
-                    ));
-                }
-                Ok(())
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(Failure::message(error.to_string())),
-        }
     }
 }
 
@@ -92,6 +100,7 @@ impl IoJob for Read {
 
 impl Job for Read {
     type Output = Result<FileBytes, Failure>;
+
     fn run(self) -> Self::Output {
         if BlockingCancellation::canceled() {
             return Err(Failure::message("Compiler metadata read canceled"));

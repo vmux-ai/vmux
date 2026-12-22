@@ -9,12 +9,12 @@ use vmux_ecs::{Cwd, Operation, OperationState, Order};
 use vmux_job::{JobPlugin, JobSet};
 
 use crate::Completed;
-use crate::driver::debug::{Flight, Task};
-use crate::driver::repository::Read;
+use crate::debug::jobs::{Flight, PendingFlight, Task};
+use crate::platform::{DxPlatform, Host};
 use crate::project_config::ProjectConfigLoader;
 use crate::project_kind::ProjectKind;
 use crate::repository::Checkout;
-use crate::signals::SignalDriver;
+use crate::repository::Read;
 
 mod resolution;
 mod scan;
@@ -312,15 +312,11 @@ fn cancel(
     flights: Query<&Flight>,
     mut commands: Commands,
 ) {
-    let Some(signal) = SignalDriver::pending() else {
+    let Some(signal) = Host::signal_pending() else {
         return;
     };
     for entity in &requests {
-        if !SignalDriver::active()
-            && !flights
-                .iter()
-                .any(|flight| crate::driver::debug::FlightOps(flight).pending())
-        {
+        if !Host::signal_active() && !flights.iter().any(|flight| (flight).pending()) {
             commands
                 .entity(entity)
                 .insert(CliResult(Ok((128 + signal) as u8)));

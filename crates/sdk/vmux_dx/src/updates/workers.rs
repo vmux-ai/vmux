@@ -1,15 +1,16 @@
-use std::sync::Arc;
-
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use vmux_job::Job;
 
+use super::installer::{
+    CheckManifest, DownloadRelease, HandoffRelease, InspectInstall, PublishRelease, Published,
+    SavePreferences, Verified,
+};
 use super::{
     ActiveInstallations, ActiveRunning, Attempt, CheckStep, CheckedManifest, DownloadStep,
     Downloaded, HandedOffProcess, HandoffStep, InspectRunning, InspectStep, Inspected, Manifest,
     PublishStep, PublishedArtifact, Running, SaveStep, Saved, Step, StepFailed,
 };
-use crate::driver::update::{Published, Verified};
-use crate::signals::SignalDriver;
 
 pub(super) struct WorkersPlugin;
 
@@ -67,15 +68,11 @@ fn start_inspect(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                SignalDriver::check()?;
-                let Some(lease) =
-                    crate::driver::update::InstallationOps(&installation).lock(nonblocking)?
-                else {
-                    return Ok(None);
-                };
-                let lease = Arc::new(lease);
-                let preferences = crate::driver::update::InstallationOps(&installation).load()?;
-                Ok(Some((preferences, lease)))
+                InspectInstall {
+                    root: installation.root,
+                    nonblocking,
+                }
+                .run()
             }));
         break;
     }
@@ -100,8 +97,11 @@ fn start_save(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                SignalDriver::check()?;
-                crate::driver::update::InstallationOps(&installation).save(&preferences)
+                SavePreferences {
+                    root: installation.root,
+                    preferences,
+                }
+                .run()
             }));
         break;
     }
@@ -126,8 +126,11 @@ fn start_check(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                SignalDriver::check()?;
-                crate::driver::update::InstallationOps(&installation).check(channel)
+                CheckManifest {
+                    installation,
+                    channel,
+                }
+                .run()
             }));
         break;
     }
@@ -153,8 +156,12 @@ fn start_download(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                SignalDriver::check()?;
-                crate::driver::update::InstallationOps(&installation).download(&version, &download)
+                DownloadRelease {
+                    installation,
+                    version,
+                    download,
+                }
+                .run()
             }));
         break;
     }
@@ -179,8 +186,11 @@ fn start_publish(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                SignalDriver::check()?;
-                crate::driver::update::InstallationOps(&installation).publish(&verified)
+                PublishRelease {
+                    installation,
+                    verified,
+                }
+                .run()
             }));
         break;
     }
@@ -205,8 +215,11 @@ fn start_handoff(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                SignalDriver::check()?;
-                crate::driver::update::InstallationOps(&installation).handoff(&published)
+                HandoffRelease {
+                    installation,
+                    published,
+                }
+                .run()
             }));
         break;
     }

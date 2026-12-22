@@ -13,7 +13,8 @@ use super::requests::*;
 use super::state::*;
 use super::*;
 use crate::Settings;
-use crate::driver::debug::*;
+use crate::debug::jobs::PendingFlight;
+use crate::debug::jobs::*;
 use crate::environment::Environment;
 use crate::policy::Policy;
 use crate::repository::Checkout;
@@ -532,7 +533,7 @@ fn stop_uses_the_accepted_rustc_library_path_before_invoking_the_service() {
     fixture.app.world_mut().spawn((Root(other), flight.clone()));
     assert_eq!(fixture.run(Stop), 0);
     assert!(
-        crate::driver::debug::FlightOps(&flight).pending(),
+        flight.pending(),
         "Stop released an unrelated native operation"
     );
     drop(held);
@@ -788,7 +789,7 @@ fn typed_io_preserves_dependency_order_and_releases_temporary_files_before_compl
             world.get::<OperationState>(entity),
             Some(&OperationState::Succeeded)
         );
-        assert!(!crate::driver::debug::FlightOps(world.get::<Flight>(entity).unwrap()).pending());
+        assert!(!world.get::<Flight>(entity).unwrap().pending());
     }
     assert!(!path.exists());
 }
@@ -808,15 +809,12 @@ fn executable_snapshot_survives_removing_the_compiler_output() {
     let executable = fixture
         .app
         .world()
-        .get::<crate::driver::workspace::Executable>(fixture.operation)
+        .get::<crate::workspace::metadata::Executable>(fixture.operation)
         .unwrap();
     fs::remove_file(source).unwrap();
-    assert_eq!(
-        fs::read(crate::driver::workspace::ExecutableOps(executable).path()).unwrap(),
-        bytes
-    );
+    assert_eq!(fs::read(executable.path.as_path()).unwrap(), bytes);
     assert_ne!(
-        fs::metadata(crate::driver::workspace::ExecutableOps(executable).path())
+        fs::metadata(executable.path.as_path())
             .unwrap()
             .permissions()
             .mode()
@@ -869,7 +867,7 @@ fn executable_snapshot_revalidates_the_opened_source_after_inspection() {
             fixture
                 .app
                 .world()
-                .get::<crate::driver::workspace::Executable>(fixture.operation)
+                .get::<crate::workspace::metadata::Executable>(fixture.operation)
                 .is_none()
         );
     }

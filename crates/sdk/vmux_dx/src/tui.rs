@@ -8,28 +8,35 @@ use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_job::{JobOwner, JobPlugin, JobResult, JobSet};
 use vmux_tui_dom::{ThemePreset, ThemeStore};
 
-use crate::driver::debug::Task;
-use crate::driver::tui::{InspectCockpit, LiveWriter, Terminal, TerminalSession};
+use crate::debug::jobs::Task;
 use crate::repository::Checkout;
 use crate::tui_render::{CockpitPlugin, CockpitSet, TerminalMode};
 use crate::{Accepted, Completed, ExecutionSet, Running, Settings, Step};
 use cockpit::CockpitSessionPlugin;
 use events::HudEventsPlugin;
+use inspect::InspectCockpit;
 use live::HudLivePlugin;
 use progress::HudProgressPlugin;
+use terminal::{LiveWriter, RawTerminalSession};
 
 mod cockpit;
 mod events;
+mod inspect;
 mod live;
 mod progress;
+pub(crate) mod progress_feed;
+pub(crate) mod terminal;
 #[cfg(test)]
 mod tests;
+
+#[derive(Resource, Default)]
+pub(crate) struct TerminalSession(pub(crate) RawTerminalSession);
 
 pub(crate) struct TuiPlugin;
 
 impl bevy_app::Plugin for TuiPlugin {
     fn build(&self, app: &mut App) {
-        let (interactive, color, width, theme) = Terminal::probe();
+        let (interactive, color, width, theme) = LiveWriter::probe_terminal();
         app.insert_resource(TerminalMode {
             interactive,
             color,
@@ -124,7 +131,7 @@ pub(crate) struct Hud {
 
 impl Hud {
     pub(super) fn new() -> Self {
-        let embedded_page = Terminal::in_vmux_layout();
+        let embedded_page = std::env::var_os("VMUX_PROCESS_ID").is_some_and(|v| !v.is_empty());
         let expanded = std::env::var_os("VMUX_DX_TUI_EXPANDED").is_some_and(|v| v == "1");
         Self {
             writer: LiveWriter::new(),

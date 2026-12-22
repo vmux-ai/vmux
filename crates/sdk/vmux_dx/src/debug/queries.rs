@@ -58,18 +58,18 @@ use super::state::StdlibSlot;
 use super::state::TemporarySlot;
 use super::state::Version;
 use crate::Settings;
-use crate::driver::debug::DirectoryEntries;
-use crate::driver::debug::Done;
-use crate::driver::debug::FileBytes;
-use crate::driver::debug::FileDigest;
-use crate::driver::debug::PathMetadata;
-use crate::driver::debug::PendingValue;
-use crate::driver::debug::ProbeOutput;
-use crate::driver::debug::ProcessValue;
-use crate::driver::debug::TemporaryValue;
-use crate::driver::debug::ToolOutput;
+use crate::debug::jobs::DirectoryEntries;
+use crate::debug::jobs::Done;
+use crate::debug::jobs::FileBytes;
+use crate::debug::jobs::FileDigest;
+use crate::debug::jobs::PathMetadata;
+use crate::debug::jobs::PendingValue;
+use crate::debug::jobs::ProbeOutput;
+use crate::debug::jobs::ProcessValue;
+use crate::debug::jobs::TemporaryValue;
+use crate::debug::jobs::ToolOutput;
+use crate::platform::{DxPlatform, Host};
 use crate::repository::Checkout;
-use crate::signals::SignalDriver;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::SystemParam;
@@ -188,7 +188,7 @@ pub(super) struct Scope<'w, 's> {
 
 impl Scope<'_, '_> {
     pub(super) fn live(&self, mut entity: Entity) -> bool {
-        if SignalDriver::pending().is_some() {
+        if Host::signal_pending().is_some() {
             return false;
         }
         loop {

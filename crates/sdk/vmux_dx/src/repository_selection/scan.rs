@@ -14,10 +14,10 @@ use super::{
     RootSetting, Scan, Step, Worktree, WorktreesRead,
 };
 use crate::Completed;
-use crate::driver::debug::Task;
-use crate::driver::repository::Read;
+use crate::debug::jobs::Task;
+use crate::platform::{DxPlatform, Host};
 use crate::project_config::ProjectConfigLoader;
-use crate::signals::SignalDriver;
+use crate::repository::Read;
 
 pub(super) struct ScanPlugin;
 
@@ -62,7 +62,7 @@ fn schedule(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    if SignalDriver::pending().is_some()
+    if Host::signal_pending().is_some()
         || !running.is_empty()
         || reads
             .iter()
@@ -125,7 +125,7 @@ fn collect(
     mut commands: Commands,
 ) {
     for (entity, root, result, owner, parent) in &receipts {
-        if SignalDriver::pending().is_some() {
+        if Host::signal_pending().is_some() {
             commands
                 .entity(entity)
                 .insert((Completed, OperationState::Canceled));

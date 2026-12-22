@@ -6,9 +6,9 @@ use super::{
     CapacitySlot, Configuration, Directories, Lock, Outputs, Phase, Requests, Step, ToolchainFile,
     VersionFile,
 };
+use crate::compiler_lint::jobs::{Prepare, Read};
+use crate::debug::jobs::{AcquireTarget, AcquiredLock, CaptureOutput};
 use crate::debug::{Facts, Failed, IoWriter, Lease};
-use crate::driver::compiler_lint::{Prepare, Read};
-use crate::driver::debug::{AcquireTarget, AcquiredLock, CaptureOutput};
 use crate::execution::Failure;
 use crate::policy::Policy;
 use crate::storage::Storage;

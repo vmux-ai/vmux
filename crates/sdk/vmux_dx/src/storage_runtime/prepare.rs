@@ -17,16 +17,16 @@ use super::queries::InitializeIncoming;
 use super::queries::Receipts;
 use super::queries::Requests;
 use super::queries::StatusOutputs;
-use crate::driver::storage::CanonicalPath;
-use crate::driver::storage::Canonicalize;
-use crate::driver::storage::Capture;
-use crate::driver::storage::Inspect;
-use crate::driver::storage::Io;
-use crate::driver::storage::PathMetadata;
-use crate::driver::storage::ToolOutput;
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 use crate::policy::GIB;
-use crate::signals::SignalDriver;
+use crate::storage_runtime::jobs::CanonicalPath;
+use crate::storage_runtime::jobs::Canonicalize;
+use crate::storage_runtime::jobs::Capture;
+use crate::storage_runtime::jobs::Inspect;
+use crate::storage_runtime::jobs::Io;
+use crate::storage_runtime::jobs::PathMetadata;
+use crate::storage_runtime::jobs::ToolOutput;
 use bevy_app::App;
 use bevy_app::PreUpdate;
 use bevy_app::Update;
@@ -278,7 +278,7 @@ fn cancel(
     mut commands: Commands,
 ) {
     for (entity, captured) in &requests {
-        let canceled = SignalDriver::pending().is_some()
+        let canceled = Host::signal_pending().is_some()
             || !parents
                 .get(entity)
                 .is_ok_and(|parent| parent.parent() == captured.root)
@@ -292,7 +292,7 @@ fn cancel(
             continue;
         }
         commands.entity(entity).insert(Failed(Failure::interrupted(
-            SignalDriver::pending().unwrap_or(15),
+            Host::signal_pending().unwrap_or(15),
         )));
         for (operation, root) in &operations {
             if root.0 == entity {

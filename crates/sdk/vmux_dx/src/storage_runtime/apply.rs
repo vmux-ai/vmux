@@ -29,12 +29,12 @@ use super::queries::ReleaseRequests;
 use super::queries::Requests;
 use super::queries::Retention;
 use super::queries::WakeRequests;
-use crate::driver::debug::Flight;
-use crate::driver::storage::Inspect;
-use crate::driver::storage::Io;
-use crate::driver::storage::PathMetadata;
-use crate::driver::storage::Remove;
+use crate::debug::jobs::{Flight, PendingFlight};
 use crate::execution::Failure;
+use crate::storage_runtime::jobs::Inspect;
+use crate::storage_runtime::jobs::Io;
+use crate::storage_runtime::jobs::PathMetadata;
+use crate::storage_runtime::jobs::Remove;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -296,9 +296,10 @@ fn release(
         {
             continue;
         }
-        if flights.iter().any(|(root, flight)| {
-            root.0 == entity && crate::driver::debug::FlightOps(flight).pending()
-        }) {
+        if flights
+            .iter()
+            .any(|(root, flight)| root.0 == entity && (flight).pending())
+        {
             continue;
         }
         for (row, root, parent) in &rows {

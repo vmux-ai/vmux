@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use vmux_ecs::cli::CliInvocation;
 
 use crate::Result;
-use crate::driver::fs::DxFsIo;
+use crate::platform::{Host, PlatformFs};
 use crate::scaffold_react_vite::{REACT_VITE_MAIN, ReactViteTemplate};
 
 const RUST_KEYWORDS: &[&str] = &[
@@ -384,13 +384,13 @@ impl ScaffoldPlan {
 
     pub fn write(&self) -> Result<()> {
         ScaffoldValidator(&self.root).validate_target()?;
-        DxFsIo::create_dir_all(&self.root)?;
+        Host::create_dir_all(&self.root)?;
         for file in &self.files {
             let destination = self.root.join(&file.relative);
             if let Some(parent) = destination.parent() {
-                DxFsIo::create_dir_all(parent)?;
+                Host::create_dir_all(parent)?;
             }
-            DxFsIo::write(&destination, &file.contents)?;
+            vmux_path::AtomicFile::write(&destination, file.contents.as_bytes())?;
         }
         Ok(())
     }
@@ -446,22 +446,24 @@ impl ScaffoldValidator<'_> {
     }
 
     fn validate_target(&self) -> Result<()> {
-        if !DxFsIo::path_exists(self.0) {
+        let Ok(metadata) = Host::symlink_metadata(self.0) else {
             return Ok(());
-        }
-        match DxFsIo::is_empty_dir(self.0) {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(format!(
-                "Target directory '{}' already exists and is not empty",
-                self.0.display()
-            )
-            .into()),
-            Err(_) => Err(format!(
+        };
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return Err(format!(
                 "Target path '{}' already exists and is not an empty directory",
                 self.0.display()
             )
-            .into()),
+            .into());
         }
+        if Host::read_dir(self.0)?.next().is_some() {
+            return Err(format!(
+                "Target directory '{}' already exists and is not empty",
+                self.0.display()
+            )
+            .into());
+        }
+        Ok(())
     }
 }
 

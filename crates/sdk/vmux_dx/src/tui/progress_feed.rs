@@ -7,79 +7,95 @@ use serde_json::Value;
 
 const MAX_RECENT_LOGS: usize = 500;
 
-static QUIET: AtomicBool = AtomicBool::new(false);
-static COMPILED: AtomicU32 = AtomicU32::new(0);
-static DETAIL: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
-static LOCK_HOLDER: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
-static RECENT_LOGS: LazyLock<Mutex<VecDeque<String>>> =
-    LazyLock::new(|| Mutex::new(VecDeque::with_capacity(MAX_RECENT_LOGS)));
-static FAILURE_TAIL: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+static FEED: LazyLock<ProgressFeed> = LazyLock::new(ProgressFeed::new);
 
-pub(crate) struct LiveProgress;
+pub(crate) struct ProgressFeed {
+    quiet: AtomicBool,
+    compiled: AtomicU32,
+    detail: Mutex<Option<String>>,
+    lock_holder: Mutex<Option<String>>,
+    recent_logs: Mutex<VecDeque<String>>,
+    failure_tail: Mutex<Vec<String>>,
+}
 
-impl LiveProgress {
-    pub(crate) fn set_quiet(enabled: bool) {
+impl ProgressFeed {
+    fn new() -> Self {
+        Self {
+            quiet: AtomicBool::new(false),
+            compiled: AtomicU32::new(0),
+            detail: Mutex::new(None),
+            lock_holder: Mutex::new(None),
+            recent_logs: Mutex::new(VecDeque::with_capacity(MAX_RECENT_LOGS)),
+            failure_tail: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub(crate) fn global() -> &'static Self {
+        &FEED
+    }
+
+    pub(crate) fn set_quiet(&self, enabled: bool) {
         let verbose = env::var_os("VMUX_VERBOSE")
             .is_some_and(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false"));
-        QUIET.store(enabled && !verbose, Ordering::Release);
+        self.quiet.store(enabled && !verbose, Ordering::Release);
     }
 
-    pub(crate) fn is_quiet() -> bool {
-        QUIET.load(Ordering::Acquire)
+    pub(crate) fn is_quiet(&self) -> bool {
+        self.quiet.load(Ordering::Acquire)
     }
 
-    pub(crate) fn clear_step() {
-        COMPILED.store(0, Ordering::Release);
-        if let Ok(mut guard) = DETAIL.lock() {
+    pub(crate) fn clear_step(&self) {
+        self.compiled.store(0, Ordering::Release);
+        if let Ok(mut guard) = self.detail.lock() {
             *guard = None;
         }
     }
 
-    pub(crate) fn clear() {
-        Self::clear_step();
-        if let Ok(mut logs) = RECENT_LOGS.lock() {
+    pub(crate) fn clear(&self) {
+        self.clear_step();
+        if let Ok(mut logs) = self.recent_logs.lock() {
             logs.clear();
         }
-        if let Ok(mut tail) = FAILURE_TAIL.lock() {
+        if let Ok(mut tail) = self.failure_tail.lock() {
             tail.clear();
         }
     }
 
-    pub(crate) fn set_failure_tail(lines: Vec<String>) {
-        if let Ok(mut tail) = FAILURE_TAIL.lock() {
+    pub(crate) fn set_failure_tail(&self, lines: Vec<String>) {
+        if let Ok(mut tail) = self.failure_tail.lock() {
             *tail = lines;
         }
     }
 
-    pub(crate) fn take_failure_tail() -> Vec<String> {
-        FAILURE_TAIL
+    pub(crate) fn take_failure_tail(&self) -> Vec<String> {
+        self.failure_tail
             .lock()
             .map(|mut tail| std::mem::take(&mut *tail))
             .unwrap_or_default()
     }
 
-    pub(crate) fn current() -> Option<String> {
-        DETAIL.lock().ok().and_then(|guard| guard.clone())
+    pub(crate) fn current(&self) -> Option<String> {
+        self.detail.lock().ok().and_then(|guard| guard.clone())
     }
 
-    pub(crate) fn compiled_count() -> u32 {
-        COMPILED.load(Ordering::Acquire)
+    pub(crate) fn compiled_count(&self) -> u32 {
+        self.compiled.load(Ordering::Acquire)
     }
 
-    pub(crate) fn recent_logs() -> Vec<String> {
-        RECENT_LOGS
+    pub(crate) fn recent_logs(&self) -> Vec<String> {
+        self.recent_logs
             .lock()
             .map(|logs| logs.iter().cloned().collect())
             .unwrap_or_default()
     }
 
-    pub(crate) fn push_recent_log(raw: &str) {
-        let cleaned = Self::strip_ansi(raw);
+    pub(crate) fn push_recent_log(&self, raw: &str) {
+        let cleaned = AnsiText(raw).strip();
         let trimmed = cleaned.trim();
         if trimmed.is_empty() {
             return;
         }
-        if let Ok(mut logs) = RECENT_LOGS.lock() {
+        if let Ok(mut logs) = self.recent_logs.lock() {
             if logs.back().map(String::as_str) == Some(trimmed) {
                 return;
             }
@@ -90,30 +106,39 @@ impl LiveProgress {
         }
     }
 
-    pub(crate) fn set_lock_holder(holder: Option<String>) {
-        if let Ok(mut guard) = LOCK_HOLDER.lock() {
+    pub(crate) fn set_lock_holder(&self, holder: Option<String>) {
+        if let Ok(mut guard) = self.lock_holder.lock() {
             *guard = holder;
         }
     }
 
-    pub(crate) fn lock_holder() -> Option<String> {
-        LOCK_HOLDER.lock().ok().and_then(|guard| guard.clone())
+    pub(crate) fn lock_holder(&self) -> Option<String> {
+        self.lock_holder.lock().ok().and_then(|guard| guard.clone())
     }
 
-    pub(crate) fn observe_line(raw: &str) -> Option<String> {
-        if let Some(parsed) = Self::observe_cargo_json(raw.trim()) {
+    pub(crate) fn observe_line(&self, raw: &str) -> Option<String> {
+        CargoLineObserver(self).observe(raw)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CargoLineObserver<'a>(&'a ProgressFeed);
+
+impl CargoLineObserver<'_> {
+    fn observe(self, raw: &str) -> Option<String> {
+        if let Some(parsed) = self.observe_cargo_json(raw.trim()) {
             return parsed;
         }
-        Self::push_recent_log(raw);
-        if let Some(summary) = Self::extract_status(raw) {
+        self.0.push_recent_log(raw);
+        if let Some(summary) = AnsiText(raw).extract_status() {
             let inc = u32::from(summary.starts_with("Compiling "));
-            COMPILED.fetch_add(inc, Ordering::AcqRel);
-            let _ = DETAIL.lock().map(|mut guard| *guard = Some(summary));
+            self.0.compiled.fetch_add(inc, Ordering::AcqRel);
+            let _ = self.0.detail.lock().map(|mut guard| *guard = Some(summary));
         }
         Some(raw.to_owned())
     }
 
-    fn observe_cargo_json(trimmed: &str) -> Option<Option<String>> {
+    fn observe_cargo_json(self, trimmed: &str) -> Option<Option<String>> {
         let value: Value = serde_json::from_str(trimmed).ok()?;
         let reason = value.get("reason")?.as_str()?;
         match reason {
@@ -125,10 +150,10 @@ impl LiveProgress {
                     .unwrap_or("crate");
                 let fresh = value.get("fresh").and_then(Value::as_bool).unwrap_or(false);
                 if !fresh {
-                    let count = COMPILED.fetch_add(1, Ordering::AcqRel) + 1;
+                    let count = self.0.compiled.fetch_add(1, Ordering::AcqRel) + 1;
                     let line = format!("Compiled {name}");
-                    Self::push_recent_log(&line);
-                    if let Ok(mut guard) = DETAIL.lock() {
+                    self.0.push_recent_log(&line);
+                    if let Ok(mut guard) = self.0.detail.lock() {
                         *guard = Some(format!("Compiling {name} ({count} built)"));
                     }
                 }
@@ -142,7 +167,7 @@ impl LiveProgress {
                     .and_then(Value::as_str)
                     .map(|text| text.trim_end_matches(['\r', '\n']).to_owned());
                 if let Some(first) = rendered.as_deref().and_then(|t| t.lines().next()) {
-                    Self::push_recent_log(first);
+                    self.0.push_recent_log(first);
                 }
                 Some(rendered.filter(|text| !text.is_empty()))
             }
@@ -150,9 +175,13 @@ impl LiveProgress {
             _ => None,
         }
     }
+}
 
-    pub(super) fn extract_status(raw: &str) -> Option<String> {
-        let cleaned = Self::strip_ansi(raw);
+pub(super) struct AnsiText<'a>(pub(super) &'a str);
+
+impl AnsiText<'_> {
+    pub(super) fn extract_status(self) -> Option<String> {
+        let cleaned = self.strip();
         let trimmed = cleaned.trim();
         if trimmed.is_empty() {
             return None;
@@ -189,9 +218,9 @@ impl LiveProgress {
         None
     }
 
-    fn strip_ansi(input: &str) -> String {
-        let mut out = String::with_capacity(input.len());
-        let mut chars = input.chars().peekable();
+    fn strip(self) -> String {
+        let mut out = String::with_capacity(self.0.len());
+        let mut chars = self.0.chars().peekable();
         while let Some(ch) = chars.next() {
             if ch == '\x1b' && chars.peek() == Some(&'[') {
                 chars.next();

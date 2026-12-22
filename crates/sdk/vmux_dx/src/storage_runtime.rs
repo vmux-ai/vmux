@@ -8,17 +8,18 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Operation as WorkOperation, OperationPolicy, OperationTarget};
 use vmux_job::JobSet;
 
-use crate::driver::storage::{
+use crate::execution::Failure;
+use jobs::{
     Canonicalize, Capture, DirectoryCursor, Inspect, Open, ReadDirectoryBatch, ReadFile, Remove,
     StorageJob,
 };
-use crate::execution::Failure;
 
 mod apply;
 mod cleanup;
 mod completion;
 mod discovery;
 mod io;
+pub(crate) mod jobs;
 mod measure;
 mod notices;
 mod prepare;
@@ -177,7 +178,7 @@ pub(super) struct ScanBatch(pub(super) usize);
 
 impl Default for ScanBatch {
     fn default() -> Self {
-        Self(ReadDirectoryBatch::DEFAULT_BATCH)
+        Self(crate::storage_runtime::jobs::DEFAULT_DIRECTORY_BATCH)
     }
 }
 

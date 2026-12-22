@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::Result;
-use crate::driver::fs::DxFsIo;
 
 use super::spec::{ForbidBuildScriptCfgsRule, LayerSpec, PathScope};
 use super::walk::WorkspaceWalker;
@@ -35,7 +34,9 @@ impl<'a> ForbidBuildScriptCfgsScanner<'a> {
             if !self.scope.matches(&rel) {
                 continue;
             }
-            let Ok(source) = DxFsIo::read_to_string(&path) else {
+            let Ok(source) =
+                vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
+            else {
                 continue;
             };
             if self.scan_source(&source) {

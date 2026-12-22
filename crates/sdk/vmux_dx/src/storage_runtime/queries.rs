@@ -40,18 +40,17 @@ use super::Submitted;
 use super::Tagged;
 use super::Usage;
 use crate::Settings;
-use crate::driver::debug::Task;
-use crate::driver::storage::CanonicalPath;
-use crate::driver::storage::DirectoryBatch;
-use crate::driver::storage::Done;
-use crate::driver::storage::FileBytes;
-use crate::driver::storage::Io;
-use crate::driver::storage::OpenedFile;
-use crate::driver::storage::PathMetadata;
-use crate::driver::storage::ReadDirectoryBatch;
-use crate::driver::storage::ToolOutput;
+use crate::debug::jobs::Task;
 use crate::repository::Checkout;
 use crate::storage::Storage;
+use crate::storage_runtime::jobs::CanonicalPath;
+use crate::storage_runtime::jobs::DirectoryBatch;
+use crate::storage_runtime::jobs::Done;
+use crate::storage_runtime::jobs::FileBytes;
+use crate::storage_runtime::jobs::Io;
+use crate::storage_runtime::jobs::OpenedFile;
+use crate::storage_runtime::jobs::PathMetadata;
+use crate::storage_runtime::jobs::ToolOutput;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::Cwd;
@@ -261,7 +260,7 @@ impl DirectoryScans<'_, '_> {
         self.batches
             .get(request)
             .map(|batch| batch.0)
-            .unwrap_or(ReadDirectoryBatch::DEFAULT_BATCH)
+            .unwrap_or(crate::storage_runtime::jobs::DEFAULT_DIRECTORY_BATCH)
     }
 }
 

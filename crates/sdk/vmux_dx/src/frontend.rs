@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use sha2::{Digest, Sha256};
 
 use crate::Result;
-use crate::driver::fs::DxFsIo;
+use crate::platform::{Host, PlatformFs};
 use crate::project_config::FrontendTargetConfig;
 
 #[cfg(test)]
@@ -26,18 +26,18 @@ pub enum FrontendPackageManager {
 impl FrontendPackageManager {
     pub fn detect(frontend_dir: &Path, project_root: &Path) -> Self {
         for base in [frontend_dir, project_root] {
-            if DxFsIo::path_exists(&base.join("pnpm-lock.yaml")) {
+            if Host::symlink_metadata(base.join("pnpm-lock.yaml")).is_ok() {
                 return Self::Pnpm;
             }
-            if DxFsIo::path_exists(&base.join("bun.lock"))
-                || DxFsIo::path_exists(&base.join("bun.lockb"))
+            if Host::symlink_metadata(base.join("bun.lock")).is_ok()
+                || Host::symlink_metadata(base.join("bun.lockb")).is_ok()
             {
                 return Self::Bun;
             }
-            if DxFsIo::path_exists(&base.join("yarn.lock")) {
+            if Host::symlink_metadata(base.join("yarn.lock")).is_ok() {
                 return Self::Yarn;
             }
-            if DxFsIo::path_exists(&base.join("package-lock.json")) {
+            if Host::symlink_metadata(base.join("package-lock.json")).is_ok() {
                 return Self::Npm;
             }
         }

@@ -10,13 +10,13 @@ pub use requests::{
 use vmux_ecs::{Operation, Order};
 use vmux_job::JobSet;
 
-use crate::driver::debug::{
+use crate::execution::Failure;
+use jobs::{
     AcquireTarget, CaptureOutput, CleanupQueue, CloneExecutable, CopyFile, CreateDirectory,
     CreateTemporary, HashFile, HashInput, InspectPath, IoJob, LinkPath, ProbeProcess,
     ReadDirectory, ReadFile, RemoveDirectory, RemoveFile, RenamePath, RunProcess, SpawnProcess,
     WriteFile,
 };
-use crate::execution::Failure;
 use requests::Inheritance;
 use state::{After, Optional};
 
@@ -26,13 +26,16 @@ mod commands;
 mod credentials;
 mod drain;
 mod fingerprint;
+pub(crate) mod fs_jobs;
 mod io;
+pub(crate) mod jobs;
 mod launch;
 mod layout;
 mod lifecycle;
 mod linking;
 mod maintenance;
 mod probe;
+pub(crate) mod process_jobs;
 mod publish;
 mod queries;
 mod readiness;
@@ -61,8 +64,8 @@ impl bevy_app::Plugin for DebugPlugin {
                     io::IoPlugin::<HashInput>::default(),
                     io::IoPlugin::<RemoveDirectory>::default(),
                     io::IoPlugin::<CloneExecutable>::default(),
-                    io::IoPlugin::<crate::driver::compiler_lint::Prepare>::default(),
-                    io::IoPlugin::<crate::driver::compiler_lint::Read>::default(),
+                    io::IoPlugin::<crate::compiler_lint::jobs::Prepare>::default(),
+                    io::IoPlugin::<crate::compiler_lint::jobs::Read>::default(),
                     io::IoPlugin::<SpawnProcess>::default(),
                     io::IoPlugin::<RunProcess>::default(),
                     io::IoPlugin::<ReadFile>::default(),

@@ -6,9 +6,11 @@ use crate::Result;
 use crate::consumer_graph::Graph;
 use crate::environment::Environment;
 use crate::execution::Execution;
+use crate::platform::{Host, PlatformFs};
 use crate::publish_audit::PublishRunner;
 use crate::temporary::Temporary;
 
+#[derive(Clone)]
 pub struct Consumer {
     root: PathBuf,
     target: PathBuf,
@@ -46,14 +48,14 @@ impl Consumer {
             return Err("usage: dx test sdk [--host] [--git] [--publish]".into());
         }
         if host && !git {
-            return HostConsumer(self).run(&self.root.join("tests/sdk/host"), None);
+            return HostConsumer(self.clone()).run(&self.root.join("tests/sdk/host"), None);
         }
         if !git {
-            CoreConsumer(self).run()?;
-            PureConsumer(self).run(&self.root.join("tests/sdk/pure"))?;
+            CoreConsumer(self.clone()).run()?;
+            PureConsumer(self.clone()).run(&self.root.join("tests/sdk/pure"))?;
             return self.workspace(&self.root.join("tests/sdk/core"), "sdk-core", None);
         }
-        GitConsumer(self).run(host)
+        GitConsumer(self.clone()).run(host)
     }
 
     fn workspace(&self, directory: &Path, target: &str, revision: Option<&str>) -> Result<()> {
@@ -71,7 +73,10 @@ impl Consumer {
         Graph::check_named(&self.root, "core", &String::from_utf8(output.stdout)?)?;
         if let Some(revision) = revision {
             GitLock::check(
-                &crate::driver::fs::DxFsIo::read_to_string(&directory.join("Cargo.lock"))?,
+                &vmux_path::BoundedFile::read_following_symlinks_to_string(
+                    directory.join("Cargo.lock"),
+                    16 * 1024 * 1024,
+                )?,
                 revision,
             )?;
             println!("All SDK packages use the same immutable Git revision");
@@ -92,9 +97,9 @@ impl Consumer {
     }
 }
 
-struct HostConsumer<'a>(&'a Consumer);
+struct HostConsumer(Consumer);
 
-impl HostConsumer<'_> {
+impl HostConsumer {
     fn run(&self, directory: &Path, revision: Option<&str>) -> Result<()> {
         let manifest = directory.join("Cargo.toml");
         let target = self.0.target.join(if revision.is_some() {
@@ -139,7 +144,10 @@ impl HostConsumer<'_> {
         Graph::check_named(&self.0.root, "host", &String::from_utf8(output.stdout)?)?;
         if let Some(revision) = revision {
             GitLock::check(
-                &crate::driver::fs::DxFsIo::read_to_string(&directory.join("Cargo.lock"))?,
+                &vmux_path::BoundedFile::read_following_symlinks_to_string(
+                    directory.join("Cargo.lock"),
+                    16 * 1024 * 1024,
+                )?,
                 revision,
             )?;
             println!("Host consumer uses one immutable Git SDK revision");
@@ -149,9 +157,9 @@ impl HostConsumer<'_> {
     }
 }
 
-struct CoreConsumer<'a>(&'a Consumer);
+struct CoreConsumer(Consumer);
 
-impl CoreConsumer<'_> {
+impl CoreConsumer {
     fn run(&self) -> Result<()> {
         for (package, features, lib) in [
             ("vmux_ecs", "", true),
@@ -186,9 +194,9 @@ impl CoreConsumer<'_> {
     }
 }
 
-struct PureConsumer<'a>(&'a Consumer);
+struct PureConsumer(Consumer);
 
-impl PureConsumer<'_> {
+impl PureConsumer {
     fn run(&self, directory: &Path) -> Result<()> {
         let manifest = directory.join("Cargo.toml");
         let mut command = self.0.cargo(&["test", "--locked"]);
@@ -210,9 +218,9 @@ impl PureConsumer<'_> {
     }
 }
 
-struct GitConsumer<'a>(&'a Consumer);
+struct GitConsumer(Consumer);
 
-impl GitConsumer<'_> {
+impl GitConsumer {
     fn git(&self, args: &[&str]) -> Result<String> {
         let mut command = self.0.environment.command("git", &self.0.root);
         command.current_dir(&self.0.root).args(args);
@@ -245,23 +253,26 @@ impl GitConsumer<'_> {
             Directory::copy(&source.join("src"), &temporary.path().join("src"))?;
         }
         Directory::copy(&source.join("tests"), &temporary.path().join("tests"))?;
-        crate::driver::fs::DxFsIo::copy(
-            &source.join("Cargo.lock"),
-            &temporary.path().join("Cargo.lock"),
+        Host::copy_file(
+            source.join("Cargo.lock"),
+            temporary.path().join("Cargo.lock"),
         )?;
         let manifest = GitManifest::pin(
-            &crate::driver::fs::DxFsIo::read_to_string(&source.join("Cargo.toml"))?,
+            &vmux_path::BoundedFile::read_following_symlinks_to_string(
+                source.join("Cargo.toml"),
+                16 * 1024 * 1024,
+            )?,
             &repository,
             &revision,
         )?;
-        crate::driver::fs::DxFsIo::write(&temporary.path().join("Cargo.toml"), manifest)?;
+        vmux_path::AtomicFile::write(temporary.path().join("Cargo.toml"), manifest.as_bytes())?;
         let mut command = self.0.cargo(&["metadata", "--format-version", "1"]);
         command
             .arg("--manifest-path")
             .arg(temporary.path().join("Cargo.toml"));
         Execution::new(command).output(None)?;
         if host {
-            return HostConsumer(self.0).run(temporary.path(), Some(&revision));
+            return HostConsumer(self.0.clone()).run(temporary.path(), Some(&revision));
         }
         self.0
             .workspace(temporary.path(), "sdk-core-git", Some(&revision))
@@ -272,7 +283,17 @@ struct Directory;
 
 impl Directory {
     fn copy(source: &Path, destination: &Path) -> Result<()> {
-        crate::driver::fs::DxFsIo::copy_dir_recursive(source, destination)
+        Host::create_dir(destination)?;
+        for entry in Host::read_dir(source)? {
+            let entry = entry?;
+            let target = destination.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                Self::copy(&entry.path(), &target)?;
+            } else {
+                Host::copy_file(entry.path(), target)?;
+            }
+        }
+        Ok(())
     }
 }
 

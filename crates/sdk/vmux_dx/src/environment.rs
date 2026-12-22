@@ -44,7 +44,10 @@ impl Environment {
 
     #[cfg(feature = "development")]
     pub fn load(&mut self, root: &Path) -> Result<()> {
-        let text = match crate::driver::fs::DxFsIo::read_to_string(&root.join(".env")) {
+        let text = match vmux_path::BoundedFile::read_following_symlinks_to_string(
+            root.join(".env"),
+            16 * 1024 * 1024,
+        ) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(error.into()),

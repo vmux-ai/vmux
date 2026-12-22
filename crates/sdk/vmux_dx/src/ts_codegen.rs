@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult};
 
-use crate::driver::fs::DxFsIo;
+use crate::platform::{Host, PlatformFs};
 use crate::ts_codegen_rust::RustContractScanner;
 use crate::{Result, Stage};
 
@@ -114,12 +114,14 @@ impl TsRustSync<'_> {
     pub(crate) fn write_if_changed(&self) -> Result<usize> {
         let contracts = RustContractScanner(self.src).scan()?;
         let rendered = TsCodegen(&contracts).render_module();
-        let existing = DxFsIo::read_to_string(self.out).unwrap_or_default();
+        let existing =
+            vmux_path::BoundedFile::read_following_symlinks_to_string(self.out, 16 * 1024 * 1024)
+                .unwrap_or_default();
         if existing != rendered {
             if let Some(parent) = self.out.parent() {
-                DxFsIo::create_dir_all(parent)?;
+                Host::create_dir_all(parent)?;
             }
-            DxFsIo::write(self.out, &rendered)?;
+            vmux_path::AtomicFile::write(self.out, rendered.as_bytes())?;
         }
         Ok(contracts.len())
     }
@@ -160,7 +162,10 @@ impl TsCodegenPlan {
             return RustContractScanner(target).scan();
         }
         if let Some(target) = &self.input {
-            let raw = DxFsIo::read_to_string(target)?;
+            let raw = vmux_path::BoundedFile::read_following_symlinks_to_string(
+                target,
+                16 * 1024 * 1024,
+            )?;
             return serde_json::from_str(&raw)
                 .map_err(|err| format!("Invalid contract catalog: {err}").into());
         }
@@ -175,7 +180,11 @@ impl TsCodegenPlan {
         let rendered = TsCodegen(&contracts).render_module();
         if let Some(target) = &self.out {
             if self.check {
-                let existing = DxFsIo::read_to_string(target).unwrap_or_default();
+                let existing = vmux_path::BoundedFile::read_following_symlinks_to_string(
+                    target,
+                    16 * 1024 * 1024,
+                )
+                .unwrap_or_default();
                 if existing != rendered {
                     return Err(format!(
                         "TypeScript contracts at {} are out of date; re-run `vmux dx codegen`",
@@ -190,9 +199,9 @@ impl TsCodegenPlan {
                 return Ok(());
             }
             if let Some(parent) = target.parent() {
-                DxFsIo::create_dir_all(parent)?;
+                Host::create_dir_all(parent)?;
             }
-            DxFsIo::write(target, &rendered)?;
+            vmux_path::AtomicFile::write(target, rendered.as_bytes())?;
             println!(
                 "Generated {} TypeScript contract(s) to {}",
                 contracts.len(),
@@ -239,7 +248,9 @@ impl TsCodegenWatcher<'_> {
         let Some(target) = self.0.out.as_deref() else {
             return Err("`--watch` requires `--out <PATH>`".into());
         };
-        let mut last = DxFsIo::read_to_string(target).unwrap_or_default();
+        let mut last =
+            vmux_path::BoundedFile::read_following_symlinks_to_string(target, 16 * 1024 * 1024)
+                .unwrap_or_default();
         let mut last_error = String::new();
         loop {
             match self.0.load_contracts() {
@@ -248,9 +259,9 @@ impl TsCodegenWatcher<'_> {
                     let rendered = TsCodegen(&contracts).render_module();
                     if rendered != last {
                         if let Some(parent) = target.parent() {
-                            DxFsIo::create_dir_all(parent)?;
+                            Host::create_dir_all(parent)?;
                         }
-                        DxFsIo::write(target, &rendered)?;
+                        vmux_path::AtomicFile::write(target, rendered.as_bytes())?;
                         println!(
                             "Regenerated {} TypeScript contract(s) to {}",
                             contracts.len(),

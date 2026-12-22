@@ -13,6 +13,10 @@ use crate::environment::Environment;
 use crate::execution::{Execution, Failure};
 use crate::platform::{DxPlatform, Host};
 
+const MAX_DIRECTORY_ENTRIES: usize = 4096;
+
+pub(crate) const DEFAULT_DIRECTORY_BATCH: usize = 512;
+
 #[derive(Component, Default)]
 pub(crate) struct Io;
 
@@ -80,10 +84,6 @@ impl Job for Canonicalize {
 #[require(Io)]
 pub(crate) struct ReadDirectory(pub PathBuf);
 
-impl ReadDirectory {
-    const MAX_ENTRIES: usize = 4096;
-}
-
 impl StorageJob for ReadDirectory {
     type Data = DirectoryEntries;
 }
@@ -105,11 +105,11 @@ impl Job for ReadDirectory {
             if vmux_job::blocking::BlockingCancellation::canceled() {
                 return Err(Failure::message("Storage IO canceled"));
             }
-            if observed.len() >= Self::MAX_ENTRIES {
+            if observed.len() >= MAX_DIRECTORY_ENTRIES {
                 return Err(Failure::message(format!(
                     "Storage directory {} exceeds {} entries",
                     self.0.display(),
-                    Self::MAX_ENTRIES
+                    MAX_DIRECTORY_ENTRIES
                 )));
             }
             let entry = entry.map_err(|error| Failure::message(error.to_string()))?;
@@ -131,10 +131,6 @@ pub(crate) struct ReadDirectoryBatch {
     pub path: PathBuf,
     pub cursor: Option<DirectoryCursor>,
     pub batch: usize,
-}
-
-impl ReadDirectoryBatch {
-    pub(crate) const DEFAULT_BATCH: usize = 512;
 }
 
 impl StorageJob for ReadDirectoryBatch {
@@ -161,7 +157,7 @@ impl Job for ReadDirectoryBatch {
             }
         };
         let target = self.batch.max(1);
-        let mut observed = Vec::with_capacity(target.min(Self::DEFAULT_BATCH));
+        let mut observed = Vec::with_capacity(target.min(DEFAULT_DIRECTORY_BATCH));
         let mut eof = false;
         {
             let mut guard = cursor.lock().unwrap();
@@ -410,11 +406,11 @@ mod tests {
             let batch = ReadDirectoryBatch {
                 path: directory.path().to_path_buf(),
                 cursor,
-                batch: ReadDirectoryBatch::DEFAULT_BATCH,
+                batch: DEFAULT_DIRECTORY_BATCH,
             }
             .run()
             .unwrap();
-            assert!(batch.entries.len() <= ReadDirectoryBatch::DEFAULT_BATCH);
+            assert!(batch.entries.len() <= DEFAULT_DIRECTORY_BATCH);
             batches += 1;
             for (path, _) in batch.entries {
                 assert!(seen.insert(path));

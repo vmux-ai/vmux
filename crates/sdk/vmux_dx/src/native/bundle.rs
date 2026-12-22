@@ -5,8 +5,8 @@ use super::Native;
 use super::tailwind::NativeTailwind;
 use crate::Result;
 use crate::bundle::BundlePlan;
-use crate::driver::fs::DxFsIo;
 use crate::execution::Execution;
+use crate::platform::{Host, PlatformFs};
 use crate::ts_codegen::TsRustSync;
 
 pub(crate) struct NativeBundle(pub(crate) Native);
@@ -15,7 +15,7 @@ impl NativeBundle {
     pub(crate) fn run(&self, plan: &BundlePlan) -> Result<()> {
         if let Some(frontend) = &plan.frontend {
             if let Some(codegen) = &frontend.codegen
-                && DxFsIo::path_exists(&codegen.src)
+                && Host::symlink_metadata(&codegen.src).is_ok()
             {
                 TsRustSync {
                     src: &codegen.src,
@@ -28,7 +28,7 @@ impl NativeBundle {
                 fe_build.args(args);
                 Execution::new(fe_build).run()?;
             }
-            if !DxFsIo::path_exists(&frontend.dist) {
+            if !Host::symlink_metadata(&frontend.dist).is_ok() {
                 return Err(format!(
                     "Frontend build did not produce expected dist path '{}'",
                     frontend.dist.display()

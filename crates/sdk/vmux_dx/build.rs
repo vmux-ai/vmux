@@ -1,10 +1,41 @@
 #[path = "src/source.rs"]
 #[cfg(feature = "development")]
 mod source;
-#[path = "src/driver"]
+
 #[cfg(feature = "development")]
-mod driver {
-    pub(crate) mod source;
+mod platform {
+    use std::fs::{self, File, Metadata, OpenOptions, ReadDir};
+    use std::io;
+    use std::path::Path;
+
+    pub(crate) trait PlatformFs {
+        fn read_dir(path: impl AsRef<Path>) -> io::Result<ReadDir> {
+            fs::read_dir(path)
+        }
+
+        fn symlink_metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
+            fs::symlink_metadata(path)
+        }
+
+        fn open_read_nofollow_nonblock(path: impl AsRef<Path>) -> io::Result<File> {
+            let mut options = OpenOptions::new();
+            options.read(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::custom_flags(
+                &mut options,
+                libc::O_NONBLOCK | libc::O_NOFOLLOW,
+            );
+            options.open(path)
+        }
+
+        fn file_metadata(file: &File) -> io::Result<Metadata> {
+            file.metadata()
+        }
+    }
+
+    pub(crate) struct Host;
+
+    impl PlatformFs for Host {}
 }
 
 fn main() {

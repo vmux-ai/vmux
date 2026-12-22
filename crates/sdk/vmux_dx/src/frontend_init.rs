@@ -4,8 +4,8 @@ use serde_json::{Map, Value};
 use vmux_ecs::cli::{CliInvocation, CliInvocationOps};
 
 use crate::Result;
-use crate::driver::fs::DxFsIo;
 use crate::frontend::FrontendPackageManager;
+use crate::platform::{Host, PlatformFs};
 use crate::project_config::DxProjectConfig;
 
 const CANDIDATE_DIRS: &[&str] = &[".", "web", "frontend", "app", "client"];
@@ -35,14 +35,17 @@ impl FrontendInitPlan {
             root.join(&frontend_rel_dir)
         };
         let package_json_path = frontend_abs.join("package.json");
-        let raw_pkg = DxFsIo::read_to_string(&package_json_path)
-            .map_err(|error| format!("Cannot read {}: {error}", package_json_path.display()))?;
+        let raw_pkg = vmux_path::BoundedFile::read_following_symlinks_to_string(
+            &package_json_path,
+            16 * 1024 * 1024,
+        )
+        .map_err(|error| format!("Cannot read {}: {error}", package_json_path.display()))?;
         let mut pkg: Value = serde_json::from_str(&raw_pkg)
             .map_err(|error| format!("Invalid {}: {error}", package_json_path.display()))?;
         let pm = FrontendPackageManager::detect(&frontend_abs, root);
         let inspected = PackageJsonInspector(&pkg).inspect(&frontend_rel_dir, &frontend_abs, pm);
         let project_name = FrontendDirLocator(root).project_name(&pkg);
-        let has_cargo_toml = DxFsIo::path_exists(&root.join("Cargo.toml"));
+        let has_cargo_toml = Host::symlink_metadata(root.join("Cargo.toml")).is_ok();
         let updated_package_json =
             PackageJsonPatcher(&mut pkg).wire_sdk(&frontend_rel_dir, env!("CARGO_PKG_VERSION"))?;
         let vmux_toml_contents = VmuxTomlUpdater {
@@ -71,14 +74,14 @@ impl FrontendInitPlan {
     pub(crate) fn write(&self) -> Result<()> {
         let vmux_toml = self.root.join("vmux.toml");
         DxProjectConfig::from_toml(&self.vmux_toml_contents, &vmux_toml)?;
-        DxFsIo::write(&vmux_toml, &self.vmux_toml_contents)?;
+        vmux_path::AtomicFile::write(&vmux_toml, self.vmux_toml_contents.as_bytes())?;
         if let Some(updated_pkg) = &self.updated_package_json {
             let pkg_path = if self.frontend_rel_dir == "." {
                 self.root.join("package.json")
             } else {
                 self.root.join(&self.frontend_rel_dir).join("package.json")
             };
-            DxFsIo::write(&pkg_path, updated_pkg)?;
+            vmux_path::AtomicFile::write(&pkg_path, updated_pkg.as_bytes())?;
         }
         Ok(())
     }
@@ -126,7 +129,7 @@ impl FrontendDirLocator<'_> {
             } else {
                 self.0.join(dir)
             };
-            if !DxFsIo::path_exists(&candidate.join("package.json")) {
+            if Host::symlink_metadata(candidate.join("package.json")).is_err() {
                 return Err(format!(
                     "No package.json found in '{}'; pass --dir pointing to your JS/TS app",
                     candidate.display()
@@ -141,7 +144,7 @@ impl FrontendDirLocator<'_> {
             } else {
                 self.0.join(candidate).join("package.json")
             };
-            if DxFsIo::path_exists(&path) {
+            if Host::symlink_metadata(&path).is_ok() {
                 return Ok((*candidate).to_owned());
             }
         }
@@ -153,8 +156,10 @@ impl FrontendDirLocator<'_> {
     }
 
     fn project_name(&self, pkg: &Value) -> String {
-        if let Ok(raw_cargo) = DxFsIo::read_to_string(&self.0.join("Cargo.toml"))
-            && let Ok(parsed) = toml::from_str::<toml::Table>(&raw_cargo)
+        if let Ok(raw_cargo) = vmux_path::BoundedFile::read_following_symlinks_to_string(
+            self.0.join("Cargo.toml"),
+            16 * 1024 * 1024,
+        ) && let Ok(parsed) = toml::from_str::<toml::Table>(&raw_cargo)
             && let Some(name) = parsed
                 .get("package")
                 .and_then(|pkg| pkg.get("name"))
@@ -216,8 +221,8 @@ impl PackageJsonInspector<'_> {
             "http://127.0.0.1:5173".to_owned()
         };
         let has_ts = self.has_dependency("typescript")
-            || DxFsIo::path_exists(&abs_dir.join("tsconfig.json"));
-        let codegen_out = if has_ts || DxFsIo::path_exists(&abs_dir.join("src")) {
+            || Host::symlink_metadata(abs_dir.join("tsconfig.json")).is_ok();
+        let codegen_out = if has_ts || Host::symlink_metadata(abs_dir.join("src")).is_ok() {
             let file = if has_ts {
                 "src/contracts.ts"
             } else {
@@ -308,8 +313,9 @@ impl VmuxTomlUpdater<'_> {
             block.push_str(&format!("codegen_out = {out:?}\n"));
         }
         let path = self.root.join("vmux.toml");
-        if DxFsIo::path_exists(&path) {
-            let existing = DxFsIo::read_to_string(&path)?;
+        if Host::symlink_metadata(&path).is_ok() {
+            let existing =
+                vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)?;
             let parsed = DxProjectConfig::from_toml(&existing, &path)?;
             if parsed.targets.frontend.is_some() && !self.force {
                 return Err(format!(

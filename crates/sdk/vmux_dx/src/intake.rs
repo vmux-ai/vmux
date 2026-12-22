@@ -1,5 +1,6 @@
 use crate::environment::Environment;
 use crate::frontend_init::FrontendInitPlan;
+use crate::platform::{DxPlatform, Host};
 use crate::project_config::{DxConfiguredProject, DxProjectConfig, ProjectConfigLoader};
 use crate::repository::{Checkout, ConfiguredTarget};
 use crate::scaffold::ScaffoldPlan;
@@ -131,7 +132,7 @@ fn admit(
             .get(completion.context)
             .is_ok_and(|state| *state == OperationState::Canceled)
         {
-            let code = (128 + signals::SignalDriver::pending().unwrap_or(15)) as u8;
+            let code = (128 + Host::signal_pending().unwrap_or(15)) as u8;
             commands
                 .entity(completion.context)
                 .insert(CliResult(Ok(code)));

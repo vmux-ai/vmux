@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -6,61 +7,78 @@ use std::thread;
 use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use bevy_ecs::prelude::Component;
 use flate2::read::GzDecoder;
+use vmux_job::Job;
+use vmux_job::blocking::Lane;
 
+use super::{Channel, Download, Installation, InstallationStatus, Manifest, Preferences};
 use crate::Result;
-use crate::environment::Environment;
 use crate::execution::{Execution, Failure};
-use crate::platform::{DxPlatform, Host};
-use crate::signals::SignalDriver;
+use crate::platform::{DxPlatform, Host, PlatformFs};
 use crate::temporary::Temporary;
-use crate::updates::{Channel, Download, Manifest, Preferences};
 
-#[derive(Component, Clone)]
-pub(crate) struct Installation {
-    pub(crate) executable: PathBuf,
-    pub(crate) root: PathBuf,
-    pub(crate) version: String,
-    pub(crate) platform: String,
-    pub(crate) key: String,
-    pub(crate) release_compatible: bool,
-    pub(crate) environment: Environment,
+const PREFERENCES_FILE: &str = "update.json";
+
+#[derive(Clone)]
+pub(super) struct InspectInstall {
+    pub(super) root: PathBuf,
+    pub(super) nonblocking: bool,
 }
 
-struct InstallationIo;
+impl Job for InspectInstall {
+    type Output = Result<Option<(Preferences, Arc<Guard>)>>;
 
-impl InstallationIo {
-    fn directory(root: &Path) -> Result<()> {
-        if !root.is_absolute() {
-            return Err("CLI update storage must be an absolute path".into());
-        }
-        if fs::symlink_metadata(root).is_ok_and(|metadata| metadata.is_symlink()) {
-            return Err("CLI update storage must not be a symlink".into());
-        }
-        fs::create_dir_all(root)?;
-        Host::set_permissions_mode(root, 0o700)?;
-        Ok(())
+    fn lane(&self) -> Lane {
+        Lane::Process
     }
 
-    fn lock(root: &Path, nonblocking: bool) -> Result<Option<Guard>> {
-        Self::directory(root)?;
-        let path = root.join("update.lock");
+    fn run(self) -> Self::Output {
+        Host::check_signal()?;
+        let Some(lease) = AcquireUpdateLock {
+            root: self.root.clone(),
+            nonblocking: self.nonblocking,
+        }
+        .run()?
+        else {
+            return Ok(None);
+        };
+        let preferences = LoadPreferences { root: self.root }.run()?;
+        Ok(Some((preferences, Arc::new(lease))))
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct AcquireUpdateLock {
+    pub(super) root: PathBuf,
+    pub(super) nonblocking: bool,
+}
+
+impl Job for AcquireUpdateLock {
+    type Output = Result<Option<Guard>>;
+
+    fn lane(&self) -> Lane {
+        Lane::Process
+    }
+
+    fn run(self) -> Self::Output {
+        if !self.root.is_absolute() {
+            return Err("CLI update storage must be an absolute path".into());
+        }
+        if fs::symlink_metadata(&self.root).is_ok_and(|metadata| metadata.is_symlink()) {
+            return Err("CLI update storage must not be a symlink".into());
+        }
+        fs::create_dir_all(&self.root)?;
+        Host::set_permissions_mode(&self.root, 0o700)?;
+        let path = self.root.join("update.lock");
         if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_symlink()) {
             return Err("CLI update lock must not be a symlink".into());
         }
-        let mut options = OpenOptions::new();
-        options.create(true).write(true).truncate(false);
-        Host::apply_nofollow_nonblock(&mut options);
-        let file = options.open(&path)?;
-        if !file.metadata()?.file_type().is_file() {
-            return Err("CLI update lock must be a regular file".into());
-        }
+        let file = Host::open_lock_nofollow(&path)?;
         loop {
-            SignalDriver::check()?;
+            Host::check_signal()?;
             match file.try_lock() {
                 Ok(()) => return Ok(Some(Guard(file))),
-                Err(TryLockError::WouldBlock) if nonblocking => return Ok(None),
+                Err(TryLockError::WouldBlock) if self.nonblocking => return Ok(None),
                 Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(20)),
                 Err(TryLockError::Error(error))
                     if error.kind() == std::io::ErrorKind::Interrupted =>
@@ -71,16 +89,26 @@ impl InstallationIo {
             }
         }
     }
+}
 
-    fn load(root: &Path) -> Result<Preferences> {
-        let path = root.join("update.json");
+#[derive(Clone)]
+pub(super) struct LoadPreferences {
+    pub(super) root: PathBuf,
+}
+
+impl Job for LoadPreferences {
+    type Output = Result<Preferences>;
+
+    fn lane(&self) -> Lane {
+        Lane::Process
+    }
+
+    fn run(self) -> Self::Output {
+        let path = self.root.join(PREFERENCES_FILE);
         if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_symlink()) {
             return Err("CLI update preferences must not be a symlink".into());
         }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        Host::apply_nofollow_nonblock(&mut options);
-        match options.open(&path) {
+        match Host::open_read_nofollow_nonblock(&path) {
             Ok(file) => {
                 if !file.metadata()?.file_type().is_file() {
                     return Err("CLI update preferences must be a regular file".into());
@@ -98,46 +126,139 @@ impl InstallationIo {
             Err(error) => Err(error.into()),
         }
     }
+}
 
-    fn save(root: &Path, preferences: &Preferences) -> Result<()> {
-        Self::directory(root)?;
-        let temporary = Temporary::create(root, ".preferences")?;
-        let source = temporary.path().join("update.json");
+#[derive(Clone)]
+pub(super) struct SavePreferences {
+    pub(super) root: PathBuf,
+    pub(super) preferences: Preferences,
+}
+
+impl Job for SavePreferences {
+    type Output = Result<()>;
+
+    fn lane(&self) -> Lane {
+        Lane::Process
+    }
+
+    fn run(self) -> Self::Output {
+        Host::check_signal()?;
+        if !self.root.is_absolute() {
+            return Err("CLI update storage must be an absolute path".into());
+        }
+        if fs::symlink_metadata(&self.root).is_ok_and(|metadata| metadata.is_symlink()) {
+            return Err("CLI update storage must not be a symlink".into());
+        }
+        fs::create_dir_all(&self.root)?;
+        Host::set_permissions_mode(&self.root, 0o700)?;
+        let temporary = Temporary::create(&self.root, ".preferences")?;
+        let source = temporary.path().join(PREFERENCES_FILE);
         let mut file = OpenOptions::new()
             .create_new(true)
             .write(true)
             .open(&source)?;
-        file.write_all(&serde_json::to_vec(preferences)?)?;
+        file.write_all(&serde_json::to_vec(&self.preferences)?)?;
         file.sync_all()?;
-        fs::rename(source, root.join("update.json"))?;
+        fs::rename(source, self.root.join(PREFERENCES_FILE))?;
         Ok(())
     }
+}
 
-    fn download(
-        installation: &Installation,
-        version: &str,
-        download: &Download,
-    ) -> Result<Verified> {
-        if !InstallationOps(installation).trusted() {
+#[derive(Clone)]
+pub(super) struct CheckManifest {
+    pub(super) installation: Installation,
+    pub(super) channel: Channel,
+}
+
+impl Job for CheckManifest {
+    type Output = Result<Manifest>;
+
+    fn lane(&self) -> Lane {
+        Lane::Process
+    }
+
+    fn run(self) -> Self::Output {
+        Host::check_signal()?;
+        let curl_bin = if cfg!(any(test, debug_assertions)) {
+            self.installation
+                .environment
+                .get("CURL_BIN")
+                .unwrap_or(OsStr::new("curl"))
+        } else {
+            OsStr::new("curl")
+        };
+        let mut command = self
+            .installation
+            .environment
+            .command(curl_bin, &self.installation.root);
+        command.args([
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--location",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--connect-timeout",
+            "5",
+            "--max-time",
+            "10",
+            "--max-filesize",
+            "1048576",
+            "--",
+            self.channel.endpoint(),
+        ]);
+        let output = Execution::new(command).output(None)?;
+        if output.stdout.len() > 1024 * 1024 {
+            return Err("CLI release manifest exceeds 1 MiB".into());
+        }
+        let manifest: Manifest = serde_json::from_slice(&output.stdout)?;
+        if manifest.cli.len() > 16 {
+            return Err("CLI release manifest has too many platform entries".into());
+        }
+        Ok(manifest)
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct DownloadRelease {
+    pub(super) installation: Installation,
+    pub(super) version: String,
+    pub(super) download: Download,
+}
+
+impl Job for DownloadRelease {
+    type Output = Result<Verified>;
+
+    fn lane(&self) -> Lane {
+        Lane::Process
+    }
+
+    fn run(self) -> Self::Output {
+        Host::check_signal()?;
+        if !self.installation.trusted() {
             return Err("This source-built CLI has no release verification key; use a signed standalone CLI release or rebuild with VMUX_UPDATE_PUBLIC_KEY".into());
         }
-        let parent = installation
+        let parent = self
+            .installation
             .executable
             .parent()
             .ok_or("Missing CLI installation directory")?;
         let temporary = Arc::new(Temporary::create(parent, ".vmux-cli-update")?);
         let archive = temporary.path().join("cli.tar.gz");
         let curl_bin = if cfg!(any(test, debug_assertions)) {
-            installation
+            self.installation
                 .environment
                 .get("CURL_BIN")
-                .unwrap_or(std::ffi::OsStr::new("curl"))
+                .unwrap_or(OsStr::new("curl"))
         } else {
-            std::ffi::OsStr::new("curl")
+            OsStr::new("curl")
         };
-        let mut command = installation
+        let mut command = self
+            .installation
             .environment
-            .command(curl_bin, &installation.root);
+            .command(curl_bin, &self.installation.root);
         command
             .args([
                 "--fail",
@@ -157,41 +278,62 @@ impl InstallationIo {
                 "--output",
             ])
             .arg(&archive)
-            .args(["--", &download.url]);
+            .args(["--", &self.download.url]);
         Host::apply_download_rlimits(&mut command);
         Execution::new(command).run()?;
         let mut bytes = Vec::new();
-        File::open(&archive)?
+        Host::open_read(&archive)?
             .take(64 * 1024 * 1024 + 1)
             .read_to_end(&mut bytes)?;
         if bytes.len() > 64 * 1024 * 1024 {
             return Err("CLI release archive exceeds 64 MiB".into());
         }
-        let signature = String::from_utf8(STANDARD.decode(download.signature.trim())?)?;
+        let signature = String::from_utf8(STANDARD.decode(self.download.signature.trim())?)?;
         let signature = minisign_verify::Signature::decode(&signature)?;
-        let key_bytes = STANDARD.decode(installation.key.trim())?;
+        let key_bytes = STANDARD.decode(self.installation.key.trim())?;
         let key_text = String::from_utf8(key_bytes)?;
         let key = minisign_verify::PublicKey::decode(&key_text)?;
         key.verify(&bytes, &signature, false)?;
         let path = temporary.path().join("vmux");
-        Self::extract(&bytes, &path)?;
+        ExtractArchive {
+            bytes,
+            destination: path.clone(),
+        }
+        .run()?;
         Host::set_permissions_mode(&path, 0o755)?;
-        let mut probe = installation.environment.command(&path, temporary.path());
+        let mut probe = self
+            .installation
+            .environment
+            .command(&path, temporary.path());
         probe.arg("--version").env("VMUX_CLI_UPDATE_HANDOFF", "1");
         let output = Execution::new(probe).output(None)?;
-        let expected = format!("vmux {}", version.trim_start_matches('v'));
+        let expected = format!("vmux {}", self.version.trim_start_matches('v'));
         if std::str::from_utf8(&output.stdout)?.trim() != expected {
             return Err("CLI archive executable does not match its release version".into());
         }
         Ok(Verified {
             path,
             temporary,
-            version: version.into(),
+            version: self.version,
         })
     }
+}
 
-    fn extract(bytes: &[u8], destination: &Path) -> Result<()> {
-        let reader = GzDecoder::new(bytes).take(65 * 1024 * 1024);
+#[derive(Clone)]
+struct ExtractArchive {
+    bytes: Vec<u8>,
+    destination: PathBuf,
+}
+
+impl Job for ExtractArchive {
+    type Output = Result<()>;
+
+    fn lane(&self) -> Lane {
+        Lane::Process
+    }
+
+    fn run(self) -> Self::Output {
+        let reader = GzDecoder::new(self.bytes.as_slice()).take(65 * 1024 * 1024);
         let mut archive = tar::Archive::new(reader);
         let mut found = false;
         for entry in archive.entries()? {
@@ -208,7 +350,7 @@ impl InstallationIo {
             let mut file = OpenOptions::new()
                 .create_new(true)
                 .write(true)
-                .open(destination)?;
+                .open(&self.destination)?;
             std::io::copy(&mut entry, &mut file)?;
             file.sync_all()?;
             found = true;
@@ -218,162 +360,59 @@ impl InstallationIo {
         }
         Ok(())
     }
+}
 
-    fn publish(installation: &Installation, verified: &Verified) -> Result<Published> {
-        SignalDriver::check()?;
-        if fs::symlink_metadata(&installation.executable)?.is_symlink() {
+#[derive(Clone)]
+pub(super) struct PublishRelease {
+    pub(super) installation: Installation,
+    pub(super) verified: Verified,
+}
+
+impl Job for PublishRelease {
+    type Output = Result<Published>;
+
+    fn lane(&self) -> Lane {
+        Lane::Process
+    }
+
+    fn run(self) -> Self::Output {
+        Host::check_signal()?;
+        if fs::symlink_metadata(&self.installation.executable)?.is_symlink() {
             return Err("CLI installation changed to a symlink during update".into());
         }
-        let backup = verified.temporary.path().join("previous");
-        fs::copy(&installation.executable, &backup)?;
-        File::open(&backup)?.sync_all()?;
-        SignalDriver::check()?;
-        fs::rename(&verified.path, &installation.executable)?;
+        let backup = self.verified.temporary.path().join("previous");
+        fs::copy(&self.installation.executable, &backup)?;
+        Host::open_read(&backup)?.sync_all()?;
+        Host::check_signal()?;
+        fs::rename(&self.verified.path, &self.installation.executable)?;
         Ok(Published {
-            executable: installation.executable.clone(),
+            executable: self.installation.executable,
             backup,
-            temporary: verified.temporary.clone(),
-            version: verified.version.clone(),
+            temporary: self.verified.temporary,
+            version: self.verified.version,
         })
     }
 }
 
-impl Installation {
-    pub(crate) fn current() -> Result<Self> {
-        let environment = Environment::current();
-        let root = match environment.get("VMUX_CLI_UPDATE_ROOT") {
-            Some(path) => PathBuf::from(path),
-            None => PathBuf::from(environment.required("HOME")?).join(".vmux/cli"),
-        };
-        let key = if cfg!(any(test, debug_assertions)) {
-            match environment.get("VMUX_UPDATE_PUBLIC_KEY") {
-                Some(key) => key.to_string_lossy().into_owned(),
-                None => option_env!("VMUX_UPDATE_PUBLIC_KEY")
-                    .unwrap_or_default()
-                    .to_string(),
-            }
-        } else {
-            option_env!("VMUX_UPDATE_PUBLIC_KEY")
-                .unwrap_or_default()
-                .to_string()
-        };
-        let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
-            ("macos", "aarch64") => "macos-aarch64",
-            ("macos", "x86_64") => "macos-x86_64",
-            ("linux", "x86_64") => "linux-x86_64",
-            ("linux", "aarch64") => "linux-aarch64",
-            _ => "unsupported",
-        };
-        Ok(Self {
-            executable: std::env::current_exe()?.canonicalize()?,
-            root,
-            version: env!("CARGO_PKG_VERSION").into(),
-            platform: platform.into(),
-            key,
-            release_compatible: !cfg!(feature = "runtime-cli"),
-            environment,
-        })
-    }
+#[derive(Clone)]
+pub(super) struct HandoffRelease {
+    pub(super) installation: Installation,
+    pub(super) published: Published,
 }
 
-pub(crate) struct InstallationOps<'a>(pub(crate) &'a Installation);
+impl Job for HandoffRelease {
+    type Output = Result<u8>;
 
-impl InstallationOps<'_> {
-    pub(crate) fn standalone(&self) -> bool {
-        if !self.0.release_compatible {
-            return false;
-        }
-        if self.0.executable.parent().is_some_and(|parent| {
-            parent.join(".cargo-lock").exists() || parent.join(".fingerprint").is_dir()
-        }) {
-            return false;
-        }
-        for component in self.0.executable.components() {
-            let name = component.as_os_str();
-            if name == "target"
-                || name == ".vmux"
-                || name == ".build-tools"
-                || Path::new(name)
-                    .extension()
-                    .is_some_and(|extension| extension == "app")
-            {
-                return false;
-            }
-        }
-        self.0
-            .executable
-            .file_name()
-            .is_some_and(|name| name == "vmux")
+    fn lane(&self) -> Lane {
+        Lane::Process
     }
 
-    pub(crate) fn trusted(&self) -> bool {
-        !self.0.key.trim().is_empty()
-    }
-
-    pub(crate) fn lock(&self, nonblocking: bool) -> Result<Option<Guard>> {
-        InstallationIo::lock(&self.0.root, nonblocking)
-    }
-
-    pub(crate) fn load(&self) -> Result<Preferences> {
-        InstallationIo::load(&self.0.root)
-    }
-
-    pub(crate) fn save(&self, preferences: &Preferences) -> Result<()> {
-        InstallationIo::save(&self.0.root, preferences)
-    }
-
-    pub(crate) fn check(&self, channel: Channel) -> Result<Manifest> {
-        let curl_bin = if cfg!(any(test, debug_assertions)) {
-            self.0
-                .environment
-                .get("CURL_BIN")
-                .unwrap_or(std::ffi::OsStr::new("curl"))
-        } else {
-            std::ffi::OsStr::new("curl")
-        };
-        let mut command = self.0.environment.command(curl_bin, &self.0.root);
-        command.args([
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--location",
-            "--proto",
-            "=https",
-            "--proto-redir",
-            "=https",
-            "--connect-timeout",
-            "5",
-            "--max-time",
-            "10",
-            "--max-filesize",
-            "1048576",
-            "--",
-            channel.endpoint(),
-        ]);
-        let output = Execution::new(command).output(None)?;
-        if output.stdout.len() > 1024 * 1024 {
-            return Err("CLI release manifest exceeds 1 MiB".into());
-        }
-        let manifest: Manifest = serde_json::from_slice(&output.stdout)?;
-        if manifest.cli.len() > 16 {
-            return Err("CLI release manifest has too many platform entries".into());
-        }
-        Ok(manifest)
-    }
-
-    pub(crate) fn download(&self, version: &str, download: &Download) -> Result<Verified> {
-        InstallationIo::download(self.0, version, download)
-    }
-
-    pub(crate) fn publish(&self, verified: &Verified) -> Result<Published> {
-        InstallationIo::publish(self.0, verified)
-    }
-
-    pub(crate) fn handoff(&self, published: &Published) -> Result<u8> {
+    fn run(self) -> Self::Output {
+        Host::check_signal()?;
         let mut command = self
-            .0
+            .installation
             .environment
-            .command(&self.0.executable, &std::env::current_dir()?);
+            .command(&self.installation.executable, &std::env::current_dir()?);
         command
             .args(std::env::args_os().skip(1))
             .env("VMUX_CLI_UPDATE_HANDOFF", "1");
@@ -383,12 +422,12 @@ impl InstallationOps<'_> {
             Err(error) => match error.downcast::<Failure>() {
                 Ok(error) => error.code() as u8,
                 Err(error) => {
-                    published.restore()?;
+                    self.published.restore()?;
                     return Err(error);
                 }
             },
         };
-        if let Err(error) = published.complete() {
+        if let Err(error) = self.published.complete() {
             eprintln!("CLI update backup retained: {error}");
         }
         Ok(code)
@@ -428,7 +467,7 @@ impl Published {
     }
 
     pub(crate) fn complete(&self) -> Result<()> {
-        if let Err(error) = fs::remove_dir_all(self.temporary.path()) {
+        if let Err(error) = Host::remove_dir_all(self.temporary.path()) {
             self.temporary.retention().store(true, Ordering::Release);
             return Err(format!("{}: {error}", self.temporary.path().display()).into());
         }
@@ -436,7 +475,7 @@ impl Published {
     }
 
     fn restore(&self) -> Result<()> {
-        if let Err(error) = fs::rename(&self.backup, &self.executable) {
+        if let Err(error) = Host::rename(&self.backup, &self.executable) {
             self.temporary.retention().store(true, Ordering::Release);
             return Err(format!(
                 "CLI rollback failed; backup retained at {}: {error}",
@@ -451,6 +490,7 @@ impl Published {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::environment::Environment;
 
     #[test]
     fn cli_archives_refuse_links_duplicate_members_and_excessive_declared_sizes() {
@@ -481,7 +521,14 @@ mod tests {
             encoder.write_all(&bytes).unwrap();
             let archive = encoder.finish().unwrap();
             let destination = directory.path().join(format!("vmux-{length}-{duplicate}"));
-            assert!(InstallationIo::extract(&archive, &destination).is_err());
+            assert!(
+                ExtractArchive {
+                    bytes: archive,
+                    destination,
+                }
+                .run()
+                .is_err()
+            );
         }
     }
 
@@ -507,7 +554,12 @@ mod tests {
             temporary: temporary.clone(),
             version: "2.0.0".into(),
         };
-        let published = InstallationOps(&installation).publish(&verified).unwrap();
+        let published = PublishRelease {
+            installation: installation.clone(),
+            verified,
+        }
+        .run()
+        .unwrap();
         assert_eq!(fs::read(&executable).unwrap(), b"verified new CLI");
         assert_eq!(fs::read(&published.backup).unwrap(), b"original CLI");
         published.restore().unwrap();
@@ -520,13 +572,17 @@ mod tests {
             temporary: temporary.clone(),
             version: "3.0.0".into(),
         };
-        let published = InstallationOps(&installation).publish(&verified).unwrap();
+        let published = PublishRelease {
+            installation,
+            verified,
+        }
+        .run()
+        .unwrap();
         fs::remove_file(&executable).unwrap();
         fs::create_dir(&executable).unwrap();
         let backup = published.backup.clone();
         assert!(published.restore().is_err());
         drop(published);
-        drop(verified);
         drop(temporary);
         assert_eq!(fs::read(backup).unwrap(), b"original CLI");
     }

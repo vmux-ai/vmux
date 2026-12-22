@@ -1,12 +1,12 @@
 use std::path::{Path, PathBuf};
 
 use crate::Result;
-use crate::driver::fs::DxFsIo;
 
 use super::{
     AssetsConfig, BundleMode, DesktopTargetConfig, DxProjectConfig, ProjectConfigKind, ProjectInfo,
     TailwindAssetConfig, TargetsConfig,
 };
+use crate::platform::{Host, PlatformFs};
 
 pub struct ProjectConfigLoader<'a> {
     root: &'a Path,
@@ -22,15 +22,18 @@ impl<'a> ProjectConfigLoader<'a> {
     }
 
     pub fn has_manifest(dir: &Path) -> bool {
-        DxFsIo::is_regular_non_symlink_file(&dir.join("vmux.toml"))
+        Host::symlink_metadata(dir.join("vmux.toml"))
+            .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
     }
 
     pub fn is_workspace_manifest(dir: &Path) -> bool {
         let path = dir.join("vmux.toml");
-        if !DxFsIo::is_regular_non_symlink_file(&path) {
+        if !Host::symlink_metadata(&path)
+            .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+        {
             return false;
         }
-        DxFsIo::read_to_string(&path)
+        vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
             .ok()
             .and_then(|source| DxProjectConfig::from_toml(&source, &path).ok())
             .is_some_and(|config| crate::project_config::DxProjectConfigOps(&config).is_workspace())
@@ -48,9 +51,14 @@ impl<'a> ProjectConfigLoader<'a> {
 
     fn load_manifest(&self) -> Result<DxProjectConfig> {
         let vmux_toml = self.root.join("vmux.toml");
-        if DxFsIo::is_regular_non_symlink_file(&vmux_toml) {
-            let source = DxFsIo::read_to_string(&vmux_toml)
-                .map_err(|error| format!("Cannot read {}: {error}", vmux_toml.display()))?;
+        if Host::symlink_metadata(&vmux_toml)
+            .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+        {
+            let source = vmux_path::BoundedFile::read_following_symlinks_to_string(
+                &vmux_toml,
+                16 * 1024 * 1024,
+            )
+            .map_err(|error| format!("Cannot read {}: {error}", vmux_toml.display()))?;
             return DxProjectConfig::from_toml(&source, &vmux_toml);
         }
         CargoFallback(self.root).load()
@@ -62,15 +70,20 @@ struct CargoFallback<'a>(&'a Path);
 impl CargoFallback<'_> {
     fn load(&self) -> Result<DxProjectConfig> {
         let cargo_toml = self.0.join("Cargo.toml");
-        if !DxFsIo::is_regular_non_symlink_file(&cargo_toml) {
+        if !Host::symlink_metadata(&cargo_toml)
+            .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+        {
             return Err(format!(
                 "Missing vmux.toml or Cargo.toml in {}; create a vmux.toml manifest or run inside a Vmux Framework project",
                 self.0.display()
             )
             .into());
         }
-        let source = DxFsIo::read_to_string(&cargo_toml)
-            .map_err(|error| format!("Cannot read {}: {error}", cargo_toml.display()))?;
+        let source = vmux_path::BoundedFile::read_following_symlinks_to_string(
+            &cargo_toml,
+            16 * 1024 * 1024,
+        )
+        .map_err(|error| format!("Cannot read {}: {error}", cargo_toml.display()))?;
         let table: toml::Table = toml::from_str(&source)
             .map_err(|error| format!("Invalid {}: {error}", cargo_toml.display()))?;
         if let Some(meta) = table

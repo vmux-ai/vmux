@@ -5,10 +5,10 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_job::JobSet;
 
-use crate::driver::cli_package::CreateTemporary;
-use crate::driver::package::{CleanupCapture, Copy, Hash, Write};
-use crate::driver::storage::{Capture, Inspect, ReadDirectory, ReadFile};
-use crate::driver::tooling::CreateDirectory;
+use crate::cli_package::jobs::CreateTemporary;
+use crate::storage_runtime::jobs::{Capture, Inspect, ReadDirectory, ReadFile};
+use crate::tooling::jobs::CreateDirectory;
+use jobs::{CleanupCapture, Copy, Hash, Write};
 use state::Phase;
 
 mod assemble;
@@ -19,6 +19,7 @@ mod deliver;
 mod frontend;
 mod helper_app;
 mod io;
+pub(crate) mod jobs;
 mod keyring;
 mod leases;
 mod lifecycle;

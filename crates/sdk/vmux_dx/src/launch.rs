@@ -13,7 +13,6 @@ use crate::Settings;
 use crate::Started;
 use crate::cli_package;
 use crate::debug;
-use crate::driver;
 use crate::package;
 use crate::repository::Checkout;
 use crate::reset;
@@ -66,7 +65,7 @@ fn start(
     completed: Query<Entity, With<Completed>>,
     operations: Inputs,
     mailbox: Res<Mailbox>,
-    reads: Query<&OperationState, With<driver::repository::Read>>,
+    reads: Query<&OperationState, With<crate::repository::Read>>,
     mut commands: Commands,
 ) {
     let any_running = !running.is_empty();
@@ -103,9 +102,7 @@ fn start(
         if let Some(executable) = executable {
             captured_settings.0.set(
                 "VMUX_DX_PROVIDER_EXECUTABLE",
-                driver::workspace::ExecutableOps(executable)
-                    .path()
-                    .as_os_str(),
+                executable.path.as_path().as_os_str(),
             );
         }
         let mut step = commands.entity(entity);

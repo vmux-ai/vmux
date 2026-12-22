@@ -8,10 +8,10 @@ use vmux_ecs::{Cwd, OperationState, Ready};
 use vmux_job::{JobOwner, JobPlugin, JobResult, JobSet};
 
 use crate::Attempt;
-use crate::driver::debug::Task;
-use crate::driver::storage::{Capture, ToolOutput};
+use crate::debug::jobs::Task;
 use crate::environment::Environment;
 use crate::execution::Failure;
+use crate::storage_runtime::jobs::{Capture, ToolOutput};
 
 mod lifecycle;
 mod observe;

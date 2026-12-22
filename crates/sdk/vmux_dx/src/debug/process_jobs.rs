@@ -7,14 +7,13 @@ use bevy_ecs::prelude::Component;
 use vmux_job::Job;
 use vmux_job::blocking::Lane;
 
-use super::{
+use super::jobs::{
     CleanupData, Done, Flight, Guard, IoJob, IoValue, ProbeOutput, ProcessValue, Retained,
     ToolOutput,
 };
 use crate::environment::Environment;
 use crate::execution::{Execution, Failure};
 use crate::platform::{DxPlatform, Host};
-use crate::signals::SignalDriver;
 use crate::target_lock::TargetLock;
 
 #[derive(Component, Clone)]
@@ -46,7 +45,7 @@ impl Job for ProbeProcess {
         if vmux_job::blocking::BlockingCancellation::canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        SignalDriver::check().map_err(Failure::from_error)?;
+        Host::check_signal().map_err(Failure::from_error)?;
         Ok(ProbeOutput(output))
     }
 
@@ -247,6 +246,7 @@ impl SpawnProcess {
 
 impl IoJob for SpawnProcess {
     type Data = ProcessValue;
+
     fn retain(&mut self, guard: &Arc<Guard>) {
         if let Some(route) = &guard.cleanup {
             self.retained = Some(Retained {
@@ -312,7 +312,7 @@ impl Drop for Process {
                 wake.wake_by_ref();
             }
         } else {
-            SignalDriver::terminate_group(child.id());
+            Host::terminate_signal_group(child.id());
             let _ = child.wait();
         }
     }

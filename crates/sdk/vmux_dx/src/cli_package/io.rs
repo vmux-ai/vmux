@@ -5,10 +5,10 @@ use vmux_job::{JobOwner, JobOwnership, JobPlugin, JobRequest, JobResult};
 
 use super::{AcceptedIo, Failed, Io, Owner, Received, Scope, Stage, Submitted, Witness};
 use crate::Lease;
-use crate::driver::cli_package::{Directory, Scoped};
-use crate::driver::debug::Task;
-use crate::driver::storage::StorageJob;
+use crate::cli_package::jobs::{Directory, Scoped};
+use crate::debug::jobs::Task;
 use crate::execution::Failure;
+use crate::storage_runtime::jobs::StorageJob;
 
 type Returned<'w, 's, J> = Query<
     'w,

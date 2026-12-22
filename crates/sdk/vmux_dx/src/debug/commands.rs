@@ -17,13 +17,13 @@ use super::requests::StopPhase;
 use super::state::PathSlot;
 use super::state::StdlibSlot;
 use super::state::TemporarySlot;
-use crate::driver::debug::CaptureOutput;
-use crate::driver::debug::CloneExecutable;
-use crate::driver::debug::CreateTemporary;
-use crate::driver::debug::InspectPath;
-use crate::driver::debug::PathMetadata;
-use crate::driver::debug::RunProcess;
-use crate::driver::debug::TemporaryValue;
+use crate::debug::jobs::CaptureOutput;
+use crate::debug::jobs::CloneExecutable;
+use crate::debug::jobs::CreateTemporary;
+use crate::debug::jobs::InspectPath;
+use crate::debug::jobs::PathMetadata;
+use crate::debug::jobs::RunProcess;
+use crate::debug::jobs::TemporaryValue;
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
 use crate::steps::ResolvedExecutable;
@@ -247,7 +247,7 @@ fn snapshot(mut requests: SnapshotRequests, facts: Facts, wake: Res<JobWake>, mu
                 let Some(TemporaryValue(temporary)) = facts.get::<_, TemporarySlot>(entity) else {
                     continue;
                 };
-                let executable = crate::driver::workspace::Executable::new(
+                let executable = crate::workspace::metadata::Executable::new(
                     temporary.path().join("provider"),
                     temporary.clone(),
                 );

@@ -14,7 +14,6 @@ use syn::{
 };
 
 use crate::Result;
-use crate::driver::fs::DxFsIo;
 
 use super::spec::{ForbidCfgFeaturesRule, LayerSpec, PathScope};
 #[cfg(any(feature = "ci-syntax", test))]
@@ -46,7 +45,10 @@ impl<'a> ForbidCfgFeaturesScanner<'a> {
                 if !self.scope.matches(&rel) {
                     continue;
                 }
-                let Ok(content) = DxFsIo::read_to_string(&path) else {
+                let Ok(content) = vmux_path::BoundedFile::read_following_symlinks_to_string(
+                    &path,
+                    16 * 1024 * 1024,
+                ) else {
                     continue;
                 };
                 if self.scan_manifest(&content) {
@@ -84,7 +86,9 @@ impl<'a> ForbidCfgFeaturesScanner<'a> {
             if !self.scope.matches(&rel) {
                 continue;
             }
-            let Ok(source) = DxFsIo::read_to_string(&path) else {
+            let Ok(source) =
+                vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
+            else {
                 continue;
             };
             let count = self.scan_source(&source);

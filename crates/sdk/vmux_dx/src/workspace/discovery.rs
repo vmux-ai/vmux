@@ -7,7 +7,7 @@ use super::{
     Admission, Chosen, Configured, Directory, Failure, GitBoundary, Input, InspectionError,
     ManifestPath, Probe, Provider, RawFeature, Step,
 };
-use crate::driver::workspace::MetadataFile;
+use crate::workspace::metadata::MetadataFile;
 
 pub(super) struct DiscoveryPlugin;
 

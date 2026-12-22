@@ -7,6 +7,7 @@ use std::sync::{
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::Result;
+use crate::platform::{DxPlatform, Host, PlatformFs};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -20,7 +21,8 @@ impl Temporary {
         let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let seq = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let path = parent.join(format!("{name}-{}-{time}-{seq}", std::process::id()));
-        crate::driver::fs::DxFsIo::create_private_dir(&path)?;
+        Host::create_dir(&path)?;
+        Host::set_permissions_mode(&path, 0o700)?;
         Ok(Self {
             path,
             retained: Arc::new(AtomicBool::new(false)),

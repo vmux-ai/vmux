@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use semver::Version;
 use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult};
 
-use crate::driver::fs::DxFsIo;
+use crate::platform::{Host, PlatformFs};
 use crate::{Result, Stage};
 
 pub struct VersionBumpPlugin;
@@ -59,7 +59,10 @@ impl VersionBumpPlan {
             .map_err(|err| format!("Invalid semver '{target_version}': {err}"))?;
         let to = parsed.to_string();
         let root_cargo_path = root.join("Cargo.toml");
-        let root_cargo = DxFsIo::read_to_string(&root_cargo_path)?;
+        let root_cargo = vmux_path::BoundedFile::read_following_symlinks_to_string(
+            &root_cargo_path,
+            16 * 1024 * 1024,
+        )?;
         let from = VersionRewriter::extract_workspace_version(&root_cargo)
             .ok_or("Root Cargo.toml is missing [workspace.package] version")?;
         if from == to {
@@ -91,7 +94,10 @@ impl VersionBumpPlan {
             to: &to,
         };
         for relative in cargo_paths {
-            let content = DxFsIo::read_to_string(&root.join(&relative))?;
+            let content = vmux_path::BoundedFile::read_following_symlinks_to_string(
+                root.join(&relative),
+                16 * 1024 * 1024,
+            )?;
             let updated = rewriter.rewrite_cargo_toml(&content, false);
             if updated != content {
                 edits.push(VersionBumpEdit { relative, updated });
@@ -99,8 +105,13 @@ impl VersionBumpPlan {
         }
         let js_rel = PathBuf::from("packages/vmux-js/package.json");
         let js_path = root.join(&js_rel);
-        if DxFsIo::is_regular_non_symlink_file(&js_path) {
-            let content = DxFsIo::read_to_string(&js_path)?;
+        if Host::symlink_metadata(&js_path)
+            .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+        {
+            let content = vmux_path::BoundedFile::read_following_symlinks_to_string(
+                &js_path,
+                16 * 1024 * 1024,
+            )?;
             let updated = rewriter.rewrite_package_json(&content);
             if updated != content {
                 edits.push(VersionBumpEdit {
@@ -114,7 +125,7 @@ impl VersionBumpPlan {
 
     pub fn apply(&self, root: &Path) -> Result<()> {
         for edit in &self.edits {
-            DxFsIo::write(&root.join(&edit.relative), &edit.updated)?;
+            vmux_path::AtomicFile::write(root.join(&edit.relative), edit.updated.as_bytes())?;
         }
         Ok(())
     }
@@ -193,10 +204,11 @@ impl VersionRewriter<'_> {
     }
 
     fn collect_cargo_manifests(dir: &Path, root: &Path, out: &mut Vec<PathBuf>) {
-        let Ok(entries) = DxFsIo::read_dir_paths(dir) else {
+        let Ok(entries) = Host::read_dir(dir) else {
             return;
         };
-        for path in entries {
+        for entry in entries.flatten() {
+            let path = entry.path();
             if path.is_dir() {
                 if path.file_name().and_then(|n| n.to_str()) == Some("target") {
                     continue;
