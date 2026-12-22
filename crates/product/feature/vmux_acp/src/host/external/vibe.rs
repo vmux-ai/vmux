@@ -1,7 +1,7 @@
 use std::fs::{File, OpenOptions};
-use std::io::BufReader;
+use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use vmux_session::{ProviderSession, history::Received};
 
@@ -29,12 +29,32 @@ impl Reader {
         if process.is_none() {
             let child =
                 spawn(&python, &["-B", "-u", "-c", READER]).map_err(|error| error.to_string())?;
-            *process = Some(super::conversation::ProcessReader::from_child(child)?);
+            *process = Some(super::conversation::ProcessReader::new(child)?);
         }
-        let result = process
-            .as_mut()
-            .unwrap()
-            .request(serde_json::json!({"root": root, "id": sid}));
+        let reader = process.as_mut().unwrap();
+        let request = serde_json::json!({"root": root, "id": sid});
+        let result = serde_json::to_writer(&mut reader.input, &request)
+            .map_err(|error| error.to_string())
+            .and_then(|()| {
+                reader
+                    .input
+                    .write_all(b"\n")
+                    .map_err(|error| error.to_string())
+            })
+            .and_then(|()| reader.input.flush().map_err(|error| error.to_string()))
+            .and_then(|()| {
+                reader
+                    .output
+                    .recv_timeout(Duration::from_secs(10))
+                    .map_err(|error| error.to_string())?
+            })
+            .and_then(|value| {
+                if let Some(error) = value.get("error").and_then(serde_json::Value::as_str) {
+                    Err(error.into())
+                } else {
+                    Ok(value)
+                }
+            });
         if result.is_err() {
             process.take();
         }

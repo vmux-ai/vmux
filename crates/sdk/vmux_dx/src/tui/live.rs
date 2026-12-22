@@ -20,8 +20,8 @@ use crate::{Artifact, Completed, Predecessor, Predecessors, Running, Step};
 use super::progress::StepCounter;
 use super::progress_feed::ProgressFeed;
 use super::{
-    Hud, HudSession, LockWaitTiming, PassthroughStep, PresentSet, ResultOperations,
-    ResultPresented, StepTiming, TerminalSession,
+    Hud, HudSession, LiveOutput, LockWaitTiming, PassthroughStep, PresentSet, ResultOperations,
+    ResultPresented, StepTiming, TerminalControl,
 };
 
 pub(super) struct HudLivePlugin;
@@ -73,7 +73,8 @@ fn poll_input(
     sessions: Query<(Entity, &HudSession), Without<vmux_ecs::cli::CliResult>>,
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
-    mut session: ResMut<TerminalSession>,
+    mut output: LiveOutput,
+    mut session: TerminalControl,
     wake: Res<JobWake>,
 ) {
     if !mode.interactive || !cockpits.is_empty() || !prompts.is_empty() {
@@ -95,7 +96,7 @@ fn poll_input(
         .is_some_and(|(_, s)| s.silent);
     if !has_live || silent {
         if hud.live_session_active {
-            session.0.deactivate();
+            session.deactivate();
             (hud.live_session_active, hud.expanded) = (false, false);
         }
         return;
@@ -103,18 +104,14 @@ fn poll_input(
     if cfg!(test) {
         return;
     }
-    if session
-        .0
-        .ensure_active(hud.expanded, wake.0.clone())
-        .is_err()
-    {
+    if session.ensure_active(hud.expanded, wake.0.clone()).is_err() {
         hud.live_session_active = false;
         hud.expanded = false;
         return;
     }
-    hud.writer.stop_ticker();
+    output.stop_ticker();
     hud.live_session_active = true;
-    let Ok(polled) = session.0.poll_keys() else {
+    let Ok(polled) = session.poll_keys() else {
         return;
     };
     if polled.is_empty() {
@@ -129,7 +126,9 @@ fn poll_input(
         .saturating_sub(visible);
     let key_controller = LiveKeyController(max_scroll);
     for input in polled {
-        key_controller.apply(input, &mut hud, &mut session, &wake);
+        if let Some(alt_screen) = key_controller.apply(input, &mut hud) {
+            let _ = session.ensure_active(alt_screen, wake.0.clone());
+        }
     }
 }
 
@@ -137,24 +136,18 @@ fn poll_input(
 struct LiveKeyController(usize);
 
 impl LiveKeyController {
-    fn apply(
-        self,
-        input: CockpitInput,
-        hud: &mut Hud,
-        session: &mut TerminalSession,
-        wake: &JobWake,
-    ) {
+    fn apply(self, input: CockpitInput, hud: &mut Hud) -> Option<bool> {
         match input {
             CockpitInput::ToggleExpand => {
                 hud.expanded = !hud.expanded;
                 if hud.expanded {
                     hud.follow_logs = true;
                 }
-                let _ = session.0.ensure_active(hud.expanded, wake.0.clone());
+                return Some(hud.expanded);
             }
             CockpitInput::Escape if hud.expanded => {
                 hud.expanded = false;
-                let _ = session.0.ensure_active(false, wake.0.clone());
+                return Some(false);
             }
             CockpitInput::ToggleSidebar if hud.expanded => {
                 hud.sidebar_open = !hud.sidebar_open;
@@ -200,6 +193,7 @@ impl LiveKeyController {
             CockpitInput::Interrupt => Host::request_signal_interrupt(),
             _ => {}
         }
+        None
     }
 }
 
@@ -214,7 +208,7 @@ fn render(
     sessions: Query<(Entity, &HudSession)>,
     mode: Res<TerminalMode>,
     mut target: LiveTarget,
-    mut session: ResMut<TerminalSession>,
+    mut session: TerminalControl,
 ) {
     if !mode.interactive
         || target.hud.active_passthrough
@@ -285,7 +279,7 @@ fn render(
             ),
         }
         .render();
-        session.0.flush_screen(&frame);
+        session.flush_screen(&frame);
         return;
     }
     let block = LiveBoxRenderer {
@@ -305,9 +299,9 @@ fn render(
     }
     .render();
     if target.hud.live_session_active {
-        session.0.flush_inline(&format!("{block}\n"));
+        session.flush_inline(&format!("{block}\n"));
     } else {
-        target.hud.writer.draw_transient(&block);
+        target.output.draw_transient(&block);
     }
 }
 
@@ -316,6 +310,7 @@ type LiveBanner = (&'static str, Option<String>, Duration);
 #[derive(SystemParam)]
 struct LiveTarget<'w> {
     hud: ResMut<'w, Hud>,
+    output: LiveOutput<'w>,
     wake: Res<'w, JobWake>,
 }
 
@@ -333,7 +328,7 @@ impl LiveTarget<'_> {
             .map(|(_, target, started)| (CompactPath(target).fit(32), started.elapsed()));
         if let Some((compact, elapsed)) = lock_info {
             if !self.hud.live_session_active {
-                self.hud.writer.start_ticker(self.wake.0.clone());
+                self.output.start_ticker(self.wake.0.clone());
             }
             let detail = ProgressFeed::global().lock_holder().unwrap_or(compact);
             return (
@@ -343,7 +338,7 @@ impl LiveTarget<'_> {
         }
         if let Some((_, started)) = self.hud.bootstrap_compile {
             if !self.hud.live_session_active {
-                self.hud.writer.start_ticker(self.wake.0.clone());
+                self.output.start_ticker(self.wake.0.clone());
             }
             return (
                 first_session,
@@ -360,9 +355,9 @@ impl LiveTarget<'_> {
             }
             if !self.hud.live_session_active {
                 if pending_locks_empty {
-                    self.hud.writer.stop_ticker();
+                    self.output.stop_ticker();
                 }
-                self.hud.writer.clear_transient();
+                self.output.clear_transient();
             }
             return (None, None);
         };
@@ -438,7 +433,8 @@ fn present_results(
     artifacts: Query<&Artifact, With<vmux_ecs::Ready>>,
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
-    mut session: ResMut<TerminalSession>,
+    mut output: LiveOutput,
+    mut session: TerminalControl,
     mut commands: Commands,
 ) {
     for (entity, mut result, hud_session, diagnostic, children) in &mut results {
@@ -446,15 +442,14 @@ fn present_results(
         ProgressFeed::global().set_quiet(false);
         ProgressFeed::global().clear();
         if hud.live_session_active {
-            session.0.deactivate();
+            session.deactivate();
             (hud.live_session_active, hud.expanded) = (false, false);
         }
-        hud.writer.stop_ticker();
-        hud.writer.clear_transient();
+        output.stop_ticker();
+        output.clear_transient();
         commands.entity(entity).insert(ResultPresented);
         if !failure_tail.is_empty() {
-            hud.writer
-                .write_stderr(&format!("{}\n", failure_tail.join("\n")));
+            output.write_stderr(&format!("{}\n", failure_tail.join("\n")));
         }
         let ready_artifacts: Vec<PathBuf> = children
             .into_iter()
@@ -463,15 +458,15 @@ fn present_results(
             .collect();
         if !mode.interactive || hud_session.is_some_and(|s| s.silent) {
             if let Some(line) = hud_session.and_then(|s| s.pending_check_storage.as_deref()) {
-                hud.writer.write_stdout(line);
+                output.write_stdout(line);
             }
             if matches!(&result.0, Ok(0)) {
                 for path in &ready_artifacts {
                     let line = format!("Ready artifact: {}\n", path.display());
-                    hud.writer.write_stdout(&line);
+                    output.write_stdout(&line);
                 }
             } else if let (Ok(_), Some(d)) = (&result.0, diagnostic) {
-                hud.writer.write_stderr(&format!("vmux: {}\n", d.0));
+                output.write_stderr(&format!("vmux: {}\n", d.0));
             }
             continue;
         }
@@ -495,18 +490,18 @@ fn present_results(
                         s.free_bytes,
                         s.started.elapsed(),
                     );
-                    hud.writer.write_block(&card);
+                    output.write_block(&card);
                 }
             }
             Ok(_) => {
                 if let Some(d) = diagnostic {
                     let card = PromptRenderer(*mode).error_card(&d.0, ErrorHint(&d.0).suggest());
-                    hud.writer.write_block(&card);
+                    output.write_block(&card);
                 }
             }
             Err(error) => {
                 let card = PromptRenderer(*mode).error_card(error, ErrorHint(error).suggest());
-                hud.writer.write_block(&card);
+                output.write_block(&card);
                 result.0 = Ok(1);
             }
         }

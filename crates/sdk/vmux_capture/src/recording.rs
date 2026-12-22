@@ -4,6 +4,7 @@ use bevy_ecs::prelude::*;
 
 pub use lifecycle::{RecordingPlugin, RecordingSet};
 
+pub(crate) mod gif_encode;
 pub(crate) mod lifecycle;
 pub(crate) mod ports;
 

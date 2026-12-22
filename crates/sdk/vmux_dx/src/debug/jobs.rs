@@ -35,7 +35,9 @@ impl<J: Job> Task<J> {
         temporary: Vec<Arc<Temporary>>,
         wake: Waker,
     ) -> (Self, Flight) {
-        let (guard, flight) = Guard::new(target, temporary, wake);
+        let complete = Arc::new(AtomicBool::new(false));
+        let flight = Flight(complete.clone());
+        let guard = Arc::new(Guard::new(target, temporary, complete, wake));
         (Self { job, guard }, flight)
     }
 }
@@ -78,8 +80,11 @@ impl<J: IoJob> Task<J> {
         cleanup: CleanupRoute,
     ) -> (Self, Flight, CleanupFlight) {
         let cleanup_flight = cleanup.flight.clone();
-        let (mut guard, flight) = Guard::new(target, temporary, wake);
-        Arc::get_mut(&mut guard).unwrap().cleanup = Some(cleanup);
+        let complete = Arc::new(AtomicBool::new(false));
+        let flight = Flight(complete.clone());
+        let mut guard = Guard::new(target, temporary, complete, wake);
+        guard.cleanup = Some(cleanup);
+        let guard = Arc::new(guard);
         job.retain(&guard);
         (Self { job, guard }, flight, cleanup_flight)
     }
@@ -97,20 +102,16 @@ impl Guard {
     pub fn new(
         target: Option<Arc<TargetLock>>,
         temporary: Vec<Arc<Temporary>>,
+        complete: Arc<AtomicBool>,
         wake: Waker,
-    ) -> (Arc<Self>, Flight) {
-        let complete = Arc::new(AtomicBool::new(false));
-        let flight = Flight(complete.clone());
-        (
-            Arc::new(Self {
-                target,
-                temporary,
-                complete,
-                wake,
-                cleanup: None,
-            }),
-            flight,
-        )
+    ) -> Self {
+        Self {
+            target,
+            temporary,
+            complete,
+            wake,
+            cleanup: None,
+        }
     }
 }
 
@@ -169,7 +170,7 @@ impl Drop for CleanupQueue {
 #[derive(Clone)]
 pub struct CleanupRoute {
     pub(super) entity: Entity,
-    root: Entity,
+    pub(super) root: Entity,
     pub(super) sender: ChannelSender<(Entity, CleanupData)>,
     #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(super) flight: CleanupFlight,
@@ -207,20 +208,6 @@ pub struct CleanupData {
     pub(super) retained: Retained,
 }
 
-impl CleanupData {
-    pub fn root(&self) -> Entity {
-        self.retained.route.root
-    }
-
-    pub fn io(&self) -> Flight {
-        self.retained.io.clone()
-    }
-
-    pub fn flight(&self) -> CleanupFlight {
-        self.retained.route.flight.clone()
-    }
-}
-
 impl Drop for CleanupData {
     fn drop(&mut self) {
         if let Some(mut child) = self.child.take() {
@@ -244,7 +231,7 @@ pub struct ReapRequest {
 impl ReapRequest {
     pub fn new(data: CleanupData) -> Self {
         Self {
-            flight: data.flight(),
+            flight: data.retained.route.flight.clone(),
             data: Arc::new(Mutex::new(Some(data))),
         }
     }
@@ -602,7 +589,9 @@ mod tests {
             result: sender,
             flight: Mutex::new(None),
         });
-        let (guard, flight) = Guard::new(None, Vec::new(), wake.clone().into());
+        let complete = Arc::new(AtomicBool::new(false));
+        let flight = Flight(complete.clone());
+        let guard = Arc::new(Guard::new(None, Vec::new(), complete, wake.clone().into()));
         *wake.flight.lock().unwrap() = Some(flight.clone());
         let report = Task {
             job: WriteFile(path.clone(), b"temporary result".to_vec()),

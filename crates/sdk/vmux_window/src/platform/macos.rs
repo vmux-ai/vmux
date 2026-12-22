@@ -27,6 +27,13 @@ use vmux_ecs::channel::MessageSender;
 #[cfg(feature = "notify")]
 use vmux_ecs::notify::OsNotify;
 
+#[cfg(any(
+    feature = "notify",
+    feature = "relaunch",
+    feature = "shutdown-signal",
+    feature = "tray",
+    all(feature = "native", feature = "menu-native"),
+))]
 use super::WindowPlatform;
 #[cfg(any(feature = "relaunch", feature = "shutdown-signal"))]
 use super::unix::UnixPlatform;
@@ -49,6 +56,13 @@ mod glass;
 #[cfg(feature = "macos-glass")]
 mod splash;
 
+#[cfg(any(
+    feature = "notify",
+    feature = "relaunch",
+    feature = "shutdown-signal",
+    feature = "tray",
+    all(feature = "native", feature = "menu-native"),
+))]
 pub(crate) struct Platform;
 
 #[cfg(feature = "notify")]
@@ -85,6 +99,13 @@ impl Platform {
     }
 }
 
+#[cfg(any(
+    feature = "notify",
+    feature = "relaunch",
+    feature = "shutdown-signal",
+    feature = "tray",
+    all(feature = "native", feature = "menu-native"),
+))]
 impl WindowPlatform for Platform {
     #[cfg(feature = "notify")]
     fn request_notification_auth() {

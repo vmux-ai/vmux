@@ -1,6 +1,6 @@
 use std::fs;
 
-use crate::debug::jobs::{Guard, Task};
+use crate::debug::jobs::Task;
 use crate::repository::Read;
 use std::process::Command;
 use vmux_job::JobRequest;
@@ -204,16 +204,15 @@ fn removing_the_request_cancels_its_git_process_without_blocking_the_schedule() 
             "wait",
         ],
     };
-    let (guard, flight) = Guard::new(
+    let (task, flight) = Task::new(
+        read.clone(),
         None,
         Vec::new(),
         app.world().resource::<vmux_ecs::JobWake>().0.clone(),
     );
-    app.world_mut().entity_mut(job).insert((
-        read.clone(),
-        flight,
-        JobRequest(Task { job: read, guard }),
-    ));
+    app.world_mut()
+        .entity_mut(job)
+        .insert((read, flight, JobRequest(task)));
     app.update();
     let started = fixture.root.join("read-started");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);

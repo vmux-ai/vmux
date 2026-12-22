@@ -1,9 +1,8 @@
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin};
-use std::sync::OnceLock;
-use std::time::Duration;
 
+use bevy_tasks::{IoTaskPool, TaskPool};
 use crossbeam_channel::{Receiver, unbounded};
 use vmux_api::session::Message;
 use vmux_path::BoundedFile;
@@ -105,12 +104,12 @@ impl SessionFileId<'_> {
 
 pub(crate) struct ProcessReader {
     child: Child,
-    input: ChildStdin,
-    output: Receiver<Result<serde_json::Value, String>>,
+    pub(crate) input: ChildStdin,
+    pub(crate) output: Receiver<Result<serde_json::Value, String>>,
 }
 
 impl ProcessReader {
-    pub(crate) fn from_child(mut child: Child) -> Result<Self, String> {
+    pub(crate) fn new(mut child: Child) -> Result<Self, String> {
         let input = child.stdin.take().ok_or("history reader has no input")?;
         let stdout = child.stdout.take().ok_or("history reader has no output")?;
         let (sender, output) = unbounded();
@@ -119,64 +118,37 @@ impl ProcessReader {
             input,
             output,
         };
-        let handle = match tokio::runtime::Handle::try_current() {
-            Ok(handle) => handle,
-            Err(_) => {
-                static RUNTIME: OnceLock<vmux_ecs::TokioRuntime> = OnceLock::new();
-                RUNTIME
-                    .get_or_init(vmux_ecs::TokioRuntime::new)
-                    .handle
-                    .clone()
-            }
-        };
-        handle.spawn_blocking(move || {
-            let mut reader = BufReader::new(stdout);
-            loop {
-                let mut buf = Vec::new();
-                let read = Read::by_ref(&mut reader)
-                    .take(PROVIDER_READ_LIMIT as u64 + 1)
-                    .read_until(b'\n', &mut buf);
-                match read {
-                    Ok(0) => break,
-                    Ok(_) if buf.len() > PROVIDER_READ_LIMIT => {
-                        let _ =
-                            sender.send(Err("history reader response exceeds the limit".into()));
-                        break;
-                    }
-                    Ok(_) => {
-                        let result =
-                            serde_json::from_slice(&buf).map_err(|error| error.to_string());
-                        if sender.send(result).is_err() {
+        IoTaskPool::get_or_init(TaskPool::new)
+            .spawn(async move {
+                let mut reader = BufReader::new(stdout);
+                loop {
+                    let mut buf = Vec::new();
+                    let read = Read::by_ref(&mut reader)
+                        .take(PROVIDER_READ_LIMIT as u64 + 1)
+                        .read_until(b'\n', &mut buf);
+                    match read {
+                        Ok(0) => break,
+                        Ok(_) if buf.len() > PROVIDER_READ_LIMIT => {
+                            let _ = sender
+                                .send(Err("history reader response exceeds the limit".into()));
+                            break;
+                        }
+                        Ok(_) => {
+                            let result =
+                                serde_json::from_slice(&buf).map_err(|error| error.to_string());
+                            if sender.send(result).is_err() {
+                                break;
+                            }
+                        }
+                        Err(error) => {
+                            let _ = sender.send(Err(error.to_string()));
                             break;
                         }
                     }
-                    Err(error) => {
-                        let _ = sender.send(Err(error.to_string()));
-                        break;
-                    }
                 }
-            }
-        });
+            })
+            .detach();
         Ok(process)
-    }
-
-    pub(crate) fn request(
-        &mut self,
-        request: serde_json::Value,
-    ) -> Result<serde_json::Value, String> {
-        serde_json::to_writer(&mut self.input, &request).map_err(|error| error.to_string())?;
-        self.input
-            .write_all(b"\n")
-            .map_err(|error| error.to_string())?;
-        self.input.flush().map_err(|error| error.to_string())?;
-        let value = self
-            .output
-            .recv_timeout(Duration::from_secs(10))
-            .map_err(|error| error.to_string())??;
-        if let Some(error) = value.get("error").and_then(serde_json::Value::as_str) {
-            return Err(error.into());
-        }
-        Ok(value)
     }
 }
 
@@ -190,6 +162,7 @@ impl Drop for ProcessReader {
 #[cfg(all(test, unix))]
 mod tests {
     use std::process::{Command, Stdio};
+    use std::time::Duration;
 
     use super::*;
 
@@ -202,7 +175,7 @@ mod tests {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let eof_proc = ProcessReader::from_child(eof_child).unwrap();
+        let eof_proc = ProcessReader::new(eof_child).unwrap();
         let val = eof_proc
             .output
             .recv_timeout(Duration::from_secs(5))
@@ -219,7 +192,7 @@ mod tests {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let big_proc = ProcessReader::from_child(big_child).unwrap();
+        let big_proc = ProcessReader::new(big_child).unwrap();
         let err = big_proc
             .output
             .recv_timeout(Duration::from_secs(5))

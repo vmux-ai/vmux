@@ -357,7 +357,7 @@ fn handoff(
                 if let (Some(hud), Some(terminal)) = (hud.as_deref_mut(), terminal.as_deref_mut())
                     && hud.live_session_active
                 {
-                    terminal.0.deactivate();
+                    *terminal = crate::tui::TerminalSession::default();
                     hud.live_session_active = false;
                 }
                 commands.spawn((

@@ -15,8 +15,8 @@ use crate::{Completed, Step};
 use super::progress_feed::ProgressFeed;
 
 use super::{
-    FailedDiagnostic, HeaderShown, Hud, HudSession, LockWaitTiming, PresentSet, RunningSteps,
-    SessionCandidates, StepTiming, TerminalSession,
+    FailedDiagnostic, HeaderShown, Hud, HudSession, LiveOutput, LockWaitTiming, PresentSet,
+    RunningSteps, SessionCandidates, StepTiming, TerminalControl,
 };
 
 const LOCK_WAIT_THRESHOLD: Duration = Duration::from_millis(150);
@@ -99,6 +99,7 @@ fn track_locks(
     mut sessions: Query<(Entity, &mut HudSession)>,
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
+    mut output: LiveOutput,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
@@ -113,7 +114,7 @@ fn track_locks(
                     started: Instant::now(),
                     announced: false,
                 });
-                hud.writer.start_ticker(wake.0.clone());
+                output.start_ticker(wake.0.clone());
             }
             Some(mut timing) => {
                 if timing.started.elapsed() >= LOCK_WAIT_THRESHOLD {
@@ -130,7 +131,7 @@ fn track_locks(
                     started: Instant::now(),
                     announced: false,
                 });
-                hud.writer.start_ticker(wake.0.clone());
+                output.start_ticker(wake.0.clone());
             }
             Some(mut timing) => {
                 if timing.started.elapsed() >= LOCK_WAIT_THRESHOLD {
@@ -161,20 +162,21 @@ fn track_locks(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn track_bootstrap(
     compiling: Query<(Entity, Ref<crate::tooling::Compiling>)>,
     failed: Query<(), With<FailedDiagnostic>>,
     mut sessions: Query<(Entity, &mut HudSession)>,
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
+    mut output: LiveOutput,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
     if !mode.interactive {
         for (_, state) in &compiling {
             if state.is_added() {
-                hud.writer
-                    .write_stderr("Updating the development CLI for the selected checkout\n");
+                output.write_stderr("Updating the development CLI for the selected checkout\n");
             }
         }
         return;
@@ -191,7 +193,7 @@ fn track_bootstrap(
             ProgressFeed::global().set_quiet(true);
         }
         hud.bootstrap_compile = Some((entity, state.0));
-        hud.writer.start_ticker(wake.0.clone());
+        output.start_ticker(wake.0.clone());
         return;
     }
     if let Some((_, _started)) = hud.bootstrap_compile.take() {
@@ -233,7 +235,8 @@ fn track_steps(
     mut sessions: Query<&mut HudSession>,
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
-    mut terminal: ResMut<TerminalSession>,
+    mut output: LiveOutput,
+    mut terminal: TerminalControl,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
@@ -254,26 +257,26 @@ fn track_steps(
             if passthrough {
                 ProgressFeed::global().set_quiet(false);
                 if hud.live_session_active {
-                    terminal.0.deactivate();
+                    terminal.deactivate();
                     hud.live_session_active = false;
                     hud.expanded = false;
                 }
-                hud.writer.stop_ticker();
-                hud.writer.clear_transient();
+                output.stop_ticker();
+                output.clear_transient();
                 let (done, total) = counter.counts(parent.parent());
                 let banner = crate::tui_render::ProgressRenderer(*mode).step_banner(
                     done,
                     total,
                     name.as_str(),
                 );
-                hud.writer.write_block(&banner);
+                output.write_block(&banner);
                 hud.active_step = Some(entity);
                 hud.active_passthrough = true;
             } else {
                 ProgressFeed::global().set_quiet(true);
                 hud.active_step = Some(entity);
                 hud.active_passthrough = false;
-                hud.writer.start_ticker(wake.0.clone());
+                output.start_ticker(wake.0.clone());
             }
             commands.entity(entity).insert(StepTiming {
                 started,
@@ -294,18 +297,18 @@ fn track_steps(
             if hud.active_step == Some(entity) {
                 hud.active_step = None;
                 hud.active_passthrough = false;
-                hud.writer.stop_ticker();
+                output.stop_ticker();
             }
             let _ = session.last_step_detail.take();
             if *state == OperationState::Failed {
                 if hud.live_session_active {
-                    terminal.0.deactivate();
+                    terminal.deactivate();
                     hud.live_session_active = false;
                     hud.expanded = false;
                 }
                 let line = crate::tui_render::ProgressRenderer(*mode)
                     .step_fail_line(name.as_str(), elapsed);
-                hud.writer.write_block(&line);
+                output.write_block(&line);
             }
         }
     }

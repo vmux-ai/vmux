@@ -40,8 +40,6 @@ use crate::{CropRect, WakeFn};
 #[cfg(feature = "recording")]
 mod av_writer;
 #[cfg(feature = "recording")]
-mod gif_encode;
-#[cfg(feature = "recording")]
 mod pixel_buffer;
 #[cfg(feature = "recording")]
 mod recording;
