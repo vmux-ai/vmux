@@ -153,126 +153,112 @@ pub(crate) struct DwmBackdropPlan {
     pub outcome: BackdropOutcome,
 }
 
-impl From<WindowsBackdropInput> for DwmBackdropPlan {
-    fn from(input: WindowsBackdropInput) -> Self {
-        let dark = match input.config.appearance {
+impl WindowsBackdropInput {
+    fn dark_mode_call(self) -> Option<DwmAttributeCall> {
+        let dark = match self.config.appearance {
             PageAppearance::Dark => true,
             PageAppearance::Light => false,
-            PageAppearance::System => !matches!(input.system_appearance, SystemAppearance::Light),
+            PageAppearance::System => !matches!(self.system_appearance, SystemAppearance::Light),
         };
-        let dark_mode = if input.build.supports_dark_mode() {
-            Some(DwmAttributeCall {
-                attribute: DWMWA_USE_IMMERSIVE_DARK_MODE,
-                value: u32::from(dark),
-            })
-        } else if input.build.supports_dark_mode_legacy() {
-            Some(DwmAttributeCall {
-                attribute: DWMWA_USE_IMMERSIVE_DARK_MODE_PRE_20H1,
-                value: u32::from(dark),
-            })
+        let attribute = if self.build.supports_dark_mode() {
+            DWMWA_USE_IMMERSIVE_DARK_MODE
+        } else if self.build.supports_dark_mode_legacy() {
+            DWMWA_USE_IMMERSIVE_DARK_MODE_PRE_20H1
         } else {
-            None
+            return None;
         };
-        let corner_preference = input.build.supports_win11_chrome().then(|| {
-            let value = match input.config.corners {
-                WindowCornerStyle::Default => DWMWCP_DEFAULT,
-                WindowCornerStyle::Square => DWMWCP_DONOTROUND,
-                WindowCornerStyle::Round => DWMWCP_ROUND,
-                WindowCornerStyle::RoundSmall => DWMWCP_ROUNDSMALL,
+        Some(DwmAttributeCall {
+            attribute,
+            value: u32::from(dark),
+        })
+    }
+
+    fn corner_call(self) -> Option<DwmAttributeCall> {
+        if !self.build.supports_win11_chrome() {
+            return None;
+        }
+        let value = match self.config.corners {
+            WindowCornerStyle::Default => DWMWCP_DEFAULT,
+            WindowCornerStyle::Square => DWMWCP_DONOTROUND,
+            WindowCornerStyle::Round => DWMWCP_ROUND,
+            WindowCornerStyle::RoundSmall => DWMWCP_ROUNDSMALL,
+        };
+        Some(DwmAttributeCall {
+            attribute: DWMWA_WINDOW_CORNER_PREFERENCE,
+            value,
+        })
+    }
+
+    fn backdrop_choice(
+        self,
+        solid: ColorRef,
+    ) -> (Option<DwmAttributeCall>, Option<ColorRef>, BackdropOutcome) {
+        if self.build.supports_system_backdrop_type() {
+            let value = match self.config.style {
+                WindowGlassStyle::None => DWMSBT_NONE,
+                WindowGlassStyle::Mica => DWMSBT_MAINWINDOW,
+                WindowGlassStyle::Acrylic => DWMSBT_TRANSIENTWINDOW,
+                WindowGlassStyle::Tabbed => DWMSBT_TABBEDWINDOW,
             };
-            DwmAttributeCall {
-                attribute: DWMWA_WINDOW_CORNER_PREFERENCE,
+            let call = Some(DwmAttributeCall {
+                attribute: DWMWA_SYSTEMBACKDROP_TYPE,
                 value,
-            }
-        });
-        let solid = ColorRef::from(input.config.fallback_background);
-        let (system_backdrop, fallback_color, outcome) = match input.config.style {
-            WindowGlassStyle::None => {
-                let attr = if input.build.supports_system_backdrop_type() {
-                    Some(DwmAttributeCall {
-                        attribute: DWMWA_SYSTEMBACKDROP_TYPE,
-                        value: DWMSBT_NONE,
-                    })
-                } else if input.build.supports_win11_chrome() {
-                    Some(DwmAttributeCall {
-                        attribute: DWMWA_MICA_EFFECT_LEGACY,
-                        value: 0,
-                    })
-                } else {
-                    None
-                };
-                (attr, Some(solid), BackdropOutcome::SolidFallback)
-            }
-            WindowGlassStyle::Mica | WindowGlassStyle::Acrylic | WindowGlassStyle::Tabbed => {
-                if input.build.supports_system_backdrop_type() {
-                    let value = match input.config.style {
-                        WindowGlassStyle::Mica => DWMSBT_MAINWINDOW,
-                        WindowGlassStyle::Acrylic => DWMSBT_TRANSIENTWINDOW,
-                        WindowGlassStyle::Tabbed => DWMSBT_TABBEDWINDOW,
-                        WindowGlassStyle::None => DWMSBT_NONE,
-                    };
-                    (
-                        Some(DwmAttributeCall {
-                            attribute: DWMWA_SYSTEMBACKDROP_TYPE,
-                            value,
-                        }),
-                        None,
-                        BackdropOutcome::Applied,
-                    )
-                } else if input.build.supports_win11_chrome()
-                    && matches!(
-                        input.config.style,
-                        WindowGlassStyle::Mica | WindowGlassStyle::Tabbed
-                    )
-                {
-                    (
-                        Some(DwmAttributeCall {
-                            attribute: DWMWA_MICA_EFFECT_LEGACY,
-                            value: 1,
-                        }),
-                        None,
-                        BackdropOutcome::Applied,
-                    )
-                } else if input.build.supports_win11_chrome() {
-                    (
-                        Some(DwmAttributeCall {
-                            attribute: DWMWA_MICA_EFFECT_LEGACY,
-                            value: 0,
-                        }),
-                        Some(solid),
-                        BackdropOutcome::SolidFallback,
-                    )
-                } else {
-                    (None, Some(solid), BackdropOutcome::SolidFallback)
-                }
-            }
-        };
-        let caption_color = if input.build.supports_win11_chrome() {
-            if let Some(rgb) = input.config.caption_color {
-                Some(DwmAttributeCall {
-                    attribute: DWMWA_CAPTION_COLOR,
-                    value: ColorRef::from(rgb).0,
-                })
-            } else if outcome == BackdropOutcome::SolidFallback {
-                Some(DwmAttributeCall {
-                    attribute: DWMWA_CAPTION_COLOR,
-                    value: solid.0,
-                })
+            });
+            return if self.config.style == WindowGlassStyle::None {
+                (call, Some(solid), BackdropOutcome::SolidFallback)
             } else {
-                None
-            }
+                (call, None, BackdropOutcome::Applied)
+            };
+        }
+        if !self.build.supports_win11_chrome() {
+            return (None, Some(solid), BackdropOutcome::SolidFallback);
+        }
+        let legacy_mica = matches!(
+            self.config.style,
+            WindowGlassStyle::Mica | WindowGlassStyle::Tabbed
+        );
+        let call = Some(DwmAttributeCall {
+            attribute: DWMWA_MICA_EFFECT_LEGACY,
+            value: u32::from(legacy_mica),
+        });
+        if legacy_mica {
+            (call, None, BackdropOutcome::Applied)
         } else {
-            None
+            (call, Some(solid), BackdropOutcome::SolidFallback)
+        }
+    }
+
+    fn caption_call(self, solid: ColorRef, outcome: BackdropOutcome) -> Option<DwmAttributeCall> {
+        if !self.build.supports_win11_chrome() {
+            return None;
+        }
+        let color = if let Some(rgb) = self.config.caption_color {
+            ColorRef::from(rgb)
+        } else if outcome == BackdropOutcome::SolidFallback {
+            solid
+        } else {
+            return None;
         };
+        Some(DwmAttributeCall {
+            attribute: DWMWA_CAPTION_COLOR,
+            value: color.0,
+        })
+    }
+}
+
+impl From<WindowsBackdropInput> for DwmBackdropPlan {
+    fn from(input: WindowsBackdropInput) -> Self {
+        let solid = ColorRef::from(input.config.fallback_background);
+        let (system_backdrop, fallback_color, outcome) = input.backdrop_choice(solid);
         let frame_margins = if input.config.frameless || outcome == BackdropOutcome::Applied {
             DwmMargins::SHEET_OF_GLASS
         } else {
             DwmMargins::STANDARD
         };
         Self {
-            dark_mode,
-            corner_preference,
-            caption_color,
+            dark_mode: input.dark_mode_call(),
+            corner_preference: input.corner_call(),
+            caption_color: input.caption_call(solid, outcome),
             system_backdrop,
             frame_margins,
             fallback_color,
