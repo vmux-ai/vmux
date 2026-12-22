@@ -18,11 +18,11 @@ use super::super::session::{
 use super::hydration::{
     AttachmentTasks, ChatAttachmentDelivery, ChatAttachmentHydrating, ChatAttachmentTask,
 };
+use super::video::{Source as VideoSource, VideoServer};
 use crate as vmux_session;
 use crate::event::{
     ChatAttachPaths, ChatAttachment, ChatAttachments, ChatComposerMedia, ChatRemoveAttachment,
 };
-use crate::platform::video::{Source as VideoSource, VideoServer};
 
 pub(super) struct AttachmentsPlugin;
 

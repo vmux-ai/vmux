@@ -3,7 +3,7 @@ use std::path::Path;
 
 use base64::Engine;
 
-use super::{Host, SessionPlatform};
+use crate::platform::{Host, SessionPlatform};
 
 pub enum MediaThumbnail {}
 
@@ -19,20 +19,9 @@ impl MediaThumbnail {
         if mime == "image/svg+xml" || mime == "image/avif" {
             return String::new();
         }
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        if Host::prepare_regular_read(path, &mut options).is_err() {
-            return String::new();
-        }
-        let Ok(file) = options.open(path) else {
+        let Ok((file, _)) = Host::open_regular_read(path) else {
             return String::new();
         };
-        if !file
-            .metadata()
-            .is_ok_and(|metadata| metadata.file_type().is_file())
-        {
-            return String::new();
-        }
         Self::read_from_reader(file, limit, edge)
     }
 

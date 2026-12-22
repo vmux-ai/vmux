@@ -79,7 +79,7 @@ pub struct ChatAttachmentProjection {
     pub previews: std::collections::HashMap<String, ChatAttachment>,
     pub pending: std::collections::HashSet<String>,
     pub resolved: std::collections::HashSet<String>,
-    pub(crate) videos: std::collections::HashMap<String, crate::platform::video::Source>,
+    pub(crate) videos: std::collections::HashMap<String, crate::host::media::video::Source>,
 }
 
 #[derive(Component, Default)]
