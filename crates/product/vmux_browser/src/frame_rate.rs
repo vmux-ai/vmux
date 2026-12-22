@@ -38,6 +38,7 @@ impl Plugin for FrameRatePlugin {
                 (
                     refresh_layout_hover,
                     refresh_active_windowed_hover,
+                    record_keyboard_activity,
                     sync_layout_cef,
                     keep_asset_replies_moving,
                 )
@@ -257,11 +258,43 @@ impl LayoutFrameRatePolicy {
     }
 }
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn record_keyboard_activity(
+    mut key_events: MessageReader<KeyboardInput>,
+    pointers: Query<(), (With<PointerState>, With<WindowPointerRegions>)>,
+    mut layout_q: Query<
+        (&HostWindow, &mut LayoutFrameRateState),
+        (With<LayoutCef>, With<KeyboardOwner>),
+    >,
+    focused_window: vmux_layout::window::FocusedWindow,
+    clock: Option<Res<Clock>>,
+) {
+    let keys = key_events
+        .read()
+        .map(|event| event.window)
+        .collect::<Vec<_>>();
+    if keys.is_empty() {
+        return;
+    }
+    let Some(focused) = focused_window.entity() else {
+        return;
+    };
+    if !keys.contains(&focused) || !pointers.contains(focused) {
+        return;
+    }
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| clock.now());
+    for (host, mut state) in &mut layout_q {
+        if host.0 == focused {
+            state.last_input = Some(now);
+        }
+    }
+}
+
+#[allow(clippy::type_complexity)]
 fn sync_layout_cef(
     mut pointer_events: MessageReader<PointerUpdated>,
     mut wheel_events: MessageReader<MouseWheel>,
-    mut key_events: MessageReader<KeyboardInput>,
     pointers: Query<(&PointerState, &WindowPointerRegions)>,
     mut layout_q: Query<
         (
@@ -269,7 +302,6 @@ fn sync_layout_cef(
             &HostWindow,
             &mut WebviewMaxFrameRate,
             &mut LayoutFrameRateState,
-            Has<KeyboardOwner>,
             Option<&Deadline<LayoutFrameRateDeadline>>,
         ),
         With<LayoutCef>,
@@ -283,14 +315,10 @@ fn sync_layout_cef(
         .read()
         .map(|event| event.window)
         .collect::<Vec<_>>();
-    let keys = key_events
-        .read()
-        .map(|event| event.window)
-        .collect::<Vec<_>>();
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
-    for (entity, host, mut cap, mut state, owns_keyboard, deadline) in &mut layout_q {
+    for (entity, host, mut cap, mut state, deadline) in &mut layout_q {
         let focused = Some(host.0) == focused_window.entity();
         let (pointer, regions) = match pointers.get(host.0) {
             Ok(value) => value,
@@ -304,7 +332,6 @@ fn sync_layout_cef(
             .iter()
             .any(|event| event.window == host.0 && event.motion);
         let wheel_changed = wheels.contains(&host.0);
-        let key_changed = keys.contains(&host.0);
         let any_pressed = pointer.buttons.left || pointer.buttons.right || pointer.buttons.middle;
         let native_changed = focused && {
             if pointer.sequence == state.native_sequence {
@@ -315,10 +342,7 @@ fn sync_layout_cef(
             }
         };
         let input_changed = native_changed || cursor_moved || button_changed || wheel_changed;
-        if focused
-            && ((inside || state.dragging_layout) && (button_changed || wheel_changed)
-                || (owns_keyboard && key_changed))
-        {
+        if focused && (inside || state.dragging_layout) && (button_changed || wheel_changed) {
             state.last_input = Some(now);
         }
         if focused {

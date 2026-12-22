@@ -14,9 +14,10 @@ use crate::page_backend::{
     PageAutomationSet, PageDocRevision, PageSnapshotCompleted, PageSnapshotDispatch,
 };
 use pending_nav::PendingNavPlugin;
+#[cfg(test)]
+use routes::NavigationSnapshotResponseRoute;
 use routes::{
-    NavigationSnapshotResponseRoute, SnapshotResponseRoute, SnapshotRouteQueries,
-    SnapshotRouteTarget,
+    SnapshotResponseRoute, SnapshotRouteQueries, SnapshotRouteReplies, SnapshotRouteTarget,
 };
 
 mod pending_nav;
@@ -52,44 +53,26 @@ impl Plugin for SnapshotPlugin {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn start_snapshots(
     mut reader: MessageReader<BrowserSnapshotRequest>,
     targets: BrowserTarget,
-    revisions: Query<&PageDocRevision>,
-    navigation_routes: Query<(Entity, &NavigationSnapshotResponseRoute)>,
-    scroll_routes: Query<(Entity, &crate::scroll::ScrollSnapshotResponseRoute)>,
-    interact_routes: Query<(Entity, &crate::scroll::InteractSnapshotResponseRoute)>,
+    routes: SnapshotRouteQueries,
     mut dispatch: MessageWriter<PageSnapshotDispatch>,
-    mut writer: MessageWriter<BrowserSnapshotResponse>,
-    mut navigation_writer: MessageWriter<BrowserNavigationSnapshotResponse>,
-    mut scroll_writer: MessageWriter<BrowserScrollResponse>,
-    mut interact_writer: MessageWriter<BrowserInteractResponse>,
+    mut replies: SnapshotRouteReplies,
     mut commands: Commands,
 ) {
     for request in reader.read() {
         let explicit_target = request.webview.is_some() || request.pane.is_some();
         let webview = targets.resolve(request.webview, request.pane.as_deref());
-        let nav = navigation_routes
-            .iter()
-            .find(|(_, r)| r.request_id == request.request_id)
-            .map(|(e, _)| e);
-        let scroll = scroll_routes
-            .iter()
-            .find(|(_, r)| r.request_id == request.request_id)
-            .map(|(e, _)| e);
-        let interact = interact_routes
-            .iter()
-            .find(|(_, r)| r.request_id == request.request_id)
-            .map(|(e, _)| e);
+        let existing = routes.pending_route(request.request_id);
         if let Some(target) = webview {
-            let doc_revision = revisions.get(target).copied().unwrap_or_default();
+            let doc_revision = routes.revisions.get(target).copied().unwrap_or_default();
             let route_target = SnapshotRouteTarget {
                 webview: target,
                 doc_revision,
                 explicit_target,
             };
-            if let Some(entity) = nav.or(scroll).or(interact) {
+            if let Some((_, entity)) = existing {
                 commands.entity(entity).try_insert(route_target);
             } else {
                 commands.spawn((
@@ -114,34 +97,12 @@ fn start_snapshots(
             "no browser page to snapshot"
         };
         let result = Err(message.to_string());
-        if let Some(entity) = nav {
-            navigation_writer.write(BrowserNavigationSnapshotResponse {
-                request_id: request.request_id,
-                result,
-            });
+        if let Some((kind, entity)) = existing {
+            replies.send(kind, request.request_id, result);
             commands.entity(entity).despawn();
             continue;
         }
-        if let Some(entity) = scroll {
-            scroll_writer.write(BrowserScrollResponse {
-                request_id: request.request_id,
-                result,
-            });
-            commands.entity(entity).despawn();
-            continue;
-        }
-        if let Some(entity) = interact {
-            interact_writer.write(BrowserInteractResponse {
-                request_id: request.request_id,
-                result,
-            });
-            commands.entity(entity).despawn();
-            continue;
-        }
-        writer.write(BrowserSnapshotResponse {
-            request_id: request.request_id,
-            result,
-        });
+        replies.send(3, request.request_id, result);
     }
 }
 
@@ -182,14 +143,10 @@ impl BrowserTarget<'_, '_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn shape_results(
     mut reader: MessageReader<PageSnapshotCompleted>,
     routes: SnapshotRouteQueries,
-    mut writer: MessageWriter<BrowserSnapshotResponse>,
-    mut navigation_writer: MessageWriter<BrowserNavigationSnapshotResponse>,
-    mut scroll_writer: MessageWriter<BrowserScrollResponse>,
-    mut interact_writer: MessageWriter<BrowserInteractResponse>,
+    mut replies: SnapshotRouteReplies,
     mut commands: Commands,
 ) {
     for completed in reader.read() {
@@ -247,97 +204,24 @@ fn shape_results(
                 })
                 .map_err(|e| format!("snapshot parse error: {e}")),
         };
-        match kind {
-            0 => {
-                navigation_writer.write(BrowserNavigationSnapshotResponse {
-                    request_id,
-                    result: mapped,
-                });
-            }
-            1 => {
-                scroll_writer.write(BrowserScrollResponse {
-                    request_id,
-                    result: mapped,
-                });
-            }
-            2 => {
-                interact_writer.write(BrowserInteractResponse {
-                    request_id,
-                    result: mapped,
-                });
-            }
-            _ => {
-                writer.write(BrowserSnapshotResponse {
-                    request_id,
-                    result: mapped,
-                });
-            }
-        }
+        replies.send(kind, request_id, mapped);
         commands.entity(entity).despawn();
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn cancel_missing_routes(
     browsers: Query<(), With<Browser>>,
-    routes: Query<(Entity, &SnapshotResponseRoute, &SnapshotRouteTarget)>,
-    navigation_routes: Query<(
-        Entity,
-        &NavigationSnapshotResponseRoute,
-        &SnapshotRouteTarget,
-    )>,
-    scroll_routes: Query<(
-        Entity,
-        &crate::scroll::ScrollSnapshotResponseRoute,
-        &SnapshotRouteTarget,
-    )>,
-    interact_routes: Query<(
-        Entity,
-        &crate::scroll::InteractSnapshotResponseRoute,
-        &SnapshotRouteTarget,
-    )>,
-    mut writer: MessageWriter<BrowserSnapshotResponse>,
-    mut navigation_writer: MessageWriter<BrowserNavigationSnapshotResponse>,
-    mut scroll_writer: MessageWriter<BrowserScrollResponse>,
-    mut interact_writer: MessageWriter<BrowserInteractResponse>,
+    routes: SnapshotRouteQueries,
+    mut replies: SnapshotRouteReplies,
     mut commands: Commands,
 ) {
-    let message = || Err("browser page closed before snapshot completed".to_string());
-    for (entity, route, target) in &routes {
-        if !browsers.contains(target.webview) {
-            writer.write(BrowserSnapshotResponse {
-                request_id: route.request_id,
-                result: message(),
-            });
-            commands.entity(entity).despawn();
-        }
-    }
-    for (entity, route, target) in &navigation_routes {
-        if !browsers.contains(target.webview) {
-            navigation_writer.write(BrowserNavigationSnapshotResponse {
-                request_id: route.request_id,
-                result: message(),
-            });
-            commands.entity(entity).despawn();
-        }
-    }
-    for (entity, route, target) in &scroll_routes {
-        if !browsers.contains(target.webview) {
-            scroll_writer.write(BrowserScrollResponse {
-                request_id: route.request_id,
-                result: message(),
-            });
-            commands.entity(entity).despawn();
-        }
-    }
-    for (entity, route, target) in &interact_routes {
-        if !browsers.contains(target.webview) {
-            interact_writer.write(BrowserInteractResponse {
-                request_id: route.request_id,
-                result: message(),
-            });
-            commands.entity(entity).despawn();
-        }
+    for (kind, entity, request_id) in routes.missing_routes(&browsers) {
+        replies.send(
+            kind,
+            request_id,
+            Err("browser page closed before snapshot completed".to_string()),
+        );
+        commands.entity(entity).despawn();
     }
 }
 

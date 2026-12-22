@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use vmux_ecs::browser::BrowserSnapshotRequest;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::time::{Deadline, DeadlinePlugin};
 use vmux_ecs::{DomainSet, PipelinePlugin};
 use vmux_layout::{Browser, Loading};
 
@@ -28,26 +28,23 @@ impl Plugin for PendingNavPlugin {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::type_complexity)]
 fn drive(
-    real_time: Option<Res<Time<Real>>>,
-    virtual_time: Option<Res<Time>>,
-    clock: Option<Res<Clock>>,
+    time: crate::page::PageClock,
     mut pending: Query<(
         Entity,
         &mut PendingNavigationSnapshot,
         Option<&Deadline<NavSnapshotDeadline>>,
     )>,
     navigations: Query<&vmux_ecs::PageNavigation>,
-    loading_q: Query<(), With<Loading>>,
-    alive_q: Query<(), With<Browser>>,
-    ready_q: Query<(), With<vmux_ecs::page::PageReady>>,
-    transitioning: Query<
-        (),
-        Or<(
-            With<vmux_ecs::PageTransition>,
-            With<vmux_layout::hosted_page::SurfaceHandoff>,
-        )>,
+    webviews: Query<
+        (
+            Has<Loading>,
+            Has<vmux_ecs::page::PageReady>,
+            Has<vmux_ecs::PageTransition>,
+            Has<vmux_layout::hosted_page::SurfaceHandoff>,
+        ),
+        With<Browser>,
     >,
     mut snapshot_writer: MessageWriter<BrowserSnapshotRequest>,
     mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
@@ -56,11 +53,7 @@ fn drive(
     if pending.is_empty() {
         return;
     }
-    let now = real_time
-        .as_deref()
-        .map(Time::elapsed)
-        .or_else(|| virtual_time.as_deref().map(Time::elapsed))
-        .unwrap_or_default();
+    let now = time.uptime();
     let instant_threshold = std::time::Duration::from_secs(2);
     let timeout_threshold = std::time::Duration::from_secs(10);
     for (entity, mut nav, deadline) in &mut pending {
@@ -80,10 +73,17 @@ fn drive(
         }
         let elapsed_dur = now.saturating_sub(nav.started);
         let timed_out = elapsed_dur >= timeout_threshold;
-        let alive = alive_q.contains(nav.webview);
-        if alive && transitioning.contains(nav.webview) && !timed_out {
+        let webview_state = webviews.get(nav.webview).ok();
+        let alive = webview_state.is_some();
+        let (loading, ready, is_transitioning) = match webview_state {
+            Some((loading, ready, page_transition, surface_handoff)) => {
+                (loading, ready, page_transition || surface_handoff)
+            }
+            None => (false, false, false),
+        };
+        if alive && is_transitioning && !timed_out {
             if deadline.is_none()
-                && let Some(clock) = clock.as_deref()
+                && let Some(clock) = time.clock()
             {
                 let remaining = timeout_threshold.saturating_sub(elapsed_dur);
                 commands
@@ -92,8 +92,6 @@ fn drive(
             }
             continue;
         }
-        let ready = ready_q.contains(nav.webview);
-        let loading = loading_q.contains(nav.webview);
         if loading {
             nav.saw_loading = true;
         }
@@ -111,7 +109,7 @@ fn drive(
                 .insert(NavigationSnapshotResponseRoute {
                     request_id: nav.request_id,
                 });
-        } else if let Some(clock) = clock.as_deref() {
+        } else if let Some(clock) = time.clock() {
             let target = if !nav.saw_loading && elapsed_dur < instant_threshold {
                 instant_threshold
             } else {

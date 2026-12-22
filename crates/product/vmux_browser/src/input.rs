@@ -30,7 +30,10 @@ impl Plugin for InputPlugin {
                     .in_set(PointerSet::Route),
             )
             .add_systems(PreUpdate, log_command_bar_keyboard)
-            .add_systems(Update, track_interaction)
+            .add_systems(
+                Update,
+                (track_pointer_interaction, track_keyboard_interaction),
+            )
             .add_systems(Last, project.in_set(PointerSet::Publish))
             .add_systems(Last, send.in_set(PointerSendSet).after(PointerSet::Publish));
     }
@@ -330,10 +333,9 @@ impl RecentInteraction for RecentBrowserInteraction {
     }
 }
 
-fn track_interaction(
+fn track_pointer_interaction(
     mut mouse_buttons: MessageReader<MouseButtonInput>,
     mut mouse_wheels: MessageReader<MouseWheel>,
-    mut keyboard: MessageReader<KeyboardInput>,
     focus: vmux_layout::stack::FocusedStack,
     browsers: Query<&ChildOf, With<Browser>>,
     mut commands: Commands,
@@ -343,12 +345,28 @@ fn track_interaction(
         mouse_pressed |= event.state == ButtonState::Pressed;
     }
     let mouse_wheel = mouse_wheels.read().count() > 0;
+    if !mouse_pressed && !mouse_wheel {
+        return;
+    }
+    let Some(stack) = focus.stack else { return };
+    if browsers.iter().any(|child_of| child_of.get() == stack) {
+        commands
+            .entity(stack)
+            .insert(RecentBrowserInteraction::now());
+    }
+}
+
+fn track_keyboard_interaction(
+    mut keyboard: MessageReader<KeyboardInput>,
+    focus: vmux_layout::stack::FocusedStack,
+    browsers: Query<&ChildOf, With<Browser>>,
+    mut commands: Commands,
+) {
     let mut key_pressed = false;
     for event in keyboard.read() {
         key_pressed |= event.state == ButtonState::Pressed;
     }
-    let interacted = mouse_pressed || mouse_wheel || key_pressed;
-    if !interacted {
+    if !key_pressed {
         return;
     }
     let Some(stack) = focus.stack else { return };

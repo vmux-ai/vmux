@@ -2,6 +2,11 @@ use std::fmt::Write;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use vmux_ecs::browser::{
+    BrowserInteractResponse, BrowserNavigationSnapshotResponse, BrowserScrollResponse,
+    BrowserSnapshotResponse,
+};
+use vmux_layout::Browser;
 
 use crate::page_backend::PageDocRevision;
 
@@ -135,11 +140,91 @@ impl SnapshotRouteQueries<'_, '_> {
             .map(|(entity, _, target)| (3, entity, target.is_some_and(|t| t.explicit_target)))
     }
 
+    pub(super) fn pending_route(&self, request_id: [u8; 16]) -> Option<(u8, Entity)> {
+        if let Some((entity, _, _)) = self
+            .navigation
+            .iter()
+            .find(|(_, r, _)| r.request_id == request_id)
+        {
+            return Some((0, entity));
+        }
+        if let Some((entity, _, _)) = self
+            .scroll
+            .iter()
+            .find(|(_, r, _)| r.request_id == request_id)
+        {
+            return Some((1, entity));
+        }
+        self.interact
+            .iter()
+            .find(|(_, r, _)| r.request_id == request_id)
+            .map(|(entity, _, _)| (2, entity))
+    }
+
+    pub(super) fn missing_routes(
+        &self,
+        browsers: &Query<(), With<Browser>>,
+    ) -> Vec<(u8, Entity, [u8; 16])> {
+        let mut missing = Vec::new();
+        for (entity, route, target) in &self.routes {
+            if target.is_some_and(|t| !browsers.contains(t.webview)) {
+                missing.push((3, entity, route.request_id));
+            }
+        }
+        for (entity, route, target) in &self.navigation {
+            if target.is_some_and(|t| !browsers.contains(t.webview)) {
+                missing.push((0, entity, route.request_id));
+            }
+        }
+        for (entity, route, target) in &self.scroll {
+            if target.is_some_and(|t| !browsers.contains(t.webview)) {
+                missing.push((1, entity, route.request_id));
+            }
+        }
+        for (entity, route, target) in &self.interact {
+            if target.is_some_and(|t| !browsers.contains(t.webview)) {
+                missing.push((2, entity, route.request_id));
+            }
+        }
+        missing
+    }
+
     pub(super) fn native_vmux_fallback(&self, webview: Entity) -> Option<String> {
         let (own, parent) = self.metadata.get(webview).ok()?;
         let meta = own
             .or_else(|| self.stack_meta.get(parent?.parent()).ok())
             .filter(|m| vmux_api::VmuxRoute::parse(&m.url).is_some())?;
         Some(serde_json::json!({ "url": meta.url, "title": meta.title }).to_string())
+    }
+}
+
+#[derive(SystemParam)]
+pub(super) struct SnapshotRouteReplies<'w> {
+    writer: MessageWriter<'w, BrowserSnapshotResponse>,
+    navigation_writer: MessageWriter<'w, BrowserNavigationSnapshotResponse>,
+    scroll_writer: MessageWriter<'w, BrowserScrollResponse>,
+    interact_writer: MessageWriter<'w, BrowserInteractResponse>,
+}
+
+impl SnapshotRouteReplies<'_> {
+    pub(super) fn send(&mut self, kind: u8, request_id: [u8; 16], result: Result<String, String>) {
+        match kind {
+            0 => {
+                self.navigation_writer
+                    .write(BrowserNavigationSnapshotResponse { request_id, result });
+            }
+            1 => {
+                self.scroll_writer
+                    .write(BrowserScrollResponse { request_id, result });
+            }
+            2 => {
+                self.interact_writer
+                    .write(BrowserInteractResponse { request_id, result });
+            }
+            _ => {
+                self.writer
+                    .write(BrowserSnapshotResponse { request_id, result });
+            }
+        }
     }
 }

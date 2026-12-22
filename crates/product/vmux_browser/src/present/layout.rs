@@ -120,11 +120,10 @@ impl WindowFrameQueries<'_, '_> {
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn sync_keyboard_target(
     presentation: WindowFrameQueries,
     focus: vmux_layout::stack::FocusedStack,
-    status_q: Query<(), With<Header>>,
-    side_sheet_q: Query<(), With<SideSheet>>,
     modal_q: Query<(Entity, &Node, Has<KeyboardOwner>, Option<&HostWindow>), With<WindowOverlay>>,
     layout_keyboard_q: Query<(Entity, &HostWindow), LayoutKeyboardHost>,
     focused_window: vmux_layout::window::FocusedWindow,
@@ -134,6 +133,8 @@ fn sync_keyboard_target(
             Has<KeyboardOwner>,
             Has<vmux_layout::hosted_page::SurfaceHandoff>,
             Has<vmux_layout::hosted_page::SurfaceBlocked>,
+            Has<Header>,
+            Has<SideSheet>,
         ),
         With<Browser>,
     >,
@@ -148,7 +149,7 @@ fn sync_keyboard_target(
             .then_some(entity)
         })
     {
-        for (browser_e, has_kb, _, _) in &content_q {
+        for (browser_e, has_kb, _, _, _, _) in &content_q {
             if browser_e != modal && has_kb {
                 commands.entity(browser_e).try_remove::<KeyboardOwner>();
             }
@@ -160,7 +161,7 @@ fn sync_keyboard_target(
         .iter()
         .any(|(_, host)| Some(host.0) == focused_window.entity())
     {
-        for (browser_e, has_kb, _, _) in &content_q {
+        for (browser_e, has_kb, _, _, _, _) in &content_q {
             if has_kb {
                 commands.entity(browser_e).try_remove::<KeyboardOwner>();
             }
@@ -171,24 +172,26 @@ fn sync_keyboard_target(
     let focused_target = focus.stack.and_then(|stack| {
         content_q
             .iter()
-            .find(|(browser, _, handing_off, blocked)| {
-                !*handing_off
-                    && !*blocked
-                    && !status_q.contains(*browser)
-                    && !side_sheet_q.contains(*browser)
-                    && presentation
-                        .child_of
-                        .get(*browser)
-                        .is_ok_and(|parent| parent.parent() == stack)
-                    && vmux_layout::presentation::LayerOps(presentation.presentation(*browser))
-                        .interactive()
-            })
-            .map(|(browser, _, _, _)| browser)
+            .find(
+                |(browser, _, handing_off, blocked, is_header, is_side_sheet)| {
+                    !*handing_off
+                        && !*blocked
+                        && !*is_header
+                        && !*is_side_sheet
+                        && presentation
+                            .child_of
+                            .get(*browser)
+                            .is_ok_and(|parent| parent.parent() == stack)
+                        && vmux_layout::presentation::LayerOps(presentation.presentation(*browser))
+                            .interactive()
+                },
+            )
+            .map(|(browser, _, _, _, _, _)| browser)
     });
     let target = focused_target;
 
-    for (browser, has_keyboard, _, _) in &content_q {
-        if status_q.contains(browser) || side_sheet_q.contains(browser) {
+    for (browser, has_keyboard, _, _, is_header, is_side_sheet) in &content_q {
+        if is_header || is_side_sheet {
             continue;
         }
         if target == Some(browser) {

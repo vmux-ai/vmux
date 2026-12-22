@@ -20,7 +20,7 @@ impl Plugin for HistorySwipePlugin {
             .add_observer(retire)
             .add_systems(
                 Update,
-                (initialize, receive, sync)
+                (initialize, receive, invalidate, install, dispatch)
                     .chain()
                     .after(crate::BrowserLoadSet)
                     .after(crate::native_bridge::NativeHistoryReceiveSet)
@@ -99,21 +99,10 @@ fn receive(receiver: Res<HistorySwipeEventReceiver>, mut events: MessageWriter<H
     }
 }
 
-fn sync(
+fn invalidate(
     mut navigated: MessageReader<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>,
-    mut loaded: MessageReader<WebviewLoadCompleted>,
-    mut events: MessageReader<HistorySwipeRaw>,
     native: NativeDocuments,
     mut installations: Query<(Entity, &mut Installation), With<vmux_layout::Browser>>,
-    owners: Query<(), With<vmux_layout::Browser>>,
-    blocked: Query<
-        (),
-        Or<(
-            With<BinIpcBlocked>,
-            With<vmux_layout::hosted_page::SurfaceBlocked>,
-        )>,
-    >,
-    mut requests: MessageWriter<NavigationRequest>,
     mut history: HistoryClaims,
 ) {
     for event in navigated.read() {
@@ -129,12 +118,17 @@ fn sync(
             installation.token.clear();
         }
     }
+}
+
+fn install(
+    mut loaded: MessageReader<WebviewLoadCompleted>,
+    native: NativeDocuments,
+    mut installations: Query<&mut Installation, With<vmux_layout::Browser>>,
+    mut history: HistoryClaims,
+) {
     for event in loaded.read() {
         history.invalidate(event.webview, event.at);
-        if !owners.contains(event.webview) {
-            continue;
-        }
-        let Ok((_, mut current)) = installations.get_mut(event.webview) else {
+        let Ok(mut current) = installations.get_mut(event.webview) else {
             continue;
         };
         current.token.clear();
@@ -149,11 +143,27 @@ fn sync(
             *current = installation;
         }
     }
+}
+
+fn dispatch(
+    mut events: MessageReader<HistorySwipeRaw>,
+    native: NativeDocuments,
+    installations: Query<&Installation, With<vmux_layout::Browser>>,
+    blocked: Query<
+        (),
+        Or<(
+            With<BinIpcBlocked>,
+            With<vmux_layout::hosted_page::SurfaceBlocked>,
+        )>,
+    >,
+    mut requests: MessageWriter<NavigationRequest>,
+    mut history: HistoryClaims,
+) {
     for event in events.read() {
         if blocked.contains(event.webview) {
             continue;
         }
-        let Ok((_, installation)) = installations.get(event.webview) else {
+        let Ok(installation) = installations.get(event.webview) else {
             continue;
         };
         let Some(url) = native.url(event.webview) else {

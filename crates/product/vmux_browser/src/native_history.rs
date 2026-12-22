@@ -347,31 +347,28 @@ fn receive(
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn publish(
-    pages: Query<(Entity, &PaneFrame), With<vmux_layout::Browser>>,
+    pages: Query<
+        (Entity, &PaneFrame, &ChildOf),
+        (
+            With<vmux_layout::Browser>,
+            Without<bevy_cef::prelude::BinIpcBlocked>,
+            Without<vmux_layout::hosted_page::SurfaceBlocked>,
+        ),
+    >,
     windows: Query<&Window>,
     hierarchy: vmux_layout::window::WindowHierarchy,
-    parents: Query<&ChildOf>,
     surfaces: vmux_layout::hosted_page::StackSurface,
     clock: Res<Clock>,
-    blocked: Query<
-        (),
-        Or<(
-            With<bevy_cef::prelude::BinIpcBlocked>,
-            With<vmux_layout::hosted_page::SurfaceBlocked>,
-        )>,
-    >,
     mut regions: Query<(Entity, &mut HistoryRegion)>,
     mut commands: Commands,
 ) {
     let mut accepted = Vec::new();
-    for (surface, frame) in &pages {
-        if accepted.len() == 64 || blocked.contains(surface) {
+    for (surface, frame, parent) in &pages {
+        if accepted.len() == 64 {
             continue;
         }
-        let Ok(parent) = parents.get(surface) else {
-            continue;
-        };
         if !surfaces.is_current(parent.parent(), surface) {
             continue;
         }
