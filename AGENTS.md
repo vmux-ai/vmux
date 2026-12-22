@@ -88,6 +88,7 @@ Use caveman mode: terse, direct, no filler. Execute first, then report.
 - Manual app QA is performed by the user; agents prepare artifacts and inspect logs. Record the result/artifact, or a concrete reason QA is not applicable for infrastructure-only work.
 - Handoff includes PR URL/target/approved head; feature branch and all primary/review/integration/QA worktree paths; every external temporary `CARGO_TARGET_DIR` (including `/tmp`); check commands/results/counts and Clippy/hook status; self-review findings/disposition; QA result; remaining CI/reviews and retained storage/release conditions.
 - Before merging, review all feedback and verify applicable checks on the latest head. Report triage in chat; post replies or resolve threads only when explicitly requested. Record the approved head used for the merge.
+- Merge digestion and CI backpressure: treat smooth merge throughput as first-class alongside PR creation—never outrun GitHub CI's digestion capacity. Cap concurrent PRs competing for scarce CI runners (especially `macos-latest`: keep at most `2–3` active or rerunning at once) and avoid piling multiple open PRs onto shared root files (`Cargo.toml`, `Cargo.lock`, `vmux.toml`, workflow files) so auto-merges do not cascade rebase conflicts or runner-queue cancellations. When open unmerged PRs exceed ~6 or `macos-latest` queues back up, pause spawning new PRs, cancel doomed/stale runs immediately, and drain/rebase open PRs in small priority-ordered waves (`2–3` at a time) until the queue is clear before backfilling again.
 
 ## Cleanup after merge
 
