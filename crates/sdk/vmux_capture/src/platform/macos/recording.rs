@@ -7,7 +7,6 @@ use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AllocAnyThread, DefinedClass, define_class, msg_send};
-use objc2_av_foundation::AVAssetWriterStatus;
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_media::{CMSampleBuffer, CMTime};
 use objc2_foundation::NSError;
@@ -15,9 +14,12 @@ use objc2_screen_capture_kit::{
     SCContentFilter, SCShareableContent, SCStream, SCStreamConfiguration, SCStreamOutput,
     SCStreamOutputType,
 };
+use vmux_ecs::time::Clock;
 
 use super::Host;
-use super::recording_encode::{EncodeState, GifEncoder, GifMsg, SampleSink, SendCell};
+use super::av_writer::{AvWriterFinalizer, SendCell};
+use super::gif_encode::{GifEncoder, GifFrame};
+use super::recording_encode::{EncodeConfig, EncodeState, SampleSink};
 use crate::recording::lifecycle::Source;
 use crate::recording::ports::{
     CaptureControl, CaptureHandle, Completion, Encoded, OpenCapture, OpenRequest, Opened,
@@ -78,21 +80,21 @@ impl RecordingState {
     fn prepare(request: &OpenRequest, completion: Completion) -> Result<Arc<Self>, String> {
         let (gif_tx, gif_rx) = match &request.temp_gif {
             Some(_) => {
-                let (tx, rx) = crossbeam_channel::bounded::<GifMsg>(8);
+                let (tx, rx) = crossbeam_channel::bounded::<GifFrame>(8);
                 (Some(tx), Some(rx))
             }
             None => (None, None),
         };
-        let encode = EncodeState::new(
-            &request.temp_mp4,
-            request.width,
-            request.height,
-            request.bitrate,
-            Host::monotonic_now(),
+        let encode = EncodeState::try_from(EncodeConfig {
+            temp_mp4: request.temp_mp4.clone(),
+            width: request.width,
+            height: request.height,
+            bitrate: request.bitrate,
+            start: Clock::real().now(),
             gif_tx,
-            request.gif_fps,
-            request.gif_max_edge,
-        )?;
+            gif_fps: request.gif_fps,
+            gif_max_edge: request.gif_max_edge,
+        })?;
         let gif_join = match (request.temp_gif.clone(), gif_rx) {
             (Some(path), Some(rx)) => {
                 let encoder = GifEncoder {
@@ -174,17 +176,7 @@ impl RecordingLifecycle for RecordingState {
     }
 
     fn finish_writer(self: Arc<Self>, stream_error: Option<String>) {
-        let (appended, writer) = {
-            let mut encode = self.encode.lock().unwrap();
-            encode.finished = true;
-            encode.gif_tx = None;
-            if encode.appended > 0
-                && unsafe { encode.writer.0.status() } == AVAssetWriterStatus::Writing
-            {
-                unsafe { encode.input.0.markAsFinished() };
-            }
-            (encode.appended, encode.writer.0.clone())
-        };
+        let (appended, writer) = self.encode.lock().unwrap().begin_finish();
         let gif_error = self
             .gif_join
             .lock()
@@ -192,54 +184,21 @@ impl RecordingLifecycle for RecordingState {
             .take()
             .and_then(|task| future::block_on(task).err());
         if appended == 0 {
-            unsafe { writer.cancelWriting() };
+            writer.cancel();
             self.deliver(Err(
                 "recording captured no frames (grant Screen Recording permission and retry)".into(),
             ));
             return;
         }
-        if unsafe { writer.status() } != AVAssetWriterStatus::Writing {
-            let result = match stream_error.or(gif_error) {
-                Some(error) => Err(error),
-                None if unsafe { writer.status() } == AVAssetWriterStatus::Completed => Ok(()),
-                None => {
-                    let error = unsafe { writer.error() };
-                    Err(match error {
-                        Some(error) => {
-                            format!("recording writer failed: {}", error.localizedDescription())
-                        }
-                        None => "recording writer did not complete".into(),
-                    })
-                }
-            };
-            self.deliver(result);
-            return;
-        }
         let state = self.clone();
-        let observed_writer = writer.clone();
-        let completion = RcBlock::new(move || {
-            let result = match stream_error.as_ref().or(gif_error.as_ref()) {
-                Some(error) => Err(error.clone()),
-                None if unsafe { observed_writer.status() } == AVAssetWriterStatus::Completed => {
-                    Ok(())
-                }
-                None => {
-                    let error = unsafe { observed_writer.error() };
-                    Err(match error {
-                        Some(error) => {
-                            format!("recording writer failed: {}", error.localizedDescription())
-                        }
-                        None => "recording writer did not complete".into(),
-                    })
-                }
-            };
+        writer.finish_writing(stream_error.or(gif_error), move |result| {
             state.deliver(result);
         });
-        unsafe { writer.finishWritingWithCompletionHandler(&completion) };
     }
 
     fn deliver(&self, finish_result: Result<(), String>) {
-        let result = finish_result.map(|()| Host::elapsed_ms(self.encode.lock().unwrap().start));
+        let start = self.encode.lock().unwrap().start;
+        let result = finish_result.map(|()| Clock::real().elapsed_since(start).as_millis() as u64);
         self.completion.encoded(Encoded {
             attempt: self.attempt,
             result,

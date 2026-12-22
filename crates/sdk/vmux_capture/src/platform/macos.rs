@@ -4,8 +4,6 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 #[cfg(feature = "recording")]
 use std::sync::Arc;
-#[cfg(feature = "recording")]
-use std::time::Instant;
 
 use bevy_ecs::prelude::Entity;
 use bevy_winit::WINIT_WINDOWS;
@@ -39,6 +37,12 @@ use crate::screenshots::{CaptureScreenshotResponse, CapturedScreenshot};
 #[cfg(feature = "screenshots")]
 use crate::{CropRect, WakeFn};
 
+#[cfg(feature = "recording")]
+mod av_writer;
+#[cfg(feature = "recording")]
+mod gif_encode;
+#[cfg(feature = "recording")]
+mod pixel_buffer;
 #[cfg(feature = "recording")]
 mod recording;
 #[cfg(feature = "recording")]
@@ -169,16 +173,6 @@ impl Host {
             patchVersion: 0,
         };
         NSProcessInfo::processInfo().isOperatingSystemAtLeastVersion(version)
-    }
-
-    #[cfg(feature = "recording")]
-    pub(super) fn monotonic_now() -> Instant {
-        Instant::now()
-    }
-
-    #[cfg(feature = "recording")]
-    pub(super) fn elapsed_ms(start: Instant) -> u64 {
-        start.elapsed().as_millis() as u64
     }
 
     #[cfg(feature = "screenshots")]
