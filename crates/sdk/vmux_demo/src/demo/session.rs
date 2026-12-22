@@ -13,15 +13,25 @@ use super::quality::PngSurface;
 use super::spec::BookmarkSeed;
 use super::stage::{StageLayout, StageLayoutMut};
 
+struct DemoWireGuard(Option<McpWire>);
+
+impl Drop for DemoWireGuard {
+    fn drop(&mut self) {
+        if let Some(wire) = self.0.take() {
+            DemoMcp::disconnect(wire);
+        }
+    }
+}
+
 pub(crate) struct DemoSession {
-    wire: Option<McpWire>,
+    wire: DemoWireGuard,
     settle_ms: Vec<u64>,
 }
 
 impl DemoSession {
     pub(crate) fn new(wire: McpWire) -> Self {
         Self {
-            wire: Some(wire),
+            wire: DemoWireGuard(Some(wire)),
             settle_ms: Vec::new(),
         }
     }
@@ -31,7 +41,7 @@ impl DemoSession {
     }
 
     pub(crate) fn rpc(&mut self, method: &str, params: Value) -> Result<Value> {
-        let wire = self.wire.as_mut().ok_or("demo mcp session closed")?;
+        let wire = self.wire.0.as_mut().ok_or("demo mcp session closed")?;
         let id = wire.3;
         wire.3 += 1;
         let line = serde_json::to_string(
@@ -111,14 +121,6 @@ impl DemoSession {
                 }
             }
             thread::sleep(Duration::from_millis(150));
-        }
-    }
-}
-
-impl Drop for DemoSession {
-    fn drop(&mut self) {
-        if let Some(wire) = self.wire.take() {
-            DemoMcp::disconnect(wire);
         }
     }
 }

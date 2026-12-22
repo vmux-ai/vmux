@@ -404,7 +404,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let mut settings = Settings::new(directory.path().join("engine"), directory.path());
         SettingsIo::validate(&mut settings).unwrap();
-        let lease = crate::process::Lease::acquire(&settings.directory).unwrap();
+        let lease = crate::process::Lease::new(&settings.directory, "engine.lock").unwrap();
         let mut app = App::new();
         app.add_plugins(EnginePlugin);
         let engine = app
@@ -417,7 +417,7 @@ mod tests {
             Name::new("Unresponsive test VM"),
             Machine,
             ChildOf(engine),
-            Process::spawn(&mut process).unwrap(),
+            Process::new(&mut process, false).unwrap(),
         ));
         app.update();
         let client = std::thread::spawn(move || crate::EngineClient::new(settings).request_stop());

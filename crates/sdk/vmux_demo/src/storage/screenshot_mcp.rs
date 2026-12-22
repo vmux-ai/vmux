@@ -17,7 +17,7 @@ pub(crate) struct McpClient {
 }
 
 impl McpClient {
-    pub(crate) fn connect(profile: Option<&str>, fallback_profile: &str) -> Result<Self> {
+    pub(crate) fn new(profile: Option<&str>, fallback_profile: &str) -> Result<Self> {
         let exe = env::current_exe()?;
         let resolved = profile
             .map(str::trim)

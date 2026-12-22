@@ -101,9 +101,36 @@ impl From<ClientCapabilitiesSpec> for lsp_types::ClientCapabilities {
     }
 }
 
+struct ServerProcessGuard {
+    child: Mutex<Option<Child>>,
+    pending: PendingMap,
+}
+
+impl Drop for ServerProcessGuard {
+    fn drop(&mut self) {
+        self.pending
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clear();
+        if let Some(mut child) = self
+            .child
+            .get_mut()
+            .unwrap_or_else(|error| error.into_inner())
+            .take()
+        {
+            let _ = child.kill();
+            bevy_tasks::IoTaskPool::get()
+                .spawn(async move {
+                    let _ = child.wait();
+                })
+                .detach();
+        }
+    }
+}
+
 pub struct ServerClient {
     identity: uuid::Uuid,
-    child: Mutex<Option<Child>>,
+    process: ServerProcessGuard,
     outgoing: mpsc::Sender<serde_json::Value>,
     pending: PendingMap,
     next_id: AtomicI64,
@@ -208,7 +235,10 @@ impl ServerCommand<'_> {
 
         let mut client = ServerClient {
             identity,
-            child: Mutex::new(Some(child)),
+            process: ServerProcessGuard {
+                child: Mutex::new(Some(child)),
+                pending: pending.clone(),
+            },
             outgoing,
             pending,
             next_id: AtomicI64::new(1),
@@ -390,6 +420,7 @@ impl ServerClient {
 
     pub(crate) fn exited(&self) -> bool {
         match self
+            .process
             .child
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -405,6 +436,7 @@ impl ServerClient {
         let _ = rpc.request("shutdown", serde_json::Value::Null, Duration::from_secs(2));
         rpc.notify("exit", serde_json::json!({}));
         if let Some(child) = self
+            .process
             .child
             .get_mut()
             .unwrap_or_else(|error| error.into_inner())
@@ -420,28 +452,6 @@ impl From<ServerClient> for vmux_lsp::Transport {
     fn from(client: ServerClient) -> Self {
         let identity = client.identity;
         Self::with_identity(client, identity)
-    }
-}
-
-impl Drop for ServerClient {
-    fn drop(&mut self) {
-        self.pending
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clear();
-        if let Some(mut child) = self
-            .child
-            .get_mut()
-            .unwrap_or_else(|error| error.into_inner())
-            .take()
-        {
-            let _ = child.kill();
-            bevy_tasks::IoTaskPool::get()
-                .spawn(async move {
-                    let _ = child.wait();
-                })
-                .detach();
-        }
     }
 }
 
