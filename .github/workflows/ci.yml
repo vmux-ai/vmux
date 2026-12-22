@@ -1173,7 +1173,7 @@ jobs:
     name: Check Results
     runs-on: ubuntu-latest
     needs: [plan, changes, lint, lint-rust, lint-ecs, tests, website, dx-macos, build-mac, ios-build]
-    if: always()
+    if: ${{ !cancelled() }}
     environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'compiler-cache-writer' || 'compiler-cache-reader' }}
     env:
       CI_CACHE_READ_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_READ_ACCESS_KEY_ID }}
