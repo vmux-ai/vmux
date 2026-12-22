@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -9,8 +9,9 @@ use std::time::Duration;
 
 use bevy_ecs::prelude::Resource;
 use vmux_ecs::{TokioRuntime, TokioTaskHandle};
+use vmux_job::Job;
 
-use super::{Host, SessionPlatform};
+use crate::platform::{Host, SessionPlatform};
 
 #[derive(Clone)]
 pub(crate) struct Source(Arc<RegisteredFile>);
@@ -45,6 +46,9 @@ pub(crate) struct VideoServerHandle {
     shutdown: Arc<AtomicBool>,
 }
 
+#[derive(Clone)]
+pub(crate) struct VideoServerStart(pub(crate) TokioRuntime);
+
 impl Source {
     pub(crate) fn url(&self) -> String {
         format!("http://127.0.0.1:{}/{}", self.0.port, self.0.token)
@@ -60,16 +64,18 @@ impl Source {
     }
 }
 
-impl VideoServerHandle {
-    pub(crate) fn start(runtime: &TokioRuntime) -> io::Result<(Self, TokioTaskHandle)> {
+impl Job for VideoServerStart {
+    type Output = io::Result<(VideoServerHandle, TokioTaskHandle)>;
+
+    fn run(self) -> Self::Output {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let port = listener.local_addr()?.port();
         let files = Arc::new(Mutex::new(HashMap::new()));
         let shutdown = Arc::new(AtomicBool::new(false));
         let worker_files = Arc::clone(&files);
         let worker_shutdown = Arc::clone(&shutdown);
-        let worker_runtime = runtime.clone();
-        let join = runtime.handle.spawn_blocking(move || {
+        let worker_runtime = self.0.clone();
+        let join = self.0.handle.spawn_blocking(move || {
             for stream in listener.incoming().flatten() {
                 if worker_shutdown.load(Ordering::Acquire) {
                     break;
@@ -82,7 +88,7 @@ impl VideoServerHandle {
         });
         let task = vmux_ecs::TokioTask::new(join).0;
         Ok((
-            Self {
+            VideoServerHandle {
                 port,
                 files,
                 shutdown,
@@ -90,40 +96,9 @@ impl VideoServerHandle {
             task,
         ))
     }
+}
 
-    pub(crate) fn open(&self, path: &Path) -> io::Result<Source> {
-        let mut options = OpenOptions::new();
-        options.read(true);
-        Host::prepare_regular_read(path, &mut options)?;
-        let file = options.open(path)?;
-        let metadata = file.metadata()?;
-        if !metadata.file_type().is_file() {
-            return Err(io::Error::other("video source is not a file"));
-        }
-        let mime = vmux_api::media::MediaKind::mime(&path.to_string_lossy())
-            .filter(|mime| mime.starts_with("video/"))
-            .ok_or_else(|| io::Error::other("unsupported video source"))?;
-        let mime = if path
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("mov"))
-        {
-            "video/quicktime"
-        } else {
-            mime
-        };
-        let source = Source(Arc::new(RegisteredFile {
-            port: self.port,
-            token: uuid::Uuid::new_v4().to_string(),
-            file,
-            size: metadata.len(),
-            mime,
-        }));
-        let mut files = self.files.lock().unwrap_or_else(|error| error.into_inner());
-        files.retain(|_, file| file.strong_count() != 0);
-        files.insert(source.0.token.clone(), Arc::downgrade(&source.0));
-        Ok(source)
-    }
-
+impl VideoServerStart {
     fn serve(
         mut stream: TcpStream,
         port: u16,
@@ -149,6 +124,34 @@ impl VideoServerHandle {
             return VideoRequest::write_error(&mut stream, 404, "Not Found");
         };
         request.write_response(&mut stream, &source)
+    }
+}
+
+impl VideoServerHandle {
+    pub(crate) fn open(&self, path: &Path) -> io::Result<Source> {
+        let (file, size) = Host::open_regular_read(path)?;
+        let mime = vmux_api::media::MediaKind::mime(&path.to_string_lossy())
+            .filter(|mime| mime.starts_with("video/"))
+            .ok_or_else(|| io::Error::other("unsupported video source"))?;
+        let mime = if path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("mov"))
+        {
+            "video/quicktime"
+        } else {
+            mime
+        };
+        let source = Source(Arc::new(RegisteredFile {
+            port: self.port,
+            token: uuid::Uuid::new_v4().to_string(),
+            file,
+            size,
+            mime,
+        }));
+        let mut files = self.files.lock().unwrap_or_else(|error| error.into_inner());
+        files.retain(|_, file| file.strong_count() != 0);
+        files.insert(source.0.token.clone(), Arc::downgrade(&source.0));
+        Ok(source)
     }
 }
 
@@ -346,7 +349,7 @@ mod tests {
         let path = directory.path().join("clip.mov");
         std::fs::write(&path, b"0123456789").unwrap();
         let runtime = TokioRuntime::new();
-        let (handle, task) = VideoServerHandle::start(&runtime).unwrap();
+        let (handle, task) = VideoServerStart(runtime).run().unwrap();
         let server = VideoServer {
             state: Some(Ok(handle.clone())),
             task: Some(task),

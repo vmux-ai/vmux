@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use std::path::PathBuf;
+use vmux_job::Job;
 
 use attachments::AttachmentsPlugin;
 pub use attachments::ChatAttachmentHydrationRequest;
@@ -9,6 +10,9 @@ pub(crate) use hydration::AttachmentMedia;
 use hydration::AttachmentTasks;
 #[cfg(test)]
 use hydration::ChatAttachmentTask;
+#[cfg(test)]
+use jobs::ClipboardTiff;
+use jobs::{ChatMediaListJob, ChatMediaPreviewJob, ClipboardImageJob};
 use search::ComposerFileQuery;
 
 #[cfg(test)]
@@ -23,13 +27,14 @@ use crate::event::{
 use crate::event::{
     ChatAttachment, ChatAttachments, ChatItem, ChatMediaEntry, ChatSnapshot, ChatTranscriptState,
 };
-use crate::platform::{Host, MediaPlatform};
 use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget};
 use vmux_window::dialog::{FilePickRequest, FilePickResult, NativeDialogPlugin, NativeDialogSet};
 
 pub(crate) mod attachments;
 pub(crate) mod hydration;
+mod jobs;
 pub(crate) mod search;
+pub(crate) mod video;
 
 pub struct ChatMediaPlugin;
 
@@ -131,7 +136,11 @@ fn list_request(
     let request = trigger.event().payload.clone();
     let waker = wake.as_deref().map(|wake| wake.0.clone());
     let task = IoTaskPool::get().spawn(async move {
-        let entries = Host::chat_media_entries(request.request_id, request.query);
+        let entries = ChatMediaListJob {
+            request_id: request.request_id,
+            query: request.query,
+        }
+        .run();
         if let Some(waker) = waker {
             waker.wake();
         }
@@ -189,7 +198,7 @@ fn query(
     };
     let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     let task = IoTaskPool::get().spawn(async move {
-        let result = ComposerFileQuery::new(root, query).search(request_id);
+        let result = ComposerFileQuery::new(request_id, root, query).run();
         if let Some(wake) = wake {
             wake.wake();
         }
@@ -237,7 +246,7 @@ fn finish_pick_files(
 }
 
 fn paste(trigger: On<vmux_ecs::UiEvent<ChatPasteMedia>>, mut tasks: AttachmentTasks) {
-    let Some(path) = Host::clipboard_image_path() else {
+    let Some(path) = ClipboardImageJob.run() else {
         return;
     };
     tasks.selected(trigger.event().page, vec![path]);
@@ -276,7 +285,7 @@ fn drain_list_tasks(
         {
             let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
             let task = IoTaskPool::get().spawn(async move {
-                let result = Host::chat_media_previews(entries);
+                let result = ChatMediaPreviewJob(entries).run();
                 if let Some(wake) = wake {
                     wake.wake();
                 }
@@ -408,11 +417,11 @@ mod tests {
         std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
         std::fs::write(root.join("docs/readme.md"), "docs").unwrap();
 
-        let all = ComposerFileQuery::new(root.clone(), String::new()).search(1);
+        let all = ComposerFileQuery::new(1, root.clone(), String::new()).run();
         assert!(all.entries.iter().any(|entry| entry.name == "main.rs"));
         assert!(all.entries.iter().any(|entry| entry.name == "readme.md"));
 
-        let matched = ComposerFileQuery::new(root.clone(), "main".to_string()).search(2);
+        let matched = ComposerFileQuery::new(2, root.clone(), "main".to_string()).run();
         assert_eq!(matched.entries[0].name, "main.rs");
         assert_eq!(matched.entries[0].parent, "src");
         assert_eq!(matched.entries[0].display_path(), "src/main.rs");
@@ -524,8 +533,7 @@ mod tests {
         std::fs::write(root.join("Pictures/My Image%.png"), "png").unwrap();
 
         let matched =
-            ComposerFileQuery::new(root.clone(), "Pictures/My%20Image%25.png".to_string())
-                .search(1);
+            ComposerFileQuery::new(1, root.clone(), "Pictures/My%20Image%25.png".to_string()).run();
         assert_eq!(matched.entries.len(), 1);
         assert_eq!(matched.entries[0].name, "My Image%.png");
         assert_eq!(matched.entries[0].parent, "Pictures");
@@ -565,7 +573,7 @@ mod tests {
         let mut tiff = std::io::Cursor::new(Vec::new());
         image.write_to(&mut tiff, image::ImageFormat::Tiff).unwrap();
 
-        let png = Host::tiff_to_png(&tiff.into_inner()).unwrap();
+        let png = Vec::try_from(ClipboardTiff(&tiff.into_inner())).unwrap();
         let decoded = image::load_from_memory_with_format(&png, image::ImageFormat::Png).unwrap();
 
         assert_eq!((decoded.width(), decoded.height()), (4, 3));

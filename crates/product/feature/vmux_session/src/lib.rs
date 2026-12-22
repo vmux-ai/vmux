@@ -41,8 +41,6 @@ pub use plan::{
     Plan, PlanChanges, PlanCommitted, PlanId, PlanItem, PlanItemId, PlanPlugin, PlanProjection,
     PlanRevision, PlanRuntimeBinding, PlanSet, PlanSource, PlanSourceItemId, PlanUpdateReceived,
 };
-#[cfg(all(host, feature = "thumbnail"))]
-pub use platform::thumbnail::MediaThumbnail;
 pub use queue::{
     PromptQueue, QueuePlugin, QueuedPrompt, QueuedPromptId, QueuedPromptReads, QueuedPrompts,
 };
@@ -58,6 +56,8 @@ pub use runtime::SessionHostPlugin as DomainPlugin;
 pub use session::{
     AgentConversationTitle, ApprovalCount, ApprovalProjectionSet, TitlePending, TranscriptLoading,
 };
+#[cfg(all(host, feature = "thumbnail"))]
+pub use thumbnail::MediaThumbnail;
 pub use title::ConversationTitle;
 pub use vmux_api::session::SessionId;
 
@@ -124,6 +124,8 @@ mod platform;
 pub mod provider;
 mod route;
 mod route_manager;
+#[cfg(all(host, feature = "thumbnail"))]
+mod thumbnail;
 mod title;
 
 #[cfg(host)]

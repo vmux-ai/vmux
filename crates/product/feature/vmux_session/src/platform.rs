@@ -1,7 +1,5 @@
-#[cfg(all(host, feature = "app"))]
-use std::fs::File;
 #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
 use std::io;
 #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
@@ -13,8 +11,6 @@ pub(crate) use fallback::Host;
 pub(crate) use linux::Host;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::Host;
-#[cfg(all(host, feature = "app"))]
-pub(crate) use media::MediaPlatform;
 #[cfg(windows)]
 pub(crate) use windows::Host;
 
@@ -24,20 +20,27 @@ mod fallback;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(all(host, feature = "app"))]
-mod media;
-#[cfg(all(host, feature = "thumbnail"))]
-pub(crate) mod thumbnail;
 #[cfg(all(unix, host, any(feature = "app", feature = "thumbnail")))]
 mod unix;
-#[cfg(all(host, feature = "app"))]
-pub(crate) mod video;
 #[cfg(windows)]
 mod windows;
 
 pub(crate) trait SessionPlatform {
     #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
     fn prepare_regular_read(path: &Path, options: &mut OpenOptions) -> io::Result<()>;
+
+    #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
+    fn open_regular_read(path: &Path) -> io::Result<(File, u64)> {
+        let mut options = OpenOptions::new();
+        options.read(true);
+        Self::prepare_regular_read(path, &mut options)?;
+        let file = options.open(path)?;
+        let metadata = file.metadata()?;
+        if !metadata.file_type().is_file() {
+            return Err(io::Error::other("source is not a regular file"));
+        }
+        Ok((file, metadata.len()))
+    }
 
     #[cfg(all(host, feature = "app"))]
     fn restrict_directory(path: &Path) -> io::Result<()>;

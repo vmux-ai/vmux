@@ -215,27 +215,17 @@ impl RecordingLifecycle for RecordingState {
     }
 }
 
-trait CaptureSetup {
-    fn setup(
-        content: *mut SCShareableContent,
-        window_id: u32,
-        request: &OpenRequest,
-        completion: &Completion,
-    );
-
-    fn configuration(request: &OpenRequest) -> Retained<SCStreamConfiguration>;
+struct StreamSetup {
+    window_id: u32,
+    request: OpenRequest,
+    completion: Completion,
 }
 
-impl CaptureSetup for Backend {
-    fn setup(
-        content: *mut SCShareableContent,
-        window_id: u32,
-        request: &OpenRequest,
-        completion: &Completion,
-    ) {
+impl StreamSetup {
+    fn start(&self, content: *mut SCShareableContent) {
         if content.is_null() {
-            completion.opened(Opened {
-                attempt: request.attempt,
+            self.completion.opened(Opened {
+                attempt: self.request.attempt,
                 handle: None,
                 result: Err("SCShareableContent unavailable".into()),
             });
@@ -245,10 +235,10 @@ impl CaptureSetup for Backend {
         let windows = unsafe { content.windows() };
         let Some(window) = windows
             .iter()
-            .find(|window| unsafe { window.windowID() } == window_id)
+            .find(|window| unsafe { window.windowID() } == self.window_id)
         else {
-            completion.opened(Opened {
-                attempt: request.attempt,
+            self.completion.opened(Opened {
+                attempt: self.request.attempt,
                 handle: None,
                 result: Err("vmux window not shareable".into()),
             });
@@ -257,12 +247,12 @@ impl CaptureSetup for Backend {
         let filter = unsafe {
             SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), &window)
         };
-        let config = Self::configuration(request);
-        let state = match RecordingState::prepare(request, completion.clone()) {
+        let config = self.configuration();
+        let state = match RecordingState::prepare(&self.request, self.completion.clone()) {
             Ok(state) => state,
             Err(error) => {
-                completion.opened(Opened {
-                    attempt: request.attempt,
+                self.completion.opened(Opened {
+                    attempt: self.request.attempt,
                     handle: None,
                     result: Err(error),
                 });
@@ -272,19 +262,25 @@ impl CaptureSetup for Backend {
         state.attach(&filter, &config);
     }
 
-    fn configuration(request: &OpenRequest) -> Retained<SCStreamConfiguration> {
+    fn configuration(&self) -> Retained<SCStreamConfiguration> {
         let config = unsafe { SCStreamConfiguration::new() };
         unsafe {
-            config.setWidth(request.width as usize);
-            config.setHeight(request.height as usize);
+            config.setWidth(self.request.width as usize);
+            config.setHeight(self.request.height as usize);
             config.setPixelFormat(PIXEL_FORMAT_BGRA);
-            config.setMinimumFrameInterval(CMTime::new(1, request.frame_rate as i32));
-            config.setShowsCursor(request.show_cursor);
+            config.setMinimumFrameInterval(CMTime::new(1, self.request.frame_rate as i32));
+            config.setShowsCursor(self.request.show_cursor);
             config.setQueueDepth(6);
-            if let Some(crop) = request.crop {
+            if let Some(crop) = self.request.crop {
                 config.setSourceRect(CGRect::new(
-                    CGPoint::new(crop.x as f64 / request.scale, crop.y as f64 / request.scale),
-                    CGSize::new(crop.w as f64 / request.scale, crop.h as f64 / request.scale),
+                    CGPoint::new(
+                        crop.x as f64 / self.request.scale,
+                        crop.y as f64 / self.request.scale,
+                    ),
+                    CGSize::new(
+                        crop.w as f64 / self.request.scale,
+                        crop.h as f64 / self.request.scale,
+                    ),
                 ));
             }
         }
@@ -303,9 +299,14 @@ impl OpenCapture for Backend {
         }
         let window_id =
             Host::window_number(request.window).ok_or("cannot resolve native window")?;
+        let setup = StreamSetup {
+            window_id,
+            request,
+            completion,
+        };
         let handler = RcBlock::new(
             move |content: *mut SCShareableContent, _error: *mut NSError| {
-                Self::setup(content, window_id, &request, &completion);
+                setup.start(content);
             },
         );
         unsafe { SCShareableContent::getShareableContentWithCompletionHandler(&handler) };

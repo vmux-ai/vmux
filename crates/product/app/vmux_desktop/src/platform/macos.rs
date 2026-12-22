@@ -10,8 +10,9 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2_app_kit::{
-    NSApp, NSApplicationDidResignActiveNotification, NSEvent, NSEventMask, NSEventType, NSView,
-    NSWindowDidEndLiveResizeNotification, NSWindowWillStartLiveResizeNotification,
+    NSApp, NSApplicationActivationPolicy, NSApplicationDidResignActiveNotification, NSEvent,
+    NSEventMask, NSEventType, NSView, NSWindowDidEndLiveResizeNotification,
+    NSWindowWillStartLiveResizeNotification,
 };
 use objc2_foundation::{NSNotification, NSNotificationCenter, NSObjectProtocol};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -23,6 +24,7 @@ use vmux_setting::{ResolvedScheme, SystemAppearance};
 
 use crate::boot_status::SplashStatus;
 use crate::platform::{DesktopEntry, DesktopPlatform};
+use crate::window::DesktopWindow;
 
 use input::{HistoryScroll, HistoryScrollOps, InputMonitor, InputMonitorOps};
 pub(crate) use menu::MacosMenuPlugin;
@@ -30,7 +32,7 @@ pub(crate) use menu::MacosMenuPlugin;
 pub(crate) use menu::{EditMenuControl, EditMenuHandles};
 pub(crate) use surface::MacosSurfacePlugin;
 pub(crate) use url::MacosDeepLinkPlugin;
-use window::{BackgroundWindow, BackgroundWindowOps, MacWindow, MacWindowOps};
+use window::{MacWindow, MediaPermissionPrompt};
 pub(crate) use window_input::{WindowInputInbox, WindowInputInboxOps};
 
 mod input;
@@ -55,11 +57,11 @@ impl DesktopPlatform for Host {
     const STARTS_HIDDEN_FOR_NATIVE_GLASS: bool = cfg!(feature = "native-glass");
 
     fn background_enabled() -> bool {
-        BackgroundWindow::enabled()
+        DesktopWindow::background_enabled_for(std::env::var("VMUX_BACKGROUND").ok().as_deref())
     }
 
     fn focus_window(window_entity: Entity) -> bool {
-        MacWindow::ensure_key(window_entity)
+        MacWindow(window_entity).ensure_key()
     }
 
     fn prompt_media_permission(
@@ -69,7 +71,14 @@ impl DesktopPlatform for Host {
         block_label: &str,
         symbol: &str,
     ) -> Option<bool> {
-        MacWindow::prompt_media_permission(title, description, allow_label, block_label, symbol)
+        MediaPermissionPrompt {
+            title,
+            description,
+            allow_label,
+            block_label,
+            symbol,
+        }
+        .run_modal()
     }
 }
 
@@ -116,13 +125,15 @@ fn attach_activation(trigger: On<Add<SplashStatus>>, mut commands: Commands) {
 }
 
 fn seed(_non_send: NonSendMarker, mut system: Single<&mut SystemAppearance>) {
-    BackgroundWindow::configure_app();
-    if system.0.is_some() {
-        return;
-    }
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
+    if Host::background_enabled() {
+        NSApp(mtm).setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    }
+    if system.0.is_some() {
+        return;
+    }
     let appearance = NSApp(mtm).effectiveAppearance().name();
     system.0 = Some(if appearance.to_string().contains("Dark") {
         ResolvedScheme::Dark
@@ -213,8 +224,8 @@ fn activate_primary_window(primary_window: Query<(Entity, &Window), With<Primary
     if !window.visible {
         return;
     }
-    if BackgroundWindow::enabled() {
-        BackgroundWindow::order_behind_normal(window_entity);
+    if Host::background_enabled() {
+        MacWindow(window_entity).order_behind_normal();
         return;
     }
     let Some(mtm) = MainThreadMarker::new() else {
@@ -261,7 +272,9 @@ fn grab_key_window_on_pane_hover(
     >,
     mut requests: MessageWriter<KeyWindowRequest>,
 ) {
-    if BackgroundWindow::enabled() || !MacWindow::app_is_frontmost() {
+    if Host::background_enabled()
+        || !MainThreadMarker::new().is_some_and(|mtm| NSApp(mtm).isActive())
+    {
         return;
     }
     for event in events.read() {
@@ -293,7 +306,7 @@ struct KeyWindowRequest(Entity);
 
 fn key(mut requests: MessageReader<KeyWindowRequest>) {
     for request in requests.read() {
-        MacWindow::ensure_key(request.0);
+        Host::focus_window(request.0);
     }
 }
 
@@ -314,7 +327,7 @@ fn activate(
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
-    if BackgroundWindow::enabled() {
+    if Host::background_enabled() {
         for (_, mut activation) in &mut activations {
             activation.confirmed = true;
         }
@@ -328,7 +341,7 @@ fn activate(
             continue;
         }
         let started = *activation.started_at.get_or_insert(now);
-        let frontmost = if MacWindow::app_is_frontmost() {
+        let frontmost = if MainThreadMarker::new().is_some_and(|mtm| NSApp(mtm).isActive()) {
             true
         } else {
             if let Some(mtm) = MainThreadMarker::new() {
@@ -361,7 +374,7 @@ fn install_input_wake_monitor(
     window_inputs: NonSend<WindowInputInbox>,
     mut handles: NonSendMut<NativeInputHandles>,
 ) {
-    if BackgroundWindow::enabled() {
+    if Host::background_enabled() {
         return;
     }
     let Some(proxy) = proxy else {

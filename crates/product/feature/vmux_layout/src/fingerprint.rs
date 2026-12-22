@@ -2,9 +2,10 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use vmux_git::worktree::CheckoutInfo;
+use vmux_job::Job;
 use vmux_path::BoundedFile;
 
-use super::{Host, LayoutPlatform};
+use crate::platform::{Host, LayoutPlatform};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PathFingerprint {
@@ -25,8 +26,25 @@ pub(crate) struct CheckoutFingerprint {
 
 impl PathFingerprint {
     pub(crate) fn read(path: &Path) -> Option<Self> {
-        let metadata = std::fs::symlink_metadata(path).ok()?;
-        Some(Self {
+        ReadPathFingerprintJob(path.to_path_buf()).run()
+    }
+}
+
+impl CheckoutFingerprint {
+    pub(crate) fn read(info: &CheckoutInfo) -> Option<Self> {
+        ReadCheckoutFingerprintJob(info.clone()).run()
+    }
+}
+
+#[derive(Clone)]
+struct ReadPathFingerprintJob(PathBuf);
+
+impl Job for ReadPathFingerprintJob {
+    type Output = Option<PathFingerprint>;
+
+    fn run(self) -> Self::Output {
+        let metadata = std::fs::symlink_metadata(&self.0).ok()?;
+        Some(PathFingerprint {
             len: metadata.len(),
             modified: metadata.modified().ok(),
             identity: Host::metadata_identity(&metadata),
@@ -34,13 +52,16 @@ impl PathFingerprint {
     }
 }
 
-impl CheckoutFingerprint {
-    const MAX_GIT_META_BYTES: u64 = 64 * 1024;
+#[derive(Clone)]
+struct ReadCheckoutFingerprintJob(CheckoutInfo);
 
-    pub(crate) fn read(info: &CheckoutInfo) -> Option<Self> {
-        let dot_git_path = info.root.join(".git");
+impl Job for ReadCheckoutFingerprintJob {
+    type Output = Option<CheckoutFingerprint>;
+
+    fn run(self) -> Self::Output {
+        let dot_git_path = self.0.root.join(".git");
         let dot_git = PathFingerprint::read(&dot_git_path)?;
-        let admin_dir = Self::git_admin_dir(&info.root)?;
+        let admin_dir = Self::git_admin_dir(&self.0.root)?;
         let commondir = Self::read_regular_bytes(&admin_dir.join("commondir"));
         let gitdir = Self::read_regular_bytes(&admin_dir.join("gitdir"));
         let head = Self::read_regular_bytes(&admin_dir.join("HEAD"));
@@ -57,10 +78,10 @@ impl CheckoutFingerprint {
             }
             None => admin_dir.clone(),
         };
-        if common_dir != info.common_dir {
+        if common_dir != self.0.common_dir {
             return None;
         }
-        Some(Self {
+        Some(CheckoutFingerprint {
             dot_git,
             admin_dir,
             common_dir,
@@ -69,6 +90,10 @@ impl CheckoutFingerprint {
             head,
         })
     }
+}
+
+impl ReadCheckoutFingerprintJob {
+    const MAX_GIT_META_BYTES: u64 = 64 * 1024;
 
     fn read_regular_bytes(path: &Path) -> Option<Vec<u8>> {
         BoundedFile::read_regular(path, Self::MAX_GIT_META_BYTES).ok()
@@ -108,15 +133,15 @@ mod tests {
         let fifo = dir.path().join("HEAD");
         let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
-        assert_eq!(CheckoutFingerprint::read_regular_bytes(&fifo), None);
+        assert_eq!(ReadCheckoutFingerprintJob::read_regular_bytes(&fifo), None);
 
         let real = dir.path().join("real");
         std::fs::write(&real, b"ref: refs/heads/main\n").unwrap();
         let link = dir.path().join("link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        assert_eq!(CheckoutFingerprint::read_regular_bytes(&link), None);
+        assert_eq!(ReadCheckoutFingerprintJob::read_regular_bytes(&link), None);
         assert_eq!(
-            CheckoutFingerprint::read_regular_bytes(&real).as_deref(),
+            ReadCheckoutFingerprintJob::read_regular_bytes(&real).as_deref(),
             Some(b"ref: refs/heads/main\n".as_slice())
         );
     }

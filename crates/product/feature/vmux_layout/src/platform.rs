@@ -6,6 +6,8 @@ use std::io;
 #[cfg(feature = "host")]
 use bevy::prelude::{Color, Entity};
 
+#[cfg(feature = "host")]
+pub(crate) use crate::fingerprint;
 #[cfg(not(any(target_os = "macos", unix)))]
 pub(crate) use fallback::Host;
 #[cfg(target_os = "macos")]
@@ -15,8 +17,6 @@ pub(crate) use unix::Host;
 
 #[cfg(not(any(target_os = "macos", unix)))]
 mod fallback;
-#[cfg(feature = "host")]
-pub(crate) mod fingerprint;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(all(unix, any(feature = "host", not(target_os = "macos"))))]

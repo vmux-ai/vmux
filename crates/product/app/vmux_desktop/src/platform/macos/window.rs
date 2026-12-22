@@ -8,39 +8,19 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use crate::window::DesktopWindow;
+use super::Host;
+use crate::platform::DesktopPlatform;
 use crate::window_interaction::WindowFrame;
 
-pub(super) struct BackgroundWindow;
+pub(super) struct MacWindow(pub(super) Entity);
 
-pub(super) trait BackgroundWindowOps {
-    fn enabled() -> bool;
-
-    fn configure_app();
-
-    fn order_behind_normal(window_entity: Entity) -> bool;
-}
-
-impl BackgroundWindowOps for BackgroundWindow {
-    fn enabled() -> bool {
-        DesktopWindow::background_enabled_for(std::env::var("VMUX_BACKGROUND").ok().as_deref())
-    }
-
-    fn configure_app() {
-        if !Self::enabled() {
-            return;
-        }
-        if let Some(mtm) = MainThreadMarker::new() {
-            NSApp(mtm).setActivationPolicy(NSApplicationActivationPolicy::Accessory);
-        }
-    }
-
-    fn order_behind_normal(window_entity: Entity) -> bool {
+impl MacWindow {
+    pub(super) fn order_behind_normal(self) -> bool {
         let Some(mtm) = MainThreadMarker::new() else {
             return false;
         };
         WINIT_WINDOWS.with_borrow(|winit_windows| {
-            let Some(winit_window) = winit_windows.get_window(window_entity) else {
+            let Some(winit_window) = winit_windows.get_window(self.0) else {
                 return false;
             };
             let Ok(handle) = winit_window.window_handle() else {
@@ -92,41 +72,16 @@ impl BackgroundWindowOps for BackgroundWindow {
             window.isVisible() && window.isOnActiveSpace()
         })
     }
-}
 
-pub(super) struct MacWindow;
-
-pub(super) trait MacWindowOps {
-    fn app_is_frontmost() -> bool;
-
-    fn ensure_key(window_entity: Entity) -> bool;
-
-    fn prompt_media_permission(
-        title: &str,
-        description: &str,
-        allow_label: &str,
-        block_label: &str,
-        symbol: &str,
-    ) -> Option<bool>;
-}
-
-impl MacWindowOps for MacWindow {
-    fn app_is_frontmost() -> bool {
-        let Some(mtm) = MainThreadMarker::new() else {
-            return false;
-        };
-        NSApp(mtm).isActive()
-    }
-
-    fn ensure_key(window_entity: Entity) -> bool {
-        if BackgroundWindow::enabled() {
-            return BackgroundWindow::order_behind_normal(window_entity);
+    pub(super) fn ensure_key(self) -> bool {
+        if Host::background_enabled() {
+            return self.order_behind_normal();
         }
         let Some(mtm) = MainThreadMarker::new() else {
             return false;
         };
         WINIT_WINDOWS.with_borrow(|winit_windows| {
-            let Some(winit_window) = winit_windows.get_window(window_entity) else {
+            let Some(winit_window) = winit_windows.get_window(self.0) else {
                 return false;
             };
             let Ok(handle) = winit_window.window_handle() else {
@@ -149,27 +104,31 @@ impl MacWindowOps for MacWindow {
             false
         })
     }
+}
 
-    fn prompt_media_permission(
-        title: &str,
-        description: &str,
-        allow_label: &str,
-        block_label: &str,
-        symbol: &str,
-    ) -> Option<bool> {
+pub(super) struct MediaPermissionPrompt<'a> {
+    pub(super) title: &'a str,
+    pub(super) description: &'a str,
+    pub(super) allow_label: &'a str,
+    pub(super) block_label: &'a str,
+    pub(super) symbol: &'a str,
+}
+
+impl MediaPermissionPrompt<'_> {
+    pub(super) fn run_modal(self) -> Option<bool> {
         let mtm = MainThreadMarker::new()?;
         let alert = NSAlert::new(mtm);
         alert.setAlertStyle(NSAlertStyle::Informational);
-        alert.setMessageText(&NSString::from_str(title));
-        alert.setInformativeText(&NSString::from_str(description));
+        alert.setMessageText(&NSString::from_str(self.title));
+        alert.setInformativeText(&NSString::from_str(self.description));
         if let Some(icon) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-            &NSString::from_str(symbol),
+            &NSString::from_str(self.symbol),
             None,
         ) {
             unsafe { alert.setIcon(Some(&icon)) };
         }
-        alert.addButtonWithTitle(&NSString::from_str(allow_label));
-        alert.addButtonWithTitle(&NSString::from_str(block_label));
+        alert.addButtonWithTitle(&NSString::from_str(self.allow_label));
+        alert.addButtonWithTitle(&NSString::from_str(self.block_label));
         Some(alert.runModal() == NSAlertFirstButtonReturn)
     }
 }

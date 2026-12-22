@@ -1,10 +1,14 @@
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
-use crate::event::{ChatMediaEntries, ChatMediaEntry};
-use crate::platform::{Host, MediaPlatform};
+use ignore::WalkBuilder;
+use vmux_job::Job;
 
+use crate::event::{ChatMediaEntries, ChatMediaEntry};
+
+#[derive(Clone)]
 pub(crate) struct ComposerFileQuery {
+    request_id: u64,
     root: PathBuf,
     query: String,
 }
@@ -13,17 +17,57 @@ impl ComposerFileQuery {
     const MAX_RESULTS: usize = 100;
     const MAX_SCAN: usize = 100_000;
 
-    pub(super) fn new(root: PathBuf, query: String) -> Self {
-        Self { root, query }
+    pub(super) fn new(request_id: u64, root: PathBuf, query: String) -> Self {
+        Self {
+            request_id,
+            root,
+            query,
+        }
     }
 
-    pub(super) fn search(self, request_id: u64) -> ChatMediaEntries {
+    fn walk(&self) -> Vec<(PathBuf, String, bool)> {
+        let mut results = Vec::new();
+        let walk = WalkBuilder::new(&self.root)
+            .hidden(true)
+            .parents(true)
+            .git_ignore(true)
+            .git_global(true)
+            .git_exclude(true)
+            .follow_links(false)
+            .build();
+        for entry in walk.take(Self::MAX_SCAN) {
+            let Ok(entry) = entry else {
+                continue;
+            };
+            if entry.depth() == 0 {
+                continue;
+            }
+            let Some(kind) = entry.file_type() else {
+                continue;
+            };
+            let Ok(relative) = entry.path().strip_prefix(&self.root) else {
+                continue;
+            };
+            results.push((
+                entry.path().to_path_buf(),
+                relative.to_string_lossy().into_owned(),
+                kind.is_dir(),
+            ));
+        }
+        results
+    }
+}
+
+impl Job for ComposerFileQuery {
+    type Output = ChatMediaEntries;
+
+    fn run(self) -> Self::Output {
         let query = percent_encoding::percent_decode_str(&self.query)
             .decode_utf8_lossy()
             .trim_start_matches("./")
             .to_ascii_lowercase();
         let mut hits = Vec::new();
-        for (path, relative, is_dir) in Host::walk_composer_files(&self.root, Self::MAX_SCAN) {
+        for (path, relative, is_dir) in self.walk() {
             let Some(rank) = ComposerFileHit::rank(&relative, is_dir, &query) else {
                 continue;
             };
@@ -41,7 +85,7 @@ impl ComposerFileQuery {
             entries.push(hit.entry());
         }
         ChatMediaEntries {
-            request_id,
+            request_id: self.request_id,
             query: self.query,
             entries,
         }

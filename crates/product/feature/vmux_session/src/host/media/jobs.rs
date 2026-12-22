@@ -1,55 +1,25 @@
 use std::path::{Path, PathBuf};
 
-use ignore::WalkBuilder;
+use vmux_job::Job;
 
-use super::{Host, SessionPlatform};
+use super::hydration::{AttachmentMedia, ChatAttachmentTask};
 use crate::event::{ChatMediaEntries, ChatMediaEntry};
-use crate::host::media::hydration::ChatAttachmentTask;
+use crate::platform::{Host, SessionPlatform};
 
-pub(crate) trait MediaPlatform: SessionPlatform {
-    fn walk_composer_files(root: &Path, max_scan: usize) -> Vec<(PathBuf, String, bool)> {
-        let mut results = Vec::new();
-        let walk = WalkBuilder::new(root)
-            .hidden(true)
-            .parents(true)
-            .git_ignore(true)
-            .git_global(true)
-            .git_exclude(true)
-            .follow_links(false)
-            .build();
-        for entry in walk.take(max_scan) {
-            let Ok(entry) = entry else {
-                continue;
-            };
-            if entry.depth() == 0 {
-                continue;
-            }
-            let Some(kind) = entry.file_type() else {
-                continue;
-            };
-            let Ok(relative) = entry.path().strip_prefix(root) else {
-                continue;
-            };
-            results.push((
-                entry.path().to_path_buf(),
-                relative.to_string_lossy().into_owned(),
-                kind.is_dir(),
-            ));
-        }
-        results
-    }
+#[derive(Clone)]
+pub(super) struct ChatMediaListJob {
+    pub(super) request_id: u64,
+    pub(super) query: String,
+}
 
-    fn file_size(path: &Path) -> Option<u64> {
-        let metadata = std::fs::symlink_metadata(path).ok()?;
-        (!metadata.file_type().is_symlink() && metadata.file_type().is_file())
-            .then_some(metadata.len())
-    }
+impl Job for ChatMediaListJob {
+    type Output = ChatMediaEntries;
 
-    fn chat_media_entries(request_id: u64, query: String) -> ChatMediaEntries {
-        let Some((home, directory, filter)) = Self::resolve_media_directory(&query) else {
+    fn run(self) -> Self::Output {
+        let Some((home, directory, filter)) = self.resolve_directory() else {
             return ChatMediaEntries {
-                request_id,
-                query,
+                request_id: self.request_id,
+                query: self.query,
                 entries: Vec::new(),
             };
         };
@@ -73,7 +43,7 @@ pub(crate) trait MediaPlatform: SessionPlatform {
                 let mime_type = if is_dir {
                     String::new()
                 } else {
-                    crate::host::media::AttachmentMedia(&path).mime()
+                    AttachmentMedia(&path).mime()
                 };
                 if !is_dir
                     && !mime_type.starts_with("image/")
@@ -113,13 +83,16 @@ pub(crate) trait MediaPlatform: SessionPlatform {
         });
         entries.truncate(100);
         ChatMediaEntries {
-            request_id,
-            query,
+            request_id: self.request_id,
+            query: self.query,
             entries,
         }
     }
+}
 
-    fn resolve_media_directory(query: &str) -> Option<(PathBuf, PathBuf, String)> {
+impl ChatMediaListJob {
+    fn resolve_directory(&self) -> Option<(PathBuf, PathBuf, String)> {
+        let query = self.query.as_str();
         let home = std::env::var_os("HOME").map(PathBuf::from)?;
         let candidate = if let Some(rest) = query.strip_prefix("file://") {
             PathBuf::from(
@@ -169,10 +142,17 @@ pub(crate) trait MediaPlatform: SessionPlatform {
             .starts_with(&home)
             .then_some((home, directory, filter))
     }
+}
 
-    fn chat_media_previews(mut response: ChatMediaEntries) -> ChatMediaEntries {
+#[derive(Clone)]
+pub(super) struct ChatMediaPreviewJob(pub(super) ChatMediaEntries);
+
+impl Job for ChatMediaPreviewJob {
+    type Output = ChatMediaEntries;
+
+    fn run(mut self) -> Self::Output {
         let mut remaining_thumbnail_bytes = ChatAttachmentTask::THUMBNAIL_TOTAL_LIMIT;
-        for entry in &mut response.entries {
+        for entry in &mut self.0.entries {
             if entry.is_dir || !entry.mime_type.starts_with("image/") {
                 continue;
             }
@@ -186,37 +166,47 @@ pub(crate) trait MediaPlatform: SessionPlatform {
             if source_size > remaining_thumbnail_bytes {
                 continue;
             }
-            entry.preview_data_url = crate::host::media::AttachmentMedia(Path::new(&entry.path))
-                .thumbnail_data_url(source_size);
+            entry.preview_data_url =
+                AttachmentMedia(Path::new(&entry.path)).thumbnail_data_url(source_size);
             if !entry.preview_data_url.is_empty() {
                 remaining_thumbnail_bytes = remaining_thumbnail_bytes.saturating_sub(source_size);
             }
         }
-        response
+        self.0
     }
+}
 
-    fn tiff_to_png(bytes: &[u8]) -> Option<Vec<u8>> {
-        let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Tiff).ok()?;
+#[derive(Clone, Copy)]
+pub(super) struct ClipboardTiff<'a>(pub(super) &'a [u8]);
+
+impl TryFrom<ClipboardTiff<'_>> for Vec<u8> {
+    type Error = ();
+
+    fn try_from(bytes: ClipboardTiff<'_>) -> Result<Self, Self::Error> {
+        let image = image::load_from_memory_with_format(bytes.0, image::ImageFormat::Tiff)
+            .map_err(|_| ())?;
         let mut output = std::io::Cursor::new(Vec::new());
-        image.write_to(&mut output, image::ImageFormat::Png).ok()?;
-        Some(output.into_inner())
+        image
+            .write_to(&mut output, image::ImageFormat::Png)
+            .map_err(|_| ())?;
+        Ok(output.into_inner())
     }
+}
 
-    fn clipboard_image_path() -> Option<PathBuf> {
+#[derive(Clone)]
+pub(super) struct ClipboardImageJob;
+
+impl Job for ClipboardImageJob {
+    type Output = Option<PathBuf>;
+
+    fn run(self) -> Self::Output {
         if let Some(path) = vmux_ecs::clipboard::Clipboard::image_file_path() {
             return Some(PathBuf::from(path));
         }
         let png = vmux_ecs::clipboard::Clipboard::read_image_png().or_else(|| {
             vmux_ecs::clipboard::Clipboard::read_image_tiff()
-                .and_then(|bytes| Self::tiff_to_png(&bytes))
+                .and_then(|bytes| Vec::try_from(ClipboardTiff(&bytes)).ok())
         })?;
-        let directory = Self::clipboard_image_dir()?;
-        let path = directory.join(format!("clipboard-{}.png", uuid::Uuid::new_v4()));
-        vmux_path::AtomicFile::write_private(&path, &png).ok()?;
-        Some(path)
-    }
-
-    fn clipboard_image_dir() -> Option<PathBuf> {
         let base = std::env::var_os("XDG_CACHE_HOME")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
@@ -232,9 +222,9 @@ pub(crate) trait MediaPlatform: SessionPlatform {
         if meta.file_type().is_symlink() || !meta.is_dir() {
             return None;
         }
-        Self::restrict_directory(&directory).ok()?;
-        Some(directory)
+        Host::restrict_directory(&directory).ok()?;
+        let path = directory.join(format!("clipboard-{}.png", uuid::Uuid::new_v4()));
+        vmux_path::AtomicFile::write_private(&path, &png).ok()?;
+        Some(path)
     }
 }
-
-impl MediaPlatform for Host {}
