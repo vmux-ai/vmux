@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::watch::{FileWatch, FileWatchEventKind, FileWatchPlugin, FileWatchSet, WatchMode};
+#[cfg(test)]
+use vmux_job::Job;
 use vmux_path::PathIdentity;
+#[cfg(test)]
 use vmux_session::history::FileFacts;
 use vmux_session::provider::{Prepared as CatalogPrepared, Ready as CatalogReady};
 use vmux_session::{AgentFamily, ProviderKind, ProviderSessionId, Session, SessionDuplicate};
@@ -107,6 +110,7 @@ enum ExternalPhase {
     RefreshConversations,
 }
 
+#[derive(Clone)]
 struct ConversationSource {
     kind: String,
     sid: String,
@@ -114,30 +118,11 @@ struct ConversationSource {
 }
 
 impl ConversationSource {
-    fn before(
-        &self,
-        path: &Path,
-        boundary: vmux_session::history::Boundary,
-        known: &FileFacts,
-    ) -> Result<conversation::ReadResult, String> {
-        let family = AgentFamily::of(self.kind.trim_start_matches("acp:"));
-        match SourceKind::try_from(&family).ok() {
-            Some(SourceKind::Codex) => codex::Reader::before(path, boundary, Some(known)),
-            Some(SourceKind::Claude | SourceKind::Vibe) => conversation::FileConversation::before(
-                path,
-                boundary,
-                Some(known),
-                conversation::ChatDecoder,
-            ),
-            None => Err("unsupported history source".into()),
-        }
-    }
-
     fn new(kind: &ProviderKind, sid: &ProviderSessionId, created_at: i64) -> Option<Self> {
         let agent = kind.0.strip_prefix("acp:")?;
         let family = AgentFamily::of(agent);
         let source = SourceKind::try_from(&family).ok()?;
-        if !conversation::Files::valid_id(&sid.0) {
+        if !conversation::SessionFileId(&sid.0).is_valid() {
             return None;
         }
         Some(Self {
@@ -151,6 +136,7 @@ impl ConversationSource {
         Self::new(kind, sid, created_at)
     }
 
+    #[cfg(test)]
     fn read(
         self,
         paths: &SourcePaths,
@@ -159,59 +145,15 @@ impl ConversationSource {
         hint: Option<PathBuf>,
         known: Option<FileFacts>,
     ) -> Result<conversation::ReadResult, String> {
-        let source = SourceKind::try_from(&AgentFamily::of(
-            self.kind.strip_prefix("acp:").unwrap_or_default(),
-        ))
-        .map_err(|_| "unsupported history source")?;
-        let known = known.as_ref();
-        let tail = conversation::FileConversation::TAIL_BYTES;
-        let read = match source {
-            SourceKind::Codex => match hint {
-                Some(path) => codex::Reader::conversation_file(&path, cursor, known, tail)?,
-                None => codex::Reader::at(&paths.codex).conversation(
-                    &self.sid,
-                    self.created_at,
-                    cursor,
-                    known,
-                )?,
-            },
-            SourceKind::Claude => {
-                let Some(path) = hint.or(conversation::Files::locate(
-                    &paths.claude.join("projects"),
-                    &self.sid,
-                    false,
-                )?) else {
-                    return Ok(conversation::ReadResult::empty(cursor));
-                };
-                conversation::FileConversation::read(
-                    &path,
-                    cursor,
-                    known,
-                    tail,
-                    conversation::ChatDecoder,
-                )?
-            }
-            SourceKind::Vibe => {
-                let root = std::env::var_os("MISTRAL_VIBE_SESSION_ROOT")
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| paths.vibe.join("logs/session"));
-                if root.join("unified").join(&self.sid).is_dir() {
-                    return vibe::Reader::conversation(&root, &self.sid, &native);
-                }
-                let Some(path) = hint.or(conversation::Files::locate(&root, &self.sid, true)?)
-                else {
-                    return Ok(conversation::ReadResult::empty(cursor));
-                };
-                conversation::FileConversation::read(
-                    &path,
-                    cursor,
-                    known,
-                    tail,
-                    conversation::ChatDecoder,
-                )?
-            }
-        };
-        Ok(read)
+        history::ConversationReadJob {
+            source: self,
+            paths: paths.clone(),
+            cursor,
+            native,
+            hint,
+            known,
+        }
+        .run()
     }
 }
 

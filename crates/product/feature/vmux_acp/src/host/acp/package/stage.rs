@@ -6,12 +6,10 @@ use vmux_artifact::activation::Request as Activation;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 use vmux_job::{JobRequest, JobResult};
 
+use super::jobs::{CreateStaging, Download, Extract, MakeExecutable, Staging, WriteReceipt};
 use super::{
     Activating, ArtifactReceipt, ArtifactWritten, Downloading, Executables, Executing, Extracting,
     Observed, Plan, PreparationPhase, Prepared, ProbeFailure, Request, StagingRequested, Transfer,
-};
-use crate::driver::package::{
-    CreateStaging, Download, Extract, MakeExecutable, Staging, WriteReceipt,
 };
 
 pub(super) struct StagePlugin;

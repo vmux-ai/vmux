@@ -262,15 +262,15 @@ impl PagingFixture {
         app.world_mut()
             .entity_mut(session)
             .insert(EntityTarget::<HistoryRead>::new(operation));
-        let mut tail = conversation::FileConversation::read(
-            &file,
-            None,
-            None,
-            conversation::FileConversation::TAIL_BYTES,
-            conversation::ChatDecoder,
-        )
-        .unwrap()
-        .history;
+        let mut tail = conversation::FileConversation::new(&file)
+            .read(
+                None,
+                None,
+                conversation::FileConversation::TAIL_BYTES,
+                conversation::ChatDecoder,
+            )
+            .unwrap()
+            .history;
         tail.operation = operation;
         app.world_mut().write_message(tail);
         app.update();

@@ -7,13 +7,13 @@ use vmux_ecs::{Operation, OperationState};
 use vmux_job::{JobRequest, JobResult};
 use vmux_tool::io::WriteFile;
 
+use super::jobs::WriteReceipt;
 use super::{
     Activating, AgentReceipt, AgentWriting, ArtifactReceipt, BinLink, Configuring, Downloading,
     Executables, Executing, Extracting, FileProbe, Lease, Node, NpmConfig, Plan, PreparationPhase,
     Prepared, Publishing, Ready, ReceiptProbe, RemoveRequest, Request, RetriedRestore, Scopes,
     Transfer, Uv,
 };
-use crate::driver::package::WriteReceipt;
 use crate::host::acp::InstallState;
 
 pub(super) struct ActivatePlugin;

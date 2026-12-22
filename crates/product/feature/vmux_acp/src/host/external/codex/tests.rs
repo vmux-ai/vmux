@@ -1,5 +1,5 @@
 use super::*;
-use crate::driver::conversation::FileConversation;
+use crate::host::external::conversation::FileConversation;
 use crate::host::external::{Reader as ProviderReader, Timestamp};
 use rusqlite::Connection;
 #[cfg(unix)]

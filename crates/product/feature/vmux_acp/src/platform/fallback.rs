@@ -9,7 +9,7 @@ use std::time::UNIX_EPOCH;
 
 use super::AcpPlatform;
 #[cfg(feature = "service")]
-use crate::driver::acp::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
+use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
 
 pub(crate) struct Host;
 

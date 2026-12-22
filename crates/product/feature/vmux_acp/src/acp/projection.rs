@@ -7,7 +7,7 @@ use vmux_api::session::{AssistantBlock, Message};
 use vmux_ecs::Order;
 
 pub(crate) use self::config::{ApprovalDetailsQuery, ApprovalDetailsRequest};
-use crate::driver::acp::AcpProjectionSenders;
+use crate::acp::transport::AcpProjectionSenders;
 
 mod blocks;
 mod config;

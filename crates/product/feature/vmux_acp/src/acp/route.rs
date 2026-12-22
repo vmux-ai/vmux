@@ -7,7 +7,7 @@ use super::{
     AcpApprovalInput, AcpAuthInput, AcpCancelInput, AcpConfigInput, AcpPromptInput, ApproveAcpTool,
     AuthenticateAcpSession, CancelAcpSession, RuntimePhase, SendAcpPrompt, SetAcpConfig,
 };
-use crate::driver::acp::{AcpApprovalCommand, AcpConfigCommand, AcpPromptCommand};
+use crate::acp::transport::{AcpApprovalCommand, AcpConfigCommand, AcpPromptCommand};
 
 pub(super) struct RoutePlugin;
 

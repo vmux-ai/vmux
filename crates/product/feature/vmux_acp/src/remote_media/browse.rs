@@ -8,14 +8,14 @@ use vmux_api::protocol::{SharedFailure, SharedResponse};
 use vmux_api::session::RemoteMediaEntry;
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
 
+use super::files::{Directory, DirectoryBatch, FileFacts, Home};
 use super::{
     BatchIo, CollectPhase, DirectoryIo, DirectoryLease, Media, MediaCandidate, MediaFileIo,
     MediaPhase, SubmitPhase,
 };
-use crate::driver::remote_file::{Directory, DirectoryBatch, FileFacts, Home};
-use crate::driver::remote_task::{Accepted, Joined, Loan, Output};
-use crate::driver::service::AcpService;
 use crate::remote::{Live, Response, Waiting};
+use crate::service::runtime::AcpService;
+use crate::service::task::{Accepted, Joined, JoinedOutput, Loan, Output};
 
 pub(super) struct BrowsePlugin;
 
@@ -93,7 +93,7 @@ fn collect_file(
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
             let mut valid = false;
-            if let Ok(facts) = crate::driver::remote_task::OutputMut(&mut output).take(joined)
+            if let Ok(facts) = output.take_joined(joined)
                 && let Ok((mut media, home)) = media.get_mut(target)
             {
                 let is_directory = media.query.is_empty()
@@ -158,7 +158,14 @@ fn submit_directory(
                         owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
-                    move || Directory::open(directory),
+                    move || -> Result<Directory, String> {
+                        let path = directory
+                            .canonicalize()
+                            .map_err(|error| error.to_string())?;
+                        let entries =
+                            std::fs::read_dir(&path).map_err(|error| error.to_string())?;
+                        Ok(Directory::new(path, entries))
+                    },
                 ),
                 OperationTarget::new(entity),
             ))
@@ -187,8 +194,7 @@ fn collect_directory(
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
             let mut valid = false;
-            if let Ok(Ok(directory)) =
-                crate::driver::remote_task::OutputMut(&mut output).take(joined)
+            if let Ok(Ok(directory)) = output.take_joined(joined)
                 && let Ok((mut media, home)) = media.get_mut(target)
                 && directory.path.starts_with(&home.canonical)
             {
@@ -268,7 +274,7 @@ fn collect_batch(
     for (entity, mut output, joined, accepted, target) in &mut tasks {
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
-            if let Ok(Ok(batch)) = crate::driver::remote_task::OutputMut(&mut output).take(joined)
+            if let Ok(Ok(batch)) = output.take_joined(joined)
                 && let Ok((mut media, home)) = media.get_mut(target)
             {
                 for entry in batch.entries {

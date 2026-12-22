@@ -13,6 +13,8 @@ pub(crate) use self::grants::Records;
 #[cfg(feature = "app")]
 pub(crate) mod codec;
 mod grants;
+#[cfg(feature = "app")]
+pub(crate) mod jobs;
 mod receipts;
 #[cfg(feature = "app")]
 pub(crate) mod sync;

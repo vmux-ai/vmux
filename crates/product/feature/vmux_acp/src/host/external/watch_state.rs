@@ -104,7 +104,7 @@ pub(super) struct ConversationStamp {
 
 impl ConversationStamp {
     pub(super) fn read(path: &Path) -> Option<Self> {
-        let metadata = crate::driver::fs::ExternalFsIo::symlink_metadata(path).ok()?;
+        let metadata = path.symlink_metadata().ok()?;
         if !metadata.file_type().is_file() {
             return None;
         }

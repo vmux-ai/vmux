@@ -56,9 +56,10 @@ impl RemoteFixture {
         let (wake, wake_rx) = mpsc::unbounded_channel();
         let (processes, _process_runtime) = ProcessRuntime::new(wake.clone());
         let (service, native) =
-            crate::driver::service::AcpService::new(Handle::current(), wake.clone(), processes);
+            crate::service::runtime::AcpService::new(Handle::current(), wake.clone(), processes);
         let (driver, inbox) =
-            crate::driver::service::AcpServiceOps(&service).remote_driver(wake.clone());
+            crate::service::remote::AgentRemoteBridge::new(service.sessions.clone(), wake.clone());
+        let driver: Arc<dyn RemoteDriver> = Arc::new(driver);
         let operations = Arc::new(ScriptedOperations {
             replies: std::sync::Mutex::new(replies.iter().copied().collect()),
             events: std::sync::Mutex::new(Vec::new()),
@@ -156,7 +157,7 @@ impl RemoteFixture {
             if self
                 .app
                 .world_mut()
-                .query::<&crate::driver::remote_task::Accepted>()
+                .query::<&crate::service::task::Accepted>()
                 .iter(self.app.world())
                 .next()
                 .is_none()
@@ -311,8 +312,8 @@ fn remote_shutdown_does_not_poll_an_already_joined_native_task_again() {
             .app
             .world_mut()
             .query::<(
-                &crate::driver::remote_task::Accepted,
-                &crate::driver::remote_task::Joined,
+                &crate::service::task::Accepted,
+                &crate::service::task::Joined,
             )>()
             .iter(fixture.app.world())
             .next()
@@ -340,7 +341,7 @@ fn remote_shutdown_does_not_poll_an_already_joined_native_task_again() {
         fixture
             .app
             .world_mut()
-            .query::<&crate::driver::remote_task::Accepted>()
+            .query::<&crate::service::task::Accepted>()
             .iter(fixture.app.world())
             .count(),
         0
@@ -362,7 +363,7 @@ async fn remote_owner_retirement_retains_broker_io_until_failure_cleanup() {
         fixture
             .app
             .world_mut()
-            .query::<&crate::driver::remote_task::Accepted>()
+            .query::<&crate::service::task::Accepted>()
             .iter(fixture.app.world())
             .count(),
         1

@@ -9,16 +9,17 @@ use vmux_artifact::store::{PackageStore, Receipt};
 use vmux_ecs::{OperationState, OperationTarget};
 use vmux_job::JobPlugin;
 
-use super::installer::ResolvedAgent;
-use super::registry::RegistryAgent;
-use crate::driver::package::{
+use self::jobs::{
     CloseStaging, CreateStaging, Download, Exists, Extract, MakeExecutable,
     Remove as RemovePackage, Transferred, Unlink, WriteReceipt,
 };
+use super::installer::ResolvedAgent;
+use super::registry::RegistryAgent;
 
 mod activate;
 mod cleanup;
 mod inspect;
+pub(super) mod jobs;
 mod plan;
 mod removal;
 mod stage;

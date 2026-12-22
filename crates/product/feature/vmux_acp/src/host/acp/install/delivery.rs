@@ -12,6 +12,7 @@ use vmux_setting::DefaultShell;
 use super::{InstallContext, InstallPhase};
 use crate::AcpSessionId;
 use crate::host::acp::environment::AcpEnvironment;
+use crate::host::acp::installer::SpawnMessage;
 use crate::host::acp::{
     AcpInstallJob, AcpInstallKey, AcpInstallOutcome, AcpInstallResult, AcpInstallWaiter,
     AcpInstallWaiters, AcpLaunch, AcpPackageChanged, AcpSpawnQueued,
@@ -194,19 +195,11 @@ fn deliver(
             }
             match &outcome.launch {
                 Ok(launch) => {
-                    let managed_mcp_servers = resolved.map_or_else(Vec::new, |result| {
-                        result
-                            .managed
-                            .iter()
-                            .filter(|s| {
-                                mcp_scope.is_none_or(|sc| {
-                                    vmux_session::SessionMcpScopeOps(sc).is_enabled(&s.name)
-                                })
-                            })
-                            .cloned()
-                            .collect()
-                    });
-                    service_requests.write(ServiceRequest(launch.message_for(
+                    let managed_mcp_servers = ManagedMcpList::from_resolved(resolved, mcp_scope).0;
+                    let spawn = SpawnMessage {
+                        launch: launch.clone(),
+                    };
+                    let msg = spawn.build(
                         sid,
                         agent,
                         cwd,
@@ -214,7 +207,8 @@ fn deliver(
                         resume,
                         default_shell.as_deref(),
                         managed_mcp_servers,
-                    )));
+                    );
+                    service_requests.write(ServiceRequest(msg));
                     *state = RunState::Idle;
                     commands
                         .entity(entity)
@@ -251,11 +245,33 @@ fn deliver(
     }
 }
 
+struct ManagedMcpList(Vec<vmux_api::protocol::ManagedMcpServer>);
+
+impl ManagedMcpList {
+    fn from_resolved(
+        resolved: Option<&vmux_tool::McpResolveResult>,
+        mcp_scope: Option<&SessionMcpScope>,
+    ) -> Self {
+        let servers = resolved.map_or_else(Vec::new, |result| {
+            result
+                .managed
+                .iter()
+                .filter(|server| {
+                    mcp_scope.is_none_or(|scope| {
+                        vmux_session::SessionMcpScopeOps(scope).is_enabled(&server.name)
+                    })
+                })
+                .cloned()
+                .collect()
+        });
+        Self(servers)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
-    use bevy_app::prelude::*;
     use bevy_ecs::prelude::*;
     use vmux_api::protocol::{ClientMessage, ManagedMcpServer, ManagedMcpTransport, ProcessId};
     use vmux_ecs::service::ServiceConnected;

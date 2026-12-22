@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::Command;
 
 #[cfg(feature = "service")]
-use crate::driver::acp::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
+use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
 
 #[cfg(not(unix))]
 pub(crate) use fallback::Host;

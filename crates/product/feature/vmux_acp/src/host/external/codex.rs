@@ -5,8 +5,13 @@ use serde::Deserialize;
 use vmux_api::session::{AgentAttachment, AssistantBlock, Message};
 use vmux_session::SourceUpdatedAt;
 
+pub(super) use self::archive::{ArchiveFailure, CodexArchiveReadJob, CodexArchiveWriteJob};
+pub(super) use self::reader::Reader;
 use super::conversation::{Decoder as ConversationDecoder, JsonText};
-pub(super) use crate::driver::codex::{ArchiveFailure, Reader};
+
+mod archive;
+mod reader;
+mod rollout;
 
 pub(crate) struct RolloutActivity {
     sid: String,
@@ -15,7 +20,7 @@ pub(crate) struct RolloutActivity {
 
 impl RolloutActivity {
     pub(crate) fn read(path: &Path) -> Option<Self> {
-        let metadata = crate::driver::fs::ExternalFsIo::symlink_metadata(path).ok()?;
+        let metadata = path.symlink_metadata().ok()?;
         if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
             return None;
         }
@@ -306,7 +311,9 @@ impl CodexImageTag {
             .to_string();
         let mime_type =
             vmux_api::media::MediaKind::attachment_mime(&self.0.to_string_lossy()).to_string();
-        let size = crate::driver::fs::ExternalFsIo::metadata(&self.0)
+        let size = self
+            .0
+            .metadata()
             .map(|metadata| metadata.len())
             .unwrap_or_default();
         AgentAttachment {

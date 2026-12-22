@@ -8,8 +8,8 @@ use vmux_ecs::{Active, BaseRevision, Cwd, EntityTarget, Operation, OperationStat
 use vmux_job::{JobOwner, JobOwnership, JobPlugin, JobRequest, JobResult, JobSet};
 
 use super::codec::{Codec, Content};
+use super::jobs::{FileJob, ScopeJob};
 use super::{File, Loaded, Reconcile, Records, Saved, ScopeRequest, Scoped};
-use crate::driver::approval::{FileJob, ScopeJob};
 
 pub(crate) struct ApprovalSyncPlugin;
 

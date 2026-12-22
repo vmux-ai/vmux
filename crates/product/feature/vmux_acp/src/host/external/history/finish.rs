@@ -10,7 +10,7 @@ use vmux_session::history::{
 use vmux_session::{SessionId, TranscriptLoading};
 
 use super::HistoryPhase;
-use crate::driver::conversation::ReadResult;
+use crate::host::external::conversation::ReadResult;
 use crate::host::external::state::{
     ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadTask,
     ConversationReadReady, ConversationRefreshRequested, ConversationRevision,

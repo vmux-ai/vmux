@@ -10,8 +10,8 @@ use vmux_ecs::{Operation, OperationRetained};
 use vmux_job::{JobRequest, JobResult};
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
+use super::jobs::{Staging, StagingTransfer};
 use super::*;
-use crate::driver::package::{Staging, StagingTransfer};
 
 mod activation;
 mod preparation;

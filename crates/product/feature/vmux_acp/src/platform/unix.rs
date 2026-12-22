@@ -14,7 +14,7 @@ use std::time::UNIX_EPOCH;
 #[cfg(not(target_os = "macos"))]
 use super::AcpPlatform;
 #[cfg(all(feature = "service", not(target_os = "macos")))]
-use crate::driver::acp::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
+use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
 
 pub(super) struct UnixHost;
 

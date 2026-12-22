@@ -4,11 +4,11 @@ use vmux_api::protocol::{AgentAttachment, SharedFailure, SharedResponse};
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
 use vmux_session::SessionId;
 
+use super::files::{FileFacts, Home};
 use super::{CollectPhase, InputIo, Prompt, PromptFileIo, PromptPhase, SubmitPhase};
-use crate::driver::remote_file::{FileFacts, Home};
-use crate::driver::remote_task::{Accepted, Joined, Loan, Output};
-use crate::driver::service::{AcpService, AcpServiceOps};
 use crate::remote::{Live, Response, Waiting};
+use crate::service::runtime::AcpService;
+use crate::service::task::{Accepted, Joined, JoinedOutput, Loan, Output};
 
 pub(super) struct PromptPlugin;
 
@@ -98,7 +98,7 @@ fn collect_file(
     for (entity, mut output, joined, accepted, target) in &mut tasks {
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
-            let result = crate::driver::remote_task::OutputMut(&mut output).take(joined);
+            let result = output.take_joined(joined);
             let mut valid = false;
             if let Ok(facts) = result
                 && let (Some(path), Some(metadata)) = (facts.canonical, facts.metadata)
@@ -156,7 +156,7 @@ fn submit_input(
         let Ok(service) = services.get(vmux_ecs::EntityTargetOps(*owner).entity()) else {
             continue;
         };
-        let sessions = AcpServiceOps(service).sessions().clone();
+        let sessions = service.sessions.clone();
         let sid = sid.0.clone();
         let text = prompt.text.clone();
         let context = prompt.context.clone();
