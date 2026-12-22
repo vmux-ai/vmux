@@ -10276,6 +10276,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_acl"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "ron",
+ "serde",
+ "serde_json",
+ "vmux_ecs",
+]
+
+[[package]]
 name = "vmux_acp"
 version = "0.0.35"
 dependencies = [
@@ -10458,6 +10470,17 @@ dependencies = [
  "vmux_path",
  "zeroize",
  "zip",
+]
+
+[[package]]
+name = "vmux_autostart"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "serde",
+ "tempfile",
+ "vmux_path",
 ]
 
 [[package]]
@@ -10691,6 +10714,21 @@ dependencies = [
  "vmux_runner",
  "vmux_ui",
  "vmux_vm",
+]
+
+[[package]]
+name = "vmux_crash"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "ron",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "vmux_ecs",
+ "vmux_job",
+ "vmux_path",
 ]
 
 [[package]]
@@ -11463,6 +11501,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_power"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "serde",
+]
+
+[[package]]
 name = "vmux_process"
 version = "0.0.35"
 dependencies = [
@@ -12182,6 +12229,20 @@ dependencies = [
  "vmux_ecs",
  "vmux_i18n",
  "vmux_markdown",
+]
+
+[[package]]
+name = "vmux_update"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "minisign-verify",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "vmux_ecs",
 ]
 
 [[package]]

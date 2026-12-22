@@ -111,6 +111,11 @@ syntect = { version = "5", default-features = false, features = ["parsing", "dum
 vmux_hotkey = { version = "=0.0.35", path = "crates/sdk/vmux_hotkey" }
 vmux_shell = { version = "=0.0.35", path = "crates/sdk/vmux_shell" }
 vmux_flag = { version = "=0.0.35", path = "crates/sdk/vmux_flag" }
+vmux_acl = { version = "=0.0.35", path = "crates/sdk/vmux_acl" }
+vmux_autostart = { version = "=0.0.35", path = "crates/sdk/vmux_autostart" }
+vmux_crash = { version = "=0.0.35", path = "crates/sdk/vmux_crash" }
+vmux_power = { version = "=0.0.35", path = "crates/sdk/vmux_power" }
+vmux_update = { version = "=0.0.35", path = "crates/sdk/vmux_update" }
 
 [profile.dev]
 opt-level = 1
