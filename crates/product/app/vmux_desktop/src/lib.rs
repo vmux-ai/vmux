@@ -8,9 +8,12 @@ use bevy::prelude::*;
 
 pub use boot_status::BootStatusPlugin;
 pub use deep_link::{DeepLinkPlugin, ExternalUrlOpened, PendingDeepLink};
+pub use launch::{
+    AppIdentityConfig, CefLayoutQuery, CefRuntimeLayout, DesktopRuntimeConfig, LaunchArgv,
+};
 pub use os_menu::OsMenuPlugin;
 pub use permission::PermissionsPlugin;
-pub use platform::{DesktopEntry, Host as DesktopHost};
+pub use platform::{DesktopEntry, DesktopPlatformPlugin, Host as DesktopHost};
 pub use plugin::DesktopPluginGroup;
 pub use relaunch::RelaunchPlugin;
 #[cfg(feature = "tray")]
@@ -35,6 +38,7 @@ mod deep_link;
 mod disabled_features;
 #[cfg(all(target_os = "macos", feature = "native-glass"))]
 mod glass;
+mod launch;
 mod os_menu;
 mod permission;
 mod platform;
