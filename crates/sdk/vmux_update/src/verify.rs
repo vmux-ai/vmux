@@ -1,0 +1,95 @@
+use std::fmt::Write as _;
+
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use minisign_verify::{PublicKey, Signature};
+use sha2::{Digest, Sha256};
+
+use crate::UpdateSet;
+use crate::model::{
+    UpdateArtifactVerified, UpdateConfig, UpdatePhase, UpdateState, UpdateVerificationFailed,
+    VerifyStagedArtifactRequest,
+};
+
+pub(super) struct VerifyPlugin;
+
+impl Plugin for VerifyPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, inspect_staged.in_set(UpdateSet::Verify));
+    }
+}
+
+fn inspect_staged(
+    mut requests: MessageReader<VerifyStagedArtifactRequest>,
+    config: Res<UpdateConfig>,
+    mut state: ResMut<UpdateState>,
+    mut verified: MessageWriter<UpdateArtifactVerified>,
+    mut failed: MessageWriter<UpdateVerificationFailed>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let outcome = (|| -> Result<String, String> {
+            let expected_bytes = request.expected_sha256.as_bytes();
+            let valid_hex = expected_bytes.len() == 64
+                && expected_bytes
+                    .iter()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+            if !valid_hex {
+                return Err(format!(
+                    "expected SHA-256 must be 64 lowercase hex characters: '{}'",
+                    request.expected_sha256
+                ));
+            }
+            let digest = Sha256::digest(&request.payload);
+            let mut actual_hex = String::with_capacity(64);
+            for byte in digest {
+                let _ = write!(&mut actual_hex, "{byte:02x}");
+            }
+            let mut diff = 0u8;
+            for (&actual, &expected) in actual_hex.as_bytes().iter().zip(expected_bytes.iter()) {
+                diff |= actual ^ expected;
+            }
+            if std::hint::black_box(diff) != 0 {
+                return Err(format!(
+                    "SHA-256 digest mismatch: expected '{}', got '{actual_hex}'",
+                    request.expected_sha256
+                ));
+            }
+            let raw_key = config.public_key.trim();
+            if raw_key.is_empty() {
+                return Err("update public key is not configured".to_string());
+            }
+            let public_key = if raw_key.contains('\n') {
+                PublicKey::decode(raw_key)
+            } else {
+                PublicKey::from_base64(raw_key)
+            }
+            .map_err(|error| format!("invalid Minisign public key: {error}"))?;
+            let signature = Signature::decode(request.signature.trim())
+                .map_err(|error| format!("invalid Minisign signature: {error}"))?;
+            public_key
+                .verify(&request.payload, &signature, false)
+                .map_err(|error| format!("Minisign signature verification failed: {error}"))?;
+            Ok(actual_hex)
+        })();
+        match outcome {
+            Ok(sha256) => {
+                let version = state
+                    .available
+                    .as_ref()
+                    .map(|update| update.version.clone())
+                    .unwrap_or_default();
+                state.phase = UpdatePhase::Verified;
+                state.last_error = None;
+                let event = UpdateArtifactVerified { version, sha256 };
+                verified.write(event.clone());
+                commands.trigger(event);
+            }
+            Err(reason) => {
+                state.phase = UpdatePhase::Failed;
+                state.last_error = Some(reason.clone());
+                failed.write(UpdateVerificationFailed { reason });
+            }
+        }
+    }
+}

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: Which crates to publish (sdk = 42 MIT/Apache-2.0 SDK crates; all = all 78 workspace crates)
+        description: Which crates to publish (sdk = 48 MIT/Apache-2.0 SDK crates; all = all 83 workspace crates)
         type: choice
         default: sdk
         options:
@@ -70,7 +70,7 @@ jobs:
             vmux_transport
             vmux_ecs
             vmux_hotkey
-            vmux_flag vmux_job vmux_shell vmux_query vmux_vm vmux_runner vmux_http vmux_artifact vmux_quic vmux_lsp vmux_test vmux_i18n vmux_ui
+            vmux_flag vmux_acl vmux_autostart vmux_power vmux_update vmux_job vmux_shell vmux_crash vmux_query vmux_vm vmux_runner vmux_http vmux_artifact vmux_quic vmux_lsp vmux_test vmux_i18n vmux_ui
             vmux_page
             vmux_webview
             vmux_window
@@ -91,7 +91,7 @@ jobs:
             vmux_api vmux_channel vmux_menu vmux_store vmux_profile
             vmux_cef
             vmux_transport vmux_ecs vmux_hotkey
-            vmux_flag vmux_job vmux_shell vmux_query vmux_vm vmux_runner vmux_http vmux_artifact vmux_quic vmux_lsp vmux_test vmux_i18n vmux_ui
+            vmux_flag vmux_acl vmux_autostart vmux_power vmux_update vmux_job vmux_shell vmux_crash vmux_query vmux_vm vmux_runner vmux_http vmux_artifact vmux_quic vmux_lsp vmux_test vmux_i18n vmux_ui
             vmux_page vmux_webview vmux_window vmux_capture
             vmux_process vmux_feature vmux_inspect vmux_project
             vmux_account vmux_container vmux_tui_dom vmux_demo vmux_dx vmux_git vmux_sdk vmux_history vmux_service vmux_tool

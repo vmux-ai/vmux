@@ -312,6 +312,30 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
+name = "vmux_acl"
+dir = "crates/sdk/vmux_acl"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_autostart"
+dir = "crates/sdk/vmux_autostart"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_power"
+dir = "crates/sdk/vmux_power"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_update"
+dir = "crates/sdk/vmux_update"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
 name = "vmux_job"
 dir = "crates/sdk/vmux_job"
 tier = "sdk"
@@ -320,6 +344,12 @@ in_sdk_closure = true
 [[publish.crates]]
 name = "vmux_shell"
 dir = "crates/sdk/vmux_shell"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_crash"
+dir = "crates/sdk/vmux_crash"
 tier = "sdk"
 in_sdk_closure = true
 

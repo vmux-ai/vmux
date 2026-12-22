@@ -1,0 +1,253 @@
+use std::path::PathBuf;
+
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::message::{Message, MessageReader, MessageWriter};
+use bevy_ecs::resource::Resource;
+use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
+use bevy_ecs::system::{Res, ResMut};
+use serde::{Deserialize, Serialize};
+
+pub use codec::{
+    CodecError, DesktopEntry, DesktopFileName, LaunchAgentFileName, LaunchAgentPlist,
+    WindowsRunEntry,
+};
+
+use platform::{AutostartPlatform, Host};
+
+mod codec;
+mod platform;
+
+#[derive(Default)]
+pub struct AutostartPlugin;
+
+impl Plugin for AutostartPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<AutostartConfig>()
+            .init_resource::<AutostartStatus>()
+            .init_resource::<AutostartBackend>()
+            .add_message::<EnableAutostartRequest>()
+            .add_message::<DisableAutostartRequest>()
+            .add_message::<QueryAutostartRequest>()
+            .add_message::<AutostartChanged>()
+            .add_message::<SecondInstanceArgsReceived>()
+            .configure_sets(
+                Update,
+                (
+                    AutostartSet::Enable,
+                    AutostartSet::Disable,
+                    AutostartSet::Query,
+                )
+                    .chain(),
+            )
+            .add_systems(Update, enable.in_set(AutostartSet::Enable))
+            .add_systems(Update, disable.in_set(AutostartSet::Disable))
+            .add_systems(Update, query.in_set(AutostartSet::Query));
+    }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AutostartSet {
+    Enable,
+    Disable,
+    Query,
+}
+
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutostartConfig {
+    pub app_id: String,
+    pub display_name: String,
+    pub executable: PathBuf,
+    pub args: Vec<String>,
+    pub hidden: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AutostartState {
+    #[default]
+    Unknown,
+    Disabled,
+    Enabled,
+    RequiresApproval,
+}
+
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutostartStatus {
+    pub state: AutostartState,
+    pub last_error: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AutostartBackendKind {
+    #[default]
+    Native,
+    Directory,
+    Memory,
+}
+
+#[derive(Resource, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutostartBackend {
+    pub kind: AutostartBackendKind,
+    pub root: Option<PathBuf>,
+    pub memory_state: AutostartState,
+    pub forced_error: Option<String>,
+}
+
+impl Default for AutostartBackend {
+    fn default() -> Self {
+        Self {
+            kind: AutostartBackendKind::Native,
+            root: None,
+            memory_state: AutostartState::Disabled,
+            forced_error: None,
+        }
+    }
+}
+
+#[derive(Message, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EnableAutostartRequest;
+
+#[derive(Message, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DisableAutostartRequest;
+
+#[derive(Message, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct QueryAutostartRequest;
+
+#[derive(Message, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutostartChanged {
+    pub state: AutostartState,
+    pub error: Option<String>,
+}
+
+#[derive(Message, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecondInstanceArgsReceived {
+    pub args: Vec<String>,
+    pub cwd: Option<PathBuf>,
+}
+
+fn enable(
+    mut requests: MessageReader<EnableAutostartRequest>,
+    config: Res<AutostartConfig>,
+    mut backend: ResMut<AutostartBackend>,
+    mut status: ResMut<AutostartStatus>,
+    mut changed: MessageWriter<AutostartChanged>,
+) {
+    if requests.read().count() == 0 {
+        return;
+    }
+    let outcome = match backend.kind {
+        AutostartBackendKind::Native => Host::enable(&config, None),
+        AutostartBackendKind::Directory => match backend.root.as_deref() {
+            Some(root) => Host::enable(&config, Some(root)),
+            None => Err("autostart directory backend requires a root path".to_string()),
+        },
+        AutostartBackendKind::Memory => {
+            if let Some(error) = backend.forced_error.clone() {
+                Err(error)
+            } else if let Err(error) = LaunchAgentPlist::try_from(&*config) {
+                Err(error.to_string())
+            } else {
+                backend.memory_state = AutostartState::Enabled;
+                Ok(AutostartState::Enabled)
+            }
+        }
+    };
+    match outcome {
+        Ok(state) => {
+            status.state = state;
+            status.last_error = None;
+            changed.write(AutostartChanged { state, error: None });
+        }
+        Err(error) => {
+            status.last_error = Some(error.clone());
+            changed.write(AutostartChanged {
+                state: status.state,
+                error: Some(error),
+            });
+        }
+    }
+}
+
+fn disable(
+    mut requests: MessageReader<DisableAutostartRequest>,
+    config: Res<AutostartConfig>,
+    mut backend: ResMut<AutostartBackend>,
+    mut status: ResMut<AutostartStatus>,
+    mut changed: MessageWriter<AutostartChanged>,
+) {
+    if requests.read().count() == 0 {
+        return;
+    }
+    let outcome = match backend.kind {
+        AutostartBackendKind::Native => Host::disable(&config, None),
+        AutostartBackendKind::Directory => match backend.root.as_deref() {
+            Some(root) => Host::disable(&config, Some(root)),
+            None => Err("autostart directory backend requires a root path".to_string()),
+        },
+        AutostartBackendKind::Memory => {
+            if let Some(error) = backend.forced_error.clone() {
+                Err(error)
+            } else if let Err(error) = LaunchAgentFileName::try_from(&*config) {
+                Err(error.to_string())
+            } else {
+                backend.memory_state = AutostartState::Disabled;
+                Ok(AutostartState::Disabled)
+            }
+        }
+    };
+    match outcome {
+        Ok(state) => {
+            status.state = state;
+            status.last_error = None;
+            changed.write(AutostartChanged { state, error: None });
+        }
+        Err(error) => {
+            status.last_error = Some(error.clone());
+            changed.write(AutostartChanged {
+                state: status.state,
+                error: Some(error),
+            });
+        }
+    }
+}
+
+fn query(
+    mut requests: MessageReader<QueryAutostartRequest>,
+    config: Res<AutostartConfig>,
+    backend: Res<AutostartBackend>,
+    mut status: ResMut<AutostartStatus>,
+    mut changed: MessageWriter<AutostartChanged>,
+) {
+    if requests.read().count() == 0 {
+        return;
+    }
+    let outcome = match backend.kind {
+        AutostartBackendKind::Native => Host::query(&config, None),
+        AutostartBackendKind::Directory => match backend.root.as_deref() {
+            Some(root) => Host::query(&config, Some(root)),
+            None => Err("autostart directory backend requires a root path".to_string()),
+        },
+        AutostartBackendKind::Memory => {
+            if let Some(error) = backend.forced_error.clone() {
+                Err(error)
+            } else if let Err(error) = LaunchAgentFileName::try_from(&*config) {
+                Err(error.to_string())
+            } else {
+                Ok(backend.memory_state)
+            }
+        }
+    };
+    match outcome {
+        Ok(state) => {
+            status.state = state;
+            status.last_error = None;
+            changed.write(AutostartChanged { state, error: None });
+        }
+        Err(error) => {
+            status.last_error = Some(error.clone());
+            changed.write(AutostartChanged {
+                state: status.state,
+                error: Some(error),
+            });
+        }
+    }
+}
