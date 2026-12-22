@@ -58,7 +58,7 @@ impl MaterializeRequest {
         }
     }
 
-    #[cfg(all(feature = "host", not(target_os = "ios")))]
+    #[cfg(feature = "host")]
     pub(crate) fn with_lifetime(mut self, lifetime: Arc<dyn Send + Sync>) -> Self {
         self._lifetime = Some(lifetime);
         self
