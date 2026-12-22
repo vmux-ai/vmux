@@ -1,16 +1,16 @@
 ---
 name: vmux-demo
-description: Use when adding, recording, auditing, or updating Vmux /features, /use-cases, or /framework demos, feature.ron demos manifests, or website screenshots/videos. Enforces the native Rust declarative RON pipeline (website/demo-scenarios.ron + vmux dx demo), mandatory Post-Metadata QA Gate 1 (relevance & alignment before recording), mandatory Post-Shooting Video QA Gate 2 (visual & semantic fidelity before publishing), zero idle panes, multi-agent balance across Mistral Vibe/Claude/Codex/Gemini, frosted-glass Light theme, and 15-locale parity.
+description: Use when adding, recording, auditing, or updating Vmux /features, /use-cases, or /framework demos, vmux.ron demos manifests, or website screenshots/videos. Enforces the native Rust declarative RON pipeline (website/demo-scenarios.ron + vmux dx demo), mandatory Post-Metadata QA Gate 1 (relevance & alignment before recording), mandatory Post-Shooting Video QA Gate 2 (visual & semantic fidelity before publishing), zero idle panes, multi-agent balance across Mistral Vibe/Claude/Codex/Gemini, frosted-glass Light theme, and 15-locale parity.
 ---
 
 # Vmux Demo & Showcase Production Skill
 
-All website demos and feature captures are **declarative RON** driven natively in Rust by **`vmux dx demo`** (`crates/sdk/vmux_dx/src/demo.rs`, consistent with `feature.ron`, `website/demos.ron`, and `website/screenshots.ron`). Never write ad-hoc Python or TOML scripts when updating `/`, `/features`, `/use-cases`, or `/framework`.
+All website demos and feature captures are **declarative RON** driven natively in Rust by **`vmux dx demo`** (`crates/sdk/vmux_dx/src/demo.rs`, consistent with `vmux.ron`, `website/demos.ron`, and `website/screenshots.ron`). Never write ad-hoc Python or TOML scripts when updating `/`, `/features`, `/use-cases`, or `/framework`.
 
 ## 1. End-to-End Pipeline (With Two Mandatory QA Gates)
 
 1. **Author workflow, use-case, and demo metadata**:
-   - Owning crate manifest: `crates/**/src/feature.ron` (`demos: [...]`)
+   - Owning crate manifest: `crates/**/src/vmux.ron` (`demos: [...]`)
    - Website catalog metadata: `website/demos.ron` (`title`, `lead`, `prompt`, `chapters`, `links`)
    - Declarative capture scenario: `website/demo-scenarios.ron` (`demos: [...]` and `screenshots: [...]`)
 2. **MANDATORY — QA Gate 1 (Post-Metadata QA — BEFORE shooting any video)**:
@@ -38,14 +38,14 @@ All website demos and feature captures are **declarative RON** driven natively i
 
 ## 2. QA Gate 1 — Post-Metadata QA (After Authoring Workflow / Use-Case / Demo Metadata)
 
-Run this gate immediately after creating or modifying any workflow, use-case, `feature.ron` `demos:` entry, `website/demos.ron`, or `website/demo-scenarios.ron` — **before shooting video**.
+Run this gate immediately after creating or modifying any workflow, use-case, `vmux.ron` `demos:` entry, `website/demos.ron`, or `website/demo-scenarios.ron` — **before shooting video**.
 
 1. **Relevance & User Value Audit**:
    - Does this demo showcase a **real, shipped Vmux capability or concrete end-to-end user workflow**?
    - Does it belong to a real feature crate or distinct user journey rather than generic filler, tangential browsing, or a copy-paste duplicate of another demo?
    - If the answer is no, **PRUNE** it immediately instead of recording it.
 2. **1:1 Metadata-to-Scenario Alignment**:
-   - Compare `website/demos.ron` (`title`, `lead`, `prompt`, `chapters`) and `src/feature.ron` (`demos:`) line-by-line against `website/demo-scenarios.ron` (`steps`, `prompt`, `url`, `terminal_command`, `seed_note`):
+   - Compare `website/demos.ron` (`title`, `lead`, `prompt`, `chapters`) and `src/vmux.ron` (`demos:`) line-by-line against `website/demo-scenarios.ron` (`steps`, `prompt`, `url`, `terminal_command`, `seed_note`):
      - **Zero contradicting subjects/services**: e.g., never claim `"Postgres and Redis"` in metadata while running `nginx` in the scenario, and never claim `"Git worktree fix for VMX-391"` while sending an unrelated generic summary prompt.
      - **Exact chapter-to-step parity**: `1 + count(steps with mark: true)` MUST equal the number of declared `chapters` in `website/demos.ron`, and each chapter's visible panes/commands MUST directly demonstrate that chapter's title and detail.
      - **Coherent story across panes**: Do not mix unrelated notes, sites, or shell commands inside one scenario (e.g., travel notes alongside unrelated product pages and `examples/containers`).
@@ -92,7 +92,7 @@ Run this gate immediately after `vmux dx demo` finishes recording — **before u
 3. **Explicit Disposition Per Demo**:
    - **`PASS`**: Relevant, crystal-clear to a first-time visitor, faithful to metadata, visually clean across all chapters -> eligible for R2 upload and `--sync-manifest`.
    - **`RESHOOT`**: Relevant demo with a scenario glitch or real desktop bug -> file/fix the underlying bug or scenario step, re-run Gate 1, re-record, and re-audit Gate 2.
-   - **`PRUNE`**: Irrelevant, redundant, or low-value demo -> remove from `feature.ron`, `website/demos.ron`, and `website/demo-scenarios.ron` instead of publishing noise.
+   - **`PRUNE`**: Irrelevant, redundant, or low-value demo -> remove from `vmux.ron`, `website/demos.ron`, and `website/demo-scenarios.ron` instead of publishing noise.
 
 ## 4. Hard Capture & Content Rules (Zero Idle Panes, Zero Mockups)
 
@@ -143,10 +143,10 @@ Run this gate immediately after `vmux dx demo` finishes recording — **before u
 
 ## 7. Copy, Inline Code, Card Density & 15-Locale Verification
 
-- **Crate manifest**: Declare `demos: [...]` in each owning feature crate's `src/feature.ron`.
+- **Crate manifest**: Declare `demos: [...]` in each owning feature crate's `src/vmux.ron`.
 - **Icons**: Layout icon uses the tmux 3-pane split silhouette (one vertical split + one horizontal split on the right panel).
 - **Code Identifiers Stay in Inline Code & Untranslated**:
-  - Wrap every Rust type, macro, function, CLI command, flag, file path, crate name, and `vmux://` URL in backticks (e.g. `` `UiState` ``, `` `#[ui_event]` ``, `` `DefaultPlugins` ``, `` `app.update()` ``, `` `feature.ron` ``, `` `vmux://debug/` ``, `` `vmux new` ``).
+  - Wrap every Rust type, macro, function, CLI command, flag, file path, crate name, and `vmux://` URL in backticks (e.g. `` `UiState` ``, `` `#[ui_event]` ``, `` `DefaultPlugins` ``, `` `app.update()` ``, `` `vmux.ron` ``, `` `vmux://debug/` ``, `` `vmux new` ``).
   - Never translate code inside backticks; render all copy slots through `InlineText`. Enforced mechanically across all 15 locales by `every_locale_preserves_backticked_code_spans_from_english` in `website/src/i18n.rs`.
   - Keep plain platform/product nouns (`Desktop`, `Mobile`, `Web`, `Bevy ECS`, `QUIC`) as normal prose — reserve inline code for actual code identifiers, commands, paths, and URLs.
 - **No Padded 4-Card Filler Grids**:
@@ -163,5 +163,5 @@ Run this gate immediately after `vmux dx demo` finishes recording — **before u
 
 ## 8. New Feature & Pre-Release Gate
 
-- **Every new feature PR** (e.g. Onboarding, Tasks, new tools) MUST ship with a valid runnable example and a declarative RON demo attached (`src/feature.ron` `demos:`, `website/demo-scenarios.ron`, and a `/features` / `/use-cases` entry with `Try in Vmux →`) passing both **QA Gate 1** and **QA Gate 2**.
+- **Every new feature PR** (e.g. Onboarding, Tasks, new tools) MUST ship with a valid runnable example and a declarative RON demo attached (`src/vmux.ron` `demos:`, `website/demo-scenarios.ron`, and a `/features` / `/use-cases` entry with `Try in Vmux →`) passing both **QA Gate 1** and **QA Gate 2**.
 - **Before every release** (enforced alongside `vmux-release`): run Gate 1 and Gate 2 across `/`, `/features`, `/use-cases`, and `/framework` so zero irrelevant or broken demos ship.

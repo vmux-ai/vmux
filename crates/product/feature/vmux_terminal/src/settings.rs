@@ -433,7 +433,7 @@ mod tests {
         let schemes = app.world().resource::<TerminalColorSchemes>();
         assert!(
             schemes.0.len() >= 10,
-            "expected built-in terminal color schemes from vmux_terminal/src/feature.ron, found {}",
+            "expected built-in terminal color schemes from vmux_terminal/src/vmux.ron, found {}",
             schemes.0.len()
         );
         assert!(schemes.0.iter().any(|scheme| scheme.name == "tokyo-night"));

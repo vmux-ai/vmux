@@ -275,7 +275,7 @@ mod tests {
             let mut app = App::new();
             app.add_plugins(CliRuntimePlugin);
             app.world_mut().spawn(FeatureManifest::parse(include_str!(
-                "../../../../sdk/vmux_dx/src/feature.ron"
+                "../../../../sdk/vmux_dx/src/vmux.ron"
             )));
             let entity = app
                 .world_mut()
@@ -435,7 +435,7 @@ mod tests {
     #[test]
     fn missing_mandatory_flags_prompt_interactively_and_fail_without_prompter() {
         let dx_manifest =
-            FeatureManifest::parse(include_str!("../../../../sdk/vmux_dx/src/feature.ron"));
+            FeatureManifest::parse(include_str!("../../../../sdk/vmux_dx/src/vmux.ron"));
         let catalog = CliCatalog {
             default: "dx.help".into(),
             commands: dx_manifest.cli.unwrap().commands,
@@ -488,9 +488,8 @@ mod tests {
 
     #[test]
     fn terminal_send_parses_trailing_options_and_double_dash_literals() {
-        let manifest = FeatureManifest::parse(include_str!(
-            "../../../feature/vmux_terminal/src/feature.ron"
-        ));
+        let manifest =
+            FeatureManifest::parse(include_str!("../../../feature/vmux_terminal/src/vmux.ron"));
         let catalog = CliCatalog {
             default: "dx.help".into(),
             commands: manifest.cli.unwrap().commands,

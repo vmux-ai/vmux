@@ -1,6 +1,0 @@
-(
-    cli: Some((
-        default: Some("app.open"),
-        commands: [],
-    )),
-)

@@ -12,7 +12,7 @@ pub use session::AcpSessionId;
 pub use settings::{AcpAgentConfig, AgentSettings, AgentSettingsPlugin};
 
 #[cfg(feature = "app")]
-#[vmux_feature::manifest("feature.ron")]
+#[vmux_feature::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 #[cfg(feature = "service")]

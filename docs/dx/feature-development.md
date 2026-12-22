@@ -17,7 +17,7 @@ Every crate under `crates/sdk/` or `crates/product/` follows the same 4-slice ph
 crates/<sdk|product>/vmux_<domain>/
 ├── Cargo.toml             # capability features: host, ui, cef, mobile (no OS-negative gates)
 ├── src/
-│   ├── feature.ron        # manifest (pages, permissions, commands, tools, demos)
+│   ├── vmux.ron        # manifest (pages, permissions, commands, tools, demos)
 │   ├── lib.rs             # thin entry: pub mod, re-exports, root <Domain>Plugin + SystemSets
 │   ├── <domain>.rs        # OS-agnostic pure ECS Components, Resources, Messages, EntityEvents
 │   ├── host.rs            # #[cfg(feature = "host")] thin host plugin + phase SystemSets

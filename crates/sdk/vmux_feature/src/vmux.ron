@@ -7,7 +7,7 @@
         keywords: ["flags", "features", "rollout", "review", "publish"],
         command_bar: true,
         manifest: true,
-        placement: Some((group: "features", reuse: Group)),
+        placement: (group: "features", reuse: Group),
         permissions: [
             "PageReady", "ThemeUiState", "PageAddressUiState", "PageAddressRequest", "PageAddressPublish",
             "FeaturesUiState", "FeaturesOpenRequest", "FeaturesFilterRequest", "FeatureSelectRequest",

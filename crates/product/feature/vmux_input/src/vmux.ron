@@ -1,5 +1,5 @@
 (
-    settings: Some((
+    settings: (
         sections: [(
             id: "recording",
             title: "schema-recording",
@@ -11,20 +11,20 @@
             order: ["output_dir"],
         ), (
             path: "recording.output_dir",
-            label: Some("schema-output-directory"),
+            label: "schema-output-directory",
         )],
-    )),
+    ),
     tools: [
         (
             name: "screenshot",
             description: r#"Capture the vmux window as a PNG and return it inline so you can SEE the current UI (use it to verify your own UI changes). Captures the whole window exactly as it appears on screen - all visible panes (browser, terminal, editor) and layout UI. Optionally pass `target` (a pane:<id> or stack:<id> from read_layout) to crop to just that region. The full-resolution image is saved under the active vmux profile's recording directory and a downscaled copy is returned inline. macOS only; the first call may prompt for Screen Recording permission - grant it in System Settings > Privacy & Security > Screen Recording, then call again."#,
-            group: Some("capture"),
+            group: "capture",
             input_schema: (
                 type: Object,
                 properties: {
                     "target": (
                         type: String,
-                        description: Some("Optional pane:<id> or stack:<id> to crop to; whole window if omitted."),
+                        description: "Optional pane:<id> or stack:<id> to crop to; whole window if omitted.",
                     ),
                 },
             ),
@@ -32,25 +32,25 @@
         (
             name: "record_start",
             description: r#"Start recording the vmux window to an mp4 video (optionally also a GIF). Returns immediately so you can drive the UI with other tools to demonstrate a feature, then call record_stop. Record in ONE live take: start, perform the few actions you want to show, then stop. Do NOT rehearse, build elaborate layouts, or take screenshots to verify - just capture the live interaction in a single pass. Auto-stops after `max_secs` (default 600) as a safety cap. Only one recording at a time. macOS only; the first call may prompt for Screen Recording permission - grant it in System Settings > Privacy & Security > Screen Recording, then call again."#,
-            group: Some("capture"),
+            group: "capture",
             input_schema: (
                 type: Object,
                 properties: {
                     "gif": (
                         type: Boolean,
-                        description: Some("Also emit a GIF next to the mp4 (default false)."),
+                        description: "Also emit a GIF next to the mp4 (default false).",
                     ),
                     "max_secs": (
                         type: Integer,
-                        description: Some("Auto-stop cap in seconds (default 600)."),
+                        description: "Auto-stop cap in seconds (default 600).",
                     ),
                     "target": (
                         type: String,
-                        description: Some("Optional pane:<id> or stack:<id> to crop to; whole window if omitted."),
+                        description: "Optional pane:<id> or stack:<id> to crop to; whole window if omitted.",
                     ),
                     "show_cursor": (
                         type: Boolean,
-                        description: Some("Include the macOS mouse cursor in the recording (default true; pass false for clean automated demos)."),
+                        description: "Include the macOS mouse cursor in the recording (default true; pass false for clean automated demos).",
                     ),
                 },
             ),
@@ -58,71 +58,71 @@
         (
             name: "record_stop",
             description: r#"Stop the active recording and write the file(s). Returns the mp4 path, duration, and size (plus the GIF path if one was requested). By default saves to the active vmux profile's recording directory; pass `dir` (absolute) and `name` (basename, no extension) to save elsewhere - e.g. dir=<repo>/docs/recording, name=<feature> to drop a demo straight into the repo."#,
-            group: Some("capture"),
+            group: "capture",
             input_schema: (
                 type: Object,
                 properties: {
                     "dir": (
                         type: String,
-                        description: Some("Absolute output directory (default: active vmux profile recording directory)."),
+                        description: "Absolute output directory (default: active vmux profile recording directory).",
                     ),
                     "name": (
                         type: String,
-                        description: Some("Output basename without extension (default vmux-<timestamp>)."),
+                        description: "Output basename without extension (default vmux-<timestamp>).",
                     ),
                 },
             ),
         ),
     ],
-    cli: Some((
+    cli: (
         commands: [
             (
                 id: "agent.screenshot",
                 name: "screenshot",
-                about: Some("Capture the Vmux window or a pane as PNG"),
-                tool: Some("screenshot"),
+                about: "Capture the Vmux window or a pane as PNG",
+                tool: "screenshot",
                 arguments: [
-                    (id: "json", long: Some("json"), flag: true, help: Some("Output machine-readable JSON")),
-                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
-                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
-                    (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
-                    (id: "out", long: Some("out"), short: Some('o'), value_name: Some("PATH"), transform: OutFilePath),
+                    (id: "json", long: "json", flag: true, help: "Output machine-readable JSON"),
+                    (id: "anchor", long: "anchor", value_name: "PROCESS_ID", help: "Agent anchor process ID (defaults to VMUX_ANCHOR)"),
+                    (id: "profile", long: "profile", value_name: "PROFILE", help: "Vmux profile name (defaults to VMUX_PROFILE)"),
+                    (id: "target", long: "target", value_name: "PANE_OR_STACK"),
+                    (id: "out", long: "out", short: 'o', value_name: "PATH", transform: OutFilePath),
                 ],
             ),
             (
                 id: "agent.record",
                 name: "record",
-                about: Some("Record the Vmux window to video"),
+                about: "Record the Vmux window to video",
                 subcommand_required: true,
                 arguments: [
-                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
-                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
-                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                    (id: "json", long: "json", flag: true, global: true, help: "Output machine-readable JSON"),
+                    (id: "anchor", long: "anchor", value_name: "PROCESS_ID", global: true, help: "Agent anchor process ID (defaults to VMUX_ANCHOR)"),
+                    (id: "profile", long: "profile", value_name: "PROFILE", global: true, help: "Vmux profile name (defaults to VMUX_PROFILE)"),
                 ],
                 commands: [
                     (
                         id: "agent.record.start",
                         name: "start",
-                        about: Some("Start recording the Vmux window"),
-                        tool: Some("record_start"),
+                        about: "Start recording the Vmux window",
+                        tool: "record_start",
                         arguments: [
-                            (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
-                            (id: "gif", long: Some("gif"), flag: true, arg_type: Flag),
-                            (id: "max_secs", long: Some("max-secs"), arg_type: Uint, value_name: Some("SECONDS")),
+                            (id: "target", long: "target", value_name: "PANE_OR_STACK"),
+                            (id: "gif", long: "gif", flag: true, arg_type: Flag),
+                            (id: "max_secs", long: "max-secs", arg_type: Uint, value_name: "SECONDS"),
                         ],
                     ),
                     (
                         id: "agent.record.stop",
                         name: "stop",
-                        about: Some("Stop the active recording and write output files"),
-                        tool: Some("record_stop"),
+                        about: "Stop the active recording and write output files",
+                        tool: "record_stop",
                         arguments: [
-                            (id: "dir", long: Some("dir"), value_name: Some("DIRECTORY"), transform: AbsPath),
-                            (id: "name", long: Some("name"), value_name: Some("BASENAME")),
+                            (id: "dir", long: "dir", value_name: "DIRECTORY", transform: AbsPath),
+                            (id: "name", long: "name", value_name: "BASENAME"),
                         ],
                     ),
                 ],
             ),
         ],
-    )),
+    ),
 )

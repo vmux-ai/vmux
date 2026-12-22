@@ -134,7 +134,7 @@ fn git_route_derives_title_and_least_privilege_permissions_from_feature_manifest
             url,
             vmux_git::event::FileGitBranchesRequest::PERMISSION
         ),
-        "git:// must not receive editor-only permissions excluded from git feature.ron"
+        "git:// must not receive editor-only permissions excluded from git vmux.ron"
     );
     assert!(
         !vmux_api::page::UiPagePermissions::allows_page(

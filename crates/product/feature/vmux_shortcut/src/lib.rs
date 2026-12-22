@@ -6,7 +6,7 @@ pub use input::{PendingPrefix, ShortcutInputPlugin};
 pub use settings::{KeyComboDef, ShortcutBindingConfig, ShortcutDef, ShortcutSettings};
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest("feature.ron")]
+#[vmux_feature::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 #[cfg(feature = "host")]

@@ -438,7 +438,7 @@ mod tests {
         }
         assert!(
             declared_routes.contains("vmux://tasks/"),
-            "feature.ron scan must discover vmux://tasks/"
+            "vmux.ron scan must discover vmux://tasks/"
         );
         let mut with_try = 0usize;
         for item in all_features() {
@@ -460,7 +460,7 @@ mod tests {
                     .unwrap_or_default();
                 assert!(
                     declared_routes.contains(&page_url) || declared_routes.contains(&host_root),
-                    "feature '{}' try_url '{}' is not declared in any crate feature.ron",
+                    "feature '{}' try_url '{}' is not declared in any crate vmux.ron",
                     item.slug,
                     page_url
                 );
@@ -479,6 +479,7 @@ mod tests {
             "vmux_bookmark",
             "vmux_cli",
             "vmux_feature",
+            "vmux_flag",
             "vmux_git",
             "vmux_input",
             "vmux_layout",
@@ -501,7 +502,7 @@ mod tests {
         }
         assert!(
             uncovered.is_empty(),
-            "new feature crate(s) missing `demos:` in src/feature.ron: {uncovered:?}"
+            "new feature crate(s) missing `demos:` in src/vmux.ron: {uncovered:?}"
         );
     }
 

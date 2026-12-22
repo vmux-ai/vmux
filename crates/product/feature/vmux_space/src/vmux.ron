@@ -1,5 +1,5 @@
 (
-    settings: Some((
+    settings: (
         sections: [(
             id: "spaces",
             title: "spaces-title",
@@ -9,18 +9,18 @@
         fields: [
             (
                 path: "spaces.*.startup_url",
-                label: Some("schema-startup-url"),
+                label: "schema-startup-url",
             ),
             (
                 path: "spaces.*.startup_dir",
-                label: Some("schema-startup-directory"),
+                label: "schema-startup-directory",
             ),
             (
                 path: "spaces.*.offline_only",
-                label: Some("schema-space-offline-only"),
+                label: "schema-space-offline-only",
             ),
         ],
-    )),
+    ),
     pages: [
         (
             url: "vmux://spaces/",
@@ -63,7 +63,7 @@
                 name: "select_project",
                 aliases: ["select_workspace", "choose_workspace"],
                 description: r#"Select a project before accessing its files or running project commands. Pass a known path or omit it to open the native project picker rooted at ~/.vmux/projects. Paths inside ~/.vmux/projects are selected immediately. Paths outside it require explicit user approval in the native picker. For a new project, first use request_user_choice to offer a concrete suggested location and Choose existing project; do not ask the user to invent a folder. Use ~/.vmux/projects/<remote-host>/<organization>/<repository> when a remote is known and ~/.vmux/projects/local/<project> otherwise. When creation is selected, use run only to create the empty directory, then call this tool with that path. vmux offers Git initialization and uses the new project root directly without a linked worktree. For a previously existing Git project, call create_worktree immediately before the first mutation. The request returns immediately when user selection is needed: stop the current turn and do not call again while pending. Do not search the user's home directory. Do not call for general questions or self-contained terminal demonstrations."#,
-                group: Some("space"),
+                group: "space",
                 input_schema: (
                     type: Object,
                     properties: {"path": (type: String)},
@@ -72,7 +72,7 @@
             (
                 name: "create_worktree",
                 description: r#"Call immediately before the first edit, write, test, build, or other project mutation, after a Git project is selected. Never call for requests that only read, show, search, or explain existing files. vmux reuses the current linked worktree, accepts a known existing worktree path, automatically uses a single unambiguous existing worktree, or creates a managed worktree when none exists. If multiple existing worktrees are returned as ambiguous, ask the user with request_user_choice to choose an existing path or Create new worktree; call again with path or create=true. Never run git worktree add manually. Returns the absolute worktree path."#,
-                group: Some("space"),
+                group: "space",
                 input_schema: (
                     type: Object,
                     properties: {
@@ -86,7 +86,7 @@
             (
                 name: "list_spaces",
                 description: "List all spaces as a JSON array of { id, name, profile, is_active }. Use the `id` with rename_space / delete_space, or pass `target` to filter to one space.",
-                group: Some("space"),
+                group: "space",
                 input_schema: (
                     type: Object,
                     properties: {"target": (type: String)},
@@ -95,7 +95,7 @@
             (
                 name: "create_space",
                 description: "Create a new space and switch to it. An omitted name is generated automatically.",
-                group: Some("space"),
+                group: "space",
                 input_schema: (
                     type: Object,
                     properties: {"name": (type: String)},
@@ -104,7 +104,7 @@
             (
                 name: "rename_space",
                 description: "Rename a space by stable ID or target. Use list_spaces to discover IDs.",
-                group: Some("space"),
+                group: "space",
                 input_schema: (
                     type: Object,
                     required: ["name"],
@@ -118,7 +118,7 @@
             (
                 name: "delete_space",
                 description: "Delete a space by stable ID or target. Use list_spaces to discover IDs.",
-                group: Some("space"),
+                group: "space",
                 input_schema: (
                     type: Object,
                     properties: {
@@ -164,9 +164,9 @@
                 group: "Layout > Space",
                 hidden: true,
                 shortcuts: [
-                    (shortcut: Direct("ArrowDown"), when: Some("spaces")),
-                    (shortcut: Direct("Ctrl+n"), when: Some("spaces")),
-                    (shortcut: Direct("Ctrl+j"), when: Some("spaces")),
+                    (shortcut: Direct("ArrowDown"), when: "spaces"),
+                    (shortcut: Direct("Ctrl+n"), when: "spaces"),
+                    (shortcut: Direct("Ctrl+j"), when: "spaces"),
                 ],
             ),
             (
@@ -175,9 +175,9 @@
                 group: "Layout > Space",
                 hidden: true,
                 shortcuts: [
-                    (shortcut: Direct("ArrowUp"), when: Some("spaces")),
-                    (shortcut: Direct("Ctrl+p"), when: Some("spaces")),
-                    (shortcut: Direct("Ctrl+k"), when: Some("spaces")),
+                    (shortcut: Direct("ArrowUp"), when: "spaces"),
+                    (shortcut: Direct("Ctrl+p"), when: "spaces"),
+                    (shortcut: Direct("Ctrl+k"), when: "spaces"),
                 ],
             ),
             (
@@ -185,7 +185,7 @@
                 label: "Open Selected Space",
                 group: "Layout > Space",
                 hidden: true,
-                shortcuts: [(shortcut: Direct("Enter"), when: Some("spaces"))],
+                shortcuts: [(shortcut: Direct("Enter"), when: "spaces")],
             ),
             (
                 id: "space_delete",
@@ -193,60 +193,60 @@
                 group: "Layout > Space",
                 hidden: true,
                 shortcuts: [
-                    (shortcut: Direct("Delete"), when: Some("spaces")),
-                    (shortcut: Direct("Backspace"), when: Some("spaces")),
+                    (shortcut: Direct("Delete"), when: "spaces"),
+                    (shortcut: Direct("Backspace"), when: "spaces"),
                 ],
             ),
             (
                 id: "open_in_new_space",
                 label: "Open in New Space",
                 group: "Browser > Open",
-                mcp: Some((
+                mcp: (
                     description: "Open a page in a brand-new Space (top-level profile). Spaces are the highest-level container and each carries its own profile (cookies, identity, theme). Use only when the user explicitly asks for a new profile, a separate identity, or a top-level workspace switch.",
-                    input_schema: Some((
+                    input_schema: (
                         type: Object,
                         properties: {
                             "url": (
                                 type: String,
-                                description: Some("Absolute URL to open in the new Space. If omitted, opens the startup URL."),
+                                description: "Absolute URL to open in the new Space. If omitted, opens the startup URL.",
                             ),
                         },
-                    )),
-                )),
+                    ),
+                ),
             ),
     ],
-    cli: Some((
+    cli: (
         commands: [
             (
                 id: "agent.project",
                 name: "project",
-                about: Some("Select projects and manage isolated worktrees"),
+                about: "Select projects and manage isolated worktrees",
                 subcommand_required: true,
                 arguments: [
-                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
-                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
-                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                    (id: "json", long: "json", flag: true, global: true, help: "Output machine-readable JSON"),
+                    (id: "anchor", long: "anchor", value_name: "PROCESS_ID", global: true, help: "Agent anchor process ID (defaults to VMUX_ANCHOR)"),
+                    (id: "profile", long: "profile", value_name: "PROFILE", global: true, help: "Vmux profile name (defaults to VMUX_PROFILE)"),
                 ],
                 commands: [
                     (
                         id: "agent.project.select",
                         name: "select",
-                        about: Some("Select a project by path or open the native project picker"),
-                        tool: Some("select_project"),
+                        about: "Select a project by path or open the native project picker",
+                        tool: "select_project",
                         arguments: [
-                            (id: "path", index: Some(1), value_name: Some("PATH"), transform: AbsPath),
+                            (id: "path", index: 1, value_name: "PATH", transform: AbsPath),
                         ],
                     ),
                     (
                         id: "agent.project.worktree",
                         name: "worktree",
-                        about: Some("Reuse or create an isolated Git worktree for the current tab"),
-                        tool: Some("create_worktree"),
+                        about: "Reuse or create an isolated Git worktree for the current tab",
+                        tool: "create_worktree",
                         arguments: [
-                            (id: "branch", long: Some("branch"), value_name: Some("BRANCH")),
-                            (id: "path", long: Some("path"), value_name: Some("PATH"), transform: AbsPath),
-                            (id: "task", long: Some("task"), value_name: Some("TASK")),
-                            (id: "create", long: Some("create"), flag: true),
+                            (id: "branch", long: "branch", value_name: "BRANCH"),
+                            (id: "path", long: "path", value_name: "PATH", transform: AbsPath),
+                            (id: "task", long: "task", value_name: "TASK"),
+                            (id: "create", long: "create", flag: true),
                         ],
                     ),
                 ],
@@ -254,52 +254,52 @@
             (
                 id: "agent.space",
                 name: "space",
-                about: Some("Manage Vmux spaces"),
+                about: "Manage Vmux spaces",
                 subcommand_required: true,
                 arguments: [
-                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
-                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
-                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                    (id: "json", long: "json", flag: true, global: true, help: "Output machine-readable JSON"),
+                    (id: "anchor", long: "anchor", value_name: "PROCESS_ID", global: true, help: "Agent anchor process ID (defaults to VMUX_ANCHOR)"),
+                    (id: "profile", long: "profile", value_name: "PROFILE", global: true, help: "Vmux profile name (defaults to VMUX_PROFILE)"),
                 ],
                 commands: [
                     (
                         id: "agent.space.list",
                         name: "list",
-                        about: Some("List all spaces"),
+                        about: "List all spaces",
                         arguments: [
-                            (id: "target", long: Some("target"), short: Some('t'), value_name: Some("TARGET")),
+                            (id: "target", long: "target", short: 't', value_name: "TARGET"),
                         ],
                     ),
                     (
                         id: "agent.space.create",
                         name: "create",
-                        about: Some("Create a new space and switch to it"),
-                        tool: Some("create_space"),
+                        about: "Create a new space and switch to it",
+                        tool: "create_space",
                         arguments: [
-                            (id: "name", index: Some(1), value_name: Some("NAME")),
+                            (id: "name", index: 1, value_name: "NAME"),
                         ],
                     ),
                     (
                         id: "agent.space.rename",
                         name: "rename",
-                        about: Some("Rename a space by ID or -t target"),
+                        about: "Rename a space by ID or -t target",
                         arguments: [
-                            (id: "space_id", index: Some(1), required: true, value_name: Some("SPACE_ID_OR_NAME")),
-                            (id: "name", index: Some(2), value_name: Some("NAME")),
-                            (id: "target", long: Some("target"), short: Some('t'), value_name: Some("TARGET")),
+                            (id: "space_id", index: 1, required: true, value_name: "SPACE_ID_OR_NAME"),
+                            (id: "name", index: 2, value_name: "NAME"),
+                            (id: "target", long: "target", short: 't', value_name: "TARGET"),
                         ],
                     ),
                     (
                         id: "agent.space.delete",
                         name: "delete",
-                        about: Some("Delete a space by ID or -t target"),
+                        about: "Delete a space by ID or -t target",
                         arguments: [
-                            (id: "space_id", index: Some(1), value_name: Some("SPACE_ID")),
-                            (id: "target", long: Some("target"), short: Some('t'), value_name: Some("TARGET")),
+                            (id: "space_id", index: 1, value_name: "SPACE_ID"),
+                            (id: "target", long: "target", short: 't', value_name: "TARGET"),
                         ],
                     ),
                 ],
             ),
         ],
-    )),
+    ),
 )

@@ -13,7 +13,7 @@ pub use settings::{
 pub use tool::FileToolPlugin;
 
 #[cfg(any(feature = "tool", feature = "host"))]
-#[vmux_feature::manifest("feature.ron")]
+#[vmux_feature::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 #[cfg(feature = "host")]

@@ -1,20 +1,20 @@
 (
-    settings: Some((
+    settings: (
         defaults: (
-            shortcuts: Some((
+            shortcuts: (
                 leader: (key: "b", ctrl: true),
                 chord_timeout_ms: 1000,
                 repeat_timeout_ms: 500,
-            )),
+            ),
         ),
         sections: [(
             id: "shortcuts",
             title: "schema-shortcuts",
-            description: Some("schema-shortcuts-detail"),
-            preview: Some((
+            description: "schema-shortcuts-detail",
+            preview: (
                 demo_slug: "command-bar",
                 caption_key: "schema-shortcuts-detail",
-            )),
+            ),
             root_path: "shortcuts",
             order: 40,
         )],
@@ -25,27 +25,27 @@
             ),
             (
                 path: "shortcuts.leader",
-                label: Some("schema-leader"),
-                hint: Some("schema-leader-detail"),
-                widget: Some(LeaderKbd),
+                label: "schema-leader",
+                hint: "schema-leader-detail",
+                widget: LeaderKbd,
             ),
             (
                 path: "shortcuts.chord_timeout_ms",
-                label: Some("schema-chord-timeout"),
-                hint: Some("schema-chord-timeout-detail"),
+                label: "schema-chord-timeout",
+                hint: "schema-chord-timeout-detail",
             ),
             (
                 path: "shortcuts.repeat_timeout_ms",
-                label: Some("schema-repeat-timeout"),
-                hint: Some("schema-repeat-timeout-detail"),
+                label: "schema-repeat-timeout",
+                hint: "schema-repeat-timeout-detail",
             ),
             (
                 path: "shortcuts.bindings",
-                label: Some("schema-bindings"),
-                widget: Some(BindingsList),
+                label: "schema-bindings",
+                widget: BindingsList,
             ),
         ],
-    )),
+    ),
     pages: [
         (
             url: "vmux://shortcuts/",
@@ -54,7 +54,7 @@
             keywords: ["keyboard", "shortcut", "keymap", "cheatsheet"],
             icon: "Keyboard",
             command_bar: true,
-            bookmark: Some(120),
+            bookmark: 120,
             permissions: [
                 "PageAddressPublish",
                 "PageAddressRequest",

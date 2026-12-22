@@ -99,7 +99,7 @@ impl CiPlugin {
         }
     }
 }
-#[vmux_feature::manifest("ci/feature.ron")]
+#[vmux_feature::manifest("ci/vmux.ron")]
 pub(crate) struct Feature;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]

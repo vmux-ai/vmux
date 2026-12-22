@@ -20,7 +20,7 @@ vmux dx test sdk --git
 
 ## Authoring external feature plugins
 
-Enable `vmux_app/manifest` to declare reusable feature plugins with `feature.ron` metadata:
+Enable `vmux_app/manifest` to declare reusable feature plugins with `vmux.ron` metadata:
 
 ```ron
 (

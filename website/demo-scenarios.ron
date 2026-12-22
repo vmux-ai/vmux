@@ -361,7 +361,7 @@
             bookmarks: [],
             steps: [
                 (action: "hold", hold_sec: 1.8),
-                (action: "start_session", prompt: Some("Review src/feature.ron and summarize in short plain bullets how its shortcut command, MCP tool, and /changelog workflow connect."), max_wait_sec: 120.0, hold_sec: 2.2),
+                (action: "start_session", prompt: Some("Review src/vmux.ron and summarize in short plain bullets how its shortcut command, MCP tool, and /changelog workflow connect."), max_wait_sec: 120.0, hold_sec: 2.2),
                 (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "vmux://workflows/", kind: "workflows")], hold_sec: 4.5),
                 (
                     action: "split_beside",
@@ -375,7 +375,7 @@
                     action: "split_beside",
                     mark: true,
                     weights: [1.0, 1.0],
-                    panes: [(url: "file://{workspace}/src/feature.ron", kind: "editor")],
+                    panes: [(url: "file://{workspace}/src/vmux.ron", kind: "editor")],
                     hold_sec: 5.0,
                 ),
             ],

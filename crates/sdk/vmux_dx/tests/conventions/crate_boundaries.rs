@@ -114,7 +114,7 @@ fn mcp_disclosure_loads_meta_tools_declaratively_from_feature_manifest() {
     let violations = audit_declarative_disclosure_source(&source);
     assert!(
         violations.is_empty(),
-        "crates/product/vmux_mcp/src/disclosure.rs must load MCP meta-tool definitions from feature.ron instead of hardcoding inline schemas:\n{}",
+        "crates/product/vmux_mcp/src/disclosure.rs must load MCP meta-tool definitions from vmux.ron instead of hardcoding inline schemas:\n{}",
         violations.join("\n")
     );
 }
@@ -433,14 +433,14 @@ impl<'ast> Visit<'ast> for InlineToolSchemaAudit {
         if is_tool_def {
             if self.in_meta_fn {
                 self.violations.push(
-                    "hardcoded ToolDefinition literal inside meta_tools; load definitions from feature.ron".to_string(),
+                    "hardcoded ToolDefinition literal inside meta_tools; load definitions from vmux.ron".to_string(),
                 );
             }
             let mut finder = InlineJsonSchemaFinder::default();
             finder.visit_expr_struct(expr);
             if finder.found_json_macro {
                 self.violations.push(
-                    "hardcoded ToolDefinition literal with inline json! schema found; declare tool schemas in feature.ron".to_string(),
+                    "hardcoded ToolDefinition literal with inline json! schema found; declare tool schemas in vmux.ron".to_string(),
                 );
             }
         }
@@ -458,13 +458,13 @@ impl<'ast> Visit<'ast> for InlineToolSchemaAudit {
         if self.in_meta_fn {
             if is_json || tokens.contains("json !") || tokens.contains("json!") {
                 self.violations.push(
-                    "inline json! schema inside meta_tools; declare tool schemas in feature.ron"
+                    "inline json! schema inside meta_tools; declare tool schemas in vmux.ron"
                         .to_string(),
                 );
             }
             if tokens.contains("ToolDefinition") {
                 self.violations.push(
-                    "hardcoded ToolDefinition literal inside meta_tools; load definitions from feature.ron"
+                    "hardcoded ToolDefinition literal inside meta_tools; load definitions from vmux.ron"
                         .to_string(),
                 );
             }
@@ -472,7 +472,7 @@ impl<'ast> Visit<'ast> for InlineToolSchemaAudit {
             && (tokens.contains("json !") || tokens.contains("json!"))
         {
             self.violations.push(
-                "hardcoded ToolDefinition literal with inline json! schema found; declare tool schemas in feature.ron"
+                "hardcoded ToolDefinition literal with inline json! schema found; declare tool schemas in vmux.ron"
                     .to_string(),
             );
         }

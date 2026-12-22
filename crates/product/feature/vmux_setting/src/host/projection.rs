@@ -224,8 +224,7 @@ mod projection_tests {
             })
             .init_resource::<Emitted>()
             .add_observer(record_settings_state);
-        let feature =
-            vmux_feature::manifest::FeatureManifest::parse(include_str!("../feature.ron"));
+        let feature = vmux_feature::manifest::FeatureManifest::parse(include_str!("../vmux.ron"));
         let settings = feature
             .settings
             .parse::<SettingsManifest>()
@@ -281,15 +280,15 @@ mod projection_tests {
     #[test]
     fn feature_manifests_spawn_settings_components_and_compose_the_page_schema() {
         let manifests = [
-            include_str!("../feature.ron"),
-            include_str!("../../../vmux_acp/src/feature.ron"),
-            include_str!("../../../vmux_editor/src/feature.ron"),
-            include_str!("../../../vmux_input/src/feature.ron"),
-            include_str!("../../../vmux_layout/src/feature.ron"),
-            include_str!("../../../vmux_shortcut/src/feature.ron"),
-            include_str!("../../../vmux_space/src/feature.ron"),
-            include_str!("../../../vmux_terminal/src/feature.ron"),
-            include_str!("../../../../vmux_browser/src/feature.ron"),
+            include_str!("../vmux.ron"),
+            include_str!("../../../vmux_acp/src/vmux.ron"),
+            include_str!("../../../vmux_editor/src/vmux.ron"),
+            include_str!("../../../vmux_input/src/vmux.ron"),
+            include_str!("../../../vmux_layout/src/vmux.ron"),
+            include_str!("../../../vmux_shortcut/src/vmux.ron"),
+            include_str!("../../../vmux_space/src/vmux.ron"),
+            include_str!("../../../vmux_terminal/src/vmux.ron"),
+            include_str!("../../../../vmux_browser/src/vmux.ron"),
         ];
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), ProjectionPlugin))

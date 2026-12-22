@@ -107,7 +107,7 @@ fn vmux_cli_agent_directory_has_no_manual_feature_routes_or_tool_literals() {
         walk_production_sources(&route_dir, &root, &mut |rel_path, _| {
             let rel = rel_path.to_string_lossy().replace('\\', "/");
             violations.push(format!(
-                "{rel}: manual route module under src/agent/route/ is forbidden; use declarative feature.ron transforms or feature-owned *ToolPlugin CLI systems"
+                "{rel}: manual route module under src/agent/route/ is forbidden; use declarative vmux.ron transforms or feature-owned *ToolPlugin CLI systems"
             ));
         });
     }

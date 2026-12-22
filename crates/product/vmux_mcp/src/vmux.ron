@@ -4,14 +4,14 @@
         (id: "dotfiles", title: "Dotfiles", title_message_id: "tools-provider-dotfiles", route_title: "Dotfiles", route_title_message_id: "tools-provider-dotfiles", short_label: "dotfiles", route: "dotfiles", rank: 50, apply: true),
     ],
     mcp_servers: [
-        (id: "github", name: "GitHub", url: "https://api.githubcopilot.com/mcp/", scopes: [], client_id: Some("Iv23liMdkfVrI8t43v4f"), client_id_env: Some("VMUX_GITHUB_CLIENT_ID"), account_endpoint: Some("https://api.github.com/user"), setup_url: Some("https://github.com/apps/vmux-ai/installations/new")),
+        (id: "github", name: "GitHub", url: "https://api.githubcopilot.com/mcp/", scopes: [], client_id: "Iv23liMdkfVrI8t43v4f", client_id_env: "VMUX_GITHUB_CLIENT_ID", account_endpoint: "https://api.github.com/user", setup_url: "https://github.com/apps/vmux-ai/installations/new"),
         (id: "linear", name: "Linear", url: "https://mcp.linear.app/mcp", scopes: []),
     ],
     pages: [
         (
             url: "vmux://tools/",
             title: "Tools",
-            bookmark: Some(80),
+            bookmark: 80,
             title_message_id: "tools-title",
             keywords: [
                 "packages",
@@ -28,10 +28,10 @@
             icon: "Toolbox",
             command_bar: true,
             manifest: true,
-            placement: Some((
+            placement: (
                 group: "tools",
                 reuse: Group,
-            )),
+            ),
             permissions: [
                 "PageAddressPublish",
                 "PageAddressRequest",
@@ -81,17 +81,17 @@
             name: "vmux_list_tools",
             description: "List available Vmux tools with compact one-line summaries (no full schemas). Filter optionally by group or search query, then call vmux_describe_tools for schemas before invoking.",
             disclosure: eager,
-            group: Some("meta"),
+            group: "meta",
             input_schema: (
                 type: Object,
                 properties: {
                     "group": (
                         type: String,
-                        description: Some("Optional tool group filter (e.g. server or feature group name)."),
+                        description: "Optional tool group filter (e.g. server or feature group name).",
                     ),
                     "query": (
                         type: String,
-                        description: Some("Optional case-insensitive substring filter matching tool name, group, or description."),
+                        description: "Optional case-insensitive substring filter matching tool name, group, or description.",
                     ),
                 },
             ),
@@ -100,7 +100,7 @@
             name: "vmux_describe_tools",
             description: "Return full descriptions and JSON inputSchema definitions for specific Vmux tool names returned by vmux_list_tools.",
             disclosure: eager,
-            group: Some("meta"),
+            group: "meta",
             input_schema: (
                 type: Object,
                 required: ["names"],
@@ -108,8 +108,8 @@
                     "names": (
                         type: Array,
                         items: (type: String),
-                        min_items: Some(1),
-                        description: Some("Tool names to inspect."),
+                        min_items: 1,
+                        description: "Tool names to inspect.",
                     ),
                 },
             ),
@@ -118,19 +118,19 @@
             name: "vmux_call_tool",
             description: "Invoke any Vmux tool by name with its JSON arguments. Use vmux_list_tools and vmux_describe_tools first to discover tool names and required parameters.",
             disclosure: eager,
-            group: Some("meta"),
+            group: "meta",
             input_schema: (
                 type: Object,
                 required: ["name"],
                 properties: {
                     "name": (
                         type: String,
-                        description: Some("Name of the Vmux tool to invoke."),
+                        description: "Name of the Vmux tool to invoke.",
                     ),
                     "arguments": (
                         type: Object,
                         additional_properties: true,
-                        description: Some("JSON object of arguments for the target tool."),
+                        description: "JSON object of arguments for the target tool.",
                     ),
                 },
             ),
@@ -154,39 +154,39 @@
             ),
         ),
     ],
-    cli: Some((
+    cli: (
         commands: [
             (
                 id: "mcp",
                 name: "mcp",
-                about: Some("Run the vmux MCP server over stdio"),
+                about: "Run the vmux MCP server over stdio",
                 arguments: [
-                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID")),
-                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE")),
-                    (id: "cwd", long: Some("cwd"), value_name: Some("DIR")),
-                    (id: "servers", long: Some("servers"), value_name: Some("SERVERS")),
-                    (id: "external_only", long: Some("external-only"), flag: true),
-                    (id: "acp_session", long: Some("acp-session"), flag: true),
-                    (id: "acp_terminals", long: Some("acp-terminals"), flag: true),
-                    (id: "full_tools", long: Some("full-tools"), flag: true),
+                    (id: "anchor", long: "anchor", value_name: "PROCESS_ID"),
+                    (id: "profile", long: "profile", value_name: "PROFILE"),
+                    (id: "cwd", long: "cwd", value_name: "DIR"),
+                    (id: "servers", long: "servers", value_name: "SERVERS"),
+                    (id: "external_only", long: "external-only", flag: true),
+                    (id: "acp_session", long: "acp-session", flag: true),
+                    (id: "acp_terminals", long: "acp-terminals", flag: true),
+                    (id: "full_tools", long: "full-tools", flag: true),
                     (
                         id: "run_timeout_secs",
-                        long: Some("run-timeout-secs"),
-                        value_name: Some("SECONDS"),
-                        default: Some("50"),
+                        long: "run-timeout-secs",
+                        value_name: "SECONDS",
+                        default: "50",
                     ),
                     (
                         id: "shell",
-                        long: Some("shell"),
-                        value_name: Some("SHELL"),
-                        default: Some(""),
+                        long: "shell",
+                        value_name: "SHELL",
+                        default: "",
                     ),
                 ],
             ),
             (
                 id: "tool",
                 name: "tools",
-                about: Some("Manage vmux tools and dotfiles"),
+                about: "Manage vmux tools and dotfiles",
                 subcommand_required: true,
                 commands: [
                     (id: "tool.status", name: "status"),
@@ -194,97 +194,97 @@
                     (
                         id: "tool.mcp",
                         name: "mcp",
-                        about: Some("Manage unified MCP server configuration"),
+                        about: "Manage unified MCP server configuration",
                         subcommand_required: true,
                         commands: [
                             (
                                 id: "tool.mcp.list",
                                 name: "list",
                                 arguments: [
-                                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY")),
+                                    (id: "cwd", long: "cwd", value_name: "DIRECTORY"),
                                 ],
                             ),
                             (
                                 id: "tool.mcp.add",
                                 name: "add",
                                 arguments: [
-                                    (id: "id", index: Some(1), required: true, value_name: Some("ID")),
-                                    (id: "command", long: Some("command"), value_name: Some("COMMAND")),
-                                    (id: "args", long: Some("args"), value_name: Some("ARGS")),
-                                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY")),
-                                    (id: "url", long: Some("url"), value_name: Some("URL")),
-                                    (id: "transport", long: Some("transport"), value_name: Some("TRANSPORT")),
-                                    (id: "bearer_env", long: Some("bearer-env"), value_name: Some("ENV_VAR")),
-                                    (id: "oauth", long: Some("oauth"), flag: true),
-                                    (id: "scopes", long: Some("scopes"), value_name: Some("SCOPES")),
-                                    (id: "project", long: Some("project"), value_name: Some("DIRECTORY")),
-                                    (id: "local", long: Some("local"), value_name: Some("DIRECTORY")),
+                                    (id: "id", index: 1, required: true, value_name: "ID"),
+                                    (id: "command", long: "command", value_name: "COMMAND"),
+                                    (id: "args", long: "args", value_name: "ARGS"),
+                                    (id: "cwd", long: "cwd", value_name: "DIRECTORY"),
+                                    (id: "url", long: "url", value_name: "URL"),
+                                    (id: "transport", long: "transport", value_name: "TRANSPORT"),
+                                    (id: "bearer_env", long: "bearer-env", value_name: "ENV_VAR"),
+                                    (id: "oauth", long: "oauth", flag: true),
+                                    (id: "scopes", long: "scopes", value_name: "SCOPES"),
+                                    (id: "project", long: "project", value_name: "DIRECTORY"),
+                                    (id: "local", long: "local", value_name: "DIRECTORY"),
                                 ],
                             ),
                             (
                                 id: "tool.mcp.remove",
                                 name: "remove",
                                 arguments: [
-                                    (id: "id", index: Some(1), required: true, value_name: Some("ID")),
-                                    (id: "project", long: Some("project"), value_name: Some("DIRECTORY")),
-                                    (id: "local", long: Some("local"), value_name: Some("DIRECTORY")),
+                                    (id: "id", index: 1, required: true, value_name: "ID"),
+                                    (id: "project", long: "project", value_name: "DIRECTORY"),
+                                    (id: "local", long: "local", value_name: "DIRECTORY"),
                                 ],
                             ),
                             (
                                 id: "tool.mcp.enable",
                                 name: "enable",
                                 arguments: [
-                                    (id: "id", index: Some(1), required: true, value_name: Some("ID")),
-                                    (id: "project", long: Some("project"), value_name: Some("DIRECTORY")),
-                                    (id: "local", long: Some("local"), value_name: Some("DIRECTORY")),
+                                    (id: "id", index: 1, required: true, value_name: "ID"),
+                                    (id: "project", long: "project", value_name: "DIRECTORY"),
+                                    (id: "local", long: "local", value_name: "DIRECTORY"),
                                 ],
                             ),
                             (
                                 id: "tool.mcp.disable",
                                 name: "disable",
                                 arguments: [
-                                    (id: "id", index: Some(1), required: true, value_name: Some("ID")),
-                                    (id: "project", long: Some("project"), value_name: Some("DIRECTORY")),
-                                    (id: "local", long: Some("local"), value_name: Some("DIRECTORY")),
+                                    (id: "id", index: 1, required: true, value_name: "ID"),
+                                    (id: "project", long: "project", value_name: "DIRECTORY"),
+                                    (id: "local", long: "local", value_name: "DIRECTORY"),
                                 ],
                             ),
                             (
                                 id: "tool.mcp.trust",
                                 name: "trust",
                                 arguments: [
-                                    (id: "id", index: Some(1), required: true, value_name: Some("ID")),
-                                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY")),
+                                    (id: "id", index: 1, required: true, value_name: "ID"),
+                                    (id: "cwd", long: "cwd", value_name: "DIRECTORY"),
                                 ],
                             ),
                             (
                                 id: "tool.mcp.auth",
                                 name: "auth",
                                 arguments: [
-                                    (id: "id", index: Some(1), required: true, value_name: Some("ID")),
-                                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY")),
+                                    (id: "id", index: 1, required: true, value_name: "ID"),
+                                    (id: "cwd", long: "cwd", value_name: "DIRECTORY"),
                                 ],
                             ),
                             (
                                 id: "tool.mcp.logout",
                                 name: "logout",
                                 arguments: [
-                                    (id: "id", index: Some(1), required: true, value_name: Some("ID")),
+                                    (id: "id", index: 1, required: true, value_name: "ID"),
                                 ],
                             ),
                             (
                                 id: "tool.mcp.doctor",
                                 name: "doctor",
                                 arguments: [
-                                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY"), help: Some("Project directory used to resolve project-scoped MCP overrides")),
+                                    (id: "cwd", long: "cwd", value_name: "DIRECTORY", help: "Project directory used to resolve project-scoped MCP overrides"),
                                 ],
                             ),
                             (
                                 id: "tool.mcp.sync",
                                 name: "sync",
                                 arguments: [
-                                    (id: "agent", long: Some("agent"), required: true, value_name: Some("AGENT"), help: Some("Target ACP agent config to sync (claude, codex, gemini, vibe)")),
-                                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY"), help: Some("Project directory used to resolve project-scoped MCP overrides")),
-                                    (id: "dry_run", long: Some("dry-run"), flag: true, help: Some("Print rendered agent MCP config without writing to disk")),
+                                    (id: "agent", long: "agent", required: true, value_name: "AGENT", help: "Target ACP agent config to sync (claude, codex, gemini, vibe)"),
+                                    (id: "cwd", long: "cwd", value_name: "DIRECTORY", help: "Project directory used to resolve project-scoped MCP overrides"),
+                                    (id: "dry_run", long: "dry-run", flag: true, help: "Print rendered agent MCP config without writing to disk"),
                                 ],
                             ),
                         ],
@@ -298,21 +298,21 @@
                                 id: "tool.import.homebrew",
                                 name: "homebrew",
                                 arguments: [
-                                    (id: "path", index: Some(1), required: true, value_name: Some("BREWFILE")),
+                                    (id: "path", index: 1, required: true, value_name: "BREWFILE"),
                                 ],
                             ),
                             (
                                 id: "tool.import.npm",
                                 name: "npm",
                                 arguments: [
-                                    (id: "path", index: Some(1), required: true, value_name: Some("PACKAGE_JSON")),
+                                    (id: "path", index: 1, required: true, value_name: "PACKAGE_JSON"),
                                 ],
                             ),
                             (
                                 id: "tool.import.dotfiles",
                                 name: "dotfiles",
                                 arguments: [
-                                    (id: "path", index: Some(1), value_name: Some("DIRECTORY")),
+                                    (id: "path", index: 1, value_name: "DIRECTORY"),
                                 ],
                             ),
                         ],
@@ -321,15 +321,15 @@
                         id: "tool.adopt",
                         name: "adopt",
                         arguments: [
-                            (id: "path", index: Some(1), required: true, value_name: Some("PATH")),
-                            (id: "package", long: Some("package"), required: true, value_name: Some("PACKAGE")),
+                            (id: "path", index: 1, required: true, value_name: "PATH"),
+                            (id: "package", long: "package", required: true, value_name: "PACKAGE"),
                         ],
                     ),
                     (
                         id: "tool.unlink",
                         name: "unlink",
                         arguments: [
-                            (id: "package", index: Some(1), required: true, value_name: Some("PACKAGE")),
+                            (id: "package", index: 1, required: true, value_name: "PACKAGE"),
                         ],
                     ),
                 ],
@@ -337,15 +337,15 @@
             (
                 id: "mcp.proxy",
                 name: "mcp-proxy",
-                about: Some("Bridge an MCP server over stdio with Vmux auth and transport translation"),
+                about: "Bridge an MCP server over stdio with Vmux auth and transport translation",
                 arguments: [
-                    (id: "server", long: Some("server"), required: true, value_name: Some("SERVER_ID")),
-                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE")),
-                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY")),
+                    (id: "server", long: "server", required: true, value_name: "SERVER_ID"),
+                    (id: "profile", long: "profile", value_name: "PROFILE"),
+                    (id: "cwd", long: "cwd", value_name: "DIRECTORY"),
                 ],
             ),
         ],
-    )),
+    ),
     demos: [
         (
             slug: "connectors",

@@ -11,7 +11,7 @@ pub use host::{launchd, sm_app_service};
 pub use vmux_api::service as event;
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest("feature.ron")]
+#[vmux_feature::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 pub mod remote;

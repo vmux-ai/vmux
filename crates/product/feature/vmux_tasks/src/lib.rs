@@ -15,7 +15,7 @@ pub(crate) struct Feature;
 
 #[cfg(feature = "host")]
 impl vmux_feature::manifest::FeatureManifestSource for Feature {
-    const SOURCE: &'static str = include_str!("feature.ron");
+    const SOURCE: &'static str = include_str!("vmux.ron");
 }
 
 #[derive(

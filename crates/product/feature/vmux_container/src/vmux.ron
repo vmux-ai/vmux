@@ -4,11 +4,11 @@
         url: "vmux://vm/",
         title: "VM",
         title_message_id: "container-vm",
-        bookmark: Some(135),
+        bookmark: 135,
         icon: "Computer",
         keywords: ["containers", "docker", "linux", "vm", "engine"],
         command_bar: true,
-        placement: Some((group: "vm", reuse: Group)),
+        placement: (group: "vm", reuse: Group),
         permissions: [
             "PageAddressPublish", "PageAddressRequest", "PageAddressUiState", "PageReady", "ThemeUiState", "OpenRequest",
             "ContainerUiState", "ContainerLogFilterUiState", "ContainerLogFilterRequest", "ContainerStartRequest", "ContainerStopRequest", "ContainerLogsRequest",
@@ -22,7 +22,7 @@
         icon: "Docker",
         keywords: ["docker", "engine"],
         command_bar: true,
-        placement: Some((group: "vm", reuse: Group)),
+        placement: (group: "vm", reuse: Group),
         permissions: [
             "PageAddressPublish", "PageAddressRequest", "PageAddressUiState", "PageReady", "ThemeUiState", "OpenRequest",
             "ContainerUiState", "ContainerLogFilterUiState", "ContainerLogFilterRequest", "ContainerStartRequest", "ContainerStopRequest", "ContainerLogsRequest",
@@ -37,7 +37,7 @@
         icon: "Containers",
         keywords: ["containers", "compose"],
         command_bar: true,
-        placement: Some((group: "vm", reuse: Group)),
+        placement: (group: "vm", reuse: Group),
         permissions: [
             "PageAddressPublish", "PageAddressRequest", "PageAddressUiState", "PageReady", "ThemeUiState", "OpenRequest", "PromptRequest",
             "ContainerUiState", "ContainerLogFilterUiState", "ContainerLogFilterRequest", "ContainerStartRequest", "ContainerStopRequest", "ContainerLogsRequest",
@@ -70,33 +70,33 @@
             "SqlExplorerUiState", "SqlExplorerDraftRequest", "SqlExplorerRunRequest",
         ],
     )],
-    cli: Some((commands: [(
+    cli: (commands: [(
         id: "container",
         name: "container",
-        about: Some("Manage the Vmux Linux VM and Docker engine"),
+        about: "Manage the Vmux Linux VM and Docker engine",
         subcommand_required: true,
         commands: [
             (
                 id: "container.start",
                 name: "start",
                 arguments: [
-                    (id: "data", long: Some("data"), value_name: Some("DIRECTORY")),
-                    (id: "shared", long: Some("shared"), value_name: Some("DIRECTORY")),
-                    (id: "cpus", long: Some("cpus"), value_name: Some("COUNT")),
-                    (id: "memory", long: Some("memory"), value_name: Some("MIB")),
+                    (id: "data", long: "data", value_name: "DIRECTORY"),
+                    (id: "shared", long: "shared", value_name: "DIRECTORY"),
+                    (id: "cpus", long: "cpus", value_name: "COUNT"),
+                    (id: "memory", long: "memory", value_name: "MIB"),
                 ],
             ),
             (id: "container.stop", name: "stop", arguments: [
-                (id: "data", long: Some("data"), value_name: Some("DIRECTORY")),
+                (id: "data", long: "data", value_name: "DIRECTORY"),
             ]),
             (id: "container.status", name: "status", arguments: [
-                (id: "data", long: Some("data"), value_name: Some("DIRECTORY")),
+                (id: "data", long: "data", value_name: "DIRECTORY"),
             ]),
             (id: "container.logs", name: "logs", arguments: [
-                (id: "data", long: Some("data"), value_name: Some("DIRECTORY")),
+                (id: "data", long: "data", value_name: "DIRECTORY"),
             ]),
         ],
-    )])),
+    )]),
     workflows: [
         (
             id: "container_inspect_logs",

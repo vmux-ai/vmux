@@ -213,7 +213,7 @@ fn bundled_tool_definitions() -> Vec<vmux_tool::ToolDefinition> {
         let mut entries = std::fs::read_dir(crates_dir.join(group))
             .unwrap()
             .flatten()
-            .map(|entry| entry.path().join("src/feature.ron"))
+            .map(|entry| entry.path().join("src/vmux.ron"))
             .filter(|path| path.is_file())
             .collect::<Vec<_>>();
         entries.sort();

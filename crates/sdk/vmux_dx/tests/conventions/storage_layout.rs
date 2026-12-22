@@ -1,11 +1,65 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use quote::ToTokens;
 use syn::visit::{self, Visit};
 use syn::{Attribute, Expr, ExprMethodCall, Item, Lit, LitStr};
+use vmux_feature::manifest::FeatureManifest;
 
 use super::Workspace;
+
+#[test]
+fn manifest_files_use_vmux_ron_exclusively() {
+    let root = Workspace::current().0;
+    let output = Command::new("git")
+        .args(["ls-files", "*feature.ron", "*vmux.ron"])
+        .current_dir(&root)
+        .output()
+        .expect("git ls-files manifest inventory");
+    assert!(
+        output.status.success(),
+        "git ls-files failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut legacy_feature_rons = Vec::new();
+    let mut vmux_rons = Vec::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let path = Path::new(trimmed);
+        match path.file_name().and_then(|name| name.to_str()) {
+            Some("feature.ron") => legacy_feature_rons.push(trimmed.to_string()),
+            Some("vmux.ron") => vmux_rons.push(PathBuf::from(trimmed)),
+            _ => {}
+        }
+    }
+    assert!(
+        legacy_feature_rons.is_empty(),
+        "tracked feature.ron files are forbidden; rename to vmux.ron:\n{}",
+        legacy_feature_rons.join("\n")
+    );
+    assert!(
+        vmux_rons.len() >= 30,
+        "expected >= 30 tracked vmux.ron manifests, found {}",
+        vmux_rons.len()
+    );
+    let mut parse_errors = Vec::new();
+    for relative in &vmux_rons {
+        let full = root.join(relative);
+        let source = std::fs::read_to_string(&full)
+            .unwrap_or_else(|error| panic!("read {}: {error}", relative.display()));
+        if let Err(error) = FeatureManifest::try_parse(&source) {
+            parse_errors.push(format!("{}: {error}", relative.display()));
+        }
+    }
+    assert!(
+        parse_errors.is_empty(),
+        "every tracked vmux.ron manifest must parse cleanly:\n{}",
+        parse_errors.join("\n")
+    );
+}
 
 const ALLOWED_EXTERNAL_OR_FRAMEWORK_TOML: &[&str] = &[
     "Cargo.toml",

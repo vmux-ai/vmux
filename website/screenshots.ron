@@ -89,7 +89,7 @@
             pages: [],
             conversation: Some((
                 agent: Random,
-                prompt: "Start from the Start page, open crates/sdk/vmux_dx/src/feature.ron in Code, explain how custom slash workflows and MCP tools are declared, and run cargo test -p vmux_capture in Terminal beside this conversation.",
+                prompt: "Start from the Start page, open crates/sdk/vmux_dx/src/vmux.ron in Code, explain how custom slash workflows and MCP tools are declared, and run cargo test -p vmux_capture in Terminal beside this conversation.",
                 capture_on: Complete,
                 timeout_ms: 120000,
             )),

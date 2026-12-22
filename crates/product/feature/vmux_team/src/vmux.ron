@@ -39,7 +39,7 @@
             (
                 name: "rename_profile",
                 description: "Rename the active profile display name without changing its storage.",
-                group: Some("team"),
+                group: "team",
                 input_schema: (
                     type: Object,
                     required: ["name"],
@@ -47,30 +47,30 @@
                 ),
             ),
     ],
-    cli: Some((
+    cli: (
         commands: [
             (
                 id: "agent.profile",
                 name: "profile",
-                about: Some("Manage the active Vmux profile"),
+                about: "Manage the active Vmux profile",
                 subcommand_required: true,
                 arguments: [
-                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
-                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
-                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                    (id: "json", long: "json", flag: true, global: true, help: "Output machine-readable JSON"),
+                    (id: "anchor", long: "anchor", value_name: "PROCESS_ID", global: true, help: "Agent anchor process ID (defaults to VMUX_ANCHOR)"),
+                    (id: "profile", long: "profile", value_name: "PROFILE", global: true, help: "Vmux profile name (defaults to VMUX_PROFILE)"),
                 ],
                 commands: [
                     (
                         id: "agent.profile.rename",
                         name: "rename",
-                        about: Some("Rename the active profile display name"),
-                        tool: Some("rename_profile"),
+                        about: "Rename the active profile display name",
+                        tool: "rename_profile",
                         arguments: [
-                            (id: "name", index: Some(1), required: true, value_name: Some("NAME")),
+                            (id: "name", index: 1, required: true, value_name: "NAME"),
                         ],
                     ),
                 ],
             ),
         ],
-    )),
+    ),
 )

@@ -222,10 +222,13 @@ struct FeatureRonChapter {
 }
 
 static CATALOG: LazyLock<DemoCatalog> = LazyLock::new(|| {
-    let mut catalog: DemoCatalog =
-        ron::from_str(include_str!("../demos.ron")).expect("valid website/demos.ron manifest");
+    let ron_options = ron::Options::default()
+        .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+    let mut catalog: DemoCatalog = ron_options
+        .from_str(include_str!("../demos.ron"))
+        .expect("valid website/demos.ron manifest");
     for (crate_name, raw) in crate::generated::FEATURE_RON_DEMOS_SOURCES {
-        let Ok(partial) = ron::from_str::<FeatureRonPartial>(raw) else {
+        let Ok(partial) = ron_options.from_str::<FeatureRonPartial>(raw) else {
             continue;
         };
         for demo in partial.demos {
@@ -688,15 +691,17 @@ mod tests {
     fn build_script_discovers_feature_ron_demos_and_merges_them_into_catalog() {
         assert!(
             !crate::generated::FEATURE_RON_DEMOS_SOURCES.is_empty(),
-            "website/build.rs must discover crates/**/src/feature.ron demos"
+            "website/build.rs must discover crates/**/src/vmux.ron demos"
         );
         let data = catalog();
+        let ron_options = ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
         for (_, raw) in crate::generated::FEATURE_RON_DEMOS_SOURCES {
-            if let Ok(partial) = ron::from_str::<FeatureRonPartial>(raw) {
+            if let Ok(partial) = ron_options.from_str::<FeatureRonPartial>(raw) {
                 for demo in partial.demos {
                     assert!(
                         data.find(&demo.slug).is_some(),
-                        "feature.ron demo '{}' must be merged into website catalog",
+                        "vmux.ron demo '{}' must be merged into website catalog",
                         demo.slug
                     );
                 }
