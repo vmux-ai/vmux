@@ -18,6 +18,7 @@ use events::HudEventsPlugin;
 use inspect::InspectCockpit;
 use live::HudLivePlugin;
 use progress::HudProgressPlugin;
+use results::HudResultsPlugin;
 use terminal::{LiveWriter, RawTerminalSession, TerminalProbe};
 
 mod cockpit;
@@ -27,6 +28,7 @@ mod inspect;
 mod live;
 mod progress;
 pub(crate) mod progress_feed;
+mod results;
 pub(crate) mod terminal;
 #[cfg(test)]
 mod tests;
@@ -58,6 +60,7 @@ impl bevy_app::Plugin for TuiPlugin {
             HudEventsPlugin,
             HudProgressPlugin,
             HudLivePlugin,
+            HudResultsPlugin,
             JobPlugin::<Task<InspectCockpit>>::default(),
         ))
         .configure_sets(
@@ -86,6 +89,7 @@ impl bevy_app::Plugin for TuiPlugin {
                     PresentSet::Events,
                     PresentSet::Steps,
                     PresentSet::Live,
+                    PresentSet::Results,
                 )
                     .chain()
                     .in_set(TuiSet::Present),
@@ -109,6 +113,7 @@ pub(super) enum PresentSet {
     Events,
     Steps,
     Live,
+    Results,
 }
 
 #[derive(Resource)]

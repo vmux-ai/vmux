@@ -60,8 +60,8 @@ pub(crate) struct FrameOverlays<'a> {
     pub(crate) space_picker: Option<&'a SpacePickerModal>,
     pub(crate) command_prompt: Option<&'a CommandPromptModal>,
     pub(crate) copy_mode_prompt: Option<&'a TuiCopyModePrompt>,
-    pub(crate) buffer_picker: Option<(&'a PasteBufferPickerModal, &'a [PasteBufferRow])>,
-    pub(crate) settings_modal: Option<(&'a SettingsModal, &'a SettingsUiState)>,
+    pub(crate) buffer_picker: Option<(&'a PasteBufferPickerModal, Vec<PasteBufferRow>)>,
+    pub(crate) settings_modal: Option<(&'a SettingsModal, SettingsUiState)>,
     pub(crate) navigator: Option<&'a FileNavigator>,
     pub(crate) power: FramePowerOverlays,
 }
@@ -94,13 +94,13 @@ impl FrameOverlays<'_> {
             SpaceSwitcherCanvas { out, theme }.draw(ws, ui, picker);
         }
         self.power.draw(out, ws, panes, theme);
-        if let Some((modal, settings_ui)) = self.settings_modal {
+        if let Some((modal, settings_ui)) = &self.settings_modal {
             SettingsCanvas { out, theme }.draw(modal, ws, settings_ui, hits);
         }
         if let Some(nav) = self.navigator {
             NavigatorCanvas { out, ws, theme }.draw(nav, hits);
         }
-        if let Some((picker, buffers)) = self.buffer_picker {
+        if let Some((picker, buffers)) = &self.buffer_picker {
             BufferPickerRenderer {
                 selected: picker.selected,
                 buffers,

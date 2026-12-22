@@ -1,5 +1,4 @@
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
@@ -11,17 +10,13 @@ use vmux_job::JobWake;
 use crate::platform::{DxPlatform, Host};
 use crate::tui_render::live_expanded::ExpandedLiveView;
 use crate::tui_render::progress::{LiveBoxRenderer, LiveStepRow, LiveStepState};
-use crate::tui_render::{
-    CleanPrompt, Cockpit, CockpitInput, CompactPath, ErrorHint, PromptRenderer, SummaryRenderer,
-    TerminalMode,
-};
-use crate::{Artifact, Completed, Predecessor, Predecessors, Running, Step};
+use crate::tui_render::{CleanPrompt, Cockpit, CockpitInput, CompactPath, TerminalMode};
+use crate::{Completed, Predecessor, Predecessors, Running, Step};
 
-use super::progress::StepCounter;
 use super::progress_feed::ProgressFeed;
 use super::{
-    Hud, HudSession, LiveOutput, LockWaitTiming, PassthroughStep, PresentSet, ResultOperations,
-    ResultPresented, StepTiming, TerminalControl,
+    Hud, HudSession, LiveOutput, LockWaitTiming, PassthroughStep, PresentSet, StepTiming,
+    TerminalControl,
 };
 
 pub(super) struct HudLivePlugin;
@@ -30,87 +25,95 @@ impl bevy_app::Plugin for HudLivePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (poll_input, render, present_results)
-                .chain()
-                .in_set(PresentSet::Live),
+            (poll_input, render).chain().in_set(PresentSet::Live),
         );
     }
 }
 
-type ActiveSteps<'w, 's> = Query<
+type PollSteps<'w, 's> = Query<
     'w,
     's,
-    (Entity, &'static Name, &'static ChildOf, &'static StepTiming),
-    (With<Step>, With<Running>, Without<PassthroughStep>),
+    (
+        &'static ChildOf,
+        Has<Running>,
+        Has<StepTiming>,
+        Has<Completed>,
+    ),
+    (With<Step>, Without<PassthroughStep>),
 >;
 
-type PendingSteps<'w, 's> =
-    Query<'w, 's, &'static ChildOf, (With<Step>, Without<Completed>, Without<PassthroughStep>)>;
+type BlockingModals<'w, 's> = Query<'w, 's, (), Or<(With<Cockpit>, With<CleanPrompt>)>>;
 
 type AllSteps<'w, 's> = Query<
     'w,
     's,
     (
         Entity,
-        &'static Name,
+        Option<&'static Name>,
         &'static ChildOf,
         Option<&'static Predecessor>,
         Option<&'static Predecessors>,
         Has<Running>,
         Has<Completed>,
-        &'static OperationState,
+        Has<PassthroughStep>,
+        Option<&'static OperationState>,
         Option<&'static StepTiming>,
     ),
     With<Step>,
 >;
 
-#[allow(clippy::too_many_arguments)]
 fn poll_input(
-    active_steps: ActiveSteps,
-    pending_steps: PendingSteps,
-    cockpits: Query<(), With<Cockpit>>,
-    prompts: Query<(), With<CleanPrompt>>,
+    steps: PollSteps,
+    modals: BlockingModals,
     sessions: Query<(Entity, &HudSession), Without<vmux_ecs::cli::CliResult>>,
     mode: Res<TerminalMode>,
-    mut hud: ResMut<Hud>,
-    mut output: LiveOutput,
+    mut target: LiveTarget,
     mut session: TerminalControl,
-    wake: Res<JobWake>,
 ) {
-    if !mode.interactive || !cockpits.is_empty() || !prompts.is_empty() {
+    if !mode.interactive || !modals.is_empty() {
         return;
     }
-    let active_root = active_steps
-        .iter()
-        .next()
-        .map(|(_, _, p, _)| p.parent())
-        .or_else(|| pending_steps.iter().next().map(ChildOf::parent));
-    let has_live = !hud.active_passthrough
-        && (hud.active_lock.is_some()
-            || hud.bootstrap_compile.is_some()
+    let mut running_root = None;
+    let mut pending_root = None;
+    for (parent, running, has_timing, completed) in &steps {
+        if running && has_timing && running_root.is_none() {
+            running_root = Some(parent.parent());
+            break;
+        }
+        if !completed && pending_root.is_none() {
+            pending_root = Some(parent.parent());
+        }
+    }
+    let active_root = running_root.or(pending_root);
+    let has_live = !target.hud.active_passthrough
+        && (target.hud.active_lock.is_some()
+            || target.hud.bootstrap_compile.is_some()
             || active_root.is_some()
-            || (hud.expanded && !sessions.is_empty()));
+            || (target.hud.expanded && !sessions.is_empty()));
     let silent = active_root
         .and_then(|root| sessions.get(root).ok())
         .or_else(|| sessions.iter().next())
         .is_some_and(|(_, s)| s.silent);
     if !has_live || silent {
-        if hud.live_session_active {
+        if target.hud.live_session_active {
             session.deactivate();
-            (hud.live_session_active, hud.expanded) = (false, false);
+            (target.hud.live_session_active, target.hud.expanded) = (false, false);
         }
         return;
     }
     if cfg!(test) {
         return;
     }
-    if session.ensure_active(hud.expanded, wake.0.clone()).is_err() {
-        hud.live_session_active = false;
-        hud.expanded = false;
+    if session
+        .ensure_active(target.hud.expanded, target.wake.0.clone())
+        .is_err()
+    {
+        target.hud.live_session_active = false;
+        target.hud.expanded = false;
         return;
     }
-    output.stop_ticker();
-    hud.live_session_active = true;
+    target.output.stop_ticker();
+    target.hud.live_session_active = true;
     let Ok(polled) = session.poll_keys() else {
         return;
     };
@@ -126,8 +129,8 @@ fn poll_input(
         .saturating_sub(visible);
     let key_controller = LiveKeyController(max_scroll);
     for input in polled {
-        if let Some(alt_screen) = key_controller.apply(input, &mut hud) {
-            let _ = session.ensure_active(alt_screen, wake.0.clone());
+        if let Some(alt_screen) = key_controller.apply(input, &mut target.hud) {
+            let _ = session.ensure_active(alt_screen, target.wake.0.clone());
         }
     }
 }
@@ -197,24 +200,16 @@ impl LiveKeyController {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn render(
-    active_steps: ActiveSteps,
     step_rows: StepOrderCollector,
-    counter: StepCounter,
     pending_locks: Query<(), With<LockWaitTiming>>,
-    cockpits: Query<(), With<Cockpit>>,
-    prompts: Query<(), With<CleanPrompt>>,
+    modals: BlockingModals,
     sessions: Query<(Entity, &HudSession)>,
     mode: Res<TerminalMode>,
     mut target: LiveTarget,
     mut session: TerminalControl,
 ) {
-    if !mode.interactive
-        || target.hud.active_passthrough
-        || !cockpits.is_empty()
-        || !prompts.is_empty()
-    {
+    if !mode.interactive || target.hud.active_passthrough || !modals.is_empty() {
         return;
     }
     if target.hud.last_tick.elapsed() >= Duration::from_millis(150) {
@@ -222,10 +217,7 @@ fn render(
         target.hud.last_tick = Instant::now();
     }
     let first_session = sessions.iter().next().map(|(entity, _)| entity);
-    let first_active_root = active_steps
-        .iter()
-        .next()
-        .map(|(_, _, parent, _)| parent.parent());
+    let first_active_root = step_rows.first_active_root();
     let (root_opt, active_banner) =
         target.resolve(first_active_root, pending_locks.is_empty(), first_session);
     if root_opt.is_none() && active_banner.is_none() {
@@ -235,7 +227,7 @@ fn render(
     if hud_session.is_some_and(|s| s.silent) {
         return;
     }
-    let (done, total) = root_opt.map_or((0, 0), |root| counter.counts(root));
+    let (done, total) = root_opt.map_or((0, 0), |root| step_rows.counts(root));
     let steps_vec = step_rows.collect(root_opt);
     let (cols, rows) = Host::terminal_size();
     let rmode = TerminalMode {
@@ -371,6 +363,29 @@ struct StepOrderCollector<'w, 's> {
 }
 
 impl StepOrderCollector<'_, '_> {
+    fn first_active_root(&self) -> Option<Entity> {
+        self.all_steps.iter().find_map(
+            |(_, name, parent, _, _, running, _, passthrough, _, timing)| {
+                (name.is_some() && running && !passthrough && timing.is_some())
+                    .then_some(parent.parent())
+            },
+        )
+    }
+
+    fn counts(&self, root: Entity) -> (usize, usize) {
+        let mut done = 0usize;
+        let mut total = 0usize;
+        for (_, _, parent, _, _, _, completed, _, _, _) in &self.all_steps {
+            if parent.parent() == root {
+                total += 1;
+                if completed {
+                    done += 1;
+                }
+            }
+        }
+        (done, total)
+    }
+
     fn collect(&self, root: Option<Entity>) -> Vec<LiveStepRow> {
         let Some(root) = root else {
             return Vec::new();
@@ -379,12 +394,15 @@ impl StepOrderCollector<'_, '_> {
         let mut indegree: HashMap<Entity, usize> = HashMap::new();
         let mut dependents: HashMap<Entity, Vec<Entity>> = HashMap::new();
         let mut rows: HashMap<Entity, LiveStepRow> = HashMap::new();
-        for (entity, name, parent, pred, preds, running, completed, state, timing) in
+        for (entity, name, parent, pred, preds, running, completed, _, state, timing) in
             &self.all_steps
         {
             if parent.parent() != root {
                 continue;
             }
+            let (Some(name), Some(state)) = (name, state) else {
+                continue;
+            };
             let st = match (*state == OperationState::Failed, completed, running) {
                 (true, _, _) => LiveStepState::Failed,
                 (_, true, _) => LiveStepState::Done,
@@ -425,85 +443,5 @@ impl StepOrderCollector<'_, '_> {
         }
         ordered.extend(rows.into_values());
         ordered
-    }
-}
-
-fn present_results(
-    mut results: ResultOperations,
-    artifacts: Query<&Artifact, With<vmux_ecs::Ready>>,
-    mode: Res<TerminalMode>,
-    mut hud: ResMut<Hud>,
-    mut output: LiveOutput,
-    mut session: TerminalControl,
-    mut commands: Commands,
-) {
-    for (entity, mut result, hud_session, diagnostic, children) in &mut results {
-        let failure_tail = ProgressFeed::global().take_failure_tail();
-        ProgressFeed::global().set_quiet(false);
-        ProgressFeed::global().clear();
-        if hud.live_session_active {
-            session.deactivate();
-            (hud.live_session_active, hud.expanded) = (false, false);
-        }
-        output.stop_ticker();
-        output.clear_transient();
-        commands.entity(entity).insert(ResultPresented);
-        if !failure_tail.is_empty() {
-            output.write_stderr(&format!("{}\n", failure_tail.join("\n")));
-        }
-        let ready_artifacts: Vec<PathBuf> = children
-            .into_iter()
-            .flat_map(|list| list.iter())
-            .filter_map(|child| artifacts.get(child).ok().map(|a| a.0.clone()))
-            .collect();
-        if !mode.interactive || hud_session.is_some_and(|s| s.silent) {
-            if let Some(line) = hud_session.and_then(|s| s.pending_check_storage.as_deref()) {
-                output.write_stdout(line);
-            }
-            if matches!(&result.0, Ok(0)) {
-                for path in &ready_artifacts {
-                    let line = format!("Ready artifact: {}\n", path.display());
-                    output.write_stdout(&line);
-                }
-            } else if let (Ok(_), Some(d)) = (&result.0, diagnostic) {
-                output.write_stderr(&format!("vmux: {}\n", d.0));
-            }
-            continue;
-        }
-        match &result.0 {
-            Ok(0) => {
-                if let Some(s) = hud_session.filter(|s| s.header_shown) {
-                    let artifact = ready_artifacts
-                        .last()
-                        .or(s.artifact.as_ref())
-                        .map(PathBuf::as_path);
-                    let cmd = if s.command == "cache clean" && !s.clean_applied {
-                        "cache clean preview"
-                    } else {
-                        s.command.as_str()
-                    };
-                    let card = SummaryRenderer(*mode).summary_card(
-                        cmd,
-                        (s.branch.as_deref(), s.commit.as_deref()),
-                        s.profile.as_deref(),
-                        artifact,
-                        s.free_bytes,
-                        s.started.elapsed(),
-                    );
-                    output.write_block(&card);
-                }
-            }
-            Ok(_) => {
-                if let Some(d) = diagnostic {
-                    let card = PromptRenderer(*mode).error_card(&d.0, ErrorHint(&d.0).suggest());
-                    output.write_block(&card);
-                }
-            }
-            Err(error) => {
-                let card = PromptRenderer(*mode).error_card(error, ErrorHint(error).suggest());
-                output.write_block(&card);
-                result.0 = Ok(1);
-            }
-        }
     }
 }

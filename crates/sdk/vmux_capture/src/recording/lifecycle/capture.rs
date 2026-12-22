@@ -7,43 +7,59 @@ use tracing::warn;
 use vmux_ecs::time::{Clock, Deadline};
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
 
+use super::control::RecordingControlPlugin;
 use super::{
-    Attempt, CaptureTimeout, CleanupFailure, CurrentAttempt, EncodedDuration, ExitRequested,
-    Failure, FinishSubmitted, OpenSubmitted, Phase, RecordingPhase, ReservedTemporaryDirectory,
-    Scope, Source, StartResponded, StopIntent, StopReceipt, TemporaryOutputs, TerminalResult,
-    TimedOut,
+    Attempt, CaptureStage, CaptureTimeout, CleanupFailure, CurrentAttempt, EncodedDuration,
+    ExitRequested, Failure, FinishSubmitted, OpenSubmitted, Phase, RecordingPhase,
+    ReservedTemporaryDirectory, Scope, Source, StartResponded, StopIntent, StopReceipt,
+    TemporaryOutputs, TerminalResult, TimedOut,
 };
 use crate::recording::ports::{CaptureHandle, CapturePorts, OpenRequest};
 use crate::recording::{
-    CaptureRecordingCancelRequest, CaptureRecordingFinishRequest, CaptureRecordingPauseRequest,
-    CaptureRecordingResumeRequest, CaptureRecordingStartRequest, CaptureRecordingStartResponse,
-    CaptureRecordingStopRequest, CaptureRecordingStopResponse, GIF_FPS, GIF_MAX_EDGE,
-    RECORDING_BITRATE_BPS,
+    CaptureRecordingStartRequest, CaptureRecordingStartResponse, CaptureRecordingStopRequest,
+    CaptureRecordingStopResponse, GIF_FPS, GIF_MAX_EDGE, RECORDING_BITRATE_BPS,
 };
 
 pub(super) struct RecordingCapturePlugin;
 
 impl Plugin for RecordingCapturePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (
-                start,
-                ApplyDeferred,
-                open,
-                receive_opened,
-                ApplyDeferred,
-                stop,
-                control,
-                expire,
-                ApplyDeferred,
-                finish,
-                receive_encoded,
-                ApplyDeferred,
+        app.add_plugins(RecordingControlPlugin)
+            .configure_sets(
+                Update,
+                (
+                    CaptureStage::Open,
+                    CaptureStage::Control,
+                    CaptureStage::Finish,
+                )
+                    .chain()
+                    .in_set(RecordingPhase::Capture),
             )
-                .chain()
-                .in_set(RecordingPhase::Capture),
-        );
+            .add_systems(
+                Update,
+                (
+                    start,
+                    ApplyDeferred,
+                    open,
+                    receive_opened,
+                    ApplyDeferred,
+                    stop,
+                )
+                    .chain()
+                    .in_set(CaptureStage::Open),
+            )
+            .add_systems(
+                Update,
+                (
+                    expire,
+                    ApplyDeferred,
+                    finish,
+                    receive_encoded,
+                    ApplyDeferred,
+                )
+                    .chain()
+                    .in_set(CaptureStage::Finish),
+            );
     }
 }
 
@@ -311,83 +327,6 @@ fn stop(
             });
             accepted = true;
         }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn control(
-    _non_send: NonSendMarker,
-    mut pause: MessageReader<CaptureRecordingPauseRequest>,
-    mut resume: MessageReader<CaptureRecordingResumeRequest>,
-    mut done: MessageReader<CaptureRecordingFinishRequest>,
-    mut cancel: MessageReader<CaptureRecordingCancelRequest>,
-    current: Query<&CurrentAttempt>,
-    mut attempts: Query<
-        (
-            &Attempt,
-            &mut Phase,
-            Option<&CaptureHandle>,
-            Option<&StopIntent>,
-            Option<&StartResponded>,
-        ),
-        With<Attempt>,
-    >,
-    mut responses: MessageWriter<CaptureRecordingStartResponse>,
-    mut commands: Commands,
-) {
-    let pause = pause.read().count() > 0;
-    let resume = resume.read().count() > 0;
-    let done = done.read().count() > 0;
-    let cancel_reason = cancel.read().last().map(|request| {
-        request
-            .reason
-            .clone()
-            .unwrap_or_else(|| "recording canceled".into())
-    });
-    let Some(entity) = current.single().ok().and_then(|current| {
-        current
-            .0
-            .map(|target| vmux_ecs::EntityTargetOps(target).entity())
-    }) else {
-        return;
-    };
-    let Ok((attempt, mut phase, handle, intent, responded)) = attempts.get_mut(entity) else {
-        return;
-    };
-    if let Some(reason) = cancel_reason
-        && !matches!(*phase, Phase::Complete | Phase::Failed)
-        && *phase != Phase::Canceled
-    {
-        if responded.is_none() {
-            responses.write(CaptureRecordingStartResponse {
-                request_id: attempt.0.request_id,
-                result: Err(reason.clone()),
-            });
-            commands.entity(entity).insert(StartResponded);
-        }
-        *phase = Phase::Canceled;
-        commands
-            .entity(entity)
-            .insert(Failure(reason))
-            .remove::<(Deadline<CaptureTimeout>, TimedOut)>();
-        return;
-    }
-    if pause
-        && *phase == Phase::Capturing
-        && let Some(handle) = handle
-    {
-        handle.0.pause();
-        *phase = Phase::Paused;
-    }
-    if resume
-        && *phase == Phase::Paused
-        && let Some(handle) = handle
-    {
-        handle.0.resume();
-        *phase = Phase::Capturing;
-    }
-    if done && intent.is_none() && !matches!(*phase, Phase::Complete | Phase::Failed) {
-        commands.entity(entity).insert(StopIntent::automatic());
     }
 }
 
