@@ -18,7 +18,12 @@ pub(super) struct WindowInputEffectsPlugin;
 impl Plugin for WindowInputEffectsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(PreUpdate, effects.in_set(WindowInputPhase::Effects))
-            .add_systems(Last, publish.after(PointerSet::Publish));
+            .add_systems(
+                Last,
+                (publish, publish_drag_regions)
+                    .chain()
+                    .after(PointerSet::Publish),
+            );
     }
 }
 
@@ -223,4 +228,14 @@ fn publish(
     mailbox
         .suppressed
         .retain(|window| captured.contains(window));
+}
+
+fn publish_drag_regions(
+    inbox: NonSend<WindowInputInbox>,
+    drag_regions: Option<Res<vmux_browser::PublishedWindowDragRegions>>,
+) {
+    inbox.mailbox_mut().drag_regions = drag_regions.map_or_else(
+        vmux_browser::PublishedWindowDragRegions::default,
+        |regions| regions.clone(),
+    );
 }

@@ -74,7 +74,8 @@ impl Plugin for PresentPlugin {
             )
             .add_systems(
                 PostUpdate,
-                sync_windowed_frames.in_set(crate::BrowserSystemSet::SyncWindowedFrames),
+                (sync_windowed_frames, cleanup_untracked_windowed_frames)
+                    .in_set(crate::BrowserSystemSet::SyncWindowedFrames),
             )
             .add_systems(PostUpdate, apply_repaint_nudge.in_set(RepaintSet))
             .add_systems(
@@ -85,7 +86,11 @@ impl Plugin for PresentPlugin {
             )
             .add_systems(
                 PostUpdate,
-                (sync_windowed_frames, bevy::ecs::schedule::ApplyDeferred)
+                (
+                    sync_windowed_frames,
+                    cleanup_untracked_windowed_frames,
+                    bevy::ecs::schedule::ApplyDeferred,
+                )
                     .chain()
                     .in_set(NativeSyncSet::WindowedFrames),
             );
@@ -190,26 +195,6 @@ impl WindowedFrameTracker<'_, '_> {
             }
         } else {
             self.mark_hidden(entity, was_visible, was_raised, was_tracked);
-        }
-    }
-
-    fn cleanup_untracked(
-        &mut self,
-        tracked: &Query<Entity, With<WindowedFrameTracked>>,
-        current: &[Entity],
-    ) {
-        for entity in tracked {
-            if !current.contains(&entity) {
-                self.commands.entity(entity).try_remove::<(
-                    PaneFrame,
-                    FocusRing,
-                    AllCorners,
-                    RaisedWindowedFrame,
-                    WindowedInteractivity,
-                    WindowedFrameVisible,
-                    WindowedFrameTracked,
-                )>();
-            }
         }
     }
 }
@@ -361,14 +346,12 @@ fn sync_windowed_frames(
     mut removed_hidden_windows: RemovedComponents<vmux_layout::toggle::LayoutHidden>,
     rings: frame::FocusRingResolver,
     browser_q: WindowedBrowserQuery,
-    tracked_q: Query<Entity, With<WindowedFrameTracked>>,
     queries: WindowFrameQueries,
     focused_window: vmux_layout::window::FocusedWindow,
     capturing: Query<&bevy_cef::prelude::HostWindow, (With<LayoutCef>, LayoutPointerCapture)>,
 ) {
     let removed_hidden = removed_hidden_windows.read().count() > 0;
     let force_raise = !added_hidden_windows.is_empty() || removed_hidden;
-    let mut current_windowed = Vec::new();
     let mut visible_frames = Vec::new();
     for (
         entity,
@@ -382,7 +365,6 @@ fn sync_windowed_frames(
         page_meta,
     ) in &browser_q
     {
-        current_windowed.push(entity);
         let parent = child_of.get();
         let (pane_entity, computed) = queries.pane_and_computed(parent, self_computed);
         let (tab, presentation) = (queries.tab_ancestor(parent), queries.presentation(parent));
@@ -455,11 +437,38 @@ fn sync_windowed_frames(
             .tracker
             .record_visibility(entity, shown, was_visible, was_raised, was_tracked);
     }
-    applier
-        .tracker
-        .cleanup_untracked(&tracked_q, &current_windowed);
     if let Some(frames) = applier.frames.as_deref() {
         frames.set_frames(visible_frames);
+    }
+}
+
+fn cleanup_untracked_windowed_frames(
+    tracked_q: Query<Entity, With<WindowedFrameTracked>>,
+    windowed_q: Query<
+        (),
+        (
+            With<Browser>,
+            With<WebviewWindowed>,
+            With<ComputedNode>,
+            With<ChildOf>,
+            Without<LayoutCef>,
+            Without<WindowOverlay>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    for entity in &tracked_q {
+        if !windowed_q.contains(entity) {
+            commands.entity(entity).try_remove::<(
+                PaneFrame,
+                FocusRing,
+                AllCorners,
+                RaisedWindowedFrame,
+                WindowedInteractivity,
+                WindowedFrameVisible,
+                WindowedFrameTracked,
+            )>();
+        }
     }
 }
 
