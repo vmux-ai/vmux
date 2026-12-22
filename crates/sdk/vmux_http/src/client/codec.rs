@@ -3,7 +3,7 @@ use std::io::{self, BufRead, BufReader, Write};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use url::Url;
 
-use crate::platform::ClientStream;
+use super::stream::ClientStream;
 
 const MAX_HEADER_LINES: usize = 128;
 const MAX_HEADER_LINE_BYTES: usize = 16 * 1024;

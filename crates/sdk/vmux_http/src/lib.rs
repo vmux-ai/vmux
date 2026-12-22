@@ -1,5 +1,5 @@
 use std::fmt;
-use std::net::SocketAddr;
+use std::net::{SocketAddr, TcpListener};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::Waker;
@@ -11,16 +11,13 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 pub use message::{HttpReply, HttpRequest, HttpResponder, HttpResponse};
-use platform::{AcceptConfig, HttpAccept, HttpHost, HttpPlatform};
+use server::ServerLauncher;
 use tokio::runtime::Handle;
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::watch;
 #[cfg(feature = "ui-bridge")]
 pub use ui_bridge::{WebSession, WebSessionOps, WebSessionOutbox};
 use vmux_channel::{AsyncChannelPlugin, ChannelWake, SpawnReceiver};
-use vmux_ecs::{
-    Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPhase, ShutdownPlugin, ShutdownSet,
-    ShutdownState,
-};
+use vmux_ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPlugin, ShutdownSet};
 use vmux_task::TokioTask;
 pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
 #[cfg(any(feature = "web", feature = "ui-bridge"))]
@@ -29,7 +26,7 @@ pub use web::{WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebSe
 #[cfg(feature = "client")]
 pub mod client;
 mod message;
-mod platform;
+mod server;
 #[cfg(test)]
 mod tests;
 #[cfg(feature = "ui-bridge")]
@@ -103,12 +100,27 @@ impl HttpRuntime {
 #[component(on_remove = clear_server_state)]
 pub struct HttpServer {
     pub addr: Option<SocketAddr>,
-    listener: Option<std::net::TcpListener>,
-    runtime: Option<Handle>,
+    pub(crate) listener: Option<TcpListener>,
+    pub(crate) runtime: Option<Handle>,
     pub max_body_bytes: usize,
     pub max_connections: Option<usize>,
     pub request_timeout: Option<Duration>,
     pub header_read_timeout: Option<Duration>,
+}
+
+impl From<TcpListener> for HttpServer {
+    fn from(listener: TcpListener) -> Self {
+        let addr = listener.local_addr().ok();
+        Self {
+            addr,
+            listener: Some(listener),
+            runtime: None,
+            max_body_bytes: Self::DEFAULT_MAX_BODY_BYTES,
+            max_connections: Some(Self::DEFAULT_MAX_CONNECTIONS),
+            request_timeout: Some(Self::DEFAULT_REQUEST_TIMEOUT),
+            header_read_timeout: Some(Self::DEFAULT_HEADER_READ_TIMEOUT),
+        }
+    }
 }
 
 impl HttpServer {
@@ -130,17 +142,8 @@ impl HttpServer {
         }
     }
 
-    pub fn from_listener(listener: std::net::TcpListener) -> Self {
-        let addr = HttpHost::listener_local_addr(&listener);
-        Self {
-            addr,
-            listener: Some(listener),
-            runtime: None,
-            max_body_bytes: Self::DEFAULT_MAX_BODY_BYTES,
-            max_connections: Some(Self::DEFAULT_MAX_CONNECTIONS),
-            request_timeout: Some(Self::DEFAULT_REQUEST_TIMEOUT),
-            header_read_timeout: Some(Self::DEFAULT_HEADER_READ_TIMEOUT),
-        }
+    pub fn from_listener(listener: TcpListener) -> Self {
+        Self::from(listener)
     }
 
     pub fn with_runtime(mut self, runtime: Handle) -> Self {
@@ -188,11 +191,11 @@ impl fmt::Display for HttpServerError {
 }
 
 #[derive(Component)]
-struct ServerRuntime {
-    accept_task: Option<TokioTask>,
-    shutdown: watch::Sender<bool>,
-    active_connections: Arc<AtomicUsize>,
-    drain_waker: Arc<Mutex<Option<Waker>>>,
+pub(crate) struct ServerRuntime {
+    pub(crate) accept_task: Option<TokioTask>,
+    pub(crate) shutdown: watch::Sender<bool>,
+    pub(crate) active_connections: Arc<AtomicUsize>,
+    pub(crate) drain_waker: Arc<Mutex<Option<Waker>>>,
 }
 
 impl Drop for ServerRuntime {
@@ -221,80 +224,12 @@ type PendingServers<'w, 's> = Query<
     (Without<ServerRuntime>, Without<HttpServerError>),
 >;
 
-fn start_servers(
-    mut pending: PendingServers,
-    default_runtime: Option<Res<HttpRuntime>>,
-    shared_runtime: Option<Res<TokioRuntime>>,
-    wake: Option<Res<ChannelWake>>,
-    shutdown: Option<Res<ShutdownState>>,
-    mut commands: Commands,
-) {
-    if shutdown.is_some_and(|state| state.phase != ShutdownPhase::Running) {
+fn start_servers(mut pending: PendingServers, mut launcher: ServerLauncher) {
+    if launcher.is_draining() {
         return;
     }
     for (entity, mut server) in &mut pending {
-        let handle = if let Some(handle) = &server.runtime {
-            Ok(handle.clone())
-        } else if let Some(runtime) = default_runtime.as_deref() {
-            Ok(runtime.0.clone())
-        } else if let Some(runtime) = shared_runtime.as_deref() {
-            Ok(runtime.handle.clone())
-        } else {
-            Handle::try_current()
-                .map_err(|_| "no tokio runtime available for HTTP server".to_string())
-        };
-        let handle = match handle {
-            Ok(handle) => handle,
-            Err(message) => {
-                commands
-                    .entity(entity)
-                    .insert(HttpServerError::new(message));
-                continue;
-            }
-        };
-        let (listener, local_addr) =
-            match HttpHost::bind_listener(server.listener.take(), server.addr, &handle) {
-                Ok(bound) => bound,
-                Err(message) => {
-                    commands
-                        .entity(entity)
-                        .insert(HttpServerError::new(message));
-                    continue;
-                }
-            };
-        let (sender, receiver) = vmux_channel::SpawnQueue::<IncomingRequest>::bounded(
-            HttpServer::DEFAULT_REQUEST_QUEUE_CAPACITY,
-        );
-        let drain_waker = Arc::new(Mutex::new(wake.as_ref().map(|wake| wake.0.clone())));
-        let (shutdown_tx, shutdown_rx) = watch::channel(false);
-        let active_connections = Arc::new(AtomicUsize::new(0));
-        let connection_limit = server
-            .max_connections
-            .map(|limit| Arc::new(Semaphore::new(limit)));
-        let config = AcceptConfig {
-            server_entity: entity,
-            sender,
-            max_body_bytes: server.max_body_bytes,
-            connection_limit,
-            request_timeout: server.request_timeout,
-            header_read_timeout: server.header_read_timeout,
-            shutdown: shutdown_rx,
-            active_connections: Arc::clone(&active_connections),
-            drain_waker: Arc::clone(&drain_waker),
-        };
-        let accept_handle = handle.clone();
-        let accept_task =
-            TokioTask::spawn(&handle, config.run_accept_loop(listener, accept_handle));
-        commands.entity(entity).insert((
-            HttpServerBound(local_addr),
-            receiver,
-            ServerRuntime {
-                accept_task: Some(accept_task),
-                shutdown: shutdown_tx,
-                active_connections,
-                drain_waker,
-            },
-        ));
+        launcher.launch(entity, &mut server);
     }
 }
 

@@ -1,11 +1,12 @@
 use std::ffi::c_void;
 
-use crate::qr::{QrResultCallback, QrScannerCopy};
+use crate::qr::{QrClosedCallback, QrPermissionCallback, QrPermissionResolved, QrScannerCopy};
 
-pub struct QrScannerHost(());
+#[derive(Clone, Copy, Default)]
+pub(crate) struct QrScannerHost(());
 
 impl QrScannerHost {
-    pub fn detect_unavailable(
+    pub(crate) fn detect_unavailable(
         permitted: bool,
         camera_unavailable: &str,
         unsupported: &str,
@@ -20,14 +21,17 @@ impl QrScannerHost {
         )
     }
 
-    #[allow(clippy::missing_safety_doc, dead_code)]
-    pub unsafe fn install_root_controller(
-        _raw_ui_view_controller: *mut c_void,
-        _on_result: QrResultCallback,
-    ) {
-    }
+    #[allow(clippy::missing_safety_doc)]
+    pub(crate) unsafe fn install_root(&mut self, _raw_ui_view_controller: *mut c_void) {}
 
-    pub fn start_scan(_ticket_id: u64, permitted: bool, copy: QrScannerCopy) -> Result<(), String> {
+    pub(crate) fn start_scan(
+        &mut self,
+        _ticket_id: u64,
+        permitted: bool,
+        copy: QrScannerCopy,
+        _on_permission: QrPermissionCallback,
+        _on_closed: QrClosedCallback,
+    ) -> Result<(), String> {
         Err(if permitted {
             copy.unsupported
         } else {
@@ -35,5 +39,28 @@ impl QrScannerHost {
         })
     }
 
-    pub fn cancel_active() {}
+    pub(crate) fn resolve_permission(
+        &mut self,
+        resolved: QrPermissionResolved,
+        _on_closed: QrClosedCallback,
+    ) -> Result<(), String> {
+        let _ = (
+            resolved.ticket_id,
+            resolved.root_generation,
+            resolved.granted,
+            resolved.copy,
+        );
+        Ok(())
+    }
+
+    pub(crate) fn finish_session(
+        &mut self,
+        _ticket_id: u64,
+        _root_generation: u64,
+        _dismiss: bool,
+    ) -> bool {
+        true
+    }
+
+    pub(crate) fn cancel_active(&mut self) {}
 }

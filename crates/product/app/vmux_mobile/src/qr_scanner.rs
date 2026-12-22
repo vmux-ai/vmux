@@ -1,27 +1,39 @@
-#[cfg(target_os = "ios")]
 use std::sync::Arc;
 
-#[cfg(any(target_os = "ios", test))]
-use crate::qr::QrScanResult;
-use crate::qr::{QrScannerCopy, QrScannerHost, QrScannerSupport};
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::NonSendMarker;
+use bevy_ecs::system::NonSendMut;
 #[cfg(target_os = "ios")]
 use dioxus::mobile::tao::platform::ios::WindowExtIOS;
 use vmux_remote::client::{
-    AdmitSet, InvalidateSet, RuntimeHandle, ScanCanceled, ScanCompleted, ScanOpened,
+    AdmitSet, CancelScan, InvalidateSet, RuntimeHandle, ScanCanceled, ScanCompleted, ScanOpened,
+    ScanTicket,
 };
-#[cfg(any(target_os = "ios", test))]
-use vmux_remote::client::{CancelScan, ScanTicket};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+
+#[cfg(target_os = "ios")]
+use crate::qr::RawRootController;
+use crate::qr::{
+    QrClosedCallback, QrPermissionCallback, QrPermissionResolved, QrRootInstalled, QrScannerCopy,
+    QrScannerHost, QrScannerSupport, QrSessionClosed,
+};
 
 pub(crate) struct MobileQrPlugin;
 
 impl BevyPlugin for MobileQrPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PreUpdate, open_scan.after(AdmitSet).before(InvalidateSet))
+        app.init_non_send::<QrScannerHost>()
+            .add_message::<QrRootInstalled>()
+            .add_message::<QrPermissionResolved>()
+            .add_message::<QrSessionClosed>()
+            .add_systems(
+                PreUpdate,
+                (install_root, resolve_permission, complete_session)
+                    .chain()
+                    .before(AdmitSet),
+            )
+            .add_systems(PreUpdate, open_scan.after(AdmitSet).before(InvalidateSet))
             .add_systems(PreUpdate, cancel_scan.after(InvalidateSet));
     }
 }
@@ -56,50 +68,120 @@ impl MobileQrCopy {
 }
 
 pub(crate) struct MobileQrHost {
+    #[cfg(target_os = "ios")]
+    runtime: RuntimeHandle,
+    #[cfg(not(target_os = "ios"))]
     _runtime: RuntimeHandle,
 }
 
 impl MobileQrHost {
     pub(crate) fn new(runtime: RuntimeHandle) -> Self {
-        Self { _runtime: runtime }
-    }
-
-    #[cfg(any(target_os = "ios", test))]
-    fn dispatch_result(runtime: &RuntimeHandle, result: QrScanResult) {
-        let ticket = ScanTicket::unpack(result.ticket_id);
-        match result.into_result() {
-            Some(outcome) => runtime.send(ScanCompleted {
-                ticket,
-                result: outcome,
-            }),
-            None => runtime.send(CancelScan),
+        Self {
+            #[cfg(target_os = "ios")]
+            runtime,
+            #[cfg(not(target_os = "ios"))]
+            _runtime: runtime,
         }
     }
 
     #[cfg(target_os = "ios")]
     pub(crate) fn install(self, window: &dioxus::mobile::DesktopContext) {
         let raw = window.window.ui_view_controller().cast();
-        let on_result = Arc::new(move |result: QrScanResult| {
-            Self::dispatch_result(&RuntimeHandle::ui(), result);
+        self.runtime.send(QrRootInstalled {
+            controller: RawRootController(raw),
         });
-        unsafe {
-            QrScannerHost::install_root_controller(raw, on_result);
-        }
     }
 
     #[cfg(not(target_os = "ios"))]
     pub(crate) fn install(self, _: &dioxus::mobile::DesktopContext) {}
+
+    fn permission_callback() -> QrPermissionCallback {
+        Arc::new(|resolved| {
+            let runtime = RuntimeHandle::ui();
+            runtime.send(resolved);
+            runtime.update();
+        })
+    }
+
+    fn closed_callback() -> QrClosedCallback {
+        Arc::new(|closed| {
+            let runtime = RuntimeHandle::ui();
+            runtime.send(closed);
+            runtime.update();
+        })
+    }
+}
+
+fn install_root(
+    mut host: NonSendMut<QrScannerHost>,
+    mut installed: MessageReader<QrRootInstalled>,
+) {
+    for event in installed.read() {
+        unsafe {
+            host.install_root(event.controller.0);
+        }
+    }
+}
+
+fn resolve_permission(
+    mut host: NonSendMut<QrScannerHost>,
+    mut resolved: MessageReader<QrPermissionResolved>,
+    mut completed: MessageWriter<ScanCompleted>,
+) {
+    for event in resolved.read() {
+        let ticket = ScanTicket::unpack(event.ticket_id);
+        let on_closed = MobileQrHost::closed_callback();
+        if let Err(message) = host.resolve_permission(event.clone(), on_closed) {
+            completed.write(ScanCompleted {
+                ticket,
+                result: Err(message),
+            });
+        }
+    }
+}
+
+fn complete_session(
+    mut host: NonSendMut<QrScannerHost>,
+    mut closed: MessageReader<QrSessionClosed>,
+    mut completed: MessageWriter<ScanCompleted>,
+    mut canceled: MessageWriter<CancelScan>,
+) {
+    for event in closed.read() {
+        if !host.finish_session(event.ticket_id, event.root_generation, event.dismiss) {
+            continue;
+        }
+        let ticket = ScanTicket::unpack(event.result.ticket_id);
+        match Option::<Result<String, String>>::from(event.result.clone()) {
+            Some(outcome) => {
+                completed.write(ScanCompleted {
+                    ticket,
+                    result: outcome,
+                });
+            }
+            None => {
+                canceled.write(CancelScan);
+            }
+        }
+    }
 }
 
 fn open_scan(
-    _main_thread: NonSendMarker,
+    mut host: NonSendMut<QrScannerHost>,
     mut opened: MessageReader<ScanOpened>,
     mut completed: MessageWriter<ScanCompleted>,
 ) {
     let permitted = vmux_app::host::Product::camera();
     for event in opened.read() {
         let copy = MobileQrCopy::localized().0;
-        if let Err(message) = QrScannerHost::start_scan(event.ticket.pack(), permitted, copy) {
+        let on_permission = MobileQrHost::permission_callback();
+        let on_closed = MobileQrHost::closed_callback();
+        if let Err(message) = host.start_scan(
+            event.ticket.pack(),
+            permitted,
+            copy,
+            on_permission,
+            on_closed,
+        ) {
             completed.write(ScanCompleted {
                 ticket: event.ticket,
                 result: Err(message),
@@ -108,9 +190,9 @@ fn open_scan(
     }
 }
 
-fn cancel_scan(_main_thread: NonSendMarker, mut cancels: MessageReader<ScanCanceled>) {
+fn cancel_scan(mut host: NonSendMut<QrScannerHost>, mut cancels: MessageReader<ScanCanceled>) {
     if cancels.read().count() > 0 {
-        QrScannerHost::cancel_active();
+        host.cancel_active();
     }
 }
 
@@ -125,9 +207,12 @@ mod tests {
     use vmux_remote::client::RuntimePlugin;
 
     use super::*;
+    use crate::qr::QrScanResult;
+
+    type CompletedEntry = (ScanTicket, Result<String, String>);
 
     #[derive(Resource, Clone, Default)]
-    struct RecordedCompleted(Arc<Mutex<Vec<(ScanTicket, Result<String, String>)>>>);
+    struct RecordedCompleted(Arc<Mutex<Vec<CompletedEntry>>>);
 
     #[derive(Resource, Clone, Default)]
     struct RecordedCancels(Arc<Mutex<usize>>);
@@ -154,7 +239,9 @@ mod tests {
         let completed = RecordedCompleted::default();
         let cancels = RecordedCancels::default();
         let mut app = App::new();
-        app.add_plugins(RuntimePlugin)
+        app.add_plugins((RuntimePlugin, MobileQrPlugin))
+            .add_message::<ScanOpened>()
+            .add_message::<ScanCanceled>()
             .add_message::<ScanCompleted>()
             .add_message::<CancelScan>()
             .insert_resource(completed.clone())
@@ -167,17 +254,29 @@ mod tests {
             source_epoch: 2,
             scan_generation: 5,
         };
-        MobileQrHost::dispatch_result(&runtime, QrScanResult::canceled(ticket.pack()));
+        runtime.send(QrSessionClosed {
+            ticket_id: ticket.pack(),
+            root_generation: 0,
+            dismiss: false,
+            result: QrScanResult::canceled(ticket.pack()),
+        });
         runtime.update();
 
         assert_eq!(*cancels.0.lock().unwrap(), 1);
         assert!(completed.0.lock().unwrap().is_empty());
 
-        MobileQrHost::dispatch_result(
-            &runtime,
-            QrScanResult::payload(ticket.pack(), "vmux://pair?token=ok"),
-        );
-        MobileQrHost::dispatch_result(&runtime, QrScanResult::error(ticket.pack(), "denied"));
+        runtime.send(QrSessionClosed {
+            ticket_id: ticket.pack(),
+            root_generation: 0,
+            dismiss: false,
+            result: QrScanResult::payload(ticket.pack(), "vmux://pair?token=ok"),
+        });
+        runtime.send(QrSessionClosed {
+            ticket_id: ticket.pack(),
+            root_generation: 0,
+            dismiss: false,
+            result: QrScanResult::error(ticket.pack(), "denied"),
+        });
         runtime.update();
 
         assert_eq!(*cancels.0.lock().unwrap(), 1);
