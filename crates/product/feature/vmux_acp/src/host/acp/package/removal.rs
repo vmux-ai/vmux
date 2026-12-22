@@ -5,11 +5,11 @@ use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 use vmux_job::{JobRequest, JobResult};
 use vmux_tool::io::{InspectLink, ReadFile};
 
+use super::jobs::{Remove as RemovePackage, Unlink};
 use super::{
     BinLink, Lease, LinksPlanned, Observed, PreparationPhase, ProbeFailure, ReceiptProbe,
     RemovalRequested, RemoveRequest, Removed, Removing, Unlinking,
 };
-use crate::driver::package::{Remove as RemovePackage, Unlink};
 
 pub(super) struct RemovalPlugin;
 

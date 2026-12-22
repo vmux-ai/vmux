@@ -4,14 +4,14 @@ use vmux_api::protocol::{SharedFailure, SharedResponse};
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
 use vmux_session::SessionId;
 
+use super::files::Home;
 use super::{
     Approve, Attach, Cancel, CollectPhase, HomeIo, InputIo, LookupIo, Media, MediaPhase, Prompt,
     PromptPhase, Sessions, SessionsIo, SubmitPhase,
 };
-use crate::driver::remote_file::Home;
-use crate::driver::remote_task::{Accepted, Joined, Loan, Output};
-use crate::driver::service::{AcpService, AcpServiceOps};
 use crate::remote::{Live, Response, Waiting};
+use crate::service::runtime::AcpService;
+use crate::service::task::{Accepted, Joined, JoinedOutput, Loan, Output};
 
 pub(super) struct SessionPlugin;
 
@@ -60,7 +60,7 @@ fn submit_simple(
         let Ok(service) = services.get(vmux_ecs::EntityTargetOps(*owner).entity()) else {
             continue;
         };
-        let sessions_api = AcpServiceOps(service).sessions().clone();
+        let sessions_api = service.sessions.clone();
         let accepted = Accepted {
             owner: vmux_ecs::EntityTargetOps(*owner).entity(),
             uuid: uuid.clone(),
@@ -144,7 +144,7 @@ fn collect_sessions(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
-        let result = crate::driver::remote_task::OutputMut(&mut output).take(joined);
+        let result = output.take_joined(joined);
         if let Some(target) = live.accepts(entity, accepted, target) {
             let response = match result {
                 Ok(sessions) => SharedResponse::Sessions(sessions),
@@ -180,10 +180,7 @@ fn collect_lookup(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
-        let found = matches!(
-            crate::driver::remote_task::OutputMut(&mut output).take(joined),
-            Ok(Some(_))
-        );
+        let found = matches!(output.take_joined(joined), Ok(Some(_)));
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
             if !found {
@@ -226,7 +223,7 @@ fn collect_input(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
-        let response = match crate::driver::remote_task::OutputMut(&mut output).take(joined) {
+        let response = match output.take_joined(joined) {
             Ok(true) => SharedResponse::Ok,
             Ok(false) => SharedResponse::Failed(SharedFailure::NotFound),
             Err(_) => SharedResponse::Failed(SharedFailure::Internal),
@@ -301,7 +298,7 @@ fn collect_home(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
-        let result = crate::driver::remote_task::OutputMut(&mut output).take(joined);
+        let result = output.take_joined(joined);
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
             if let Ok(Ok(home)) = result {

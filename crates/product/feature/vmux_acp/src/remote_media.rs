@@ -7,10 +7,11 @@ use vmux_api::protocol::{AgentAttachment, ApprovalDecision};
 use vmux_api::session::RemoteMediaEntry;
 use vmux_session::SessionId;
 
-use super::driver::remote_file::{Directory, Home};
+use self::files::{Directory, Home};
 use super::remote::{RemoteSet, Response, Waiting};
 
 mod browse;
+mod files;
 mod preview;
 mod prompt;
 mod session;

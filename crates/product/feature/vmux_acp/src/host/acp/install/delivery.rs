@@ -206,15 +206,20 @@ fn deliver(
                             .cloned()
                             .collect()
                     });
-                    service_requests.write(ServiceRequest(launch.message_for(
-                        sid,
-                        agent,
-                        cwd,
-                        anchor,
-                        resume,
-                        default_shell.as_deref(),
-                        managed_mcp_servers,
-                    )));
+                    service_requests.write(ServiceRequest(
+                        crate::host::acp::installer::SpawnMessage {
+                            launch: launch.clone(),
+                        }
+                        .build(
+                            sid,
+                            agent,
+                            cwd,
+                            anchor,
+                            resume,
+                            default_shell.as_deref(),
+                            managed_mcp_servers,
+                        ),
+                    ));
                     *state = RunState::Idle;
                     commands
                         .entity(entity)

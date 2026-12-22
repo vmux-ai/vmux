@@ -8,8 +8,8 @@ use vmux_job::JobRequest;
 use super::{
     Binary, Checked, File, Finished, InstalledLaunch, InstalledPhase, Node, Probe, Selected, Uv,
 };
-use crate::driver::package::Exists;
 use crate::host::acp::installer::ResolvedAgent;
+use crate::host::acp::package::jobs::Exists;
 
 pub(super) struct ResolvePlugin;
 

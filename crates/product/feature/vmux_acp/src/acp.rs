@@ -21,9 +21,9 @@ pub(crate) use self::state::{
     AcpAgentName, AcpApprovalState, AcpHistoryReplay, AcpProjectionEvent, AcpRunState,
     AcpSelectionSnapshot, AcpSessionConfigs, AcpSessionCwd, AcpSessionShared, AcpWake,
 };
-use crate::driver::acp::{
-    AcpApprovalCommand, AcpConfigCommand, AcpDriver, AcpDriverInputs, AcpMcpServers,
-    AcpProjectionSenders, AcpPromptCommand, AcpShared,
+use self::transport::{
+    AcpApprovalCommand, AcpConfigCommand, AcpMcpServers, AcpProjectionSenders, AcpPromptCommand,
+    AcpShared, AcpTransport, AcpTransportInputs,
 };
 
 pub(crate) mod agent_process;
@@ -33,6 +33,7 @@ mod route;
 mod session;
 mod session_queries;
 mod state;
+pub(crate) mod transport;
 pub(crate) mod workspace;
 
 pub(crate) struct AcpRuntimePlugin;
@@ -287,22 +288,25 @@ fn spawn(
                 projection,
             ));
             let replay_pending = request.resume.is_some();
-            let task = runtime.0.spawn(AcpDriver::run(
-                std::mem::take(&mut request.command),
-                std::mem::take(&mut request.args),
-                std::mem::take(&mut request.env),
-                std::mem::take(&mut request.mcp_servers),
-                request.resume.take(),
-                Arc::clone(&shared),
-                AcpDriverInputs {
-                    prompts: prompt_rx,
-                    approvals: approval_rx,
-                    configs: config_rx,
-                    auths: auth_rx,
-                    cancels: cancel_rx,
-                    closes: close_rx,
-                },
-            ));
+            let task = runtime.0.spawn(
+                AcpTransport {
+                    command: std::mem::take(&mut request.command),
+                    args: std::mem::take(&mut request.args),
+                    env: std::mem::take(&mut request.env),
+                    mcp_servers: std::mem::take(&mut request.mcp_servers),
+                    resume: request.resume.take(),
+                    shared: Arc::clone(&shared),
+                    inputs: AcpTransportInputs {
+                        prompts: prompt_rx,
+                        approvals: approval_rx,
+                        configs: config_rx,
+                        auths: auth_rx,
+                        cancels: cancel_rx,
+                        closes: close_rx,
+                    },
+                }
+                .run(),
+            );
             commands.spawn((
                 Name::new(format!("ACP session {}", request.sid)),
                 SessionId(request.sid.clone()),

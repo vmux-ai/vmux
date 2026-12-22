@@ -123,12 +123,10 @@ impl ConversationSource {
         let family = AgentFamily::of(self.kind.trim_start_matches("acp:"));
         match SourceKind::try_from(&family).ok() {
             Some(SourceKind::Codex) => codex::Reader::before(path, boundary, Some(known)),
-            Some(SourceKind::Claude | SourceKind::Vibe) => conversation::FileConversation::before(
+            Some(SourceKind::Claude | SourceKind::Vibe) => conversation::FileConversation::new(
                 path,
-                boundary,
-                Some(known),
-                conversation::ChatDecoder,
-            ),
+            )
+            .before(boundary, Some(known), conversation::ChatDecoder),
             None => Err("unsupported history source".into()),
         }
     }
@@ -137,7 +135,7 @@ impl ConversationSource {
         let agent = kind.0.strip_prefix("acp:")?;
         let family = AgentFamily::of(agent);
         let source = SourceKind::try_from(&family).ok()?;
-        if !conversation::Files::valid_id(&sid.0) {
+        if !conversation::SessionFileId(&sid.0).is_valid() {
             return None;
         }
         Some(Self {
@@ -176,15 +174,13 @@ impl ConversationSource {
                 )?,
             },
             SourceKind::Claude => {
-                let Some(path) = hint.or(conversation::Files::locate(
-                    &paths.claude.join("projects"),
-                    &self.sid,
-                    false,
-                )?) else {
+                let claude_projects = paths.claude.join("projects");
+                let Some(path) =
+                    hint.or(conversation::SessionFiles(&claude_projects).locate(&self.sid, false)?)
+                else {
                     return Ok(conversation::ReadResult::empty(cursor));
                 };
-                conversation::FileConversation::read(
-                    &path,
+                conversation::FileConversation::new(&path).read(
                     cursor,
                     known,
                     tail,
@@ -198,12 +194,12 @@ impl ConversationSource {
                 if root.join("unified").join(&self.sid).is_dir() {
                     return vibe::Reader::conversation(&root, &self.sid, &native);
                 }
-                let Some(path) = hint.or(conversation::Files::locate(&root, &self.sid, true)?)
+                let Some(path) =
+                    hint.or(conversation::SessionFiles(&root).locate(&self.sid, true)?)
                 else {
                     return Ok(conversation::ReadResult::empty(cursor));
                 };
-                conversation::FileConversation::read(
-                    &path,
+                conversation::FileConversation::new(&path).read(
                     cursor,
                     known,
                     tail,

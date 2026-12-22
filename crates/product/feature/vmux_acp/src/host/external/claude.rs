@@ -6,6 +6,7 @@ use serde::Deserialize;
 use vmux_session::ProviderSession;
 
 use super::{BoundedLines, PromptText, Reader as ProviderReader};
+use crate::platform::{AcpPlatform, Host};
 
 pub(super) struct Reader {
     history: PathBuf,
@@ -21,7 +22,7 @@ impl Reader {
 
 impl ProviderReader for Reader {
     fn read(&self) -> Result<Vec<ProviderSession>, String> {
-        let file = match crate::driver::fs::ExternalFsIo::open_regular_readonly(&self.history) {
+        let file = match Host::open_regular_readonly(&self.history) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.to_string()),

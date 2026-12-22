@@ -8,9 +8,9 @@ use vmux_api::session::ClientOpId;
 use vmux_ecs::service::Operations;
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
 
-use super::driver::remote_task::{Accepted, Joined, Loan, Output};
-use super::driver::service::{AcpService, AcpServiceOps};
 use super::remote::{Live, RemoteSet, Response, Waiting};
+use super::service::runtime::AcpService;
+use super::service::task::{Accepted, Joined, JoinedOutput, Loan, Output};
 
 pub(super) struct RemoteBrokerPlugin;
 
@@ -167,7 +167,7 @@ fn submit<T>(
                 continue;
             }
         };
-        let broker = AcpServiceOps(service).broker().clone();
+        let broker = service.broker.clone();
         let native = commands
             .spawn((
                 Output::spawn(
@@ -210,7 +210,7 @@ fn collect_claims(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target, lease, store, loan) in &mut native {
-        let claimed = match crate::driver::remote_task::OutputMut(&mut output).take(joined) {
+        let claimed = match output.take_joined(joined) {
             Ok(claimed) => claimed,
             Err(_) => {
                 if let Some(target) = live.matching(entity, accepted, target) {
@@ -281,7 +281,7 @@ fn collect_broker(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target, lease, store, loan) in &mut native {
-        let response = match crate::driver::remote_task::OutputMut(&mut output).take(joined) {
+        let response = match output.take_joined(joined) {
             Ok(Ok(AgentCommandResult::Text(json))) => SharedResponse::BrokerJson(json),
             Ok(Ok(AgentCommandResult::Ok)) => SharedResponse::Ok,
             Ok(Ok(AgentCommandResult::Error(message))) => {
@@ -391,7 +391,7 @@ fn collect_release(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut native {
-        let result = crate::driver::remote_task::OutputMut(&mut output).take(joined);
+        let result = output.take_joined(joined);
         if let Some(target) = live.matching(entity, accepted, target) {
             let mut target = commands.entity(target);
             target.remove::<Waiting>();

@@ -8,6 +8,7 @@ use vmux_ecs::{Cwd, ProcessAnchor};
 use vmux_session::{AgentId, SessionId};
 use vmux_setting::DefaultShell;
 
+use super::mcp::McpLaunchSpec;
 use super::registry::{BinaryTarget, PackageDist};
 use super::{AcpInstallKey, AcpInstallRequest, AcpLaunch, InstallState};
 use crate::AcpSessionId;
@@ -45,13 +46,17 @@ impl From<&AcpInstallRequest> for AcpInstallKey {
     }
 }
 
-impl AcpLaunch {
+pub(super) struct SpawnMessage {
+    pub(super) launch: AcpLaunch,
+}
+
+impl SpawnMessage {
     fn session_env(&self, anchor: &ProcessAnchor, profile: &str) -> Vec<(String, String)> {
-        let mut env = self.env.clone();
+        let mut env = self.launch.env.clone();
         env.retain(|(key, _)| key != "VMUX_ANCHOR" && key != "VMUX_PROFILE");
         env.push(("VMUX_ANCHOR".to_string(), anchor.0.to_string()));
         env.push(("VMUX_PROFILE".to_string(), profile.to_string()));
-        if let Some(dir) = crate::driver::mcp::McpLaunchSpec::sidecar_dir() {
+        if let Some(dir) = McpLaunchSpec::sidecar_dir() {
             let dir_text = dir.to_string_lossy().into_owned();
             let existing = env
                 .iter()
@@ -77,7 +82,7 @@ impl AcpLaunch {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn message_for(
+    pub(super) fn build(
         &self,
         session_id: &SessionId,
         agent_id: &AgentId,
@@ -92,9 +97,9 @@ impl AcpLaunch {
                 || std::env::var("SHELL").unwrap_or_default(),
                 |shell| shell.0.clone(),
             );
-            crate::driver::mcp::McpLaunchSpec::acp(&cwd.0, anchor.0, &shell)
+            McpLaunchSpec::acp(&cwd.0, anchor.0, &shell)
         } else {
-            crate::driver::mcp::McpLaunchSpec::proxy(&cwd.0)
+            McpLaunchSpec::proxy(&cwd.0)
         };
         let mcp = spec
             .resolve()
@@ -117,8 +122,8 @@ impl AcpLaunch {
         ClientMessage::SpawnAcpAgentWithMcp(Box::new(AcpSpawnWithMcp {
             sid: session_id.0.clone(),
             agent_id: agent_id.0.clone(),
-            command: self.command.clone(),
-            args: self.args.clone(),
+            command: self.launch.command.clone(),
+            args: self.launch.args.clone(),
             env,
             cwd: cwd.0.to_string_lossy().into_owned(),
             anchor: anchor.0,

@@ -3,12 +3,12 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 use vmux_job::{JobRequest, JobResult};
 
+use super::jobs::{CloseStaging, CreateStaging, Staging, StagingTransfer};
 use super::{
     CleanupFailure, ClosingStaging, ConfigurationPending, InspectRequest, Lease, OwnerRetired,
     Prepared, Released, RemoveRequest, Removed, Request, RetiringStaging, Scopes, StagingFor,
     Transfer,
 };
-use crate::driver::package::{CloseStaging, CreateStaging, Staging, StagingTransfer};
 
 pub(super) struct CleanupPlugin;
 

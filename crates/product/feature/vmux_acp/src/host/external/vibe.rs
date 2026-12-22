@@ -5,6 +5,7 @@ use std::time::UNIX_EPOCH;
 use vmux_session::{ProviderSession, history::Received};
 
 use super::{BoundedLines, PromptText, Reader as ProviderReader, Timestamp};
+use crate::platform::{AcpPlatform, Host};
 
 pub(super) struct Reader {
     sessions: PathBuf,
@@ -18,7 +19,7 @@ impl Reader {
         sid: &str,
         readers: &super::NativeReaders,
     ) -> Result<super::conversation::ReadResult, String> {
-        if !super::conversation::Files::valid_id(sid) {
+        if !super::conversation::SessionFileId(sid).is_valid() {
             return Err("invalid session history identifier".into());
         }
         let home = std::env::var_os("HOME").ok_or("local history reader is unavailable")?;
@@ -30,10 +31,10 @@ impl Reader {
                 &["-B", "-u", "-c", READER],
             )?);
         }
-        let result = crate::driver::conversation::ProcessResponse::read(
-            process.as_mut().unwrap(),
-            serde_json::json!({"root": root, "id": sid}),
-        );
+        let result = process
+            .as_mut()
+            .unwrap()
+            .request(serde_json::json!({"root": root, "id": sid}));
         if result.is_err() {
             process.take();
         }
@@ -70,7 +71,7 @@ impl Reader {
         if path.symlink_metadata().ok()?.file_type().is_symlink() {
             return None;
         }
-        let file = crate::driver::fs::ExternalFsIo::open(path).ok()?;
+        let file = Host::open_readonly(path).ok()?;
         let mut meta = VibeMeta::default();
         for line in BoundedLines::new(BufReader::new(file)).take(160) {
             let line = line.trim();
@@ -119,7 +120,7 @@ impl ProviderReader for Reader {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.to_string()),
         };
-        let entries = match crate::driver::fs::ExternalFsIo::read_dir(&root) {
+        let entries = match Host::read_dir(&root) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.to_string()),

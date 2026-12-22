@@ -1,9 +1,11 @@
 use vmux_api::session::{AssistantBlock, Message, ToolKind};
 use vmux_session::history::Received;
 
-pub(super) use crate::driver::conversation::{
-    Decoder, FileConversation, Files, ProcessReader, ReadResult,
-};
+pub(super) use self::file::FileConversation;
+pub(super) use self::process::{Decoder, ProcessReader, ReadResult, SessionFileId, SessionFiles};
+
+mod file;
+mod process;
 
 struct ContentBlocks {
     text: Vec<String>,
@@ -357,12 +359,14 @@ mod tests {
         let filler = "x"
             .repeat(FileConversation::TAIL_BYTES as usize - prompt.len() - head.len() - end.len());
         std::fs::write(&path, format!("{{}}\n{prompt}{head}{filler}{end}{answer}")).unwrap();
-        let mut read =
-            FileConversation::read(&path, None, None, FileConversation::TAIL_BYTES, ChatDecoder)
-                .unwrap();
+        let mut read = FileConversation::new(&path)
+            .read(None, None, FileConversation::TAIL_BYTES, ChatDecoder)
+            .unwrap();
         let mut found = read.messages();
         while let Some(boundary) = read.history.file.as_ref().and_then(|file| file.before) {
-            read = FileConversation::before(&path, boundary, None, ChatDecoder).unwrap();
+            read = FileConversation::new(&path)
+                .before(boundary, None, ChatDecoder)
+                .unwrap();
             found.extend(read.messages());
         }
         assert!(found.contains(&Message::user("First prompt")));
@@ -373,9 +377,9 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("history.jsonl");
         std::fs::write(&path, "{\"role\":\"user\",\"content\":\"Original\"}\n").unwrap();
-        let original =
-            FileConversation::read(&path, None, None, FileConversation::TAIL_BYTES, ChatDecoder)
-                .unwrap();
+        let original = FileConversation::new(&path)
+            .read(None, None, FileConversation::TAIL_BYTES, ChatDecoder)
+            .unwrap();
         let expected = "A normal message crossing the bounded read window".repeat(8);
         let record = format!(
             "{{\"role\":\"user\",\"content\":{}}}\n",
@@ -395,14 +399,14 @@ mod tests {
         let mut read = original;
         let mut messages = Vec::new();
         for _ in 0..4 {
-            let next = FileConversation::read(
-                &path,
-                Some(read.cursor),
-                read.history.file.as_ref(),
-                FileConversation::TAIL_BYTES,
-                ChatDecoder,
-            )
-            .unwrap();
+            let next = FileConversation::new(&path)
+                .read(
+                    Some(read.cursor),
+                    read.history.file.as_ref(),
+                    FileConversation::TAIL_BYTES,
+                    ChatDecoder,
+                )
+                .unwrap();
             messages.extend(next.messages());
             assert!(next.cursor > read.cursor);
             let complete = next.complete;
@@ -428,9 +432,9 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("history.jsonl");
         std::fs::write(&path, "{\"role\":\"user\",\"content\":\"Original\"}\n").unwrap();
-        let original =
-            FileConversation::read(&path, None, None, FileConversation::TAIL_BYTES, ChatDecoder)
-                .unwrap();
+        let original = FileConversation::new(&path)
+            .read(None, None, FileConversation::TAIL_BYTES, ChatDecoder)
+            .unwrap();
         let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
         let length = original.cursor + PROVIDER_READ_LIMIT as u64 + 1024;
         file.set_len(length).unwrap();
@@ -439,14 +443,14 @@ mod tests {
             .unwrap();
         file.seek(SeekFrom::Start(length - 1)).unwrap();
         file.write_all(b"\n").unwrap();
-        let read = FileConversation::read(
-            &path,
-            Some(original.cursor),
-            original.history.file.as_ref(),
-            FileConversation::TAIL_BYTES,
-            ChatDecoder,
-        )
-        .unwrap();
+        let read = FileConversation::new(&path)
+            .read(
+                Some(original.cursor),
+                original.history.file.as_ref(),
+                FileConversation::TAIL_BYTES,
+                ChatDecoder,
+            )
+            .unwrap();
         assert!(!read.history.tail);
         assert_eq!(read.messages(), [Message::user("New request")]);
         assert!(read.cursor > original.cursor && read.cursor < length);

@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use super::transport::workspace::{WorkspaceProbe, WorktreeVerifier};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct WorkspaceLocation {
     pub(crate) name: String,
@@ -36,15 +38,14 @@ impl WorkspaceLocation {
         if self.working_directory.starts_with(&current) {
             return true;
         }
-        let Some(current_common) =
-            crate::driver::acp::workspace::WorkspaceFs::git_common_dir(&current)
-        else {
+        let Some(current_common) = WorkspaceProbe(&current).git_common_dir() else {
             return false;
         };
-        crate::driver::acp::workspace::WorkspaceFs::is_verified_worktree(
-            &self.working_directory,
-            &current_common,
-        )
+        WorktreeVerifier {
+            target: &self.working_directory,
+            current_common: &current_common,
+        }
+        .is_verified()
     }
 
     fn directory(path: PathBuf, role: &str) -> Result<PathBuf, String> {

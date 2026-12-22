@@ -13,7 +13,7 @@ use vmux_session::SessionId;
 
 use super::projection::ApprovalDetailsRequest;
 use super::{AcpStartupFailed, AcpStartupReady};
-use crate::driver::acp::{AcpConfigStateInput, AcpSelectedConfigInput, AcpShared};
+use crate::acp::transport::{AcpConfigStateInput, AcpSelectedConfigInput, AcpShared};
 
 pub(super) struct StatePlugin;
 

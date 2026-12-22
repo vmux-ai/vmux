@@ -12,10 +12,10 @@ use vmux_ecs::{
 };
 use vmux_session::SessionId;
 
-use super::driver::remote_task::{Accepted, Joined, Loan, RemoteIoPlugin};
-use super::driver::service::AcpService;
 use super::remote_broker::{Broker, NeedsClaim, RemoteBrokerPlugin};
 use super::remote_media::{Approve, Attach, Cancel, Media, Prompt, RemoteMediaPlugin, Sessions};
+use super::service::runtime::AcpService;
+use super::service::task::{Accepted, Joined, Loan, RemoteTaskPlugin};
 
 pub(super) struct RemoteRequestPlugin;
 
@@ -24,7 +24,7 @@ impl Plugin for RemoteRequestPlugin {
         if !app.is_plugin_added::<vmux_ecs::OperationPlugin>() {
             app.add_plugins(vmux_ecs::OperationPlugin);
         }
-        app.add_plugins((RemoteIoPlugin, RemoteBrokerPlugin, RemoteMediaPlugin))
+        app.add_plugins((RemoteTaskPlugin, RemoteBrokerPlugin, RemoteMediaPlugin))
             .configure_sets(
                 Update,
                 (

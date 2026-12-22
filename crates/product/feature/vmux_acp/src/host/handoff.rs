@@ -12,6 +12,7 @@ use vmux_job::{Job, JobPlugin, JobRequest, JobResult, JobSet};
 use vmux_session::host::{HandoffMessages, ImportedConversation};
 
 use crate::AcpSessionId;
+use crate::platform::{AcpPlatform, Host};
 
 pub(super) struct HandoffPlugin;
 
@@ -118,7 +119,7 @@ impl Job for LoadHandoffJob {
         if vmux_job::BlockingCancellation::canceled() {
             return None;
         }
-        let source = crate::driver::fs::ExternalFsIo::open_regular_readonly(&self.0).ok()?;
+        let source = Host::open_regular_readonly(&self.0).ok()?;
         let mut bytes = Vec::new();
         source
             .take(HandoffRecord::LIMIT as u64 + 1)

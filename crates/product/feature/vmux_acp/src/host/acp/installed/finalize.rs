@@ -7,7 +7,7 @@ use vmux_job::JobResult;
 use super::{
     Checked, Context, File, Finished, InstalledAgent, InstalledLaunch, InstalledPhase, Probe, Ready,
 };
-use crate::driver::package::{Exists, FileExists};
+use crate::host::acp::package::jobs::{Exists, FileExists};
 use crate::host::acp::registry::RegistryAgent;
 
 pub(super) struct FinalizePlugin;

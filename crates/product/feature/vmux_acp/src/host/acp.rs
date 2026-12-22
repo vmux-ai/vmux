@@ -18,6 +18,7 @@ pub(super) mod installed;
 pub(super) mod installed_launch;
 mod installer;
 mod inventory;
+mod mcp;
 mod package;
 pub mod registry;
 mod registry_catalog;

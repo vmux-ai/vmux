@@ -8,7 +8,7 @@ use std::process::Command;
 use super::AcpPlatform;
 use super::unix::UnixHost;
 #[cfg(feature = "service")]
-use crate::driver::acp::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
+use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
 
 pub(crate) struct Host;
 

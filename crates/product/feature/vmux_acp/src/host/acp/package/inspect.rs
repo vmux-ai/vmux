@@ -7,12 +7,12 @@ use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 use vmux_job::{JobRequest, JobResult};
 use vmux_tool::io::ReadFile;
 
+use super::jobs::{CreateStaging, Exists, StagingTransfer};
 use super::{
     Binary, Checksumming, FileProbe, FileReady, Inspected, Inspecting, Lease, Observed, Plan,
     PreparationPhase, Prepared, ProbeFailure, Ready, ReceiptProbe, RemoveRequest, Request,
     StagingRequested,
 };
-use crate::driver::package::{CreateStaging, Exists, StagingTransfer};
 
 pub(super) struct InspectPlugin;
 
