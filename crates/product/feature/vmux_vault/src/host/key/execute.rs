@@ -52,7 +52,7 @@ fn submit_read(
         }
         let io = io.clone();
         let wake = io.wake.clone();
-        let call = NativeCall::spawn(wake, move || io.access.read(&io.vault_id));
+        let call = NativeCall::new(wake, move || io.access.read(&io.vault_id));
         commands.entity(entity).insert(ReadTask(call));
     }
 }
@@ -72,7 +72,7 @@ fn submit_observe(
         }
         let io = io.clone();
         let wake = io.wake.clone();
-        let call = NativeCall::spawn(wake, move || io.access.observe(&io.vault_id));
+        let call = NativeCall::new(wake, move || io.access.observe(&io.vault_id));
         commands.entity(entity).insert(ObserveTask(call));
     }
 }
@@ -92,7 +92,7 @@ fn submit_generate(
         }
         let io = io.clone();
         let wake = io.wake.clone();
-        let call = NativeCall::spawn(wake, move || io.access.generate());
+        let call = NativeCall::new(wake, move || io.access.generate());
         commands.entity(entity).insert(GenerateTask(call));
     }
 }
@@ -116,7 +116,7 @@ fn submit_store(
         let key = Zeroizing::new(buffer.0.to_vec());
         let io = io.clone();
         let wake = io.wake.clone();
-        let call = NativeCall::spawn(wake, move || io.access.write(&io.vault_id, &key));
+        let call = NativeCall::new(wake, move || io.access.write(&io.vault_id, &key));
         commands.entity(entity).insert(StoreTask(call));
     }
 }

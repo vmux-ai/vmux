@@ -17,7 +17,7 @@ pub(crate) struct RemoteDialer(pub(crate) RemoteState);
 
 impl RemoteDialer {
     pub(crate) async fn dial(self, liveness: watch::Receiver<bool>) {
-        RegisteredDevice::release_stale();
+        Self::release_registration(&RemotePaths::current().relay_registration());
         let mut backoff = Backoff::new();
         loop {
             if !*liveness.borrow() {
@@ -44,6 +44,18 @@ impl RemoteDialer {
             if liveness.changed().await.is_err() {
                 return;
             }
+        }
+    }
+
+    fn release_registration(path: &Path) {
+        match RemoteFs::remove_file(path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => tracing::warn!(
+                %error,
+                path = %path.display(),
+                "remote quic: the relay registration could not be cleared"
+            ),
         }
     }
 }
@@ -76,7 +88,7 @@ impl Registration {
         let relay = Relay::configured();
         let control = relay.connect().await?;
         Self::register(&control, device_id, token).await?;
-        let registered = RegisteredDevice::claim(device_id)
+        let registered = RegisteredDevice::new(device_id)
             .map_err(|error| SessionEnd::unregistered("persist relay registration", error))?;
         tracing::info!(device_id = %device_id.as_str(), relay = %relay.url(), "remote quic: registered with the relay");
         Ok(Self {
@@ -314,32 +326,16 @@ struct RegisteredDevice {
 }
 
 impl RegisteredDevice {
-    fn claim(device_id: &DeviceId) -> std::io::Result<Self> {
+    fn new(device_id: &DeviceId) -> std::io::Result<Self> {
         let path = RemotePaths::current().relay_registration();
         PrivateFile::new(&path).write(device_id.as_str())?;
         Ok(Self { path })
-    }
-
-    fn release_stale() {
-        Self::remove(&RemotePaths::current().relay_registration());
-    }
-
-    fn remove(path: &Path) {
-        match RemoteFs::remove_file(path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => tracing::warn!(
-                %error,
-                path = %path.display(),
-                "remote quic: the relay registration could not be cleared"
-            ),
-        }
     }
 }
 
 impl Drop for RegisteredDevice {
     fn drop(&mut self) {
-        Self::remove(&self.path);
+        RemoteDialer::release_registration(&self.path);
     }
 }
 

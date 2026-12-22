@@ -9,8 +9,9 @@ use tokio::sync::oneshot;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult, CliWake, CliWakeOps};
 
-use super::attach::{AttachSession, AttachStdin};
+use super::attach::AttachSession;
 use super::daemon_client::{DaemonProcessMatcher, DaemonSessionClient, SessionListFormatter};
+use crate::platform::{Host, ServicePlatform};
 
 pub(super) struct SessionCliPlugin;
 
@@ -256,7 +257,7 @@ fn attach(
                     .cloned()
                     .ok_or_else(|| "no active daemon sessions to attach".to_string())?,
             };
-            if !AttachStdin::is_tty() {
+            if !Host::stdin_is_tty() {
                 return Err("vmux session attach requires a terminal (TTY)".to_string());
             }
             AttachSession {

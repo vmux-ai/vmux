@@ -11,24 +11,15 @@ use vmux_transport::service::ServiceConnection;
 
 use crate::platform::{Host, ServicePlatform};
 
-pub(super) struct AttachStdin {
+struct AttachStdin {
     guard: Option<<Host as ServicePlatform>::RawStdinGuard>,
 }
 
 impl AttachStdin {
-    pub(super) fn is_tty() -> bool {
-        Host::stdin_is_tty()
-    }
-
-    pub(super) fn enter() -> Result<Self, String> {
+    fn new() -> Result<Self, String> {
         Ok(Self {
             guard: Some(Host::enter_raw_stdin()?),
         })
-    }
-
-    pub(super) async fn read_chunk(&self) -> Option<Vec<u8>> {
-        let guard = self.guard.as_ref()?;
-        Host::read_raw_stdin(guard).await
     }
 }
 
@@ -48,7 +39,7 @@ pub(super) struct AttachSession {
 
 impl AttachSession {
     pub(super) async fn run(self) -> Result<(), String> {
-        let stdin = AttachStdin::enter()?;
+        let stdin = AttachStdin::new()?;
         let conn = std::sync::Arc::new(
             tokio::time::timeout(
                 Duration::from_secs(15),
@@ -97,7 +88,7 @@ impl AttachSession {
                     None => break,
                     _ => {}
                 },
-                maybe_bytes = stdin.read_chunk() => {
+                maybe_bytes = Self::read_stdin(&stdin) => {
                     let Some(bytes) = maybe_bytes else { break; };
                     let (forward, detach) = filter.process(&bytes);
                     if !forward.is_empty()
@@ -115,6 +106,11 @@ impl AttachSession {
         }
         recv_task.abort();
         Ok(())
+    }
+
+    async fn read_stdin(stdin: &AttachStdin) -> Option<Vec<u8>> {
+        let guard = stdin.guard.as_ref()?;
+        Host::read_raw_stdin(guard).await
     }
 
     fn write_stdout(bytes: &[u8]) {
