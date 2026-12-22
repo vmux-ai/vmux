@@ -1,7 +1,5 @@
 use std::borrow::Cow;
-use std::fs::{File, OpenOptions};
-use std::io::BufWriter;
-use std::path::PathBuf;
+use std::io::Write;
 
 use crossbeam_channel::Receiver;
 
@@ -51,15 +49,18 @@ impl TryFrom<GifScaleInput> for GifFrame {
 
 #[allow(dead_code)]
 pub(crate) struct GifEncoder {
-    pub(crate) path: PathBuf,
     pub(crate) rx: Receiver<GifFrame>,
     pub(crate) fps: u32,
 }
 
 #[allow(dead_code)]
 impl GifEncoder {
-    pub(crate) fn run(self) -> Result<(), String> {
-        let mut encoder: Option<gif::Encoder<BufWriter<File>>> = None;
+    pub(crate) fn run<W: Write>(
+        self,
+        open_writer: impl FnOnce() -> std::io::Result<W>,
+    ) -> Result<(), String> {
+        let mut open_writer = Some(open_writer);
+        let mut encoder: Option<gif::Encoder<W>> = None;
         let mut canvas_size: Option<(u32, u32)> = None;
         let delay = (100 / self.fps.max(1)) as u16;
         while let Ok(incoming) = self.rx.recv() {
@@ -68,12 +69,10 @@ impl GifEncoder {
                 continue;
             }
             if encoder.is_none() {
-                let file = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&self.path)
-                    .map_err(|error| error.to_string())?;
-                let writer = BufWriter::new(file);
+                let open = open_writer
+                    .take()
+                    .ok_or_else(|| "GIF writer factory exhausted".to_string())?;
+                let writer = open().map_err(|error| error.to_string())?;
                 let mut value = gif::Encoder::new(writer, width as u16, height as u16, &[])
                     .map_err(|error| error.to_string())?;
                 value

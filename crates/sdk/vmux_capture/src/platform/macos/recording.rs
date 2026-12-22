@@ -1,3 +1,5 @@
+use std::fs::OpenOptions;
+use std::io::BufWriter;
 use std::sync::{Arc, Mutex, Weak};
 
 use bevy_ecs::prelude::Entity;
@@ -98,11 +100,18 @@ impl RecordingState {
         let gif_join = match (request.temp_gif.clone(), gif_rx) {
             (Some(path), Some(rx)) => {
                 let encoder = GifEncoder {
-                    path,
                     rx,
                     fps: request.gif_fps,
                 };
-                Some(IoTaskPool::get_or_init(TaskPool::new).spawn(async move { encoder.run() }))
+                Some(IoTaskPool::get_or_init(TaskPool::new).spawn(async move {
+                    encoder.run(move || {
+                        let file = OpenOptions::new()
+                            .write(true)
+                            .create_new(true)
+                            .open(&path)?;
+                        Ok(BufWriter::new(file))
+                    })
+                }))
             }
             _ => None,
         };
