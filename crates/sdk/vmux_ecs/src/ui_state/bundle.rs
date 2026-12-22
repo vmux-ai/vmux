@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin};
 use vmux_api::{UiEventSet, UiStateSet};
 
 use super::UiStatePlugin;
-use crate::ui::{UiIpcEventPlugin, UiIpcPlugin};
+use crate::ui::UiIpcEventPlugin;
 
 #[crate::phantom_default]
 pub struct UiPlugin<S = (), E = ()> {
@@ -33,9 +33,6 @@ impl<S, E> UiPlugin<S, E> {
 
 impl<S: UiStateSet, E: UiEventSet> Plugin for UiPlugin<S, E> {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<UiIpcPlugin>() {
-            app.add_plugins(UiIpcPlugin);
-        }
         if self.post_update {
             app.add_plugins(UiStatePlugin::<S>::with_post_update_flush());
         } else {
