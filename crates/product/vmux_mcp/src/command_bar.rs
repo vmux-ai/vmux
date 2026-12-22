@@ -7,7 +7,6 @@ use vmux_ecs::{
     CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged, UiEvent,
 };
 use vmux_feature::manifest::FeatureManifest;
-#[cfg(test)]
 use vmux_ui::i18n::translate;
 
 use crate::connection::{McpServersSnapshot, McpSnapshotRequest};
