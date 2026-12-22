@@ -11379,6 +11379,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_notify"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "serde",
+ "vmux_ecs",
+ "vmux_job",
+]
+
+[[package]]
 name = "vmux_page"
 version = "0.0.35"
 dependencies = [
