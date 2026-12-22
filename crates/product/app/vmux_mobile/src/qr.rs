@@ -1,9 +1,40 @@
+use std::ffi::c_void;
 use std::sync::Arc;
+
+use bevy_ecs::message::Message;
 
 pub(crate) use crate::platform::QrScannerHost;
 
-#[allow(dead_code)]
-pub type QrResultCallback = Arc<dyn Fn(QrScanResult) + Send + Sync>;
+pub(crate) type QrPermissionCallback = Arc<dyn Fn(QrPermissionResolved) + Send + Sync>;
+pub(crate) type QrClosedCallback = Arc<dyn Fn(QrSessionClosed) + Send + Sync>;
+
+#[derive(Clone, Copy)]
+pub(crate) struct RawRootController(pub(crate) *mut c_void);
+
+unsafe impl Send for RawRootController {}
+
+unsafe impl Sync for RawRootController {}
+
+#[derive(Message, Clone, Copy)]
+pub(crate) struct QrRootInstalled {
+    pub(crate) controller: RawRootController,
+}
+
+#[derive(Message, Clone)]
+pub(crate) struct QrPermissionResolved {
+    pub(crate) ticket_id: u64,
+    pub(crate) root_generation: u64,
+    pub(crate) granted: bool,
+    pub(crate) copy: QrScannerCopy,
+}
+
+#[derive(Message, Clone)]
+pub(crate) struct QrSessionClosed {
+    pub(crate) ticket_id: u64,
+    pub(crate) root_generation: u64,
+    pub(crate) dismiss: bool,
+    pub(crate) result: QrScanResult,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QrScannerCopy {
@@ -75,13 +106,14 @@ impl QrScanResult {
             error: None,
         }
     }
+}
 
-    #[cfg(any(target_os = "ios", test))]
-    pub fn into_result(self) -> Option<Result<String, String>> {
-        if let Some(payload) = self.payload {
+impl From<QrScanResult> for Option<Result<String, String>> {
+    fn from(value: QrScanResult) -> Self {
+        if let Some(payload) = value.payload {
             return Some(Ok(payload));
         }
-        self.error.map(Err)
+        value.error.map(Err)
     }
 }
 

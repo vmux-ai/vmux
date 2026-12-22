@@ -6,9 +6,8 @@ use rustls::pki_types::CertificateDer;
 use rustls::{ClientConfig, RootCertStore};
 use url::Url;
 
-use crate::platform::{ClientStream, HttpHost, HttpPlatform};
-
 use super::codec::{HeaderReader, RequestWriter};
+use super::stream::{ClientDial, ClientStream};
 use super::{HttpClientConfig, HttpClientResponse};
 
 enum BodyFraming {
@@ -119,14 +118,14 @@ impl ClientWire<'_> {
         let port = url
             .port_or_known_default()
             .ok_or_else(|| "HTTP request URL unsupported scheme".to_string())?;
-        let mut stream = HttpHost::open_client_stream(
-            url.scheme(),
+        let mut stream = ClientStream::try_from(ClientDial {
+            scheme: url.scheme(),
             host,
             port,
-            self.0.connect_timeout,
-            self.0.timeout,
+            connect_timeout: self.0.connect_timeout,
+            io_timeout: self.0.timeout,
             tls,
-        )?;
+        })?;
         RequestWriter(self.0.user_agent.as_deref()).write(
             &mut stream,
             method,

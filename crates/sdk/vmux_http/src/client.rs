@@ -11,10 +11,11 @@ use serde::Serialize;
 pub use url::Url;
 
 #[cfg(feature = "client-async")]
-use crate::platform::{HttpHost, HttpPlatform};
+use stream::AsyncGet;
 use wire::{ClientWire, HttpBodyReader, TlsStore};
 
 mod codec;
+mod stream;
 #[cfg(test)]
 mod tests;
 mod wire;
@@ -296,8 +297,13 @@ impl AsyncHttpClient {
         url: &str,
         headers: &[(String, String)],
     ) -> Result<AsyncHttpResponse, String> {
-        let (status, response_headers, body) =
-            HttpHost::get_async(self.connect_timeout, &self.tls, url, headers).await?;
+        let (status, response_headers, body) = AsyncGet {
+            connect_timeout: self.connect_timeout,
+            tls: Arc::clone(&self.tls),
+            url: url.to_string(),
+            headers: headers.to_vec(),
+        }
+        .await?;
         Ok(AsyncHttpResponse {
             status,
             headers: response_headers,

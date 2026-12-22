@@ -15,10 +15,11 @@ use peer::{
     PendingHandshake, ServerRuntime,
 };
 pub use peer::{QuicFrameReceived, QuicPeer, QuicPeerConnected, QuicPeerDisconnected, QuicPeerIo};
-use platform::{HandshakeTaskConfig, PeerTaskConfig, QuicHost, QuicPlatform};
+use quinn::crypto::rustls::HandshakeData;
 pub use quinn::{Connection, Endpoint, ServerConfig};
+use stream::{AcceptTask, HandshakeTask, PeerTask, TaskGuard};
 use tokio::runtime::Handle;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use vmux_channel::{AsyncChannelPlugin, ChannelWake, MessageSender};
 use vmux_ecs::{ShutdownBarrier, ShutdownPhase, ShutdownPlugin, ShutdownState};
 use vmux_task::TokioTask;
@@ -29,7 +30,7 @@ pub use vmux_transport::framing::{Frame, FrameError, FrameStream, LengthPrefixed
 pub use vmux_transport::quic::endpoint::{SelfSignedIdentity, Trust};
 
 mod peer;
-mod platform;
+mod stream;
 #[cfg(test)]
 mod tests;
 
@@ -251,12 +252,22 @@ fn start_servers(
                 continue;
             }
         };
-        let (endpoint, local_addr) = match QuicHost::bind_endpoint(
-            server.endpoint.take(),
-            server.addr,
-            server.server_config.take(),
-            &handle,
-        ) {
+        let bound = (|| -> Result<(Endpoint, SocketAddr), String> {
+            let endpoint = if let Some(endpoint) = server.endpoint.take() {
+                endpoint
+            } else if let (Some(addr), Some(config)) = (server.addr, server.server_config.take()) {
+                let _guard = handle.enter();
+                Endpoint::server(config, addr)
+                    .map_err(|error| format!("failed to bind {addr}: {error}"))?
+            } else {
+                return Err("QUIC server endpoint already consumed".to_string());
+            };
+            let local_addr = endpoint
+                .local_addr()
+                .map_err(|error| format!("failed to read endpoint local address: {error}"))?;
+            Ok((endpoint, local_addr))
+        })();
+        let (endpoint, local_addr) = match bound {
             Ok(bound) => bound,
             Err(message) => {
                 commands
@@ -269,7 +280,13 @@ fn start_servers(
         let drain_waker = Arc::new(Mutex::new(wake.as_ref().map(|wake| wake.0.clone())));
         let accept_task = TokioTask::spawn(
             &handle,
-            QuicHost::accept_loop(entity, endpoint.clone(), incoming_tx.clone(), shutdown_rx),
+            AcceptTask {
+                server: entity,
+                endpoint: endpoint.clone(),
+                sender: incoming_tx.clone(),
+                shutdown: shutdown_rx,
+            }
+            .run(),
         );
         let mut target = commands.entity(entity);
         target.insert((
@@ -336,17 +353,18 @@ fn accept_incoming(
         let peer = commands
             .spawn((ChildOf(attempt.server), PendingHandshake))
             .id();
-        let task = QuicHost::spawn_handshake(
-            HandshakeTaskConfig {
+        let guard = TaskGuard::new(&runtime.active_tasks, &runtime.drain_waker);
+        let task = TokioTask::spawn(
+            &runtime.runtime,
+            HandshakeTask {
                 server: attempt.server,
                 peer,
-                runtime: runtime.runtime.clone(),
                 timeout: runtime.handshake_timeout,
-                active_tasks: Arc::clone(&runtime.active_tasks),
-                drain_waker: Arc::clone(&runtime.drain_waker),
-            },
-            incoming,
-            handshake_tx.clone(),
+                incoming,
+                sender: handshake_tx.clone(),
+                guard,
+            }
+            .run(),
         );
         commands.entity(peer).insert(task);
         *count += 1;
@@ -392,24 +410,28 @@ fn complete_handshakes(
         match result {
             Ok(connection) => {
                 let remote_addr = connection.remote_address();
-                let alpn = QuicHost::alpn_of(&connection);
+                let alpn = connection
+                    .handshake_data()
+                    .and_then(|data| data.downcast::<HandshakeData>().ok())
+                    .and_then(|data| data.protocol);
                 let streams = Arc::new(Mutex::new(PeerStreams::default()));
-                let (open_bi_tx, open_bi_rx) = tokio::sync::mpsc::channel(64);
-                let peer_task = QuicHost::spawn_peer(
-                    PeerTaskConfig {
+                let (open_bi_tx, open_bi_rx) = mpsc::channel(64);
+                let guard = TaskGuard::new(&runtime.active_tasks, &runtime.drain_waker);
+                let peer_task = TokioTask::spawn(
+                    &runtime.runtime,
+                    PeerTask {
                         server: outcome.server,
                         peer: outcome.peer,
-                        runtime: runtime.runtime.clone(),
-                        active_tasks: Arc::clone(&runtime.active_tasks),
-                        drain_waker: Arc::clone(&runtime.drain_waker),
+                        connection: connection.clone(),
+                        streams: Arc::clone(&streams),
+                        open_bi_rx,
                         framed_streams: runtime.framed_streams,
                         max_frame_bytes: runtime.max_frame_bytes,
-                    },
-                    connection.clone(),
-                    Arc::clone(&streams),
-                    open_bi_rx,
-                    frames_tx.clone(),
-                    closed_tx.clone(),
+                        frames: frames_tx.clone(),
+                        closed: closed_tx.clone(),
+                        guard,
+                    }
+                    .run(),
                 );
                 commands
                     .entity(outcome.peer)
