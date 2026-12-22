@@ -17,7 +17,9 @@ use crate::theme::{BarPosition, ThemePreset};
 #[cfg(test)]
 use crate::world::{LayoutProjection, Rect, SplitAxis};
 
+pub(crate) use input::SessionInputSet;
 use input::TuiSessionInputPlugin;
+use sync::TuiSessionSyncPlugin;
 use types::TuiPendingKey;
 pub(crate) use types::{
     CommandPromptHistory, CommandPromptModal, FindWindowModal, PaneDragTarget, PaneResizeDrag,
@@ -27,12 +29,13 @@ pub(crate) use types::{
 };
 
 mod input;
+mod sync;
 #[cfg(test)]
 mod tests;
 mod types;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum SessionSet {
+pub(crate) enum SessionSet {
     Poll,
     Input,
     Resize,
@@ -59,7 +62,7 @@ impl Plugin for TuiSessionPlugin {
             self.explicit_theme,
             self.color,
         );
-        app.add_plugins((TuiRenderPlugin, TuiSessionInputPlugin))
+        app.add_plugins((TuiRenderPlugin, TuiSessionInputPlugin, TuiSessionSyncPlugin))
             .init_resource::<CommandPromptHistory>()
             .init_resource::<TuiPasteBuffers>()
             .add_message::<PaneWeightResize>()
@@ -168,7 +171,7 @@ fn poll_terminal(
     let Ok((mut display, mut queue, pending)) = windows.single_mut() else {
         return;
     };
-    if pending.0.is_some() || !queue.chunks.is_empty() {
+    if pending.0.is_some() || !queue.chunks.is_empty() || queue.active.is_some() {
         return;
     }
     let timeout_ms = if display.full_clear {

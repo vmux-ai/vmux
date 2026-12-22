@@ -1,5 +1,7 @@
+use bevy::ecs::query::QueryData;
 use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Entity, MessageWriter};
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::terminal::TermSelectionRange;
 use vmux_ecs::service::ServiceRequest;
@@ -8,12 +10,43 @@ use vmux_layout::settings::LayoutSettings;
 
 use crate::render::HitMap;
 use crate::session::{
-    PaneResizeDrag, PaneWeightResize, SidebarResizeDrag, TuiDisplay, TuiModals,
-    TuiTextSelectAnchor, TuiTextSelectDrag,
+    PaneResizeDrag, PaneWeightResize, SessionInputSet, SidebarResizeDrag, TuiDisplay,
+    TuiInputQueue, TuiModals, TuiTextSelectAnchor, TuiTextSelectDrag,
 };
+use crate::terminal::TerminalDriver;
 use crate::world::{BootConfig, LayoutProjection, PaneRect, Rect, TerminalProcessLookup};
 
-use super::MouseEvent;
+use super::{CsiInput, MouseEvent, RawKeyInput};
+
+pub(crate) struct TuiMousePlugin;
+
+impl Plugin for TuiMousePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(PreUpdate, dispatch_events.in_set(SessionInputSet::Mouse));
+    }
+}
+
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct MouseWindow {
+    display: &'static mut TuiDisplay,
+    queue: &'static mut TuiInputQueue,
+    hits: &'static HitMap,
+    sidebar_drag: &'static mut SidebarResizeDrag,
+    pane_drag: &'static mut PaneResizeDrag,
+    text_drag: &'static mut TuiTextSelectDrag,
+}
+
+#[derive(SystemParam)]
+struct TuiMouseRouter<'w, 's> {
+    boot: Res<'w, BootConfig>,
+    layout_settings: Res<'w, LayoutSettings>,
+    projection: LayoutProjection<'w, 's>,
+    modals: TuiModals<'w, 's>,
+    select_requests: MessageWriter<'w, SelectRequest>,
+    pane_resizes: MessageWriter<'w, PaneWeightResize>,
+    service_requests: MessageWriter<'w, ServiceRequest>,
+}
 
 impl TuiTextSelectAnchor {
     fn pane_local_cell(rect: Rect, inset: u16, col: u16, row: u16) -> (u16, u16) {
@@ -117,25 +150,13 @@ impl TuiTextSelectAnchor {
     }
 }
 
-#[derive(SystemParam)]
-pub(crate) struct TuiMouseRouter<'w> {
-    pub(crate) select_requests: MessageWriter<'w, SelectRequest>,
-    pub(crate) pane_resizes: MessageWriter<'w, PaneWeightResize>,
-}
-
-impl TuiMouseRouter<'_> {
-    fn wheel(
-        pane: PaneRect,
-        pane_gap: bool,
-        mouse: &MouseEvent,
-        modals: &mut TuiModals,
-        projection: &LayoutProjection,
-        service_requests: &mut MessageWriter<ServiceRequest>,
-    ) {
+impl TuiMouseRouter<'_, '_> {
+    fn wheel(&mut self, pane: PaneRect, mouse: &MouseEvent) {
         let Some(terminal) = pane.terminal else {
             return;
         };
-        let lookup = TerminalProcessLookup(projection);
+        let pane_gap = self.layout_settings.pane.gap > 0.0;
+        let lookup = TerminalProcessLookup(&self.projection);
         let up = mouse.button == 64;
         if lookup.forwards_mouse_wheel(terminal)
             && let Some(process_id) = lookup.process_id(terminal)
@@ -143,146 +164,152 @@ impl TuiMouseRouter<'_> {
             let inset = u16::from(pane_gap);
             let col = mouse.col.saturating_sub(pane.rect.x.saturating_add(inset));
             let row = mouse.row.saturating_sub(pane.rect.y.saturating_add(inset));
-            modals.clear_terminal_scroll(terminal, projection);
-            service_requests.write(ServiceRequest(ClientMessage::MouseWheel {
-                process_id,
-                up,
-                col,
-                row,
-                modifiers: 0,
-            }));
+            self.modals
+                .clear_terminal_scroll(terminal, &self.projection);
+            self.service_requests
+                .write(ServiceRequest(ClientMessage::MouseWheel {
+                    process_id,
+                    up,
+                    col,
+                    row,
+                    modifiers: 0,
+                }));
         } else {
             let delta = if up { -3 } else { 3 };
             let pane_rows = pane.rect.pty_size(pane_gap).1;
-            modals.scroll_terminal(terminal, delta, pane_rows, projection);
+            self.modals
+                .scroll_terminal(terminal, delta, pane_rows, &self.projection);
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn route(
-        &mut self,
-        pane_gap: bool,
-        mouse: &MouseEvent,
-        modals: &mut TuiModals,
-        display: &mut TuiDisplay,
-        hits: &HitMap,
-        sidebar_drag: &mut SidebarResizeDrag,
-        pane_drag: &mut PaneResizeDrag,
-        text_drag: &mut TuiTextSelectDrag,
-        boot: &BootConfig,
-        projection: &LayoutProjection,
-        service_requests: &mut MessageWriter<ServiceRequest>,
-    ) {
+    fn hover(&mut self, mouse: &MouseEvent, focus_follows_mouse: bool) {
+        if focus_follows_mouse
+            && (mouse.button & 3) == 3
+            && let Some((entity, pane)) = self.modals.pane_at(mouse.col, mouse.row)
+            && !pane.focused
+        {
+            self.modals
+                .select_pane(entity, None, &self.projection, &mut self.select_requests);
+        }
+    }
+
+    fn primary_click(&mut self, mouse: &MouseEvent, win: &mut MouseWindowItem<'_, '_>) {
+        if self.modals.handle_primary_click(
+            mouse,
+            &mut win.display,
+            win.hits,
+            &mut win.sidebar_drag,
+            &mut win.pane_drag,
+            &self.boot,
+            &self.projection,
+            &mut self.select_requests,
+        ) {
+            return;
+        }
+        if let Some((_, pane)) = self.modals.pane_at(mouse.col, mouse.row)
+            && let Some(terminal) = pane.terminal
+            && let Some(process_id) = TerminalProcessLookup(&self.projection).process_id(terminal)
+        {
+            let pane_gap = self.layout_settings.pane.gap > 0.0;
+            let forwards = TerminalProcessLookup(&self.projection).forwards_mouse_wheel(terminal);
+            let in_copy = self.projection.focused_terminal_copy_mode();
+            let (anchor, clear_msg) = TuiTextSelectAnchor::begin_for(
+                pane.rect, pane_gap, mouse, terminal, process_id, forwards, in_copy,
+            );
+            win.text_drag.active = anchor;
+            if let Some(msg) = clear_msg {
+                self.service_requests.write(ServiceRequest(msg));
+            }
+        }
+    }
+
+    fn route(&mut self, mouse: &MouseEvent, win: &mut MouseWindowItem<'_, '_>) {
         if mouse.button == 64 || mouse.button == 65 {
-            if let Some((_, pane)) = modals.pane_at(mouse.col, mouse.row) {
-                Self::wheel(pane, pane_gap, mouse, modals, projection, service_requests);
+            if let Some((_, pane)) = self.modals.pane_at(mouse.col, mouse.row) {
+                self.wheel(pane, mouse);
             }
             return;
         }
         if mouse.button & 32 != 0 {
-            if display.focus_follows_mouse
-                && (mouse.button & 3) == 3
-                && let Some((entity, pane)) = modals.pane_at(mouse.col, mouse.row)
-                && !pane.focused
-            {
-                modals.select_pane(entity, None, projection, &mut self.select_requests);
-            }
+            self.hover(mouse, win.display.focus_follows_mouse);
             return;
         }
         if mouse.pressed && (mouse.button & 3) == 0 {
-            if modals.handle_primary_click(
-                mouse,
-                display,
-                hits,
-                sidebar_drag,
-                pane_drag,
-                boot,
-                projection,
-                &mut self.select_requests,
-            ) {
-                return;
-            }
-            if let Some((_, pane)) = modals.pane_at(mouse.col, mouse.row)
-                && let Some(terminal) = pane.terminal
-                && let Some(process_id) = TerminalProcessLookup(projection).process_id(terminal)
-            {
-                let forwards = TerminalProcessLookup(projection).forwards_mouse_wheel(terminal);
-                let in_copy = projection.focused_terminal_copy_mode();
-                let (anchor, clear_msg) = TuiTextSelectAnchor::begin_for(
-                    pane.rect, pane_gap, mouse, terminal, process_id, forwards, in_copy,
-                );
-                text_drag.active = anchor;
-                if let Some(msg) = clear_msg {
-                    service_requests.write(ServiceRequest(msg));
-                }
-            }
+            self.primary_click(mouse, win);
         }
     }
 }
 
-impl TuiModals<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn handle_mouse(
-        &mut self,
-        mouse: &MouseEvent,
-        display: &mut TuiDisplay,
-        hits: &HitMap,
-        sidebar_drag: &mut SidebarResizeDrag,
-        pane_drag: &mut PaneResizeDrag,
-        text_drag: &mut TuiTextSelectDrag,
-        boot: &BootConfig,
-        layout_settings: &LayoutSettings,
-        projection: &LayoutProjection,
-        router: &mut TuiMouseRouter,
-        service_requests: &mut MessageWriter<ServiceRequest>,
-    ) {
-        if self.handle_modal_mouse(
-            mouse,
-            display,
-            hits,
-            sidebar_drag,
-            pane_drag,
-            boot,
-            projection,
-            service_requests,
-        ) {
+fn dispatch_events(
+    mut windows: Query<MouseWindow, With<PrimaryWindow>>,
+    mut driver: Option<ResMut<TerminalDriver>>,
+    mut router: TuiMouseRouter,
+) {
+    let Ok(mut win) = windows.single_mut() else {
+        return;
+    };
+    let Some((mut bytes, flush)) = win.queue.active.take() else {
+        return;
+    };
+    let mut idx = 0usize;
+    while idx < bytes.len() {
+        if win.display.modal_closed {
+            win.queue.chunks.push_front((bytes[idx..].to_vec(), flush));
             return;
         }
-        if (sidebar_drag.active.is_some() || !pane_drag.targets.is_empty())
-            && self.handle_active_drag(
-                mouse,
-                display,
-                sidebar_drag,
-                pane_drag,
-                boot,
-                projection,
+        let rest = &bytes[idx..];
+        let incomplete = !flush
+            && (CsiInput(rest).is_incomplete_escape() || RawKeyInput(rest).is_incomplete_utf8());
+        if incomplete {
+            if let Some(driver) = driver.as_mut() {
+                driver.pending_input.extend_from_slice(rest);
+            }
+            return;
+        }
+        let Some(mouse) = MouseEvent::parse(rest) else {
+            break;
+        };
+        idx += mouse.consumed;
+        if router.modals.handle_modal_mouse(
+            &mouse,
+            &mut win.display,
+            win.hits,
+            &mut win.sidebar_drag,
+            &mut win.pane_drag,
+            &router.boot,
+            &router.projection,
+            &mut router.service_requests,
+        ) {
+            continue;
+        }
+        if (win.sidebar_drag.active.is_some() || !win.pane_drag.targets.is_empty())
+            && router.modals.handle_active_drag(
+                &mouse,
+                &mut win.display,
+                &mut win.sidebar_drag,
+                &mut win.pane_drag,
+                &router.boot,
+                &router.projection,
                 &mut router.pane_resizes,
             )
         {
-            return;
+            continue;
         }
-        if let Some(anchor) = text_drag.active {
-            let (next, handled, msgs) = anchor.step(mouse, projection.focused_terminal_copy_mode());
-            text_drag.active = next;
-            for msg in msgs {
-                service_requests.write(ServiceRequest(msg));
-            }
+        if let Some(anchor) = win.text_drag.active {
+            let in_copy = router.projection.focused_terminal_copy_mode();
+            let (next, handled, msgs) = anchor.step(&mouse, in_copy);
+            win.text_drag.active = next;
+            router
+                .service_requests
+                .write_batch(msgs.into_iter().map(ServiceRequest));
             if handled {
-                return;
+                continue;
             }
         }
-        router.route(
-            layout_settings.pane.gap > 0.0,
-            mouse,
-            self,
-            display,
-            hits,
-            sidebar_drag,
-            pane_drag,
-            text_drag,
-            boot,
-            projection,
-            service_requests,
-        );
+        router.route(&mouse, &mut win);
+    }
+    if idx < bytes.len() {
+        bytes.drain(..idx);
+        win.queue.active = Some((bytes, flush));
     }
 }
