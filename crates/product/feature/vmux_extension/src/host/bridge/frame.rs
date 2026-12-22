@@ -6,13 +6,13 @@ use std::time::{Duration, Instant};
 use polling::{Event, Events, Poller};
 use tungstenite::{Message, WebSocket};
 
-use crate::platform::{ExtensionSocketPlatform, Host};
 use crate::protocol::{
     BRIDGE_CONTEXT_ID, BridgeClientMessage, BridgeServerMessage, ExtensionApiError,
     ExtensionContextKind,
 };
 
 use super::auth::BridgeAuth;
+use super::socket::BridgeStream;
 use super::{BridgeInbound, BridgeInboundQueue, ExtensionBridgeServer, QueuedServerMessage};
 
 enum ReadDrain {
@@ -36,10 +36,9 @@ impl InboundReader<'_> {
         &self,
         socket: &mut WebSocket<TcpStream>,
     ) -> Result<ReadDrain, String> {
-        Host::set_read_timeout(
-            socket.get_ref(),
-            Some(ExtensionBridgeServer::READ_DRAIN_TIMEOUT),
-        )?;
+        socket
+            .get_ref()
+            .set_bridge_read_timeout(Some(ExtensionBridgeServer::READ_DRAIN_TIMEOUT))?;
         let mut frames = 0usize;
         let result = loop {
             if self.shutdown.load(Ordering::Acquire) || self.cancelled.load(Ordering::Acquire) {
@@ -98,7 +97,9 @@ impl InboundReader<'_> {
             }
             frames += 1;
         };
-        Host::set_read_timeout(socket.get_ref(), Some(ExtensionBridgeServer::IO_TIMEOUT))?;
+        socket
+            .get_ref()
+            .set_bridge_read_timeout(Some(ExtensionBridgeServer::IO_TIMEOUT))?;
         result
     }
 }

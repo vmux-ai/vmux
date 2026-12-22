@@ -50,7 +50,7 @@ mod install;
 pub mod manifest;
 #[cfg(feature = "host")]
 pub mod match_pattern;
-#[cfg(any(feature = "filesystem", feature = "host"))]
+#[cfg(feature = "host")]
 pub mod platform;
 #[cfg(feature = "host")]
 pub mod protocol;

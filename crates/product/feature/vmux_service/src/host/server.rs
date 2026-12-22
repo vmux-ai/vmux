@@ -1,6 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use std::future::IntoFuture;
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::net::UnixListener;
@@ -11,12 +12,17 @@ use vmux_process::{ProcessRuntime, ProcessRuntimeHandle};
 
 pub use super::peer::TrustedDesktop;
 use super::peer::{ClientPeer, DesktopPeer, PendingClient};
-use crate::platform::connection::{Connection, ConnectionRuntime};
-use crate::platform::listener::Listener as ListenerDriver;
 use crate::platform::{Host, ServicePlatform};
 use crate::remote::authorization::AuthorizationChannels;
 use crate::remote::client_operation::ClientOperations;
+use connection::{Connection, ConnectionRuntime};
+use listener::Listener as ListenerDriver;
 use vmux_transport::service_peer::LocalPeer;
+
+mod connection;
+mod listener;
+#[cfg(test)]
+mod tests;
 
 pub struct ServiceDaemonPlugin;
 
@@ -153,7 +159,7 @@ fn start(
             shutdown_inbox,
             exit.0.clone(),
         );
-        let task = executor.0.spawn(listener.run());
+        let task = executor.0.spawn(listener.into_future());
         commands
             .entity(entity)
             .remove::<(SocketListener, ExitSignal)>()
@@ -249,7 +255,7 @@ fn dispatch_clients(
         let connection = Connection::new(stream, client);
         let wake = wake.0.clone();
         let task = executor.0.spawn(async move {
-            if let Err(error) = connection.run().await {
+            if let Err(error) = connection.await {
                 tracing::error!(%error, "client error");
             }
             let _ = wake.send(());
@@ -292,6 +298,3 @@ fn reap_clients(
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

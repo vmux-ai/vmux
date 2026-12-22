@@ -8,7 +8,7 @@ use bevy::tasks::{IoTaskPool, TaskPool};
 use vmux_path::BoundedFile;
 
 use crate::crx::CrxArchive;
-use crate::platform::{ExtensionFsPlatform, FsHost};
+use crate::filesystem::ExtensionPath;
 use crate::webstore::ChromeWebStore;
 use crate::{ExtensionManifest, download, store};
 
@@ -43,9 +43,7 @@ impl Drop for StagingDirectory {
         let path = self.0.clone();
         IoTaskPool::get()
             .spawn(async move {
-                if let Err(error) = FsHost::remove_dir_all(&path)
-                    && error.kind() != std::io::ErrorKind::NotFound
-                {
+                if let Err(error) = path.remove_dir_all_if_exists() {
                     warn!(path = %path.display(), %error, "failed to remove extension staging");
                 }
             })
@@ -112,7 +110,7 @@ impl ResolvedInstall {
         self,
         progress: impl FnMut(u64, Option<u64>),
     ) -> Result<DownloadedInstall, String> {
-        FsHost::create_dir_all(&self.staging.0.0).map_err(|error| error.to_string())?;
+        self.staging.0.0.create_dir_all()?;
         download::Downloader::fetch(&self.download_url, &self.crx_path, progress)?;
         Ok(DownloadedInstall {
             id: self.id,

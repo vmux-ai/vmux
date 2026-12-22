@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::LaunchAgent;
-use crate::platform::{Host, MacosServicePlatform};
+use crate::platform::macos;
 
 impl LaunchAgent {
     pub fn plist_xml(&self, binary_path: &Path, log_path: &Path) -> String {
@@ -47,38 +47,32 @@ impl LaunchAgent {
     }
 
     fn plist_string(value: &str) -> String {
-        let mut escaped = String::with_capacity(value.len());
-        for character in value.chars() {
-            match character {
-                '&' => escaped.push_str("&amp;"),
-                '<' => escaped.push_str("&lt;"),
-                '>' => escaped.push_str("&gt;"),
-                '"' => escaped.push_str("&quot;"),
-                '\'' => escaped.push_str("&apos;"),
-                other => escaped.push(other),
-            }
-        }
-        escaped
+        value
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+            .replace('\'', "&apos;")
     }
 
     pub fn install(&self, binary_path: &Path) -> std::io::Result<PathBuf> {
-        Host::launchd_install(self, binary_path)
+        macos::launchd_install(self, binary_path)
     }
 
     pub fn uninstall(&self) -> std::io::Result<()> {
-        Host::launchd_uninstall(self)
+        macos::launchd_uninstall(self)
     }
 
     pub fn bootout(&self) -> std::io::Result<()> {
-        Host::launchd_bootout(self)
+        macos::launchd_bootout(self)
     }
 
     pub fn ensure_running(&self, binary_path: &Path) -> std::io::Result<()> {
-        Host::launchd_ensure_running(self, binary_path)
+        macos::launchd_ensure_running(self, binary_path)
     }
 
     pub fn kickstart(&self) -> std::io::Result<()> {
-        Host::launchd_kickstart(self)
+        macos::launchd_kickstart(self)
     }
 
     #[cfg(test)]
@@ -88,7 +82,7 @@ impl LaunchAgent {
         binary_path: &Path,
         log_path: &Path,
     ) -> std::io::Result<bool> {
-        Host::launchd_reconcile_plist(self, plist, binary_path, log_path)
+        macos::launchd_reconcile_plist(self, plist, binary_path, log_path)
     }
 }
 

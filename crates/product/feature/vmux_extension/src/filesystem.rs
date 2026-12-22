@@ -8,11 +8,12 @@ use vmux_job::JobPlugin;
 use vmux_path::{AtomicFile, BoundedFile, PathIdentity};
 
 use crate::core::{CleanupCompleted, CleanupRequest, Ticket};
-use crate::platform::{ExtensionFsPlatform, FsHost};
 use crate::snapshot::{ExtEntry, Index};
 
+pub(crate) use fs::ExtensionPath;
 use jobs::{CleanupJob, Clock, MaterializeJob, ReadJob, WriteJob};
 
+mod fs;
 mod jobs;
 mod queue;
 #[cfg(test)]
@@ -113,10 +114,10 @@ impl FileStore {
     }
 
     pub fn write_loaded_ids(directory: &Path, profile: &str, ids: &[String]) -> Result<(), String> {
-        FsHost::create_dir_all(directory).map_err(|error| error.to_string())?;
+        directory.create_dir_all()?;
         let path = directory.join("loaded").join(format!("{profile}.txt"));
         if let Some(parent) = path.parent() {
-            FsHost::create_dir_all(parent).map_err(|error| error.to_string())?;
+            parent.create_dir_all()?;
         }
         AtomicFile::write(path, ids.join("\n").as_bytes()).map_err(|error| error.to_string())
     }
@@ -141,29 +142,29 @@ impl FileStore {
             return Err(format!("legacy extension package not found: {id}"));
         }
         let parent = source.parent().ok_or("source directory has no parent")?;
-        FsHost::create_dir_all(parent).map_err(|error| error.to_string())?;
+        parent.create_dir_all()?;
         let temporary = parent.join("source.tmp");
         if temporary.exists() {
-            FsHost::remove_dir_all(&temporary).map_err(|error| error.to_string())?;
+            temporary.remove_dir_all()?;
         }
         Self::copy_legacy_tree(&legacy, &temporary)?;
         Self::restore_legacy_worker(&temporary)?;
         Self::validate_manifest_object(&temporary)?;
         Self::source_hash(&temporary)?;
-        FsHost::rename(&temporary, &source).map_err(|error| error.to_string())?;
+        temporary.rename_to(&source)?;
         Ok(source)
     }
 
     fn copy_legacy_tree(source: &Path, destination: &Path) -> Result<(), String> {
-        FsHost::create_dir_all(destination).map_err(|error| error.to_string())?;
-        for entry in FsHost::read_dir(source).map_err(|error| error.to_string())? {
+        destination.create_dir_all()?;
+        for entry in source.read_dir_entries()? {
             let entry = entry.map_err(|error| error.to_string())?;
             let file_type = entry.file_type().map_err(|error| error.to_string())?;
             let target = destination.join(entry.file_name());
             if file_type.is_dir() {
                 Self::copy_legacy_tree(&entry.path(), &target)?;
             } else if file_type.is_file() {
-                FsHost::copy(entry.path(), target).map_err(|error| error.to_string())?;
+                entry.path().copy_to(target)?;
             } else {
                 return Err(format!(
                     "unsupported legacy package entry: {}",
@@ -250,7 +251,7 @@ impl FileStore {
         current: &Path,
         files: &mut Vec<(String, PathBuf)>,
     ) -> Result<(), String> {
-        for entry in FsHost::read_dir(current).map_err(|error| error.to_string())? {
+        for entry in current.read_dir_entries()? {
             let entry = entry.map_err(|error| error.to_string())?;
             let kind = entry.file_type().map_err(|error| error.to_string())?;
             let path = entry.path();
@@ -285,11 +286,10 @@ impl FileStore {
             if Self::source_hash(&destination)? != hash {
                 return Err("extension version already contains different source".into());
             }
-            FsHost::remove_dir_all(source.as_path()).map_err(|error| error.to_string())?;
+            source.as_path().remove_dir_all()?;
         } else {
-            FsHost::create_dir_all(destination.parent().unwrap())
-                .map_err(|error| error.to_string())?;
-            FsHost::rename(source.as_path(), &destination).map_err(|error| error.to_string())?;
+            destination.parent().unwrap().create_dir_all()?;
+            source.as_path().rename_to(&destination)?;
         }
         Ok(entry.clone())
     }
@@ -327,7 +327,7 @@ impl FileStore {
             .join(&request.profile)
             .join(&request.id);
         if runtime.exists() {
-            FsHost::remove_dir_all(runtime).map_err(|error| error.to_string())?;
+            runtime.remove_dir_all()?;
         }
         if request.package {
             for path in [
@@ -335,7 +335,7 @@ impl FileStore {
                 directory.join("packages").join(&request.id),
             ] {
                 if path.exists() {
-                    FsHost::remove_dir_all(path).map_err(|error| error.to_string())?;
+                    path.remove_dir_all()?;
                 }
             }
         }
@@ -347,7 +347,7 @@ struct ShimCleaner<'a>(&'a Path);
 
 impl ShimCleaner<'_> {
     fn remove_all(&self) -> Result<(), String> {
-        for entry in FsHost::read_dir(self.0).map_err(|error| error.to_string())? {
+        for entry in self.0.read_dir_entries()? {
             let entry = entry.map_err(|error| error.to_string())?;
             let kind = entry.file_type().map_err(|error| error.to_string())?;
             if kind.is_dir() {
@@ -355,7 +355,7 @@ impl ShimCleaner<'_> {
             } else if kind.is_file()
                 && FileStore::is_generated_shim_file(&entry.file_name().to_string_lossy())
             {
-                FsHost::remove_file(entry.path()).map_err(|error| error.to_string())?;
+                entry.path().remove_file()?;
             }
         }
         Ok(())

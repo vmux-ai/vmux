@@ -7,7 +7,7 @@ use std::process::Child;
 use std::time::Duration;
 
 use super::ServicePlatform;
-use super::unix::{AuthFileLock, RawStdinGuard, UnixHost, UnixServicePlatform};
+use super::unix::{self, AuthFileLock, RawStdinGuard};
 use crate::DaemonBinary;
 use crate::registry::{Backend, RegistrationError};
 
@@ -22,69 +22,69 @@ impl ServicePlatform for Host {
     type ManagedAgent = ManagedAgent;
 
     fn is_socket(path: &Path) -> io::Result<Option<bool>> {
-        UnixHost::is_socket(path)
+        unix::is_socket(path)
     }
 
     fn apply_nonblocking_lock_flags(options: &mut OpenOptions) {
-        UnixHost::apply_nonblocking_lock_flags(options);
+        unix::apply_nonblocking_lock_flags(options);
     }
 
     fn connect_local(path: &Path) -> io::Result<Self::LocalStream> {
-        UnixHost::connect_local(path)
+        unix::connect_local(path)
     }
 
     fn connect_local_timeout(path: &Path, timeout: Duration) -> io::Result<Self::LocalStream> {
-        UnixHost::connect_local_timeout(path, timeout)
+        unix::connect_local_timeout(path, timeout)
     }
 
     fn set_local_read_timeout(
         stream: &Self::LocalStream,
         timeout: Option<Duration>,
     ) -> io::Result<()> {
-        UnixHost::set_local_read_timeout(stream, timeout)
+        unix::set_local_read_timeout(stream, timeout)
     }
 
     fn set_local_write_timeout(
         stream: &Self::LocalStream,
         timeout: Option<Duration>,
     ) -> io::Result<()> {
-        UnixHost::set_local_write_timeout(stream, timeout)
+        unix::set_local_write_timeout(stream, timeout)
     }
 
     fn lock_authorization_file(path: &Path) -> io::Result<Self::AuthFileLock> {
-        UnixHost::lock_authorization_file(path)
+        unix::lock_authorization_file(path)
     }
 
     fn spawn_detached(binary: &Path) -> io::Result<Child> {
-        UnixHost::spawn_detached(binary)
+        unix::spawn_detached(binary)
     }
 
     fn effective_uid() -> u32 {
-        UnixHost::effective_uid()
+        unix::effective_uid()
     }
 
     fn process_is_alive(pid: i32) -> bool {
-        UnixHost::process_is_alive(pid)
+        unix::process_is_alive(pid)
     }
 
     fn terminate_process(pid: i32) -> io::Result<()> {
-        UnixHost::terminate_process(pid)
+        unix::terminate_process(pid)
     }
 
     fn kill_process(pid: i32) -> io::Result<()> {
-        UnixHost::kill_process(pid)
+        unix::kill_process(pid)
     }
 
     fn stdin_is_tty() -> bool {
-        UnixHost::stdin_is_tty()
+        unix::stdin_is_tty()
     }
 
     fn enter_raw_stdin() -> Result<Self::RawStdinGuard, String> {
-        UnixHost::enter_raw_stdin()
+        unix::enter_raw_stdin()
     }
 
     fn read_raw_stdin(guard: &Self::RawStdinGuard) -> impl Future<Output = Option<Vec<u8>>> + Send {
-        UnixHost::read_raw_stdin(guard)
+        unix::read_raw_stdin(guard)
     }
 
     fn default_managed_agent() -> Self::ManagedAgent {
@@ -112,7 +112,7 @@ impl ServicePlatform for Host {
     fn bootout_legacy_agent(_label: &str) {}
 
     fn exec_service_logs(log_path: &Path, follow: bool) -> io::Result<i32> {
-        UnixHost::exec_service_logs(log_path, follow)
+        unix::exec_service_logs(log_path, follow)
     }
 
     fn cli_before_stop() -> io::Result<()> {
@@ -168,7 +168,7 @@ impl ServicePlatform for Host {
 
     #[cfg(test)]
     fn test_process_alive(pid: u32, identity: &Option<String>) -> bool {
-        if !UnixHost::process_is_alive(pid as i32) {
+        if !unix::process_is_alive(pid as i32) {
             return false;
         }
         let stat = test_proc::ProcStat(pid);

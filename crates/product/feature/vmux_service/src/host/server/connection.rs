@@ -1,3 +1,5 @@
+use std::future::{Future, IntoFuture};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -72,87 +74,98 @@ impl Connection {
     pub(crate) fn new(stream: tokio::net::UnixStream, runtime: ConnectionRuntime) -> Self {
         Self { stream, runtime }
     }
+}
 
-    pub(crate) async fn run(self) -> std::io::Result<()> {
-        let Self { stream, runtime } = self;
-        let ConnectionRuntime {
-            processes,
-            protocols,
-            shutdown: shutdown_tx,
-            started_at,
-            mut observations,
-            admitted,
-        } = runtime;
-        let (mut reader, writer) = stream.into_split();
-        let writer = Arc::new(tokio::sync::Mutex::new(writer));
+impl IntoFuture for Connection {
+    type Output = std::io::Result<()>;
+    type IntoFuture = Pin<Box<dyn Future<Output = std::io::Result<()>> + Send>>;
 
-        let (outbound, inbound) = mpsc::unbounded_channel();
-        let mut protocols = ProtocolRouter::connect(&protocols, &outbound);
-        let writer_task = ConnectionWriter::spawn(writer.clone(), inbound);
-        let mut observation_task: Option<tokio::task::JoinHandle<()>> = None;
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let Self { stream, runtime } = self;
+            let ConnectionRuntime {
+                processes,
+                protocols,
+                shutdown: shutdown_tx,
+                started_at,
+                mut observations,
+                admitted,
+            } = runtime;
+            let (mut reader, writer) = stream.into_split();
+            let writer = Arc::new(tokio::sync::Mutex::new(writer));
 
-        let outcome = loop {
-            let message = match ServiceCodec::read_client(&mut reader).await {
-                Ok(Some(message)) => message,
-                Ok(None) => break Ok(()),
-                Err(error) => {
-                    tracing::warn!(%error, "client stream ended mid-frame");
-                    break Err(error);
-                }
-            };
-            match message {
-                ClientMessage::SubscribeRemoteObservations if !admitted => {
-                    tracing::warn!("rejected remote observation subscription from unadmitted peer");
-                }
-                ClientMessage::SubscribeRemoteObservations if observation_task.is_none() => {
-                    if let Some(observations) = observations.take() {
-                        observation_task = Some(
-                            ObservationStream {
-                                observations,
-                                outbound: outbound.clone(),
-                            }
-                            .start(),
-                        );
-                    }
-                }
-                ClientMessage::SubscribeRemoteObservations => {}
-                ClientMessage::Shutdown => {
-                    tracing::info!("shutdown requested by client; draining");
-                    let _ = processes.shutdown().await;
-                    let response = ServiceMessage::ProcessList {
-                        processes: Vec::new(),
-                    };
-                    let mut writer = writer.lock().await;
-                    let response = ServiceCodec::write_service(&mut *writer, &response).await;
-                    shutdown_tx.send(()).await.ok();
-                    break response;
-                }
-                ClientMessage::Status => {
-                    let uptime_secs = Clock::real()
-                        .now()
-                        .saturating_duration_since(started_at)
-                        .as_secs();
-                    let response = ServiceMessage::StatusResponse {
-                        uptime_secs,
-                        process_count: processes.count().await.unwrap_or_default(),
-                    };
-                    let mut writer = writer.lock().await;
-                    if let Err(error) = ServiceCodec::write_service(&mut *writer, &response).await {
+            let (outbound, inbound) = mpsc::unbounded_channel();
+            let mut protocols = ProtocolRouter::connect(&protocols, &outbound);
+            let writer_task = ConnectionWriter::spawn(writer.clone(), inbound);
+            let mut observation_task: Option<tokio::task::JoinHandle<()>> = None;
+
+            let outcome = loop {
+                let message = match ServiceCodec::read_client(&mut reader).await {
+                    Ok(Some(message)) => message,
+                    Ok(None) => break Ok(()),
+                    Err(error) => {
+                        tracing::warn!(%error, "client stream ended mid-frame");
                         break Err(error);
                     }
+                };
+                match message {
+                    ClientMessage::SubscribeRemoteObservations if !admitted => {
+                        tracing::warn!(
+                            "rejected remote observation subscription from unadmitted peer"
+                        );
+                    }
+                    ClientMessage::SubscribeRemoteObservations if observation_task.is_none() => {
+                        if let Some(observations) = observations.take() {
+                            observation_task = Some(
+                                ObservationStream {
+                                    observations,
+                                    outbound: outbound.clone(),
+                                }
+                                .start(),
+                            );
+                        }
+                    }
+                    ClientMessage::SubscribeRemoteObservations => {}
+                    ClientMessage::Shutdown => {
+                        tracing::info!("shutdown requested by client; draining");
+                        let _ = processes.shutdown().await;
+                        let response = ServiceMessage::ProcessList {
+                            processes: Vec::new(),
+                        };
+                        let mut writer = writer.lock().await;
+                        let response = ServiceCodec::write_service(&mut *writer, &response).await;
+                        shutdown_tx.send(()).await.ok();
+                        break response;
+                    }
+                    ClientMessage::Status => {
+                        let uptime_secs = Clock::real()
+                            .now()
+                            .saturating_duration_since(started_at)
+                            .as_secs();
+                        let response = ServiceMessage::StatusResponse {
+                            uptime_secs,
+                            process_count: processes.count().await.unwrap_or_default(),
+                        };
+                        let mut writer = writer.lock().await;
+                        if let Err(error) =
+                            ServiceCodec::write_service(&mut *writer, &response).await
+                        {
+                            break Err(error);
+                        }
+                    }
+                    message => protocols.dispatch(message).await,
                 }
-                message => protocols.dispatch(message).await,
-            }
-        };
+            };
 
-        protocols.disconnect().await;
-        if let Some(task) = observation_task {
-            task.abort();
-            let _ = task.await;
-        }
-        drop(outbound);
-        writer_task.drain().await;
-        outcome
+            protocols.disconnect().await;
+            if let Some(task) = observation_task {
+                task.abort();
+                let _ = task.await;
+            }
+            drop(outbound);
+            writer_task.drain().await;
+            outcome
+        })
     }
 }
 
@@ -265,7 +278,7 @@ mod tests {
         let runtime = ConnectionRuntime::new(processes, Vec::new(), shutdown, Instant::now())
             .admitted(true)
             .observations(Some(receiver));
-        let task = tokio::spawn(Connection::new(stream, runtime).run());
+        let task = tokio::spawn(Connection::new(stream, runtime).into_future());
         ServiceCodec::write_client(&mut client, &ClientMessage::SubscribeRemoteObservations)
             .await
             .unwrap();
@@ -308,7 +321,7 @@ mod tests {
         let runtime = ConnectionRuntime::new(processes, Vec::new(), shutdown, Instant::now())
             .admitted(false)
             .observations(Some(receiver));
-        let task = tokio::spawn(Connection::new(stream, runtime).run());
+        let task = tokio::spawn(Connection::new(stream, runtime).into_future());
         ServiceCodec::write_client(&mut client, &ClientMessage::SubscribeRemoteObservations)
             .await
             .unwrap();
