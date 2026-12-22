@@ -2,7 +2,6 @@ crates/product/app/vmux_cli/src/command/parser.rs|HelpTheme|1
 crates/product/app/vmux_cli/src/platform/unix.rs|UnixPlatform|2
 crates/product/app/vmux_cli/src/plugin.rs|CliRuntime|1
 crates/product/app/vmux_mobile/src/logs.rs|Logs|1
-crates/product/app/vmux_mobile/src/transition.rs|MobileSheetHost|1
 crates/product/feature/vmux_account/src/catalog.rs|Root|1
 crates/product/feature/vmux_account/src/cloud/transport.rs|Cancellation|1
 crates/product/feature/vmux_account/src/profile.rs|Account|1
@@ -20,7 +19,6 @@ crates/product/feature/vmux_command/src/ui.rs|CommandBarUi|1
 crates/product/feature/vmux_command/src/ui/input.rs|CommandBarField|1
 crates/product/feature/vmux_command/src/ui/input.rs|Readline|2
 crates/product/feature/vmux_command/src/ui/input.rs|TypedDigit|1
-crates/product/feature/vmux_container/src/platform/unix.rs|UnixHost|1
 crates/product/feature/vmux_editor/src/host/keymap/vscode.rs|VscodeKeymap|4
 crates/product/feature/vmux_editor/src/host/page_open.rs|CodeLanding|3
 crates/product/feature/vmux_editor/src/host/page_open.rs|KnowledgeLanding|2
@@ -51,7 +49,6 @@ crates/product/feature/vmux_extension/src/filesystem.rs|FileStore|15
 crates/product/feature/vmux_extension/src/host/broker.rs|ExtensionEnvironment|2
 crates/product/feature/vmux_extension/src/host/manager_page/web_store.rs|WebStoreUrl|2
 crates/product/feature/vmux_extension/src/host/shim.rs|ExtensionShim|3
-crates/product/feature/vmux_extension/src/platform/unix.rs|UnixHost|4
 crates/product/feature/vmux_extension/src/webstore.rs|ChromeWebStore|3
 crates/product/feature/vmux_input/src/platform/macos.rs|NativeEvent|6
 crates/product/feature/vmux_knowledge/src/storage/vault.rs|VaultIo|10
@@ -118,7 +115,6 @@ crates/product/vmux_mcp/src/protocol.rs|McpResponse|4
 crates/product/vmux_mcp/src/proxy.rs|BlockingRuntime|1
 crates/product/vmux_process/src/login_shell.rs|LoginShellEnvironment|11
 crates/product/vmux_process/src/platform/unix.rs|Platform|3
-crates/product/vmux_tui/src/platform/unix.rs|UnixPlatform|3
 crates/product/vmux_vm/src/batch.rs|Runtime|1
 crates/product/vmux_vm/src/control.rs|GuestControl|1
 crates/product/vmux_vm/src/engine.rs|Engine|1
@@ -127,7 +123,6 @@ crates/product/vmux_vm/src/engine.rs|Runtime|1
 crates/product/vmux_vm/src/lib.rs|NativeVm|1
 crates/product/vmux_vm/src/platform/macos.rs|Platform|2
 crates/product/vmux_vm/src/process.rs|Executable|1
-crates/product/vmux_vm/src/process.rs|NetworkProxy|2
 crates/product/vmux_vm/src/storage/fs.rs|ProcessFs|9
 crates/product/vmux_vm/src/storage/image.rs|GuestImage|4
 crates/product/vmux_vm/src/storage/settings.rs|SettingsIo|4
@@ -136,7 +131,7 @@ crates/sdk/vmux_api/src/command.rs|Source|13
 crates/sdk/vmux_api/src/prompt_media.rs|PromptMediaPaths|2
 crates/sdk/vmux_artifact/src/storage/archive.rs|ExpandedSize|2
 crates/sdk/vmux_artifact/src/storage/store.rs|ReceiptIo|1
-crates/sdk/vmux_capture/src/platform/macos.rs|Host|9
+crates/sdk/vmux_capture/src/platform/macos.rs|Host|7
 crates/sdk/vmux_demo/src/storage/mcp.rs|DemoMcp|2
 crates/sdk/vmux_demo/src/storage/media.rs|MediaStore|11
 crates/sdk/vmux_demo/src/storage/preset.rs|PresetCatalogStore|1
@@ -149,7 +144,6 @@ crates/sdk/vmux_demo/src/storage/seed.rs|SeedStore|6
 crates/sdk/vmux_dx/src/ci.rs|Arguments|3
 crates/sdk/vmux_dx/src/ci.rs|CiPlugin|2
 crates/sdk/vmux_dx/src/ci.rs|Feature|1
-crates/sdk/vmux_dx/src/consumer.rs|Directory|1
 crates/sdk/vmux_dx/src/consumer.rs|GitLock|2
 crates/sdk/vmux_dx/src/consumer.rs|GitManifest|2
 crates/sdk/vmux_dx/src/lib.rs|DxPlugin|2
@@ -170,8 +164,6 @@ crates/sdk/vmux_git/src/lib.rs|GitUrl|12
 crates/sdk/vmux_git/src/ui/shared/section_body.rs|DiffRowHeight|1
 crates/sdk/vmux_job/src/blocking.rs|BlockingCancellation|4
 crates/sdk/vmux_job/src/lib.rs|JobsPlugin|1
-crates/sdk/vmux_job/src/platform/git.rs|GitEnv|1
-crates/sdk/vmux_job/src/platform/handle.rs|Reaper|1
 crates/sdk/vmux_job/src/platform/unix.rs|BoundedProcess|2
 crates/sdk/vmux_job/src/platform/unix.rs|Descriptors|1
 crates/sdk/vmux_job/src/platform/unix.rs|OwnedProcessGroupIo|2
@@ -200,10 +192,8 @@ crates/sdk/vmux_project/src/filesystem.rs|FileStore|3
 crates/sdk/vmux_project/src/route.rs|ProjectRoute|6
 crates/sdk/vmux_test/src/wake.rs|TestJobWake|1
 crates/sdk/vmux_time/src/lib.rs|TimePlugin|1
-crates/sdk/vmux_transport/src/platform/unix.rs|UnixHost|1
 crates/sdk/vmux_transport/src/quic/endpoint.rs|QuicAddress|1
 crates/sdk/vmux_transport/src/service.rs|ServiceCodec|10
-crates/sdk/vmux_tui_dom/src/platform/unix.rs|Host|3
 crates/sdk/vmux_tui_dom/src/storage/file.rs|ThemeStorageFile|9
 crates/sdk/vmux_tui_dom/src/storage/theme.rs|ThemeStore|8
 crates/sdk/vmux_ui/src/animation.rs|Height|1
