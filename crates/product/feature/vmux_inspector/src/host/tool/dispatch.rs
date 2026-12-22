@@ -35,9 +35,13 @@ impl Plugin for ToolDispatchPlugin {
             .add_systems(
                 PostUpdate,
                 (
-                    route_world_queries,
-                    route_snapshot_queries,
-                    route_trace_queries,
+                    route_runtimes_query,
+                    route_graph_query,
+                    route_world_query,
+                    route_entity_query,
+                    route_snapshot_query,
+                    route_diff_query,
+                    route_trace_query,
                 ),
             );
     }
@@ -148,23 +152,12 @@ struct AgentInspectTrace {
 }
 
 #[derive(SystemParam)]
-pub(super) struct ProbeRouter<'w, 's> {
+struct ToolReplyClaimer<'w, 's> {
     seq: ResMut<'w, InspectCorrelationSeq>,
     commands: Commands<'w, 's>,
-    service_requests: MessageWriter<'w, ServiceRequest>,
-    runtimes: MessageWriter<'w, InspectRuntimesRequest>,
-    graphs: MessageWriter<'w, InspectGraphRequest>,
-    worlds: MessageWriter<'w, InspectWorldRequest>,
-    entities: MessageWriter<'w, InspectEntityRequest>,
-    resources: MessageWriter<'w, InspectResourceRequest>,
-    captures: MessageWriter<'w, InspectSnapshotCaptureRequest>,
-    lists: MessageWriter<'w, InspectSnapshotsListRequest>,
-    diffs: MessageWriter<'w, InspectDiffPrepareRequest>,
-    trace_queries: MessageWriter<'w, InspectTraceQueryRequest>,
-    trace_controls: MessageWriter<'w, InspectTraceControlRequest>,
 }
 
-impl ProbeRouter<'_, '_> {
+impl ToolReplyClaimer<'_, '_> {
     fn claim(&mut self, request_id: AgentRequestId) -> u64 {
         self.seq.0 = self.seq.0.wrapping_add(1);
         let correlation_id = self.seq.0;
@@ -173,13 +166,6 @@ impl ProbeRouter<'_, '_> {
             request_id,
         });
         correlation_id
-    }
-
-    fn fail(&mut self, request_id: AgentRequestId, error: String) {
-        self.service_requests
-            .write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(request_id, Err(error)),
-            )));
     }
 }
 
@@ -292,26 +278,36 @@ fn trace(
     }
 }
 
-fn route_world_queries(
-    mut runtimes: MessageReader<ToolQueryMessage<AgentInspectRuntimes>>,
-    mut graphs: MessageReader<ToolQueryMessage<AgentInspectGraph>>,
-    mut worlds: MessageReader<ToolQueryMessage<AgentInspectWorld>>,
-    mut entities: MessageReader<ToolQueryMessage<AgentInspectEntity>>,
-    mut router: ProbeRouter,
+fn route_runtimes_query(
+    mut requests: MessageReader<ToolQueryMessage<AgentInspectRuntimes>>,
+    mut claimer: ToolReplyClaimer,
+    mut runtimes: MessageWriter<InspectRuntimesRequest>,
 ) {
-    for request in runtimes.read() {
-        let correlation_id = router.claim(request.request_id);
-        router
-            .runtimes
-            .write(InspectRuntimesRequest { correlation_id });
+    for request in requests.read() {
+        let correlation_id = claimer.claim(request.request_id);
+        runtimes.write(InspectRuntimesRequest { correlation_id });
     }
-    for request in graphs.read() {
-        let correlation_id = router.claim(request.request_id);
-        router.graphs.write(InspectGraphRequest { correlation_id });
+}
+
+fn route_graph_query(
+    mut requests: MessageReader<ToolQueryMessage<AgentInspectGraph>>,
+    mut claimer: ToolReplyClaimer,
+    mut graphs: MessageWriter<InspectGraphRequest>,
+) {
+    for request in requests.read() {
+        let correlation_id = claimer.claim(request.request_id);
+        graphs.write(InspectGraphRequest { correlation_id });
     }
-    for request in worlds.read() {
-        let correlation_id = router.claim(request.request_id);
-        router.worlds.write(InspectWorldRequest {
+}
+
+fn route_world_query(
+    mut requests: MessageReader<ToolQueryMessage<AgentInspectWorld>>,
+    mut claimer: ToolReplyClaimer,
+    mut worlds: MessageWriter<InspectWorldRequest>,
+) {
+    for request in requests.read() {
+        let correlation_id = claimer.claim(request.request_id);
+        worlds.write(InspectWorldRequest {
             correlation_id,
             query: WorldInspectQuery {
                 search: request.payload.search.clone(),
@@ -322,49 +318,66 @@ fn route_world_queries(
             },
         });
     }
-    for request in entities.read() {
+}
+
+fn route_entity_query(
+    mut requests: MessageReader<ToolQueryMessage<AgentInspectEntity>>,
+    mut claimer: ToolReplyClaimer,
+    mut entities: MessageWriter<InspectEntityRequest>,
+    mut resources: MessageWriter<InspectResourceRequest>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for request in requests.read() {
         if let Some(entity) = request.payload.entity {
-            let correlation_id = router.claim(request.request_id);
-            router.entities.write(InspectEntityRequest {
+            let correlation_id = claimer.claim(request.request_id);
+            entities.write(InspectEntityRequest {
                 correlation_id,
                 entity,
             });
         } else if let Some(name) = &request.payload.resource {
-            let correlation_id = router.claim(request.request_id);
-            router.resources.write(InspectResourceRequest {
+            let correlation_id = claimer.claim(request.request_id);
+            resources.write(InspectResourceRequest {
                 correlation_id,
                 name: name.clone(),
             });
         } else {
-            router.fail(
-                request.request_id,
-                "inspect_entity requires either entity or resource".to_string(),
-            );
+            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+                AgentQueryResult::text(
+                    request.request_id,
+                    Err("inspect_entity requires either entity or resource".to_string()),
+                ),
+            )));
         }
     }
 }
 
-fn route_snapshot_queries(
-    mut snapshots: MessageReader<ToolQueryMessage<AgentInspectSnapshot>>,
-    mut diffs: MessageReader<ToolQueryMessage<AgentInspectDiff>>,
-    mut router: ProbeRouter,
+fn route_snapshot_query(
+    mut requests: MessageReader<ToolQueryMessage<AgentInspectSnapshot>>,
+    mut claimer: ToolReplyClaimer,
+    mut captures: MessageWriter<InspectSnapshotCaptureRequest>,
+    mut lists: MessageWriter<InspectSnapshotsListRequest>,
 ) {
-    for request in snapshots.read() {
-        let correlation_id = router.claim(request.request_id);
+    for request in requests.read() {
+        let correlation_id = claimer.claim(request.request_id);
         if request.payload.capture {
-            router.captures.write(InspectSnapshotCaptureRequest {
+            captures.write(InspectSnapshotCaptureRequest {
                 correlation_id,
                 label: request.payload.label.clone(),
             });
         } else {
-            router
-                .lists
-                .write(InspectSnapshotsListRequest { correlation_id });
+            lists.write(InspectSnapshotsListRequest { correlation_id });
         }
     }
-    for request in diffs.read() {
-        let correlation_id = router.claim(request.request_id);
-        router.diffs.write(InspectDiffPrepareRequest {
+}
+
+fn route_diff_query(
+    mut requests: MessageReader<ToolQueryMessage<AgentInspectDiff>>,
+    mut claimer: ToolReplyClaimer,
+    mut diffs: MessageWriter<InspectDiffPrepareRequest>,
+) {
+    for request in requests.read() {
+        let correlation_id = claimer.claim(request.request_id);
+        diffs.write(InspectDiffPrepareRequest {
             correlation_id,
             before_id: request.payload.before.clone(),
             live: request.payload.after.is_none(),
@@ -373,14 +386,16 @@ fn route_snapshot_queries(
     }
 }
 
-fn route_trace_queries(
-    mut traces: MessageReader<ToolQueryMessage<AgentInspectTrace>>,
-    mut router: ProbeRouter,
+fn route_trace_query(
+    mut requests: MessageReader<ToolQueryMessage<AgentInspectTrace>>,
+    mut claimer: ToolReplyClaimer,
+    mut trace_controls: MessageWriter<InspectTraceControlRequest>,
+    mut trace_queries: MessageWriter<InspectTraceQueryRequest>,
 ) {
-    for request in traces.read() {
+    for request in requests.read() {
         let args = &request.payload;
         if args.recording.is_some() || args.clear {
-            router.trace_controls.write(InspectTraceControlRequest {
+            trace_controls.write(InspectTraceControlRequest {
                 correlation_id: 0,
                 recording: args.recording,
                 clear: args.clear,
@@ -397,8 +412,8 @@ fn route_trace_queries(
             }
             _ => None,
         });
-        let correlation_id = router.claim(request.request_id);
-        router.trace_queries.write(InspectTraceQueryRequest {
+        let correlation_id = claimer.claim(request.request_id);
+        trace_queries.write(InspectTraceQueryRequest {
             correlation_id,
             query: TraceQuery {
                 boundary,

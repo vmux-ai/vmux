@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use vmux_api::input::KeyModifiers;
 use vmux_command::{ChordLookup, CommandInvocation, KeyCombo, Keymap, Shortcut};
 use vmux_ecs::team::User;
-use vmux_ecs::{Active, DomainSet, PipelinePlugin};
+use vmux_ecs::{Active, DomainSet, PipelinePlugin, TuiWindow};
 
 pub(super) struct KeyboardRoutePlugin;
 
@@ -22,7 +22,8 @@ impl Plugin for KeyboardRoutePlugin {
         app.add_plugins(PipelinePlugin)
             .add_systems(
                 Update,
-                route
+                (reset_stale_chords, route)
+                    .chain()
                     .in_set(KeyboardRouteSet)
                     .in_set(DomainSet::Command)
                     .after(KeyboardContextSet)
@@ -67,18 +68,6 @@ struct Sequences<'w, 's> {
 }
 
 impl Sequences<'_, '_> {
-    fn reset_stale(&mut self, focused: Option<Entity>, force_clear: bool) {
-        for (_, parent, mut chord) in &mut self.streams {
-            let Ok(map) = self.maps.get(parent.parent()) else {
-                continue;
-            };
-            if map.is_changed() || chord.focused_window != focused || force_clear {
-                chord.prefix = None;
-            }
-            chord.focused_window = focused;
-        }
-    }
-
     fn match_command(
         chord: &mut NativeChord,
         map: &Keymap,
@@ -96,41 +85,10 @@ impl Sequences<'_, '_> {
         }) {
             chord.prefix = None;
         }
-        if let Some(prefix) = chord.prefix.take() {
-            if combo.is_bare_escape() {
-                return (true, None);
-            }
-            let prefix_combo = KeyCombo::from(prefix.key);
-            if prefix.repeating {
-                if combo == prefix_combo {
-                    chord.prefix = Some(NativePrefix {
-                        key: prefix.key,
-                        accepted_at: now,
-                        repeating: false,
-                    });
-                    return (true, None);
-                }
-                if let Some(matched) = ChordLookup::from((map, prefix_combo, combo)).0
-                    && matched.repeatable
-                    && map.repeat_timeout_ms > 0
-                {
-                    chord.prefix = Some(NativePrefix {
-                        key: prefix.key,
-                        accepted_at: now,
-                        repeating: true,
-                    });
-                    return (true, Some(matched.command));
-                }
-            } else if let Some(matched) = ChordLookup::from((map, prefix_combo, combo)).0 {
-                if matched.repeatable && map.repeat_timeout_ms > 0 {
-                    chord.prefix = Some(NativePrefix {
-                        key: prefix.key,
-                        accepted_at: now,
-                        repeating: true,
-                    });
-                }
-                return (true, Some(matched.command));
-            }
+        if let Some(prefix) = chord.prefix.take()
+            && let Some(result) = Self::match_chord_suffix(chord, map, prefix, combo, now)
+        {
+            return result;
         }
         if let Some(command) = map.direct(&combo) {
             if combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key {
@@ -156,6 +114,52 @@ impl Sequences<'_, '_> {
         }
         (false, None)
     }
+
+    fn match_chord_suffix(
+        chord: &mut NativeChord,
+        map: &Keymap,
+        prefix: NativePrefix,
+        combo: KeyCombo,
+        now: Instant,
+    ) -> Option<(bool, Option<String>)> {
+        if combo.is_bare_escape() {
+            return Some((true, None));
+        }
+        let prefix_combo = KeyCombo::from(prefix.key);
+        if prefix.repeating {
+            if combo == prefix_combo {
+                chord.prefix = Some(NativePrefix {
+                    key: prefix.key,
+                    accepted_at: now,
+                    repeating: false,
+                });
+                return Some((true, None));
+            }
+            if let Some(matched) = ChordLookup::from((map, prefix_combo, combo)).0
+                && matched.repeatable
+                && map.repeat_timeout_ms > 0
+            {
+                chord.prefix = Some(NativePrefix {
+                    key: prefix.key,
+                    accepted_at: now,
+                    repeating: true,
+                });
+                return Some((true, Some(matched.command)));
+            }
+            return None;
+        }
+        if let Some(matched) = ChordLookup::from((map, prefix_combo, combo)).0 {
+            if matched.repeatable && map.repeat_timeout_ms > 0 {
+                chord.prefix = Some(NativePrefix {
+                    key: prefix.key,
+                    accepted_at: now,
+                    repeating: true,
+                });
+            }
+            return Some((true, Some(matched.command)));
+        }
+        None
+    }
 }
 
 #[derive(SystemParam)]
@@ -174,12 +178,67 @@ impl RoutingOutput<'_, '_> {
             forward,
         });
     }
+
+    fn route_captured(&mut self, packet: &KeyboardPress, capture_active: &mut bool) -> bool {
+        if packet.input.repeat {
+            return false;
+        }
+        let mut input = packet.input.clone();
+        input.captured = true;
+        let release = input.key == Some(KeyCode::Tab)
+            && !input.modifiers.ctrl
+            && !input.modifiers.alt
+            && !input.modifiers.super_key;
+        self.inputs.write(input);
+        if release {
+            *capture_active = false;
+        }
+        release
+    }
+
+    fn route_unclaimed_key(
+        &mut self,
+        packet: &KeyboardPress,
+        chord: &mut NativeChord,
+        map: &Keymap,
+        text_entry: bool,
+        caller: Entity,
+        routing: &Routing,
+    ) -> bool {
+        let Some(key) = packet.input.key else {
+            chord.prefix = None;
+            return true;
+        };
+        let (passed, feature) = routing.claim(&packet.input);
+        if passed {
+            chord.prefix = None;
+            return true;
+        }
+        if let Some(claim) = feature {
+            chord.prefix = None;
+            let mut input = packet.input.clone();
+            input.claim = Some(claim);
+            self.inputs.write(input);
+            return false;
+        }
+        let combo = KeyCombo::from(NativeKey {
+            key,
+            modifiers: packet.input.modifiers,
+        });
+        let (consumed, command) =
+            Sequences::match_command(chord, map, combo, packet.observed_at, text_entry);
+        if let Some(command) = command {
+            self.invocations
+                .write(CommandInvocation::new(caller, command));
+        }
+        !consumed
+    }
 }
 
 #[derive(SystemParam)]
 struct Routing<'w, 's> {
     windows: Query<'w, 's, (Entity, &'static Window), With<Active>>,
-    tui_windows: Query<'w, 's, &'static Window, With<vmux_ecs::TuiWindow>>,
+    tui_windows: Query<'w, 's, &'static Window, With<TuiWindow>>,
     contexts: Query<'w, 's, &'static KeyboardContext>,
     captures: Query<'w, 's, Entity, With<NativeKeyCapture>>,
     claims: NativeClaims<'w, 's>,
@@ -212,29 +271,46 @@ impl Routing<'_, '_> {
     }
 }
 
+fn reset_stale_chords(mut sequences: Sequences, routing: Routing) {
+    let (focused, blurred) = routing.active_window();
+    let text_entry = routing
+        .contexts
+        .single()
+        .is_ok_and(|context| context.text_entry_owns_keys);
+    let force_clear = blurred || text_entry || !routing.captures.is_empty();
+    for (_, parent, mut chord) in &mut sequences.streams {
+        let Ok(map) = sequences.maps.get(parent.parent()) else {
+            continue;
+        };
+        if map.is_changed() || chord.focused_window != focused || force_clear {
+            chord.prefix = None;
+        }
+        chord.focused_window = focused;
+    }
+}
+
 fn route(
     mut packets: MessageReader<KeyboardPress>,
     mut sequences: Sequences,
     routing: Routing,
     mut output: RoutingOutput,
 ) {
-    let (focused, blurred) = routing.active_window();
+    let (focused, _) = routing.active_window();
     let text_entry = routing
         .contexts
         .single()
         .is_ok_and(|context| context.text_entry_owns_keys);
     let caller = routing.user.single().unwrap_or(Entity::PLACEHOLDER);
     let mut capture_active = !routing.captures.is_empty();
-    sequences.reset_stale(focused, blurred || text_entry || capture_active);
     let Sequences { streams, maps } = &mut sequences;
     for packet in packets.read() {
-        let mut forward = !packet.key_down || packet.stream == Entity::PLACEHOLDER;
+        let default_forward = !packet.key_down || packet.stream == Entity::PLACEHOLDER;
         let Ok((stream, parent, mut chord)) = streams.get_mut(packet.stream) else {
-            output.emit_effect(packet.stream, packet.token, forward);
+            output.emit_effect(packet.stream, packet.token, default_forward);
             continue;
         };
         let Ok(map) = maps.get(parent.parent()) else {
-            output.emit_effect(stream, packet.token, forward);
+            output.emit_effect(stream, packet.token, default_forward);
             continue;
         };
         if packet.overflowed {
@@ -254,61 +330,17 @@ fn route(
             continue;
         }
         if packet.window.is_some() && packet.window != focused {
-            output.emit_effect(stream, packet.token, forward);
+            output.emit_effect(stream, packet.token, default_forward);
             continue;
         }
-        if !packet.key_down {
-            forward = true;
+        let forward = if !packet.key_down {
+            true
         } else if capture_active {
             chord.prefix = None;
-            if !packet.input.repeat {
-                let mut input = packet.input.clone();
-                input.captured = true;
-                let release = input.key == Some(KeyCode::Tab)
-                    && !input.modifiers.ctrl
-                    && !input.modifiers.alt
-                    && !input.modifiers.super_key;
-                output.inputs.write(input);
-                if release {
-                    capture_active = false;
-                }
-                forward = release;
-            }
+            output.route_captured(packet, &mut capture_active)
         } else {
-            forward = true;
-            if let Some(key) = packet.input.key {
-                let (passed, feature) = routing.claim(&packet.input);
-                if passed {
-                    chord.prefix = None;
-                } else if let Some(claim) = feature {
-                    chord.prefix = None;
-                    let mut input = packet.input.clone();
-                    input.claim = Some(claim);
-                    output.inputs.write(input);
-                    forward = false;
-                } else {
-                    let combo = KeyCombo::from(NativeKey {
-                        key,
-                        modifiers: packet.input.modifiers,
-                    });
-                    let (consumed, command) = Sequences::match_command(
-                        &mut chord,
-                        &map,
-                        combo,
-                        packet.observed_at,
-                        text_entry,
-                    );
-                    if let Some(command) = command {
-                        output
-                            .invocations
-                            .write(CommandInvocation::new(caller, command));
-                    }
-                    forward = !consumed;
-                }
-            } else {
-                chord.prefix = None;
-            }
-        }
+            output.route_unclaimed_key(packet, &mut chord, &map, text_entry, caller, &routing)
+        };
         output.emit_effect(stream, packet.token, forward);
     }
 }
