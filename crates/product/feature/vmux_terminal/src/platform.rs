@@ -1,7 +1,5 @@
 use std::time::Instant;
 
-use bevy::prelude::App;
-
 #[cfg(not(target_os = "macos"))]
 pub(crate) use fallback::Host;
 #[cfg(target_os = "macos")]
@@ -18,10 +16,6 @@ pub(crate) type ProcessSamplerBackend = <Host as TerminalPlatform>::ProcessSampl
 
 pub(crate) trait TerminalPlatform {
     type ProcessSamplerBackend: Default + Send + Sync + 'static;
-
-    fn register_terminal_page(app: &mut App);
-
-    fn register_process_monitor_page(app: &mut App);
 
     fn needs_initial_discovery(backend: &Self::ProcessSamplerBackend) -> bool;
 

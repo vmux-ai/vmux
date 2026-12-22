@@ -1,4 +1,3 @@
-#[cfg(ui)]
 pub use component::PromptGhost;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,7 +124,6 @@ pub const TERMINAL_PROMPT_EXAMPLES: &[&str] = &[
     "git log --oneline -10",
 ];
 
-#[cfg(ui)]
 mod component {
     use dioxus::prelude::*;
 

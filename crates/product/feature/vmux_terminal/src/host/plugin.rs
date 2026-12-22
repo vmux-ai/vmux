@@ -20,7 +20,6 @@ pub(crate) use update::ServiceSyncSet;
 use super::state::{CopyModeInputState, CopyModePendingKey, CopyModePrompt, CopyModePromptKind};
 use crate::launch::TerminalLaunch;
 use crate::pid;
-use crate::platform::{Host, TerminalPlatform};
 use CopyModeKey as K;
 use attach::PresentationPlugin;
 use command_bar::TerminalCommandBarPlugin;
@@ -44,7 +43,8 @@ pub struct TerminalPlugin;
 
 impl Plugin for TerminalPlugin {
     fn build(&self, app: &mut App) {
-        Host::register_terminal_page(app);
+        #[cfg(feature = "ui")]
+        app.add_plugins(crate::ui::TerminalPage::plugin());
         app.add_plugins(
             vmux_ecs::page::PageManifestOps(&Self::manifest())
                 .plugin()

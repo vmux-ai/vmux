@@ -20,7 +20,6 @@ pub use process::Usage;
 use super::process_sampler::ProcessSampler;
 #[cfg(test)]
 use super::process_sampler::{LocalProcess, ProcSample};
-use crate::platform::{Host, TerminalPlatform};
 #[cfg(test)]
 use formatting::{ProcessMemory, Sparkline};
 use interaction::MonitorInteractionPlugin;
@@ -46,7 +45,8 @@ pub struct ProcessMonitorPlugin;
 
 impl Plugin for ProcessMonitorPlugin {
     fn build(&self, app: &mut App) {
-        Host::register_process_monitor_page(app);
+        #[cfg(feature = "ui")]
+        app.add_plugins(crate::ui::monitor::ProcessMonitorPage::plugin());
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
         app.add_message::<ServiceProcessSnapshot>()

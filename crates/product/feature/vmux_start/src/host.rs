@@ -30,7 +30,7 @@ pub struct StartPlugin;
 impl Plugin for StartPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        #[cfg(target_os = "macos")]
+        #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::StartPage::plugin());
         app.add_plugins(
             vmux_ecs::page::PageManifestOps(&Self::manifest())
@@ -506,9 +506,9 @@ mod tests {
     use super::*;
     use bevy_ecs::prelude::Resource;
     use vmux_api::command_bar::CommandBarUiState;
-    #[cfg(target_os = "macos")]
+    #[cfg(feature = "ui")]
     use vmux_api::input::{KeyClaimsUiState, KeyContextRequest};
-    #[cfg(target_os = "macos")]
+    #[cfg(feature = "ui")]
     use vmux_api::{BinEvent, UiEventPermissions};
     use vmux_ecs::UiStateWrite;
     use vmux_ecs::page::PageManifest;
@@ -611,7 +611,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(target_os = "macos")]
+    #[cfg(feature = "ui")]
     fn start_page_allows_keyboard_routing() {
         let mut app = App::new();
         app.add_plugins((

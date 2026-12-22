@@ -20,12 +20,14 @@ pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
 
 #[cfg(feature = "menu")]
 pub use menu_wake::MenuWakePlugin;
+use platform::{Host, RunnerPlatform};
 pub use plugin::HeadlessRunnerPlugin;
 #[cfg(feature = "winit")]
 pub use winit::{WinitWake, WinitWakePlugin};
 
 #[cfg(feature = "menu")]
 mod menu_wake;
+mod platform;
 mod plugin;
 #[cfg(test)]
 mod tests;
@@ -287,31 +289,10 @@ impl HeadlessTokioRunner {
         }
         let shutdown_tx = self.internal_shutdown_tx.clone();
         let task = self.runtime.spawn(async move {
-            Self::wait_os_signal().await;
+            Host::wait_os_signal().await;
             let _ = shutdown_tx.send(()).await;
         });
         Some(AbortOnDrop(task))
-    }
-
-    #[cfg(unix)]
-    async fn wait_os_signal() {
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(mut sigterm) => {
-                tokio::select! {
-                    _ = tokio::signal::ctrl_c() => {}
-                    _ = sigterm.recv() => {}
-                }
-            }
-            Err(error) => {
-                tracing::warn!(%error, "failed to install SIGTERM handler, waiting for Ctrl-C");
-                let _ = tokio::signal::ctrl_c().await;
-            }
-        }
-    }
-
-    #[cfg(not(unix))]
-    async fn wait_os_signal() {
-        let _ = tokio::signal::ctrl_c().await;
     }
 
     fn finalize_plugins(app: &mut App) {

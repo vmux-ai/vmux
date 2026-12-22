@@ -13,7 +13,6 @@ pub mod cn;
 pub mod clipboard;
 pub mod demo;
 
-#[cfg(ui)]
 pub mod directory;
 
 pub mod diff;
@@ -45,7 +44,6 @@ mod listener_guard;
 
 pub mod transport;
 
-#[cfg(ui)]
 pub mod key_stroke;
 
 pub mod language_icon;
@@ -58,7 +56,6 @@ pub mod components;
 
 pub mod platform;
 
-#[cfg(ui)]
 pub mod media;
 
 pub mod script;
@@ -66,7 +63,6 @@ pub mod scroll;
 #[cfg(feature = "syntax")]
 pub mod syntax;
 
-#[cfg(ui)]
 pub mod text_run;
 
 pub mod primitives;

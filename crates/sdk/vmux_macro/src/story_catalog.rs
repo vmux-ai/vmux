@@ -139,7 +139,7 @@ impl From<Catalog> for TokenStream {
                     Self::ALL.into_iter().find(|story| slug == story.slug())
                 }
             }
-            #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+            #[cfg(feature = "ui")]
             #[dioxus::prelude::component]
             #[allow(non_snake_case)]
             pub(crate) fn RegisteredStory(state: #state) -> ::dioxus::prelude::Element {

@@ -248,7 +248,6 @@ impl Host {
         Self::with_installed(|host| host.event_document_has_selection()).unwrap_or(false)
     }
 
-    #[cfg(ui)]
     pub(crate) fn resolves_keys() -> bool {
         Self::with_installed(|host| host.resolves_keys()).unwrap_or(false)
     }
@@ -265,7 +264,6 @@ impl Host {
         let _ = Self::with_installed(|host| host.run_script(script));
     }
 
-    #[cfg(ui)]
     pub(crate) fn toggle_media(id: &str) {
         let _ = Self::with_installed(|host| host.toggle_media(id));
     }
@@ -296,7 +294,6 @@ impl Host {
         let _ = Self::with_installed(|host| host.reveal_first_rendered(element_ids, centered));
     }
 
-    #[cfg(ui)]
     pub(crate) fn text_offset_at(id: &str, x: f64, y: f64) -> TextOffsetAnswer {
         match Self::with_installed(|host| host.text_offset_at(id, x, y)) {
             Ok(answer) => answer,
