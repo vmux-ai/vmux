@@ -31,7 +31,7 @@ mod tests;
 pub(crate) struct Dom {
     page: Rc<RefCell<PageDom>>,
     host: Rc<SurfaceHost>,
-    reactor: &'static tokio::runtime::Handle,
+    reactor: vmux_task::TokioRuntime,
     waker: Rc<dyn Wake>,
     selection: Rc<RefCell<EventSelection>>,
     requests: RequestQueue,
@@ -63,11 +63,11 @@ impl Dom {
         instance: crate::Instance,
         embed: &Embedding,
         blocked: Rc<Cell<bool>>,
+        reactor: vmux_task::TokioRuntime,
     ) -> Self {
         let requests = RequestQueue::from_embedding(embed);
         let reads = PendingReads::new(embed.lifecycle.clone());
         let selection: Rc<RefCell<EventSelection>> = Rc::default();
-        let navigation_revision = embed.navigation_revision.clone();
         let ready_requested = Rc::new(Cell::new(false));
         let deferred_sends = Rc::new(RefCell::new(DeferredSends::default()));
         let host = Rc::new(SurfaceHost {
@@ -78,7 +78,7 @@ impl Dom {
             reads: reads.clone(),
             selection: selection.clone(),
             lifecycle: embed.lifecycle.clone(),
-            navigation_revision: navigation_revision.clone(),
+            navigation_revision: embed.navigation_revision.clone(),
             ipc_epoch: embed.ipc_epoch.clone(),
             blocked: blocked.clone(),
             ready_requested: ready_requested.clone(),
@@ -87,35 +87,33 @@ impl Dom {
         });
         embed.lifecycle.update(LifecycleUpdate::Mounted);
         let _host = HostScope::enter(host.clone());
+        let cap = NEXT_FRAME_CAPABILITY.fetch_add(1, Ordering::AcqRel);
 
         Self {
             page: Rc::new(RefCell::new(PageDom::mount(component, instance))),
             host,
-            reactor: SurfaceHost::reactor(),
+            reactor,
             waker: embed.waker.clone(),
             selection,
             requests,
             reads,
             lifecycle: embed.lifecycle.clone(),
-            mounted: Rc::new(Cell::new(false)),
-            parked: Rc::new(RefCell::new(None)),
-            pending_instance: Rc::new(RefCell::new(None)),
-            navigation_revision,
+            mounted: Rc::default(),
+            parked: Rc::default(),
+            pending_instance: Rc::default(),
+            navigation_revision: embed.navigation_revision.clone(),
             ipc_epoch: embed.ipc_epoch.clone(),
-            delivered_revision: Rc::new(Cell::new(0)),
-            delivered_frame: Rc::new(RefCell::new(None)),
-            next_frame_sequence: Rc::new(Cell::new(0)),
-            frame_capability: NEXT_FRAME_CAPABILITY
-                .fetch_add(1, Ordering::AcqRel)
-                .wrapping_add(1)
-                .max(1),
+            delivered_revision: Rc::default(),
+            delivered_frame: Rc::default(),
+            next_frame_sequence: Rc::default(),
+            frame_capability: cap.wrapping_add(1).max(1),
             blocked,
             ready_requested,
             deferred_events: Rc::default(),
             deferred_sends,
             outbox: embed.outbox.clone(),
-            document_started: Rc::new(Cell::new(false)),
-            remount_pending: Rc::new(Cell::new(false)),
+            document_started: Rc::default(),
+            remount_pending: Rc::default(),
         }
     }
 
@@ -152,11 +150,9 @@ impl Dom {
             .deferred_sends
             .borrow_mut()
             .take(revision, previous_epoch);
+        let epoch = self.ipc_epoch.get();
         for send in sends {
-            if let Err(error) =
-                self.outbox
-                    .send(&send.id, &send.bytes, revision, self.ipc_epoch.get())
-            {
+            if let Err(error) = self.outbox.send(&send.id, &send.bytes, revision, epoch) {
                 warn!(id = %send.id, %error, "deferred page subscription failed");
             }
         }
@@ -512,10 +508,10 @@ impl Dom {
     }
 
     pub(crate) fn deliver(&self, id: &str, payload: &[u8]) -> bool {
-        self.host.deliver(self.reactor, id, payload)
+        self.host.deliver(&self.reactor, id, payload)
     }
 
     pub(crate) fn deliver_typed(&self, id: &str, value: &dyn std::any::Any) -> bool {
-        self.host.deliver_typed(self.reactor, id, value)
+        self.host.deliver_typed(&self.reactor, id, value)
     }
 }

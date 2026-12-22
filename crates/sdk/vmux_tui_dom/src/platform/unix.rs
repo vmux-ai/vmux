@@ -5,9 +5,9 @@ use std::io::{self, Read, Write};
 #[cfg(feature = "theme")]
 use std::os::unix::fs::OpenOptionsExt;
 #[cfg(feature = "dom")]
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 #[cfg(feature = "dom")]
-use std::sync::{Arc, Mutex, Once};
+use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(feature = "dom")]
 use std::task::Waker;
 
@@ -25,9 +25,12 @@ use crate::parser::InputParser;
 use crate::terminal::{TerminalError, TerminalOptions};
 
 #[cfg(feature = "dom")]
-static SAVED_STATE: Mutex<Option<(libc::termios, bool, bool)>> = Mutex::new(None);
-#[cfg(feature = "dom")]
-static PANIC_HOOK_INSTALLED: Once = Once::new();
+pub(crate) struct TerminalRestore {
+    termios: libc::termios,
+    mouse_enabled: bool,
+    kitty_keyboard: bool,
+    restored: AtomicBool,
+}
 
 pub(crate) struct Host;
 
@@ -61,16 +64,18 @@ impl TuiDomPlatform for Host {
         if unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSAFLUSH, &raw) } != 0 {
             return Err(TerminalError::Io(io::Error::last_os_error()));
         }
-        if let Ok(mut slot) = SAVED_STATE.lock() {
-            *slot = Some((original, options.mouse_enabled, options.kitty_keyboard));
-        }
-        PANIC_HOOK_INSTALLED.call_once(|| {
-            let previous = std::panic::take_hook();
-            std::panic::set_hook(Box::new(move |info| {
-                Self::restore_saved_terminal();
-                previous(info);
-            }));
+        let restore = Arc::new(TerminalRestore {
+            termios: original,
+            mouse_enabled: options.mouse_enabled,
+            kitty_keyboard: options.kitty_keyboard,
+            restored: AtomicBool::new(false),
         });
+        let previous = std::panic::take_hook();
+        let panic_restore = Arc::clone(&restore);
+        std::panic::set_hook(Box::new(move |info| {
+            Self::restore_terminal(&panic_restore);
+            previous(info);
+        }));
         let mut enter = String::from("\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[?1004h");
         if options.mouse_enabled {
             enter.push_str("\x1b[?1000h\x1b[?1002h\x1b[?1006h");
@@ -83,39 +88,35 @@ impl TuiDomPlatform for Host {
             .write_all(enter.as_bytes())
             .and_then(|()| stdout.flush())
         {
-            Self::restore_saved_terminal();
+            Self::restore_terminal(&restore);
             return Err(TerminalError::Io(error));
         }
 
-        let size = Self::query_terminal_size().unwrap_or((80, 24));
+        let size = StdinReader::query_size().unwrap_or((80, 24));
         let (tx, rx) = ChannelSender::unbounded_with_waker(wake);
         let stop = Arc::new(AtomicBool::new(false));
-        let stop_reader = Arc::clone(&stop);
+        let reader = StdinReader {
+            tx,
+            stop: Arc::clone(&stop),
+            last_size: size,
+        };
         bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
-            .spawn(async move { Self::read_stdin_loop(tx, stop_reader, size) })
+            .spawn(async move { reader.run() })
             .detach();
 
-        Ok((rx, stop, size))
+        Ok((rx, stop, size, restore))
     }
 
     #[cfg(feature = "dom")]
-    fn restore_terminal() {
-        Self::restore_saved_terminal();
-    }
-}
-
-#[cfg(feature = "dom")]
-impl Host {
-    fn restore_saved_terminal() {
-        let saved = SAVED_STATE.lock().ok().and_then(|mut slot| slot.take());
-        let Some((termios, mouse_enabled, kitty_keyboard)) = saved else {
+    fn restore_terminal(restore: &TerminalRestore) {
+        if restore.restored.swap(true, Ordering::AcqRel) {
             return;
-        };
+        }
         let mut seq = String::new();
-        if kitty_keyboard {
+        if restore.kitty_keyboard {
             seq.push_str("\x1b[<u");
         }
-        if mouse_enabled {
+        if restore.mouse_enabled {
             seq.push_str("\x1b[?1006l\x1b[?1002l\x1b[?1000l");
         }
         seq.push_str("\x1b[?2004l\x1b[?1004l\x1b[?25h\x1b[0m\x1b[?1049l");
@@ -123,11 +124,21 @@ impl Host {
         let _ = stdout.write_all(seq.as_bytes());
         let _ = stdout.flush();
         unsafe {
-            libc::tcsetattr(libc::STDIN_FILENO, libc::TCSAFLUSH, &termios);
+            libc::tcsetattr(libc::STDIN_FILENO, libc::TCSAFLUSH, &restore.termios);
         }
     }
+}
 
-    fn query_terminal_size() -> Option<(u16, u16)> {
+#[cfg(feature = "dom")]
+struct StdinReader {
+    tx: ChannelSender<TuiTerminalInput>,
+    stop: Arc<AtomicBool>,
+    last_size: (u16, u16),
+}
+
+#[cfg(feature = "dom")]
+impl StdinReader {
+    fn query_size() -> Option<(u16, u16)> {
         let mut winsize = std::mem::MaybeUninit::<libc::winsize>::zeroed();
         let ok =
             unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, winsize.as_mut_ptr()) };
@@ -138,20 +149,16 @@ impl Host {
         (winsize.ws_col > 0 && winsize.ws_row > 0).then_some((winsize.ws_col, winsize.ws_row))
     }
 
-    fn read_stdin_loop(
-        tx: ChannelSender<TuiTerminalInput>,
-        stop: Arc<AtomicBool>,
-        mut last_size: (u16, u16),
-    ) {
+    fn run(mut self) {
         let mut stdin = io::stdin();
         let mut buffer = [0u8; 4096];
         let mut parser = InputParser::default();
-        while !stop.load(Ordering::Acquire) {
-            if let Some(current) = Self::query_terminal_size()
-                && current != last_size
+        while !self.stop.load(Ordering::Acquire) {
+            if let Some(current) = Self::query_size()
+                && current != self.last_size
             {
-                last_size = current;
-                let _ = tx.send(TuiTerminalInput::Resize {
+                self.last_size = current;
+                let _ = self.tx.send(TuiTerminalInput::Resize {
                     cols: current.0,
                     rows: current.1,
                 });
@@ -168,16 +175,16 @@ impl Host {
             match StdinPollOutcome::classify(ready, pfd.revents, errno) {
                 StdinPollOutcome::Timeout => {
                     for event in parser.flush_pending() {
-                        let _ = tx.send(event);
+                        let _ = self.tx.send(event);
                     }
                     continue;
                 }
                 StdinPollOutcome::Interrupted => continue,
                 StdinPollOutcome::Eof | StdinPollOutcome::Error => {
                     for event in parser.flush_pending() {
-                        let _ = tx.send(event);
+                        let _ = self.tx.send(event);
                     }
-                    let _ = tx.send(TuiTerminalInput::Interrupt);
+                    let _ = self.tx.send(TuiTerminalInput::Interrupt);
                     break;
                 }
                 StdinPollOutcome::Readable => {}
@@ -185,20 +192,19 @@ impl Host {
             match stdin.read(&mut buffer) {
                 Ok(0) => {
                     for event in parser.flush_pending() {
-                        let _ = tx.send(event);
+                        let _ = self.tx.send(event);
                     }
-                    let _ = tx.send(TuiTerminalInput::Interrupt);
+                    let _ = self.tx.send(TuiTerminalInput::Interrupt);
                     break;
                 }
                 Ok(read) => {
-                    let events = parser.feed(&buffer[..read]);
-                    for event in events {
-                        let _ = tx.send(event);
+                    for event in parser.feed(&buffer[..read]) {
+                        let _ = self.tx.send(event);
                     }
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(_) => {
-                    let _ = tx.send(TuiTerminalInput::Interrupt);
+                    let _ = self.tx.send(TuiTerminalInput::Interrupt);
                     break;
                 }
             }

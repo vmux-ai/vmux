@@ -63,6 +63,14 @@ impl WryWebViewBuilder {
         self,
         window: &impl wry::raw_window_handle::HasWindowHandle,
     ) -> Result<(WryWebView, WryWebViewState), wry::Error> {
+        self.build_with_runtime(window, vmux_task::TokioRuntime::new())
+    }
+
+    pub fn build_with_runtime(
+        self,
+        window: &impl wry::raw_window_handle::HasWindowHandle,
+        runtime: vmux_task::TokioRuntime,
+    ) -> Result<(WryWebView, WryWebViewState), wry::Error> {
         Host::ensure_webview_runtime()?;
         let blocked = Rc::new(Cell::new(!self.interactive));
         let ipc_epoch = self.embed.ipc_epoch.clone();
@@ -72,6 +80,7 @@ impl WryWebViewBuilder {
             self.instance,
             &self.embed,
             blocked.clone(),
+            runtime,
         );
         let current_page = Rc::new(Cell::new(self.page));
         let current_appearance = Rc::new(Cell::new(self.appearance));
@@ -103,10 +112,11 @@ impl WryWebViewBuilder {
             routes,
         })
         .with_on_page_load_handler(move |event, url| {
-            if matches!(
+            let committed = matches!(
                 event,
                 wry::PageLoadEvent::Started | wry::PageLoadEvent::Finished
-            ) {
+            );
+            if committed {
                 loaded_events
                     .borrow_mut()
                     .push(WebViewLoadEvent::NavigationCommitted);

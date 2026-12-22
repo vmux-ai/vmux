@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::OnceLock;
 
 use base64::Engine;
 use dioxus::prelude::*;
@@ -79,6 +80,22 @@ fn Second() -> Element {
     rsx! { div { "second page" } }
 }
 
+fn test_runtime() -> vmux_task::TokioRuntime {
+    static TEST_RUNTIME: OnceLock<vmux_task::TokioRuntime> = OnceLock::new();
+    TEST_RUNTIME
+        .get_or_init(vmux_task::TokioRuntime::new)
+        .clone()
+}
+
+fn mount_dom(
+    component: crate::PageComponent,
+    instance: Instance,
+    embed: &Embedding,
+    blocked: Rc<Cell<bool>>,
+) -> Dom {
+    Dom::mount(component, instance, embed, blocked, test_runtime())
+}
+
 fn embedding() -> Embedding {
     Embedding {
         outbox: Rc::new(TestOutbox),
@@ -140,7 +157,7 @@ fn initial_subscriptions_reissue_after_navigation_and_preserve_the_input_gate() 
     let mut embed = embedding();
     embed.outbox = outbox.clone();
     let blocked = Rc::new(Cell::new(true));
-    let dom = Dom::mount(Subscribing, Instance::default(), &embed, blocked.clone());
+    let dom = mount_dom(Subscribing, Instance::default(), &embed, blocked.clone());
     assert!(dom.next_batch().is_some());
     dom.page_flushed();
     dom.next_batch();
@@ -215,7 +232,7 @@ fn initial_poll(frame: &InitialFrame) -> FramePoll {
 
 #[test]
 fn the_document_carries_an_initial_frame_that_the_next_poll_can_acknowledge() {
-    let dom = Dom::mount(
+    let dom = mount_dom(
         First,
         Instance::default(),
         &embedding(),
@@ -232,7 +249,7 @@ fn the_document_carries_an_initial_frame_that_the_next_poll_can_acknowledge() {
 
 #[test]
 fn a_reloaded_document_rejects_the_previous_initial_frame_acknowledgement() {
-    let dom = Dom::mount(
+    let dom = mount_dom(
         First,
         Instance::default(),
         &embedding(),
@@ -249,7 +266,7 @@ fn a_reloaded_document_rejects_the_previous_initial_frame_acknowledgement() {
 
 #[test]
 fn remount_replaces_the_document_without_replacing_the_surface() {
-    let dom = Dom::mount(
+    let dom = mount_dom(
         First,
         Instance::default(),
         &embedding(),
@@ -274,7 +291,7 @@ fn remount_replaces_the_document_without_replacing_the_surface() {
 #[test]
 fn remount_rejects_events_from_the_previous_navigation() {
     let blocked = Rc::new(Cell::new(false));
-    let dom = Dom::mount(First, Instance::default(), &embedding(), blocked.clone());
+    let dom = mount_dom(First, Instance::default(), &embedding(), blocked.clone());
     let current = event_headers(click_event(), 1);
     assert!(matches!(
         dom.admit_event(&current),
@@ -297,7 +314,7 @@ fn remount_rejects_events_from_the_previous_navigation() {
 #[test]
 fn blocked_lifecycle_event_waits_for_interaction_restore() {
     let blocked = Rc::new(Cell::new(true));
-    let dom = Dom::mount(First, Instance::default(), &embedding(), blocked);
+    let dom = mount_dom(First, Instance::default(), &embedding(), blocked);
     let mounted = event_headers(
         HtmlEvent {
             element: ElementId(1),
@@ -365,7 +382,7 @@ fn deferred_events_are_coalesced_bounded_and_identity_scoped() {
 #[test]
 fn interaction_epoch_change_preserves_state_listeners_after_an_unacknowledged_frame() {
     let blocked = Rc::new(Cell::new(true));
-    let dom = Dom::mount(First, Instance::default(), &embedding(), blocked.clone());
+    let dom = mount_dom(First, Instance::default(), &embedding(), blocked.clone());
     let _ = dom.next_batch().unwrap();
     let delivered = Rc::new(Cell::new(0));
     let observed = delivered.clone();
@@ -415,7 +432,7 @@ fn PopulatedPage() -> Element {
 #[test]
 fn an_unacknowledged_interaction_change_preserves_displayed_data_without_another_host_snapshot() {
     let blocked = Rc::new(Cell::new(true));
-    let dom = Dom::mount(
+    let dom = mount_dom(
         PopulatedPage,
         Instance::default(),
         &embedding(),
@@ -460,7 +477,7 @@ fn an_unacknowledged_interaction_change_preserves_displayed_data_without_another
 
 #[test]
 fn first_document_load_keeps_an_unacknowledged_initial_frame() {
-    let dom = Dom::mount(
+    let dom = mount_dom(
         First,
         Instance::default(),
         &embedding(),
@@ -481,7 +498,7 @@ fn first_document_load_keeps_an_unacknowledged_initial_frame() {
 
 #[test]
 fn first_document_load_before_the_initial_poll_keeps_the_initial_render() {
-    let dom = Dom::mount(
+    let dom = mount_dom(
         First,
         Instance::default(),
         &embedding(),
@@ -498,7 +515,7 @@ fn first_document_load_before_the_initial_poll_keeps_the_initial_render() {
 
 #[test]
 fn document_reload_rebuilds_the_current_page() {
-    let dom = Dom::mount(
+    let dom = mount_dom(
         First,
         Instance::default(),
         &embedding(),
@@ -518,7 +535,7 @@ fn document_reload_rebuilds_the_current_page() {
 #[test]
 fn malformed_event_is_refused_while_the_surface_is_blocked() {
     let blocked = Rc::new(Cell::new(true));
-    let dom = Dom::mount(First, Instance::default(), &embedding(), blocked);
+    let dom = mount_dom(First, Instance::default(), &embedding(), blocked);
     let mut headers = wry::http::HeaderMap::new();
     headers.insert("x-vmux-navigation", "1".parse().unwrap());
     headers.insert("x-vmux-ipc-epoch", "1".parse().unwrap());
@@ -528,7 +545,7 @@ fn malformed_event_is_refused_while_the_surface_is_blocked() {
 
 #[test]
 fn frame_acknowledgement_identifies_the_revision_that_was_applied() {
-    let dom = Dom::mount(
+    let dom = mount_dom(
         First,
         Instance::default(),
         &embedding(),
@@ -557,7 +574,7 @@ fn frame_acknowledgement_identifies_the_revision_that_was_applied() {
 
 #[test]
 fn frame_failure_count_only_applies_to_the_delivered_frame() {
-    let dom = Dom::mount(
+    let dom = mount_dom(
         First,
         Instance::default(),
         &embedding(),
@@ -590,7 +607,7 @@ fn updating_an_instance_requests_ready_for_the_new_navigation() {
         navigation_revision: Rc::new(Cell::new(1)),
         ipc_epoch: Rc::new(Cell::new(1)),
     };
-    let dom = Dom::mount(
+    let dom = mount_dom(
         First,
         Instance::default(),
         &embedding,
@@ -631,7 +648,7 @@ fn StatefulPage() -> Element {
 fn navigation_and_focus_preserve_shared_layout_until_the_inflight_frame_is_acknowledged() {
     let layout = SharedLayout::default();
     let initial = layout.clone();
-    let dom = Dom::mount(
+    let dom = mount_dom(
         StatefulPage,
         Instance::from(move |scope: crate::PageScope<'_>| {
             scope.provide(initial.clone());
@@ -692,7 +709,7 @@ fn navigation_and_focus_preserve_shared_layout_until_the_inflight_frame_is_ackno
 
 #[test]
 fn inactive_listener_does_not_leave_a_deliverable_empty_entry() {
-    let dom = Dom::mount(
+    let dom = mount_dom(
         First,
         Instance::default(),
         &embedding(),
@@ -707,7 +724,7 @@ fn inactive_listener_does_not_leave_a_deliverable_empty_entry() {
 
 #[test]
 fn a_pending_document_rebuild_keeps_its_remount_after_navigation_and_input_identity_change() {
-    let dom = Dom::mount(
+    let dom = mount_dom(
         First,
         Instance::default(),
         &embedding(),

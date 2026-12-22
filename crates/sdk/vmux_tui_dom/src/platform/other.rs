@@ -9,6 +9,9 @@ use super::TuiDomPlatform;
 #[cfg(feature = "dom")]
 use crate::terminal::{TerminalError, TerminalOptions};
 
+#[cfg(feature = "dom")]
+pub(crate) struct TerminalRestore;
+
 pub(crate) struct Host;
 
 impl TuiDomPlatform for Host {
@@ -24,5 +27,5 @@ impl TuiDomPlatform for Host {
     }
 
     #[cfg(feature = "dom")]
-    fn restore_terminal() {}
+    fn restore_terminal(_restore: &TerminalRestore) {}
 }

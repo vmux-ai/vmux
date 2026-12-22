@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Component, Query, With};
 use bevy_ecs::system::SystemParam;
 
-use crate::platform::{Host as PageAssets, PageAssetsPlatform};
+use super::assets::PageAssetEmbedder as PageAssets;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PageManifest {

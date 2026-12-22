@@ -21,7 +21,8 @@ pub struct WryWebViewPlugin;
 
 impl Plugin for WryWebViewPlugin {
     fn build(&self, app: &mut App) {
-        app.init_non_send::<WryWebViews>()
+        app.init_resource::<vmux_task::TokioRuntime>()
+            .init_non_send::<WryWebViews>()
             .configure_sets(PreUpdate, WryWebViewSet::Drain)
             .configure_sets(
                 PostUpdate,
