@@ -107,7 +107,6 @@ crates/product/vmux_browser/src/host.rs|CefStartup|2
 crates/product/vmux_browser/src/host.rs|PageOpenResponse|1
 crates/product/vmux_browser/src/lib.rs|BrowserPlugin|1
 crates/product/vmux_browser/src/page_life.rs|PageLifePlugin|1
-crates/product/vmux_mcp/src/protocol.rs|McpResponse|4
 crates/sdk/vmux_api/src/chat.rs|CommandPreview|1
 crates/sdk/vmux_api/src/command.rs|Source|13
 crates/sdk/vmux_api/src/prompt_media.rs|PromptMediaPaths|2
@@ -147,6 +146,7 @@ crates/sdk/vmux_job/src/lib.rs|JobsPlugin|1
 crates/sdk/vmux_job/src/platform/unix.rs|BoundedProcess|2
 crates/sdk/vmux_job/src/platform/unix.rs|Descriptors|1
 crates/sdk/vmux_job/src/platform/unix.rs|OwnedProcessGroupIo|2
+crates/sdk/vmux_mcp/src/protocol.rs|McpResponse|4
 crates/sdk/vmux_page/src/history_swipe.rs|HistorySwipe|1
 crates/sdk/vmux_page/src/platform/macos.rs|Host|1
 crates/sdk/vmux_page/src/platform/unix.rs|UnixPlatform|1

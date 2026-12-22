@@ -85,6 +85,7 @@ jobs:
             vmux_git
             vmux_sdk
             vmux_tool
+            vmux_mcp
           )
           ALL_CRATES=(
             vmux_macro vmux_time vmux_task vmux_flex vmux_path vmux_markdown vmux_dialog vmux_display

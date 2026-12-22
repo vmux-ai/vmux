@@ -15,7 +15,7 @@ impl Bundle {
     const SKIP_ENV: &str = "VMUX_SKIP_DX_BUILD";
     const SCANNED: &[&str] = &[
         "../../product/vmux_browser/src",
-        "../../product/vmux_mcp/src",
+        "../vmux_mcp/src",
         "../vmux_git/src",
         "src",
     ];

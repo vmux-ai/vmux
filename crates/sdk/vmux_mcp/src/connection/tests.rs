@@ -120,11 +120,14 @@ fn sign_in_progress_opens_from_its_setup_page_and_keeps_the_verification_code() 
     };
     let target = app
         .world_mut()
-        .spawn(McpPageState {
-            generation: 1,
-            pending: true,
-            ..Default::default()
-        })
+        .spawn((
+            McpPageState {
+                generation: 1,
+                pending: true,
+                ..Default::default()
+            },
+            vmux_ecs::UiIpcReady,
+        ))
         .id();
     let operation = app
         .world_mut()

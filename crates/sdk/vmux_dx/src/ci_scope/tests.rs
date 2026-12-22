@@ -272,7 +272,7 @@ impl Scope {
             ("portable", "sdk"),
             ("renderer", "sdk"),
             ("unrelated", "sdk"),
-            ("vmux_mcp", "product"),
+            ("vmux_mcp", "sdk"),
             ("vmux_project", "sdk"),
             ("vmux_extension", "product/feature"),
             ("vmux_layout", "product/feature"),
@@ -313,7 +313,7 @@ impl Scope {
                     "../feature/vmux_session",
                     "optional = true, default-features = false",
                 ),
-                ("vmux_mcp", "../vmux_mcp", "optional = true"),
+                ("vmux_mcp", "../../sdk/vmux_mcp", "optional = true"),
             ],
         );
         repository.package(
@@ -493,7 +493,7 @@ fn special_suites_use_direct_roots_and_feature_graphs_only_for_reuse_inputs() {
             [false, false, false, false, false, false],
         ),
         (
-            "crates/product/vmux_mcp/src/lib.rs",
+            "crates/sdk/vmux_mcp/src/lib.rs",
             [false, false, false, false, false, false],
         ),
         (
