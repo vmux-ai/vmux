@@ -2,6 +2,22 @@ name: Build CEF
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: "CEF target to build and package"
+        type: choice
+        default: all
+        options:
+          - all
+          - macos-arm64
+          - linux-x64
+          - linux-arm64
+          - windows-x64
+          - windows-arm64
+      publish:
+        description: "Upload packaged CEF archives, checksums, and manifest to the GitHub Release"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -13,8 +29,117 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  plan:
+    name: Plan CEF Build Matrix
+    runs-on: ubuntu-latest
+    outputs:
+      cef_version: ${{ steps.resolve.outputs.cef_version }}
+      cef_commit: ${{ steps.resolve.outputs.cef_commit }}
+      chromium_version: ${{ steps.resolve.outputs.chromium_version }}
+      depot_tools_commit: ${{ steps.resolve.outputs.depot_tools_commit }}
+      patch_revision: ${{ steps.resolve.outputs.patch_revision }}
+      artifact_repository: ${{ steps.resolve.outputs.artifact_repository }}
+      artifact_tag: ${{ steps.resolve.outputs.artifact_tag }}
+      run_macos: ${{ steps.resolve.outputs.run_macos }}
+      has_cross: ${{ steps.resolve.outputs.has_cross }}
+      cross_matrix: ${{ steps.resolve.outputs.cross_matrix }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve pinned CEF targets
+        id: resolve
+        env:
+          SELECTED_TARGET: ${{ inputs.target || 'all' }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+          import tomllib
+
+          manifest_path = pathlib.Path("cef/manifest.toml")
+          with manifest_path.open("rb") as handle:
+              manifest = tomllib.load(handle)
+
+          cef_version = str(manifest["cef_version"])
+          cef_commit = str(manifest["cef_commit"])
+          chromium_version = str(manifest["chromium_version"])
+          depot_tools_commit = str(manifest["depot_tools_commit"])
+          patch_revision = int(manifest["patch_revision"])
+          artifact_repository = str(manifest["artifact_repository"])
+          artifact_tag = str(manifest["artifact_tag"])
+
+          if not re.fullmatch(r"[0-9a-f]{40}", cef_commit):
+              raise SystemExit(f"Invalid cef_commit in cef/manifest.toml: {cef_commit}")
+          if not re.fullmatch(r"[0-9a-f]{40}", depot_tools_commit):
+              raise SystemExit(f"Invalid depot_tools_commit in cef/manifest.toml: {depot_tools_commit}")
+
+          selected = os.environ.get("SELECTED_TARGET", "all")
+          cross_targets = [
+              {
+                  "id": "linux-x64",
+                  "label": "Linux x64",
+                  "target": "x86_64-unknown-linux-gnu",
+                  "cef_platform": "linux64",
+                  "runs_on": "ubuntu-latest",
+                  "required_files": "Release/libcef.so,Release/v8_context_snapshot.bin,Resources/icudtl.dat,Resources/locales/en-US.pak",
+              },
+              {
+                  "id": "linux-arm64",
+                  "label": "Linux ARM64",
+                  "target": "aarch64-unknown-linux-gnu",
+                  "cef_platform": "linuxarm64",
+                  "runs_on": "ubuntu-24.04-arm",
+                  "required_files": "Release/libcef.so,Release/v8_context_snapshot.bin,Resources/icudtl.dat,Resources/locales/en-US.pak",
+              },
+              {
+                  "id": "windows-x64",
+                  "label": "Windows x64",
+                  "target": "x86_64-pc-windows-msvc",
+                  "cef_platform": "windows64",
+                  "runs_on": "windows-latest",
+                  "required_files": "Release/libcef.dll,Release/chrome_elf.dll,Release/v8_context_snapshot.bin,Resources/icudtl.dat,Resources/locales/en-US.pak",
+              },
+              {
+                  "id": "windows-arm64",
+                  "label": "Windows ARM64",
+                  "target": "aarch64-pc-windows-msvc",
+                  "cef_platform": "windowsarm64",
+                  "runs_on": "windows-11-arm",
+                  "required_files": "Release/libcef.dll,Release/chrome_elf.dll,Release/v8_context_snapshot.bin,Resources/icudtl.dat,Resources/locales/en-US.pak",
+              },
+          ]
+
+          run_macos = selected in ("all", "macos-arm64")
+          included = [row for row in cross_targets if selected in ("all", row["id"])]
+          if not run_macos and not included:
+              raise SystemExit(f"Unsupported CEF target selection: {selected}")
+
+          output_path = pathlib.Path(os.environ["GITHUB_OUTPUT"])
+          with output_path.open("a", encoding="utf-8") as out:
+              out.write(f"cef_version={cef_version}\n")
+              out.write(f"cef_commit={cef_commit}\n")
+              out.write(f"chromium_version={chromium_version}\n")
+              out.write(f"depot_tools_commit={depot_tools_commit}\n")
+              out.write(f"patch_revision={patch_revision}\n")
+              out.write(f"artifact_repository={artifact_repository}\n")
+              out.write(f"artifact_tag={artifact_tag}\n")
+              out.write(f"run_macos={'true' if run_macos else 'false'}\n")
+              out.write(f"has_cross={'true' if included else 'false'}\n")
+              out.write(f"cross_matrix={json.dumps({'include': included})}\n")
+          PY
+
   build:
     name: Build macOS ARM64 CEF
+    needs: [plan]
+    if: needs.plan.outputs.run_macos == 'true'
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 720
     steps:
@@ -35,22 +160,437 @@ jobs:
         with:
           subject-path: ${{ steps.build.outputs.artifact }}
 
+      - name: Stage manifest record
+        id: stage
+        env:
+          ARTIFACT: ${{ steps.build.outputs.artifact }}
+          CHECKSUM_FILE: ${{ steps.build.outputs.checksum_file }}
+          METADATA: ${{ steps.build.outputs.metadata }}
+          MANIFEST_DIR: ${{ runner.temp }}/cef-manifest-macos-arm64
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import shutil
+
+          artifact = pathlib.Path(os.environ["ARTIFACT"])
+          checksum_file = pathlib.Path(os.environ["CHECKSUM_FILE"])
+          metadata_file = pathlib.Path(os.environ["METADATA"])
+          manifest_dir = pathlib.Path(os.environ["MANIFEST_DIR"])
+          manifest_dir.mkdir(parents=True, exist_ok=True)
+
+          metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+          metadata.setdefault("target", "aarch64-apple-darwin")
+          metadata.setdefault("platform", "macos-arm64")
+          metadata.setdefault("cef_platform", "macosarm64")
+          metadata.setdefault("artifact_name", artifact.name)
+
+          (manifest_dir / metadata_file.name).write_text(
+              json.dumps(metadata, indent=2, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+          shutil.copy2(checksum_file, manifest_dir / checksum_file.name)
+          PY
+
+      - name: Upload manifest record
+        uses: actions/upload-artifact@v6
+        with:
+          name: cef-manifest-macos-arm64
+          path: ${{ runner.temp }}/cef-manifest-macos-arm64
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Publish CEF release
+        if: ${{ inputs.publish != false }}
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT: ${{ steps.build.outputs.artifact }}
           CHECKSUM: ${{ steps.build.outputs.checksum_file }}
           METADATA: ${{ steps.build.outputs.metadata }}
+          ARTIFACT_TAG: ${{ needs.plan.outputs.artifact_tag }}
+          CEF_VERSION: ${{ needs.plan.outputs.cef_version }}
+          PATCH_REVISION: ${{ needs.plan.outputs.patch_revision }}
         run: |
           set -euo pipefail
-          tag="$(vmux internal cef-manifest -- artifact_tag)"
-          cef_version="$(vmux internal cef-manifest -- cef_version)"
-          patch_revision="$(vmux internal cef-manifest -- patch_revision)"
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" \
+          if ! gh release view "$ARTIFACT_TAG" >/dev/null 2>&1; then
+            gh release create "$ARTIFACT_TAG" \
               --target "$GITHUB_SHA" \
-              --title "CEF $cef_version vmux patch $patch_revision" \
+              --title "CEF $CEF_VERSION vmux patch $PATCH_REVISION" \
               --notes "Pinned CEF build for vmux. Source and build metadata are attached." \
-              --prerelease
+              --prerelease || gh release view "$ARTIFACT_TAG" >/dev/null 2>&1
           fi
-          gh release upload "$tag" "$ARTIFACT" "$CHECKSUM" "$METADATA"
+          gh release upload "$ARTIFACT_TAG" "$ARTIFACT" "$CHECKSUM" "$METADATA" --clobber
+
+  package-cef:
+    name: Package ${{ matrix.label }} CEF
+    needs: [plan]
+    if: needs.plan.outputs.has_cross == 'true'
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.cross_matrix) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache upstream pinned CEF archive
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/cef-upstream-cache
+          key: cef-upstream-${{ matrix.id }}-${{ needs.plan.outputs.cef_version }}-${{ needs.plan.outputs.cef_commit }}-${{ needs.plan.outputs.chromium_version }}
+
+      - name: Download, verify, and package pinned CEF
+        id: build
+        shell: bash
+        env:
+          TARGET_ID: ${{ matrix.id }}
+          RUST_TARGET: ${{ matrix.target }}
+          CEF_PLATFORM: ${{ matrix.cef_platform }}
+          REQUIRED_FILES: ${{ matrix.required_files }}
+          CEF_VERSION: ${{ needs.plan.outputs.cef_version }}
+          CEF_COMMIT: ${{ needs.plan.outputs.cef_commit }}
+          CHROMIUM_VERSION: ${{ needs.plan.outputs.chromium_version }}
+          DEPOT_TOOLS_COMMIT: ${{ needs.plan.outputs.depot_tools_commit }}
+          PATCH_REVISION: ${{ needs.plan.outputs.patch_revision }}
+          ARTIFACT_TAG: ${{ needs.plan.outputs.artifact_tag }}
+        run: |
+          python - <<'PY'
+          import gzip
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import re
+          import shutil
+          import tarfile
+          import urllib.parse
+          import urllib.request
+
+          target_id = os.environ["TARGET_ID"]
+          rust_target = os.environ["RUST_TARGET"]
+          cef_platform = os.environ["CEF_PLATFORM"]
+          required_files = [item.strip() for item in os.environ["REQUIRED_FILES"].split(",") if item.strip()]
+          cef_version = os.environ["CEF_VERSION"]
+          cef_commit = os.environ["CEF_COMMIT"]
+          chromium_version = os.environ["CHROMIUM_VERSION"]
+          depot_tools_commit = os.environ["DEPOT_TOOLS_COMMIT"]
+          patch_revision = int(os.environ["PATCH_REVISION"])
+          runner_temp = pathlib.Path(os.environ["RUNNER_TEMP"])
+          repo_sha = os.environ["GITHUB_SHA"]
+
+          upstream_name = (
+              f"cef_binary_{cef_version}+g{cef_commit[:7]}+chromium-"
+              f"{chromium_version}_{cef_platform}_minimal.tar.bz2"
+          )
+          encoded_name = urllib.parse.quote(upstream_name, safe="")
+          archive_url = f"https://cef-builds.spotifycdn.com/{encoded_name}"
+          sha1_url = f"{archive_url}.sha1"
+
+          cache_dir = runner_temp / "cef-upstream-cache"
+          cache_dir.mkdir(parents=True, exist_ok=True)
+          cached_archive = cache_dir / upstream_name
+          cached_sha1 = cache_dir / f"{upstream_name}.sha1"
+
+          def download(url: str, destination: pathlib.Path) -> None:
+              tmp = destination.with_suffix(destination.suffix + ".tmp")
+              with urllib.request.urlopen(url, timeout=300) as response, tmp.open("wb") as handle:
+                  shutil.copyfileobj(response, handle, length=1024 * 1024)
+              tmp.replace(destination)
+
+          def file_digest(path: pathlib.Path, algorithm: str) -> str:
+              hasher = hashlib.new(algorithm)
+              with path.open("rb") as handle:
+                  for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                      hasher.update(chunk)
+              return hasher.hexdigest()
+
+          download(sha1_url, cached_sha1)
+          expected_sha1 = cached_sha1.read_text(encoding="utf-8").strip().split()[0].lower()
+          if not re.fullmatch(r"[0-9a-f]{40}", expected_sha1):
+              raise SystemExit(f"Invalid upstream SHA-1 payload for {upstream_name}: {expected_sha1!r}")
+
+          if not cached_archive.is_file() or file_digest(cached_archive, "sha1") != expected_sha1:
+              download(archive_url, cached_archive)
+              actual_sha1 = file_digest(cached_archive, "sha1")
+              if actual_sha1 != expected_sha1:
+                  cached_archive.unlink(missing_ok=True)
+                  raise SystemExit(
+                      f"Upstream CEF archive SHA-1 mismatch for {upstream_name}: "
+                      f"expected {expected_sha1}, got {actual_sha1}"
+                  )
+
+          work_dir = runner_temp / f"vmux-cef-stage-{target_id}"
+          if work_dir.exists():
+              shutil.rmtree(work_dir)
+          extracted_dir = work_dir / "extracted"
+          extracted_dir.mkdir(parents=True, exist_ok=True)
+
+          with tarfile.open(cached_archive, mode="r:bz2") as archive:
+              archive.extractall(path=extracted_dir, filter="tar")
+
+          candidates = sorted(
+              path for path in extracted_dir.iterdir()
+              if path.is_dir() and (path / "Release").is_dir() and (path / "Resources").is_dir()
+          )
+          if not candidates:
+              raise SystemExit(f"Extracted CEF archive for {target_id} missing Release/ and Resources/")
+          cef_root = candidates[0]
+
+          for rel in required_files:
+              candidate = cef_root / rel
+              if not candidate.is_file() or candidate.stat().st_size == 0:
+                  raise SystemExit(f"Required CEF runtime file missing or empty for {target_id}: {rel}")
+
+          stage_dir = work_dir / "runtime"
+          stage_dir.mkdir(parents=True, exist_ok=True)
+          for subdir in ("Release", "Resources"):
+              shutil.copytree(cef_root / subdir, stage_dir / subdir, symlinks=True)
+          for doc in ("LICENSE.txt", "README.txt"):
+              src = cef_root / doc
+              if src.is_file():
+                  shutil.copy2(src, stage_dir / doc)
+
+          dist_dir = pathlib.Path("cef/dist").resolve()
+          dist_dir.mkdir(parents=True, exist_ok=True)
+          artifact_name = f"vmux-cef-{cef_version}-{target_id}-r{patch_revision}.tar.gz"
+          artifact_path = dist_dir / artifact_name
+
+          paths = sorted(stage_dir.rglob("*"), key=lambda path: path.relative_to(stage_dir).as_posix())
+          exec_suffixes = {".exe", ".dll", ".so"}
+          with artifact_path.open("wb") as output:
+              with gzip.GzipFile(filename="", mode="wb", fileobj=output, compresslevel=9, mtime=0) as compressed:
+                  with tarfile.open(fileobj=compressed, mode="w", format=tarfile.PAX_FORMAT) as archive:
+                      for path in paths:
+                          arcname = path.relative_to(stage_dir).as_posix()
+                          info = archive.gettarinfo(str(path), arcname)
+                          info.uid = 0
+                          info.gid = 0
+                          info.mtime = 0
+                          info.uname = ""
+                          info.gname = ""
+                          if info.isdir():
+                              info.mode = 0o755
+                          elif info.issym():
+                              info.mode = 0o777
+                          elif path.suffix.lower() in exec_suffixes or ".so." in path.name or (info.mode & 0o111):
+                              info.mode = 0o755
+                          else:
+                              info.mode = 0o644
+                          if info.isfile():
+                              with path.open("rb") as handle:
+                                  archive.addfile(info, handle)
+                          else:
+                              archive.addfile(info)
+
+          artifact_sha256 = file_digest(artifact_path, "sha256")
+          checksum_file = dist_dir / f"{artifact_name}.sha256"
+          checksum_file.write_text(f"{artifact_sha256}  {artifact_name}\n", encoding="utf-8")
+
+          metadata = {
+              "target": rust_target,
+              "platform": target_id,
+              "cef_platform": cef_platform,
+              "artifact_name": artifact_name,
+              "artifact_sha256": artifact_sha256,
+              "upstream_archive": upstream_name,
+              "upstream_sha1": expected_sha1,
+              "cef_version": cef_version,
+              "cef_commit": cef_commit,
+              "chromium_version": chromium_version,
+              "depot_tools_commit": depot_tools_commit,
+              "patch_revision": patch_revision,
+              "repository_commit": repo_sha,
+          }
+          metadata_file = dist_dir / f"{artifact_name}.metadata.json"
+          metadata_file.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+          manifest_dir = runner_temp / f"cef-manifest-{target_id}"
+          manifest_dir.mkdir(parents=True, exist_ok=True)
+          shutil.copy2(checksum_file, manifest_dir / checksum_file.name)
+          shutil.copy2(metadata_file, manifest_dir / metadata_file.name)
+
+          with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
+              out.write(f"artifact={artifact_path}\n")
+              out.write(f"checksum={artifact_sha256}\n")
+              out.write(f"checksum_file={checksum_file}\n")
+              out.write(f"metadata={metadata_file}\n")
+              out.write(f"manifest_dir={manifest_dir}\n")
+          PY
+
+      - name: Attest artifact provenance
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: ${{ steps.build.outputs.artifact }}
+
+      - name: Upload manifest record
+        uses: actions/upload-artifact@v6
+        with:
+          name: cef-manifest-${{ matrix.id }}
+          path: ${{ steps.build.outputs.manifest_dir }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish CEF release asset
+        if: ${{ inputs.publish != false }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ steps.build.outputs.artifact }}
+          CHECKSUM: ${{ steps.build.outputs.checksum_file }}
+          METADATA: ${{ steps.build.outputs.metadata }}
+          ARTIFACT_TAG: ${{ needs.plan.outputs.artifact_tag }}
+          CEF_VERSION: ${{ needs.plan.outputs.cef_version }}
+          PATCH_REVISION: ${{ needs.plan.outputs.patch_revision }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$ARTIFACT_TAG" >/dev/null 2>&1; then
+            gh release create "$ARTIFACT_TAG" \
+              --target "$GITHUB_SHA" \
+              --title "CEF $CEF_VERSION vmux patch $PATCH_REVISION" \
+              --notes "Pinned CEF build for vmux. Source and build metadata are attached." \
+              --prerelease || gh release view "$ARTIFACT_TAG" >/dev/null 2>&1
+          fi
+          gh release upload "$ARTIFACT_TAG" "$ARTIFACT" "$CHECKSUM" "$METADATA" --clobber
+
+  publish-manifest:
+    name: Generate & Publish CEF SHA-256 Manifest
+    needs: [plan, build, package-cef]
+    if: always() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download per-target manifest records
+        uses: actions/download-artifact@v7
+        with:
+          pattern: cef-manifest-*
+          path: ${{ runner.temp }}/cef-manifests
+          merge-multiple: true
+
+      - name: Generate aggregate SHA-256 manifest
+        id: manifest
+        env:
+          MANIFEST_INPUT_DIR: ${{ runner.temp }}/cef-manifests
+          MANIFEST_OUTPUT_DIR: ${{ runner.temp }}/cef-release-manifest
+          CEF_VERSION: ${{ needs.plan.outputs.cef_version }}
+          CEF_COMMIT: ${{ needs.plan.outputs.cef_commit }}
+          CHROMIUM_VERSION: ${{ needs.plan.outputs.chromium_version }}
+          DEPOT_TOOLS_COMMIT: ${{ needs.plan.outputs.depot_tools_commit }}
+          PATCH_REVISION: ${{ needs.plan.outputs.patch_revision }}
+          ARTIFACT_REPOSITORY: ${{ needs.plan.outputs.artifact_repository }}
+          ARTIFACT_TAG: ${{ needs.plan.outputs.artifact_tag }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+
+          input_dir = pathlib.Path(os.environ["MANIFEST_INPUT_DIR"])
+          output_dir = pathlib.Path(os.environ["MANIFEST_OUTPUT_DIR"])
+          output_dir.mkdir(parents=True, exist_ok=True)
+
+          cef_version = os.environ["CEF_VERSION"]
+          patch_revision = int(os.environ["PATCH_REVISION"])
+
+          metadata_files = sorted(input_dir.glob("*.metadata.json"))
+          if not metadata_files:
+              raise SystemExit("No CEF target metadata records found")
+
+          checksum_lines = []
+          targets = {}
+
+          for meta_path in metadata_files:
+              meta = json.loads(meta_path.read_text(encoding="utf-8"))
+              artifact_name = str(meta["artifact_name"])
+              digest = str(meta["artifact_sha256"]).lower()
+              target = str(meta["target"])
+
+              if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                  raise SystemExit(f"Invalid SHA-256 digest for {artifact_name}: {digest!r}")
+
+              sha_file = input_dir / f"{artifact_name}.sha256"
+              if not sha_file.is_file():
+                  raise SystemExit(f"Missing checksum file for {artifact_name}")
+              sha_line = sha_file.read_text(encoding="utf-8").strip()
+              expected_line = f"{digest}  {artifact_name}"
+              if sha_line != expected_line:
+                  raise SystemExit(f"Checksum mismatch in {sha_file.name}: {sha_line!r} != {expected_line!r}")
+
+              checksum_lines.append((artifact_name, expected_line))
+              targets[target] = {
+                  "platform": meta["platform"],
+                  "cef_platform": meta["cef_platform"],
+                  "artifact_name": artifact_name,
+                  "artifact_sha256": digest,
+                  "upstream_archive": meta.get("upstream_archive"),
+                  "upstream_sha1": meta.get("upstream_sha1"),
+              }
+
+          checksum_lines.sort(key=lambda item: item[0])
+          sha256sums_path = output_dir / f"vmux-cef-{cef_version}-r{patch_revision}-SHA256SUMS.txt"
+          sha256sums_path.write_text(
+              "\n".join(line for _, line in checksum_lines) + "\n",
+              encoding="utf-8",
+          )
+
+          aggregate = {
+              "cef_version": cef_version,
+              "cef_commit": os.environ["CEF_COMMIT"],
+              "chromium_version": os.environ["CHROMIUM_VERSION"],
+              "depot_tools_commit": os.environ["DEPOT_TOOLS_COMMIT"],
+              "patch_revision": patch_revision,
+              "artifact_repository": os.environ["ARTIFACT_REPOSITORY"],
+              "artifact_tag": os.environ["ARTIFACT_TAG"],
+              "repository_commit": os.environ["GITHUB_SHA"],
+              "targets": dict(sorted(targets.items())),
+          }
+          manifest_json_path = output_dir / f"vmux-cef-{cef_version}-r{patch_revision}-manifest.json"
+          manifest_json_path.write_text(
+              json.dumps(aggregate, indent=2, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+
+          with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
+              out.write(f"sha256sums={sha256sums_path}\n")
+              out.write(f"manifest_json={manifest_json_path}\n")
+          PY
+
+      - name: Attest SHA-256 manifest provenance
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: |
+            ${{ steps.manifest.outputs.sha256sums }}
+            ${{ steps.manifest.outputs.manifest_json }}
+
+      - name: Upload aggregate CEF manifest
+        uses: actions/upload-artifact@v6
+        with:
+          name: cef-release-manifest
+          path: ${{ runner.temp }}/cef-release-manifest
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish aggregate CEF manifest
+        if: ${{ inputs.publish != false }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_TAG: ${{ needs.plan.outputs.artifact_tag }}
+          SHA256SUMS: ${{ steps.manifest.outputs.sha256sums }}
+          MANIFEST_JSON: ${{ steps.manifest.outputs.manifest_json }}
+        run: |
+          set -euo pipefail
+          gh release upload "$ARTIFACT_TAG" "$SHA256SUMS" "$MANIFEST_JSON" --clobber

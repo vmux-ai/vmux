@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>ai.vmux.Vmux</id>
+  <name>Vmux</name>
+  <summary>AI-native workspace combining browser, terminals, editor, and coding agents</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="ai.vmux">
+    <name>Junichi Sugiura</name>
+  </developer>
+  <launchable type="desktop-id">vmux.desktop</launchable>
+  <description>
+    <p>
+      Vmux is an open-source Rust workspace that unites a real Chromium browser,
+      tmux-style Space, Tab, Pane, and Stack layouts, local Markdown knowledge notes,
+      ACP coding agents, and native developer tools in a single workspace.
+    </p>
+    <ul>
+      <li>Embedded Chromium browser panes alongside native PTY terminals</li>
+      <li>Built-in code editor, Git diff inspection, and local Markdown notes</li>
+      <li>Multi-agent support via Agent Client Protocol (ACP)</li>
+      <li>Keyboard-first layout navigation and vmux:// deep-link automation</li>
+    </ul>
+  </description>
+  <url type="homepage">https://vmux.ai</url>
+  <url type="vcs-browser">https://github.com/vmux-ai/vmux</url>
+  <url type="bugtracker">https://github.com/vmux-ai/vmux/issues</url>
+  <categories>
+    <category>Development</category>
+    <category>System</category>
+    <category>TerminalEmulator</category>
+  </categories>
+  <provides>
+    <binary>vmux_desktop</binary>
+    <binary>vmux</binary>
+    <binary>vmux_service</binary>
+  </provides>
+  <recommends>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <internet>always</internet>
+  </recommends>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.0.35" date="2026-04-01" />
+  </releases>
+</component>

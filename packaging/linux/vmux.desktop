@@ -1,0 +1,21 @@
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=Vmux
+GenericName=AI-Native Workspace
+Comment=AI-native workspace combining Chromium browser, terminals, editor, and coding agents
+Exec=vmux_desktop %u
+TryExec=vmux_desktop
+Icon=ai.vmux.Vmux
+Terminal=false
+Categories=Development;System;TerminalEmulator;
+Keywords=browser;terminal;workspace;agent;editor;git;tmux;ai;
+MimeType=x-scheme-handler/vmux;
+StartupNotify=true
+StartupWMClass=vmux_desktop
+SingleMainWindow=true
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=vmux_desktop --new-window

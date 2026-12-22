@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product
+      Id="*"
+      Name="Vmux"
+      Language="1033"
+      Version="$(var.ProductVersion)"
+      Manufacturer="Vmux"
+      UpgradeCode="8F5B6B2B-9E3A-4F8B-A7A2-4C6D91D7E214">
+    <Package
+        InstallerVersion="500"
+        Compressed="yes"
+        InstallScope="perUser"
+        Description="Vmux AI-native workspace"
+        Comments="Copyright 2024-2026 Junichi Sugiura. GPL-3.0-or-later." />
+
+    <MajorUpgrade
+        Schedule="afterInstallInitialize"
+        AllowSameVersionUpgrades="yes"
+        DowngradeErrorMessage="A newer version of Vmux is already installed." />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Property Id="ARPPRODUCTICON" Value="VmuxIcon.ico" />
+    <Property Id="ARPHELPLINK" Value="https://vmux.ai" />
+    <Property Id="ARPURLINFOABOUT" Value="https://vmux.ai" />
+    <Property Id="ARPNOREPAIR" Value="yes" Secure="yes" />
+    <Icon Id="VmuxIcon.ico" SourceFile="$(var.IconPath)" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsFolder" Name="Programs">
+          <Directory Id="INSTALLDIR" Name="Vmux">
+            <Directory Id="CefResourcesDir" Name="Resources" />
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="Vmux" />
+      </Directory>
+    </Directory>
+
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="VmuxDesktopExecutable" Guid="*">
+        <File Id="VmuxDesktopExe" Name="Vmux.exe" Source="$(var.StageDir)\Vmux.exe" KeyPath="yes" />
+      </Component>
+
+      <Component Id="VmuxServiceExecutable" Guid="*">
+        <File Id="VmuxServiceExe" Name="Vmux Service.exe" Source="$(var.StageDir)\Vmux Service.exe" KeyPath="yes" />
+        <RegistryKey Root="HKCU" Key="Software\Vmux\Service">
+          <RegistryValue Name="Executable" Type="string" Value="[INSTALLDIR]Vmux Service.exe" />
+        </RegistryKey>
+      </Component>
+
+      <Component Id="VmuxCliExecutable" Guid="*">
+        <File Id="VmuxCliExe" Name="vmux.exe" Source="$(var.StageDir)\vmux.exe" KeyPath="yes" />
+        <Environment
+            Id="VmuxUserPath"
+            Name="PATH"
+            Value="[INSTALLDIR]"
+            Permanent="no"
+            Part="last"
+            Action="set"
+            System="no" />
+      </Component>
+
+      <Component Id="VmuxCefHelperExecutable" Guid="*">
+        <File Id="VmuxCefHelperExe" Name="vmux_cef_helper.exe" Source="$(var.StageDir)\vmux_cef_helper.exe" KeyPath="yes" />
+      </Component>
+
+      <Component Id="VmuxUrlProtocolRegistration" Guid="*">
+        <RegistryKey Root="HKCU" Key="Software\Classes\vmux">
+          <RegistryValue Type="string" Value="URL:Vmux Protocol" KeyPath="yes" />
+          <RegistryValue Name="URL Protocol" Type="string" Value="" />
+          <RegistryKey Key="DefaultIcon">
+            <RegistryValue Type="string" Value="[INSTALLDIR]Vmux.exe,0" />
+          </RegistryKey>
+          <RegistryKey Key="shell\open\command">
+            <RegistryValue Type="string" Value="&quot;[INSTALLDIR]Vmux.exe&quot; &quot;%1&quot;" />
+          </RegistryKey>
+        </RegistryKey>
+        <RegistryKey Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\Vmux.exe">
+          <RegistryValue Type="string" Value="[INSTALLDIR]Vmux.exe" />
+          <RegistryValue Name="Path" Type="string" Value="[INSTALLDIR]" />
+        </RegistryKey>
+        <RegistryKey Root="HKCU" Key="Software\Vmux">
+          <RegistryValue Name="InstallDir" Type="string" Value="[INSTALLDIR]" />
+          <RegistryValue Name="Identifier" Type="string" Value="ai.vmux.desktop" />
+        </RegistryKey>
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="ApplicationProgramsFolder">
+      <Component Id="VmuxStartMenuShortcut" Guid="*">
+        <Shortcut
+            Id="StartMenuVmux"
+            Name="Vmux"
+            Description="AI-native workspace combining browser, terminals, editor, and coding agents"
+            Target="[INSTALLDIR]Vmux.exe"
+            WorkingDirectory="INSTALLDIR"
+            Icon="VmuxIcon.ico" />
+        <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
+        <RegistryValue
+            Root="HKCU"
+            Key="Software\Vmux"
+            Name="StartMenuShortcut"
+            Type="integer"
+            Value="1"
+            KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="VmuxCore" Title="Vmux" Level="1">
+      <ComponentRef Id="VmuxDesktopExecutable" />
+      <ComponentRef Id="VmuxServiceExecutable" />
+      <ComponentRef Id="VmuxCliExecutable" />
+      <ComponentRef Id="VmuxCefHelperExecutable" />
+      <ComponentRef Id="VmuxUrlProtocolRegistration" />
+      <ComponentRef Id="VmuxStartMenuShortcut" />
+      <ComponentGroupRef Id="CefRuntimeFiles" />
+    </Feature>
+  </Product>
+</Wix>

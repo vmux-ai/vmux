@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Vmux (Wayland)
+Comment=Launch Vmux directly as a Wayland compositor session
+Exec=vmux_desktop --session wayland
+TryExec=vmux_desktop
+Type=Application
+DesktopNames=Vmux
+Keywords=wayland;compositor;wm;workspace;vmux;
