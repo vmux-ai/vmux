@@ -108,8 +108,6 @@ crates/product/vmux_browser/src/host.rs|PageOpenResponse|1
 crates/product/vmux_browser/src/lib.rs|BrowserPlugin|1
 crates/product/vmux_browser/src/page_life.rs|PageLifePlugin|1
 crates/product/vmux_mcp/src/protocol.rs|McpResponse|4
-crates/product/vmux_process/src/login_shell.rs|LoginShellEnvironment|11
-crates/product/vmux_process/src/platform/unix.rs|Platform|3
 crates/sdk/vmux_api/src/chat.rs|CommandPreview|1
 crates/sdk/vmux_api/src/command.rs|Source|13
 crates/sdk/vmux_api/src/prompt_media.rs|PromptMediaPaths|2
@@ -160,6 +158,8 @@ crates/sdk/vmux_path/src/storage/bounded.rs|BoundedFile|10
 crates/sdk/vmux_path/src/storage/bounded.rs|FileLock|5
 crates/sdk/vmux_path/src/storage/git_worktree.rs|GitCheckoutRoot|4
 crates/sdk/vmux_path/src/storage/symlink.rs|SymlinkResolver|2
+crates/sdk/vmux_process/src/login_shell.rs|LoginShellEnvironment|11
+crates/sdk/vmux_process/src/platform/unix.rs|Platform|3
 crates/sdk/vmux_profile/src/lib.rs|SessionEnvironment|2
 crates/sdk/vmux_profile/src/platform/linux.rs|Platform|1
 crates/sdk/vmux_profile/src/platform/macos.rs|Platform|3

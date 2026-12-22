@@ -75,6 +75,7 @@ jobs:
             vmux_webview
             vmux_window
             vmux_capture
+            vmux_process
             vmux_feature
             vmux_inspect
             vmux_project

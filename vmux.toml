@@ -393,9 +393,9 @@ in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_process"
-dir = "crates/product/vmux_process"
-tier = "product"
-in_sdk_closure = false
+dir = "crates/sdk/vmux_process"
+tier = "sdk"
+in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_feature"

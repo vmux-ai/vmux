@@ -12,7 +12,6 @@ const ALLOWED_TUI_PRODUCT_DEPS: &[&str] = &[
     "vmux_acp",
     "vmux_command",
     "vmux_layout",
-    "vmux_process",
     "vmux_setting",
     "vmux_shortcut",
     "vmux_space",
