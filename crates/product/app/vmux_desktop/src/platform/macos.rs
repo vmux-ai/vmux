@@ -26,7 +26,7 @@ use crate::boot_status::SplashStatus;
 use crate::platform::{DesktopEntry, DesktopPlatform};
 use crate::window::DesktopWindow;
 
-use input::{InputMonitor, InputMonitorOps, cancel_history_scroll};
+use input::{InputMonitor, InputMonitorOps, WheelInboxCancel};
 pub(crate) use menu::MacosMenuPlugin;
 #[cfg(test)]
 pub(crate) use menu::{EditMenuControl, EditMenuHandles};
@@ -203,7 +203,7 @@ fn install_activation_monitor(
     let block = block2::RcBlock::new(move |_notification: NonNull<NSNotification>| {
         pointers.cancel();
         windows.deactivate();
-        cancel_history_scroll(None, &wheel);
+        wheel.cancel_history_scroll(None);
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
     });
     let token = unsafe {
