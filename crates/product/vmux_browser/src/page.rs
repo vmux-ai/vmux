@@ -1,5 +1,6 @@
 use attach::{ErrorPageAttachment, PageAttachPlugin};
 use bevy::ecs::relationship::Relationship;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_cef::prelude::{RequestReload, WebviewRendererTerminatedReceiver};
 use resolve::PageResolvePlugin;
@@ -213,6 +214,28 @@ fn apply_pending_navigation(
     }
 }
 
+#[derive(SystemParam)]
+pub(crate) struct PageClock<'w> {
+    real_time: Option<Res<'w, Time<Real>>>,
+    virtual_time: Option<Res<'w, Time>>,
+    clock: Option<Res<'w, Clock>>,
+}
+
+impl PageClock<'_> {
+    pub(crate) fn elapsed(&self) -> std::time::Duration {
+        self.real_time
+            .as_deref()
+            .map(Time::elapsed)
+            .or_else(|| self.virtual_time.as_deref().map(Time::elapsed))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn clock(&self) -> Option<&Clock> {
+        self.clock.as_deref()
+    }
+}
+
+#[allow(clippy::type_complexity)]
 fn respond_open_tasks(
     tasks: Query<
         (
@@ -224,25 +247,19 @@ fn respond_open_tasks(
         ),
         With<PageOpenHandled>,
     >,
-    real_time: Option<Res<Time<Real>>>,
-    virtual_time: Option<Res<Time>>,
-    clock: Option<Res<Clock>>,
+    time: PageClock,
     surfaces: vmux_layout::hosted_page::StackSurface,
-    navigations: Query<&PageNavigation>,
-    child_of: Query<&ChildOf>,
+    stacks: Query<(&PageNavigation, Option<&ChildOf>)>,
     mut pending_navigation: MessageWriter<PendingNavigationUpdate>,
     mut commands: Commands,
     mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
 ) {
-    let now = real_time
-        .as_deref()
-        .map(|time| time.elapsed())
-        .or_else(|| virtual_time.as_deref().map(|time| time.elapsed()))
-        .unwrap_or_default();
+    let now = time.elapsed();
     for (entity, task, error, await_snapshot, has_deadline) in &tasks {
-        let current = navigations
-            .get(task.stack)
-            .is_ok_and(|navigation| vmux_ecs::PageNavigationOps(*navigation).matches(task.id));
+        let stack_entry = stacks.get(task.stack).ok();
+        let current = stack_entry.is_some_and(|(navigation, _)| {
+            vmux_ecs::PageNavigationOps(*navigation).matches(task.id)
+        });
         if !current {
             if let Some(response) = PageOpenResponse::from_result(
                 task.request_id,
@@ -272,9 +289,8 @@ fn respond_open_tasks(
         };
         let webview = surfaces.incoming_for(task.stack, task.id);
         if let (Some(webview), Some(request_id)) = (webview, task.request_id) {
-            let pane = child_of
-                .get(task.stack)
-                .ok()
+            let pane = stack_entry
+                .and_then(|(_, child_of)| child_of)
                 .map(|child_of| child_of.get().to_bits().to_string());
             pending_navigation.write(PendingNavigationUpdate::for_page_open(
                 webview,
@@ -297,7 +313,7 @@ fn respond_open_tasks(
                 service_requests.write(response);
             }
             commands.entity(entity).despawn();
-        } else if !has_deadline && let Some(clock) = clock.as_deref() {
+        } else if !has_deadline && let Some(clock) = time.clock() {
             let elapsed = now.saturating_sub(await_snapshot.started);
             let remaining = std::time::Duration::from_secs(10).saturating_sub(elapsed);
             commands

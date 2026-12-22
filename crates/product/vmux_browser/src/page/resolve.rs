@@ -39,24 +39,17 @@ impl Plugin for PageResolvePlugin {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn handle_open_requests(
     mut reader: MessageReader<PageOpenRequest>,
     target: PageOpenTargetResolver,
     mut split_columns: SplitColumnResolver,
     metadata: PageMetadataCatalog,
-    restoring_stacks: Query<(), (With<Stack>, With<PageRestore>)>,
-    histories: Query<(), With<HostHistory>>,
-    real_time: Option<Res<Time<Real>>>,
-    virtual_time: Option<Res<Time>>,
+    stack_flags: Query<(Has<Stack>, Has<PageRestore>, Has<HostHistory>)>,
+    time: super::PageClock,
     mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
     mut commands: Commands,
 ) {
-    let now = real_time
-        .as_deref()
-        .map(|time| time.elapsed())
-        .or_else(|| virtual_time.as_deref().map(|time| time.elapsed()))
-        .unwrap_or_default();
+    let now = time.elapsed();
     let mut restore_owners = bevy::ecs::entity::EntityHashMap::<Entity>::default();
     let mut split_groups: HashMap<PageOpenId, Vec<Entity>> = HashMap::new();
     for request in reader.read() {
@@ -110,10 +103,12 @@ fn handle_open_requests(
             PageNavigation::new(task.id),
             metadata.metadata_for(&task.url, &task.url),
         ));
-        if !histories.contains(stack) {
+        let (is_stack, has_restore, has_history) =
+            stack_flags.get(stack).unwrap_or((false, false, false));
+        if !has_history {
             commands.entity(stack).insert(HostHistory::default());
         }
-        let restoring = restoring_stacks.contains(stack);
+        let restoring = is_stack && has_restore;
         if restoring {
             commands.entity(stack).remove::<PageRestore>();
         }

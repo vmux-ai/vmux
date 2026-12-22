@@ -69,6 +69,7 @@ struct BrowserRequestTarget<'w, 's> {
     layout: LayoutFocus<'w, 's>,
     stacks: Query<'w, 's, (), (With<Stack>, Without<Retiring>)>,
     parents: Query<'w, 's, &'static ChildOf>,
+    surfaces: vmux_layout::hosted_page::StackSurface<'w, 's>,
 }
 
 impl BrowserRequestTarget<'_, '_> {
@@ -110,17 +111,12 @@ impl BrowserRequestTarget<'_, '_> {
 }
 
 impl BrowserRequestTarget<'_, '_> {
-    fn navigation_stack(
-        &self,
-        kind: NavigationTargetKind,
-        target: Entity,
-        surfaces: &vmux_layout::hosted_page::StackSurface,
-    ) -> Option<Entity> {
+    fn navigation_stack(&self, kind: NavigationTargetKind, target: Entity) -> Option<Entity> {
         match kind {
             NavigationTargetKind::Origin => self.stack(target),
             NavigationTargetKind::Surface => {
                 let stack = self.parents.get(target).ok()?.parent();
-                if !self.stacks.contains(stack) || !surfaces.is_current(stack, target) {
+                if !self.stacks.contains(stack) || !self.surfaces.is_current(stack, target) {
                     return None;
                 }
                 if let Some(space) = self.space_hierarchy.get(target)
@@ -168,19 +164,17 @@ fn initialize_gestures(
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn handle_navigation_requests(
     mut navigation_requests: MessageReader<NavigationRequest>,
     target: BrowserRequestTarget,
-    surfaces: vmux_layout::hosted_page::StackSurface,
-    blocked: Query<
-        (),
-        Or<(
-            With<BinIpcBlocked>,
-            With<vmux_layout::hosted_page::SurfaceBlocked>,
-            With<Retiring>,
-        )>,
-    >,
-    pane_caps: Query<(Has<Terminal>, Has<HandlesPaneRestart>)>,
+    surface_flags: Query<(
+        Has<BinIpcBlocked>,
+        Has<vmux_layout::hosted_page::SurfaceBlocked>,
+        Has<Retiring>,
+        Has<Terminal>,
+        Has<HandlesPaneRestart>,
+    )>,
     histories: crate::navigation::NavigationHistory,
     mut host_history_steps: MessageWriter<HostHistoryStep>,
     mut pane_restarts: MessageWriter<PaneRestartRequest>,
@@ -188,21 +182,27 @@ fn handle_navigation_requests(
     mut gestures: HistoryGestures,
 ) {
     for request in navigation_requests.read() {
-        if request.target_kind == NavigationTargetKind::Surface && blocked.contains(request.target)
-        {
+        let is_blocked = surface_flags.get(request.target).is_ok_and(
+            |(ipc_blocked, surface_blocked, retiring, _, _)| {
+                ipc_blocked || surface_blocked || retiring
+            },
+        );
+        if request.target_kind == NavigationTargetKind::Surface && is_blocked {
             continue;
         }
-        let Some(active) = target.navigation_stack(request.target_kind, request.target, &surfaces)
-        else {
+        let Some(active) = target.navigation_stack(request.target_kind, request.target) else {
             continue;
         };
-        let Some(webview) = surfaces
+        let Some(webview) = target
+            .surfaces
             .current(active)
-            .or_else(|| surfaces.incoming(active))
+            .or_else(|| target.surfaces.incoming(active))
         else {
             continue;
         };
-        let (is_terminal, handles_restart) = pane_caps.get(webview).unwrap_or((false, false));
+        let (_, _, _, is_terminal, handles_restart) = surface_flags
+            .get(webview)
+            .unwrap_or((false, false, false, false, false));
         if request.target_kind == NavigationTargetKind::Surface
             && matches!(
                 request.operation,
@@ -254,7 +254,7 @@ fn handle_navigation_requests(
                 }
             }
             NavigationOperation::Stop => {
-                let loading = surfaces.incoming(active).unwrap_or(webview);
+                let loading = target.surfaces.incoming(active).unwrap_or(webview);
                 commands.trigger(StopLoadingRequested { webview: loading });
                 commands
                     .trigger(vmux_layout::hosted_page::SurfaceCancelRequest { webview: loading });
@@ -311,7 +311,6 @@ fn handle_open_requests(
 fn handle_zoom_requests(
     mut requests: MessageReader<ZoomRequest>,
     target: BrowserRequestTarget,
-    surfaces: vmux_layout::hosted_page::StackSurface,
     font_zoom_panes: Query<(), With<HandlesPaneFontZoom>>,
     mut zoom_q: Query<&mut ZoomLevel, With<Browser>>,
     mut font_zoom_writer: MessageWriter<PaneFontZoomRequest>,
@@ -320,7 +319,7 @@ fn handle_zoom_requests(
         let Some(active) = target.stack(request.origin) else {
             continue;
         };
-        let Some(webview) = surfaces.current(active) else {
+        let Some(webview) = target.surfaces.current(active) else {
             continue;
         };
         let handles_font_zoom = font_zoom_panes.contains(webview);
@@ -362,14 +361,13 @@ fn handle_zoom_requests(
 fn show_dev_tools(
     mut requests: MessageReader<ShowDevToolsRequest>,
     target: BrowserRequestTarget,
-    surfaces: vmux_layout::hosted_page::StackSurface,
     mut commands: Commands,
 ) {
     for request in requests.read() {
         let Some(active) = target.stack(request.origin) else {
             continue;
         };
-        let Some(webview) = surfaces.current(active) else {
+        let Some(webview) = target.surfaces.current(active) else {
             continue;
         };
         commands.trigger(RequestShowDevTool { webview });

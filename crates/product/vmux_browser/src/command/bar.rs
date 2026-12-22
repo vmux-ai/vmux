@@ -28,6 +28,9 @@ impl Plugin for CommandBarInputPlugin {
         .add_message::<OpenPageTarget>()
         .add_observer(open)
         .add_observer(invoke)
+        .add_observer(open_terminal_path)
+        .add_observer(wake_inline_transition)
+        .add_observer(dispatch_invocation)
         .add_systems(Update, dispatch_open_target.in_set(DomainSet::Command));
     }
 }
@@ -37,6 +40,73 @@ struct OpenPageTarget {
     caller: Entity,
     target: Option<OpenTarget>,
     url: String,
+}
+
+#[derive(Event)]
+struct OpenTerminalPath {
+    pane: Entity,
+    directory: std::path::PathBuf,
+}
+
+#[derive(Event)]
+struct InlineTransitionWake {
+    stack: Entity,
+    webview: Entity,
+}
+
+#[derive(Event)]
+struct InvokeCommand {
+    id: String,
+}
+
+fn open_terminal_path(
+    trigger: On<OpenTerminalPath>,
+    locale: Option<Res<ResolvedLocale>>,
+    mut terminal_spawn_requests: MessageWriter<TerminalSpawnRequest>,
+) {
+    let request = trigger.event();
+    let locale = locale
+        .as_deref()
+        .map(|locale| locale.0.clone())
+        .unwrap_or_else(Locale::preferred);
+    terminal_spawn_requests.write(TerminalSpawnRequest {
+        cwd: Some(request.directory.clone()),
+        target: TerminalSpawnTarget::NewStackInPane(request.pane),
+        metadata: Some(PageMetadata {
+            title: locale.translate_with(
+                "command-terminal-path",
+                &[(
+                    "path",
+                    TranslationValue::String(&request.directory.display().to_string()),
+                )],
+            ),
+            ..default()
+        }),
+    });
+}
+
+fn wake_inline_transition(
+    trigger: On<InlineTransitionWake>,
+    mut inline_transition: MessageWriter<InlineTransitionRequested>,
+    proxy: Option<Res<EventLoopProxyWrapper>>,
+) {
+    let request = trigger.event();
+    inline_transition.write(InlineTransitionRequested {
+        stack: request.stack,
+        webview: request.webview,
+    });
+    if let Some(proxy) = proxy.as_deref() {
+        let _ = (**proxy).send_event(WinitUserEvent::WakeUp);
+    }
+}
+
+fn dispatch_invocation(
+    trigger: On<InvokeCommand>,
+    users: Query<Entity, With<vmux_ecs::team::User>>,
+    mut invocations: MessageWriter<CommandInvocation>,
+) {
+    let caller = users.single().unwrap_or(Entity::PLACEHOLDER);
+    invocations.write(CommandInvocation::new(caller, &trigger.event().id));
 }
 
 fn dispatch_open_target(
@@ -80,11 +150,17 @@ fn dispatch_open_target(
 
 #[derive(SystemParam)]
 struct SearchEngines<'w, 's> {
+    setting: Option<Single<'w, 's, &'static SearchEngineSetting>>,
     manifests: Query<'w, 's, &'static FeatureManifest>,
 }
 
 impl SearchEngines<'_, '_> {
-    fn resolve(&self, id: &str) -> Option<SearchEngine> {
+    fn resolve_active(&self) -> Option<SearchEngine> {
+        let id = self
+            .setting
+            .as_deref()
+            .map(|setting| setting.0.as_str())
+            .unwrap_or("google");
         for manifest in &self.manifests {
             for engine in &manifest.search_engines {
                 if engine.id != id {
@@ -151,32 +227,19 @@ impl SearchEngines<'_, '_> {
 
 fn open(
     trigger: On<vmux_ecs::UiEvent<CommandBarPageOpenRequest>>,
-    search_engine: Option<Single<&SearchEngineSetting>>,
     search_engines: SearchEngines,
-    child_of: Query<&ChildOf>,
-    launcher_hosts: Query<(), With<HostsLauncher>>,
+    launcher_stacks: Query<&ChildOf, With<HostsLauncher>>,
     claimed_urls: ClaimedUrls,
     workspace: Single<&CommandBarWorkspaceSnapshot>,
-    locale: Option<Res<ResolvedLocale>>,
-    mut terminal_spawn_requests: MessageWriter<TerminalSpawnRequest>,
     mut chosen_writer: MessageWriter<vmux_ecs::ContributedCommandChosen>,
-    mut inline_transition: MessageWriter<InlineTransitionRequested>,
     mut open_targets: MessageWriter<OpenPageTarget>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
     let focus = &*workspace;
     let webview = trigger.event().page;
     let request = &trigger.event().payload;
     let mut custom_keyboard_restore = false;
-    let inline_stack = launcher_hosts
-        .contains(webview)
-        .then(|| child_of.get(webview).ok().map(|parent| parent.0))
-        .flatten();
-    let locale = locale
-        .as_deref()
-        .map(|locale| locale.0.clone())
-        .unwrap_or_else(Locale::preferred);
+    let inline_stack = launcher_stacks.get(webview).ok().map(|parent| parent.0);
     let value = search_engines.expanded_file_url(&request.value);
     if let Some(expanded) = search_engines.resolve_explicit_path(&value)
         && expanded.exists()
@@ -187,36 +250,20 @@ fn open(
             expanded.parent().unwrap_or(&expanded)
         };
         if let Some(pane) = focus.pane {
-            terminal_spawn_requests.write(TerminalSpawnRequest {
-                cwd: Some(directory.to_path_buf()),
-                target: TerminalSpawnTarget::NewStackInPane(pane),
-                metadata: Some(PageMetadata {
-                    title: locale.translate_with(
-                        "command-terminal-path",
-                        &[(
-                            "path",
-                            TranslationValue::String(&directory.display().to_string()),
-                        )],
-                    ),
-                    ..default()
-                }),
+            commands.trigger(OpenTerminalPath {
+                pane,
+                directory: directory.to_path_buf(),
             });
             custom_keyboard_restore = true;
         }
     } else {
-        let search_engine = search_engine
-            .map(|setting| setting.0.as_str())
-            .unwrap_or("google");
-        let search_engine = search_engines.resolve(search_engine);
+        let search_engine = search_engines.resolve_active();
         let url = search_engines.normalize_url(&value, search_engine.as_ref());
         let inline_transitioned = if matches!(request.open, None | Some(OpenTarget::InPlace))
             && VmuxRoute::parse(&url).is_some_and(|route| route.supports_inline_transition())
             && let Some(stack) = inline_stack
         {
-            inline_transition.write(InlineTransitionRequested { stack, webview });
-            if let Some(proxy) = proxy.as_deref() {
-                let _ = (**proxy).send_event(WinitUserEvent::WakeUp);
-            }
+            commands.trigger(InlineTransitionWake { stack, webview });
             true
         } else {
             false
@@ -246,15 +293,12 @@ fn invoke(
     contributed_pages: ContributedPages,
     contributed_commands: Query<&ContributedCommand>,
     workspace: Single<&CommandBarWorkspaceSnapshot>,
-    users: Query<Entity, With<vmux_ecs::team::User>>,
     mut chosen: MessageWriter<vmux_ecs::ContributedCommandChosen>,
     mut open_targets: MessageWriter<OpenPageTarget>,
-    mut invocations: MessageWriter<CommandInvocation>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
     let request = &trigger.event().payload;
-    let caller = users.single().unwrap_or(Entity::PLACEHOLDER);
     let mut custom_keyboard_restore = false;
     if contributed_commands
         .iter()
@@ -276,7 +320,9 @@ fn invoke(
         });
         custom_keyboard_restore = true;
     } else {
-        invocations.write(CommandInvocation::new(caller, &request.id));
+        commands.trigger(InvokeCommand {
+            id: request.id.clone(),
+        });
     }
     commands.trigger(CommandBarDismiss::new(webview, !custom_keyboard_restore));
 }

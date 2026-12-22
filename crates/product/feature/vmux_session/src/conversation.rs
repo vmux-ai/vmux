@@ -98,7 +98,12 @@ impl Plugin for ConversationPlugin {
             )
             .add_systems(
                 Update,
-                (collect, bevy_ecs::schedule::ApplyDeferred)
+                (
+                    collect_snapshots,
+                    collect_appends,
+                    collect_operations,
+                    bevy_ecs::schedule::ApplyDeferred,
+                )
                     .chain()
                     .after(ServiceMessageSet)
                     .after(index)
@@ -225,19 +230,26 @@ fn sync_agent(
     }
 }
 
-fn collect(
-    mut snapshots: MessageReader<SnapshotReceived>,
+fn collect_snapshots(mut snapshots: MessageReader<SnapshotReceived>, mut commands: Commands) {
+    for request in snapshots.read() {
+        commands.trigger(request.clone());
+    }
+}
+
+fn collect_appends(
     mut appended: MessageReader<ConversationAppendReceived>,
+    mut commands: Commands,
+) {
+    for request in appended.read() {
+        commands.trigger(request.clone());
+    }
+}
+
+fn collect_operations(
     mut received: MessageReader<OperationReceived>,
     mut committed: MessageReader<OperationCommitted>,
     mut commands: Commands,
 ) {
-    for request in snapshots.read() {
-        commands.trigger(request.clone());
-    }
-    for request in appended.read() {
-        commands.trigger(request.clone());
-    }
     for request in received.read() {
         commands.trigger(request.clone());
     }
