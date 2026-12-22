@@ -8,6 +8,7 @@ use vmux_job::Job;
 use vmux_job::process::{BoundedProcess, ProcessError};
 
 use crate::explorer::SqlTableSchema;
+use crate::platform::{ContainerPlatform, Host};
 
 const MAX_ROWS: usize = 500;
 const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
@@ -89,6 +90,7 @@ impl Job for HttpExplorerJob {
         }
         let started = Clock::real().now();
         let mut command = Command::new("curl");
+        Host::configure_runtime_command(&mut command);
         command.args(["-sS", "-i", "-g", "--max-time", "15", "-X", &method]);
         for line in self.headers_text.lines() {
             let trimmed = line.trim();
@@ -172,6 +174,7 @@ impl Job for PsqlQuery {
             return Err("psql backslash meta-commands are not allowed in SQL Explorer".into());
         }
         let mut command = Command::new("psql");
+        Host::configure_runtime_command(&mut command);
         command.args([
             "-X",
             &self.target,

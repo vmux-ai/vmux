@@ -154,10 +154,17 @@ fn spawn(source: Res<Source>, clock: Option<Res<vmux_ecs::time::Clock>>, mut com
             format!("load VM configuration {}: {error}", source.0.display()),
         ),
     };
+    let socket = if Host::supports_container_vm() {
+        directory.join("docker.sock")
+    } else {
+        Host::discover_runtime()
+            .map(|runtime| PathBuf::from(runtime.endpoint))
+            .unwrap_or_else(|| directory.join("docker.sock"))
+    };
     let status = Status {
         running: false,
         docker_ready: false,
-        socket: directory.join("docker.sock"),
+        socket,
         log: directory.join("engine.log"),
         phase: if settings.is_some() {
             Phase::Created

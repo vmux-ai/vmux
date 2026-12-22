@@ -1,16 +1,20 @@
 use std::path::{Path, PathBuf};
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, target_os = "windows")))]
 pub(crate) use fallback::Host;
 #[cfg(unix)]
 pub(crate) use unix::Host;
+#[cfg(target_os = "windows")]
+pub(crate) use windows::Host;
 
 use crate::Error;
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, target_os = "windows")))]
 mod fallback;
 #[cfg(unix)]
 mod unix;
+#[cfg(target_os = "windows")]
+mod windows;
 
 pub(crate) trait ProjectPlatform {
     const MAX_STORE_BYTES: u64 = 16 * 1024 * 1024;
@@ -32,6 +36,18 @@ pub(crate) trait ProjectPlatform {
     }
 
     fn symlink_dir(original: &Path, link: &Path) -> Result<(), Error>;
+
+    fn canonicalize_root(path: &Path) -> PathBuf {
+        PathBuf::from(vmux_path::PathIdentity::resolve(path))
+    }
+
+    fn roots_match(left: &Path, right: &Path) -> bool {
+        left == right
+    }
+
+    fn strip_root_prefix(root: &Path, path: &Path) -> Option<PathBuf> {
+        path.strip_prefix(root).ok().map(Path::to_path_buf)
+    }
 
     fn imported_aliases(
         root: &Path,
@@ -62,11 +78,13 @@ pub(crate) trait ProjectPlatform {
             } else {
                 imports.join(target)
             };
-            if vmux_path::PathIdentity::resolve(&target) != *directory {
+            let resolved_target = Self::canonicalize_root(&target);
+            let resolved_dir = Self::canonicalize_root(directory.as_path());
+            if !Self::roots_match(&resolved_target, &resolved_dir) {
                 continue;
             }
-            if let Ok(relative) = path.strip_prefix(root) {
-                paths.push(relative.to_path_buf());
+            if let Some(relative) = Self::strip_root_prefix(root, &path) {
+                paths.push(relative);
             }
         }
         Ok(paths)

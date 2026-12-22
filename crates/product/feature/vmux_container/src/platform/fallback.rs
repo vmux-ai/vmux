@@ -1,10 +1,12 @@
 use std::fs::OpenOptions;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
+use std::process::Command;
 
 use bevy_app::App;
 
 use super::ContainerPlatform;
+use crate::runtime_discovery::DiscoveredRuntime;
 
 pub(crate) struct Host;
 
@@ -23,4 +25,10 @@ impl ContainerPlatform for Host {
     fn register_vm_ui(_app: &mut App) {}
 
     fn register_explorer_ui(_app: &mut App) {}
+
+    fn discover_runtime() -> Option<DiscoveredRuntime> {
+        None
+    }
+
+    fn configure_runtime_command(_command: &mut Command) {}
 }
