@@ -38,24 +38,26 @@ env:
 
 jobs:
   test-windows-sdk:
-    name: Test Windows SDK
+    name: Test Windows SDK (${{ matrix.shard }})
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [core, runtime]
     steps:
       - uses: actions/checkout@v5
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          key: windows-sdk
-      - name: Check Windows-compatible check-only SDK crates
+          key: windows-sdk-${{ matrix.shard }}
+      - name: Test Windows-compatible core SDK crates
+        if: matrix.shard == 'core'
         shell: pwsh
         run: |
           cargo check --locked -p vmux_lsp --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Test Windows-compatible SDK crates
-        shell: pwsh
-        run: |
           cargo test --locked --no-fail-fast `
             -p vmux_macro `
             -p vmux_api `
@@ -72,23 +74,29 @@ jobs:
             -p vmux_inspect `
             -p vmux_job `
             -p vmux_query `
-            -p vmux_http `
-            -p vmux_quic `
-            -p vmux_test `
             -p vmux_ui `
-            -p vmux_runner `
-            -p vmux_capture `
             -p vmux_tui_dom
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_ui --features widgets
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked -p vmux_capture --features screenshots,recording --lib
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked -p vmux_transport --no-default-features --lib
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_ecs --no-default-features --features contracts,store,records,ui,cli,watch --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_project --no-default-features --features contracts --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test Windows-compatible runtime and native SDK crates
+        if: matrix.shard == 'runtime'
+        shell: pwsh
+        run: |
+          cargo test --locked --no-fail-fast `
+            -p vmux_http `
+            -p vmux_quic `
+            -p vmux_test `
+            -p vmux_runner `
+            -p vmux_capture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p vmux_capture --features screenshots,recording --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p vmux_transport --no-default-features --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_page --features native --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
