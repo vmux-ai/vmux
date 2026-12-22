@@ -1,12 +1,12 @@
 use crate::SimulatorPlugin;
 use crate::event::{HardwareButton, SimulatorClipboardOperation, SimulatorUiState};
-use crate::platform::{Host, SimulatorMediaPlatform, SimulatorPlatform};
+use crate::platform::{Host, SimulatorPlatform};
 use crate::url::SimulatorRoute;
 use attachment::{AttachmentFailed, AttachmentSet, Attempt, Phase};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Commands, Query};
-pub(crate) use device::{AccessibilityTree, PngHeader};
+use device::PngHeader;
 pub use device::{Axe, SimulatorDevice};
 pub(crate) use input::{HidPrimitive, HidRequest};
 use stream::StreamServer;
@@ -24,6 +24,7 @@ mod core_simulator;
 mod device;
 mod input;
 mod media;
+mod media_io;
 mod media_tools;
 mod stream;
 mod tool;
@@ -478,7 +479,11 @@ impl SimulatorScreenshot {
             request_id[2],
             request_id[3]
         ));
-        let png = Host::screenshot(device, axe, &path)?;
+        let png = media_io::AxeCapture {
+            axe: axe.path.clone(),
+            udid: device.udid.clone(),
+        }
+        .screenshot(&path)?;
         let (width, height) = Option::<(u32, u32)>::from(PngHeader(&png))
             .ok_or_else(|| "simulator screenshot is not a valid PNG".to_string())?;
         Ok(Self {

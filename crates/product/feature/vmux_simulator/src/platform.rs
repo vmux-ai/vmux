@@ -10,20 +10,16 @@ pub(crate) use fallback::Host;
 pub(crate) use hid::HidBrokerPlatform;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::Host;
-pub(crate) use media::SimulatorMediaPlatform;
 
 #[cfg(not(target_os = "macos"))]
 mod fallback;
 mod hid;
 #[cfg(target_os = "macos")]
 mod macos;
-mod media;
 #[cfg(unix)]
 mod unix;
 
 impl HidBrokerPlatform for Host {}
-
-impl SimulatorMediaPlatform for Host {}
 
 pub(crate) trait SimulatorPlatform {
     fn supports_core_simulator() -> bool;

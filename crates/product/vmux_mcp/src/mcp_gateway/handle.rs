@@ -1,5 +1,3 @@
-use std::sync::OnceLock;
-
 use crossbeam_channel::{Sender, bounded, unbounded};
 use serde_json::Value;
 
@@ -24,23 +22,19 @@ enum GatewayCommand {
 #[derive(Clone)]
 pub struct McpGatewayHandle {
     sender: Sender<GatewayCommand>,
+    _runtime: vmux_ecs::TokioRuntime,
 }
 
 impl McpGatewayHandle {
     pub fn spawn(gateway: McpGateway) -> Self {
+        Self::spawn_with_runtime(gateway, vmux_ecs::TokioRuntime::new())
+    }
+
+    pub fn spawn_with_runtime(mut gateway: McpGateway, runtime: vmux_ecs::TokioRuntime) -> Self {
         let (sender, receiver) = unbounded::<GatewayCommand>();
-        let handle = match tokio::runtime::Handle::try_current() {
-            Ok(handle) => handle,
-            Err(_) => {
-                static RUNTIME: OnceLock<vmux_ecs::TokioRuntime> = OnceLock::new();
-                RUNTIME
-                    .get_or_init(vmux_ecs::TokioRuntime::new)
-                    .handle
-                    .clone()
-            }
-        };
+        let handle = runtime.handle.clone();
+        gateway.attach_runtime(vmux_ecs::TokioRuntime::from_handle(handle.clone()));
         handle.spawn_blocking(move || {
-            let mut gateway = gateway;
             while let Ok(command) = receiver.recv() {
                 match command {
                     GatewayCommand::List {
@@ -62,7 +56,10 @@ impl McpGatewayHandle {
                 }
             }
         });
-        Self { sender }
+        Self {
+            sender,
+            _runtime: runtime,
+        }
     }
 
     pub fn list_tools(&self, server_filter: Option<String>) -> ExternalListOutcome {

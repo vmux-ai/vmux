@@ -1,5 +1,5 @@
+use super::super::media_io::AxeCapture;
 use super::*;
-use crate::platform::{Host, SimulatorMediaPlatform};
 use bevy_tasks::TaskPoolBuilder;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -190,8 +190,20 @@ done
             version: None,
         };
         std::thread::scope(|threads| {
-            let first = threads.spawn(|| Host::pixel_size(&device, &axe));
-            let second = threads.spawn(|| Host::pixel_size(&device, &axe));
+            let first = threads.spawn(|| {
+                AxeCapture {
+                    axe: axe.path.clone(),
+                    udid: device.udid.clone(),
+                }
+                .pixel_size()
+            });
+            let second = threads.spawn(|| {
+                AxeCapture {
+                    axe: axe.path.clone(),
+                    udid: device.udid.clone(),
+                }
+                .pixel_size()
+            });
             let deadline = Instant::now() + Duration::from_secs(15);
             let mut ready = false;
             while Instant::now() < deadline {

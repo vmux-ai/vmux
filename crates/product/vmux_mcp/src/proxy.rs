@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use crossbeam_channel::{Sender, TrySendError};
@@ -23,27 +23,13 @@ impl Drop for RelayChild {
     }
 }
 
-pub(crate) struct BlockingRuntime;
-
-impl BlockingRuntime {
-    pub(crate) fn handle() -> tokio::runtime::Handle {
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            return handle;
-        }
-        static RUNTIME: OnceLock<vmux_ecs::TokioRuntime> = OnceLock::new();
-        RUNTIME
-            .get_or_init(vmux_ecs::TokioRuntime::new)
-            .handle
-            .clone()
-    }
-}
-
 #[derive(Clone)]
 pub(crate) struct StdioRelay {
     pub(crate) command: String,
     pub(crate) args: Vec<String>,
     pub(crate) env: BTreeMap<String, String>,
     pub(crate) cwd: Option<PathBuf>,
+    pub(crate) runtime: tokio::runtime::Handle,
 }
 
 impl Job for StdioRelay {
@@ -71,7 +57,7 @@ impl Job for StdioRelay {
             .stdout
             .take()
             .ok_or("child stdout unavailable")?;
-        let input_task = BlockingRuntime::handle().spawn_blocking(move || {
+        let input_task = self.runtime.spawn_blocking(move || {
             let mut stdin = std::io::stdin().lock();
             let _ = std::io::copy(&mut stdin, &mut child_stdin);
             let _ = child_stdin.flush();
@@ -137,8 +123,21 @@ pub(crate) struct SseStreamClient {
 }
 
 impl SseStreamClient {
+    pub(crate) fn block_on<F: Future>(
+        &self,
+        runtime: &tokio::runtime::Handle,
+        future: F,
+    ) -> F::Output {
+        if tokio::runtime::Handle::try_current().is_ok() {
+            tokio::task::block_in_place(|| runtime.block_on(future))
+        } else {
+            runtime.block_on(future)
+        }
+    }
+
     pub(crate) fn open(
         &self,
+        runtime: &tokio::runtime::Handle,
         stream_client: &vmux_http::client::AsyncHttpClient,
         url: &str,
         built: &[(String, String)],
@@ -147,7 +146,7 @@ impl SseStreamClient {
         headers.push(("Accept".to_string(), "text/event-stream".to_string()));
         headers.extend(built.iter().cloned());
         let timeout = self.timeout;
-        BlockingRuntime::handle().block_on(async {
+        self.block_on(runtime, async {
             tokio::time::timeout(timeout, stream_client.get(url, &headers))
                 .await
                 .map_err(|_| "timed out waiting for MCP SSE response headers".to_string())?

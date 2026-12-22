@@ -1,4 +1,6 @@
-use std::sync::Mutex;
+use std::fs::{File, OpenOptions};
+use std::io;
+use std::path::PathBuf;
 
 use ring::rand::SecureRandom;
 use zeroize::Zeroizing;
@@ -9,7 +11,33 @@ use crate::platform::{Platform, ProfilePlatform};
 const ROOT_HEADER: &[u8] = b"vmux-safe-storage-root-v1\0";
 const STATE_VERSION: &[u8] = b"1\n";
 
-static ROOT_IO: Mutex<()> = Mutex::new(());
+struct RootIoLock {
+    directory: PathBuf,
+}
+
+impl RootIoLock {
+    fn acquire(&self) -> Result<File, SafeStorageError> {
+        let lock_dir = self.directory.parent().unwrap_or(self.directory.as_path());
+        std::fs::create_dir_all(lock_dir)?;
+        let lock_path = lock_dir.join(".safe-storage-root.lock");
+        let mut options = OpenOptions::new();
+        options.create(true).read(true).write(true).truncate(false);
+        Platform::apply_nofollow_nonblock(&mut options);
+        let file = options.open(&lock_path)?;
+        if !file.metadata()?.is_file() {
+            return Err(SafeStorageError::Io(
+                "Vmux Safe Storage root lock is not a regular file".to_string(),
+            ));
+        }
+        loop {
+            match file.lock() {
+                Ok(()) => return Ok(file),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(SafeStorageError::from(error)),
+            }
+        }
+    }
+}
 
 pub(super) struct RootKeyStore {
     context: SafeStorageContext,
@@ -49,7 +77,10 @@ impl RootKeyStore {
         if let Some(key) = cached.as_ref() {
             return Ok(key.duplicate());
         }
-        let _io = ROOT_IO.lock().map_err(|_| SafeStorageError::LockPoisoned)?;
+        let _io = RootIoLock {
+            directory: self.context.directory().to_path_buf(),
+        }
+        .acquire()?;
         if let Some(payload) = self.read_root(false)? {
             let key = RootKey::try_from(payload.as_slice())?;
             SafeStorageState::new(&self.context).write()?;
@@ -82,7 +113,10 @@ impl RootKeyStore {
         if let Some(key) = cached.as_ref() {
             return Ok(Some(key.duplicate()));
         }
-        let _io = ROOT_IO.lock().map_err(|_| SafeStorageError::LockPoisoned)?;
+        let _io = RootIoLock {
+            directory: self.context.directory().to_path_buf(),
+        }
+        .acquire()?;
         let Some(payload) = self.read_root(true)? else {
             if self.root_exists_silently() {
                 return Ok(None);

@@ -7,6 +7,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::{JobWake, TaskPoll, UiEvent, UiIpcEventPlugin};
 
+use super::media_io::{AxeCapture, MediaFile, SimctlLogs, VideoRecorder};
 use super::media_tools::{PngVisualDiff, SimulatorMediaToolsPlugin};
 pub use super::media_tools::{
     SimulatorConsoleLogsToolRequest, SimulatorRecordVideoRequest, SimulatorUiConfigToolRequest,
@@ -18,7 +19,6 @@ use crate::event::{
     SimulatorRecordToggleRequest, SimulatorSaveBaselineRequest, SimulatorToggleLogsRequest,
     SimulatorVisualDiffRequest,
 };
-use crate::platform::{Host, SimulatorMediaPlatform};
 
 pub(super) struct SimulatorMediaPlugin;
 
@@ -70,11 +70,11 @@ impl Drop for SimulatorRecordingState {
         {
             if let Some(pool) = IoTaskPool::try_get() {
                 pool.spawn(async move {
-                    let _ = Host::stop_recording(&mut child);
+                    let _ = VideoRecorder::stop(&mut child);
                 })
                 .detach();
             } else {
-                let _ = Host::stop_recording(&mut child);
+                let _ = VideoRecorder::stop(&mut child);
             }
         }
     }
@@ -164,8 +164,8 @@ fn on_record_toggle(
             target: entity,
             udid,
             task: IoTaskPool::get().spawn(async move {
-                let result = Host::stop_recording(&mut child)
-                    .and_then(|()| Host::verify_output(&PathBuf::from(&saved)))
+                let result = VideoRecorder::stop(&mut child)
+                    .and_then(|()| VideoRecorder::verify_output(&PathBuf::from(&saved)))
                     .map(|()| saved);
                 if let Some(wake) = wake {
                     wake.wake();
@@ -180,7 +180,12 @@ fn on_record_toggle(
     }
     commands.entity(entity).insert(RecordStartPending);
     let path = MediaPathGenerator::temp_file("recording", "mp4");
-    match Host::start_recording(&device.udid, &path) {
+    match (VideoRecorder {
+        udid: device.udid.clone(),
+        output: path.clone(),
+    })
+    .start()
+    {
         Ok(child) => {
             commands.entity(entity).insert(SimulatorRecordingState {
                 output_path: path.to_string_lossy().into_owned(),
@@ -221,8 +226,12 @@ fn on_save_baseline(
         target: entity,
         udid,
         task: IoTaskPool::get().spawn(async move {
-            let result =
-                Host::screenshot(&device, &axe, &path).map(|_| path.to_string_lossy().into_owned());
+            let result = AxeCapture {
+                axe: axe.path,
+                udid: device.udid,
+            }
+            .screenshot(&path)
+            .map(|_| path.to_string_lossy().into_owned());
             if let Some(wake) = wake {
                 wake.wake();
             }
@@ -257,9 +266,13 @@ fn on_visual_diff_ui(
         udid,
         task: IoTaskPool::get().spawn(async move {
             let result = (|| {
-                let baseline_bytes = Host::read_bytes(&baseline_path)?;
+                let baseline_bytes = MediaFile(&baseline_path).read_bytes()?;
                 let current_path = MediaPathGenerator::temp_file("current", "png");
-                let current_bytes = Host::screenshot(&device, &axe, &current_path);
+                let current_bytes = AxeCapture {
+                    axe: axe.path,
+                    udid: device.udid,
+                }
+                .screenshot(&current_path);
                 let _ = std::fs::remove_file(&current_path);
                 let current_bytes = current_bytes?;
                 let outcome = PngVisualDiff {
@@ -269,7 +282,7 @@ fn on_visual_diff_ui(
                 }
                 .compare()?;
                 let diff_path = MediaPathGenerator::temp_file("diff", "png");
-                Host::write_bytes(&diff_path, &outcome.diff_png)?;
+                MediaFile(&diff_path).write_bytes(&outcome.diff_png)?;
                 let status = format!(
                     "{:.2}% changed ({}/{})",
                     f64::from(outcome.diff_ratio_bps) / 100.0,
@@ -366,7 +379,7 @@ fn on_toggle_logs(
     commands.entity(entity).insert(PendingLogsUiTask {
         udid,
         task: IoTaskPool::get().spawn(async move {
-            let result = Host::read_console_logs(&task_udid, 20, filter.as_deref(), 120);
+            let result = SimctlLogs { udid: task_udid }.read(20, filter.as_deref(), 120);
             if let Some(wake) = wake {
                 wake.wake();
             }
@@ -411,7 +424,7 @@ fn on_logs_refresh(
     commands.entity(entity).insert(PendingLogsUiTask {
         udid,
         task: IoTaskPool::get().spawn(async move {
-            let result = Host::read_console_logs(&task_udid, 30, Some(&filter), 150);
+            let result = SimctlLogs { udid: task_udid }.read(30, Some(&filter), 150);
             if let Some(wake) = wake {
                 wake.wake();
             }

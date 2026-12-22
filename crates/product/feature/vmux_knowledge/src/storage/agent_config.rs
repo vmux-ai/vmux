@@ -1,6 +1,5 @@
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use super::vault::{KnowledgeVault, SkillsDir, VaultIo};
 
@@ -30,7 +29,6 @@ impl AgentConfigPaths {
     const CODEX_PROJECT_DOC_HEADROOM: usize = 256 * 1024;
 
     pub(crate) fn sync_vault(vault: &KnowledgeVault) -> io::Result<()> {
-        let _access = Self::lock()?;
         VaultIo::memories(&vault.root).import_external()?;
         let skills = VaultIo::skills(&vault.root).into_path();
         let memories = VaultIo::memories(&vault.root).into_path();
@@ -38,14 +36,6 @@ impl AgentConfigPaths {
         std::fs::create_dir_all(&memories)?;
         let canonical = vault.root.join("AGENTS.md");
         Self::from_env().sync(&skills, &memories, &canonical)
-    }
-
-    fn lock() -> io::Result<MutexGuard<'static, ()>> {
-        static ACCESS: OnceLock<Mutex<()>> = OnceLock::new();
-        ACCESS
-            .get_or_init(Default::default)
-            .lock()
-            .map_err(|error| io::Error::other(error.to_string()))
     }
 
     fn from_env() -> Self {

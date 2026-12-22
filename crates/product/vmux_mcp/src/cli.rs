@@ -38,7 +38,11 @@ fn spawn_runtime(world: &mut World) {
 }
 
 impl McpConfig {
-    fn from_invocation(invocation: &CliInvocation, profile: Option<&str>) -> Result<Self, String> {
+    fn from_invocation(
+        invocation: &CliInvocation,
+        profile: Option<&str>,
+        runtime: vmux_ecs::TokioRuntime,
+    ) -> Result<Self, String> {
         let anchor = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("anchor")
             .map(str::trim)
@@ -70,9 +74,10 @@ impl McpConfig {
                     .collect::<Vec<_>>()
             });
         let external_only = vmux_ecs::cli::CliInvocationOps(invocation).flag("external_only");
-        let gateway = crate::McpGatewayHandle::spawn(crate::McpGateway::for_current_profile(
-            profile, cwd, servers,
-        ));
+        let gateway = crate::McpGatewayHandle::spawn_with_runtime(
+            crate::McpGateway::for_current_profile(profile, cwd, servers),
+            runtime,
+        );
         Ok(Self {
             anchor,
             profile: profile.map(str::to_string),
@@ -103,9 +108,14 @@ struct McpStdinWorker(Option<std::thread::JoinHandle<()>>);
 
 fn start_stdio(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    runtimes: Query<&McpRuntime>,
     wake: Res<CliWake>,
     mut commands: Commands,
 ) {
+    let runtime = runtimes
+        .single()
+        .map(|runtime| vmux_ecs::TokioRuntime::from_handle(runtime.0.clone()))
+        .unwrap_or_else(|_| vmux_ecs::TokioRuntime::new());
     for (entity, invocation) in &invocations {
         if !vmux_ecs::cli::CliInvocationOps(invocation).is("mcp") {
             continue;
@@ -118,13 +128,14 @@ fn start_stdio(
         let disclosure_mode = ToolDisclosureMode::from_flag(
             vmux_ecs::cli::CliInvocationOps(invocation).flag("full_tools"),
         );
-        let config = match McpConfig::from_invocation(invocation, profile.as_deref()) {
-            Ok(parsed) => parsed,
-            Err(error) => {
-                commands.entity(entity).insert(CliResult(Err(error)));
-                continue;
-            }
-        };
+        let config =
+            match McpConfig::from_invocation(invocation, profile.as_deref(), runtime.clone()) {
+                Ok(parsed) => parsed,
+                Err(error) => {
+                    commands.entity(entity).insert(CliResult(Err(error)));
+                    continue;
+                }
+            };
         commands.insert_resource(disclosure_mode);
         let (sender, receiver) = std::sync::mpsc::sync_channel(64);
         let wake = wake.as_ref().clone();
@@ -332,6 +343,7 @@ mod tests {
         let config = McpConfig::from_invocation(
             &invocation,
             vmux_ecs::cli::CliInvocationOps(&invocation).value("profile"),
+            vmux_ecs::TokioRuntime::from_handle(runtime.handle().clone()),
         )
         .unwrap();
 

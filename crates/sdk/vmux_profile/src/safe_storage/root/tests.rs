@@ -3,7 +3,7 @@ use super::*;
 use crate::mcp_credentials::{McpCredentialStorage, McpOauthCredentials};
 use crate::safe_storage::cipher::SafeStorageCipher;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Barrier, mpsc};
+use std::sync::{Arc, Barrier, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
