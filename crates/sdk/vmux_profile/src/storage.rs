@@ -156,6 +156,14 @@ pub const STORAGE_CATALOG: &[StorageEntry] = &[
         owner_crate: "vmux_desktop",
     },
     StorageEntry {
+        id: "window_state",
+        relative_path: "window-state.json",
+        scope: StorageScope::ProfileState,
+        format: StorageFormat::JsonCache,
+        vault_sync: VaultSyncPolicy::Ignored,
+        owner_crate: "vmux_desktop",
+    },
+    StorageEntry {
         id: "mcp_trust",
         relative_path: "mcp-trust.ron",
         scope: StorageScope::ProfileState,
@@ -406,6 +414,10 @@ impl ProfileStorage<'_> {
 
     pub fn media_permissions(self) -> PathBuf {
         self.0.profile().join("media_permissions.ron")
+    }
+
+    pub fn window_state(self) -> PathBuf {
+        self.0.profile().join("window-state.json")
     }
 
     pub fn projects_manifest(self) -> PathBuf {
