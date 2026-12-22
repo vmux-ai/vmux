@@ -127,7 +127,7 @@ struct LinuxProcessEnv {
 #[allow(dead_code)]
 impl LinuxProcessEnv {
     fn read_bounded_config(path: &Path) -> Option<String> {
-        let mut file = OpenOptions::new()
+        let file = OpenOptions::new()
             .read(true)
             .custom_flags(LINUX_O_NOFOLLOW | LINUX_O_NONBLOCK)
             .open(path)
