@@ -17,7 +17,7 @@ use vmux_setting::state::SettingsUiState;
 use vmux_shortcut::PendingPrefix;
 use vmux_terminal::{PasteBuffer, PasteBufferContent};
 
-use crate::input::TuiCopyModeState;
+use crate::input::{TuiCopyModePrompt, TuiCopyModeState};
 use crate::navigator::FileNavigator;
 use crate::platform::{Host, TuiPlatform};
 #[cfg(test)]
@@ -37,7 +37,7 @@ use crate::world::{
     WorkspaceTreeQuery, WorkspaceWindowQuery,
 };
 
-use frame::{FrameCanvas, FramePowerOverlays};
+use frame::{FrameCanvas, FrameOverlays, FramePowerOverlays};
 
 #[cfg(test)]
 use dividers::DividersCanvas;
@@ -200,21 +200,62 @@ impl TuiPaneSync<'_, '_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(SystemParam)]
+struct RenderOverlays<'w, 's> {
+    power: RenderPowerOverlays<'w, 's>,
+    space_pickers: Query<'w, 's, &'static SpacePickerModal>,
+    command_prompts: Query<'w, 's, &'static CommandPromptModal>,
+    buffer_pickers: Query<'w, 's, &'static PasteBufferPickerModal>,
+    paste_buffers: Query<
+        'w,
+        's,
+        (&'static Name, &'static Order, &'static PasteBufferContent),
+        With<PasteBuffer>,
+    >,
+    settings_modals: Query<'w, 's, &'static SettingsModal>,
+    settings_states: Query<'w, 's, &'static UiState<SettingsUiState>, With<Settings>>,
+    navigators: Query<'w, 's, &'static FileNavigator>,
+}
+
+impl RenderOverlays<'_, '_> {
+    fn snapshot<'a>(
+        &'a self,
+        copy_mode_prompt: Option<&'a TuiCopyModePrompt>,
+    ) -> FrameOverlays<'a> {
+        let settings_modal = self.settings_modals.iter().next().and_then(|modal| {
+            let ui = self
+                .settings_states
+                .iter()
+                .find_map(|s| vmux_ecs::UiStateOps(s).current().cloned())?;
+            Some((modal, ui))
+        });
+        let buffer_picker = self.buffer_pickers.iter().next().map(|picker| {
+            let rows = buffer_picker::PasteBufferRow::from_ordered(
+                self.paste_buffers
+                    .iter()
+                    .map(|(name, order, content)| (order.0, name.as_str(), content.0.as_str())),
+            );
+            (picker, rows)
+        });
+        FrameOverlays {
+            space_picker: self.space_pickers.iter().next(),
+            command_prompt: self.command_prompts.iter().next(),
+            copy_mode_prompt,
+            buffer_picker,
+            settings_modal,
+            navigator: self.navigators.iter().next(),
+            power: self.power.snapshot(),
+        }
+    }
+}
+
 fn compose(
     mut windows: SurfaceWindow,
     layout_settings: Res<LayoutSettings>,
     projection: LayoutProjection,
-    power_overlays: RenderPowerOverlays,
+    overlays: RenderOverlays,
     mut pane_sync: TuiPaneSync,
     prefixes: Query<&PendingPrefix>,
-    space_pickers: Query<&SpacePickerModal>,
-    command_prompts: Query<&CommandPromptModal>,
-    buffer_pickers: Query<&PasteBufferPickerModal>,
-    paste_buffers: Query<(&Name, &Order, &PasteBufferContent), With<PasteBuffer>>,
-    settings_modals: Query<&SettingsModal>,
-    settings_states: Query<&UiState<SettingsUiState>, With<Settings>>,
-    navigators: Query<&FileNavigator>,
 ) {
     let Ok((mut display, mut hit_map, mut rendered, sidebar_drag, pane_drag, copy_state)) =
         windows.single_mut()
@@ -255,34 +296,7 @@ fn compose(
     let palette = (!display.explicit_theme)
         .then(|| projection.terminal_palette())
         .flatten();
-    let settings_ui = settings_modals.iter().next().and_then(|_| {
-        settings_states
-            .iter()
-            .find_map(|s| vmux_ecs::UiStateOps(s).current().cloned())
-    });
-    let settings_modal = settings_modals.iter().next().zip(settings_ui.as_ref());
-    let power = power_overlays.snapshot();
-    let buffer_rows = if buffer_pickers.is_empty() {
-        Vec::new()
-    } else {
-        buffer_picker::PasteBufferRow::from_ordered(
-            paste_buffers
-                .iter()
-                .map(|(name, order, content)| (order.0, name.as_str(), content.0.as_str())),
-        )
-    };
-    let overlays = frame::FrameOverlays {
-        space_picker: space_pickers.iter().next(),
-        command_prompt: command_prompts.iter().next(),
-        copy_mode_prompt: copy_state.parser.prompt.as_ref(),
-        buffer_picker: buffer_pickers
-            .iter()
-            .next()
-            .map(|picker| (picker, buffer_rows.as_slice())),
-        settings_modal,
-        navigator: navigators.iter().next(),
-        power,
-    };
+    let frame_overlays = overlays.snapshot(copy_state.parser.prompt.as_ref());
     let (frame, hits) = FrameCanvas {
         cols: display.cols,
         rows: display.rows,
@@ -301,7 +315,7 @@ fn compose(
         projection.is_zoomed(),
         display.color,
         prefixes.iter().any(|prefix| prefix.accepted.is_some()),
-        overlays,
+        frame_overlays,
     );
     *hit_map = hits;
     display.last_render = now;

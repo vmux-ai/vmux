@@ -12,8 +12,13 @@ pub(super) struct TuiWindowInputPlugin;
 
 impl Plugin for TuiWindowInputPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<TuiModifierState>()
-            .add_systems(PreUpdate, (forward_keyboard, forward_pointer));
+        app.init_resource::<TuiModifierState>().add_systems(
+            PreUpdate,
+            (
+                forward_keyboard,
+                (forward_cursor, forward_mouse_buttons, forward_mouse_wheel).chain(),
+            ),
+        );
     }
 }
 
@@ -102,10 +107,8 @@ fn forward_keyboard(
     }
 }
 
-fn forward_pointer(
+fn forward_cursor(
     mut moved: MessageReader<CursorMoved>,
-    mut buttons: MessageReader<MouseButtonInput>,
-    mut wheels: MessageReader<MouseWheel>,
     mut windows: Query<(Entity, &Window, &TuiCellMetrics, &mut TuiPointerState), With<TuiWindow>>,
     mut sessions: NonSendMut<TuiWindowSessions>,
 ) {
@@ -137,51 +140,77 @@ fn forward_pointer(
             }
         }
     }
+}
+
+fn forward_mouse_buttons(
+    mut buttons: MessageReader<MouseButtonInput>,
+    mut windows: Query<(Entity, &Window, &mut TuiPointerState), With<TuiWindow>>,
+    mut sessions: NonSendMut<TuiWindowSessions>,
+) {
     let focused_tui = windows
         .iter()
-        .find_map(|(entity, window, _, _)| window.focused.then_some(entity));
-    if let Some(window_entity) = focused_tui
-        && let Ok((_, _, _, mut pointer)) = windows.get_mut(window_entity)
-        && let Some(host) = sessions.hosts.get_mut(&window_entity)
-    {
-        for event in buttons.read() {
-            if event.window != window_entity || event.button != MouseButton::Left {
-                continue;
-            }
-            let (col, row) = pointer.cursor_cell;
-            match event.state {
-                ButtonState::Pressed => {
-                    pointer.left_pressed = true;
-                    crate::TuiWindowHostMut(host)
-                        .push_input(format!("\x1b[<0;{col};{row}M").into_bytes());
-                }
-                ButtonState::Released => {
-                    pointer.left_pressed = false;
-                    crate::TuiWindowHostMut(host)
-                        .push_input(format!("\x1b[<0;{col};{row}m").into_bytes());
-                }
-            }
-        }
-        for event in wheels.read() {
-            if event.window != window_entity {
-                continue;
-            }
-            let (col, row) = pointer.cursor_cell;
-            let delta = match event.unit {
-                MouseScrollUnit::Line => event.y,
-                MouseScrollUnit::Pixel => event.y / 16.0,
-            };
-            if delta > 0.1 {
-                crate::TuiWindowHostMut(host)
-                    .push_input(format!("\x1b[<64;{col};{row}M").into_bytes());
-            } else if delta < -0.1 {
-                crate::TuiWindowHostMut(host)
-                    .push_input(format!("\x1b[<65;{col};{row}M").into_bytes());
-            }
-        }
-    } else {
+        .find_map(|(entity, window, _)| window.focused.then_some(entity));
+    let Some(window_entity) = focused_tui else {
         buttons.clear();
+        return;
+    };
+    let Ok((_, _, mut pointer)) = windows.get_mut(window_entity) else {
+        buttons.clear();
+        return;
+    };
+    let Some(host) = sessions.hosts.get_mut(&window_entity) else {
+        buttons.clear();
+        return;
+    };
+    for event in buttons.read() {
+        if event.window != window_entity || event.button != MouseButton::Left {
+            continue;
+        }
+        let (col, row) = pointer.cursor_cell;
+        match event.state {
+            ButtonState::Pressed => {
+                pointer.left_pressed = true;
+                crate::TuiWindowHostMut(host)
+                    .push_input(format!("\x1b[<0;{col};{row}M").into_bytes());
+            }
+            ButtonState::Released => {
+                pointer.left_pressed = false;
+                crate::TuiWindowHostMut(host)
+                    .push_input(format!("\x1b[<0;{col};{row}m").into_bytes());
+            }
+        }
+    }
+}
+
+fn forward_mouse_wheel(
+    mut wheels: MessageReader<MouseWheel>,
+    windows: Query<(Entity, &Window, &TuiPointerState), With<TuiWindow>>,
+    mut sessions: NonSendMut<TuiWindowSessions>,
+) {
+    let focused_tui = windows.iter().find_map(|(entity, window, pointer)| {
+        window.focused.then_some((entity, pointer.cursor_cell))
+    });
+    let Some((window_entity, (col, row))) = focused_tui else {
         wheels.clear();
+        return;
+    };
+    let Some(host) = sessions.hosts.get_mut(&window_entity) else {
+        wheels.clear();
+        return;
+    };
+    for event in wheels.read() {
+        if event.window != window_entity {
+            continue;
+        }
+        let delta = match event.unit {
+            MouseScrollUnit::Line => event.y,
+            MouseScrollUnit::Pixel => event.y / 16.0,
+        };
+        if delta > 0.1 {
+            crate::TuiWindowHostMut(host).push_input(format!("\x1b[<64;{col};{row}M").into_bytes());
+        } else if delta < -0.1 {
+            crate::TuiWindowHostMut(host).push_input(format!("\x1b[<65;{col};{row}M").into_bytes());
+        }
     }
 }
 

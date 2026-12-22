@@ -223,6 +223,7 @@ pub(crate) struct CommandTracker {
     pub settings_requested: bool,
     pub exit_requested: bool,
     pub prev_pages: usize,
+    pub(super) close_requested: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

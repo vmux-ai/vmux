@@ -19,6 +19,7 @@ use capture::RecordingCapturePlugin;
 use delivery::RecordingDeliveryPlugin;
 
 mod capture;
+mod control;
 mod delivery;
 #[cfg(test)]
 mod tests;
@@ -34,6 +35,13 @@ enum RecordingPhase {
     Capture,
     Delivery,
     Project,
+}
+
+#[vmux_ecs::system_set]
+enum CaptureStage {
+    Open,
+    Control,
+    Finish,
 }
 
 struct CaptureTimeout;

@@ -5,7 +5,7 @@ use bevy::input::InputPlugin as BevyInputPlugin;
 use bevy::prelude::*;
 use bevy::window::{ExitCondition, PrimaryWindow, WindowPlugin, WindowResolution};
 use vmux_api::{BinEvent, UiEventPermissions};
-use vmux_command::{CommandBarOpenRequest, CommandInvocation, ReadCommandRequests};
+use vmux_command::ReadCommandRequests;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::page::PageReady;
@@ -17,19 +17,10 @@ use vmux_ecs::{
     Active, PageNavigation, PageOpenError, PageOpenHandled, PageOpenId, PageOpenRequest,
     PageOpenSet, PageOpenTarget, PageOpenTask, UiState,
 };
-use vmux_layout::pane::{CloseRequest as PaneCloseRequest, Pane};
-use vmux_layout::presentation::Retiring;
 use vmux_layout::settings::LayoutSettings;
-use vmux_layout::space::{EffectiveStartupDir, FocusedSpace, Space, SpaceId};
-use vmux_layout::stack::{
-    ActiveTabParam, CloseRequest as StackCloseRequest, CloseStackReason, CloseStackRequest,
-    CloseStackSet, LayoutFocus, Stack,
-};
+use vmux_layout::space::{EffectiveStartupDir, Space, SpaceId};
+use vmux_layout::stack::{ActiveTabParam, CloseStackSet, LayoutFocus, Stack};
 use vmux_layout::state::LayoutUiState;
-use vmux_layout::tab::{
-    ChooseTreeRequest, CloseRequest as TabCloseRequest, FindWindowRequest, RenameTabPromptRequest,
-    Tab,
-};
 use vmux_layout::{LayoutRestoreRequest, LayoutStartupSet};
 use vmux_setting::state::SettingsUiState;
 use vmux_setting::{ResolvedScheme, Settings, SettingsLoadSet, SystemAppearance};
@@ -43,6 +34,7 @@ use crate::platform::{Host, WorkspacePlatform};
 use crate::service::ServiceBridgePlugin;
 
 pub(crate) use projection::{LayoutProjection, TerminalProcessLookup};
+use tracker::{CloseWatchSet, CommandTrackSet, CommandTrackerPlugin, ModalTrackSet};
 pub(crate) use tree::{PowerOverlayState, WorkspaceTreeQuery, WorkspaceWindowQuery};
 use types::SurfaceReadySent;
 pub(crate) use types::{
@@ -54,6 +46,7 @@ pub use types::{DesktopConfig, Divider, PaneView, Rect, SplitAxis};
 mod projection;
 #[cfg(test)]
 mod tests;
+mod tracker;
 mod tree;
 mod types;
 
@@ -81,7 +74,6 @@ impl Plugin for TuiRuntimePlugin {
             profile: self.config.profile.clone(),
         };
         app.insert_resource(boot)
-            .init_resource::<CommandTracker>()
             .add_plugins((
                 MinimalPlugins,
                 AssetPlugin::default(),
@@ -115,28 +107,33 @@ impl Plugin for TuiRuntimePlugin {
                 vmux_project::ProjectPlugin,
                 vmux_project::filesystem::FilesystemPlugin,
                 TerminalPlugin,
+                CommandTrackerPlugin,
             ))
             .add_message::<PageOpenRequest>()
-            .add_message::<TuiQuitRequest>()
-            .add_message::<TuiOpenSettingsRequest>()
             .add_message::<TuiDetachRequest>()
             .configure_sets(
                 Update,
                 (
-                    PageOpenSet::ResolveTarget,
-                    PageOpenSet::HandleKnownPages,
-                    PageOpenSet::Fallback,
-                    PageOpenSet::Respond,
-                )
-                    .chain()
-                    .after(ReadCommandRequests),
+                    CloseWatchSet.before(CloseStackSet),
+                    CommandTrackSet.in_set(ReadCommandRequests),
+                    ModalTrackSet.after(ReadCommandRequests),
+                    (
+                        PageOpenSet::ResolveTarget,
+                        PageOpenSet::HandleKnownPages,
+                        PageOpenSet::Fallback,
+                        PageOpenSet::Respond,
+                    )
+                        .chain()
+                        .after(ReadCommandRequests),
+                ),
             )
             .add_systems(PreStartup, spawn_bootstrap)
             .add_systems(
                 Startup,
                 (
                     ensure_headless_permissions,
-                    apply_config
+                    (apply_config, seed_bootstrap_workspace, detect_appearance)
+                        .chain()
                         .after(SettingsLoadSet)
                         .after(LayoutStartupSet::Window)
                         .after(LayoutStartupSet::Store)
@@ -152,10 +149,6 @@ impl Plugin for TuiRuntimePlugin {
                     mark_ready,
                     bind_projects_root.before(vmux_project::StoreSet::Load),
                     keep_confirm_disabled,
-                    watch_last_pane_exit.before(CloseStackSet),
-                    track_commands.in_set(ReadCommandRequests),
-                    track_tui_modals.after(ReadCommandRequests),
-                    track_command_bar.after(track_tui_modals),
                     resolve_page_opens.in_set(PageOpenSet::ResolveTarget),
                     finish_page_opens.in_set(PageOpenSet::Respond),
                     detach_terminals,
@@ -207,51 +200,6 @@ fn keep_confirm_disabled(mut terminal: ResMut<TerminalSettings>) {
     if terminal.confirm_close {
         terminal.confirm_close = false;
     }
-}
-
-type ActiveTabFilter = (With<Tab>, Without<Retiring>);
-type ActiveStackFilter = (With<Stack>, Without<Retiring>);
-
-#[allow(clippy::too_many_arguments)]
-fn watch_last_pane_exit(
-    focused_space: FocusedSpace,
-    tabs: Query<(Entity, &ChildOf), ActiveTabFilter>,
-    focus: LayoutFocus,
-    pane_children: Query<&Children, With<Pane>>,
-    stacks: Query<(), ActiveStackFilter>,
-    mut stack_closes: MessageReader<StackCloseRequest>,
-    mut direct_stack_closes: MessageReader<CloseStackRequest>,
-    mut pane_closes: MessageReader<PaneCloseRequest>,
-    mut tab_closes: MessageReader<TabCloseRequest>,
-    mut tracker: ResMut<CommandTracker>,
-) {
-    let has_stack_close = stack_closes.read().count() > 0;
-    let has_direct_stack_close = direct_stack_closes
-        .read()
-        .any(|request| request.reason == CloseStackReason::ByUser);
-    let has_pane_close = pane_closes.read().count() > 0;
-    let has_tab_close = tab_closes.read().count() > 0;
-    let close_requested =
-        has_stack_close || has_direct_stack_close || has_pane_close || has_tab_close;
-    let space = focused_space.entity();
-    let mut active_pages = 0usize;
-    for (tab, parent) in &tabs {
-        if space.is_some_and(|space| parent.parent() != space) {
-            continue;
-        }
-        for leaf in focus.leaves(tab) {
-            if let Ok(children) = pane_children.get(leaf) {
-                active_pages += children
-                    .iter()
-                    .filter(|&child| stacks.contains(child))
-                    .count();
-            }
-        }
-    }
-    if close_requested && active_pages == 1 && tracker.prev_pages == 1 {
-        tracker.exit_requested = true;
-    }
-    tracker.prev_pages = active_pages;
 }
 
 fn apply_login_shell(
@@ -338,17 +286,12 @@ fn finish_page_opens(done: Query<Entity, FinishedPageOpens>, mut commands: Comma
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn apply_config(
     mut config: ResMut<BootConfig>,
     mut space_config: ResMut<SpaceConfig>,
     mut terminal_settings: ResMut<TerminalSettings>,
     mut layout_settings: ResMut<LayoutSettings>,
     mut startup_url: ResMut<GlobalStartupUrl>,
-    mut appearance: Query<&mut SystemAppearance>,
-    restores: Query<&WorkspaceRestore>,
-    mut bootstrap_spaces: Query<(&SpaceId, &mut EffectiveStartupDir), With<Space>>,
-    mut commands: Commands,
 ) {
     if config.isolated_config {
         if let Some(layout) = &config.layout {
@@ -367,6 +310,16 @@ fn apply_config(
     if config.shell_override.is_none() {
         config.shell_override = DesktopConfig::resolve_shell_override(&terminal_settings);
     }
+    terminal_settings.confirm_close = false;
+}
+
+fn seed_bootstrap_workspace(
+    config: Res<BootConfig>,
+    mut space_config: ResMut<SpaceConfig>,
+    restores: Query<&WorkspaceRestore>,
+    mut bootstrap_spaces: Query<(&SpaceId, &mut EffectiveStartupDir), With<Space>>,
+    mut commands: Commands,
+) {
     let store_restored = restores.iter().any(|restore| restore.store_present);
     let has_named_spaces = space_config.spaces.values().any(|overrides| {
         overrides
@@ -389,7 +342,12 @@ fn apply_config(
             }
         }
     }
-    terminal_settings.confirm_close = false;
+    if !store_restored {
+        commands.write_message(LayoutRestoreRequest);
+    }
+}
+
+fn detect_appearance(mut appearance: Query<&mut SystemAppearance>) {
     let detected = if cfg!(target_os = "macos")
         && vmux_path::BoundedFile::read_following_symlinks(
             Host::home_dir().join("Library/Preferences/.GlobalPreferences.plist"),
@@ -403,9 +361,6 @@ fn apply_config(
     };
     for mut system in &mut appearance {
         system.0 = Some(detected);
-    }
-    if !store_restored {
-        commands.write_message(LayoutRestoreRequest);
     }
 }
 
@@ -441,60 +396,6 @@ fn mark_ready(surfaces: Query<Entity, PendingHeadlessSurfaces>, mut commands: Co
             UiIpcEpoch(1),
         ));
         commands.trigger(vmux_ecs::UiPageReady { page: entity });
-    }
-}
-
-#[vmux_command::command(decode, "quit")]
-#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-struct TuiQuitRequest;
-
-#[vmux_command::command(decode, "open_settings")]
-#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-struct TuiOpenSettingsRequest;
-
-fn track_commands(
-    mut invocations: MessageReader<CommandInvocation>,
-    mut tracker: ResMut<CommandTracker>,
-) {
-    for invocation in invocations.read() {
-        tracker.dispatched = true;
-        if TuiQuitRequest::try_from(invocation).is_ok() {
-            tracker.exit_requested = true;
-        } else if TuiOpenSettingsRequest::try_from(invocation).is_ok() {
-            tracker.settings_requested = true;
-        }
-    }
-}
-
-fn track_tui_modals(
-    mut choose_tree: MessageReader<ChooseTreeRequest>,
-    mut find_window: MessageReader<FindWindowRequest>,
-    mut rename_prompts: MessageReader<RenameTabPromptRequest>,
-    mut tracker: ResMut<CommandTracker>,
-) {
-    if choose_tree.read().count() > 0 {
-        tracker.choose_tree_requested = true;
-    }
-    for req in find_window.read() {
-        tracker.find_window_requested = true;
-        tracker.find_window_query = req.query.clone();
-    }
-    for prompt in rename_prompts.read() {
-        tracker.rename_tab_requested = Some((prompt.tab, prompt.current_name.clone()));
-    }
-}
-
-fn track_command_bar(
-    mut requests: MessageReader<CommandBarOpenRequest>,
-    mut tracker: ResMut<CommandTracker>,
-) {
-    for _ in requests.read() {
-        if !tracker.choose_tree_requested
-            && !tracker.find_window_requested
-            && tracker.rename_tab_requested.is_none()
-        {
-            tracker.space_picker_requested = true;
-        }
     }
 }
 
