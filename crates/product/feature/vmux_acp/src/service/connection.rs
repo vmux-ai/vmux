@@ -8,7 +8,7 @@ use vmux_api::protocol::{
 use vmux_transport::service::{RemoteFuture, ServiceProtocolConnection};
 
 use super::AgentContent;
-use super::forwarders::{CatalogTasks, SessionForwarders};
+use super::forwarders::{CatalogTasks, SessionForwarders, SessionLauncher};
 use super::runtime::{AcpService, ProcessQuery};
 
 struct AgentForwarder {
@@ -96,32 +96,12 @@ impl AgentForwarder {
     }
 }
 
-pub(super) struct AcpServiceConnection {
+struct SharedCommandHandler {
     service: AcpService,
-    outbound: mpsc::UnboundedSender<ServiceMessage>,
-    forwarder: AgentForwarder,
-    streams: SessionForwarders,
-    catalog: CatalogTasks,
 }
 
-impl AcpServiceConnection {
-    pub(super) fn new(
-        service: AcpService,
-        outbound: mpsc::UnboundedSender<ServiceMessage>,
-    ) -> Self {
-        Self {
-            forwarder: AgentForwarder {
-                service: service.clone(),
-                outbound: outbound.clone(),
-            },
-            streams: SessionForwarders::new(outbound.clone()),
-            catalog: CatalogTasks::new(outbound.clone()),
-            service,
-            outbound,
-        }
-    }
-
-    async fn dispatch_shared(&mut self, message: SharedMessage) {
+impl SharedCommandHandler {
+    async fn dispatch(&self, streams: &mut SessionForwarders, message: SharedMessage) {
         match message {
             SharedMessage::ListSessions
             | SharedMessage::AgentNewChat { .. }
@@ -134,7 +114,7 @@ impl AcpServiceConnection {
                 tracing::warn!("local socket: ignoring a remote-only request");
             }
             SharedMessage::AgentAttach { sid } => {
-                self.streams.attach(&self.service, sid, true).await;
+                streams.attach(&self.service, sid, true).await;
             }
             SharedMessage::AgentInput {
                 sid,
@@ -160,44 +140,108 @@ impl AcpServiceConnection {
             }
         }
     }
+}
 
-    #[allow(clippy::too_many_arguments)]
-    async fn spawn_and_attach(
-        &mut self,
-        sid: String,
-        agent_id: String,
-        command: String,
-        args: Vec<String>,
-        env: Vec<(String, String)>,
-        cwd: String,
-        anchor: vmux_ecs::ProcessId,
-        mcp_command: Option<String>,
-        mcp_args: Vec<String>,
-        resume_acp_session_id: Option<String>,
-    ) {
-        let result = self
-            .service
-            .sessions
-            .spawn(
-                sid.clone(),
+pub(super) struct AcpServiceConnection {
+    service: AcpService,
+    forwarder: AgentForwarder,
+    launcher: SessionLauncher,
+    streams: SessionForwarders,
+    catalog: CatalogTasks,
+}
+
+impl AcpServiceConnection {
+    pub(super) fn new(
+        service: AcpService,
+        outbound: mpsc::UnboundedSender<ServiceMessage>,
+    ) -> Self {
+        Self {
+            forwarder: AgentForwarder {
+                service: service.clone(),
+                outbound: outbound.clone(),
+            },
+            launcher: SessionLauncher::new(service.clone(), outbound.clone()),
+            streams: SessionForwarders::new(outbound.clone()),
+            catalog: CatalogTasks::new(outbound),
+            service,
+        }
+    }
+
+    async fn dispatch_control(&mut self, message: ClientMessage) -> Result<(), ClientMessage> {
+        match message {
+            ClientMessage::SubscribeAgentCommands => {
+                self.streams.subscribe_commands(&self.service).await;
+            }
+            ClientMessage::AgentRequest {
+                request_id,
+                anchor,
+                request,
+            } => self.forwarder.forward_request(request_id, anchor, request),
+            ClientMessage::AgentQuery { request_id, query } => {
+                self.forwarder.forward_query(request_id, query);
+            }
+            ClientMessage::AgentQueryResult(result) => self.forwarder.resolve_query(result).await,
+            ClientMessage::AgentCommandResponse { request_id, result } => {
+                self.forwarder.resolve_command(request_id, result).await;
+            }
+            ClientMessage::Shared(shared) => {
+                SharedCommandHandler {
+                    service: self.service.clone(),
+                }
+                .dispatch(&mut self.streams, shared)
+                .await;
+            }
+            ClientMessage::DetachAgentSession { sid } => {
+                self.streams.detach(&self.service, &sid).await;
+            }
+            ClientMessage::RebindAcpWorkspace { sid, cwd } => {
+                self.forwarder.rebind_workspace(sid, cwd).await;
+            }
+            ClientMessage::AcpSetSessionConfig {
+                sid,
+                request_id,
+                config_id,
+                value,
+            } => {
+                self.service
+                    .sessions
+                    .set_config(sid, request_id, config_id, value)
+                    .await;
+            }
+            ClientMessage::AuthenticateAcpAgent { sid, method_id } => {
+                self.service.sessions.authenticate(sid, method_id).await;
+            }
+            ClientMessage::CloseAgentSession { sid } => {
+                self.service.sessions.close(sid.clone()).await;
+                self.streams.detach(&self.service, &sid).await;
+            }
+            ClientMessage::AgentToolResult {
+                request_id,
+                content,
+                is_error,
+            } => {
+                self.service
+                    .broker
+                    .resolve_tool(request_id, content, is_error)
+                    .await;
+            }
+            ClientMessage::ListAcpSessions {
+                request_id,
                 agent_id,
+                agent_name,
                 command,
                 args,
                 env,
-                PathBuf::from(cwd),
-                anchor,
-                self.service.processes.clone(),
-                mcp_command,
-                mcp_args,
-                resume_acp_session_id,
-            )
-            .await;
-        match result {
-            Ok(()) => self.streams.attach(&self.service, sid, false).await,
-            Err(message) => {
-                let _ = self.outbound.send(ServiceMessage::Error { message });
+                cwd,
+            } => self
+                .catalog
+                .list(request_id, agent_id, agent_name, command, args, env, cwd),
+            ClientMessage::CancelAcpSessionCatalog { request_id } => {
+                self.catalog.cancel(request_id);
             }
+            unhandled => return Err(unhandled),
         }
+        Ok(())
     }
 }
 
@@ -206,112 +250,26 @@ impl ServiceProtocolConnection for AcpServiceConnection {
         self.catalog.prune();
         match message {
             ClientMessage::SpawnAcpAgentWithMcp(spawn) => Box::pin(async move {
-                let s = *spawn;
-                let sid = s.sid.clone();
-                if let Err(message) = self
-                    .service
-                    .sessions
-                    .spawn_with_mcp(
-                        s.sid,
-                        s.agent_id,
-                        s.command,
-                        s.args,
-                        s.env,
-                        PathBuf::from(s.cwd),
-                        s.anchor,
-                        self.service.processes.clone(),
-                        s.mcp_command,
-                        s.mcp_args,
-                        s.managed_mcp_servers,
-                        s.resume_acp_session_id,
-                    )
-                    .await
-                {
-                    let _ = self.outbound.send(ServiceMessage::Error { message });
-                    return Ok(());
-                }
-                self.streams.attach(&self.service, sid, false).await;
-                Ok(())
-            }),
-            ClientMessage::RebindAcpWorkspaceWithReply {
-                request_id,
-                sid,
-                cwd,
-            } => Box::pin(async move {
-                let result = self
-                    .service
-                    .sessions
-                    .rebind_cwd(sid.clone(), PathBuf::from(&cwd))
+                self.launcher
+                    .spawn_with_mcp(&mut self.streams, *spawn)
                     .await;
-                let (cwd, error) = match result {
-                    Ok(cwd) => (cwd.to_string_lossy().into_owned(), None),
-                    Err(error) => (cwd, Some(error)),
-                };
-                let _ = self
-                    .outbound
-                    .send(ServiceMessage::AcpWorkspaceRebindResult {
-                        request_id,
-                        sid,
-                        cwd,
-                        error,
-                    });
                 Ok(())
             }),
-            other => Box::pin(async move {
-                match other {
-                    ClientMessage::SubscribeAgentCommands => {
-                        self.streams.subscribe_commands(&self.service).await;
-                    }
-                    ClientMessage::AgentRequest {
-                        request_id,
-                        anchor,
-                        request,
-                    } => self.forwarder.forward_request(request_id, anchor, request),
-                    ClientMessage::AgentQuery { request_id, query } => {
-                        self.forwarder.forward_query(request_id, query);
-                    }
-                    ClientMessage::AgentQueryResult(result) => {
-                        self.forwarder.resolve_query(result).await;
-                    }
-                    ClientMessage::AgentCommandResponse { request_id, result } => {
-                        self.forwarder.resolve_command(request_id, result).await;
-                    }
-                    ClientMessage::Shared(shared) => self.dispatch_shared(shared).await,
-                    ClientMessage::DetachAgentSession { sid } => {
-                        self.streams.detach(&self.service, &sid).await;
-                    }
-                    ClientMessage::RebindAcpWorkspace { sid, cwd } => {
-                        self.forwarder.rebind_workspace(sid, cwd).await;
-                    }
-                    ClientMessage::AcpSetSessionConfig {
-                        sid,
-                        request_id,
-                        config_id,
-                        value,
-                    } => {
-                        self.service
-                            .sessions
-                            .set_config(sid, request_id, config_id, value)
-                            .await;
-                    }
-                    ClientMessage::AuthenticateAcpAgent { sid, method_id } => {
-                        self.service.sessions.authenticate(sid, method_id).await;
-                    }
-                    ClientMessage::CloseAgentSession { sid } => {
-                        self.service.sessions.close(sid.clone()).await;
-                        self.streams.detach(&self.service, &sid).await;
-                    }
-                    ClientMessage::AgentToolResult {
-                        request_id,
-                        content,
-                        is_error,
-                    } => {
-                        self.service
-                            .broker
-                            .resolve_tool(request_id, content, is_error)
-                            .await;
-                    }
-                    ClientMessage::SpawnAcpAgent {
+            ClientMessage::SpawnAcpAgent {
+                sid,
+                agent_id,
+                command,
+                args,
+                env,
+                cwd,
+                anchor,
+                mcp_command,
+                mcp_args,
+                resume_acp_session_id,
+            } => Box::pin(async move {
+                self.launcher
+                    .spawn(
+                        &mut self.streams,
                         sid,
                         agent_id,
                         command,
@@ -322,39 +280,19 @@ impl ServiceProtocolConnection for AcpServiceConnection {
                         mcp_command,
                         mcp_args,
                         resume_acp_session_id,
-                    } => {
-                        self.spawn_and_attach(
-                            sid,
-                            agent_id,
-                            command,
-                            args,
-                            env,
-                            cwd,
-                            anchor,
-                            mcp_command,
-                            mcp_args,
-                            resume_acp_session_id,
-                        )
-                        .await;
-                    }
-                    ClientMessage::ListAcpSessions {
-                        request_id,
-                        agent_id,
-                        agent_name,
-                        command,
-                        args,
-                        env,
-                        cwd,
-                    } => self
-                        .catalog
-                        .list(request_id, agent_id, agent_name, command, args, env, cwd),
-                    ClientMessage::CancelAcpSessionCatalog { request_id } => {
-                        self.catalog.cancel(request_id);
-                    }
-                    unhandled => return Err(unhandled),
-                }
+                    )
+                    .await;
                 Ok(())
             }),
+            ClientMessage::RebindAcpWorkspaceWithReply {
+                request_id,
+                sid,
+                cwd,
+            } => Box::pin(async move {
+                self.launcher.rebind_with_reply(request_id, sid, cwd).await;
+                Ok(())
+            }),
+            other => Box::pin(self.dispatch_control(other)),
         }
     }
 }

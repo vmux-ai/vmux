@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
-use vmux_api::protocol::ServiceMessage;
+use vmux_api::protocol::{AcpSpawnWithMcp, AgentRequestId, ServiceMessage};
 
 use super::catalog::CatalogRequest;
 use super::runtime::AcpService;
@@ -109,6 +109,117 @@ impl Drop for SessionForwarders {
         for (_, task) in self.sessions.drain() {
             task.abort();
         }
+    }
+}
+
+pub(super) struct SessionLauncher {
+    service: AcpService,
+    outbound: mpsc::UnboundedSender<ServiceMessage>,
+}
+
+impl SessionLauncher {
+    pub(super) fn new(
+        service: AcpService,
+        outbound: mpsc::UnboundedSender<ServiceMessage>,
+    ) -> Self {
+        Self { service, outbound }
+    }
+
+    pub(super) async fn spawn_with_mcp(
+        &self,
+        streams: &mut SessionForwarders,
+        spawn: AcpSpawnWithMcp,
+    ) {
+        let sid = spawn.sid.clone();
+        let result = self
+            .service
+            .sessions
+            .spawn_with_mcp(
+                spawn.sid,
+                spawn.agent_id,
+                spawn.command,
+                spawn.args,
+                spawn.env,
+                PathBuf::from(spawn.cwd),
+                spawn.anchor,
+                self.service.processes.clone(),
+                spawn.mcp_command,
+                spawn.mcp_args,
+                spawn.managed_mcp_servers,
+                spawn.resume_acp_session_id,
+            )
+            .await;
+        match result {
+            Ok(()) => streams.attach(&self.service, sid, false).await,
+            Err(message) => {
+                let _ = self.outbound.send(ServiceMessage::Error { message });
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn spawn(
+        &self,
+        streams: &mut SessionForwarders,
+        sid: String,
+        agent_id: String,
+        command: String,
+        args: Vec<String>,
+        env: Vec<(String, String)>,
+        cwd: String,
+        anchor: vmux_ecs::ProcessId,
+        mcp_command: Option<String>,
+        mcp_args: Vec<String>,
+        resume_acp_session_id: Option<String>,
+    ) {
+        let result = self
+            .service
+            .sessions
+            .spawn(
+                sid.clone(),
+                agent_id,
+                command,
+                args,
+                env,
+                PathBuf::from(cwd),
+                anchor,
+                self.service.processes.clone(),
+                mcp_command,
+                mcp_args,
+                resume_acp_session_id,
+            )
+            .await;
+        match result {
+            Ok(()) => streams.attach(&self.service, sid, false).await,
+            Err(message) => {
+                let _ = self.outbound.send(ServiceMessage::Error { message });
+            }
+        }
+    }
+
+    pub(super) async fn rebind_with_reply(
+        &self,
+        request_id: AgentRequestId,
+        sid: String,
+        cwd: String,
+    ) {
+        let result = self
+            .service
+            .sessions
+            .rebind_cwd(sid.clone(), PathBuf::from(&cwd))
+            .await;
+        let (cwd, error) = match result {
+            Ok(cwd) => (cwd.to_string_lossy().into_owned(), None),
+            Err(error) => (cwd, Some(error)),
+        };
+        let _ = self
+            .outbound
+            .send(ServiceMessage::AcpWorkspaceRebindResult {
+                request_id,
+                sid,
+                cwd,
+                error,
+            });
     }
 }
 
