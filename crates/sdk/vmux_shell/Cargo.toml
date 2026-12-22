@@ -1,0 +1,34 @@
+[package]
+name = "vmux_shell"
+description = "Pure Bevy ECS OS shell primitives and deep-link handling"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bevy", "ecs", "shell", "deeplink", "vmux"]
+categories = ["os", "asynchronous"]
+
+[dependencies]
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+serde = { workspace = true }
+url = { workspace = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
+vmux_job = { version = "=0.0.35", path = "../vmux_job" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSError",
+    "NSFileManager",
+    "NSString",
+    "NSURL",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
