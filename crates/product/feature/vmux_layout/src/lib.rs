@@ -4,6 +4,13 @@
     clippy::new_ret_no_self
 )]
 
+pub use external_surface::{
+    ActivateExternalSurface, CloseExternalSurface, CloseExternalSurfacePane,
+    ConfigureExternalSurface, ExternalAppId, ExternalSurfaceBounds, ExternalSurfaceId,
+    ExternalSurfaceKind, ExternalSurfacePane, ExternalSurfacePlugin, ExternalSurfaceSet,
+    ExternalSurfaceState, MapExternalSurface, RequestExternalSurfaceFullscreen,
+    UnmapExternalSurface, UpdateExternalSurfaceAppId, UpdateExternalSurfaceTitle,
+};
 #[cfg(feature = "geometry")]
 pub use geometry::PaneSplitGaps;
 pub use hierarchy::Hierarchy;
@@ -48,6 +55,7 @@ pub use host::{
 
 pub const PANE_GAP_PX: f32 = 4.0;
 
+pub mod external_surface;
 #[cfg(feature = "geometry")]
 mod geometry;
 mod hierarchy;

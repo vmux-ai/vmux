@@ -14,6 +14,7 @@ impl Plugin for LayoutPlugin {
             crate::OverlayPlugin,
             crate::SidePanelPlugin,
             crate::WorkspacePlugin,
+            crate::ExternalSurfacePlugin,
         ))
         .register_types::<Self>()
         .add_message::<SelectRequest>()
