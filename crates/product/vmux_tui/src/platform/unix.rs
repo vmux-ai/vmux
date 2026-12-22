@@ -8,10 +8,17 @@ use std::mem::MaybeUninit;
 use std::os::unix::fs::OpenOptionsExt;
 #[cfg(feature = "runtime")]
 use std::path::Path;
-#[cfg(feature = "runtime")]
 use std::ptr;
+use std::str;
+use std::sync::atomic::{AtomicI32, Ordering};
 
 use super::TuiHostOs;
+
+static TERMINATION_SIGNAL: AtomicI32 = AtomicI32::new(0);
+
+extern "C" fn handle_termination_signal(sig: libc::c_int) {
+    TERMINATION_SIGNAL.store(sig, Ordering::SeqCst);
+}
 
 impl TuiHostOs for super::Host {
     #[cfg(feature = "runtime")]
@@ -65,5 +72,39 @@ impl TuiHostOs for super::Host {
             return (!text.is_empty()).then(|| text.to_owned());
         }
         None
+    }
+
+    fn tty_device_path() -> Option<String> {
+        let mut buf = [0u8; 256];
+        let rc = unsafe {
+            libc::ttyname_r(
+                libc::STDIN_FILENO,
+                buf.as_mut_ptr().cast::<libc::c_char>(),
+                buf.len(),
+            )
+        };
+        if rc != 0 {
+            return None;
+        }
+        let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+        let text = str::from_utf8(&buf[..end]).ok()?.trim();
+        (!text.is_empty()).then(|| text.to_owned())
+    }
+
+    fn install_termination_signals() {
+        TERMINATION_SIGNAL.store(0, Ordering::SeqCst);
+        let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+        action.sa_sigaction = handle_termination_signal as *const () as libc::sighandler_t;
+        action.sa_flags = 0;
+        unsafe {
+            let _ = libc::sigemptyset(&mut action.sa_mask);
+            let _ = libc::sigaction(libc::SIGHUP, &action, ptr::null_mut());
+            let _ = libc::sigaction(libc::SIGTERM, &action, ptr::null_mut());
+        }
+    }
+
+    fn take_termination_signal() -> Option<i32> {
+        let sig = TERMINATION_SIGNAL.swap(0, Ordering::SeqCst);
+        (sig != 0).then_some(sig)
     }
 }

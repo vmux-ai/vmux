@@ -30,6 +30,7 @@ use crate::settings::SettingsModal;
 use crate::terminal::TerminalDriver;
 #[cfg(test)]
 use crate::theme::{BarPosition, Theme, ThemePreset};
+use crate::tty_session::{DegradedFrame, TtySessionProfile};
 #[cfg(test)]
 use crate::world::SplitAxis;
 use crate::world::{
@@ -331,6 +332,7 @@ fn compose(
 
 fn flush(
     driver: Option<Res<TerminalDriver>>,
+    profile: Option<Res<TtySessionProfile>>,
     mut frames: Query<&mut RenderedFrame, With<PrimaryWindow>>,
 ) {
     let Some(_driver) = driver else {
@@ -338,7 +340,12 @@ fn flush(
     };
     for mut frame in &mut frames {
         if frame.pending_flush {
-            Host::write_frame(frame.full_clear, &frame.content);
+            if let Some(profile) = profile.as_deref() {
+                let degraded = DegradedFrame::from((frame.content.as_str(), profile));
+                Host::write_frame(frame.full_clear, &degraded.0);
+            } else {
+                Host::write_frame(frame.full_clear, &frame.content);
+            }
             frame.full_clear = false;
             frame.pending_flush = false;
         }

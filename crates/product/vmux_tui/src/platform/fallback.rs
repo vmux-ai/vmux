@@ -25,6 +25,16 @@ impl TuiHostOs for Host {
     fn login_shell() -> Option<String> {
         None
     }
+
+    fn tty_device_path() -> Option<String> {
+        None
+    }
+
+    fn install_termination_signals() {}
+
+    fn take_termination_signal() -> Option<i32> {
+        None
+    }
 }
 
 impl TuiPlatform for Host {

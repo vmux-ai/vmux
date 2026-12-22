@@ -2,16 +2,22 @@ use std::io::{self, Write};
 
 use bevy_ecs::prelude::Resource;
 
+use crate::platform::{Host, TuiPlatform};
+use crate::tty_session::{TerminalEnterSequence, TerminalExitSequence, TtyTerminalModes};
+
 pub(crate) struct RawGuard {
     original: libc::termios,
-    mouse_motion: bool,
+    modes: TtyTerminalModes,
 }
 
 impl RawGuard {
-    fn new(mouse_motion: bool) -> io::Result<Self> {
+    fn new(modes: TtyTerminalModes) -> io::Result<Self> {
         let mut original = unsafe { std::mem::zeroed::<libc::termios>() };
         if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut original) } != 0 {
             return Err(io::Error::last_os_error());
+        }
+        if modes.install_signal_handlers {
+            Host::install_termination_signals();
         }
         let mut raw = original;
         raw.c_iflag &= !(libc::ICRNL | libc::IXON);
@@ -21,18 +27,11 @@ impl RawGuard {
         if unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &raw) } != 0 {
             return Err(io::Error::last_os_error());
         }
+        let enter = TerminalEnterSequence::from(modes);
         let mut stdout = io::stdout().lock();
-        let seq: &[u8] = if mouse_motion {
-            b"\x1b[?1049h\x1b[?1000h\x1b[?1003h\x1b[?1006h\x1b[>1u\x1b[2J\x1b[H\x1b[?25l"
-        } else {
-            b"\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[>1u\x1b[2J\x1b[H\x1b[?25l"
-        };
-        let _ = stdout.write_all(seq);
+        let _ = stdout.write_all(enter.0.as_bytes());
         let _ = stdout.flush();
-        Ok(Self {
-            original,
-            mouse_motion,
-        })
+        Ok(Self { original, modes })
     }
 }
 
@@ -41,13 +40,9 @@ impl Drop for RawGuard {
         unsafe {
             let _ = libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &self.original);
         }
+        let exit = TerminalExitSequence::from(self.modes);
         let mut stdout = io::stdout().lock();
-        let seq: &[u8] = if self.mouse_motion {
-            b"\x1b[<u\x1b[?1006l\x1b[?1003l\x1b[?1000l\x1b[?25h\x1b[?1049l\x1b[0m"
-        } else {
-            b"\x1b[<u\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?25h\x1b[?1049l\x1b[0m"
-        };
-        let _ = stdout.write_all(seq);
+        let _ = stdout.write_all(exit.0.as_bytes());
         let _ = stdout.flush();
     }
 }
@@ -58,10 +53,12 @@ pub(crate) struct TerminalDriver {
     pub(crate) pending_input: Vec<u8>,
 }
 
-impl TerminalDriver {
-    pub(crate) fn enter(mouse_motion: bool) -> io::Result<Self> {
+impl TryFrom<TtyTerminalModes> for TerminalDriver {
+    type Error = io::Error;
+
+    fn try_from(modes: TtyTerminalModes) -> io::Result<Self> {
         Ok(Self {
-            _guard: RawGuard::new(mouse_motion)?,
+            _guard: RawGuard::new(modes)?,
             pending_input: Vec::new(),
         })
     }

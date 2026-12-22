@@ -5,6 +5,7 @@ use crate::input::{CsiInput, MouseEvent, RawKeyInput};
 use crate::platform::{Host, TuiPlatform};
 use crate::terminal::TerminalDriver;
 use crate::theme::{Theme, ThemePreset, ThemeStore};
+use crate::tty_session::{DegradedFrame, TtySessionPlugin, TtySessionProfile, TtyTerminalModes};
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TuiFrameSet {
@@ -125,7 +126,14 @@ impl TuiHostPlugin {
             app.update();
             return app.should_exit().unwrap_or(AppExit::Success);
         }
-        let Ok(driver) = TerminalDriver::enter(config.mouse_motion) else {
+        app.update();
+        let profile = app
+            .world()
+            .get_resource::<TtySessionProfile>()
+            .cloned()
+            .unwrap_or_default();
+        let modes = TtyTerminalModes::from((&profile, config.mouse_motion));
+        let Ok(driver) = TerminalDriver::try_from(modes) else {
             return AppExit::error();
         };
         app.insert_resource(driver);
@@ -141,7 +149,8 @@ impl TuiHostPlugin {
 
 impl Plugin for TuiHostPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(self.config.clone())
+        app.add_plugins(TtySessionPlugin::default())
+            .insert_resource(self.config.clone())
             .add_message::<TuiKeyEvent>()
             .add_message::<TuiMouseEvent>()
             .add_message::<TuiResizeEvent>()
@@ -414,6 +423,7 @@ fn poll_input(
 
 fn flush_frame(
     driver: Option<Res<TerminalDriver>>,
+    profile: Option<Res<TtySessionProfile>>,
     mut screens: Query<(&mut TuiScreen, &mut TuiFrame)>,
 ) {
     let Some(_driver) = driver else {
@@ -421,7 +431,12 @@ fn flush_frame(
     };
     for (mut screen, mut frame) in &mut screens {
         if frame.dirty {
-            Host::write_frame(screen.full_clear || frame.clear, &frame.content);
+            if let Some(profile) = profile.as_deref() {
+                let degraded = DegradedFrame::from((frame.content.as_str(), profile));
+                Host::write_frame(screen.full_clear || frame.clear, &degraded.0);
+            } else {
+                Host::write_frame(screen.full_clear || frame.clear, &frame.content);
+            }
             screen.full_clear = false;
             frame.clear = false;
             frame.dirty = false;

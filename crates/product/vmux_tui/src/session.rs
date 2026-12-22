@@ -14,6 +14,7 @@ use crate::platform::{Host, TuiPlatform};
 use crate::render::{HitMap, RenderedFrame, TuiRenderPlugin};
 use crate::terminal::TerminalDriver;
 use crate::theme::{BarPosition, ThemePreset};
+use crate::tty_session::{TerminalColorProfile, TtySessionProfile};
 #[cfg(test)]
 use crate::world::{LayoutProjection, Rect, SplitAxis};
 
@@ -124,6 +125,7 @@ impl Plugin for TuiSessionPlugin {
 fn init_display(
     layout: Res<LayoutSettings>,
     terminal: Res<TerminalSettings>,
+    profile: Option<Res<TtySessionProfile>>,
     schemes: Query<&ResolvedColorScheme>,
     mut windows: Query<&mut TuiDisplay, With<PrimaryWindow>>,
 ) {
@@ -131,8 +133,14 @@ fn init_display(
         .iter()
         .next()
         .is_some_and(|scheme| scheme.0 == ResolvedScheme::Light);
+    let monochrome = profile
+        .as_deref()
+        .is_some_and(|session| session.color_profile == TerminalColorProfile::Monochrome);
     for mut display in &mut windows {
         display.focus_follows_mouse = layout.pane.focus_follows_mouse;
+        if monochrome {
+            display.color = false;
+        }
         if !display.explicit_theme {
             let resolved = TerminalTheme::resolve_from(&terminal, &terminal.default_theme);
             let base = ThemePreset::parse(&resolved.color_scheme).unwrap_or(display.theme);

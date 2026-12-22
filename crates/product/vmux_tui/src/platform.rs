@@ -38,6 +38,12 @@ pub(super) trait TuiHostOs {
 
     #[cfg(feature = "runtime")]
     fn login_shell() -> Option<String>;
+
+    fn tty_device_path() -> Option<String>;
+
+    fn install_termination_signals();
+
+    fn take_termination_signal() -> Option<i32>;
 }
 
 pub(crate) trait TuiPlatform: TuiHostOs {
@@ -49,6 +55,18 @@ pub(crate) trait TuiPlatform: TuiHostOs {
     #[cfg(feature = "runtime")]
     fn login_shell() -> Option<String> {
         <Self as TuiHostOs>::login_shell()
+    }
+
+    fn tty_device_path() -> Option<String> {
+        <Self as TuiHostOs>::tty_device_path()
+    }
+
+    fn install_termination_signals() {
+        <Self as TuiHostOs>::install_termination_signals()
+    }
+
+    fn take_termination_signal() -> Option<i32> {
+        <Self as TuiHostOs>::take_termination_signal()
     }
 
     #[cfg(feature = "window")]

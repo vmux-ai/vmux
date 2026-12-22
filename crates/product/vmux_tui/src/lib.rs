@@ -11,6 +11,14 @@ pub use framework::{
     TuiMouseEvent, TuiMouseOps, TuiRect, TuiResizeEvent, TuiScreen, TuiScreenOps,
 };
 pub use grid::{TuiCell, TuiGrid};
+#[cfg(feature = "framework")]
+pub use tty_session::{
+    Ansi16Color, Ansi256Color, BoxDrawingMode, DegradedFrame, LoginSessionInvocation,
+    LoginSessionSnippet, LoginSessionSpec, LoginSessionStatus, LoginSessionTarget,
+    LoginSessionValidationError, TerminalColorProfile, TerminalEnterSequence, TerminalExitSequence,
+    TtyEnvironment, TtySessionLaunchOptions, TtySessionMode, TtySessionPlugin, TtySessionProfile,
+    TtySignalState, TtyTerminalModes, TtyTerminationSignal,
+};
 #[cfg(feature = "runtime")]
 pub use vmux_api::protocol::AgentTuiWindowOpen;
 #[cfg(feature = "window")]
@@ -26,6 +34,10 @@ pub mod prelude {
         TuiMouseEvent, TuiMouseOps, TuiRect, TuiResizeEvent, TuiScreen, TuiScreenOps,
     };
     pub use crate::grid::{TuiCell, TuiGrid};
+    pub use crate::tty_session::{
+        BoxDrawingMode, DegradedFrame, TerminalColorProfile, TtyEnvironment, TtySessionMode,
+        TtySessionPlugin, TtySessionProfile,
+    };
     pub use vmux_tui_dom::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset, ThemeStore};
 }
 
@@ -59,6 +71,8 @@ mod session;
 mod settings;
 #[cfg(feature = "framework")]
 mod terminal;
+#[cfg(feature = "framework")]
+mod tty_session;
 #[cfg(feature = "window")]
 mod window;
 #[cfg(feature = "runtime")]
