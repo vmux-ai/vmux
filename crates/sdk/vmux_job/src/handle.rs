@@ -91,13 +91,15 @@ impl fmt::Display for ProcessError {
 
 impl std::error::Error for ProcessError {}
 
-pub struct Reaper;
+pub trait Reaper {
+    fn start(self) -> io::Result<()>;
+}
 
-impl Reaper {
-    pub fn start(mut child: Child) -> io::Result<()> {
+impl Reaper for Child {
+    fn start(mut self) -> io::Result<()> {
         IoTaskPool::get_or_init(TaskPool::new)
             .spawn(async move {
-                let _ = child.wait();
+                let _ = self.wait();
             })
             .detach();
         Ok(())

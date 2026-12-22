@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use super::super::handle::{BoundedProcessOptions, ProcessError, Reaper};
 use super::{BoundedProcess, Descriptors, OwnedProcessGroup, ProcessGroup};
+use crate::handle::{BoundedProcessOptions, ProcessError, Reaper};
 
 #[test]
 fn captures_stdout_stderr_and_stdin() {

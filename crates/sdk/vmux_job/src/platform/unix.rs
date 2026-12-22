@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use bounded::BoundedRunner;
 pub use process_group::ProcessGroup;
 
-use super::handle::{BoundedProcessOptions, ProcessError};
+use crate::handle::{BoundedProcessOptions, ProcessError};
 
 mod bounded;
 mod process_group;

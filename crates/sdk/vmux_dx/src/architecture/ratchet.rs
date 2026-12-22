@@ -464,7 +464,7 @@ impl Job for ShowBaseFileJob {
         let mut resolved = None;
         for candidate in &candidates {
             let mut command = Command::new("git");
-            vmux_job::process::GitEnv.scrub(&mut command);
+            vmux_job::process::GitEnv::scrub(&mut command);
             let output = command
                 .args(["merge-base", candidate, "HEAD"])
                 .current_dir(&self.root)
@@ -484,7 +484,7 @@ impl Job for ShowBaseFileJob {
         }
         let target_ref = resolved.or_else(|| candidates.first().map(|item| (*item).to_string()))?;
         let mut command = Command::new("git");
-        vmux_job::process::GitEnv.scrub(&mut command);
+        vmux_job::process::GitEnv::scrub(&mut command);
         let output = command
             .args(["show", &format!("{target_ref}:{}", self.rel_path)])
             .current_dir(&self.root)

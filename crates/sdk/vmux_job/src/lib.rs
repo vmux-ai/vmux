@@ -19,6 +19,8 @@ pub use plugin::{JobList, JobPlugin};
 pub use vmux_ecs::JobWake;
 
 pub mod blocking;
+mod git;
+mod handle;
 mod platform;
 mod plugin;
 pub mod process {

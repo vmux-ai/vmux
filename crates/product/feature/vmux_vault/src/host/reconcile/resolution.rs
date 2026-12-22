@@ -100,7 +100,7 @@ fn submit_text_merge(
                     file.write_all(bytes).map_err(|error| error.to_string())?;
                 }
                 let mut command = Command::new("git");
-                vmux_job::process::GitEnv.scrub(&mut command);
+                vmux_job::process::GitEnv::scrub(&mut command);
                 let output = command
                     .args(["merge-file", flag, "--stdout"])
                     .args([&local_path, &baseline_path, &remote_path])

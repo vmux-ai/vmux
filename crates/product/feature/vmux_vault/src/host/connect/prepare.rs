@@ -286,7 +286,7 @@ fn submit_folder_init_bare(
         let task = GitProcessTask(tasks.spawn(wake, move || {
             std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
             let mut command = std::process::Command::new("git");
-            vmux_job::process::GitEnv.scrub(&mut command);
+            vmux_job::process::GitEnv::scrub(&mut command);
             let output = command
                 .env("GIT_TERMINAL_PROMPT", "0")
                 .args([
