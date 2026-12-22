@@ -30,8 +30,8 @@ impl Plugin for TerminalControlsPlugin {
             .add_systems(
                 Update,
                 (
-                    close_focused_terminal,
-                    focus_sibling_terminal,
+                    close_focused,
+                    focus_sibling,
                     clear,
                     enter_copy_mode,
                     send_prefix,
@@ -142,7 +142,7 @@ fn enter_copy_mode(
     }
 }
 
-fn close_focused_terminal(
+fn close_focused(
     mut close_requests: MessageReader<TerminalCloseRequest>,
     focus: FocusedStack,
     terminals: Query<&ChildOf, With<Terminal>>,
@@ -160,7 +160,7 @@ fn close_focused_terminal(
     }
 }
 
-fn focus_sibling_terminal(
+fn focus_sibling(
     mut next_requests: MessageReader<TerminalNextRequest>,
     mut previous_requests: MessageReader<TerminalPrevRequest>,
     focus: FocusedStack,
