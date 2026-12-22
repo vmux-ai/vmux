@@ -82,6 +82,7 @@ fn build_dogfood_app() -> App {
         .add_plugins((
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::OperationPlugin,
+            FlagPlugin,
             DesktopSdkHostPlugin,
         ));
     app
