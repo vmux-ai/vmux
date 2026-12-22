@@ -37,7 +37,7 @@ crates/sdk/vmux_dx/src/temporary.rs|Temporary|3
 crates/sdk/vmux_git/src/core/worktree.rs|RepositoryWorktreeLock|1
 crates/sdk/vmux_job/src/blocking.rs|BlockingTask|3
 crates/sdk/vmux_job/src/blocking.rs|CancellationParticipant|1
-crates/sdk/vmux_job/src/platform/unix.rs|OwnedProcessGroup|6
+crates/sdk/vmux_job/src/platform/unix.rs|OwnedProcessGroup|1
 crates/sdk/vmux_lsp/src/lib.rs|Request|1
 crates/sdk/vmux_page/src/webview/dom/surface.rs|WatchCancelGuard|1
 crates/sdk/vmux_page/src/webview/measurement.rs|Measurement|1
