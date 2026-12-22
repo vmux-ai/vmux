@@ -22,11 +22,22 @@ impl Reader {
 
 impl ProviderReader for Reader {
     fn read(&self) -> Result<Vec<ProviderSession>, String> {
-        let file = match Host::open_regular_readonly(&self.history) {
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        Host::apply_regular_readonly_flags(&mut options);
+        let file = match options.open(&self.history) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.to_string()),
         };
+        if !file
+            .metadata()
+            .map_err(|error| error.to_string())?
+            .file_type()
+            .is_file()
+        {
+            return Err("path must be a regular file".into());
+        }
         let mut indexed = BTreeMap::<String, ClaudeIndexed>::new();
         for line in BoundedLines::new(BufReader::new(file)) {
             let Ok(entry) = serde_json::from_str::<ClaudeHistoryLine>(&line) else {

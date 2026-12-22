@@ -1,8 +1,10 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_job::JobPlugin;
 use vmux_session::provider::Source;
 use vmux_session::{ProviderArchiveCompleted, ProviderArchiveWriteRequest};
 
+use super::codex::{CodexArchiveReadJob, CodexArchiveWriteJob};
 use super::{SourceKind, SourcePaths};
 
 mod refresh;
@@ -14,7 +16,11 @@ impl bevy_app::prelude::Plugin for ArchivePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ProviderArchiveWriteRequest>()
             .add_message::<ProviderArchiveCompleted>()
-            .add_plugins((write::WritePlugin, refresh::RefreshPlugin));
+            .add_plugins((
+                JobPlugin::<(CodexArchiveReadJob, CodexArchiveWriteJob)>::default(),
+                write::WritePlugin,
+                refresh::RefreshPlugin,
+            ));
     }
 }
 
@@ -102,6 +108,7 @@ mod tests {
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
                 vmux_ecs::time::TimePlugin,
+                vmux_ecs::OperationPlugin,
             ),
             vmux_session::provider::ProviderPlugin,
             ArchivePlugin,
@@ -180,6 +187,7 @@ mod tests {
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
                 vmux_ecs::time::TimePlugin,
+                vmux_ecs::OperationPlugin,
             ),
             vmux_session::provider::ProviderPlugin,
             ArchivePlugin,
@@ -256,6 +264,7 @@ mod tests {
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
                 vmux_ecs::time::TimePlugin,
+                vmux_ecs::OperationPlugin,
             ),
             vmux_session::provider::ProviderPlugin,
             ArchivePlugin,

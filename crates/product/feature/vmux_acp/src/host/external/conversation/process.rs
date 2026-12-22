@@ -6,10 +6,10 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, unbounded};
 use vmux_api::session::Message;
+use vmux_path::BoundedFile;
 use vmux_session::history::Received;
 
 use crate::host::external::PROVIDER_READ_LIMIT;
-use crate::platform::{AcpPlatform, Host};
 
 pub(crate) struct ReadResult {
     pub path: Option<PathBuf>,
@@ -41,7 +41,7 @@ impl SessionFiles<'_> {
         if !SessionFileId(sid).is_valid() {
             return Err("invalid session history identifier".into());
         }
-        let directories = match Host::read_dir(self.0) {
+        let directories = match self.0.read_dir() {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.to_string()),
@@ -58,12 +58,15 @@ impl SessionFiles<'_> {
             let directory = entry.path();
             if metadata {
                 let meta = directory.join("meta.json");
-                if !Host::symlink_metadata(&meta).is_ok_and(|meta| meta.file_type().is_file()) {
+                if !meta
+                    .symlink_metadata()
+                    .is_ok_and(|meta| meta.file_type().is_file())
+                {
                     continue;
                 }
-                let file = Host::open_readonly(&meta).map_err(|error| error.to_string())?;
-                let value: serde_json::Value = match serde_json::from_reader(file.take(1024 * 1024))
-                {
+                let bytes = BoundedFile::read_regular(&meta, 1024 * 1024)
+                    .map_err(|error| error.to_string())?;
+                let value: serde_json::Value = match serde_json::from_slice(&bytes) {
                     Ok(value) => value,
                     Err(_) => continue,
                 };
@@ -76,7 +79,10 @@ impl SessionFiles<'_> {
             } else {
                 format!("{sid}.jsonl")
             });
-            if Host::symlink_metadata(&file).is_ok_and(|meta| meta.file_type().is_file()) {
+            if file
+                .symlink_metadata()
+                .is_ok_and(|meta| meta.file_type().is_file())
+            {
                 return Ok(Some(file));
             }
         }
@@ -104,9 +110,7 @@ pub(crate) struct ProcessReader {
 }
 
 impl ProcessReader {
-    pub(crate) fn spawn(program: &Path, args: &[&str]) -> Result<Self, String> {
-        let mut child =
-            Host::spawn_history_reader(program, args).map_err(|error| error.to_string())?;
+    pub(crate) fn from_child(mut child: Child) -> Result<Self, String> {
         let input = child.stdin.take().ok_or("history reader has no input")?;
         let stdout = child.stdout.take().ok_or("history reader has no output")?;
         let (sender, output) = unbounded();
@@ -185,12 +189,20 @@ impl Drop for ProcessReader {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::process::{Command, Stdio};
+
     use super::*;
 
     #[test]
     fn process_reader_accepts_eof_json_without_newline_and_breaks_on_oversized_line() {
-        let eof_proc =
-            ProcessReader::spawn(Path::new("sh"), &["-c", "printf '{\"ok\":true}'"]).unwrap();
+        let eof_child = Command::new("sh")
+            .args(["-c", "printf '{\"ok\":true}'"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let eof_proc = ProcessReader::from_child(eof_child).unwrap();
         let val = eof_proc
             .output
             .recv_timeout(Duration::from_secs(5))
@@ -200,7 +212,14 @@ mod tests {
 
         let blocks = (PROVIDER_READ_LIMIT / 65536) + 2;
         let cmd = format!("dd if=/dev/zero bs=65536 count={blocks} 2>/dev/null; printf '\\n'");
-        let big_proc = ProcessReader::spawn(Path::new("sh"), &["-c", &cmd]).unwrap();
+        let big_child = Command::new("sh")
+            .args(["-c", &cmd])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let big_proc = ProcessReader::from_child(big_child).unwrap();
         let err = big_proc
             .output
             .recv_timeout(Duration::from_secs(5))

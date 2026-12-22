@@ -272,7 +272,6 @@ impl ManagedMcpList {
 mod tests {
     use std::path::PathBuf;
 
-    use bevy_app::prelude::*;
     use bevy_ecs::prelude::*;
     use vmux_api::protocol::{ClientMessage, ManagedMcpServer, ManagedMcpTransport, ProcessId};
     use vmux_ecs::service::ServiceConnected;

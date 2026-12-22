@@ -446,3 +446,68 @@ async fn failed_session_creation_remains_retryable() {
     assert_eq!(result.unwrap_err(), "create failed");
     assert!(session_id.is_none());
 }
+
+#[tokio::test]
+async fn cancelling_an_unanswered_initialize_drains_without_publishing_a_session() {
+    let directory = tempfile::tempdir().unwrap();
+    let marker = directory.path().join("initialized");
+    let script = directory.path().join("agent.py");
+    std::fs::write(&script, "import json,os,sys\nrequest=json.loads(sys.stdin.readline())\nassert request['method']=='initialize'\nopen(os.environ['TEST_INIT_FILE'],'w').write('ready')\nfor line in sys.stdin: pass\n").unwrap();
+    let (stream, mut events) = broadcast::channel(8);
+    let (wake, _) = mpsc::unbounded_channel();
+    let (processes, _process_runtime) = ProcessRuntime::new(wake);
+    let (projection, _receiver, _wake) = AcpProjectionSenders::open_test();
+    let shared = Arc::new(AcpShared::with_projection(
+        "cancel-initialize".into(),
+        directory.path().to_path_buf(),
+        ProcessId::new(),
+        stream,
+        processes,
+        projection,
+    ));
+    let (_prompt_tx, prompts) = mpsc::unbounded_channel();
+    let (_approval_tx, approvals) = mpsc::unbounded_channel();
+    let (_config_tx, configs) = mpsc::unbounded_channel();
+    let (_auth_tx, auths) = mpsc::unbounded_channel();
+    let (_cancel_tx, cancels) = mpsc::unbounded_channel();
+    let (close_tx, closes) = mpsc::unbounded_channel();
+    let mut launch = tokio::process::Command::new("python3");
+    launch
+        .arg(&script)
+        .env("TEST_INIT_FILE", &marker)
+        .current_dir(directory.path())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let transport = AcpTransport {
+        launch,
+        profile: None,
+        mcp_servers: AcpMcpServers::default(),
+        resume: None,
+        shared,
+        inputs: AcpTransportInputs {
+            prompts,
+            approvals,
+            configs,
+            auths,
+            cancels,
+            closes,
+        },
+    };
+    let run = tokio::spawn(transport.run());
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !marker.exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    close_tx.send(()).unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(2), run)
+        .await
+        .unwrap()
+        .unwrap();
+    while let Ok(event) = events.try_recv() {
+        assert!(!matches!(event, ServiceMessage::AcpSessionCreated { .. }));
+    }
+}

@@ -4,8 +4,6 @@ use std::sync::Mutex;
 
 use bevy_ecs::prelude::Component;
 
-use crate::platform::{AcpPlatform, Host};
-
 #[derive(Component, Clone)]
 pub(crate) struct Home {
     pub raw: PathBuf,
@@ -58,13 +56,11 @@ pub(crate) struct Directory {
 }
 
 impl Directory {
-    pub(crate) fn open(path: PathBuf) -> Result<Self, String> {
-        let path = path.canonicalize().map_err(|error| error.to_string())?;
-        let entries = Host::read_dir(&path).map_err(|error| error.to_string())?;
-        Ok(Self {
+    pub(crate) fn new(path: PathBuf, entries: ReadDir) -> Self {
+        Self {
             path,
             entries: Mutex::new(entries),
-        })
+        }
     }
 
     pub(crate) fn batch(&self, limit: usize) -> Result<DirectoryBatch, String> {

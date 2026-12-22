@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
-use std::io::BufReader;
+use std::fs::File;
+use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
 
 use chrono::{Datelike, Duration, Utc};
@@ -7,7 +8,6 @@ use serde::Deserialize;
 
 use super::RolloutActivity;
 use crate::host::external::{BoundedLines, PromptText, Timestamp};
-use crate::platform::{AcpPlatform, Host};
 
 const MAX_SESSION_DEPTH: usize = 8;
 const MAX_SESSION_ENTRIES: usize = 100_000;
@@ -48,7 +48,12 @@ pub(super) struct RolloutLocator<'a> {
 }
 
 impl RolloutLocator<'_> {
-    pub(super) fn locate(&self, sid: &str, created_at: i64) -> Result<Option<PathBuf>, String> {
+    pub(super) fn locate(
+        &self,
+        sid: &str,
+        created_at: i64,
+        open_file: impl Fn(&Path) -> io::Result<File>,
+    ) -> Result<Option<PathBuf>, String> {
         let Some(created_at) = chrono::DateTime::<Utc>::from_timestamp_millis(created_at) else {
             return Ok(None);
         };
@@ -65,15 +70,15 @@ impl RolloutLocator<'_> {
                 .join(format!("{:04}", date.year()))
                 .join(format!("{:02}", date.month()))
                 .join(format!("{:02}", date.day()));
-            let metadata = match Host::symlink_metadata(&directory) {
+            let metadata = match directory.symlink_metadata() {
                 Ok(metadata) => metadata,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
                 Err(error) => return Err(error.to_string()),
             };
             if metadata.file_type().is_symlink() {
                 return Err("Codex rollout directory is a symlink".to_string());
             }
-            let entries = Host::read_dir(&directory).map_err(|error| error.to_string())?;
+            let entries = directory.read_dir().map_err(|error| error.to_string())?;
             for entry in entries {
                 let entry = entry.map_err(|error| error.to_string())?;
                 let kind = entry.file_type().map_err(|error| error.to_string())?;
@@ -88,7 +93,7 @@ impl RolloutLocator<'_> {
                 if !matches {
                     continue;
                 }
-                let file = Host::open_readonly(&path).map_err(|error| error.to_string())?;
+                let file = open_file(&path).map_err(|error| error.to_string())?;
                 let Some(line) = BoundedLines::new(BufReader::new(file)).next() else {
                     continue;
                 };
@@ -151,9 +156,9 @@ impl CachedRollouts<'_> {
             if remaining == 0 {
                 continue;
             }
-            let metadata = match Host::symlink_metadata(&directory) {
+            let metadata = match directory.symlink_metadata() {
                 Ok(metadata) => metadata,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
                 Err(error) => return Err(error.to_string()),
             };
             if metadata.file_type().is_symlink() {
@@ -162,9 +167,9 @@ impl CachedRollouts<'_> {
             if !metadata.file_type().is_dir() {
                 continue;
             }
-            let entries = match Host::read_dir(&directory) {
+            let entries = match directory.read_dir() {
                 Ok(entries) => entries,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
                 Err(error) => return Err(error.to_string()),
             };
             for entry in entries {
@@ -204,19 +209,12 @@ impl CachedRollouts<'_> {
     }
 }
 
-pub(super) struct SessionIndex<'a>(pub(super) &'a Path);
+pub(super) struct SessionIndex(pub(super) File);
 
-impl SessionIndex<'_> {
-    pub(super) fn read(&self) -> Result<HashMap<String, CodexIndexed>, String> {
-        let file = match Host::open_readonly(self.0) {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(HashMap::new());
-            }
-            Err(error) => return Err(error.to_string()),
-        };
+impl SessionIndex {
+    pub(super) fn read(self) -> HashMap<String, CodexIndexed> {
         let mut indexed = HashMap::<String, CodexIndexed>::new();
-        for line in BoundedLines::new(BufReader::new(file)) {
+        for line in BoundedLines::new(BufReader::new(self.0)) {
             let Ok(entry) = serde_json::from_str::<CodexIndexLine>(&line) else {
                 continue;
             };
@@ -235,7 +233,7 @@ impl SessionIndex<'_> {
                 }
             }
         }
-        Ok(indexed)
+        indexed
     }
 }
 
@@ -248,6 +246,7 @@ impl RolloutScanner<'_> {
     pub(super) fn metadata(
         &self,
         indexed: &HashMap<String, CodexIndexed>,
+        open_file: impl Fn(&Path) -> io::Result<File>,
     ) -> Result<HashMap<String, CodexMeta>, String> {
         let mut metadata = HashMap::new();
         let mut missing = indexed.keys().cloned().collect::<HashSet<_>>();
@@ -280,7 +279,7 @@ impl RolloutScanner<'_> {
         let mut entries_seen = 0usize;
         let mut files = 0usize;
         'walk: while let Some((directory, depth)) = directories.pop() {
-            let Ok(entries) = Host::read_dir(&directory) else {
+            let Ok(entries) = directory.read_dir() else {
                 continue;
             };
             for entry in entries.flatten() {
@@ -310,7 +309,7 @@ impl RolloutScanner<'_> {
                 if files > MAX_SESSION_FILES {
                     break 'walk;
                 }
-                let Some((sid, meta)) = RolloutMetaReader(&path).read(&missing) else {
+                let Some((sid, meta)) = RolloutMetaReader(&path).read(&missing, &open_file) else {
                     continue;
                 };
                 metadata.insert(sid.clone(), meta);
@@ -327,12 +326,16 @@ impl RolloutScanner<'_> {
 struct RolloutMetaReader<'a>(&'a Path);
 
 impl RolloutMetaReader<'_> {
-    fn read(&self, missing: &HashSet<String>) -> Option<(String, CodexMeta)> {
+    fn read(
+        &self,
+        missing: &HashSet<String>,
+        open_file: &impl Fn(&Path) -> io::Result<File>,
+    ) -> Option<(String, CodexMeta)> {
         let activity = RolloutActivity::read(self.0)?;
         if !missing.contains(activity.sid()) {
             return None;
         }
-        let file = Host::open_readonly(self.0).ok()?;
+        let file = open_file(self.0).ok()?;
         let line = BoundedLines::new(BufReader::new(file)).next()?;
         let envelope = serde_json::from_str::<CodexMetaLine>(&line).ok()?;
         if envelope.payload.session_id != activity.sid() || envelope.payload.cwd.trim().is_empty() {

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{DefaultHasher, Hasher};
 
 use serde::{Deserialize, Serialize};
 
@@ -10,6 +11,24 @@ pub(crate) struct Codec {
 
 impl Codec {
     pub(crate) const LIMIT: usize = 16 * 1024 * 1024;
+
+    pub(crate) fn fingerprint(bytes: &[u8]) -> u64 {
+        let mut hash = DefaultHasher::new();
+        hash.write(bytes);
+        hash.finish()
+    }
+
+    pub(crate) fn migrate_legacy_json(
+        bytes: &[u8],
+    ) -> Result<(Vec<(String, String, String)>, Vec<u8>), String> {
+        let records = Vec::from(Self::try_from(LegacyJson(bytes))?);
+        let borrowed: Vec<(&str, &str, &str)> = records
+            .iter()
+            .map(|(agent, scope, tool)| (agent.as_str(), scope.as_str(), tool.as_str()))
+            .collect();
+        let encoded = Vec::try_from(Self::from(borrowed))?;
+        Ok((records, encoded))
+    }
 }
 
 impl From<Codec> for Vec<(String, String, String)> {

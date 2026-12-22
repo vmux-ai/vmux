@@ -8,7 +8,6 @@ use bevy_ecs::prelude::*;
 use vmux_session::{ProviderKind, ProviderSessionId, ProviderSessionKey};
 
 use super::{SourceKind, codex};
-use crate::platform::{AcpPlatform, Host};
 
 pub(super) struct SourceWatchEvents {
     pub(super) sender: mpsc::Sender<SourceChange>,
@@ -105,7 +104,7 @@ pub(super) struct ConversationStamp {
 
 impl ConversationStamp {
     pub(super) fn read(path: &Path) -> Option<Self> {
-        let metadata = Host::symlink_metadata(path).ok()?;
+        let metadata = path.symlink_metadata().ok()?;
         if !metadata.file_type().is_file() {
             return None;
         }

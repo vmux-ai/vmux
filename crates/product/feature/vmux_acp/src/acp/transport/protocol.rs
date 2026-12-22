@@ -15,7 +15,6 @@ use vmux_path::BoundedFile;
 
 use crate::acp::projection::{ApprovalDetailsQuery, ApprovalDetailsRequest};
 use crate::acp::{AcpProjectionEvent, AcpSelectionSnapshot};
-use crate::platform::{AcpPlatform, Host};
 
 pub(crate) struct AcpConfigStateInput {
     pub(crate) config_options: Vec<SessionConfigOption>,
@@ -180,13 +179,13 @@ impl AcpFsScope {
                 Self::MAX_READ_BYTES
             ));
         }
-        if let Ok(pre_meta) = Host::symlink_metadata(&path)
+        if let Ok(pre_meta) = path.symlink_metadata()
             && !pre_meta.file_type().is_file()
         {
             return Err(format!("write {}: not a regular file", path.display()));
         }
         if let Some(parent) = path.parent() {
-            Host::create_dir_all(parent)
+            vmux_path::AtomicFile::ensure_parent(&path)
                 .map_err(|error| format!("mkdir {}: {error}", parent.display()))?;
         }
         vmux_path::AtomicFile::write(&path, request.content.as_bytes())

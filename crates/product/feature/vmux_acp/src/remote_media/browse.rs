@@ -158,7 +158,14 @@ fn submit_directory(
                         owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
-                    move || Directory::open(directory),
+                    move || -> Result<Directory, String> {
+                        let path = directory
+                            .canonicalize()
+                            .map_err(|error| error.to_string())?;
+                        let entries =
+                            std::fs::read_dir(&path).map_err(|error| error.to_string())?;
+                        Ok(Directory::new(path, entries))
+                    },
                 ),
                 OperationTarget::new(entity),
             ))

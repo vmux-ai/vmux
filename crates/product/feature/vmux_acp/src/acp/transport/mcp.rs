@@ -128,7 +128,7 @@ pub(crate) struct AcpMcpServers {
     managed: Vec<ManagedMcpServer>,
     proxy: Option<McpProxySpec>,
     pub(super) proxy_command: Option<String>,
-    pub(super) profile: Option<String>,
+    pub(crate) profile: Option<String>,
     cwd: Option<PathBuf>,
 }
 

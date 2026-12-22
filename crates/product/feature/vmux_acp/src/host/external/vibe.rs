@@ -1,3 +1,4 @@
+use std::fs::{File, OpenOptions};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -5,7 +6,6 @@ use std::time::UNIX_EPOCH;
 use vmux_session::{ProviderSession, history::Received};
 
 use super::{BoundedLines, PromptText, Reader as ProviderReader, Timestamp};
-use crate::platform::{AcpPlatform, Host};
 
 pub(super) struct Reader {
     sessions: PathBuf,
@@ -18,6 +18,7 @@ impl Reader {
         root: &Path,
         sid: &str,
         readers: &super::NativeReaders,
+        spawn: impl FnOnce(&Path, &[&str]) -> std::io::Result<std::process::Child>,
     ) -> Result<super::conversation::ReadResult, String> {
         if !super::conversation::SessionFileId(sid).is_valid() {
             return Err("invalid session history identifier".into());
@@ -26,10 +27,9 @@ impl Reader {
         let python = PathBuf::from(home).join(".local/share/uv/tools/mistral-vibe/bin/python3");
         let mut process = readers.0.lock().map_err(|error| error.to_string())?;
         if process.is_none() {
-            *process = Some(super::conversation::ProcessReader::spawn(
-                &python,
-                &["-B", "-u", "-c", READER],
-            )?);
+            let child =
+                spawn(&python, &["-B", "-u", "-c", READER]).map_err(|error| error.to_string())?;
+            *process = Some(super::conversation::ProcessReader::from_child(child)?);
         }
         let result = process
             .as_mut()
@@ -66,28 +66,6 @@ impl Reader {
             sessions: root.join("logs/session"),
         }
     }
-
-    fn read_meta(path: &Path) -> Option<VibeMeta> {
-        if path.symlink_metadata().ok()?.file_type().is_symlink() {
-            return None;
-        }
-        let file = Host::open_readonly(path).ok()?;
-        let mut meta = VibeMeta::default();
-        for line in BoundedLines::new(BufReader::new(file)).take(160) {
-            let line = line.trim();
-            if line.starts_with("\"tools_available\"") {
-                break;
-            }
-            meta.read(line);
-        }
-        if meta.session_id.is_empty() || meta.cwd.is_empty() {
-            return None;
-        }
-        if meta.updated_at == 0 {
-            meta.updated_at = FileTime::modified(path);
-        }
-        Some(meta)
-    }
 }
 
 const READER: &str = r#"
@@ -120,7 +98,7 @@ impl ProviderReader for Reader {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.to_string()),
         };
-        let entries = match Host::read_dir(&root) {
+        let entries = match std::fs::read_dir(&root) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.to_string()),
@@ -137,7 +115,17 @@ impl ProviderReader for Reader {
                 continue;
             }
             let path = entry.path().join("meta.json");
-            let Some(meta) = Self::read_meta(&path) else {
+            if path
+                .symlink_metadata()
+                .ok()
+                .is_none_or(|meta| meta.file_type().is_symlink())
+            {
+                continue;
+            }
+            let Ok(file) = OpenOptions::new().read(true).open(&path) else {
+                continue;
+            };
+            let Some(meta) = VibeMeta::read_file(file, &path) else {
                 continue;
             };
             let title = PromptText::compact(&meta.title);
@@ -169,6 +157,24 @@ struct VibeMeta {
 }
 
 impl VibeMeta {
+    fn read_file(file: File, path: &Path) -> Option<Self> {
+        let mut meta = Self::default();
+        for line in BoundedLines::new(BufReader::new(file)).take(160) {
+            let line = line.trim();
+            if line.starts_with("\"tools_available\"") {
+                break;
+            }
+            meta.read(line);
+        }
+        if meta.session_id.is_empty() || meta.cwd.is_empty() {
+            return None;
+        }
+        if meta.updated_at == 0 {
+            meta.updated_at = FileTime::modified(path);
+        }
+        Some(meta)
+    }
+
     fn read(&mut self, line: &str) {
         if let Some(value) = JsonLine::string(line, "session_id") {
             self.session_id = value;

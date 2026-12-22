@@ -28,7 +28,6 @@ pub(crate) use self::shared::AcpShared;
 use self::terminal::{AcpTerminalController, AcpTerminalLauncher, TerminalCleanupGuard};
 use crate::acp::agent_process::AgentProcess;
 use crate::acp::projection::ApprovalDetailsQuery;
-use crate::platform::{AcpPlatform, Host};
 
 mod mcp;
 mod policy;
@@ -52,9 +51,8 @@ pub(crate) struct AcpTransportInputs {
 }
 
 pub(crate) struct AcpTransport {
-    pub(crate) command: String,
-    pub(crate) args: Vec<String>,
-    pub(crate) env: Vec<(String, String)>,
+    pub(crate) launch: tokio::process::Command,
+    pub(crate) profile: Option<String>,
     pub(crate) mcp_servers: AcpMcpServers,
     pub(crate) resume: Option<String>,
     pub(crate) shared: Arc<AcpShared>,
@@ -62,15 +60,8 @@ pub(crate) struct AcpTransport {
 }
 
 impl AcpTransport {
-    pub(crate) async fn run(self) {
-        let profile = self.mcp_servers.profile.clone().or_else(|| {
-            self.env
-                .iter()
-                .rev()
-                .find(|(key, _)| key == "VMUX_PROFILE")
-                .map(|(_, value)| value.clone())
-        });
-        self.shared.env.set_profile(profile);
+    pub(crate) async fn run(mut self) {
+        self.shared.env.set_profile(self.profile);
         let sidecar_dir = self
             .mcp_servers
             .proxy_command
@@ -80,9 +71,7 @@ impl AcpTransport {
             .and_then(Path::parent)
             .map(Path::to_path_buf);
         self.shared.env.set_sidecar_dir(sidecar_dir);
-        let agent_cwd = self.shared.cwd();
-        let mut launch = Host::build_acp_command(&self.command, &self.args, self.env, agent_cwd);
-        let mut child = match AgentProcess::spawn(&mut launch) {
+        let mut child = match AgentProcess::spawn(&mut self.launch) {
             Ok(child) => child,
             Err(err) => {
                 self.shared

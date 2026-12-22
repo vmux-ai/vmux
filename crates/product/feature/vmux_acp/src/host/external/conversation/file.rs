@@ -24,14 +24,16 @@ impl FileConversation {
         }
     }
 
-    pub(crate) fn read(
+    pub(crate) fn read_open(
         &self,
+        file: File,
+        metadata: std::fs::Metadata,
         cursor: Option<u64>,
         known: Option<&FileFacts>,
         tail_bytes: u64,
         decoder: impl Decoder,
     ) -> Result<ReadResult, String> {
-        let mut file = FileCursor::open(&self.path)?;
+        let mut file = FileCursor::from_open(file, metadata);
         let physical_length = file.length;
         let identity = file.identity(&self.path)?;
         let length = file.complete_length()?;
@@ -106,13 +108,46 @@ impl FileConversation {
         })
     }
 
+    pub(crate) fn before_open(
+        &self,
+        file: File,
+        metadata: std::fs::Metadata,
+        boundary: HistoryBoundary,
+        known: Option<&FileFacts>,
+        decoder: impl Decoder,
+    ) -> Result<ReadResult, String> {
+        FilePagination(&self.path).before(file, metadata, boundary, known, decoder)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn read(
+        &self,
+        cursor: Option<u64>,
+        known: Option<&FileFacts>,
+        tail_bytes: u64,
+        decoder: impl Decoder,
+    ) -> Result<ReadResult, String> {
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .open(&self.path)
+            .map_err(|error| error.to_string())?;
+        let metadata = file.metadata().map_err(|error| error.to_string())?;
+        self.read_open(file, metadata, cursor, known, tail_bytes, decoder)
+    }
+
+    #[cfg(test)]
     pub(crate) fn before(
         &self,
         boundary: HistoryBoundary,
         known: Option<&FileFacts>,
         decoder: impl Decoder,
     ) -> Result<ReadResult, String> {
-        FilePagination(&self.path).before(boundary, known, decoder)
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .open(&self.path)
+            .map_err(|error| error.to_string())?;
+        let metadata = file.metadata().map_err(|error| error.to_string())?;
+        self.before_open(file, metadata, boundary, known, decoder)
     }
 }
 
@@ -121,11 +156,13 @@ struct FilePagination<'a>(&'a Path);
 impl FilePagination<'_> {
     fn before(
         &self,
+        file: File,
+        metadata: std::fs::Metadata,
         boundary: HistoryBoundary,
         known: Option<&FileFacts>,
         decoder: impl Decoder,
     ) -> Result<ReadResult, String> {
-        let mut file = FileCursor::open(self.0)?;
+        let mut file = FileCursor::from_open(file, metadata);
         let length = file.length;
         let identity = file.identity(self.0)?;
         let prefix = file.read_prefix()?;
@@ -202,15 +239,13 @@ struct FileCursor {
 }
 
 impl FileCursor {
-    fn open(path: &Path) -> Result<Self, String> {
-        let file = Host::open_readonly(path).map_err(|error| error.to_string())?;
-        let metadata = Host::file_metadata(&file).map_err(|error| error.to_string())?;
+    fn from_open(file: File, metadata: std::fs::Metadata) -> Self {
         let length = metadata.len();
-        Ok(Self {
+        Self {
             file,
             metadata,
             length,
-        })
+        }
     }
 
     fn identity(&self, path: &Path) -> Result<String, String> {

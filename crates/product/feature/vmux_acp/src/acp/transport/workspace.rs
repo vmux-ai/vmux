@@ -2,8 +2,6 @@ use std::path::{Path, PathBuf};
 
 use vmux_path::BoundedFile;
 
-use crate::platform::{AcpPlatform, Host};
-
 const MAX_GIT_POINTER_BYTES: u64 = 64 * 1024;
 
 pub(crate) struct WorkspaceProbe<'a>(pub(crate) &'a Path);
@@ -12,7 +10,7 @@ impl WorkspaceProbe<'_> {
     pub(crate) fn git_common_dir(&self) -> Option<PathBuf> {
         for ancestor in self.0.ancestors() {
             let marker = ancestor.join(".git");
-            let Ok(meta) = Host::symlink_metadata(&marker) else {
+            let Ok(meta) = marker.symlink_metadata() else {
                 continue;
             };
             if meta.is_dir() {
@@ -60,7 +58,7 @@ impl WorktreeVerifier<'_> {
         let worktrees_dir = self.current_common.join("worktrees");
         for ancestor in self.target.ancestors() {
             let marker = ancestor.join(".git");
-            let Ok(meta) = Host::symlink_metadata(&marker) else {
+            let Ok(meta) = marker.symlink_metadata() else {
                 continue;
             };
             if meta.is_dir() {

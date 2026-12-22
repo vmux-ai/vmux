@@ -1,6 +1,7 @@
 use std::io;
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::process::Stdio;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -12,7 +13,6 @@ use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 use vmux_api::protocol::AcpProviderSession;
 
 use crate::acp::agent_process::AgentProcess;
-use crate::platform::{AcpPlatform, Host};
 
 const MAX_CATALOG_BYTES: usize = 32 * 1024 * 1024;
 
@@ -174,8 +174,15 @@ impl CatalogRequest {
                 self.cwd.display()
             ));
         }
-        let mut command =
-            Host::build_catalog_command(&self.command, &self.args, self.env, self.cwd);
+        let mut command = tokio::process::Command::new(&self.command);
+        command
+            .args(&self.args)
+            .env_clear()
+            .envs(self.env)
+            .current_dir(self.cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
         let mut process = AgentProcess::spawn(&mut command)
             .map_err(|error| format!("ACP catalog spawn failed: {error}"))?;
         let stdin = process

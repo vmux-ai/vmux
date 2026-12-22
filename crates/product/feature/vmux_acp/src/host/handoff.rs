@@ -1,4 +1,3 @@
-use std::io::Read;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -9,10 +8,10 @@ use vmux_api::protocol::AgentPromptEnvelope;
 use vmux_api::session::Message;
 use vmux_ecs::Operation;
 use vmux_job::{Job, JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_path::BoundedFile;
 use vmux_session::host::{HandoffMessages, ImportedConversation};
 
 use crate::AcpSessionId;
-use crate::platform::{AcpPlatform, Host};
 
 pub(super) struct HandoffPlugin;
 
@@ -119,15 +118,7 @@ impl Job for LoadHandoffJob {
         if vmux_job::BlockingCancellation::canceled() {
             return None;
         }
-        let source = Host::open_regular_readonly(&self.0).ok()?;
-        let mut bytes = Vec::new();
-        source
-            .take(HandoffRecord::LIMIT as u64 + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        if bytes.len() > HandoffRecord::LIMIT {
-            return None;
-        }
+        let bytes = BoundedFile::read_regular(&self.0, HandoffRecord::LIMIT as u64).ok()?;
         HandoffRecord::try_from(bytes.as_slice()).ok()
     }
 }

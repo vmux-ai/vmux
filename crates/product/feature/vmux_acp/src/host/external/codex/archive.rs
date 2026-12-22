@@ -3,9 +3,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::Utc;
+use vmux_job::Job;
 use vmux_session::ArchiveState;
-
-use crate::platform::{AcpPlatform, Host};
 
 #[derive(Debug)]
 pub(crate) struct ArchiveFailure {
@@ -30,14 +29,33 @@ impl ArchiveFailure {
     }
 }
 
-pub(super) struct CodexArchive<'a>(pub(super) &'a Path);
+#[derive(Clone)]
+pub(crate) struct CodexArchiveReadJob(pub(crate) PathBuf);
 
-impl CodexArchive<'_> {
-    pub(super) fn archives(&self) -> Result<Option<HashMap<String, ArchiveState>>, String> {
-        let Some(path) = StateDatabase(self.0).locate()? else {
+impl CodexArchiveReadJob {
+    fn milliseconds(value: i64) -> i64 {
+        if value == 0 || value.abs() >= 10_000_000_000 {
+            value
+        } else {
+            value.saturating_mul(1_000)
+        }
+    }
+}
+
+impl Job for CodexArchiveReadJob {
+    type Output = Result<Option<HashMap<String, ArchiveState>>, String>;
+
+    fn run(self) -> Self::Output {
+        let Some(path) = StateDatabase(&self.0).locate()? else {
             return Ok(None);
         };
-        let connection = Host::open_sqlite(&path, false).map_err(|error| error.to_string())?;
+        let connection = rusqlite::Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
+                | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .map_err(|error| error.to_string())?;
         connection
             .busy_timeout(Duration::from_millis(100))
             .map_err(|error| error.to_string())?;
@@ -67,13 +85,20 @@ impl CodexArchive<'_> {
         }
         Ok(Some(archives))
     }
+}
 
-    pub(super) fn set_archive(
-        &self,
-        sid: &str,
-        archived: bool,
-    ) -> Result<ArchiveState, ArchiveFailure> {
-        let Some(path) = StateDatabase(self.0)
+#[derive(Clone)]
+pub(crate) struct CodexArchiveWriteJob {
+    pub(crate) root: PathBuf,
+    pub(crate) sid: String,
+    pub(crate) archived: bool,
+}
+
+impl Job for CodexArchiveWriteJob {
+    type Output = Result<ArchiveState, ArchiveFailure>;
+
+    fn run(self) -> Self::Output {
+        let Some(path) = StateDatabase(&self.root)
             .locate()
             .map_err(ArchiveFailure::fatal)?
         else {
@@ -81,37 +106,36 @@ impl CodexArchive<'_> {
                 "Codex state database is unavailable".to_string(),
             ));
         };
-        let connection = Host::open_sqlite(&path, true).map_err(ArchiveFailure::sqlite)?;
+        let connection = rusqlite::Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
+                | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
+                | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .map_err(ArchiveFailure::sqlite)?;
         connection
             .busy_timeout(Duration::from_millis(500))
             .map_err(ArchiveFailure::sqlite)?;
         let now = Utc::now().timestamp();
-        let archived_at = archived.then_some(now);
+        let archived_at = self.archived.then_some(now);
         let changed = connection
             .execute(
                 "UPDATE threads SET archived = ?1, archived_at = ?2, updated_at = ?3 WHERE id = ?4",
-                rusqlite::params![archived, archived_at, now, sid],
+                rusqlite::params![self.archived, archived_at, now, self.sid],
             )
             .map_err(ArchiveFailure::sqlite)?;
         if changed != 1 {
             return Err(ArchiveFailure::fatal(format!(
-                "Codex session not found: {sid}"
+                "Codex session not found: {}",
+                self.sid
             )));
         }
-        let now = Self::milliseconds(now);
-        Ok(if archived {
+        let now = CodexArchiveReadJob::milliseconds(now);
+        Ok(if self.archived {
             ArchiveState::Archived(now)
         } else {
             ArchiveState::Active(now)
         })
-    }
-
-    fn milliseconds(value: i64) -> i64 {
-        if value == 0 || value.abs() >= 10_000_000_000 {
-            value
-        } else {
-            value.saturating_mul(1_000)
-        }
     }
 }
 
@@ -119,7 +143,7 @@ struct StateDatabase<'a>(&'a Path);
 
 impl StateDatabase<'_> {
     fn locate(&self) -> Result<Option<PathBuf>, String> {
-        let entries = match Host::read_dir(self.0) {
+        let entries = match self.0.read_dir() {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.to_string()),

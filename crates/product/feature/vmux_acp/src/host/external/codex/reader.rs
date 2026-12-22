@@ -1,10 +1,13 @@
 use std::collections::HashMap;
+use std::fs::{File, Metadata, OpenOptions};
+use std::io;
 use std::path::{Path, PathBuf};
 
+use vmux_job::Job;
 use vmux_session::{ArchiveState, ProviderSession};
 
 use super::CodexConversationDecoder;
-use super::archive::{ArchiveFailure, CodexArchive};
+use super::archive::{ArchiveFailure, CodexArchiveReadJob, CodexArchiveWriteJob};
 use super::rollout::{RolloutLocator, RolloutScanner, SessionIndex};
 use crate::host::external::Reader as ProviderReader;
 use crate::host::external::conversation::{FileConversation, ReadResult};
@@ -34,7 +37,7 @@ impl Reader {
     }
 
     pub(crate) fn archives(&self) -> Result<Option<HashMap<String, ArchiveState>>, String> {
-        CodexArchive(&self.root).archives()
+        CodexArchiveReadJob(self.root.clone()).run()
     }
 
     pub(crate) fn set_archive(
@@ -42,9 +45,61 @@ impl Reader {
         sid: &str,
         archived: bool,
     ) -> Result<ArchiveState, ArchiveFailure> {
-        CodexArchive(&self.root).set_archive(sid, archived)
+        CodexArchiveWriteJob {
+            root: self.root.clone(),
+            sid: sid.to_string(),
+            archived,
+        }
+        .run()
     }
 
+    pub(crate) fn locate_rollout(
+        &self,
+        sid: &str,
+        created_at: i64,
+        open_file: impl Fn(&Path) -> io::Result<File>,
+    ) -> Result<Option<PathBuf>, String> {
+        let locator = RolloutLocator {
+            sessions: &self.sessions,
+        };
+        locator.locate(sid, created_at, open_file)
+    }
+
+    pub(crate) fn conversation_open(
+        path: &Path,
+        file: File,
+        metadata: Metadata,
+        cursor: Option<u64>,
+        known: Option<&vmux_session::history::FileFacts>,
+        tail_bytes: u64,
+    ) -> Result<ReadResult, String> {
+        FileConversation::new(path).read_open(
+            file,
+            metadata,
+            cursor,
+            known,
+            tail_bytes,
+            CodexConversationDecoder,
+        )
+    }
+
+    pub(crate) fn before_open(
+        path: &Path,
+        file: File,
+        metadata: Metadata,
+        boundary: vmux_session::history::Boundary,
+        known: Option<&vmux_session::history::FileFacts>,
+    ) -> Result<ReadResult, String> {
+        FileConversation::new(path).before_open(
+            file,
+            metadata,
+            boundary,
+            known,
+            CodexConversationDecoder,
+        )
+    }
+
+    #[cfg(test)]
     pub(crate) fn conversation(
         &self,
         sid: &str,
@@ -52,10 +107,10 @@ impl Reader {
         cursor: Option<u64>,
         known: Option<&vmux_session::history::FileFacts>,
     ) -> Result<ReadResult, String> {
-        let locator = RolloutLocator {
-            sessions: &self.sessions,
-        };
-        let Some(path) = locator.locate(sid, created_at)? else {
+        let Some(path) = self.locate_rollout(sid, created_at, |path| {
+            OpenOptions::new().read(true).open(path)
+        })?
+        else {
             return Ok(ReadResult {
                 path: None,
                 history: vmux_session::history::Received::messages(Vec::new(), cursor.is_none()),
@@ -67,6 +122,7 @@ impl Reader {
         Self::conversation_file(&path, cursor, known, FileConversation::TAIL_BYTES)
     }
 
+    #[cfg(test)]
     pub(crate) fn conversation_file(
         path: &Path,
         cursor: Option<u64>,
@@ -76,6 +132,7 @@ impl Reader {
         FileConversation::new(path).read(cursor, known, tail_bytes, CodexConversationDecoder)
     }
 
+    #[cfg(test)]
     pub(crate) fn before(
         path: &Path,
         boundary: vmux_session::history::Boundary,
@@ -87,12 +144,17 @@ impl Reader {
 
 impl ProviderReader for Reader {
     fn read(&self) -> Result<Vec<ProviderSession>, String> {
-        let indexed = SessionIndex(&self.index).read()?;
+        let indexed = match OpenOptions::new().read(true).open(&self.index) {
+            Ok(file) => SessionIndex(file).read(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => HashMap::new(),
+            Err(error) => return Err(error.to_string()),
+        };
         let scanner = RolloutScanner {
             sessions: &self.sessions,
             hints: &self.hints,
         };
-        let metadata = scanner.metadata(&indexed)?;
+        let metadata =
+            scanner.metadata(&indexed, |path| OpenOptions::new().read(true).open(path))?;
         let archives = self.archives().ok().flatten();
         let mut sessions = Vec::new();
         for (id, indexed) in indexed {

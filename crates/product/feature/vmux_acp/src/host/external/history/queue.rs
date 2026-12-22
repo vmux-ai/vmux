@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{CreatedAt, EntityTarget, JobWake};
-use vmux_job::BlockingRuntime;
+use vmux_job::{BlockingRuntime, Job};
 use vmux_session::history::{Read as HistoryRead, Versions as HistoryVersions};
 use vmux_session::provider::Entries as ProviderEntries;
 use vmux_session::{
@@ -9,7 +9,7 @@ use vmux_session::{
     TranscriptLoading, Transcripts,
 };
 
-use super::HistoryPhase;
+use super::{ConversationReadJob, HistoryPhase};
 use crate::host::external::state::{
     ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadTask,
     ConversationRefreshRequested, FailedConversationRead, FailedConversationReadRequested,
@@ -95,7 +95,17 @@ fn initial(
         };
         let Some(task) = workers.spawn_long(
             vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
-            move || source.read(&paths, cursor, native, hint, known),
+            move || {
+                ConversationReadJob {
+                    source,
+                    paths,
+                    cursor,
+                    native,
+                    hint,
+                    known,
+                }
+                .run()
+            },
         ) else {
             continue;
         };
@@ -176,7 +186,17 @@ fn failed(
         };
         let Some(task) = workers.spawn_long(
             vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
-            move || source.read(&paths, cursor, native, hint, known),
+            move || {
+                ConversationReadJob {
+                    source,
+                    paths,
+                    cursor,
+                    native,
+                    hint,
+                    known,
+                }
+                .run()
+            },
         ) else {
             commands
                 .entity(session)
@@ -250,7 +270,17 @@ fn refreshes(
         };
         let Some(task) = workers.spawn_long(
             vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
-            move || source.read(&paths, cursor, native, hint, known),
+            move || {
+                ConversationReadJob {
+                    source,
+                    paths,
+                    cursor,
+                    native,
+                    hint,
+                    known,
+                }
+                .run()
+            },
         ) else {
             continue;
         };

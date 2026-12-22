@@ -1,11 +1,13 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::process::Stdio;
 use std::sync::Arc;
 use std::task::Waker;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::{
-    ApplyDeferred, Commands, Component, Entity, IntoScheduleConfigs, Name, Query, Single, SystemSet,
+    ApplyDeferred, Commands, Component, Entity, IntoScheduleConfigs, Name, Query, Single,
+    SystemSet, Without,
 };
 use tokio::runtime::Handle;
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -58,7 +60,12 @@ impl bevy_app::Plugin for AcpRuntimePlugin {
             )
                 .chain(),
         )
-        .add_systems(Update, spawn.in_set(RuntimePhase::Spawn))
+        .add_systems(
+            Update,
+            (retire_stale, ApplyDeferred, spawn)
+                .chain()
+                .in_set(RuntimePhase::Spawn),
+        )
         .add_systems(Update, ApplyDeferred.in_set(RuntimePhase::ApplySpawn))
         .add_systems(Update, ApplyDeferred.in_set(RuntimePhase::ApplyRoute));
     }
@@ -238,9 +245,7 @@ struct AcpSessionAgent(String);
 #[derive(Component)]
 struct AcpSessionClosing;
 
-fn spawn(
-    runtime: Single<&AcpSessionRuntime>,
-    wake: Single<&AcpSessionWake>,
+fn retire_stale(
     sessions: Query<(
         Entity,
         &SessionId,
@@ -248,12 +253,11 @@ fn spawn(
         Option<&AcpStartupFailed>,
         Option<&AcpCloseInput>,
     )>,
-    mut requests: Query<(Entity, &mut SpawnAcpSession)>,
+    requests: Query<&SpawnAcpSession>,
     mut commands: Commands,
 ) {
-    let mut session_ids = HashSet::new();
     for (entity, sid, task, startup_failed, close_input) in &sessions {
-        if requests.iter().any(|(_, request)| request.sid == sid.0)
+        if requests.iter().any(|request| request.sid == sid.0)
             && (startup_failed.is_some() || task.is_finished())
         {
             if let Some(close_input) = close_input {
@@ -263,18 +267,26 @@ fn spawn(
                 .entity(entity)
                 .remove::<SessionId>()
                 .insert(AcpSessionClosing);
-        } else {
-            session_ids.insert(sid.0.clone());
         }
     }
+}
+
+fn spawn(
+    runtime: Single<&AcpSessionRuntime>,
+    wake: Single<&AcpSessionWake>,
+    sessions: Query<&SessionId, Without<AcpSessionClosing>>,
+    mut requests: Query<(Entity, &mut SpawnAcpSession)>,
+    mut commands: Commands,
+) {
+    let mut session_ids: HashSet<String> = sessions.iter().map(|sid| sid.0.clone()).collect();
     for (request_entity, mut request) in &mut requests {
         if !session_ids.contains(&request.sid) {
-            let (prompt_tx, prompt_rx) = mpsc::unbounded_channel();
-            let (approval_tx, approval_rx) = mpsc::unbounded_channel();
-            let (config_tx, config_rx) = mpsc::unbounded_channel();
-            let (auth_tx, auth_rx) = mpsc::unbounded_channel();
-            let (cancel_tx, cancel_rx) = mpsc::unbounded_channel();
-            let (close_tx, close_rx) = mpsc::unbounded_channel();
+            let (prompt_tx, prompts) = mpsc::unbounded_channel();
+            let (approval_tx, approvals) = mpsc::unbounded_channel();
+            let (config_tx, configs) = mpsc::unbounded_channel();
+            let (auth_tx, auths) = mpsc::unbounded_channel();
+            let (cancel_tx, cancels) = mpsc::unbounded_channel();
+            let (close_tx, closes) = mpsc::unbounded_channel();
             let (projection, projection_inboxes) =
                 AcpProjectionSenders::open_with_waker(wake.0.clone());
             let (stream_tx, _) = broadcast::channel(256);
@@ -288,36 +300,57 @@ fn spawn(
                 projection,
             ));
             let replay_pending = request.resume.is_some();
+            let env = std::mem::take(&mut request.env);
+            let mcp_servers = std::mem::take(&mut request.mcp_servers);
+            let profile = mcp_servers.profile.clone().or_else(|| {
+                env.iter()
+                    .rev()
+                    .find(|(key, _)| key == "VMUX_PROFILE")
+                    .map(|(_, value)| value.clone())
+            });
+            let mut launch = tokio::process::Command::new(std::mem::take(&mut request.command));
+            vmux_process::LoginShellEnvironment::apply_isolation(launch.as_std_mut());
+            launch
+                .args(std::mem::take(&mut request.args))
+                .envs(env)
+                .current_dir(&cwd)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            vmux_process::LoginShellEnvironment::protect_isolated_configuration(
+                launch.as_std_mut(),
+            );
+            let inputs = AcpTransportInputs {
+                prompts,
+                approvals,
+                configs,
+                auths,
+                cancels,
+                closes,
+            };
             let task = runtime.0.spawn(
                 AcpTransport {
-                    command: std::mem::take(&mut request.command),
-                    args: std::mem::take(&mut request.args),
-                    env: std::mem::take(&mut request.env),
-                    mcp_servers: std::mem::take(&mut request.mcp_servers),
+                    launch,
+                    profile,
+                    mcp_servers,
                     resume: request.resume.take(),
                     shared: Arc::clone(&shared),
-                    inputs: AcpTransportInputs {
-                        prompts: prompt_rx,
-                        approvals: approval_rx,
-                        configs: config_rx,
-                        auths: auth_rx,
-                        cancels: cancel_rx,
-                        closes: close_rx,
-                    },
+                    inputs,
                 }
                 .run(),
+            );
+            let channels = (
+                AcpPromptInput(prompt_tx),
+                AcpApprovalInput(approval_tx),
+                AcpConfigInput(config_tx),
+                AcpAuthInput(auth_tx),
+                AcpCancelInput(cancel_tx),
+                AcpCloseInput(close_tx),
             );
             commands.spawn((
                 Name::new(format!("ACP session {}", request.sid)),
                 SessionId(request.sid.clone()),
-                (
-                    AcpPromptInput(prompt_tx),
-                    AcpApprovalInput(approval_tx),
-                    AcpConfigInput(config_tx),
-                    AcpAuthInput(auth_tx),
-                    AcpCancelInput(cancel_tx),
-                    AcpCloseInput(close_tx),
-                ),
+                channels,
                 AcpSessionShared(shared),
                 AcpSessionCwd(cwd),
                 AcpProjectionOrder::default(),

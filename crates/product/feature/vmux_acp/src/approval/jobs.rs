@@ -1,15 +1,13 @@
 use std::fs::TryLockError;
-use std::hash::{DefaultHasher, Hasher};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use vmux_ecs::time::Clock;
 use vmux_job::Job;
+use vmux_path::{AtomicFile, BoundedFile, FileLock};
 
-use crate::approval::codec::{Codec, Content, LegacyJson};
-use crate::platform::{AcpPlatform, Host};
+use crate::approval::codec::{Codec, Content};
 
 #[derive(Clone)]
 pub(crate) struct FileJob {
@@ -40,13 +38,12 @@ impl FileJob {
             return Err("approval IO canceled before dispatch".into());
         }
         let parent = self.path.parent().ok_or("approval file has no parent")?;
-        Host::create_dir_all(parent).map_err(|error| error.to_string())?;
         let name = self
             .path
             .file_name()
             .ok_or("approval file has no name")?
             .to_string_lossy();
-        let lock = Host::open_regular_lock(&parent.join(format!(".{name}.lock")))
+        let lock = FileLock::open_regular(parent.join(format!(".{name}.lock")))
             .map_err(|error| error.to_string())?;
         let deadline = deadline.min(Clock::real().now() + Duration::from_secs(2));
         loop {
@@ -65,17 +62,15 @@ impl FileJob {
         if vmux_job::BlockingCancellation::canceled() {
             return Err("approval IO canceled before file access".into());
         }
-        let store = ApprovalFile::new(&self.path);
-        let original = store.read_bytes()?;
-        let fingerprint = original
-            .as_ref()
-            .map(|bytes| ApprovalFile::fingerprint(bytes));
+        let original = BoundedFile::read_optional_regular(&self.path, Codec::LIMIT as u64)
+            .map_err(|error| error.to_string())?;
+        let fingerprint = original.as_deref().map(Codec::fingerprint);
         if let Some(bytes) = &self.bytes {
             if fingerprint != self.expected {
                 return Err("approval file changed before replacement write".into());
             }
-            vmux_path::AtomicFile::write(&self.path, bytes).map_err(|error| error.to_string())?;
-            return Ok(Content::Written(ApprovalFile::fingerprint(bytes)));
+            AtomicFile::write(&self.path, bytes).map_err(|error| error.to_string())?;
+            return Ok(Content::Written(Codec::fingerprint(bytes)));
         }
         if let Some(bytes) = original {
             let records = Vec::from(Codec::try_from(bytes.as_slice())?);
@@ -84,7 +79,7 @@ impl FileJob {
                 fingerprint,
             });
         }
-        if let Some((records, migrated_fingerprint)) = store.try_migrate_legacy()? {
+        if let Some((records, migrated_fingerprint)) = self.try_migrate_legacy()? {
             return Ok(Content::Read {
                 records,
                 fingerprint: migrated_fingerprint,
@@ -95,52 +90,21 @@ impl FileJob {
             fingerprint: None,
         })
     }
-}
-
-impl Job for FileJob {
-    type Output = Result<Content, String>;
-
-    fn run(self) -> Self::Output {
-        self.execute(Clock::real().now() + Duration::from_secs(2))
-    }
-}
-
-struct ApprovalFile<'a>(&'a Path);
-
-impl<'a> ApprovalFile<'a> {
-    fn new(path: &'a Path) -> Self {
-        Self(path)
-    }
-
-    fn read_bytes(&self) -> Result<Option<Vec<u8>>, String> {
-        let source = match Host::open_regular_readonly(self.0) {
-            Ok(source) => source,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.to_string()),
-        };
-        let mut bytes = Vec::new();
-        source
-            .take(Codec::LIMIT as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|error| error.to_string())?;
-        if bytes.len() > Codec::LIMIT {
-            return Err("approval file exceeds the 16 MiB decoder limit".into());
-        }
-        Ok(Some(bytes))
-    }
 
     fn try_migrate_legacy(
         &self,
     ) -> Result<Option<(Vec<(String, String, String)>, Option<u64>)>, String> {
-        if self.0.extension().and_then(|ext| ext.to_str()) != Some("ron") {
+        if self.path.extension().and_then(|ext| ext.to_str()) != Some("ron") {
             return Ok(None);
         }
-        let legacy = self.0.with_extension("json");
-        let Some(bytes) = ApprovalFile::new(&legacy).read_bytes()? else {
+        let legacy = self.path.with_extension("json");
+        let Some(bytes) = BoundedFile::read_optional_regular(&legacy, Codec::LIMIT as u64)
+            .map_err(|error| error.to_string())?
+        else {
             return Ok(None);
         };
-        let records = match Codec::try_from(LegacyJson(&bytes)).map(Vec::from) {
-            Ok(records) => records,
+        let (records, encoded) = match Codec::migrate_legacy_json(&bytes) {
+            Ok(migrated) => migrated,
             Err(error) => {
                 tracing::warn!(
                     "failed to migrate legacy approvals {}: {error}; leaving legacy file untouched",
@@ -149,22 +113,19 @@ impl<'a> ApprovalFile<'a> {
                 return Ok(None);
             }
         };
-        let borrowed: Vec<(&str, &str, &str)> = records
-            .iter()
-            .map(|(agent, scope, tool)| (agent.as_str(), scope.as_str(), tool.as_str()))
-            .collect();
-        let encoded = Vec::try_from(Codec::from(borrowed))?;
-        vmux_path::AtomicFile::write(self.0, &encoded).map_err(|error| error.to_string())?;
+        AtomicFile::write(&self.path, &encoded).map_err(|error| error.to_string())?;
         let mut backup = legacy.as_os_str().to_os_string();
         backup.push(".migrated");
-        let _ = Host::rename(&legacy, Path::new(&backup));
-        Ok(Some((records, Some(Self::fingerprint(&encoded)))))
+        let _ = std::fs::rename(&legacy, Path::new(&backup));
+        Ok(Some((records, Some(Codec::fingerprint(&encoded)))))
     }
+}
 
-    fn fingerprint(bytes: &[u8]) -> u64 {
-        let mut hash = DefaultHasher::new();
-        hash.write(bytes);
-        hash.finish()
+impl Job for FileJob {
+    type Output = Result<Content, String>;
+
+    fn run(self) -> Self::Output {
+        self.execute(Clock::real().now() + Duration::from_secs(2))
     }
 }
 

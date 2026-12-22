@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{CreatedAt, EntityTarget, JobWake};
-use vmux_job::BlockingRuntime;
+use vmux_job::{BlockingRuntime, Job, JobPlugin};
 use vmux_session::history::{
     Prepare as HistoryPrepare, Read as HistoryRead, Ready as HistoryReady,
     Versions as HistoryVersions,
@@ -15,6 +15,7 @@ use vmux_session::{
     Session, SessionDuplicate, SessionId, SnapshotReceived, TranscriptLoading,
 };
 
+pub(super) use self::jobs::{ConversationBeforeJob, ConversationReadJob};
 use super::state::{
     ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadTask,
     ConversationRevision, ConversationSourceScope, ConversationWatchPaths,
@@ -23,35 +24,40 @@ use super::state::{
 use super::{ConversationSource, ExternalPhase};
 
 mod finish;
+mod jobs;
 mod queue;
 
 pub(super) struct HistoryReadPlugin;
 
 impl bevy_app::prelude::Plugin for HistoryReadPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((queue::QueuePlugin, finish::FinishPlugin))
-            .init_resource::<BlockingRuntime>()
-            .add_message::<SnapshotReceived>()
-            .add_message::<ConversationAppendReceived>()
-            .add_message::<vmux_session::OperationReceived>()
-            .configure_sets(
-                Update,
-                (
-                    HistoryPhase::Start,
-                    HistoryPhase::Queue,
-                    HistoryPhase::Finish,
-                )
-                    .chain()
-                    .after(ExternalPhase::RefreshConversations)
-                    .after(HistoryPrepare)
-                    .before(HistoryReady),
+        app.add_plugins((
+            JobPlugin::<(ConversationReadJob, ConversationBeforeJob)>::default(),
+            queue::QueuePlugin,
+            finish::FinishPlugin,
+        ))
+        .init_resource::<BlockingRuntime>()
+        .add_message::<SnapshotReceived>()
+        .add_message::<ConversationAppendReceived>()
+        .add_message::<vmux_session::OperationReceived>()
+        .configure_sets(
+            Update,
+            (
+                HistoryPhase::Start,
+                HistoryPhase::Queue,
+                HistoryPhase::Finish,
             )
-            .add_systems(
-                Update,
-                (reset_source, cancel_pages, start_reads)
-                    .chain()
-                    .in_set(HistoryPhase::Start),
-            );
+                .chain()
+                .after(ExternalPhase::RefreshConversations)
+                .after(HistoryPrepare)
+                .before(HistoryReady),
+        )
+        .add_systems(
+            Update,
+            (reset_source, cancel_pages, start_reads)
+                .chain()
+                .in_set(HistoryPhase::Start),
+        );
     }
 }
 
@@ -204,7 +210,15 @@ fn start_reads(
         let path = file.0.clone();
         let Some(task) = workers.spawn_long(
             vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
-            move || source.before(&path, page.before, &known),
+            move || {
+                ConversationBeforeJob {
+                    source,
+                    path,
+                    boundary: page.before,
+                    known,
+                }
+                .run()
+            },
         ) else {
             vmux_session::history::WindowMut(&mut window).finish(page);
             continue;
