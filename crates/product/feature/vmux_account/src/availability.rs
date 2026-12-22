@@ -1,9 +1,10 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
-use vmux_feature::{Current, Definition, InstallationScope, ReleaseProvider};
+use vmux_feature::{Definition, InstallationScope, ReleaseProvider};
+use vmux_flag::{FlagSet, Flags};
 
-use crate::{CloudAvailable, Connection, Root};
+use crate::{ACCOUNT_CLOUD_FLAG, CloudAvailable, Connection, Root};
 
 pub(crate) struct AvailabilityPlugin;
 
@@ -14,9 +15,16 @@ impl bevy_app::Plugin for AvailabilityPlugin {
                 Update,
                 (evaluate, cancel)
                     .chain()
-                    .after(vmux_feature::Set::Publish)
+                    .after(FlagSet::Evaluate)
                     .before(crate::connection::Flow::Intent),
             );
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<vmux_flag::FlagPlugin>(),
+            "AvailabilityPlugin requires AccountPlugin or vmux_flag::FlagPlugin"
+        );
     }
 }
 
@@ -49,20 +57,21 @@ fn define(
         .flags
         .iter()
         .enumerate()
-        .find(|(_, declaration)| declaration.key == "account.cloud")
+        .find(|(_, declaration)| declaration.key == ACCOUNT_CLOUD_FLAG)
         .expect("Account cloud declaration");
     commands.spawn((
         AccountCloudFlag,
+        crate::flag_registry::BridgedFlag,
         Definition::bundle(provider, source, index, scope, declaration),
     ));
 }
 
 fn evaluate(
-    flags: Query<&Current, With<AccountCloudFlag>>,
+    flags: Flags,
     roots: Query<(Entity, Has<SecureCredentials>, Has<CloudAvailable>), With<Root>>,
     mut commands: Commands,
 ) {
-    let enabled = flags.single().is_ok_and(|current| current.0);
+    let enabled = flags.enabled(ACCOUNT_CLOUD_FLAG);
     for (root, credentials, available) in &roots {
         if enabled && credentials {
             if !available {
@@ -213,5 +222,109 @@ mod tests {
         let mut fixture = Fixture::new(false);
         fixture.decision(1, true);
         assert!(!fixture.available());
+    }
+
+    #[test]
+    fn vmux_flag_overrides_and_rollout_bucketing_drive_cloud_availability_reactively() {
+        let mut fixture = Fixture::new(true);
+        fixture.decision(1, false);
+        assert!(!fixture.available());
+
+        fixture
+            .app
+            .world_mut()
+            .write_message(vmux_flag::SetLocalFlagOverrideRequest {
+                key: vmux_flag::FlagKey::from(ACCOUNT_CLOUD_FLAG),
+                value: vmux_flag::FlagValue::Bool(true),
+            });
+        fixture.app.update();
+        assert!(fixture.available());
+        let connection = fixture
+            .app
+            .world_mut()
+            .spawn((Connection, ChildOf(fixture.root)))
+            .id();
+
+        fixture
+            .app
+            .world_mut()
+            .resource_mut::<vmux_flag::FlagEnvOverrides>()
+            .0
+            .insert(
+                ACCOUNT_CLOUD_FLAG.to_string(),
+                vmux_flag::FlagValue::Bool(false),
+            );
+        fixture.app.update();
+        assert!(!fixture.available());
+        assert!(fixture.app.world().get_entity(connection).is_err());
+
+        fixture
+            .app
+            .world_mut()
+            .resource_mut::<vmux_flag::FlagEnvOverrides>()
+            .0
+            .remove(ACCOUNT_CLOUD_FLAG);
+        fixture.app.update();
+        assert!(fixture.available());
+
+        fixture
+            .app
+            .world_mut()
+            .write_message(vmux_flag::ClearLocalFlagOverrideRequest {
+                key: vmux_flag::FlagKey::from(ACCOUNT_CLOUD_FLAG),
+            });
+        fixture.app.update();
+        assert!(!fixture.available());
+    }
+
+    #[test]
+    fn development_override_bridges_through_vmux_flag_without_clobbering_cloud_decision() {
+        let mut fixture = Fixture::new(true);
+        fixture
+            .app
+            .insert_resource(vmux_feature::OverridePolicy::development());
+        fixture.decision(1, false);
+        assert!(!fixture.available());
+
+        let flag_entity = fixture
+            .app
+            .world_mut()
+            .query_filtered::<Entity, With<AccountCloudFlag>>()
+            .single(fixture.app.world())
+            .unwrap();
+        fixture
+            .app
+            .world_mut()
+            .entity_mut(flag_entity)
+            .insert(vmux_feature::DevelopmentOverride(
+                vmux_feature::flag::Value::Boolean(true),
+            ));
+        fixture.app.update();
+        assert!(fixture.available());
+        assert_eq!(
+            fixture
+                .app
+                .world()
+                .resource::<vmux_flag::FlagLocalOverrides>()
+                .0
+                .get(ACCOUNT_CLOUD_FLAG),
+            Some(&vmux_flag::FlagValue::Bool(true))
+        );
+
+        fixture
+            .app
+            .world_mut()
+            .entity_mut(flag_entity)
+            .remove::<vmux_feature::DevelopmentOverride>();
+        fixture.app.update();
+        assert!(!fixture.available());
+        assert!(
+            !fixture
+                .app
+                .world()
+                .resource::<vmux_flag::FlagLocalOverrides>()
+                .0
+                .contains_key(ACCOUNT_CLOUD_FLAG)
+        );
     }
 }

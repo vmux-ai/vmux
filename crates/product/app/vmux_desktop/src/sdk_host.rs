@@ -36,7 +36,6 @@ impl Plugin for DesktopSdkHostPlugin {
             DisplayPlugin,
             HotkeyPlugin,
             ShellPlugin,
-            FlagPlugin,
             InspectOverlayPlugin,
             WindowStatePlugin,
             WindowFileDropPlugin,
@@ -66,6 +65,13 @@ impl Plugin for DesktopSdkHostPlugin {
                     .after(HotkeySet::Dispatch)
                     .before(InspectOverlaySet::Control),
             ),
+        );
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<FlagPlugin>(),
+            "DesktopSdkHostPlugin requires vmux_flag::FlagPlugin"
         );
     }
 }

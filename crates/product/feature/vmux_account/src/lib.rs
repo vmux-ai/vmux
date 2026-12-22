@@ -7,6 +7,7 @@ pub use connection::{
     Authorization, CancelConnectRequest, CloudAvailable, ConnectRequest, Connection,
     ConnectionError, DisconnectRequest, Disconnecting, Phase, Server,
 };
+pub use flag_registry::{ACCOUNT_CLOUD_FLAG, PROFILE_SYNC_FLAG};
 pub use mutations::{
     Commit, CreateRequest, LinkRequest, MutationCompleted, RenameRequest, SyncRequest,
     WriteCompleted, WriteFailure, WriteRequest,
@@ -38,6 +39,7 @@ mod account;
 mod availability;
 mod catalog;
 mod connection;
+mod flag_registry;
 mod mutations;
 #[cfg(any(feature = "local", feature = "cloud", feature = "feature-flags"))]
 mod platform;

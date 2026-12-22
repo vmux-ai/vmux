@@ -40,7 +40,8 @@ impl bevy_app::Plugin for ReleaseFlagsPlugin {
                 bind_cache
                     .after(vmux_feature::Set::Clock)
                     .after(vmux_api::control::ControlCredentialSet)
-                    .before(vmux_feature::cache::Bind),
+                    .before(vmux_feature::cache::Bind)
+                    .before(crate::flag_registry::ContextSync),
             );
         #[cfg(feature = "cloud")]
         app.add_systems(
@@ -49,6 +50,22 @@ impl bevy_app::Plugin for ReleaseFlagsPlugin {
                 .after(vmux_feature::Set::Clock)
                 .before(vmux_feature::Set::Prepare),
         );
+    }
+
+    fn finish(&self, app: &mut App) {
+        if app.is_plugin_added::<vmux_flag::FlagPlugin>() {
+            app.add_systems(Startup, load_env_overrides.after(Configured));
+        }
+    }
+}
+
+fn load_env_overrides(mut env_overrides: ResMut<vmux_flag::FlagEnvOverrides>) {
+    if let Ok(raw) = std::env::var(vmux_flag::ENV_VAR)
+        && let Ok(overrides) = vmux_flag::FlagEnvOverrides::try_from(raw.as_str())
+    {
+        for (key, value) in overrides.0 {
+            env_overrides.0.entry(key).or_insert(value);
+        }
     }
 }
 

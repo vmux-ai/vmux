@@ -27,6 +27,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["records"] }
+vmux_flag = { version = "=0.0.35", path = "../../../sdk/vmux_flag" }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile" }
 ring = "0.17"

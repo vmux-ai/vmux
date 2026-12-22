@@ -175,10 +175,11 @@ fn define(
         .flags
         .iter()
         .enumerate()
-        .find(|(_, declaration)| declaration.key == "profile.sync")
+        .find(|(_, declaration)| declaration.key == crate::PROFILE_SYNC_FLAG)
         .expect("Profile sync declaration");
     commands.spawn((
         ProfileSyncFlag,
+        crate::flag_registry::BridgedFlag,
         Definition::bundle(provider, source, index, scope, declaration),
     ));
 }

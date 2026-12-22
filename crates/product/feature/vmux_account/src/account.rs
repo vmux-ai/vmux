@@ -7,6 +7,7 @@ pub struct AccountPlugin;
 
 impl bevy_app::Plugin for AccountPlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(crate::flag_registry::FlagRegistryPlugin);
         #[cfg(feature = "cloud")]
         app.add_plugins(vmux_feature::manifest::FeaturePlugin::<crate::Feature>::default());
         app.add_plugins((

@@ -7,7 +7,7 @@ use bevy_ecs::system::SystemParam;
 use uuid::Uuid;
 use vmux_ecs::record::{Deleted, Record};
 use vmux_ecs::{JobWake, Operation, Revision, Uuid as Id};
-use vmux_feature::Current;
+use vmux_flag::{FlagSet, Flags};
 use vmux_job::{JobOwner, JobResult};
 
 use crate::mutations::{RemoteRenameRequest, Target};
@@ -45,6 +45,7 @@ impl bevy_app::Plugin for ProfileSyncPlugin {
                 )
                     .chain()
                     .after(Set::Publish)
+                    .after(FlagSet::Evaluate)
                     .after(vmux_feature::Set::Publish),
             )
             .add_plugins((
@@ -54,6 +55,13 @@ impl bevy_app::Plugin for ProfileSyncPlugin {
                 discovery::DiscoveryPlugin,
                 transfer::TransferPlugin,
             ));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<vmux_flag::FlagPlugin>(),
+            "ProfileSyncPlugin requires AccountPlugin or vmux_flag::FlagPlugin"
+        );
     }
 }
 
@@ -191,7 +199,7 @@ pub(crate) struct Context<'w, 's> {
     >,
     connections: Query<'w, 's, ConnectedContext, With<Connection>>,
     roots: AdmissionRoots<'w, 's>,
-    flags: Query<'w, 's, &'static Current, With<ProfileSyncFlag>>,
+    flags: Flags<'w, 's>,
     profiles: Query<'w, 's, ProfileContext, (With<Profile>, Without<crate::mutations::Proposal>)>,
     dispatches: Query<'w, 's, DispatchContext, With<Outbound>>,
     selections:
@@ -239,30 +247,27 @@ impl Context<'_, '_> {
         for (owner, _, binding, revision) in &self.accounts {
             if owner.parent() == root && crate::BindingState::from(binding).linked {
                 let account = binding.account_id.as_deref()?.parse().ok()?;
-                return Some((
-                    Origin {
-                        server: binding.server.clone(),
-                        account,
-                    },
-                    revision.0,
-                ));
+                let origin = Origin {
+                    server: binding.server.clone(),
+                    account,
+                };
+                return Some((origin, revision.0));
             }
         }
         None
     }
 
     fn scope(&self, root: Entity) -> Option<ExpectedScope> {
-        let (origin, revision) = self.origin(root)?;
-        for (parent, id, _, _) in &self.accounts {
-            if parent.parent() == root {
-                return Some(ExpectedScope {
-                    account_id: id.0.parse().ok()?,
-                    binding_revision: revision,
-                    origin,
-                });
-            }
-        }
-        None
+        let (origin, binding_revision) = self.origin(root)?;
+        let (_, id, _, _) = self
+            .accounts
+            .iter()
+            .find(|(parent, _, _, _)| parent.parent() == root)?;
+        Some(ExpectedScope {
+            account_id: id.0.parse().ok()?,
+            binding_revision,
+            origin,
+        })
     }
 
     pub(crate) fn accepts_scope(&self, root: Entity, scope: &ExpectedScope) -> bool {
@@ -274,24 +279,20 @@ impl Context<'_, '_> {
     }
 
     fn connection(&self, root: Entity) -> Option<(Entity, Origin, u64)> {
-        if !self.roots.contains(root) || !self.flags.single().is_ok_and(|flag| flag.0) {
+        if !self.roots.contains(root) || !self.flags.enabled(crate::PROFILE_SYNC_FLAG) {
             return None;
         }
         let (origin, revision) = self.origin(root)?;
-        for connection in &self.connections {
-            if connection.parent.parent() == root
-                && *connection.phase == Phase::Connected
-                && connection.server.to_string() == origin.server
-                && connection.account.0 == origin.account
+        let connection = self.connections.iter().find(|conn| {
+            conn.parent.parent() == root
+                && *conn.phase == Phase::Connected
+                && conn.server.to_string() == origin.server
+                && conn.account.0 == origin.account
                 && self.accounts.iter().any(|(parent, _, binding, _)| {
-                    parent.parent() == root
-                        && binding.credential_generation == connection.generation.0
+                    parent.parent() == root && binding.credential_generation == conn.generation.0
                 })
-            {
-                return Some((connection.entity, origin, revision));
-            }
-        }
-        None
+        })?;
+        Some((connection.entity, origin, revision))
     }
 
     fn profile(&self, root: Entity, target: Uuid, origin: &Origin) -> Option<(Entity, u64)> {
@@ -300,25 +301,19 @@ impl Context<'_, '_> {
         }) {
             return None;
         }
-        for profile in &self.profiles {
-            if profile.id.0 != target.to_string()
-                || !profile.enabled.is_some_and(|enabled| enabled.0)
-                || !self
+        let target_id = target.to_string();
+        let profile = self.profiles.iter().find(|profile| {
+            profile.id.0 == target_id
+                && profile.enabled.is_some_and(|enabled| enabled.0)
+                && self
                     .accounts
                     .get(profile.owner.0)
                     .is_ok_and(|(parent, _, _, _)| parent.parent() == root)
-            {
-                continue;
-            }
-            if profile.origin == Some(origin) {
-                if profile.deleted {
-                    return None;
-                }
-                return Some((profile.entity, profile.remote.map_or(0, |remote| remote.0)));
-            }
-            return Some((profile.entity, 0));
+        })?;
+        if profile.origin == Some(origin) {
+            return (!profile.deleted).then(|| (profile.entity, profile.remote.map_or(0, |r| r.0)));
         }
-        None
+        Some((profile.entity, 0))
     }
 
     fn replica(
@@ -352,17 +347,16 @@ impl Context<'_, '_> {
         let Ok(pending) = self.dispatches.get(entity) else {
             return false;
         };
-        if !DispatchCheck(&pending).matches(connection, change) {
-            return false;
-        }
         let root = pending.parent.parent();
-        self.connection(root)
-            .is_some_and(|(current, origin, revision)| {
-                current == connection
-                    && origin == *pending.origin
-                    && revision == pending.sent.binding_revision
-                    && self.profile(root, change.id, &origin).is_some()
-            })
+        DispatchCheck(&pending).matches(connection, change)
+            && self
+                .connection(root)
+                .is_some_and(|(current, origin, revision)| {
+                    current == connection
+                        && origin == *pending.origin
+                        && revision == pending.sent.binding_revision
+                        && self.profile(root, change.id, &origin).is_some()
+                })
     }
 }
 
