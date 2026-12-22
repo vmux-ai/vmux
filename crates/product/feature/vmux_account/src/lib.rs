@@ -30,7 +30,7 @@ pub use sync_runtime::{
 };
 
 #[cfg(feature = "cloud")]
-#[vmux_feature::manifest("../feature.ron")]
+#[vmux_feature::manifest("../vmux.ron")]
 pub struct Feature;
 
 mod account;

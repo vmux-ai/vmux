@@ -274,7 +274,7 @@ impl DxPlugin {
 }
 
 #[cfg(feature = "development")]
-#[vmux_feature::manifest("feature.ron")]
+#[vmux_feature::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 #[derive(Component)]

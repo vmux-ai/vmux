@@ -1,13 +1,13 @@
 (
-    settings: Some((
+    settings: (
         defaults: (
-            auto_update: Some(true),
-            update_channel: Some(stable),
-            appearance: Some((
+            auto_update: true,
+            update_channel: stable,
+            appearance: (
                 mode: device,
                 project_icon: marble,
                 locale: "system",
-            )),
+            ),
         ),
         sections: [
             (
@@ -20,10 +20,10 @@
             (
                 id: "appearance",
                 title: "schema-appearance",
-                preview: Some((
+                preview: (
                     demo_slug: "themes-and-profiles",
                     caption_key: "schema-theme-preset-detail",
-                )),
+                ),
                 root_path: "appearance",
                 order: 10,
             ),
@@ -35,9 +35,9 @@
             ),
             (
                 path: "update_channel",
-                label: Some("schema-update-channel"),
-                hint: Some("schema-update-channel-detail"),
-                widget: Some(Select),
+                label: "schema-update-channel",
+                hint: "schema-update-channel-detail",
+                widget: Select,
                 options: [
                     (value: "stable", label: "schema-update-channel-stable"),
                     (value: "preview", label: "schema-update-channel-preview"),
@@ -45,8 +45,8 @@
             ),
             (
                 path: "auto_update",
-                label: Some("schema-auto-update"),
-                hint: Some("schema-auto-update-detail"),
+                label: "schema-auto-update",
+                hint: "schema-auto-update-detail",
             ),
             (
                 path: "appearance",
@@ -54,9 +54,9 @@
             ),
             (
                 path: "appearance.mode",
-                label: Some("schema-mode"),
-                hint: Some("schema-mode-detail"),
-                widget: Some(Select),
+                label: "schema-mode",
+                hint: "schema-mode-detail",
+                widget: Select,
                 options: [
                     (value: "device", label: "schema-system"),
                     (value: "light", label: "schema-light"),
@@ -65,9 +65,9 @@
             ),
             (
                 path: "appearance.preset",
-                label: Some("schema-theme-preset"),
-                hint: Some("schema-theme-preset-detail"),
-                widget: Some(Select),
+                label: "schema-theme-preset",
+                hint: "schema-theme-preset-detail",
+                widget: Select,
                 options: [
                     (value: "default", label: "schema-preset-default"),
                     (value: "paper", label: "schema-preset-paper"),
@@ -79,9 +79,9 @@
             ),
             (
                 path: "appearance.project_icon",
-                label: Some("schema-project-icon"),
-                hint: Some("schema-project-icon-detail"),
-                widget: Some(Select),
+                label: "schema-project-icon",
+                hint: "schema-project-icon-detail",
+                widget: Select,
                 options: [
                     (value: "marble", label: "schema-project-icon-marble"),
                     (value: "pixel", label: "schema-project-icon-pixel"),
@@ -89,23 +89,23 @@
             ),
             (
                 path: "appearance.locale",
-                label: Some("schema-language"),
-                hint: Some("schema-language-detail"),
-                widget: Some(Select),
-                options_source: Some(Locale),
+                label: "schema-language",
+                hint: "schema-language-detail",
+                widget: Select,
+                options_source: Locale,
             ),
         ],
-    )),
+    ),
     pages: [
         (
             url: "vmux://settings/",
             title: "Settings",
             title_message_id: "settings-title",
             keywords: ["preferences", "config"],
-            placement: Some((group: "settings", reuse: Group)),
+            placement: (group: "settings", reuse: Group),
             icon: "Settings",
             command_bar: true,
-            bookmark: Some(150),
+            bookmark: 150,
             permissions: [
                 "PageAddressPublish",
                 "PageAddressRequest",
@@ -128,19 +128,19 @@
             (
                 name: "get_settings",
                 description: "Return the full vmux settings as a JSON snapshot.",
-                group: Some("settings"),
+                group: "settings",
                 input_schema: (type: Object),
             ),
             (
                 name: "update_settings",
                 description: "Update one vmux setting by dot path. Use get_settings to discover available paths and current values. Nested arrays use bracket indexing such as terminal.themes[0].font_size.",
-                group: Some("settings"),
+                group: "settings",
                 input_schema: (
                     type: Object,
                     required: ["path", "value"],
                     properties: {
                         "path": (type: String),
-                        "value": (description: Some("JSON-compatible setting value.")),
+                        "value": (description: "JSON-compatible setting value."),
                     },
                 ),
             ),
@@ -170,41 +170,41 @@
             ],
         ),
     ],
-    cli: Some((
+    cli: (
         commands: [
             (
                 id: "agent.settings",
                 name: "settings",
-                about: Some("Read and update Vmux settings"),
+                about: "Read and update Vmux settings",
                 subcommand_required: true,
                 arguments: [
-                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
-                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
-                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                    (id: "json", long: "json", flag: true, global: true, help: "Output machine-readable JSON"),
+                    (id: "anchor", long: "anchor", value_name: "PROCESS_ID", global: true, help: "Agent anchor process ID (defaults to VMUX_ANCHOR)"),
+                    (id: "profile", long: "profile", value_name: "PROFILE", global: true, help: "Vmux profile name (defaults to VMUX_PROFILE)"),
                 ],
                 commands: [
                     (
                         id: "agent.settings.get",
                         name: "get",
-                        about: Some("Get all settings or one dot-path value"),
-                        tool: Some("get_settings"),
+                        about: "Get all settings or one dot-path value",
+                        tool: "get_settings",
                         arguments: [
-                            (id: "path", index: Some(1), value_name: Some("PATH"), transform: Omit),
+                            (id: "path", index: 1, value_name: "PATH", transform: Omit),
                         ],
                     ),
                     (
                         id: "agent.settings.set",
                         name: "set",
-                        about: Some("Update one setting by dot path"),
-                        tool: Some("update_settings"),
+                        about: "Update one setting by dot path",
+                        tool: "update_settings",
                         arguments: [
-                            (id: "path", index: Some(1), required: true, value_name: Some("PATH")),
-                            (id: "value", index: Some(2), required: true, allow_hyphen_values: true, value_name: Some("VALUE"), transform: JsonOrString),
-                            (id: "string", long: Some("string"), flag: true, help: Some("Treat VALUE as a raw string instead of JSON"), transform: RawStringFlag),
+                            (id: "path", index: 1, required: true, value_name: "PATH"),
+                            (id: "value", index: 2, required: true, allow_hyphen_values: true, value_name: "VALUE", transform: JsonOrString),
+                            (id: "string", long: "string", flag: true, help: "Treat VALUE as a raw string instead of JSON", transform: RawStringFlag),
                         ],
                     ),
                 ],
             ),
         ],
-    )),
+    ),
 )

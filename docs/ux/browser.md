@@ -17,7 +17,7 @@ Vmux includes a native **Chromium browser** integrated directly into its split-p
 
 ## Address-Bar Agent Toolbar
 
-- Built-in toolbar menu next to the Bookmark button exposes one-click `feature.ron` page workflows (such as `/note`) with selectable tool permissions.
+- Built-in toolbar menu next to the Bookmark button exposes one-click `vmux.ron` page workflows (such as `/note`) with selectable tool permissions.
 - Page workflows can run against the active page and write structured outputs straight into [Knowledge](knowledge.md).
 
 ## Web vs. Native Vmux Pages

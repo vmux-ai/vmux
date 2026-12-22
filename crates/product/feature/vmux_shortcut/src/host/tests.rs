@@ -46,7 +46,7 @@ struct LayoutCommandFixture;
 
 impl LayoutCommandFixture {
     fn definitions(panes: bool, tabs: bool) -> Vec<CommandDefinition> {
-        FeatureManifest::parse(include_str!("../../../vmux_layout/src/feature.ron"))
+        FeatureManifest::parse(include_str!("../../../vmux_layout/src/vmux.ron"))
             .commands
             .iter()
             .cloned()

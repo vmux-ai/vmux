@@ -33,7 +33,7 @@ Enable capabilities on `vmux_sdk` (`MIT OR Apache-2.0`) for standalone external 
 | `#[menu(...)]` / `#[vmux_sdk::menu::menu]` | Generates declarative menu bar / submenu / accelerator definitions for `MenuActionPlugin`. |
 | `#[store(track; ...)]` / `#[vmux_ecs::store(track; ...)]` | Declares a persisted store schema and change-tracking observers for `AutoSavePlugin`. |
 | `#[channels]` / `#[vmux_ecs::channels]` | Eliminates boilerplate when draining multiple `AsyncChannelPlugin` streams. |
-| `#[vmux_feature::manifest("feature.ron")]` | Declares a compiled feature manifest source and registration helpers. |
+| `#[vmux_feature::manifest("vmux.ron")]` | Declares a compiled feature manifest source and registration helpers. |
 | `#[vmux_macro::app_plugin]` | Composes Cargo-feature-gated plugin graphs with transitive dependency resolution. |
 
 ## Platform support matrix

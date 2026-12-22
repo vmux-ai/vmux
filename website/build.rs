@@ -126,8 +126,8 @@ fn walk_feature_rons(dir: &Path, out: &mut Vec<(String, PathBuf)>) {
         if path.file_name().and_then(|n| n.to_str()) == Some("target") {
             continue;
         }
-        let manifest = path.join("src/feature.ron");
-        let root_manifest = path.join("feature.ron");
+        let manifest = path.join("src/vmux.ron");
+        let root_manifest = path.join("vmux.ron");
         let chosen = if manifest.is_file() {
             Some(manifest)
         } else if root_manifest.is_file() {

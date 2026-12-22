@@ -1,0 +1,103 @@
+(
+    cli: (
+        commands: [
+            (
+                id: "service",
+                name: "service",
+                about: "Manage the vmux background service",
+                subcommand_required: true,
+                commands: [
+                    (id: "service.status", name: "status"),
+                    (id: "service.start", name: "start"),
+                    (id: "service.stop", name: "stop"),
+                    (id: "service.restart", name: "restart"),
+                    (
+                        id: "service.logs",
+                        name: "logs",
+                        arguments: [
+                            (id: "follow", long: "follow", short: 'f', flag: true),
+                        ],
+                    ),
+                    (id: "service.install", name: "install"),
+                    (id: "service.uninstall", name: "uninstall"),
+                ],
+            ),
+            (
+                id: "remote.pair",
+                name: "remote",
+                about: "Manage remote access",
+                arguments: [
+                    (id: "reset", long: "reset", flag: true),
+                ],
+                commands: [
+                    (id: "remote.list", name: "list"),
+                    (
+                        id: "remote.revoke",
+                        name: "revoke",
+                        arguments: [
+                            (id: "client_id", index: 1, required: true, value_name: "CLIENT_ID"),
+                        ],
+                    ),
+                ],
+            ),
+            (
+                id: "agent.session",
+                name: "session",
+                about: "Manage headless vmux_service daemon sessions",
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: "json", flag: true, global: true, help: "Output machine-readable JSON"),
+                    (id: "profile", long: "profile", value_name: "PROFILE", global: true, help: "Vmux profile name (defaults to VMUX_PROFILE)"),
+                ],
+                commands: [
+                    (
+                        id: "agent.session.ls",
+                        name: "ls",
+                        about: "List live daemon sessions",
+                    ),
+                    (
+                        id: "agent.session.new",
+                        name: "new",
+                        about: "Create a new detached daemon session",
+                        arguments: [
+                            (id: "name", long: "name", short: 's', value_name: "NAME"),
+                            (id: "dir", long: "dir", short: 'c', value_name: "DIR"),
+                            (id: "detached", long: "detached", short: 'd', flag: true, arg_type: Flag),
+                            (id: "cols", long: "cols", arg_type: Uint, value_name: "COLS"),
+                            (id: "rows", long: "rows", arg_type: Uint, value_name: "ROWS"),
+                            (id: "command", index: 1, multiple: true, allow_hyphen_values: true, value_name: "COMMAND"),
+                        ],
+                    ),
+                    (
+                        id: "agent.session.attach",
+                        name: "attach",
+                        about: "Attach interactively to a live daemon session",
+                        arguments: [
+                            (id: "target_pos", index: 1, value_name: "TARGET"),
+                            (id: "target", long: "target", short: 't', value_name: "TARGET"),
+                        ],
+                    ),
+                    (
+                        id: "agent.session.kill",
+                        name: "kill",
+                        about: "Terminate a live daemon session",
+                        arguments: [
+                            (id: "target_pos", index: 1, value_name: "TARGET"),
+                            (id: "target", long: "target", short: 't', value_name: "TARGET"),
+                            (id: "all", long: "all", short: 'a', flag: true, arg_type: Flag),
+                        ],
+                    ),
+                    (
+                        id: "agent.session.has",
+                        name: "has",
+                        about: "Check whether a daemon session exists (exit 0 if found, 1 otherwise)",
+                        arguments: [
+                            (id: "target_pos", index: 1, value_name: "TARGET"),
+                            (id: "target", long: "target", short: 't', value_name: "TARGET"),
+                        ],
+                    ),
+                ],
+            ),
+        ],
+    ),
+)

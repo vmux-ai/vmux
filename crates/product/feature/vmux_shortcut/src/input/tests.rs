@@ -23,8 +23,8 @@ impl ShortcutFixture {
         ))
         .insert_resource(ButtonInput::<KeyCode>::default());
         for source in [
-            include_str!("../../../vmux_layout/src/feature.ron"),
-            include_str!("../../../vmux_space/src/feature.ron"),
+            include_str!("../../../vmux_layout/src/vmux.ron"),
+            include_str!("../../../vmux_space/src/vmux.ron"),
         ] {
             app.world_mut().spawn(FeatureManifest::parse(source));
         }

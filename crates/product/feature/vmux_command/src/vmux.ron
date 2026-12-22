@@ -3,7 +3,7 @@
             (
                 name: "open_command_bar",
                 description: "Open the Vmux command bar.",
-                group: Some("command"),
+                group: "command",
                 input_schema: (
                     type: Object,
                     properties: {
@@ -15,7 +15,7 @@
                 name: "notify",
                 description: "Notify the user that the agent needs attention. Optional title and body customize the message.",
                 disclosure: eager,
-                group: Some("command"),
+                group: "command",
                 input_schema: (
                     type: Object,
                     properties: {
@@ -30,35 +30,35 @@
                 id: "command_bar_open",
                 label: "Command Bar",
                 group: "Command Bar",
-                accelerator: Some("super+k"),
+                accelerator: "super+k",
                 shortcuts: [
                     (shortcut: Direct("Super+k"), when: None),
                     (shortcut: Direct("Super+p"), when: None),
                 ],
-                mcp: Some((description: "Command Bar")),
+                mcp: (description: "Command Bar"),
             ),
             (
                 id: "command_bar_edit_page",
                 label: "Edit Page",
                 group: "Command Bar",
-                accelerator: Some("super+l"),
+                accelerator: "super+l",
                 shortcuts: [(shortcut: Direct("Super+l"), when: None)],
-                mcp: Some((description: "Edit Page")),
+                mcp: (description: "Edit Page"),
             ),
             (
                 id: "command_bar_open_path",
                 label: "Path Navigator",
                 group: "Command Bar",
-                accelerator: Some("super+/"),
+                accelerator: "super+/",
                 shortcuts: [(shortcut: Direct("Super+/"), when: None)],
-                mcp: Some((description: "Path Navigator")),
+                mcp: (description: "Path Navigator"),
             ),
             (
                 id: "command_bar_open_commands",
                 label: "Commands",
                 group: "Command Bar",
                 shortcuts: [(shortcut: Direct(">"), when: None)],
-                mcp: Some((description: "Commands")),
+                mcp: (description: "Commands"),
             ),
             (
                 id: "command_bar_next",
@@ -66,9 +66,9 @@
                 group: "Command Bar",
                 hidden: true,
                 shortcuts: [
-                    (shortcut: Direct("ArrowDown"), when: Some("command-bar && !command-bar.menu && !command-bar.media")),
-                    (shortcut: Direct("Ctrl+n"), when: Some("command-bar && !command-bar.menu && !command-bar.media")),
-                    (shortcut: Direct("Ctrl+j"), when: Some("command-bar && !command-bar.menu && !command-bar.media")),
+                    (shortcut: Direct("ArrowDown"), when: "command-bar && !command-bar.menu && !command-bar.media"),
+                    (shortcut: Direct("Ctrl+n"), when: "command-bar && !command-bar.menu && !command-bar.media"),
+                    (shortcut: Direct("Ctrl+j"), when: "command-bar && !command-bar.menu && !command-bar.media"),
                 ],
             ),
             (
@@ -77,9 +77,9 @@
                 group: "Command Bar",
                 hidden: true,
                 shortcuts: [
-                    (shortcut: Direct("ArrowUp"), when: Some("command-bar && !command-bar.menu && !command-bar.media")),
-                    (shortcut: Direct("Ctrl+p"), when: Some("command-bar && !command-bar.menu && !command-bar.media")),
-                    (shortcut: Direct("Ctrl+k"), when: Some("command-bar && !command-bar.menu && !command-bar.media")),
+                    (shortcut: Direct("ArrowUp"), when: "command-bar && !command-bar.menu && !command-bar.media"),
+                    (shortcut: Direct("Ctrl+p"), when: "command-bar && !command-bar.menu && !command-bar.media"),
+                    (shortcut: Direct("Ctrl+k"), when: "command-bar && !command-bar.menu && !command-bar.media"),
                 ],
             ),
             (
@@ -87,63 +87,63 @@
                 label: "Move to Beginning",
                 group: "Command Bar",
                 hidden: true,
-                shortcuts: [(shortcut: Direct("Ctrl+a"), when: Some("command-bar"))],
+                shortcuts: [(shortcut: Direct("Ctrl+a"), when: "command-bar")],
             ),
             (
                 id: "command_bar_end",
                 label: "Move to End",
                 group: "Command Bar",
                 hidden: true,
-                shortcuts: [(shortcut: Direct("Ctrl+e"), when: Some("command-bar"))],
+                shortcuts: [(shortcut: Direct("Ctrl+e"), when: "command-bar")],
             ),
             (
                 id: "command_bar_forward",
                 label: "Move Forward",
                 group: "Command Bar",
                 hidden: true,
-                shortcuts: [(shortcut: Direct("Ctrl+f"), when: Some("command-bar"))],
+                shortcuts: [(shortcut: Direct("Ctrl+f"), when: "command-bar")],
             ),
             (
                 id: "command_bar_back",
                 label: "Move Back",
                 group: "Command Bar",
                 hidden: true,
-                shortcuts: [(shortcut: Direct("Ctrl+b"), when: Some("command-bar"))],
+                shortcuts: [(shortcut: Direct("Ctrl+b"), when: "command-bar")],
             ),
             (
                 id: "command_bar_delete",
                 label: "Delete Forward",
                 group: "Command Bar",
                 hidden: true,
-                shortcuts: [(shortcut: Direct("Ctrl+d"), when: Some("command-bar"))],
+                shortcuts: [(shortcut: Direct("Ctrl+d"), when: "command-bar")],
             ),
             (
                 id: "command_bar_backspace",
                 label: "Delete Backward",
                 group: "Command Bar",
                 hidden: true,
-                shortcuts: [(shortcut: Direct("Ctrl+h"), when: Some("command-bar"))],
+                shortcuts: [(shortcut: Direct("Ctrl+h"), when: "command-bar")],
             ),
             (
                 id: "command_bar_delete_word",
                 label: "Delete Word",
                 group: "Command Bar",
                 hidden: true,
-                shortcuts: [(shortcut: Direct("Ctrl+w"), when: Some("command-bar"))],
+                shortcuts: [(shortcut: Direct("Ctrl+w"), when: "command-bar")],
             ),
             (
                 id: "command_bar_delete_to_beginning",
                 label: "Delete to Beginning",
                 group: "Command Bar",
                 hidden: true,
-                shortcuts: [(shortcut: Direct("Ctrl+u"), when: Some("command-bar"))],
+                shortcuts: [(shortcut: Direct("Ctrl+u"), when: "command-bar")],
             ),
             (
                 id: "command_bar_complete",
                 label: "Accept Completion",
                 group: "Command Bar",
                 hidden: true,
-                shortcuts: [(shortcut: Direct("Tab"), when: Some("command-bar"))],
+                shortcuts: [(shortcut: Direct("Tab"), when: "command-bar")],
             ),
             (
                 id: "command_bar_dismiss",
@@ -151,8 +151,8 @@
                 group: "Command Bar",
                 hidden: true,
                 shortcuts: [
-                    (shortcut: Direct("Escape"), when: Some("command-bar && !command-bar.menu && !command-bar.media")),
-                    (shortcut: Direct("Ctrl+c"), when: Some("command-bar && !command-bar.menu && !command-bar.media")),
+                    (shortcut: Direct("Escape"), when: "command-bar && !command-bar.menu && !command-bar.media"),
+                    (shortcut: Direct("Ctrl+c"), when: "command-bar && !command-bar.menu && !command-bar.media"),
                 ],
             ),
             (
@@ -160,7 +160,7 @@
                 label: "Submit Command Bar",
                 group: "Command Bar",
                 hidden: true,
-                shortcuts: [(shortcut: Direct("Enter"), when: Some("command-bar && !command-bar.menu && !command-bar.media"))],
+                shortcuts: [(shortcut: Direct("Enter"), when: "command-bar && !command-bar.menu && !command-bar.media")],
             ),
             (
                 id: "command_bar_menu_next",
@@ -168,9 +168,9 @@
                 group: "Command Bar",
                 hidden: true,
                 shortcuts: [
-                    (shortcut: Direct("ArrowDown"), when: Some("command-bar.menu")),
-                    (shortcut: Direct("Ctrl+n"), when: Some("command-bar.menu")),
-                    (shortcut: Direct("Ctrl+j"), when: Some("command-bar.menu")),
+                    (shortcut: Direct("ArrowDown"), when: "command-bar.menu"),
+                    (shortcut: Direct("Ctrl+n"), when: "command-bar.menu"),
+                    (shortcut: Direct("Ctrl+j"), when: "command-bar.menu"),
                 ],
             ),
             (
@@ -179,9 +179,9 @@
                 group: "Command Bar",
                 hidden: true,
                 shortcuts: [
-                    (shortcut: Direct("ArrowUp"), when: Some("command-bar.menu")),
-                    (shortcut: Direct("Ctrl+p"), when: Some("command-bar.menu")),
-                    (shortcut: Direct("Ctrl+k"), when: Some("command-bar.menu")),
+                    (shortcut: Direct("ArrowUp"), when: "command-bar.menu"),
+                    (shortcut: Direct("Ctrl+p"), when: "command-bar.menu"),
+                    (shortcut: Direct("Ctrl+k"), when: "command-bar.menu"),
                 ],
             ),
             (
@@ -189,7 +189,7 @@
                 label: "Choose Command Bar Menu Option",
                 group: "Command Bar",
                 hidden: true,
-                shortcuts: [(shortcut: Direct("Enter"), when: Some("command-bar.menu"))],
+                shortcuts: [(shortcut: Direct("Enter"), when: "command-bar.menu")],
             ),
             (
                 id: "command_bar_menu_dismiss",
@@ -197,8 +197,8 @@
                 group: "Command Bar",
                 hidden: true,
                 shortcuts: [
-                    (shortcut: Direct("Escape"), when: Some("command-bar.menu")),
-                    (shortcut: Direct("Ctrl+c"), when: Some("command-bar.menu")),
+                    (shortcut: Direct("Escape"), when: "command-bar.menu"),
+                    (shortcut: Direct("Ctrl+c"), when: "command-bar.menu"),
                 ],
             ),
             (
@@ -207,9 +207,9 @@
                 group: "Command Bar",
                 hidden: true,
                 shortcuts: [
-                    (shortcut: Direct("ArrowDown"), when: Some("command-bar.media")),
-                    (shortcut: Direct("Ctrl+n"), when: Some("command-bar.media")),
-                    (shortcut: Direct("Ctrl+j"), when: Some("command-bar.media")),
+                    (shortcut: Direct("ArrowDown"), when: "command-bar.media"),
+                    (shortcut: Direct("Ctrl+n"), when: "command-bar.media"),
+                    (shortcut: Direct("Ctrl+j"), when: "command-bar.media"),
                 ],
             ),
             (
@@ -218,9 +218,9 @@
                 group: "Command Bar",
                 hidden: true,
                 shortcuts: [
-                    (shortcut: Direct("ArrowUp"), when: Some("command-bar.media")),
-                    (shortcut: Direct("Ctrl+p"), when: Some("command-bar.media")),
-                    (shortcut: Direct("Ctrl+k"), when: Some("command-bar.media")),
+                    (shortcut: Direct("ArrowUp"), when: "command-bar.media"),
+                    (shortcut: Direct("Ctrl+p"), when: "command-bar.media"),
+                    (shortcut: Direct("Ctrl+k"), when: "command-bar.media"),
                 ],
             ),
             (
@@ -228,7 +228,7 @@
                 label: "Choose Command Bar Media Option",
                 group: "Command Bar",
                 hidden: true,
-                shortcuts: [(shortcut: Direct("Enter"), when: Some("command-bar.media"))],
+                shortcuts: [(shortcut: Direct("Enter"), when: "command-bar.media")],
             ),
             (
                 id: "command_bar_media_dismiss",
@@ -236,8 +236,8 @@
                 group: "Command Bar",
                 hidden: true,
                 shortcuts: [
-                    (shortcut: Direct("Escape"), when: Some("command-bar.media")),
-                    (shortcut: Direct("Ctrl+c"), when: Some("command-bar.media")),
+                    (shortcut: Direct("Escape"), when: "command-bar.media"),
+                    (shortcut: Direct("Ctrl+c"), when: "command-bar.media"),
                 ],
             ),
     ],
@@ -257,40 +257,40 @@
             ],
         ),
     ],
-    cli: Some((
+    cli: (
         commands: [
             (
                 id: "agent.ui",
                 name: "ui",
-                about: Some("List or invoke Vmux UI commands"),
+                about: "List or invoke Vmux UI commands",
                 arguments: [
-                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
-                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
-                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
-                    (id: "command_id", index: Some(1), value_name: Some("COMMAND_ID")),
-                    (id: "args", long: Some("args"), value_name: Some("JSON")),
+                    (id: "json", long: "json", flag: true, global: true, help: "Output machine-readable JSON"),
+                    (id: "anchor", long: "anchor", value_name: "PROCESS_ID", global: true, help: "Agent anchor process ID (defaults to VMUX_ANCHOR)"),
+                    (id: "profile", long: "profile", value_name: "PROFILE", global: true, help: "Vmux profile name (defaults to VMUX_PROFILE)"),
+                    (id: "command_id", index: 1, value_name: "COMMAND_ID"),
+                    (id: "args", long: "args", value_name: "JSON"),
                 ],
                 commands: [
                     (
                         id: "agent.ui.list",
                         name: "list",
-                        about: Some("List available Vmux UI command IDs"),
+                        about: "List available Vmux UI command IDs",
                     ),
                 ],
             ),
             (
                 id: "agent.notify",
                 name: "notify",
-                about: Some("Notify the user that the agent needs attention"),
-                tool: Some("notify"),
+                about: "Notify the user that the agent needs attention",
+                tool: "notify",
                 arguments: [
-                    (id: "json", long: Some("json"), flag: true, help: Some("Output machine-readable JSON")),
-                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
-                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
-                    (id: "title", long: Some("title"), short: Some('t'), value_name: Some("TITLE")),
-                    (id: "body", long: Some("body"), short: Some('b'), value_name: Some("BODY")),
+                    (id: "json", long: "json", flag: true, help: "Output machine-readable JSON"),
+                    (id: "anchor", long: "anchor", value_name: "PROCESS_ID", help: "Agent anchor process ID (defaults to VMUX_ANCHOR)"),
+                    (id: "profile", long: "profile", value_name: "PROFILE", help: "Vmux profile name (defaults to VMUX_PROFILE)"),
+                    (id: "title", long: "title", short: 't', value_name: "TITLE"),
+                    (id: "body", long: "body", short: 'b', value_name: "BODY"),
                 ],
             ),
         ],
-    )),
+    ),
 )

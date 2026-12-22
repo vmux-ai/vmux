@@ -6,13 +6,13 @@
             title: "Git",
             title_message_id: "git-title",
             keywords: ["repository", "changes", "commit", "branch", "source control"],
-            placement: Some((
+            placement: (
                 group: "git",
                 reuse: Group,
-            )),
+            ),
             icon: "GitBranch",
             command_bar: true,
-            bookmark: Some(40),
+            bookmark: 40,
             permissions: [
                 "PageAddressPublish",
                 "PageAddressRequest",

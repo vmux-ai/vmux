@@ -1,18 +1,18 @@
 (
-    settings: Some((
+    settings: (
         defaults: (
-            layout: Some((
+            layout: (
                 window: (padding: 8.0),
-            )),
+            ),
         ),
         sections: [(
             id: "layout",
             title: "schema-layout",
-            description: Some("schema-layout-detail"),
-            preview: Some((
+            description: "schema-layout-detail",
+            preview: (
                 demo_slug: "layout",
                 caption_key: "schema-layout-detail",
-            )),
+            ),
             root_path: "layout",
             order: 20,
         )],
@@ -21,42 +21,42 @@
                 path: "layout",
                 order: ["radius", "window", "pane", "side_sheet", "focus_ring"],
             ),
-            (path: "layout.radius", label: Some("schema-radius")),
+            (path: "layout.radius", label: "schema-radius"),
             (
                 path: "layout.window",
-                label: Some("schema-window"),
+                label: "schema-window",
                 order: ["padding"],
             ),
-            (path: "layout.window.padding", label: Some("schema-padding")),
+            (path: "layout.window.padding", label: "schema-padding"),
             (
                 path: "layout.pane",
-                label: Some("schema-pane"),
+                label: "schema-pane",
                 order: ["gap", "focus_follows_mouse"],
             ),
-            (path: "layout.pane.gap", label: Some("schema-gap")),
-            (path: "layout.pane.focus_follows_mouse", label: Some("schema-focus-follows-mouse")),
+            (path: "layout.pane.gap", label: "schema-gap"),
+            (path: "layout.pane.focus_follows_mouse", label: "schema-focus-follows-mouse"),
             (
                 path: "layout.side_sheet",
-                label: Some("schema-side-sheet"),
+                label: "schema-side-sheet",
                 order: ["width"],
             ),
-            (path: "layout.side_sheet.width", label: Some("schema-width")),
+            (path: "layout.side_sheet.width", label: "schema-width"),
             (
                 path: "layout.focus_ring",
-                label: Some("schema-focus-ring"),
+                label: "schema-focus-ring",
                 order: ["width", "color"],
             ),
-            (path: "layout.focus_ring.width", label: Some("schema-width")),
+            (path: "layout.focus_ring.width", label: "schema-width"),
             (
                 path: "layout.focus_ring.color",
-                label: Some("schema-color"),
+                label: "schema-color",
                 order: ["r", "g", "b"],
             ),
-            (path: "layout.focus_ring.color.r", label: Some("schema-red")),
-            (path: "layout.focus_ring.color.g", label: Some("schema-green")),
-            (path: "layout.focus_ring.color.b", label: Some("schema-blue")),
+            (path: "layout.focus_ring.color.r", label: "schema-red"),
+            (path: "layout.focus_ring.color.g", label: "schema-green"),
+            (path: "layout.focus_ring.color.b", label: "schema-blue"),
         ],
-    )),
+    ),
     pages: [
         (
             url: "vmux://layout/",
@@ -233,7 +233,7 @@
             (
                 name: "open_page",
                 description: r#"Open a page using the placement policy declared by its feature. Omit `direction` to allow feature-defined reuse, grouping, and split preferences. direction overrides that policy with a forced adjacent open: right|left|top|bottom. focus defaults false."#,
-                group: Some("layout"),
+                group: "layout",
                 input_schema: (
                     type: Object,
                     required: ["url"],
@@ -248,7 +248,7 @@
             (
                 name: "read_layout",
                 description: r#"Returns the full vmux layout (tabs, recursive pane tree, focused). Call this FIRST before update_layout - you need the current tree (with ids) to construct a valid update. Useful for: answering questions about what's open; finding the focused tab/pane/stack; reading a stack's url/kind so you can duplicate it elsewhere. Terminal stacks appear as stacks with kind="terminal"; browser stacks use kind="browser"."#,
-                group: Some("layout"),
+                group: "layout",
                 input_schema: (
                     type: Object,
                     properties: {
@@ -277,7 +277,7 @@
         Atomicity: all changes apply as one transaction. If validation fails (duplicate ids, malformed payload), nothing is applied.
         
         Identifiers use kind:value format (tab:N, pane:N, split:N, stack:N). Omit id to create a new node; a new stack needs a URL handled by a registered feature, a new pane needs at least one stack, and a new tab needs a name."#,
-                group: Some("layout"),
+                group: "layout",
                 input_schema: (
                     type: Object,
                     required: ["tabs", "focused"],
@@ -288,11 +288,11 @@
                             properties: {
                                 "id": (
                                     type: String,
-                                    description: Some("tab:<id>; omit to create"),
+                                    description: "tab:<id>; omit to create",
                                 ),
                                 "name": (type: String),
                                 "is_active": (type: Boolean),
-                                "root": (reference: Some("#/$defs/LayoutNode")),
+                                "root": (reference: "#/$defs/LayoutNode"),
                             },
                         ),
                         "LayoutNode": (
@@ -301,10 +301,10 @@
                                     type: Object,
                                     required: ["kind", "direction", "children"],
                                     properties: {
-                                        "kind": (constant: Some("split")),
+                                        "kind": (constant: "split"),
                                         "id": (
                                             type: String,
-                                            description: Some("split:<id>; omit to create"),
+                                            description: "split:<id>; omit to create",
                                         ),
                                         "direction": (type: String, values: ["row", "column"]),
                                         "flex_weights": (
@@ -314,7 +314,7 @@
                                         "children": (
                                             type: Array,
                                             items: (
-                                                reference: Some("#/$defs/LayoutNode"),
+                                                reference: "#/$defs/LayoutNode",
                                             ),
                                         ),
                                     },
@@ -323,16 +323,16 @@
                                     type: Object,
                                     required: ["kind"],
                                     properties: {
-                                        "kind": (constant: Some("pane")),
+                                        "kind": (constant: "pane"),
                                         "id": (
                                             type: String,
-                                            description: Some("pane:<id>; omit to create"),
+                                            description: "pane:<id>; omit to create",
                                         ),
                                         "is_zoomed": (type: Boolean),
                                         "stacks": (
                                             type: Array,
                                             items: (
-                                                reference: Some("#/$defs/Stack"),
+                                                reference: "#/$defs/Stack",
                                             ),
                                         ),
                                     },
@@ -344,16 +344,16 @@
                             properties: {
                                 "id": (
                                     type: String,
-                                    description: Some("stack:<id>; omit to create"),
+                                    description: "stack:<id>; omit to create",
                                 ),
                                 "title": (type: String),
                                 "url": (
                                     type: String,
-                                    description: Some("Required when id is omitted"),
+                                    description: "Required when id is omitted",
                                 ),
                                 "kind": (type: String),
                                 "is_loading": (type: Boolean),
-                                "icon": (description: Some("Serialized vmux page icon.")),
+                                "icon": (description: "Serialized vmux page icon."),
                                 "is_self": (type: Boolean),
                                 "process_id": (type: String),
                             },
@@ -362,7 +362,7 @@
                     properties: {
                         "tabs": (
                             type: Array,
-                            items: (reference: Some("#/$defs/Tab")),
+                            items: (reference: "#/$defs/Tab"),
                         ),
                         "focused": (
                             type: Object,
@@ -378,11 +378,11 @@
             (
                 name: "select_tab",
                 description: "Select a tab by index from 1 through 8 or by tmux-style target.",
-                group: Some("layout"),
+                group: "layout",
                 input_schema: (
                     type: Object,
                     properties: {
-                        "index": (type: Integer, minimum: Some(1), maximum: Some(8)),
+                        "index": (type: Integer, minimum: 1, maximum: 8),
                         "target": (type: String),
                     },
                 ),
@@ -393,7 +393,7 @@
                 id: "stack_reopen",
                 label: "Reopen Closed Page",
                 group: "Layout > Stack",
-                accelerator: Some("super+shift+t"),
+                accelerator: "super+shift+t",
                 shortcuts: [(shortcut: Direct("Ctrl+Shift+T"), when: None)],
             ),
             (
@@ -401,7 +401,7 @@
                 label: "Toggle Active",
                 group: "Bookmark",
                 shortcuts: [(shortcut: Direct("Super+d"), when: None)],
-                toolbar: Some((icon: Bookmark, rank: 0)),
+                toolbar: (icon: Bookmark, rank: 0),
             ),
             (id: "bookmark_pin_active", label: "Pin Active", group: "Bookmark"),
             (
@@ -660,40 +660,40 @@
                 id: "open_in_new_stack",
                 label: "Open in New Stack",
                 group: "Browser > Open",
-                accelerator: Some("super+n"),
-                mcp: Some((
+                accelerator: "super+n",
+                mcp: (
                     description: "Open the URL as a new stack inside the currently focused pane. Stacks are the in-pane tab strip: the current stack stays alive and a new one is added next to it, becoming active. Use when the user wants to preserve the current page and view a new one alongside, in the same pane.",
                     allow_agent: true,
-                    input_schema: Some((
+                    input_schema: (
                         type: Object,
                         properties: {
                             "url": (
                                 type: String,
-                                description: Some("Absolute URL to open in the new stack. If omitted, opens the startup URL."),
+                                description: "Absolute URL to open in the new stack. If omitted, opens the startup URL.",
                             ),
                         },
-                    )),
-                )),
+                    ),
+                ),
             ),
             (
                 id: "stack_close",
                 label: "Close Stack",
                 group: "Layout > Stack",
-                accelerator: Some("super+w"),
+                accelerator: "super+w",
                 shortcuts: [(shortcut: Chord("Ctrl+b, Shift+x"), when: None)],
             ),
             (
                 id: "stack_next",
                 label: "Next Stack",
                 group: "Layout > Stack",
-                accelerator: Some("super+shift+j"),
+                accelerator: "super+shift+j",
                 shortcuts: [(shortcut: Direct("Super+Shift+J"), when: None)],
             ),
             (
                 id: "stack_previous",
                 label: "Previous Stack",
                 group: "Layout > Stack",
-                accelerator: Some("super+shift+k"),
+                accelerator: "super+shift+k",
                 shortcuts: [(shortcut: Direct("Super+Shift+K"), when: None)],
             ),
             (
@@ -712,20 +712,20 @@
                 id: "open_in_new_tab",
                 label: "Open in New Tab",
                 group: "Browser > Open",
-                accelerator: Some("super+t"),
+                accelerator: "super+t",
                 shortcuts: [(shortcut: Chord("Ctrl+b, c"), when: None)],
-                mcp: Some((
+                mcp: (
                     description: "Open a page in a brand-new Tab within the current Space. Tabs are the workspace-tab strip (one level above panes); creating one gives the user a fresh layout container.",
-                    input_schema: Some((
+                    input_schema: (
                         type: Object,
                         properties: {
                             "url": (
                                 type: String,
-                                description: Some("Absolute URL to open in the new Tab. If omitted, opens the startup URL."),
+                                description: "Absolute URL to open in the new Tab. If omitted, opens the startup URL.",
                             ),
                         },
-                    )),
-                )),
+                    ),
+                ),
             ),
             (id: "new_task", label: "New Task…", group: "Layout > Tab"),
             (
@@ -738,7 +738,7 @@
                 id: "next_tab",
                 label: "Next Tab",
                 group: "Layout > Tab",
-                accelerator: Some("super+shift+]"),
+                accelerator: "super+shift+]",
                 shortcuts: [
                     (shortcut: Direct("Super+Shift+L"), when: None),
                     (shortcut: Direct("Super+Alt+ArrowRight"), when: None),
@@ -750,7 +750,7 @@
                 id: "prev_tab",
                 label: "Previous Tab",
                 group: "Layout > Tab",
-                accelerator: Some("super+shift+["),
+                accelerator: "super+shift+[",
                 shortcuts: [
                     (shortcut: Direct("Super+Shift+H"), when: None),
                     (shortcut: Direct("Super+Alt+ArrowLeft"), when: None),
@@ -762,56 +762,56 @@
                 id: "tab_select_1",
                 label: "Select Tab 1",
                 group: "Layout > Tab",
-                accelerator: Some("super+1"),
+                accelerator: "super+1",
                 shortcuts: [(shortcut: Chord("Ctrl+b, 1"), when: None)],
             ),
             (
                 id: "tab_select_2",
                 label: "Select Tab 2",
                 group: "Layout > Tab",
-                accelerator: Some("super+2"),
+                accelerator: "super+2",
                 shortcuts: [(shortcut: Chord("Ctrl+b, 2"), when: None)],
             ),
             (
                 id: "tab_select_3",
                 label: "Select Tab 3",
                 group: "Layout > Tab",
-                accelerator: Some("super+3"),
+                accelerator: "super+3",
                 shortcuts: [(shortcut: Chord("Ctrl+b, 3"), when: None)],
             ),
             (
                 id: "tab_select_4",
                 label: "Select Tab 4",
                 group: "Layout > Tab",
-                accelerator: Some("super+4"),
+                accelerator: "super+4",
                 shortcuts: [(shortcut: Chord("Ctrl+b, 4"), when: None)],
             ),
             (
                 id: "tab_select_5",
                 label: "Select Tab 5",
                 group: "Layout > Tab",
-                accelerator: Some("super+5"),
+                accelerator: "super+5",
                 shortcuts: [(shortcut: Chord("Ctrl+b, 5"), when: None)],
             ),
             (
                 id: "tab_select_6",
                 label: "Select Tab 6",
                 group: "Layout > Tab",
-                accelerator: Some("super+6"),
+                accelerator: "super+6",
                 shortcuts: [(shortcut: Chord("Ctrl+b, 6"), when: None)],
             ),
             (
                 id: "tab_select_7",
                 label: "Select Tab 7",
                 group: "Layout > Tab",
-                accelerator: Some("super+7"),
+                accelerator: "super+7",
                 shortcuts: [(shortcut: Chord("Ctrl+b, 7"), when: None)],
             ),
             (
                 id: "tab_select_8",
                 label: "Select Tab 8",
                 group: "Layout > Tab",
-                accelerator: Some("super+8"),
+                accelerator: "super+8",
                 shortcuts: [(shortcut: Chord("Ctrl+b, 8"), when: None)],
             ),
             (
@@ -826,7 +826,7 @@
                 group: "Layout > Tab",
                 shortcuts: [(shortcut: Chord("Ctrl+b, 0"), when: None)],
             ),
-            (id: "tab_select_last", label: "Select Last Tab", group: "Layout > Tab", accelerator: Some("super+9")),
+            (id: "tab_select_last", label: "Select Last Tab", group: "Layout > Tab", accelerator: "super+9"),
             (id: "tab_select_mru", label: "Select Last Active Tab", group: "Layout > Tab"),
             (
                 id: "swap_tab_prev",
@@ -863,10 +863,10 @@
                 label: "Toggle Layout",
                 group: "Layout > Layout",
                 shortcuts: [(shortcut: Direct("Super+Shift+S"), when: None)],
-                mcp: Some((
+                mcp: (
                     description: "Toggle Vmux workspace chrome (Side Sheet, tab bar, and header) for distraction-free focus.",
                     allow_agent: true,
-                )),
+                ),
             ),
             (id: "toggle_url_bar", label: "Toggle URL Bar", group: "Layout > Layout"),
             (
@@ -879,7 +879,7 @@
                 id: "new_window",
                 label: "New Window",
                 group: "Layout > Window",
-                accelerator: Some("super+shift+n"),
+                accelerator: "super+shift+n",
                 hidden: true,
                 shortcuts: [(shortcut: Direct("Super+Shift+N"), when: None)],
             ),
@@ -887,84 +887,84 @@
                 id: "close_window",
                 label: "Close Window",
                 group: "Layout > Window",
-                accelerator: Some("super+shift+w"),
+                accelerator: "super+shift+w",
                 hidden: true,
             ),
             (
                 id: "toggle_fullscreen",
                 label: "Toggle Fullscreen",
                 group: "Layout > Window",
-                accelerator: Some("ctrl+super+f"),
+                accelerator: "ctrl+super+f",
                 hidden: true,
             ),
     ],
-    cli: Some((
+    cli: (
         commands: [
             (
                 id: "agent.layout",
                 name: "layout",
-                about: Some("Inspect and modify Vmux tabs, panes, and pages"),
+                about: "Inspect and modify Vmux tabs, panes, and pages",
                 subcommand_required: true,
                 arguments: [
-                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
-                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
-                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                    (id: "json", long: "json", flag: true, global: true, help: "Output machine-readable JSON"),
+                    (id: "anchor", long: "anchor", value_name: "PROCESS_ID", global: true, help: "Agent anchor process ID (defaults to VMUX_ANCHOR)"),
+                    (id: "profile", long: "profile", value_name: "PROFILE", global: true, help: "Vmux profile name (defaults to VMUX_PROFILE)"),
                 ],
                 commands: [
                     (
                         id: "agent.layout.read",
                         name: "read",
-                        about: Some("Read the current layout tree as JSON"),
+                        about: "Read the current layout tree as JSON",
                         arguments: [
-                            (id: "target", long: Some("target"), short: Some('t'), value_name: Some("TARGET")),
+                            (id: "target", long: "target", short: 't', value_name: "TARGET"),
                         ],
                     ),
                     (
                         id: "agent.layout.update",
                         name: "update",
-                        about: Some("Submit a desired layout JSON tree (arg, --file, or stdin)"),
-                        tool: Some("update_layout"),
+                        about: "Submit a desired layout JSON tree (arg, --file, or stdin)",
+                        tool: "update_layout",
                         arguments: [
-                            (id: "payload", index: Some(1), value_name: Some("JSON"), transform: JsonPayload),
-                            (id: "file", long: Some("file"), short: Some('f'), value_name: Some("PATH"), transform: InputFile),
+                            (id: "payload", index: 1, value_name: "JSON", transform: JsonPayload),
+                            (id: "file", long: "file", short: 'f', value_name: "PATH", transform: InputFile),
                         ],
                     ),
                     (
                         id: "agent.layout.open_page",
                         name: "open-page",
-                        about: Some("Open a URL using auto placement or a target container"),
+                        about: "Open a URL using auto placement or a target container",
                         arguments: [
-                            (id: "url", index: Some(1), value_name: Some("URL")),
-                            (id: "target", long: Some("in"), values: ["auto", "place", "stack", "tab", "space"], default: Some("auto"), value_name: Some("TARGET")),
-                            (id: "tmux_target", long: Some("target"), short: Some('t'), value_name: Some("SESSION_TARGET")),
-                            (id: "direction", long: Some("direction"), values: ["right", "left", "top", "bottom"], value_name: Some("DIRECTION")),
-                            (id: "focus", long: Some("focus"), flag: true),
+                            (id: "url", index: 1, value_name: "URL"),
+                            (id: "target", long: "in", values: ["auto", "place", "stack", "tab", "space"], default: "auto", value_name: "TARGET"),
+                            (id: "tmux_target", long: "target", short: 't', value_name: "SESSION_TARGET"),
+                            (id: "direction", long: "direction", values: ["right", "left", "top", "bottom"], value_name: "DIRECTION"),
+                            (id: "focus", long: "focus", flag: true),
                         ],
                     ),
                     (
                         id: "agent.layout.open_file",
                         name: "open-file",
-                        about: Some("Open a local file or directory in the Vmux editor"),
-                        tool: Some("open_file"),
-                        default_timeout_secs: Some(30),
+                        about: "Open a local file or directory in the Vmux editor",
+                        tool: "open_file",
+                        default_timeout_secs: 30,
                         arguments: [
-                            (id: "path", index: Some(1), required: true, value_name: Some("PATH"), transform: AbsPath),
-                            (id: "target", long: Some("target"), short: Some('t'), value_name: Some("TARGET")),
-                            (id: "direction", long: Some("direction"), values: ["right", "left", "top", "bottom"], value_name: Some("DIRECTION")),
-                            (id: "focus", long: Some("focus"), flag: true),
+                            (id: "path", index: 1, required: true, value_name: "PATH", transform: AbsPath),
+                            (id: "target", long: "target", short: 't', value_name: "TARGET"),
+                            (id: "direction", long: "direction", values: ["right", "left", "top", "bottom"], value_name: "DIRECTION"),
+                            (id: "focus", long: "focus", flag: true),
                         ],
                     ),
                     (
                         id: "agent.layout.select_tab",
                         name: "select-tab",
-                        about: Some("Select a tab by 1-based index (1-8) or -t target"),
+                        about: "Select a tab by 1-based index (1-8) or -t target",
                         arguments: [
-                            (id: "index", index: Some(1), arg_type: Uint, value_name: Some("INDEX")),
-                            (id: "target", long: Some("target"), short: Some('t'), value_name: Some("TARGET")),
+                            (id: "index", index: 1, arg_type: Uint, value_name: "INDEX"),
+                            (id: "target", long: "target", short: 't', value_name: "TARGET"),
                         ],
                     ),
                 ],
             ),
         ],
-    )),
+    ),
 )

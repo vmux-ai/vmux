@@ -31,7 +31,7 @@ pub use core::{
 extern crate self as vmux_extension;
 
 #[cfg(any(feature = "tool", feature = "host"))]
-#[vmux_feature::manifest("feature.ron")]
+#[vmux_feature::manifest("vmux.ron")]
 pub(crate) struct Feature;
 #[cfg(any(feature = "tool", feature = "host"))]
 mod tool;

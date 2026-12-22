@@ -7,7 +7,7 @@ pub use host::StartPlugin;
 use bevy_ecs::prelude::{Component, Entity};
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest("feature.ron")]
+#[vmux_feature::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 pub mod event;

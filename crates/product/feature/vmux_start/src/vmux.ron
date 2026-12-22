@@ -3,7 +3,7 @@
         (
             url: "vmux://start/",
             title: "Start",
-            bookmark: Some(10),
+            bookmark: 10,
             title_message_id: "start-title",
             keywords: ["start", "home", "new tab", "launcher", "any prompt", "anything done"],
             icon: "Sparkles",

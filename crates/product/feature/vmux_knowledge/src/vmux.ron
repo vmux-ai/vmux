@@ -3,7 +3,7 @@
         (
             url: "vmux://knowledge/",
             title: "Knowledge",
-            bookmark: Some(70),
+            bookmark: 70,
             owns_subtree: true,
             title_message_id: "layout-knowledge",
             keywords: ["knowledge", "notes", "markdown"],
@@ -34,20 +34,20 @@
             (
                 name: "list_knowledge",
                 description: r#"Tier 0 context-efficient index of notes in the user's vmux Knowledge base. Filter by folder (skills/, memories/, projects/, meetings/, handbook/) or tag. Returns compact lines with path, title, tags, line count, and a short summary so you discover what exists before reading. No permission is required."#,
-                group: Some("knowledge"),
+                group: "knowledge",
                 input_schema: (
                     type: Object,
                     properties: {
                         "folder": (type: String),
                         "tag": (type: String),
-                        "limit": (type: Integer, minimum: Some(1), maximum: Some(200)),
+                        "limit": (type: Integer, minimum: 1, maximum: 200),
                     },
                 ),
             ),
             (
                 name: "outline_knowledge",
                 description: r#"Tier 1 context-efficient outline of a single Knowledge note. Returns frontmatter tags, summary, and Markdown headings with exact line ranges so you can fetch only the needed section via read_knowledge. No permission is required."#,
-                group: Some("knowledge"),
+                group: "knowledge",
                 input_schema: (
                     type: Object,
                     required: ["path"],
@@ -59,35 +59,35 @@
             (
                 name: "search_knowledge",
                 description: r#"Search every Markdown note in the user's vmux Knowledge base. Returns ranked source references as path:line with titles and matching previews. Use this before read_knowledge when the relevant note is unknown. No permission is required."#,
-                group: Some("knowledge"),
+                group: "knowledge",
                 input_schema: (
                     type: Object,
                     required: ["query"],
                     properties: {
                         "query": (type: String),
-                        "limit": (type: Integer, minimum: Some(1), maximum: Some(100)),
+                        "limit": (type: Integer, minimum: 1, maximum: 100),
                     },
                 ),
             ),
             (
                 name: "read_knowledge",
                 description: r#"Tier 2 targeted read of a Markdown note from the user's vmux Knowledge base by relative path, title, or alias. Pass `section` (a heading title or slug from outline_knowledge) to read only that section, or use 1-based `line` and `limit` (default 200). No permission is required."#,
-                group: Some("knowledge"),
+                group: "knowledge",
                 input_schema: (
                     type: Object,
                     required: ["path"],
                     properties: {
                         "path": (type: String),
                         "section": (type: String),
-                        "line": (type: Integer, minimum: Some(1)),
-                        "limit": (type: Integer, minimum: Some(1), maximum: Some(2000)),
+                        "line": (type: Integer, minimum: 1),
+                        "limit": (type: Integer, minimum: 1, maximum: 2000),
                     },
                 ),
             ),
             (
                 name: "write_knowledge",
                 description: r#"Create or replace a Markdown note in the user's vmux Knowledge base, then open it beside the conversation. Use this when creating a new note; use patch_knowledge to append or update a single section incrementally without rewriting the whole note. Provide a relative path under skills/, memories/, projects/, meetings/, or handbook/; omit path to create projects/<title-slug>.md. Never write directly to ~/.vmux/knowledge with shell commands."#,
-                group: Some("knowledge"),
+                group: "knowledge",
                 input_schema: (
                     type: Object,
                     required: ["title", "content"],
@@ -101,7 +101,7 @@
             (
                 name: "patch_knowledge",
                 description: r#"Incrementally append to or update a named section in an existing Markdown note in the user's vmux Knowledge base, then open or refresh it beside the conversation. Use this instead of write_knowledge when memorizing findings across multiple pages or steps so you never have to keep or rewrite the full note in context."#,
-                group: Some("knowledge"),
+                group: "knowledge",
                 input_schema: (
                     type: Object,
                     required: ["path", "content"],
@@ -112,7 +112,7 @@
                         "mode": (type: String, values: ["append", "replace_section"]),
                     },
                 ),
-                pane_action: Some((
+                pane_action: (
                     title: "Refine current note",
                     description: "Review the open Knowledge note, tighten structure and clarity, and patch improvements.",
                     icon: "Notebook",
@@ -120,7 +120,7 @@
                     optional_tools: ["read_knowledge", "search_knowledge"],
                     execution: ForegroundSession,
                     prompt: "Read the open Knowledge note, improve clarity and structure while keeping facts intact, and update it with patch_knowledge.",
-                )),
+                ),
             ),
     ],
     workflows: [
@@ -266,54 +266,54 @@
             ],
         ),
     ],
-    cli: Some((
+    cli: (
         commands: [
             (
                 id: "agent.knowledge",
                 name: "knowledge",
-                about: Some("Search, read, and write Vmux Knowledge notes"),
+                about: "Search, read, and write Vmux Knowledge notes",
                 subcommand_required: true,
                 arguments: [
-                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
-                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
-                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                    (id: "json", long: "json", flag: true, global: true, help: "Output machine-readable JSON"),
+                    (id: "anchor", long: "anchor", value_name: "PROCESS_ID", global: true, help: "Agent anchor process ID (defaults to VMUX_ANCHOR)"),
+                    (id: "profile", long: "profile", value_name: "PROFILE", global: true, help: "Vmux profile name (defaults to VMUX_PROFILE)"),
                 ],
                 commands: [
                     (
                         id: "agent.knowledge.search",
                         name: "search",
-                        about: Some("Search Markdown notes in Knowledge"),
-                        tool: Some("search_knowledge"),
+                        about: "Search Markdown notes in Knowledge",
+                        tool: "search_knowledge",
                         arguments: [
-                            (id: "query", index: Some(1), required: true, value_name: Some("QUERY")),
-                            (id: "limit", long: Some("limit"), arg_type: Uint, value_name: Some("COUNT")),
+                            (id: "query", index: 1, required: true, value_name: "QUERY"),
+                            (id: "limit", long: "limit", arg_type: Uint, value_name: "COUNT"),
                         ],
                     ),
                     (
                         id: "agent.knowledge.read",
                         name: "read",
-                        about: Some("Read a Knowledge note by relative path, title, or alias"),
-                        tool: Some("read_knowledge"),
+                        about: "Read a Knowledge note by relative path, title, or alias",
+                        tool: "read_knowledge",
                         arguments: [
-                            (id: "path", index: Some(1), required: true, value_name: Some("NOTE")),
-                            (id: "line", long: Some("line"), arg_type: Uint, value_name: Some("LINE")),
-                            (id: "limit", long: Some("limit"), arg_type: Uint, value_name: Some("LINES")),
+                            (id: "path", index: 1, required: true, value_name: "NOTE"),
+                            (id: "line", long: "line", arg_type: Uint, value_name: "LINE"),
+                            (id: "limit", long: "limit", arg_type: Uint, value_name: "LINES"),
                         ],
                     ),
                     (
                         id: "agent.knowledge.write",
                         name: "write",
-                        about: Some("Create or update a Knowledge note (content arg, --file, or stdin)"),
-                        tool: Some("write_knowledge"),
+                        about: "Create or update a Knowledge note (content arg, --file, or stdin)",
+                        tool: "write_knowledge",
                         arguments: [
-                            (id: "title", index: Some(1), required: true, value_name: Some("TITLE")),
-                            (id: "content", index: Some(2), value_name: Some("CONTENT"), transform: FileOrStdin),
-                            (id: "path", long: Some("path"), value_name: Some("RELATIVE_PATH")),
-                            (id: "file", long: Some("file"), short: Some('f'), value_name: Some("FILE"), transform: InputFile),
+                            (id: "title", index: 1, required: true, value_name: "TITLE"),
+                            (id: "content", index: 2, value_name: "CONTENT", transform: FileOrStdin),
+                            (id: "path", long: "path", value_name: "RELATIVE_PATH"),
+                            (id: "file", long: "file", short: 'f', value_name: "FILE", transform: InputFile),
                         ],
                     ),
                 ],
             ),
         ],
-    )),
+    ),
 )

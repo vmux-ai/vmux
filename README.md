@@ -17,7 +17,7 @@ macOS 13+ (Apple Silicon). iOS is the encrypted remote companion; Linux builds i
 - **[Use Cases](https://vmux.ai/use-cases)** — everyday browsing, shopping, travel, cooking, PR shipping, local containers, and extending Vmux
 - **[Features](https://vmux.ai/features)** — Chromium Browser, `Space → Tab → Pane → Stack` layout, Knowledge notes, any ACP agent, Code & Git, built-in Linux VM, iOS Simulator, Vault, and Remote Access
 - **[Vmux Framework](https://vmux.ai/framework)** — build standalone Rust apps on Bevy ECS + Dioxus (`vmux new my_app` / `vmux serve --root my_app`)
-- **[Architecture & DX Docs](docs/README.md)** — pure-data ECS boundaries, feature manifests (`feature.ron`), and developer workflow
+- **[Architecture & DX Docs](docs/README.md)** — pure-data ECS boundaries, feature manifests (`vmux.ron`), and developer workflow
 - **[Contributing](AGENTS.md)** — repository rules, declarative RON demos, and engineering conventions
 
 ## License

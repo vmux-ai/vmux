@@ -4,14 +4,14 @@
             url: "vmux://sessions/",
             title: "Sessions",
             title_message_id: "sessions-title",
-            bookmark: Some(20),
+            bookmark: 20,
             owns_subtree: true,
             reports_title: true,
-            placement: Some((
+            placement: (
                 group: "assistant",
                 auxiliary: true,
                 reuse: Route,
-            )),
+            ),
             keywords: ["ai", "chat", "assistant", "agent"],
             icon: "MessagesRound",
             permissions: [
@@ -185,7 +185,7 @@
                 name: "request_user_choice",
                 description: r#"Show a native multiple-choice question in the agent conversation. For a new project without a selected project, use it to offer the concrete suggested ~/.vmux/projects path or Choose existing project. Also use it for other user-requested options and ambiguous worktree selection. Keep options concise and actionable. The user can choose with arrow keys, Ctrl+N/Ctrl+P, number keys, mouse, or Enter. The request returns immediately: stop the current turn; vmux resumes the same conversation with the selected option."#,
                 disclosure: eager,
-                group: Some("session"),
+                group: "session",
                 input_schema: (
                     type: Object,
                     required: ["question", "options"],
@@ -194,8 +194,8 @@
                         "options": (
                             type: Array,
                             items: (type: String),
-                            min_items: Some(2),
-                            max_items: Some(9),
+                            min_items: 2,
+                            max_items: 9,
                         ),
                     },
                 ),
@@ -204,7 +204,7 @@
                 name: "set_session_title",
                 description: r#"Set a concise summary title (3 to 6 words, under 40 characters, matching the user's language) for the current Vmux session so tabs and breadcrumbs stay scannable."#,
                 disclosure: eager,
-                group: Some("session"),
+                group: "session",
                 input_schema: (
                     type: Object,
                     required: ["title"],
@@ -217,7 +217,7 @@
                 name: "start_session",
                 description: r#"Start a new ACP agent conversation tab with an initial prompt. Returns JSON containing the created session id, chosen agent id, and vmux://sessions/ route URL."#,
                 disclosure: Lazy,
-                group: Some("session"),
+                group: "session",
                 input_schema: (
                     type: Object,
                     required: ["prompt", "agent"],
@@ -232,7 +232,7 @@
                 name: "session_status",
                 description: r#"Read the canonical runtime status and transcript counters of a Vmux session by session id."#,
                 disclosure: Lazy,
-                group: Some("session"),
+                group: "session",
                 input_schema: (
                     type: Object,
                     required: ["sid"],
@@ -245,7 +245,7 @@
                 name: "session_approve",
                 description: r#"Resolve a pending tool approval on a Vmux session by session id (decision: allow, allow_always, or deny)."#,
                 disclosure: Lazy,
-                group: Some("session"),
+                group: "session",
                 input_schema: (
                     type: Object,
                     required: ["sid", "decision"],
@@ -260,17 +260,17 @@
                 name: "compare_sessions",
                 description: r#"Broadcast one prompt simultaneously to 2 to 4 ACP providers in side-by-side Sessions for code review or architecture bake-offs."#,
                 disclosure: Lazy,
-                group: Some("session"),
+                group: "session",
                 input_schema: (
                     type: Object,
                     required: ["prompt", "agents"],
                     properties: {
-                        "prompt": (type: String, min_length: Some(1)),
+                        "prompt": (type: String, min_length: 1),
                         "agents": (
                             type: Array,
                             items: (type: String),
-                            min_items: Some(2),
-                            max_items: Some(4),
+                            min_items: 2,
+                            max_items: 4,
                         ),
                         "cwd": (type: String),
                     },
@@ -297,9 +297,9 @@
             group: "Chat",
             hidden: true,
             shortcuts: [
-              (shortcut: Direct("ArrowDown"), when: Some("chat.list")),
-              (shortcut: Direct("Ctrl+n"), when: Some("chat.list")),
-              (shortcut: Direct("Ctrl+j"), when: Some("chat.list")),
+              (shortcut: Direct("ArrowDown"), when: "chat.list"),
+              (shortcut: Direct("Ctrl+n"), when: "chat.list"),
+              (shortcut: Direct("Ctrl+j"), when: "chat.list"),
             ],
           ),
           (
@@ -308,9 +308,9 @@
             group: "Chat",
             hidden: true,
             shortcuts: [
-              (shortcut: Direct("ArrowUp"), when: Some("chat.list")),
-              (shortcut: Direct("Ctrl+p"), when: Some("chat.list")),
-              (shortcut: Direct("Ctrl+k"), when: Some("chat.list")),
+              (shortcut: Direct("ArrowUp"), when: "chat.list"),
+              (shortcut: Direct("Ctrl+p"), when: "chat.list"),
+              (shortcut: Direct("Ctrl+k"), when: "chat.list"),
             ],
           ),
           (
@@ -319,7 +319,7 @@
             group: "Chat",
             hidden: true,
             shortcuts: [
-              (shortcut: Direct("Enter"), when: Some("chat.list")),
+              (shortcut: Direct("Enter"), when: "chat.list"),
             ],
           ),
           (
@@ -327,21 +327,21 @@
             label: "Choose First Option",
             group: "Chat",
             hidden: true,
-            shortcuts: [(shortcut: Direct("1"), when: Some("chat.choice"))],
+            shortcuts: [(shortcut: Direct("1"), when: "chat.choice")],
           ),
           (
             id: "chat_choice_2",
             label: "Choose Second Option",
             group: "Chat",
             hidden: true,
-            shortcuts: [(shortcut: Direct("2"), when: Some("chat.choice"))],
+            shortcuts: [(shortcut: Direct("2"), when: "chat.choice")],
           ),
           (
             id: "chat_choice_3",
             label: "Choose Third Option",
             group: "Chat",
             hidden: true,
-            shortcuts: [(shortcut: Direct("3"), when: Some("chat.choice"))],
+            shortcuts: [(shortcut: Direct("3"), when: "chat.choice")],
           ),
           (
             id: "chat_history_older",
@@ -349,8 +349,8 @@
             group: "Chat",
             hidden: true,
             shortcuts: [
-              (shortcut: Direct("ArrowUp"), when: Some("chat && !chat.list")),
-              (shortcut: Direct("Ctrl+p"), when: Some("chat && !chat.list")),
+              (shortcut: Direct("ArrowUp"), when: "chat && !chat.list"),
+              (shortcut: Direct("Ctrl+p"), when: "chat && !chat.list"),
             ],
           ),
           (
@@ -359,8 +359,8 @@
             group: "Chat",
             hidden: true,
             shortcuts: [
-              (shortcut: Direct("ArrowDown"), when: Some("chat && !chat.list")),
-              (shortcut: Direct("Ctrl+n"), when: Some("chat && !chat.list")),
+              (shortcut: Direct("ArrowDown"), when: "chat && !chat.list"),
+              (shortcut: Direct("Ctrl+n"), when: "chat && !chat.list"),
             ],
           ),
           (
@@ -369,7 +369,7 @@
             group: "Chat",
             hidden: true,
             shortcuts: [
-              (shortcut: Direct("Enter"), when: Some("chat && !chat.list")),
+              (shortcut: Direct("Enter"), when: "chat && !chat.list"),
             ],
           ),
           (
@@ -378,7 +378,7 @@
             group: "Chat",
             hidden: true,
             shortcuts: [
-              (shortcut: Direct("Escape"), when: Some("chat.selector")),
+              (shortcut: Direct("Escape"), when: "chat.selector"),
             ],
           ),
           (
@@ -387,7 +387,7 @@
             group: "Chat",
             hidden: true,
             shortcuts: [
-              (shortcut: Direct("Escape"), when: Some("chat && !chat.selector")),
+              (shortcut: Direct("Escape"), when: "chat && !chat.selector"),
             ],
           ),
           (
@@ -396,7 +396,7 @@
             group: "Chat",
             hidden: true,
             shortcuts: [
-              (shortcut: Direct("Ctrl+c"), when: Some("chat")),
+              (shortcut: Direct("Ctrl+c"), when: "chat"),
             ],
           ),
     ],
@@ -439,21 +439,21 @@
             ],
         ),
     ],
-    cli: Some((
+    cli: (
         commands: [
             (
                 id: "agent.ask",
                 name: "ask",
-                about: Some("Present a native multiple-choice prompt in the agent conversation"),
-                tool: Some("request_user_choice"),
+                about: "Present a native multiple-choice prompt in the agent conversation",
+                tool: "request_user_choice",
                 arguments: [
-                    (id: "json", long: Some("json"), flag: true, help: Some("Output machine-readable JSON")),
-                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
-                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
-                    (id: "question", index: Some(1), required: true, value_name: Some("QUESTION")),
-                    (id: "options", index: Some(2), required: true, multiple: true, value_name: Some("OPTION")),
+                    (id: "json", long: "json", flag: true, help: "Output machine-readable JSON"),
+                    (id: "anchor", long: "anchor", value_name: "PROCESS_ID", help: "Agent anchor process ID (defaults to VMUX_ANCHOR)"),
+                    (id: "profile", long: "profile", value_name: "PROFILE", help: "Vmux profile name (defaults to VMUX_PROFILE)"),
+                    (id: "question", index: 1, required: true, value_name: "QUESTION"),
+                    (id: "options", index: 2, required: true, multiple: true, value_name: "OPTION"),
                 ],
             ),
         ],
-    )),
+    ),
 )

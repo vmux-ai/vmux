@@ -30,5 +30,5 @@ impl Plugin for FeaturePagePlugin {
     }
 }
 
-#[vmux_feature::manifest("feature.ron")]
+#[vmux_feature::manifest("vmux.ron")]
 pub(crate) struct Feature;

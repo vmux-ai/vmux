@@ -2,27 +2,27 @@
     tool_providers: [
         (id: "lsp", title: "LSP Servers", title_message_id: "tools-provider-lsp-servers", route_title: "LSP", route_title_message_id: "tools-provider-lsp-servers", short_label: "lsp", route: "lsp", rank: 10),
     ],
-    policies: Some((
+    policies: (
         lsp: (
             servers: [
-                (extensions: ["rs"], command: "rust-analyzer", language_id: "rust", root_markers: ["Cargo.toml", ".git"], package: Some("rust-analyzer")),
-                (extensions: ["py", "pyi"], command: "pyright-langserver", args: ["--stdio"], language_id: "python", root_markers: ["pyproject.toml", "setup.py", ".git"], package: Some("pyright")),
-                (extensions: ["ts"], command: "typescript-language-server", args: ["--stdio"], language_id: "typescript", root_markers: ["package.json", "tsconfig.json", ".git"], package: Some("typescript-language-server")),
-                (extensions: ["tsx"], command: "typescript-language-server", args: ["--stdio"], language_id: "typescriptreact", root_markers: ["package.json", "tsconfig.json", ".git"], package: Some("typescript-language-server")),
-                (extensions: ["js"], command: "typescript-language-server", args: ["--stdio"], language_id: "javascript", root_markers: ["package.json", ".git"], package: Some("typescript-language-server")),
-                (extensions: ["jsx"], command: "typescript-language-server", args: ["--stdio"], language_id: "javascriptreact", root_markers: ["package.json", ".git"], package: Some("typescript-language-server")),
-                (extensions: ["go"], command: "gopls", language_id: "go", root_markers: ["go.mod", ".git"], package: Some("gopls")),
-                (extensions: ["c", "h"], command: "clangd", language_id: "c", root_markers: ["compile_commands.json", ".git"], package: Some("clangd")),
-                (extensions: ["cpp", "cc", "cxx", "hpp", "hh"], command: "clangd", language_id: "cpp", root_markers: ["compile_commands.json", ".git"], package: Some("clangd")),
-                (extensions: ["lua"], command: "lua-language-server", language_id: "lua", root_markers: [".luarc.json", ".git"], package: Some("lua-language-server")),
-                (extensions: ["rb"], command: "solargraph", args: ["stdio"], language_id: "ruby", root_markers: ["Gemfile", ".git"], package: Some("solargraph")),
-                (extensions: ["zig"], command: "zls", language_id: "zig", root_markers: ["build.zig", ".git"], package: Some("zls")),
-                (extensions: ["sh", "bash"], command: "bash-language-server", args: ["start"], language_id: "shellscript", root_markers: [".git"], package: Some("bash-language-server")),
-                (extensions: ["json"], command: "vscode-json-language-server", args: ["--stdio"], language_id: "json", root_markers: [".git"], package: Some("json-lsp")),
-                (extensions: ["yaml", "yml"], command: "yaml-language-server", args: ["--stdio"], language_id: "yaml", root_markers: [".git"], package: Some("yaml-language-server")),
-                (extensions: ["toml"], command: "taplo", args: ["lsp", "stdio"], language_id: "toml", root_markers: [".git"], package: Some("taplo")),
-                (extensions: ["md", "markdown"], command: "marksman", args: ["server"], language_id: "markdown", root_markers: [".git"], package: Some("marksman")),
-                (extensions: ["java"], command: "jdtls", language_id: "java", root_markers: ["pom.xml", "build.gradle", ".git"], package: Some("jdtls")),
+                (extensions: ["rs"], command: "rust-analyzer", language_id: "rust", root_markers: ["Cargo.toml", ".git"], package: "rust-analyzer"),
+                (extensions: ["py", "pyi"], command: "pyright-langserver", args: ["--stdio"], language_id: "python", root_markers: ["pyproject.toml", "setup.py", ".git"], package: "pyright"),
+                (extensions: ["ts"], command: "typescript-language-server", args: ["--stdio"], language_id: "typescript", root_markers: ["package.json", "tsconfig.json", ".git"], package: "typescript-language-server"),
+                (extensions: ["tsx"], command: "typescript-language-server", args: ["--stdio"], language_id: "typescriptreact", root_markers: ["package.json", "tsconfig.json", ".git"], package: "typescript-language-server"),
+                (extensions: ["js"], command: "typescript-language-server", args: ["--stdio"], language_id: "javascript", root_markers: ["package.json", ".git"], package: "typescript-language-server"),
+                (extensions: ["jsx"], command: "typescript-language-server", args: ["--stdio"], language_id: "javascriptreact", root_markers: ["package.json", ".git"], package: "typescript-language-server"),
+                (extensions: ["go"], command: "gopls", language_id: "go", root_markers: ["go.mod", ".git"], package: "gopls"),
+                (extensions: ["c", "h"], command: "clangd", language_id: "c", root_markers: ["compile_commands.json", ".git"], package: "clangd"),
+                (extensions: ["cpp", "cc", "cxx", "hpp", "hh"], command: "clangd", language_id: "cpp", root_markers: ["compile_commands.json", ".git"], package: "clangd"),
+                (extensions: ["lua"], command: "lua-language-server", language_id: "lua", root_markers: [".luarc.json", ".git"], package: "lua-language-server"),
+                (extensions: ["rb"], command: "solargraph", args: ["stdio"], language_id: "ruby", root_markers: ["Gemfile", ".git"], package: "solargraph"),
+                (extensions: ["zig"], command: "zls", language_id: "zig", root_markers: ["build.zig", ".git"], package: "zls"),
+                (extensions: ["sh", "bash"], command: "bash-language-server", args: ["start"], language_id: "shellscript", root_markers: [".git"], package: "bash-language-server"),
+                (extensions: ["json"], command: "vscode-json-language-server", args: ["--stdio"], language_id: "json", root_markers: [".git"], package: "json-lsp"),
+                (extensions: ["yaml", "yml"], command: "yaml-language-server", args: ["--stdio"], language_id: "yaml", root_markers: [".git"], package: "yaml-language-server"),
+                (extensions: ["toml"], command: "taplo", args: ["lsp", "stdio"], language_id: "toml", root_markers: [".git"], package: "taplo"),
+                (extensions: ["md", "markdown"], command: "marksman", args: ["server"], language_id: "markdown", root_markers: [".git"], package: "marksman"),
+                (extensions: ["java"], command: "jdtls", language_id: "java", root_markers: ["pom.xml", "build.gradle", ".git"], package: "jdtls"),
             ],
             linters: [
                 (extensions: ["py", "pyi"], command: "ruff", args: ["check", "--output-format", "json"], format: Ruff),
@@ -30,15 +30,15 @@
                 (extensions: ["sh", "bash"], command: "shellcheck", args: ["--format", "json"], format: Shellcheck),
             ],
         ),
-    )),
-    settings: Some((
+    ),
+    settings: (
         sections: [(
             id: "editor",
             title: "schema-editor",
-            preview: Some((
+            preview: (
                 demo_slug: "make-a-pr",
                 caption_key: "schema-editor",
-            )),
+            ),
             root_path: "editor",
             order: 70,
         )],
@@ -49,8 +49,8 @@
             ),
             (
                 path: "editor.keymap",
-                label: Some("schema-keymap"),
-                widget: Some(Select),
+                label: "schema-keymap",
+                widget: Select,
                 options: [
                     (value: "standard", label: "editor-keymap-standard"),
                     (value: "vim", label: "editor-keymap-vim"),
@@ -58,56 +58,56 @@
             ),
             (
                 path: "editor.explorer",
-                label: Some("schema-explorer"),
+                label: "schema-explorer",
                 order: ["visible", "width"],
             ),
             (
                 path: "editor.explorer.visible",
-                label: Some("schema-visible"),
+                label: "schema-visible",
             ),
             (
                 path: "editor.explorer.width",
-                label: Some("schema-width"),
+                label: "schema-width",
             ),
             (
                 path: "editor.lsp",
-                label: Some("schema-language-servers"),
+                label: "schema-language-servers",
                 order: ["servers"],
             ),
             (
                 path: "editor.lsp.servers",
-                label: Some("schema-servers"),
+                label: "schema-servers",
             ),
             (
                 path: "editor.lsp.servers.*.command",
-                label: Some("schema-command"),
+                label: "schema-command",
             ),
             (
                 path: "editor.lsp.servers.*.args",
-                label: Some("schema-arguments"),
+                label: "schema-arguments",
             ),
             (
                 path: "editor.lsp.servers.*.language_id",
-                label: Some("schema-language-id"),
+                label: "schema-language-id",
             ),
             (
                 path: "editor.lsp.servers.*.root_markers",
-                label: Some("schema-root-markers"),
+                label: "schema-root-markers",
             ),
         ],
-    )),
+    ),
     pages: [
         (
             url: "file://",
             title: "Code",
             title_message_id: "editor-editor",
             asset_host: "files",
-            bookmark: Some(50),
-            placement: Some((
+            bookmark: 50,
+            placement: (
                 group: "files",
                 refresh: true,
                 reuse: Fragmentless,
-            )),
+            ),
             keywords: ["code", "ide", "editor", "file", "open"],
             icon: "Code",
             command_bar: true,
@@ -229,7 +229,7 @@
             name: "projects",
             url: "vmux://projects/",
             title: "Projects",
-            bookmark: Some(30),
+            bookmark: 30,
             owns_subtree: true,
             title_message_id: "layout-projects",
             keywords: ["project", "files", "folder", "open"],
@@ -409,7 +409,7 @@
             (
                 name: "open_file",
                 description: r#"Open a local file (or directory) in the vmux editor using vmux auto placement. Omit `direction` so vmux focuses an already-open matching file first, then reuses the file pane bucket, and otherwise spirals off the latest non-agent pane. path is an absolute filesystem path, e.g. /Users/me/project/src/main.rs. Files render with syntax highlighting; directories show a listing. direction is an override for a forced adjacent open: right|left|top|bottom. focus defaults false. The path must be inside the selected project; run `vmux project select` first to request access elsewhere."#,
-                group: Some("editor"),
+                group: "editor",
                 input_schema: (
                     type: Object,
                     required: ["path"],
@@ -501,50 +501,50 @@
                 id: "browser_open_ex_bar",
                 label: "Vim Command Line",
                 group: "Editor",
-                mcp: Some((description: "Vim Command Line")),
+                mcp: (description: "Vim Command Line"),
             ),
             (
                 id: "browser_open_goto_line",
                 label: "Go to Line",
                 group: "Editor",
-                mcp: Some((description: "Go to Line")),
+                mcp: (description: "Go to Line"),
             ),
             (
                 id: "browser_open_indentation",
                 label: "Select Indentation",
                 group: "Editor",
-                mcp: Some((description: "Select Indentation")),
+                mcp: (description: "Select Indentation"),
             ),
             (
                 id: "browser_open_line_ending",
                 label: "Select End of Line Sequence",
                 group: "Editor",
-                mcp: Some((description: "Select End of Line Sequence")),
+                mcp: (description: "Select End of Line Sequence"),
             ),
             (
                 id: "browser_open_encoding",
                 label: "Select Encoding",
                 group: "Editor",
-                mcp: Some((description: "Select Encoding")),
+                mcp: (description: "Select Encoding"),
             ),
             (
                 id: "browser_open_reopen_with_encoding",
                 label: "Reopen with Encoding",
                 group: "Editor",
-                mcp: Some((description: "Reopen with Encoding")),
+                mcp: (description: "Reopen with Encoding"),
             ),
             (
                 id: "browser_open_save_with_encoding",
                 label: "Save with Encoding",
                 group: "Editor",
-                mcp: Some((description: "Save with Encoding")),
+                mcp: (description: "Save with Encoding"),
             ),
             (
                 id: "file_toggle_explorer",
                 label: "Toggle Explorer",
                 group: "Editor",
                 hidden: true,
-                shortcuts: [(shortcut: Direct("Super+b"), when: Some("files"))],
+                shortcuts: [(shortcut: Direct("Super+b"), when: "files")],
             ),
             (
                 id: "file_reveal_in_explorer",
@@ -552,23 +552,23 @@
                 group: "Editor",
                 hidden: true,
                 shortcuts: [
-                    (shortcut: Direct("Super+Shift+e"), when: Some("files")),
-                    (shortcut: Direct("Ctrl+Shift+e"), when: Some("files")),
+                    (shortcut: Direct("Super+Shift+e"), when: "files"),
+                    (shortcut: Direct("Ctrl+Shift+e"), when: "files"),
                 ],
             ),
             (
                 id: "file_find",
                 label: "Find In File",
                 group: "Editor",
-                shortcuts: [(shortcut: Direct("Super+f"), when: Some("files"))],
+                shortcuts: [(shortcut: Direct("Super+f"), when: "files")],
             ),
             (
                 id: "file_find_in_files",
                 label: "Find In Files",
                 group: "Editor",
                 shortcuts: [
-                    (shortcut: Direct("Super+Shift+f"), when: Some("files")),
-                    (shortcut: Direct("Ctrl+Shift+f"), when: Some("files")),
+                    (shortcut: Direct("Super+Shift+f"), when: "files"),
+                    (shortcut: Direct("Ctrl+Shift+f"), when: "files"),
                 ],
             ),
             (
@@ -577,8 +577,8 @@
                 group: "Editor",
                 hidden: true,
                 shortcuts: [
-                    (shortcut: Direct("ArrowDown"), when: Some("files.panel")),
-                    (shortcut: Direct("j"), when: Some("files.panel")),
+                    (shortcut: Direct("ArrowDown"), when: "files.panel"),
+                    (shortcut: Direct("j"), when: "files.panel"),
                 ],
             ),
             (
@@ -587,8 +587,8 @@
                 group: "Editor",
                 hidden: true,
                 shortcuts: [
-                    (shortcut: Direct("ArrowUp"), when: Some("files.panel")),
-                    (shortcut: Direct("k"), when: Some("files.panel")),
+                    (shortcut: Direct("ArrowUp"), when: "files.panel"),
+                    (shortcut: Direct("k"), when: "files.panel"),
                 ],
             ),
             (
@@ -597,8 +597,8 @@
                 group: "Editor",
                 hidden: true,
                 shortcuts: [
-                    (shortcut: Direct("Enter"), when: Some("files.panel")),
-                    (shortcut: Direct("Tab"), when: Some("files.panel")),
+                    (shortcut: Direct("Enter"), when: "files.panel"),
+                    (shortcut: Direct("Tab"), when: "files.panel"),
                 ],
             ),
             (
@@ -606,7 +606,7 @@
                 label: "Close Panel",
                 group: "Editor",
                 hidden: true,
-                shortcuts: [(shortcut: Direct("Escape"), when: Some("files.panel"))],
+                shortcuts: [(shortcut: Direct("Escape"), when: "files.panel")],
             ),
     ],
     workflows: [

@@ -22,7 +22,7 @@ flowchart LR
 | Store / reducer | Bevy `Entity` + `Component` + registered `System` |
 | Dispatch action | Typed `Message` / `EntityEvent` / `#[vmux_api::ui_event]` |
 | Side effects (`useEffect`) | Private system mutating a thin handle `Resource`/`Component` or spawning `IoTask`/`TokioTask`/`JobPlugin` |
-| Feature module | Bevy `Plugin` + `feature.ron` manifest |
+| Feature module | Bevy `Plugin` + `vmux.ron` manifest |
 
 ## Crate layers
 

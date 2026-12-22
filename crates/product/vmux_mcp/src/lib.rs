@@ -39,7 +39,7 @@ pub use vmux_tool::{
     McpRegistryInstalled, McpResolveRequest, McpResolveResult,
 };
 
-#[vmux_feature::manifest("feature.ron")]
+#[vmux_feature::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 #[cfg(feature = "host")]

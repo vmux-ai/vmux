@@ -2,9 +2,9 @@
     tool_providers: [
         (id: "acp", title: "Agents", title_message_id: "tools-provider-acp-agents", route_title: "Agents", route_title_message_id: "tools-provider-acp-agents", short_label: "acp", route: "acp", rank: 0, thumbnails: true),
     ],
-    settings: Some((
+    settings: (
         defaults: (
-            agent: Some((
+            agent: (
                 allow_run_placement_override: false,
                 follow_files: true,
                 tidy_files: true,
@@ -14,12 +14,12 @@
                     (id: "codex", name: "Codex", command: "npx", args: ["-y", "@agentclientprotocol/codex-acp@latest"]),
                     (id: "gemini", name: "Gemini CLI", command: "npx", args: ["-y", "--", "@google/gemini-cli@latest", "--experimental-acp"]),
                 ],
-            )),
+            ),
         ),
         sections: [(
             id: "agent",
             title: "schema-agent",
-            description: Some("schema-agent-detail"),
+            description: "schema-agent-detail",
             root_path: "agent",
             order: 30,
         )],
@@ -37,23 +37,23 @@
             ),
             (
                 path: "agent.allow_run_placement_override",
-                label: Some("schema-run-placement"),
-                hint: Some("schema-run-placement-detail"),
+                label: "schema-run-placement",
+                hint: "schema-run-placement-detail",
             ),
-            (path: "agent.follow_files", label: Some("schema-follow-files")),
-            (path: "agent.tidy_files", label: Some("schema-tidy-files")),
-            (path: "agent.tidy_files_max", label: Some("schema-tidy-files-max")),
-            (path: "agent.tidy_files_auto", label: Some("schema-tidy-files-auto")),
-            (path: "agent.acp", label: Some("schema-acp")),
-            (path: "agent.acp[].id", label: Some("schema-id")),
-            (path: "agent.acp[].name", label: Some("schema-name")),
-            (path: "agent.acp[].command", label: Some("schema-command")),
-            (path: "agent.acp[].args", label: Some("schema-arguments")),
-            (path: "agent.acp[].env", label: Some("schema-environment")),
-            (path: "agent.acp[].cwd", label: Some("schema-working-directory")),
+            (path: "agent.follow_files", label: "schema-follow-files"),
+            (path: "agent.tidy_files", label: "schema-tidy-files"),
+            (path: "agent.tidy_files_max", label: "schema-tidy-files-max"),
+            (path: "agent.tidy_files_auto", label: "schema-tidy-files-auto"),
+            (path: "agent.acp", label: "schema-acp"),
+            (path: "agent.acp[].id", label: "schema-id"),
+            (path: "agent.acp[].name", label: "schema-name"),
+            (path: "agent.acp[].command", label: "schema-command"),
+            (path: "agent.acp[].args", label: "schema-arguments"),
+            (path: "agent.acp[].env", label: "schema-environment"),
+            (path: "agent.acp[].cwd", label: "schema-working-directory"),
         ],
-    )),
-    policies: Some((
+    ),
+    policies: (
         acp_registry: (
             url: "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json",
         ),
@@ -63,7 +63,7 @@
             pending_worktree: "VMUX HOST POLICY (mandatory): Project activation is pending. Do not access project paths directly or run git worktree add yourself. Wait for vmux to finish preparing the selected project before inspecting, editing, testing, or running it.",
             repository_needs_worktree: "VMUX HOST POLICY (mandatory): The selected project is a Git repository, but this tab is not isolated. Reading and inspection are allowed without a worktree. Never run `vmux project worktree` for requests that only read, show, search, or explain existing files. Immediately before the first edit, write, test, build, or other mutation, run `vmux project worktree`. It reuses a known linked worktree, automatically uses one unambiguous existing worktree, or creates one when none exists. If it reports multiple candidates, ask the user with `vmux ask` to choose an existing path or Create new worktree, then run `vmux project worktree --path <path>` or `vmux project worktree --create`. Never run git worktree add yourself.",
         ),
-    )),
+    ),
     demos: [
         (
             slug: "local-offline",
