@@ -173,9 +173,9 @@ crates/sdk/vmux_job/src/blocking.rs|BlockingCancellation|4
 crates/sdk/vmux_job/src/lib.rs|JobsPlugin|1
 crates/sdk/vmux_job/src/platform/git.rs|GitEnv|1
 crates/sdk/vmux_job/src/platform/handle.rs|Reaper|1
-crates/sdk/vmux_job/src/platform/unix.rs|BoundedProcess|7
+crates/sdk/vmux_job/src/platform/unix.rs|BoundedProcess|2
 crates/sdk/vmux_job/src/platform/unix.rs|Descriptors|1
-crates/sdk/vmux_job/src/platform/unix.rs|OwnedProcessGroupIo|5
+crates/sdk/vmux_job/src/platform/unix.rs|OwnedProcessGroupIo|2
 crates/sdk/vmux_page/src/history_swipe.rs|HistorySwipe|1
 crates/sdk/vmux_page/src/platform/macos.rs|Host|1
 crates/sdk/vmux_page/src/platform/unix.rs|UnixPlatform|1

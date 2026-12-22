@@ -183,10 +183,8 @@ fn owned_process_group_drop_terminates_and_reaps_descendants() {
         "spawn-test",
         child_pid_file.to_str().unwrap(),
     ]);
-    let group = OwnedProcessGroup::spawn(&mut command)
-        .unwrap()
-        .with_grace(Duration::from_millis(20));
-    let leader = group.id() as i32;
+    let group = OwnedProcessGroup::new(&mut command, Duration::from_millis(20)).unwrap();
+    let leader = group.child.as_ref().unwrap().id() as i32;
     let deadline = Instant::now() + Duration::from_secs(2);
     while !child_pid_file.exists() {
         assert!(Instant::now() < deadline, "grandchild pid not written");
