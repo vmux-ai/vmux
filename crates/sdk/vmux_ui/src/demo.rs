@@ -1,4 +1,3 @@
-#[cfg(ui)]
 pub use ui_components::{ChapterStepBar, DemoCaptionOverlay};
 
 #[vmux_api::ui_state(Default)]
@@ -17,7 +16,6 @@ pub struct ChapterBarStep {
     pub detail: String,
 }
 
-#[cfg(ui)]
 mod ui_components {
     use super::{ChapterBarStep, DemoCaptionUiState};
     use dioxus::prelude::*;
