@@ -23,10 +23,14 @@ mod borrowed_wrapper;
 mod conversion;
 #[path = "non_driver_impl/cross_file.rs"]
 mod cross_file;
+#[path = "non_driver_impl/trait_unit_bag.rs"]
+mod trait_unit_bag;
+#[path = "non_driver_impl/unit_struct_bag.rs"]
+mod unit_struct_bag;
 
 const NON_DRIVER_IMPL_MAX_LINES: usize = 100;
-const NON_DRIVER_UNIT_IMPL_MAX_LINES: usize = 15;
-const NON_DRIVER_UNIT_IMPL_MAX_METHODS: usize = 1;
+const NON_DRIVER_UNIT_IMPL_MAX_LINES: usize = 0;
+const NON_DRIVER_UNIT_IMPL_MAX_METHODS: usize = 0;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct InherentImplStats {
@@ -134,6 +138,18 @@ fn non_driver_impl_audit_rejects_unit_struct_bags_and_oversized_impls() {
         NonDriverImplViolationKind::UnitStructBag
     );
 
+    let single_method_unit = syn::parse_file(
+        "struct FolderDialog;\nimpl FolderDialog { fn pick() -> Option<String> { None } }",
+    )
+    .unwrap();
+    let single_audits = audit_non_driver_impls(&single_method_unit);
+    assert_eq!(single_audits.len(), 1);
+    assert_eq!(single_audits[0].type_name, "FolderDialog");
+    assert_eq!(
+        single_audits[0].kind,
+        NonDriverImplViolationKind::UnitStructBag
+    );
+
     let big_methods = repeated_methods("m", 40);
     let big_component = syn::parse_file(&format!(
         "struct Title(String);\nimpl Title {{\n{big_methods}}}\n"
@@ -159,6 +175,17 @@ fn non_driver_impl_audit_rejects_unit_struct_bags_and_oversized_impls() {
         ("crates/feature/vmux_acp/src/driver/acp.rs", true),
         ("crates/app/vmux_cli/src/agent/format.rs", false),
         ("crates/feature/vmux_session/src/session.rs", false),
+        (
+            "crates/product/app/vmux_desktop/src/platform/macos.rs",
+            false,
+        ),
+        ("crates/sdk/vmux_window/src/platform/linux.rs", false),
+        ("crates/sdk/vmux_window/src/platform/windows.rs", false),
+        ("crates/sdk/vmux_path/src/platform/unix.rs", false),
+        (
+            "crates/product/feature/vmux_vault/src/storage/store.rs",
+            false,
+        ),
     ] {
         assert_eq!(is_driver_source(Path::new(path)), expected);
     }
@@ -292,16 +319,13 @@ fn is_driver_source(rel: &Path) -> bool {
         .file_stem()
         .and_then(|value| value.to_str())
         .unwrap_or("");
-    if stem == "driver" || matches!(stem, "macos" | "linux" | "windows" | "unix") {
+    if stem == "driver" {
         return true;
     }
     rel.parent().is_some_and(|parent| {
-        parent.components().any(|component| {
-            component
-                .as_os_str()
-                .to_str()
-                .is_some_and(|name| matches!(name, "driver" | "storage"))
-        })
+        parent
+            .components()
+            .any(|component| component.as_os_str().to_str() == Some("driver"))
     })
 }
 
