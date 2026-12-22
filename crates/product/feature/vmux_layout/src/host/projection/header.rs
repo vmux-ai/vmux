@@ -242,9 +242,14 @@ impl HeaderAddresses<'_, '_> {
 #[derive(SystemParam)]
 struct ToolbarWorkflows<'w, 's> {
     manifests: Query<'w, 's, &'static FeatureManifest>,
+    active: Query<'w, 's, &'static vmux_ecs::ActiveWorkflowRun>,
 }
 
 impl ToolbarWorkflows<'_, '_> {
+    fn active_run(&self) -> Option<vmux_api::workflow::ActiveWorkflowRunRow> {
+        self.active.iter().find_map(|run| run.0.clone())
+    }
+
     fn collect(&self, active_url: &str) -> Vec<vmux_api::workflow::WorkflowRow> {
         let mut items = Vec::new();
         for manifest in &self.manifests {
@@ -309,6 +314,45 @@ impl ToolbarWorkflows<'_, '_> {
     }
 }
 
+#[derive(SystemParam)]
+struct HeaderSurface<'w, 's> {
+    focus: crate::stack::FocusedStack<'w, 's>,
+    surfaces: StackSurface<'w, 's>,
+    scope: crate::window::WindowScope<'w, 's>,
+    sensitive_masks: Query<'w, 's, (), With<vmux_ecs::browser::SensitivePaneMask>>,
+}
+
+impl HeaderSurface<'_, '_> {
+    fn active(&self) -> Option<Entity> {
+        self.focus.stack.and_then(|stack| {
+            self.surfaces
+                .incoming(stack)
+                .or_else(|| self.surfaces.current(stack))
+        })
+    }
+
+    fn current(&self) -> Option<Entity> {
+        self.focus
+            .stack
+            .and_then(|stack| self.surfaces.current(stack))
+    }
+
+    fn is_changed(&self) -> bool {
+        self.focus.is_changed()
+    }
+
+    fn contains(&self, layout: Entity, owner: Entity) -> bool {
+        self.scope.contains(layout, owner)
+    }
+
+    fn is_privacy_masked(&self, layout: Entity, active: Option<Entity>, active_url: &str) -> bool {
+        active
+            .filter(|owner| self.scope.contains(layout, *owner))
+            .is_some_and(|owner| self.sensitive_masks.contains(owner))
+            || vmux_ecs::browser::SensitiveUrl(active_url).is_sensitive()
+    }
+}
+
 fn project(
     layouts: Query<
         (
@@ -323,23 +367,17 @@ fn project(
     >,
     addresses: HeaderAddresses,
     toolbar_workflows: ToolbarWorkflows,
-    active_workflows: Query<&vmux_ecs::ActiveWorkflowRun>,
-    sensitive_masks: Query<(), With<vmux_ecs::browser::SensitivePaneMask>>,
     mut changes: HeaderChanges,
-    focus: crate::stack::FocusedStack,
-    surfaces: StackSurface,
-    scope: crate::window::WindowScope,
+    surface: HeaderSurface,
     #[cfg(test)] mut builds: Option<ResMut<HeaderBuilds>>,
     mut commands: Commands,
 ) {
     let empty_stacks = StackNavigationState::default();
     let empty_bookmarks = BookmarkStateEvent::default();
     let empty_team = TeamUiState::default();
-    let active = focus
-        .stack
-        .and_then(|stack| surfaces.incoming(stack).or_else(|| surfaces.current(stack)));
-    let changed = changes.take() || focus.is_changed();
-    let active_workflow = active_workflows.iter().find_map(|run| run.0.clone());
+    let active = surface.active();
+    let changed = changes.take() || surface.is_changed();
+    let active_workflow = toolbar_workflows.active_run();
     for (entity, stacks, bookmarks, team, current, source) in &layouts {
         if current.is_some()
             && source.is_some_and(|source| source.0 == active)
@@ -375,12 +413,9 @@ fn project(
             .unwrap_or_default();
         next.0.workflows = toolbar_workflows.collect(active_url);
         next.0.active_workflow = active_workflow.clone();
-        next.0.privacy_masked = active
-            .filter(|owner| scope.contains(entity, *owner))
-            .is_some_and(|owner| sensitive_masks.contains(owner))
-            || vmux_ecs::browser::SensitiveUrl(active_url).is_sensitive();
+        next.0.privacy_masked = surface.is_privacy_masked(entity, active, active_url);
         if let Some(owner) = active
-            && scope.contains(entity, owner)
+            && surface.contains(entity, owner)
             && let Some(contribution) = addresses.current(owner)
         {
             next.0.address = Some(contribution);
@@ -398,9 +433,7 @@ fn address_request(
     event: On<vmux_ecs::UiEvent<vmux_api::address::PageAddressRequest>>,
     layouts: Query<&HeaderProjection, With<LayoutCef>>,
     addresses: Query<(&AddressContribution, &PageMetadata)>,
-    focus: crate::stack::FocusedStack,
-    surfaces: StackSurface,
-    scope: crate::window::WindowScope,
+    surface: HeaderSurface,
     mut commands: Commands,
 ) {
     let request = &event.payload;
@@ -413,10 +446,10 @@ fn address_request(
     if !address.accepts(request) {
         return;
     }
-    let Some(owner) = focus.stack.and_then(|stack| surfaces.current(stack)) else {
+    let Some(owner) = surface.current() else {
         return;
     };
-    if owner.to_bits() != request.owner || !scope.contains(event.page, owner) {
+    if owner.to_bits() != request.owner || !surface.contains(event.page, owner) {
         return;
     }
     let Ok((current, metadata)) = addresses.get(owner) else {

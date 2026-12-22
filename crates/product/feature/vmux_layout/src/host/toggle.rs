@@ -4,6 +4,7 @@ use crate::event::CEF_RESERVED_HEIGHT_PX;
 use crate::settings::LayoutSettings;
 use crate::side_sheet::{SideSheet, SideSheetPosition};
 use crate::window::VmuxWindow;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::prelude::{Commands, Window};
 use bevy_cef::prelude::HostWindow;
@@ -28,10 +29,13 @@ impl Plugin for TogglePlugin {
         ))
         .add_message::<ToggleLayoutRequest>()
         .add_message::<ToggleUrlBarRequest>()
+        .add_message::<StartVisibilityTransition>()
         .add_systems(
             Update,
             (
-                handle_visibility_requests.in_set(LayoutRequestSet::Handle),
+                (toggle_visibility, start_visibility_transition)
+                    .chain()
+                    .in_set(LayoutRequestSet::Handle),
                 animate,
             )
                 .chain(),
@@ -175,70 +179,50 @@ fn sync_window_padding(
     }
 }
 
-fn handle_visibility_requests(
-    mut reader: MessageReader<ToggleLayoutRequest>,
-    mut url_reader: MessageReader<ToggleUrlBarRequest>,
-    url_hidden: Query<(), With<UrlBarHidden>>,
-    existing: Query<&LayoutTransition>,
-    settings: Res<LayoutSettings>,
-    time: Res<Time>,
-    focused_window: crate::window::FocusedWindow,
-    hidden_windows: Query<(), With<LayoutHidden>>,
-    header_q: Query<(Entity, &Node), With<Header>>,
-    sidesheet_q: Query<(Entity, &SideSheetPosition, &Node), With<SideSheet>>,
-    roots: Query<(&HostWindow, &Node), With<VmuxWindow>>,
-    hierarchy: crate::window::WindowHierarchy,
-    mut commands: Commands,
-) {
-    for url_only in reader
-        .read()
-        .map(|_| false)
-        .chain(url_reader.read().map(|_| true))
-    {
-        let Some(window) = focused_window.entity() else {
-            continue;
-        };
-        let hide = if url_only {
-            hidden_windows.contains(window)
-        } else {
-            !hidden_windows.contains(window)
-        };
-        let hide_url = if url_only {
-            !url_hidden.contains(window)
-        } else {
-            hide
-        };
-        if !url_only {
-            if hide {
-                commands.entity(window).insert(LayoutHidden);
-            } else {
-                commands.entity(window).remove::<LayoutHidden>();
-            }
-        }
-        if hide_url {
-            commands.entity(window).insert(UrlBarHidden);
-        } else {
-            commands.entity(window).remove::<UrlBarHidden>();
-        }
-        let header_start = header_q
+#[derive(Message, Clone, Copy)]
+struct StartVisibilityTransition {
+    window: Entity,
+    url_only: bool,
+    hide: bool,
+    hide_url: bool,
+}
+
+#[derive(SystemParam)]
+struct WindowChrome<'w, 's> {
+    headers: Query<'w, 's, (Entity, &'static Node), With<Header>>,
+    side_sheets:
+        Query<'w, 's, (Entity, &'static SideSheetPosition, &'static Node), With<SideSheet>>,
+    roots: Query<'w, 's, (&'static HostWindow, &'static Node), With<VmuxWindow>>,
+    hierarchy: crate::window::WindowHierarchy<'w, 's>,
+}
+
+impl WindowChrome<'_, '_> {
+    fn header_height(&self, window: Entity, fallback: f32) -> f32 {
+        self.headers
             .iter()
-            .find(|(entity, _)| hierarchy.get(*entity) == Some(window))
+            .find(|(entity, _)| self.hierarchy.get(*entity) == Some(window))
             .and_then(|(_, node)| match node.height {
                 Val::Px(height) => Some(height),
                 _ => None,
             })
-            .unwrap_or(if hide { CEF_RESERVED_HEIGHT_PX } else { 0.0 });
-        let side_sheet_start = sidesheet_q
+            .unwrap_or(fallback)
+    }
+
+    fn left_side_sheet_width(&self, window: Entity) -> f32 {
+        self.side_sheets
             .iter()
             .find(|(entity, position, _)| {
-                **position == SideSheetPosition::Left && hierarchy.get(*entity) == Some(window)
+                **position == SideSheetPosition::Left && self.hierarchy.get(*entity) == Some(window)
             })
             .and_then(|(_, _, node)| match node.width {
                 Val::Px(width) => Some(width),
                 _ => None,
             })
-            .unwrap_or_default();
-        let (pad_top_start, pad_left_start, gap_start) = roots
+            .unwrap_or_default()
+    }
+
+    fn root_insets(&self, window: Entity) -> (f32, f32, f32) {
+        self.roots
             .iter()
             .find(|(host, _)| host.0 == window)
             .map(|(_, node)| {
@@ -256,34 +240,109 @@ fn handle_visibility_requests(
                 };
                 (top, left, gap)
             })
-            .unwrap_or_default();
-        let previous = url_only.then(|| existing.get(window).ok()).flatten();
-        let transition = LayoutTransition::start(
+            .unwrap_or_default()
+    }
+
+    fn open_headers(&self, window: Entity, commands: &mut Commands) {
+        for (entity, _) in &self.headers {
+            if self.hierarchy.get(entity) == Some(window) {
+                commands.entity(entity).insert(Open);
+            }
+        }
+    }
+
+    fn open_left_side_sheets(&self, window: Entity, commands: &mut Commands) {
+        for (entity, position, _) in &self.side_sheets {
+            if *position == SideSheetPosition::Left && self.hierarchy.get(entity) == Some(window) {
+                commands.entity(entity).insert(Open);
+            }
+        }
+    }
+}
+
+fn toggle_visibility(
+    mut reader: MessageReader<ToggleLayoutRequest>,
+    mut url_reader: MessageReader<ToggleUrlBarRequest>,
+    focused_window: crate::window::FocusedWindow,
+    windows: Query<(Has<LayoutHidden>, Has<UrlBarHidden>)>,
+    mut transitions: MessageWriter<StartVisibilityTransition>,
+    mut commands: Commands,
+) {
+    for url_only in reader
+        .read()
+        .map(|_| false)
+        .chain(url_reader.read().map(|_| true))
+    {
+        let Some(window) = focused_window.entity() else {
+            continue;
+        };
+        let (layout_hidden, url_hidden) = windows.get(window).unwrap_or((false, false));
+        let hide = if url_only {
+            layout_hidden
+        } else {
+            !layout_hidden
+        };
+        let hide_url = if url_only { !url_hidden } else { hide };
+        if !url_only {
+            if hide {
+                commands.entity(window).insert(LayoutHidden);
+            } else {
+                commands.entity(window).remove::<LayoutHidden>();
+            }
+        }
+        if hide_url {
+            commands.entity(window).insert(UrlBarHidden);
+        } else {
+            commands.entity(window).remove::<UrlBarHidden>();
+        }
+        transitions.write(StartVisibilityTransition {
+            window,
             url_only,
             hide,
             hide_url,
+        });
+    }
+}
+
+fn start_visibility_transition(
+    mut requests: MessageReader<StartVisibilityTransition>,
+    existing: Query<&LayoutTransition>,
+    settings: Res<LayoutSettings>,
+    time: Res<Time>,
+    chrome: WindowChrome,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let header_fallback = if request.hide {
+            CEF_RESERVED_HEIGHT_PX
+        } else {
+            0.0
+        };
+        let header_start = chrome.header_height(request.window, header_fallback);
+        let side_sheet_start = chrome.left_side_sheet_width(request.window);
+        let insets = chrome.root_insets(request.window);
+        let previous = request
+            .url_only
+            .then(|| existing.get(request.window).ok())
+            .flatten();
+        let transition = LayoutTransition::start(
+            request.url_only,
+            request.hide,
+            request.hide_url,
             time.elapsed(),
             header_start,
             side_sheet_start,
-            (pad_top_start, pad_left_start, gap_start),
+            insets,
             previous,
             &settings,
         );
         let open_header = transition.header_end > 0.0;
-        commands.entity(window).insert(transition);
+        commands.entity(request.window).insert(transition);
         if open_header {
-            for (entity, _) in &header_q {
-                if hierarchy.get(entity) == Some(window) {
-                    commands.entity(entity).insert(Open);
-                }
-            }
+            chrome.open_headers(request.window, &mut commands);
         }
-        if !url_only && !hide {
-            for (entity, position, _) in &sidesheet_q {
-                if *position == SideSheetPosition::Left && hierarchy.get(entity) == Some(window) {
-                    commands.entity(entity).insert(Open);
-                }
-            }
+        if !request.url_only && !request.hide {
+            chrome.open_left_side_sheets(request.window, &mut commands);
         }
     }
 }

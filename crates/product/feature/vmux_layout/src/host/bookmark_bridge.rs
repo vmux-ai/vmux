@@ -27,23 +27,23 @@ impl Plugin for BookmarkBridgePlugin {
             .add_message::<BookmarkToggleActiveRequest>()
             .add_message::<ToggleForUrlRequest>()
             .add_message::<PinUrlRequest>()
-            .add_systems(Update, commands.in_set(LayoutRequestSet::Handle));
+            .add_systems(
+                Update,
+                (toggle_active, pin_active).in_set(LayoutRequestSet::Handle),
+            );
     }
 }
 
-fn commands(
+fn toggle_active(
     mut toggle_commands: MessageReader<BookmarkToggleActiveCommand>,
     mut toggle_requests: MessageReader<BookmarkToggleActiveRequest>,
-    mut pin_commands: MessageReader<BookmarkPinActiveCommand>,
     active_tab_param: ActiveTabParam,
     focus: LayoutFocus,
     stack_meta: Query<&PageMetadata, With<Stack>>,
     mut toggle_url: MessageWriter<ToggleForUrlRequest>,
-    mut pin_url: MessageWriter<PinUrlRequest>,
 ) {
     let toggle_count = toggle_commands.read().count() + toggle_requests.read().count();
-    let pin_count = pin_commands.read().count();
-    if toggle_count == 0 && pin_count == 0 {
+    if toggle_count == 0 {
         return;
     }
     let (_, _, Some(stack)) = focus.resolve(active_tab_param.get()) else {
@@ -59,6 +59,28 @@ fn commands(
         toggle_url.write(ToggleForUrlRequest {
             metadata: meta.clone(),
         });
+    }
+}
+
+fn pin_active(
+    mut pin_commands: MessageReader<BookmarkPinActiveCommand>,
+    active_tab_param: ActiveTabParam,
+    focus: LayoutFocus,
+    stack_meta: Query<&PageMetadata, With<Stack>>,
+    mut pin_url: MessageWriter<PinUrlRequest>,
+) {
+    let pin_count = pin_commands.read().count();
+    if pin_count == 0 {
+        return;
+    }
+    let (_, _, Some(stack)) = focus.resolve(active_tab_param.get()) else {
+        return;
+    };
+    let Ok(meta) = stack_meta.get(stack) else {
+        return;
+    };
+    if meta.url.is_empty() {
+        return;
     }
     for _ in 0..pin_count {
         pin_url.write(PinUrlRequest {
