@@ -1,12 +1,14 @@
 use std::io::{self, Write};
 use std::process::Command;
 
+use vmux_job::Job;
+
 use super::Native;
 use super::tailwind::NativeTailwind;
 use crate::Result;
 use crate::bundle::BundlePlan;
 use crate::execution::Execution;
-use crate::platform::{Host, PlatformFs};
+use crate::fs_jobs::ReadSymlinkMetadata;
 use crate::ts_codegen::TsRustSync;
 
 pub(crate) struct NativeBundle(pub(crate) Native);
@@ -15,7 +17,7 @@ impl NativeBundle {
     pub(crate) fn run(&self, plan: &BundlePlan) -> Result<()> {
         if let Some(frontend) = &plan.frontend {
             if let Some(codegen) = &frontend.codegen
-                && Host::symlink_metadata(&codegen.src).is_ok()
+                && ReadSymlinkMetadata(codegen.src.clone()).run().is_ok()
             {
                 TsRustSync {
                     src: &codegen.src,
@@ -28,7 +30,7 @@ impl NativeBundle {
                 fe_build.args(args);
                 Execution::new(fe_build).run()?;
             }
-            if !Host::symlink_metadata(&frontend.dist).is_ok() {
+            if ReadSymlinkMetadata(frontend.dist.clone()).run().is_err() {
                 return Err(format!(
                     "Frontend build did not produce expected dist path '{}'",
                     frontend.dist.display()

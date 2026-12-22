@@ -1,8 +1,10 @@
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
-
-use crate::platform::{Host, WorkspacePlatform};
+use vmux_acp::{AcpAgentConfig, AgentSettings};
+use vmux_feature::settings::SettingsSection;
+use vmux_job::Job;
 
 use super::contract::{
     ConfigOption, PendingApproval, RecentSessionEntry, RunStatusKind, StartInitRequest, StartPhase,
@@ -54,7 +56,7 @@ pub(crate) struct StartSession {
 
 impl StartSession {
     pub(crate) fn from_init(request: &StartInitRequest) -> Self {
-        let agents = Host::load_agents();
+        let agents = LoadConfiguredAgents.run();
         let selected_agent_id = request
             .agent
             .as_deref()
@@ -69,7 +71,7 @@ impl StartSession {
         } else {
             request.workspace.clone()
         };
-        let git_branch = Host::git_branch(Path::new(&workspace));
+        let git_branch = ReadGitBranch(PathBuf::from(&workspace)).run();
         let mut session = Self {
             workspace,
             git_branch,
@@ -114,5 +116,126 @@ impl StartSession {
             }
         }
         session
+    }
+}
+
+#[derive(Clone)]
+struct LoadConfiguredAgents;
+
+impl Job for LoadConfiguredAgents {
+    type Output = Vec<ConfiguredAgent>;
+
+    fn run(self) -> Self::Output {
+        const MAX_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
+        let settings_path = vmux_ecs::profile::ProfilePaths::current().settings();
+        let settings = vmux_path::BoundedFile::read_following_symlinks_to_string(
+            &settings_path,
+            MAX_SETTINGS_BYTES,
+        )
+        .ok()
+        .map(|raw| AgentSettings::from_ron(&raw))
+        .unwrap_or_default();
+        let configs: Vec<AcpAgentConfig> = if settings.acp.is_empty() {
+            AgentSettings::default().acp
+        } else {
+            settings.acp
+        };
+        configs
+            .into_iter()
+            .map(|config| {
+                let trimmed = config.command.trim();
+                let installed =
+                    !trimmed.is_empty() && vmux_path::Executable::find(trimmed).is_some();
+                ConfiguredAgent {
+                    id: config.id,
+                    name: config.name,
+                    command: config.command,
+                    args: config.args,
+                    env: config.env,
+                    installed,
+                }
+            })
+            .collect()
+    }
+}
+
+#[derive(Clone)]
+struct ReadGitBranch(PathBuf);
+
+impl Job for ReadGitBranch {
+    type Output = Option<String>;
+
+    fn run(self) -> Self::Output {
+        let mut current = Some(self.0.as_path());
+        let mut head_path = None;
+        while let Some(dir) = current {
+            let git_entry = dir.join(".git");
+            if let Ok(meta) = fs::symlink_metadata(&git_entry) {
+                if meta.is_dir() {
+                    head_path = Some(git_entry.join("HEAD"));
+                    break;
+                }
+                if meta.file_type().is_file() {
+                    let content =
+                        vmux_path::BoundedFile::read_regular_to_string(&git_entry, 4096).ok()?;
+                    let raw = content.trim().strip_prefix("gitdir:")?.trim();
+                    let git_dir = if Path::new(raw).is_absolute() {
+                        PathBuf::from(raw)
+                    } else {
+                        dir.join(raw)
+                    };
+                    head_path = Some(git_dir.join("HEAD"));
+                    break;
+                }
+                return None;
+            }
+            current = dir.parent();
+        }
+        let head_path = head_path?;
+        let content =
+            vmux_path::BoundedFile::read_following_symlinks_to_string(&head_path, 4096).ok()?;
+        let line = content.trim();
+        if let Some(reference) = line.strip_prefix("ref: refs/heads/") {
+            return Some(reference.to_string());
+        }
+        if let Some(reference) = line.strip_prefix("ref: ") {
+            return Some(reference.to_string());
+        }
+        let short: String = line.chars().take(7).collect();
+        (short.chars().count() == 7).then_some(short)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use vmux_job::Job;
+
+    use super::ReadGitBranch;
+
+    #[test]
+    fn git_branch_rejects_oversized_head() {
+        let temp = tempfile::tempdir().unwrap();
+        let git_dir = temp.path().join(".git");
+        fs::create_dir_all(&git_dir).unwrap();
+        fs::write(
+            git_dir.join("HEAD"),
+            format!("ref: refs/heads/{}", "a".repeat(5000)),
+        )
+        .unwrap();
+        assert_eq!(ReadGitBranch(temp.path().to_path_buf()).run(), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_branch_does_not_block_on_fifo_head() {
+        let temp = tempfile::tempdir().unwrap();
+        let git_dir = temp.path().join(".git");
+        fs::create_dir_all(&git_dir).unwrap();
+        let head = git_dir.join("HEAD");
+        let c_head = std::ffi::CString::new(head.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_head.as_ptr(), 0o600) }, 0);
+        assert_eq!(ReadGitBranch(temp.path().to_path_buf()).run(), None);
     }
 }

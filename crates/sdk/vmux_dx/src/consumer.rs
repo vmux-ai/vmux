@@ -2,11 +2,13 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use vmux_job::Job;
+
 use crate::Result;
 use crate::consumer_graph::Graph;
 use crate::environment::Environment;
 use crate::execution::Execution;
-use crate::platform::{Host, PlatformFs};
+use crate::fs_jobs::{CopyFile, CreateDir, ReadDir};
 use crate::publish_audit::PublishRunner;
 use crate::temporary::Temporary;
 
@@ -253,10 +255,11 @@ impl GitConsumer {
             Directory::copy(&source.join("src"), &temporary.path().join("src"))?;
         }
         Directory::copy(&source.join("tests"), &temporary.path().join("tests"))?;
-        Host::copy_file(
-            source.join("Cargo.lock"),
-            temporary.path().join("Cargo.lock"),
-        )?;
+        CopyFile {
+            from: source.join("Cargo.lock"),
+            to: temporary.path().join("Cargo.lock"),
+        }
+        .run()?;
         let manifest = GitManifest::pin(
             &vmux_path::BoundedFile::read_following_symlinks_to_string(
                 source.join("Cargo.toml"),
@@ -283,14 +286,18 @@ struct Directory;
 
 impl Directory {
     fn copy(source: &Path, destination: &Path) -> Result<()> {
-        Host::create_dir(destination)?;
-        for entry in Host::read_dir(source)? {
+        CreateDir(destination.to_path_buf()).run()?;
+        for entry in ReadDir(source.to_path_buf()).run()? {
             let entry = entry?;
             let target = destination.join(entry.file_name());
             if entry.file_type()?.is_dir() {
                 Self::copy(&entry.path(), &target)?;
             } else {
-                Host::copy_file(entry.path(), target)?;
+                CopyFile {
+                    from: entry.path(),
+                    to: target,
+                }
+                .run()?;
             }
         }
         Ok(())

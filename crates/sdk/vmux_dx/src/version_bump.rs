@@ -4,8 +4,9 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use semver::Version;
 use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult};
+use vmux_job::Job;
 
-use crate::platform::{Host, PlatformFs};
+use crate::fs_jobs::{ReadDir, ReadSymlinkMetadata};
 use crate::{Result, Stage};
 
 pub struct VersionBumpPlugin;
@@ -105,7 +106,8 @@ impl VersionBumpPlan {
         }
         let js_rel = PathBuf::from("packages/vmux-js/package.json");
         let js_path = root.join(&js_rel);
-        if Host::symlink_metadata(&js_path)
+        if ReadSymlinkMetadata(js_path.clone())
+            .run()
             .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
         {
             let content = vmux_path::BoundedFile::read_following_symlinks_to_string(
@@ -204,10 +206,10 @@ impl VersionRewriter<'_> {
     }
 
     fn collect_cargo_manifests(dir: &Path, root: &Path, out: &mut Vec<PathBuf>) {
-        let Ok(entries) = Host::read_dir(dir) else {
+        let Ok(entries) = ReadDir(dir.to_path_buf()).run() else {
             return;
         };
-        for entry in entries.flatten() {
+        for entry in entries.into_iter().flatten() {
             let path = entry.path();
             if path.is_dir() {
                 if path.file_name().and_then(|n| n.to_str()) == Some("target") {

@@ -10,7 +10,8 @@ pub(crate) use sources::{CapturedSources, SourceFacts};
 use vmux_job::Job;
 
 use super::IoJob;
-use crate::platform::{DxPlatform, Host, PlatformFs};
+use crate::fs_jobs::ReadSymlinkMetadata;
+use crate::platform::{DxPlatform, Host};
 
 mod directory;
 mod sources;
@@ -37,7 +38,7 @@ impl Location {
                 PathComponent::CurDir => continue,
                 _ => return Err("CI path escapes its checkout".into()),
             }
-            match Host::symlink_metadata(&path) {
+            match ReadSymlinkMetadata(path.clone()).run() {
                 Ok(metadata) if metadata.file_type().is_symlink() => {
                     return Err("CI paths must not contain symbolic links".into());
                 }

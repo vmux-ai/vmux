@@ -7,10 +7,11 @@ use bevy::prelude::{
 };
 use dioxus::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
+use vmux_job::Job;
 use vmux_tui_dom::prelude::*;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 
-use crate::platform::{Host, WorkspacePlatform};
+use super::ListWorkspaceFiles;
 
 use super::contract::{
     EncodedKey, TuiWorkflowRow, WORKFLOWS_PAGE_URL, WorkflowsTuiInitRequest,
@@ -117,7 +118,11 @@ struct WorkflowDiscovery<'a>(&'a mut WorkflowsTuiUiState);
 impl WorkflowDiscovery<'_> {
     fn reload(&mut self) {
         let dir = PathBuf::from(&self.0.workspace).join(".github/workflows");
-        let files = Host::list_workspace_files(&dir, Some("yml"));
+        let files = ListWorkspaceFiles {
+            root: dir.clone(),
+            ext_filter: Some("yml"),
+        }
+        .run();
         let mut rows = Vec::new();
         for rel in files {
             let full = dir.join(&rel);

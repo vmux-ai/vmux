@@ -1,14 +1,15 @@
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+use vmux_job::Job;
 use vmux_path::{AtomicFile, BoundedFile};
 
 use super::{Native, NativeCommand};
 use crate::Result;
-use crate::platform::{Host, PlatformFs};
+use crate::fs_jobs::OpenAppend;
 use crate::project_config::DxProjectConfig;
 use crate::temporary::Temporary;
 
@@ -40,7 +41,9 @@ impl WorkspaceRelease {
         }
         print!("{output}");
         if let Some(path) = self.0.env_get("GITHUB_OUTPUT") {
-            Host::open_append(path)?.write_all(output.as_bytes())?;
+            OpenAppend(PathBuf::from(path))
+                .run()?
+                .write_all(output.as_bytes())?;
         }
         Ok(())
     }

@@ -2,9 +2,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
+use vmux_job::Job;
 
 use crate::Result;
-use crate::platform::{Host, PlatformFs};
+use crate::fs_jobs::ReadDir;
 use crate::ts_codegen::{TsContractKind, TsContractSpec};
 use crate::ts_codegen_types::{MappedRustType, RustEnumParser, WireId};
 
@@ -35,10 +36,10 @@ impl RustContractScanner<'_> {
     }
 
     fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
-        let Ok(entries) = Host::read_dir(dir) else {
+        let Ok(entries) = ReadDir(dir.to_path_buf()).run() else {
             return;
         };
-        for entry in entries.flatten() {
+        for entry in entries.into_iter().flatten() {
             let path = entry.path();
             if path.is_dir() {
                 if path.file_name().and_then(|n| n.to_str()) == Some("target") {

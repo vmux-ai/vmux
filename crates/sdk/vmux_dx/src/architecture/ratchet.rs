@@ -8,7 +8,7 @@ use vmux_job::Job;
 use vmux_job::blocking::Lane;
 use vmux_path::BoundedFile;
 
-use crate::platform::{Host, PlatformFs};
+use crate::fs_jobs::ReadSymlinkMetadata;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RatchetConfig {
@@ -400,7 +400,8 @@ impl BaselineLoader<'_> {
     ) -> (Option<T>, Option<T>, Vec<RatchetViolation>) {
         let mut violations = Vec::new();
         let full_path = self.root.join(rel_path);
-        let head = if Host::symlink_metadata(&full_path)
+        let head = if ReadSymlinkMetadata(full_path.clone())
+            .run()
             .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
         {
             match BoundedFile::read_regular_to_string(&full_path, 16 * 1024 * 1024) {

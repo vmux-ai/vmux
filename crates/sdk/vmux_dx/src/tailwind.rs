@@ -1,6 +1,9 @@
-use crate::platform::{Host, PlatformFs};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+
+use vmux_job::Job;
+
+use crate::fs_jobs::ReadSymlinkMetadata;
 
 const CONFIG_FILES: &[&str] = &[
     "tailwind.config.js",
@@ -56,7 +59,8 @@ impl TailwindTarget {
     fn detect_config(project_root: &Path) -> Option<PathBuf> {
         for candidate in CONFIG_FILES {
             let path = project_root.join(candidate);
-            if Host::symlink_metadata(&path)
+            if ReadSymlinkMetadata(path.clone())
+                .run()
                 .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
             {
                 return Some(path);
@@ -69,7 +73,8 @@ impl TailwindTarget {
         let mut fallback = None;
         for candidate in ENTRY_FILES {
             let path = project_root.join(candidate);
-            if !Host::symlink_metadata(&path)
+            if !ReadSymlinkMetadata(path.clone())
+                .run()
                 .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
             {
                 continue;
@@ -132,9 +137,12 @@ impl TailwindPlan {
                     (entry.input.as_deref(), entry.output.as_deref())
                 {
                     let input_path = directory.join(input);
-                    if Host::symlink_metadata(&input_path).is_ok_and(|metadata| {
-                        metadata.is_file() && !metadata.file_type().is_symlink()
-                    }) {
+                    if ReadSymlinkMetadata(input_path.clone())
+                        .run()
+                        .is_ok_and(|metadata| {
+                            metadata.is_file() && !metadata.file_type().is_symlink()
+                        })
+                    {
                         plans.push(Self {
                             target: TailwindTarget {
                                 root: directory.clone(),

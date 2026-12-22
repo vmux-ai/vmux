@@ -1,9 +1,9 @@
 use std::env;
 #[cfg(feature = "runtime")]
-use std::fs::OpenOptions;
+use std::fs::{self, OpenOptions};
 use std::io::{self, IsTerminal, Write};
 #[cfg(feature = "runtime")]
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[cfg(feature = "window")]
 use bevy::prelude::Entity;
@@ -11,14 +11,14 @@ use bevy::prelude::Entity;
 #[cfg(feature = "window")]
 use crate::Rgb;
 
+#[cfg(feature = "runtime")]
+pub(crate) use TuiPlatform as WorkspacePlatform;
 #[cfg(not(unix))]
 pub(crate) use fallback::Host;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::Host;
 #[cfg(all(unix, not(target_os = "macos")))]
 pub(crate) use posix::Host;
-#[cfg(feature = "runtime")]
-pub(crate) use workspace::WorkspacePlatform;
 
 #[cfg(not(unix))]
 mod fallback;
@@ -26,12 +26,10 @@ mod fallback;
 mod macos;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod posix;
-#[cfg(all(unix, feature = "runtime"))]
+#[cfg(unix)]
 mod unix;
-#[cfg(feature = "runtime")]
-mod workspace;
 
-pub(crate) trait TuiPlatform {
+pub(super) trait TuiHostOs {
     #[cfg(feature = "runtime")]
     fn prepare_preview_open(path: &Path, options: &mut OpenOptions) -> bool;
 
@@ -40,6 +38,18 @@ pub(crate) trait TuiPlatform {
 
     #[cfg(feature = "runtime")]
     fn login_shell() -> Option<String>;
+}
+
+pub(crate) trait TuiPlatform: TuiHostOs {
+    #[cfg(feature = "runtime")]
+    fn prepare_preview_open(path: &Path, options: &mut OpenOptions) -> bool {
+        <Self as TuiHostOs>::prepare_preview_open(path, options)
+    }
+
+    #[cfg(feature = "runtime")]
+    fn login_shell() -> Option<String> {
+        <Self as TuiHostOs>::login_shell()
+    }
 
     #[cfg(feature = "window")]
     fn present_window(
@@ -50,6 +60,61 @@ pub(crate) trait TuiPlatform {
         bg: Rgb,
         pixels: &mut [u8],
     ) -> bool;
+
+    #[cfg(feature = "runtime")]
+    fn home_dir() -> PathBuf {
+        env::var_os("HOME")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/"))
+    }
+
+    #[cfg(feature = "runtime")]
+    fn plist_has_dark_style(bytes: &[u8]) -> bool {
+        const KEY: &[u8] = b"AppleInterfaceStyle";
+        bytes.windows(KEY.len()).enumerate().any(|(idx, window)| {
+            if window != KEY {
+                return false;
+            }
+            let tail = &bytes[idx + KEY.len()..];
+            tail.starts_with(b"\x54Dark")
+                || tail
+                    .first()
+                    .is_none_or(|next| !next.is_ascii_alphanumeric())
+        })
+    }
+
+    #[cfg(feature = "runtime")]
+    fn validate_pipe_target(path: &Path) -> Result<(), String> {
+        if let Ok(meta) = fs::symlink_metadata(path)
+            && !meta.file_type().is_file()
+            && !meta.file_type().is_symlink()
+        {
+            return Err(format!(
+                "pipe-pane destination is not a regular file: {}",
+                path.display()
+            ));
+        }
+        let mut options = OpenOptions::new();
+        options.create(true).append(true);
+        <Self as TuiHostOs>::apply_pipe_open_flags(&mut options);
+        let file = options
+            .open(path)
+            .map_err(|error| format!("cannot open pipe-pane target {}: {error}", path.display()))?;
+        let meta = file.metadata().map_err(|error| {
+            format!(
+                "cannot inspect pipe-pane target {}: {error}",
+                path.display()
+            )
+        })?;
+        if !meta.file_type().is_file() {
+            return Err(format!(
+                "pipe-pane destination is not a regular file: {}",
+                path.display()
+            ));
+        }
+        Ok(())
+    }
 
     fn is_tty() -> bool {
         let ci = env::var_os("CI").is_some_and(|value| !value.is_empty());
@@ -144,5 +209,23 @@ pub(crate) trait TuiPlatform {
         let remaining = 4096usize.saturating_sub(combined.len());
         combined.extend_from_slice(&buffer[..count.min(remaining)]);
         Some((combined, false))
+    }
+}
+
+#[cfg(all(test, feature = "runtime"))]
+mod tests {
+    use super::{Host, TuiPlatform};
+
+    #[test]
+    fn auto_light_mode_plist_key_does_not_falsely_report_dark() {
+        assert!(!Host::plist_has_dark_style(
+            b"bplist00\x5f\x10\x28AppleInterfaceStyleSwitchesAutomatically\x09"
+        ));
+        assert!(Host::plist_has_dark_style(
+            b"<key>AppleInterfaceStyle</key><string>Dark</string>"
+        ));
+        assert!(Host::plist_has_dark_style(
+            b"bplist00\x5f\x10\x13AppleInterfaceStyle\x54Dark"
+        ));
     }
 }

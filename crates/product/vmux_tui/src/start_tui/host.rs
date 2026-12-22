@@ -1,12 +1,13 @@
-use std::path::Path;
+use std::collections::VecDeque;
+use std::fs;
+use std::path::PathBuf;
 
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, SharedMessage};
 use vmux_ecs::service::{ServiceConnected, ServiceRequest};
 use vmux_ecs::{UiEvent, UiStateWriter};
+use vmux_job::Job;
 use vmux_tui_dom::TuiAnimationActive;
-
-use crate::platform::{Host, WorkspacePlatform};
 
 use super::contract::{
     RunStatusKind, StartApproveToolRequest, StartCancelTurnRequest, StartClearTranscriptRequest,
@@ -272,9 +273,81 @@ fn on_file_query(
     let Ok(mut session) = sessions.get_mut(input.page) else {
         return;
     };
-    session.file_suggestions =
-        Host::list_filtered_workspace_files(Path::new(&session.workspace), &input.payload.query, 8);
+    session.file_suggestions = ListFilteredWorkspaceFiles {
+        root: PathBuf::from(&session.workspace),
+        query: input.payload.query.clone(),
+        limit: 8,
+    }
+    .run();
     session.dirty = true;
+}
+
+#[derive(Clone)]
+struct ListFilteredWorkspaceFiles {
+    root: PathBuf,
+    query: String,
+    limit: usize,
+}
+
+impl Job for ListFilteredWorkspaceFiles {
+    type Output = Vec<String>;
+
+    fn run(self) -> Self::Output {
+        if self.limit == 0 || !self.root.is_dir() {
+            return Vec::new();
+        }
+        let needle = self.query.trim().to_ascii_lowercase();
+        let mut results = Vec::new();
+        let mut queue = VecDeque::new();
+        queue.push_back((self.root.clone(), 0usize));
+        let mut visited = 0usize;
+        while let Some((dir, depth)) = queue.pop_front() {
+            if visited >= 256 || results.len() >= self.limit {
+                break;
+            }
+            visited += 1;
+            let Ok(read_dir) = fs::read_dir(&dir) else {
+                continue;
+            };
+            let mut entries: Vec<PathBuf> = read_dir.flatten().map(|entry| entry.path()).collect();
+            entries.sort();
+            for path in entries {
+                let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+                    continue;
+                };
+                if matches!(
+                    name,
+                    ".git" | "target" | "node_modules" | ".vmux" | ".next" | "dist" | "build"
+                ) {
+                    continue;
+                }
+                let Ok(metadata) = fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if metadata.file_type().is_symlink() {
+                    continue;
+                }
+                let relative = path
+                    .strip_prefix(&self.root)
+                    .unwrap_or(&path)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if metadata.is_dir() {
+                    if depth < 4 {
+                        queue.push_back((path, depth + 1));
+                    }
+                    continue;
+                }
+                if needle.is_empty() || relative.to_ascii_lowercase().contains(&needle) {
+                    results.push(relative);
+                    if results.len() >= self.limit {
+                        break;
+                    }
+                }
+            }
+        }
+        results
+    }
 }
 
 fn on_new_session(

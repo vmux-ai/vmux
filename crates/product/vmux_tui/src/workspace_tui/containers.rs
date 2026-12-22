@@ -1,14 +1,16 @@
 #![allow(non_snake_case)]
 
+use std::process::Command;
+use std::time::Duration;
+
 use bevy::prelude::{
     App, AppExit, Commands, Component, Entity, MessageWriter, On, Plugin, Query, Update,
 };
 use dioxus::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
+use vmux_job::Job;
 use vmux_tui_dom::prelude::*;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
-
-use crate::platform::{Host, WorkspacePlatform};
 
 use super::contract::{
     CONTAINERS_PAGE_URL, ContainersTuiInitRequest, ContainersTuiKeyRequest, ContainersTuiUiState,
@@ -114,7 +116,7 @@ struct ContainerPoller<'a>(&'a mut ContainersTuiUiState);
 
 impl ContainerPoller<'_> {
     fn refresh(&mut self) {
-        match Host::list_docker_containers() {
+        match ListDockerContainers.run() {
             Ok(rows) => {
                 self.0.containers = rows
                     .into_iter()
@@ -145,10 +147,85 @@ impl ContainerPoller<'_> {
             self.0.logs.clear();
             return;
         };
-        self.0.logs = Host::docker_container_logs(&row.id)
+        self.0.logs = DockerContainerLogs(row.id.clone())
+            .run()
             .lines()
             .map(str::to_owned)
             .collect();
+    }
+}
+
+#[derive(Clone)]
+struct ListDockerContainers;
+
+impl Job for ListDockerContainers {
+    type Output = Result<Vec<(String, String, String, String)>, String>;
+
+    fn run(self) -> Self::Output {
+        let mut command = Command::new("docker");
+        command.args([
+            "ps",
+            "-a",
+            "--format",
+            "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}",
+        ]);
+        let output = vmux_job::process::BoundedProcess::run_output(
+            command,
+            Duration::from_secs(5),
+            512 * 1024,
+        )
+        .map_err(|error| format!("docker unavailable: {error}"))?;
+        if !output.status.success() {
+            let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(if err.is_empty() {
+                "docker daemon not running".to_string()
+            } else {
+                err
+            });
+        }
+        let mut rows = Vec::new();
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            let parts: Vec<&str> = line.split('\t').collect();
+            if parts.len() >= 4 {
+                rows.push((
+                    parts[0].to_string(),
+                    parts[1].to_string(),
+                    parts[2].to_string(),
+                    parts[3].to_string(),
+                ));
+            }
+        }
+        Ok(rows)
+    }
+}
+
+#[derive(Clone)]
+struct DockerContainerLogs(String);
+
+impl Job for DockerContainerLogs {
+    type Output = String;
+
+    fn run(self) -> Self::Output {
+        let mut command = Command::new("docker");
+        command.args(["logs", "--tail", "80", &self.0]);
+        match vmux_job::process::BoundedProcess::run_output(
+            command,
+            Duration::from_secs(5),
+            512 * 1024,
+        ) {
+            Ok(out) => {
+                let mut combined = String::from_utf8_lossy(&out.stdout).into_owned();
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                if !stderr.trim().is_empty() {
+                    if !combined.is_empty() {
+                        combined.push('\n');
+                    }
+                    combined.push_str(&stderr);
+                }
+                combined
+            }
+            Err(error) => format!("failed to read logs: {error}"),
+        }
     }
 }
 

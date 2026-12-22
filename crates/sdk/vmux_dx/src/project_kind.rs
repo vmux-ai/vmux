@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 
+use vmux_job::Job;
+
 use crate::Result;
-use crate::platform::{Host, PlatformFs};
+use crate::fs_jobs::ReadSymlinkMetadata;
 use crate::project_config::{DxProjectConfig, ProjectConfigLoader};
 use crate::tailwind::{TailwindConfig, TailwindPlan};
 
@@ -83,7 +85,8 @@ impl ProjectKind {
 
     pub fn has_packager_config(&self) -> bool {
         let root = self.root();
-        Host::symlink_metadata(root.join("Packager.toml"))
+        ReadSymlinkMetadata(root.join("Packager.toml"))
+            .run()
             .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
             || ManifestMetadata(root).has_packager_metadata()
     }
@@ -130,7 +133,8 @@ struct ParsedManifest {
 impl ParsedManifest {
     fn load(dir: &Path) -> Result<Option<Self>> {
         let path = dir.join("Cargo.toml");
-        if !Host::symlink_metadata(&path)
+        if !ReadSymlinkMetadata(path.clone())
+            .run()
             .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
         {
             return Ok(None);

@@ -5,13 +5,15 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_ecs::{CreatedAt, Cwd, Operation, OperationState};
+use vmux_job::Job;
 use vmux_path::BoundedFile;
 
 use crate::Result;
 use crate::environment::Environment;
 use crate::execution::Execution;
+use crate::fs_jobs::{ReadDir, ReadMetadata};
 use crate::host_steps::{NativeReady, NativeRunner};
-use crate::platform::{DxPlatform, Host, PlatformFs};
+use crate::platform::{DxPlatform, Host};
 use crate::policy::Policy;
 use crate::repository::Checkout;
 use crate::routing::Planned;
@@ -214,13 +216,17 @@ impl WorkflowFiles {
             self.root.join(".vmux/workflows"),
             self.root.join(".github/workflows"),
         ] {
-            let Ok(entries) = Host::read_dir(&dir) else {
+            let Ok(entries) = ReadDir(dir).run() else {
                 continue;
             };
-            let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+            let mut paths: Vec<PathBuf> = entries
+                .into_iter()
+                .flatten()
+                .map(|entry| entry.path())
+                .collect();
             paths.sort();
             for path in paths {
-                let Ok(meta) = Host::metadata(&path) else {
+                let Ok(meta) = ReadMetadata(path.clone()).run() else {
                     continue;
                 };
                 if !meta.is_file() {
@@ -243,18 +249,24 @@ impl WorkflowFiles {
 
     pub(crate) fn resolve_direct(&self, selector: &str) -> Option<PathBuf> {
         let direct = Path::new(selector);
-        if Host::metadata(direct).is_ok_and(|meta| meta.is_file()) {
+        if ReadMetadata(direct.to_path_buf())
+            .run()
+            .is_ok_and(|meta| meta.is_file())
+        {
             return Some(direct.to_path_buf());
         }
         let relative = self.root.join(selector);
-        if Host::metadata(&relative).is_ok_and(|meta| meta.is_file()) {
+        if ReadMetadata(relative.clone())
+            .run()
+            .is_ok_and(|meta| meta.is_file())
+        {
             return Some(relative);
         }
         None
     }
 
     pub(crate) fn read_yaml(&self, path: &Path) -> Result<String> {
-        let metadata = Host::metadata(path)?;
+        let metadata = ReadMetadata(path.to_path_buf()).run()?;
         if metadata.len() > MAX_WORKFLOW_BYTES {
             return Err(format!("Workflow file exceeds 1 MiB: {}", path.display()).into());
         }

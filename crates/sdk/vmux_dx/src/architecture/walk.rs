@@ -1,5 +1,8 @@
-use crate::platform::{Host, PlatformFs};
 use std::path::{Path, PathBuf};
+
+use vmux_job::Job;
+
+use crate::fs_jobs::ReadDir;
 
 pub(super) struct WorkspaceWalker<'a> {
     root: &'a Path,
@@ -56,10 +59,10 @@ impl<'a> WorkspaceWalker<'a> {
     }
 
     fn walk_named(&mut self, dir: &Path, target_file: &str) {
-        let Ok(entries) = Host::read_dir(dir) else {
+        let Ok(entries) = ReadDir(dir.to_path_buf()).run() else {
             return;
         };
-        for entry in entries.flatten() {
+        for entry in entries.into_iter().flatten() {
             let path = entry.path();
             let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
                 continue;
@@ -80,10 +83,10 @@ impl<'a> WorkspaceWalker<'a> {
 
     #[cfg(any(feature = "ci-syntax", test))]
     fn walk_sources(&mut self, dir: &Path, skip_build_rs: bool) {
-        let Ok(entries) = Host::read_dir(dir) else {
+        let Ok(entries) = ReadDir(dir.to_path_buf()).run() else {
             return;
         };
-        for entry in entries.flatten() {
+        for entry in entries.into_iter().flatten() {
             let path = entry.path();
             let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
                 continue;

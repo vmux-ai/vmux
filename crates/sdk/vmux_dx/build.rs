@@ -3,21 +3,48 @@
 mod source;
 
 #[cfg(feature = "development")]
+mod fs_jobs {
+    use std::fs::{self, DirEntry, Metadata};
+    use std::io;
+    use std::path::PathBuf;
+
+    pub(crate) trait Job {
+        type Output;
+
+        fn run(self) -> Self::Output;
+    }
+
+    pub(crate) struct ReadDir(pub PathBuf);
+
+    impl Job for ReadDir {
+        type Output = io::Result<Vec<io::Result<DirEntry>>>;
+
+        fn run(self) -> Self::Output {
+            Ok(fs::read_dir(self.0)?.collect())
+        }
+    }
+
+    pub(crate) struct ReadSymlinkMetadata(pub PathBuf);
+
+    impl Job for ReadSymlinkMetadata {
+        type Output = io::Result<Metadata>;
+
+        fn run(self) -> Self::Output {
+            fs::symlink_metadata(self.0)
+        }
+    }
+}
+
+#[cfg(feature = "development")]
 mod platform {
-    use std::fs::{self, File, Metadata, OpenOptions, ReadDir};
+    use std::fs::{File, Metadata, OpenOptions};
     use std::io;
     use std::path::Path;
 
-    pub(crate) trait PlatformFs {
-        fn read_dir(path: impl AsRef<Path>) -> io::Result<ReadDir> {
-            fs::read_dir(path)
-        }
-
-        fn symlink_metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
-            fs::symlink_metadata(path)
-        }
-
-        fn open_read_nofollow_nonblock(path: impl AsRef<Path>) -> io::Result<File> {
+    pub(crate) trait DxPlatform {
+        fn open_read_nofollow_nonblock_with_metadata(
+            path: impl AsRef<Path>,
+        ) -> io::Result<(File, Metadata)> {
             let mut options = OpenOptions::new();
             options.read(true);
             #[cfg(unix)]
@@ -25,17 +52,15 @@ mod platform {
                 &mut options,
                 libc::O_NONBLOCK | libc::O_NOFOLLOW,
             );
-            options.open(path)
-        }
-
-        fn file_metadata(file: &File) -> io::Result<Metadata> {
-            file.metadata()
+            let file = options.open(path)?;
+            let metadata = file.metadata()?;
+            Ok((file, metadata))
         }
     }
 
     pub(crate) struct Host;
 
-    impl PlatformFs for Host {}
+    impl DxPlatform for Host {}
 }
 
 fn main() {

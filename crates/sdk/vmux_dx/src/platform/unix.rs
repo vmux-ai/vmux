@@ -10,6 +10,7 @@ use std::process::Command;
 use std::process::ExitStatus;
 use std::sync::atomic::{AtomicI32, Ordering};
 
+use super::DxOsPlatform;
 use crate::Result;
 use crate::signals::Group;
 
@@ -31,86 +32,19 @@ impl Drop for RawTerminal {
     }
 }
 
-pub(super) struct UnixHost;
-
-pub(super) trait UnixDxPlatform {
-    fn apply_nofollow_nonblock(options: &mut OpenOptions);
-
-    #[cfg(feature = "development")]
-    fn apply_nonblock(options: &mut OpenOptions);
-
-    #[cfg(feature = "development")]
-    fn apply_nonblock_cloexec(options: &mut OpenOptions);
-
-    #[cfg(feature = "development")]
-    fn apply_create_mode(options: &mut OpenOptions, mode: u32);
-
-    fn set_permissions_mode(path: &Path, mode: u32) -> io::Result<()>;
-
-    fn set_file_permissions_mode(file: &File, mode: u32) -> io::Result<()>;
-
-    #[cfg(feature = "development")]
-    fn is_executable(metadata: &Metadata) -> bool;
-
-    #[cfg(feature = "development")]
-    fn permissions_mode(metadata: &Metadata) -> u32;
-
-    fn file_source_stats(metadata: &Metadata) -> (u32, i128, i128);
-
-    fn create_symlink(original: &Path, link: &Path) -> io::Result<()>;
-
-    #[cfg(feature = "development")]
-    fn is_symlink_loop_error(error: &io::Error) -> bool;
-
-    fn configure_process_group(command: &mut Command);
-
-    #[cfg(any(feature = "development", test))]
-    fn exit_status_signal(status: ExitStatus) -> Option<i32>;
-
-    fn child_exited(pid: u32) -> io::Result<bool>;
-
-    #[cfg(feature = "development")]
-    fn apply_download_rlimits(command: &mut Command);
-
-    #[cfg(feature = "development")]
-    fn exec_replace(command: &mut Command) -> io::Error;
-
-    extern "C" fn forward(kind: i32);
-
-    #[cfg(any(feature = "development", test))]
-    fn signal_active() -> bool;
-
-    fn install_signal_handlers() -> Result<([usize; 3], usize)>;
-
-    fn restore_signal_handlers(previous: [usize; 3], installed: usize);
-
-    fn terminate_all_children();
-
-    fn track_signal_group(pid: u32) -> Group;
-
-    fn disarm_signal_slot(index: usize, pid: u32);
-
-    #[cfg(test)]
-    fn is_signal_tracked(pid: u32) -> bool;
-
-    fn signal_pending() -> Option<i32>;
-
-    fn request_signal_interrupt();
-
-    #[cfg(feature = "development")]
-    fn terminal_size() -> (u16, u16);
-
-    #[cfg(feature = "development")]
-    fn enter_raw_terminal() -> io::Result<RawTerminal>;
-
-    #[cfg(feature = "development")]
-    fn read_stdin_nonblocking(buffer: &mut [u8]) -> io::Result<Option<usize>>;
-
-    #[cfg(feature = "development")]
-    fn poll_stdin_ready(timeout_ms: i32) -> bool;
+extern "C" fn forward(kind: i32) {
+    INTERRUPTED.store(kind, Ordering::Release);
+    for slot in &CHILD_GROUPS {
+        let group = slot.load(Ordering::Acquire);
+        if group > 0 {
+            unsafe {
+                libc::kill(-group, kind);
+            }
+        }
+    }
 }
 
-impl UnixDxPlatform for UnixHost {
+impl DxOsPlatform for super::Host {
     fn apply_nofollow_nonblock(options: &mut OpenOptions) {
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
@@ -221,18 +155,6 @@ impl UnixDxPlatform for UnixHost {
         command.exec()
     }
 
-    extern "C" fn forward(kind: i32) {
-        INTERRUPTED.store(kind, Ordering::Release);
-        for slot in &CHILD_GROUPS {
-            let group = slot.load(Ordering::Acquire);
-            if group > 0 {
-                unsafe {
-                    libc::kill(-group, kind);
-                }
-            }
-        }
-    }
-
     #[cfg(any(feature = "development", test))]
     fn signal_active() -> bool {
         CHILD_GROUPS.iter().any(|s| s.load(Ordering::Acquire) > 0)
@@ -246,7 +168,7 @@ impl UnixDxPlatform for UnixHost {
         let mut previous = [0; 3];
         let mut installed = 0;
         for (index, kind) in KINDS.into_iter().enumerate() {
-            let prior = unsafe { libc::signal(kind, Self::forward as *const () as usize) };
+            let prior = unsafe { libc::signal(kind, forward as *const () as usize) };
             if prior == libc::SIG_ERR {
                 Self::restore_signal_handlers(previous, installed);
                 return Err(io::Error::last_os_error().into());
@@ -323,7 +245,7 @@ impl UnixDxPlatform for UnixHost {
     }
 
     fn request_signal_interrupt() {
-        Self::forward(2);
+        forward(2);
     }
 
     #[cfg(feature = "development")]

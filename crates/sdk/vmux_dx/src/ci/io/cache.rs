@@ -4,7 +4,8 @@ use vmux_job::Job;
 
 use super::IoJob;
 use super::fs::{Location, Written};
-use crate::platform::{DxPlatform, Host, PlatformFs};
+use crate::fs_jobs::{CreateDirAll, HardLink, ReadLink};
+use crate::platform::{DxPlatform, Host};
 use crate::temporary::Temporary;
 
 #[derive(Clone)]
@@ -117,14 +118,18 @@ impl CacheTransfer {
         let metadata = source
             .symlink_metadata()
             .map_err(|error| error.to_string())?;
-        Host::create_dir_all(
+        CreateDirAll(
             destination
                 .parent()
-                .ok_or("Missing staged artifact parent")?,
+                .ok_or("Missing staged artifact parent")?
+                .to_path_buf(),
         )
+        .run()
         .map_err(|error| error.to_string())?;
         if metadata.file_type().is_symlink() {
-            let link = Host::read_link(source).map_err(|error| error.to_string())?;
+            let link = ReadLink(source.to_path_buf())
+                .run()
+                .map_err(|error| error.to_string())?;
             if link.is_absolute() {
                 return Err("Cache symlink target must be relative".into());
             }
@@ -151,7 +156,12 @@ impl CacheTransfer {
             }
             Host::create_symlink(&link, destination).map_err(|error| error.to_string())?;
         } else if metadata.is_file() {
-            Host::hard_link(source, destination).map_err(|error| error.to_string())?;
+            HardLink {
+                original: source.to_path_buf(),
+                link: destination.to_path_buf(),
+            }
+            .run()
+            .map_err(|error| error.to_string())?;
         } else {
             return Err("Cache artifact must be a regular file or symbolic link".into());
         }
