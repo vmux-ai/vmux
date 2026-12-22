@@ -11,11 +11,11 @@ use super::super::{Arguments, Completed, Context, Io, Reads, Root, Sequence};
 use super::hydrate::Receipt;
 use super::{Configuration, FactsSlot, ListedSlot, PrintSlot, Snapshot, SourceStep};
 use crate::Settings;
-use crate::driver::ci::fs::{
+use crate::ci::io::fs::{
     Bytes, CapturedSources, DirectoryFact, DirectoryProbe, OptionalBytes, OptionalRead, Print,
     Publish, ReadFile, RemoveFile, SourceFacts, Written,
 };
-use crate::driver::ci::process::Captured;
+use crate::ci::io::process::{Captured, CapturedText};
 
 pub(super) struct PublishPlugin;
 
@@ -222,7 +222,7 @@ fn checkpoint_capture(
             let Some(listed) = results
                 .listed_slot_captured
                 .get(entity)
-                .map(|c| crate::driver::ci::process::CapturedText(c).text())
+                .map(|c| CapturedText::try_from(c).map(|text| text.0))
             else {
                 continue;
             };

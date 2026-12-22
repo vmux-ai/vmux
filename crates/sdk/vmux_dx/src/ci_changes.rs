@@ -1,13 +1,14 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use git::GitChanges;
 use modules::Modules;
 use source::Source;
 
 use crate::Result;
-use crate::driver::ci_changes::GitChanges;
 
 mod condition;
+mod git;
 mod modules;
 mod source;
 

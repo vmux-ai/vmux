@@ -102,7 +102,8 @@ fn run_delegate(steps: NativeReady<DemoDelegateStep>, mut runner: NativeRunner) 
             settings,
             "Run demo tooling via vmux_demo",
             move |checkout, env, _, _, _| {
-                crate::driver::native::Native::new(checkout, env).run_demo_delegate(&args)
+                crate::native::NativeWeb(crate::native::Native::new(checkout, env))
+                    .run_demo_delegate(&args)
             },
         ) {
             break;

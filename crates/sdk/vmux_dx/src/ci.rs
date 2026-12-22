@@ -1,10 +1,10 @@
 use crate::Settings;
-use crate::driver::ci::cache::{RestoreFiles, StageFiles};
-use crate::driver::ci::fs::{
+use crate::ci::io::cache::{RestoreFiles, StageFiles};
+use crate::ci::io::fs::{
     DirectoryProbe, Location, OptionalRead, Print, ProbeRead, Publish, ReadFile, RemoveDirectory,
     RemoveFile, RemoveLink, SetTimes, SourceFacts,
 };
-use crate::driver::ci::process::{Capture, ProbeCapture};
+use crate::ci::io::process::{Capture, ProbeCapture};
 use crate::environment::Environment;
 use crate::signals::{SignalDriver, Signals};
 use bevy_app::{App, PreStartup, Update};

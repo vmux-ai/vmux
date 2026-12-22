@@ -6,8 +6,8 @@ use vmux_ecs::cli::CliInvocation;
 use super::super::{Arguments, Completed, Io, Reads, Root, Sequence};
 use super::{Phase, Plan, PlanStep, Plans};
 use crate::Settings;
-use crate::driver::ci::fs::{Bytes, Location, ReadFile};
-use crate::driver::ci::process::Captured;
+use crate::ci::io::fs::{Bytes, Location, ReadFile};
+use crate::ci::io::process::{Captured, CapturedText};
 
 pub(super) struct ResolvePlugin;
 
@@ -189,7 +189,7 @@ fn parents(mut plans: Plans, mut io: Io, results: Results) {
         let Some(result) = results
             .parent_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
@@ -235,7 +235,7 @@ fn tip(mut plans: Plans, mut io: Io, results: Results) {
         let Some(result) = results
             .tip_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
@@ -283,7 +283,7 @@ fn fetched(mut plans: Plans, mut io: Io, results: Results) {
         let Some(result) = results
             .fetch_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
@@ -344,7 +344,7 @@ fn ancestry(mut plans: Plans, mut io: Io, results: Results) {
         let Some(trees) = results
             .base_tip_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
@@ -420,47 +420,31 @@ fn merged(mut plans: Plans, mut io: Io, results: Results) {
         if *phase != Phase::Merge {
             continue;
         }
-        let Some(tree) = results
-            .merge_slot_captured
-            .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
-        else {
+        let (Some(tree), Some(actual), Some(base), Some(head)) = (
+            results.merge_slot_captured.get(entity),
+            results.tree_slot_captured.get(entity),
+            results.base_version_slot_captured.get(entity),
+            results.head_version_slot_captured.get(entity),
+        ) else {
             continue;
         };
-        let Some(actual) = results
-            .tree_slot_captured
-            .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
-        else {
-            continue;
-        };
-        let Some(base) = results
-            .base_version_slot_captured
-            .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
-        else {
-            continue;
-        };
-        let Some(head) = results
-            .head_version_slot_captured
-            .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
-        else {
-            continue;
-        };
-        let result = match (tree, actual, base, head) {
-            (Ok(tree), Ok(actual), Ok(base), Ok(head)) => {
-                super::VerifiedMerge::try_from((tree, actual, base, head))
+        let verified = CapturedText::try_from(tree).and_then(|tree| {
+            let actual = CapturedText::try_from(actual)?.0;
+            let base = CapturedText::try_from(base)?.0;
+            let head = CapturedText::try_from(head)?.0;
+            let tree = tree.0.lines().next().ok_or("Missing CI merge tree")?.trim();
+            super::GitSha::try_from(tree)?;
+            if actual.trim() != tree {
+                return Err("PR checkout differs from expected base/head merge tree".into());
             }
-            (Err(error), _, _, _)
-            | (_, Err(error), _, _)
-            | (_, _, Err(error), _)
-            | (_, _, _, Err(error)) => Err(error),
-        };
-        match result {
-            Ok(verified) => {
-                plan.tree = verified.tree;
-                plan.release = verified.release;
+            let release = super::WorkspaceVersion::try_from(base)?.0
+                != super::WorkspaceVersion::try_from(head)?.0;
+            Ok((tree.to_string(), release))
+        });
+        match verified {
+            Ok((tree, release)) => {
+                plan.tree = tree;
+                plan.release = release;
                 *phase = Phase::Presentation;
             }
             Err(error) => io.fail(entity, error),

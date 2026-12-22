@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 
 use super::super::{Completed, Io, Reads};
 use super::{Phase, PlanStep, Plans};
-use crate::driver::ci::fs::{Print, Written};
-use crate::driver::ci::process::Captured;
+use crate::ci::io::fs::{Print, Written};
+use crate::ci::io::process::{Captured, CapturedText};
 
 pub(super) struct OutputPlugin;
 
@@ -102,35 +102,35 @@ fn presentation_compare(mut plans: Plans, results: Results) {
         let Some(changed) = results
             .changed_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
         let Some(before_mode) = results
             .before_mode_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
         let Some(after_mode) = results
             .after_mode_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
         let Some(before) = results
             .before_workflow_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
         let Some(after) = results
             .after_workflow_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };

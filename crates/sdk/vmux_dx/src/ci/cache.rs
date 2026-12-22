@@ -1,7 +1,7 @@
 use super::sources::Configuration;
 use super::{Arguments, Completed, Context, Io, Root, Sequence, Stage};
-use crate::driver::ci::cache::{RestoreFiles, StageFiles};
-use crate::driver::ci::fs::{
+use crate::ci::io::cache::{RestoreFiles, StageFiles};
+use crate::ci::io::fs::{
     Bytes, CapturedSources, DirectoryFact, DirectoryProbe, ReadFile, SourceFacts, Written,
 };
 use bevy_app::{App, Update};

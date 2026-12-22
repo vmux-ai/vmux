@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 
 use super::{Arguments, Context, Stage};
 use crate::Settings;
-use crate::driver::ci::fs::CapturedSources;
+use crate::ci::io::fs::CapturedSources;
 
 mod hydrate;
 mod plan;

@@ -1,16 +1,18 @@
 use std::io::{self, Write};
 use std::process::Command;
 
+use super::Native;
+use super::tailwind::NativeTailwind;
 use crate::Result;
 use crate::bundle::BundlePlan;
 use crate::driver::fs::DxFsIo;
 use crate::execution::Execution;
 use crate::ts_codegen::TsRustSync;
 
-use super::Native;
+pub(crate) struct NativeBundle(pub(crate) Native);
 
-impl Native {
-    pub fn bundle(&self, plan: &BundlePlan) -> Result<()> {
+impl NativeBundle {
+    pub(crate) fn run(&self, plan: &BundlePlan) -> Result<()> {
         if let Some(frontend) = &plan.frontend {
             if let Some(codegen) = &frontend.codegen
                 && DxFsIo::path_exists(&codegen.src)
@@ -22,7 +24,7 @@ impl Native {
                 .write_if_changed()?;
             }
             if let Some((program, args)) = frontend.build_command.split_first() {
-                let mut fe_build = self.env_command(program, &frontend.dir);
+                let mut fe_build = self.0.env_command(program, &frontend.dir);
                 fe_build.args(args);
                 Execution::new(fe_build).run()?;
             }
@@ -33,21 +35,23 @@ impl Native {
                 )
                 .into());
             }
-            self.env_set("VMUX_FRONTEND_DIST", frontend.dist.as_os_str());
+            self.0
+                .env_set("VMUX_FRONTEND_DIST", frontend.dist.as_os_str());
         }
 
         if let Some(tailwind) = &plan.tailwind {
-            self.prepare_tailwind()?;
-            self.compile_tailwind(tailwind)?;
+            let runner = NativeTailwind(self.0.clone());
+            runner.prepare()?;
+            runner.compile(tailwind)?;
         }
 
-        let cargo = self.get("CARGO_BIN", "cargo");
-        let mut build: Command = self.env_command(&cargo, &plan.work_dir);
+        let cargo = self.0.get("CARGO_BIN", "cargo");
+        let mut build: Command = self.0.env_command(&cargo, &plan.work_dir);
         build.args(&plan.cargo_args);
         Execution::new(build).run()?;
 
         if let Some(packager_args) = &plan.packager_args {
-            let mut packager: Command = self.env_command(&cargo, &plan.work_dir);
+            let mut packager: Command = self.0.env_command(&cargo, &plan.work_dir);
             packager.args(packager_args);
             Execution::new(packager).run()?;
         }

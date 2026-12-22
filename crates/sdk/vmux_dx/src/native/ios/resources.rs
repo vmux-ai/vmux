@@ -1,34 +1,36 @@
 use std::ffi::OsStr;
-use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use super::super::Native;
+use super::super::release::WorkspaceRelease;
+use super::super::{Native, NativeCommand};
+use super::IosTarget;
 use crate::Result;
 use crate::execution::Execution;
+use crate::platform::{Host, PlatformFs};
+use crate::product::ProductMetadata;
 use crate::temporary::Temporary;
 
-impl Native {
-    pub fn resources_ios(&self) -> Result<()> {
-        let product = self.product()?;
-        let app = self.ios_bundle();
+pub(crate) struct IosResources(pub(crate) Native);
+
+impl IosResources {
+    pub(crate) fn apply(&self) -> Result<()> {
+        let product = self.0.product()?;
+        let app = IosTarget(self.0.clone()).bundle();
         if !app.join("Info.plist").is_file() {
             return Err("iOS build produced no bundle Info.plist".into());
         }
-        self.compile_ios_assets(&app, &product)?;
+        self.compile_assets(&app, &product)?;
         let plist = app.join("Info.plist");
-        self.write_ios_info_plist(&plist, &product)?;
-        self.stamp_ios_sdk_metadata(&plist)
+        IosInfoPlist(self.0.clone()).write(&plist, &product)?;
+        IosSdkMetadata(self.0.clone()).stamp(&plist)
     }
 
-    fn compile_ios_assets(
-        &self,
-        app: &std::path::Path,
-        product: &crate::product::ProductMetadata,
-    ) -> Result<()> {
-        let packaging = self.checkout.root.join("packaging/ios");
+    fn compile_assets(&self, app: &Path, product: &ProductMetadata) -> Result<()> {
+        let packaging = self.0.checkout.root.join("packaging/ios");
         let stage = Temporary::create(&std::env::temp_dir(), "vmux-ios-assets")?;
         let catalog = stage.path().join("Assets.xcassets");
-        self.run_command(
+        let command = NativeCommand(self.0.clone());
+        command.run(
             "cp",
             &[
                 OsStr::new("-R"),
@@ -36,11 +38,11 @@ impl Native {
                 catalog.as_os_str(),
             ],
         )?;
-        self.copy(
+        command.copy(
             &PathBuf::from(product.value("VMUX_HOST_MOBILE_ICON")),
             &catalog.join("AppIcon.appiconset/AppIcon-1024.png"),
         )?;
-        let mut actool = self.command("xcrun");
+        let mut actool = self.0.command("xcrun");
         actool
             .arg("actool")
             .arg(&catalog)
@@ -60,7 +62,7 @@ impl Native {
             .arg(stage.path().join("partial.plist"))
             .args(["--output-format", "human-readable-text"]);
         Execution::new(actool).run()?;
-        let mut ibtool = self.command("xcrun");
+        let mut ibtool = self.0.command("xcrun");
         ibtool
             .arg("ibtool")
             .arg(product.value("VMUX_HOST_MOBILE_LAUNCH"))
@@ -75,28 +77,28 @@ impl Native {
                 "human-readable-text",
             ]);
         Execution::new(ibtool).run()?;
-        self.copy(&stage.path().join("Assets.car"), &app.join("Assets.car"))?;
-        for entry in fs::read_dir(stage.path())? {
+        command.copy(&stage.path().join("Assets.car"), &app.join("Assets.car"))?;
+        for entry in Host::read_dir(stage.path())? {
             let entry = entry?;
             let name = entry.file_name();
             let text = name.to_string_lossy();
             if text.starts_with("AppIcon") && text.ends_with(".png") && !text.ends_with("~ipad.png")
             {
-                self.copy(&entry.path(), &app.join(name))?;
+                command.copy(&entry.path(), &app.join(name))?;
             }
         }
-        self.copy(
+        command.copy(
             &PathBuf::from(product.value("VMUX_HOST_MOBILE_PRIVACY")),
             &app.join("PrivacyInfo.xcprivacy"),
         )
     }
+}
 
-    fn write_ios_info_plist(
-        &self,
-        plist: &std::path::Path,
-        product: &crate::product::ProductMetadata,
-    ) -> Result<()> {
-        let version = self.workspace_version()?;
+struct IosInfoPlist(Native);
+
+impl IosInfoPlist {
+    fn write(&self, plist: &Path, product: &ProductMetadata) -> Result<()> {
+        let version = WorkspaceRelease(self.0.clone()).workspace_version()?;
         let mut info = plist::Value::from_file(plist)?;
         let selected = plist::Value::from_file(product.value("VMUX_HOST_MOBILE_PLIST"))?;
         let template = selected
@@ -121,7 +123,8 @@ impl Native {
             ("CFBundleShortVersionString", version),
             (
                 "CFBundleVersion",
-                self.get("VMUX_IOS_BUILD_NUMBER", "1")
+                self.0
+                    .get("VMUX_IOS_BUILD_NUMBER", "1")
                     .to_string_lossy()
                     .into_owned(),
             ),
@@ -141,9 +144,14 @@ impl Native {
         info.to_file_xml(plist)?;
         Ok(())
     }
+}
 
-    fn stamp_ios_sdk_metadata(&self, plist: &std::path::Path) -> Result<()> {
-        let sdk = self.text(
+struct IosSdkMetadata(Native);
+
+impl IosSdkMetadata {
+    fn stamp(&self, plist: &Path) -> Result<()> {
+        let command = NativeCommand(self.0.clone());
+        let sdk = command.text(
             "xcrun",
             &[
                 OsStr::new("--sdk"),
@@ -151,7 +159,7 @@ impl Native {
                 OsStr::new("--show-sdk-version"),
             ],
         )?;
-        let sdk_build = self.text(
+        let sdk_build = command.text(
             "xcrun",
             &[
                 OsStr::new("--sdk"),
@@ -159,7 +167,7 @@ impl Native {
                 OsStr::new("--show-sdk-build-version"),
             ],
         )?;
-        let xcode = self.text("xcodebuild", &[OsStr::new("-version")])?;
+        let xcode = command.text("xcodebuild", &[OsStr::new("-version")])?;
         let xcode_version = xcode
             .lines()
             .next()
@@ -173,7 +181,7 @@ impl Native {
             .last()
             .and_then(|line| line.split_whitespace().last())
             .ok_or("Missing Xcode build")?;
-        let system_build = self.text("sw_vers", &[OsStr::new("-buildVersion")])?;
+        let system_build = command.text("sw_vers", &[OsStr::new("-buildVersion")])?;
         for (key, value) in [
             ("CFBundleIconName", "AppIcon".into()),
             ("MinimumOSVersion", "15.0".into()),
@@ -186,25 +194,34 @@ impl Native {
             ("DTXcodeBuild", xcode_build.into()),
             ("BuildMachineOSBuild", system_build.trim().into()),
         ] {
-            if self.plist(plist, &format!("Set :{key} {value}")).is_err() {
-                self.plist(plist, &format!("Add :{key} string {value}"))?;
+            if command
+                .plist(plist, &format!("Set :{key} {value}"))
+                .is_err()
+            {
+                command.plist(plist, &format!("Add :{key} string {value}"))?;
             }
         }
         Ok(())
     }
+}
 
-    pub fn verify_ios(&self, signed: bool) -> Result<()> {
-        let product = self.product()?;
-        let (mobile_pkg, mobile_bin, mobile_bundle) = self.mobile_target();
-        let app = if signed && !self.env_present("VMUX_IOS_APP_BUNDLE") {
-            self.checkout
+pub(crate) struct IosVerifier(pub(crate) Native);
+
+impl IosVerifier {
+    pub(crate) fn verify(&self, signed: bool) -> Result<()> {
+        let product = self.0.product()?;
+        let target = IosTarget(self.0.clone());
+        let (mobile_pkg, mobile_bin, mobile_bundle) = target.mobile_target();
+        let app = if signed && !self.0.env_present("VMUX_IOS_APP_BUNDLE") {
+            self.0
+                .checkout
                 .target
                 .join("dx")
                 .join(&mobile_pkg)
                 .join("release/ios")
                 .join(&mobile_bundle)
         } else {
-            self.ios_bundle()
+            target.bundle()
         };
         for name in [
             mobile_bin.as_str(),
@@ -229,6 +246,7 @@ impl Native {
             }
         }
         let plist = app.join("Info.plist");
+        let command = NativeCommand(self.0.clone());
         for (key, expected) in [
             ("CFBundleIdentifier", product.value("VMUX_HOST_MOBILE_ID")),
             ("CFBundleName", product.value("VMUX_HOST_NAME")),
@@ -240,8 +258,8 @@ impl Native {
             ("CFBundleIconName", "AppIcon"),
             ("ITSAppUsesNonExemptEncryption", "false"),
         ] {
-            let value = self.text(
-                self.get("PLIST_BUDDY", "/usr/libexec/PlistBuddy"),
+            let value = command.text(
+                self.0.get("PLIST_BUDDY", "/usr/libexec/PlistBuddy"),
                 &[
                     OsStr::new("-c"),
                     OsStr::new(&format!("Print :{key}")),
@@ -263,8 +281,8 @@ impl Native {
             "DTXcodeBuild",
             "BuildMachineOSBuild",
         ] {
-            let value = self.text(
-                self.get("PLIST_BUDDY", "/usr/libexec/PlistBuddy"),
+            let value = command.text(
+                self.0.get("PLIST_BUDDY", "/usr/libexec/PlistBuddy"),
                 &[
                     OsStr::new("-c"),
                     OsStr::new(&format!("Print :{key}")),

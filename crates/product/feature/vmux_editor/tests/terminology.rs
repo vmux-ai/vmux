@@ -61,8 +61,9 @@ fn browser_brand_terms_stay_in_browser_compatibility_code() {
             || allowed_files.contains(&relative.as_ref())
             || matches!(
                 relative.as_ref(),
-                "crates/sdk/vmux_dx/src/driver/native/cef_source.rs"
-                    | "crates/sdk/vmux_dx/src/driver/native/conformance.rs"
+                "crates/sdk/vmux_dx/src/native/cef_source.rs"
+                    | "crates/sdk/vmux_dx/src/native/cef_source/depot.rs"
+                    | "crates/sdk/vmux_dx/src/native/conformance.rs"
             )
         {
             continue;

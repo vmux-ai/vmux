@@ -7,8 +7,8 @@ use vmux_ecs::cli::CliInvocation;
 use super::super::{Completed, Context, Io, Reads, Root, Sequence};
 use super::PlanStep;
 use crate::Settings;
-use crate::driver::ci::fs::{Print, Written};
-use crate::driver::ci::process::Captured;
+use crate::ci::io::fs::{Print, Written};
+use crate::ci::io::process::{Captured, CapturedText};
 
 pub(super) struct MaterializePlugin;
 
@@ -148,7 +148,7 @@ fn checkout_tree(mut requests: Checkouts, mut io: Io, results: Results) {
         let Some(result) = results
             .checkout_tree_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
@@ -181,7 +181,7 @@ fn checkout_date(mut requests: Checkouts, mut io: Io, results: Results) {
         let Some(result) = results
             .date_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
@@ -226,7 +226,7 @@ fn checkout_commit(mut requests: Checkouts, mut io: Io, results: Results) {
         let Some(result) = results
             .commit_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
@@ -268,7 +268,7 @@ fn checkout_finish(mut requests: Checkouts, mut io: Io, results: Results) {
             let Some(result) = results
                 .checkout_slot_captured
                 .get(entity)
-                .map(|c| crate::driver::ci::process::CapturedText(c).text())
+                .map(|c| CapturedText::try_from(c).map(|text| text.0))
             else {
                 continue;
             };

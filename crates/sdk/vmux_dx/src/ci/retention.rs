@@ -1,7 +1,7 @@
 use super::{Arguments, Completed, Context, Io, Root, Sequence, Stage};
 use crate::Settings;
-use crate::driver::ci::fs::{Print, Written};
-use crate::driver::ci::process::Captured;
+use crate::ci::io::fs::{Print, Written};
+use crate::ci::io::process::{Captured, CapturedText};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
@@ -173,9 +173,8 @@ fn verify_closed(
         let Some(output) = results.get(entity) else {
             continue;
         };
-        let pull: serde_json::Value = match crate::driver::ci::process::CapturedText(output)
-            .text()
-            .and_then(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
+        let pull: serde_json::Value = match CapturedText::try_from(output)
+            .and_then(|text| serde_json::from_str(text.0).map_err(|error| error.to_string()))
         {
             Ok(value) => value,
             Err(error) => {
@@ -204,9 +203,8 @@ fn collect(
             let Some(output) = results.get(entity) else {
                 continue;
             };
-            let value: serde_json::Value = match crate::driver::ci::process::CapturedText(output)
-                .text()
-                .and_then(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
+            let value: serde_json::Value = match CapturedText::try_from(output)
+                .and_then(|text| serde_json::from_str(text.0).map_err(|error| error.to_string()))
             {
                 Ok(value) => value,
                 Err(error) => {
@@ -340,7 +338,7 @@ fn delete(
             let Some(output) = results.get(entity) else {
                 continue;
             };
-            if let Err(error) = crate::driver::ci::process::CapturedText(output).text() {
+            if let Err(error) = CapturedText::try_from(output) {
                 io.fail(entity, error);
                 continue;
             }

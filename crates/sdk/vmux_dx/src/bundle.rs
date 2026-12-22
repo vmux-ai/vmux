@@ -2,9 +2,10 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use crate::Result;
-use crate::driver::native::Native;
 use crate::environment::Environment;
 use crate::frontend::{FrontendBuildPlan, FrontendPlanner};
+use crate::native::Native;
+use crate::native::bundle::NativeBundle;
 use crate::platform::{DxPlatform, Host};
 use crate::project_config::DxProjectConfig;
 use crate::project_kind::{ProjectKind, ProjectManifest};
@@ -222,8 +223,7 @@ impl BundlePlan {
     }
 
     pub fn execute(&self, checkout: &Checkout, environment: Environment) -> Result<()> {
-        let native = Native::new(checkout, environment);
-        native.bundle(self)
+        NativeBundle(Native::new(checkout, environment)).run(self)
     }
 
     fn external_cargo_args(

@@ -10,10 +10,8 @@ use vmux_ecs::cli::CliInvocation;
 use super::super::{Arguments, Completed, Context, Io, Reads, Root, Sequence};
 use super::{FactsSlot, Inputs, ListedSlot, PrintSlot, SourceStep};
 use crate::Settings;
-use crate::driver::ci::fs::{
-    Bytes, CapturedSources, Print, Publish, ReadFile, SourceFacts, Written,
-};
-use crate::driver::ci::process::Captured;
+use crate::ci::io::fs::{Bytes, CapturedSources, Print, Publish, ReadFile, SourceFacts, Written};
+use crate::ci::io::process::{Captured, CapturedText};
 
 pub(super) struct PlanPlugin;
 
@@ -163,7 +161,7 @@ fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, resul
         let Some(listed) = results
             .listed_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
@@ -177,7 +175,7 @@ fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, resul
         let Some(metadata) = results
             .metadata_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
@@ -231,9 +229,8 @@ fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results
         let Some(manifest) = results.workspace_manifest_slot_bytes.get(entity) else {
             continue;
         };
-        let metadata: Value = match crate::driver::ci::process::CapturedText(metadata)
-            .text()
-            .and_then(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
+        let metadata: Value = match CapturedText::try_from(metadata)
+            .and_then(|text| serde_json::from_str(text.0).map_err(|error| error.to_string()))
         {
             Ok(metadata) => metadata,
             Err(error) => {
@@ -244,7 +241,7 @@ fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results
         let Some(compiler) = results
             .compiler_slot_captured
             .get(entity)
-            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
