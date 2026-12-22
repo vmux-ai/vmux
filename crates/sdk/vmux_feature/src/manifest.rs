@@ -2,6 +2,7 @@ use std::any::TypeId;
 use std::collections::HashMap;
 #[cfg(feature = "ecs")]
 use std::marker::PhantomData;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 #[cfg(feature = "ecs")]
@@ -77,20 +78,58 @@ pub struct FeatureManifest {
     pub policy: ManifestSection,
     #[serde(default)]
     pub policies: ManifestSection,
-    #[serde(default, deserialize_with = "ManifestSection::deserialize_present")]
+    #[serde(default)]
     pub session: ManifestSection,
 }
 
 impl FeatureManifest {
+    pub const CRATE_PATHS: [&str; 4] =
+        ["vmux.ron", "src/vmux.ron", "feature.ron", "src/feature.ron"];
+
     pub fn parse(source: &str) -> Self {
         Self::try_parse(source)
             .unwrap_or_else(|error| panic!("invalid embedded feature manifest: {error}"))
     }
 
     pub fn try_parse(source: &str) -> Result<Self, String> {
-        let manifest: Self = ron::from_str(source).map_err(|error| error.to_string())?;
+        let manifest: Self = ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str(source)
+            .map_err(|error| error.to_string())?;
         ValidFeatureManifest::try_from(&manifest)?;
         Ok(manifest)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManifestLocation(pub Option<PathBuf>);
+
+impl TryFrom<&Path> for ManifestLocation {
+    type Error = String;
+
+    fn try_from(crate_dir: &Path) -> Result<Self, Self::Error> {
+        let mut found = Vec::new();
+        for relative in FeatureManifest::CRATE_PATHS {
+            let candidate = crate_dir.join(relative);
+            if candidate.is_file() {
+                found.push(candidate);
+            }
+        }
+        match found.len() {
+            0 => Ok(Self(None)),
+            1 => Ok(Self(found.into_iter().next())),
+            _ => {
+                let paths = found
+                    .iter()
+                    .map(|path| path.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                Err(format!(
+                    "duplicate crate manifests in {}: {paths}",
+                    crate_dir.display()
+                ))
+            }
+        }
     }
 }
 
@@ -102,15 +141,13 @@ impl ManifestSection {
     pub fn parse<T: DeserializeOwned>(&self) -> Result<Option<T>, String> {
         self.0
             .as_deref()
-            .map(|value| ron::from_str(value.get_ron()))
+            .map(|value| {
+                ron::Options::default()
+                    .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+                    .from_str(value.get_ron())
+            })
             .transpose()
             .map_err(|error| error.to_string())
-    }
-
-    fn deserialize_present<'de, D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Self, D::Error> {
-        Box::<RawValue>::deserialize(deserializer).map(|value| Self(Some(value)))
     }
 }
 

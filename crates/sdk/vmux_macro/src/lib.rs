@@ -11,6 +11,7 @@ mod contract;
 mod extension_method;
 mod feature_manifest;
 mod manifest_gen;
+mod manifest_path;
 mod menu;
 mod page;
 mod page_fn;

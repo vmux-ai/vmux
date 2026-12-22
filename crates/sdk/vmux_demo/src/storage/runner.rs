@@ -192,19 +192,15 @@ impl DemoRunner {
         Ok(out)
     }
 
-    pub(super) fn load_and_validate(
-        spec_path: &Path,
-        demos_ron_path: &Path,
-    ) -> Result<ScenarioCatalog> {
-        let raw = vmux_path::BoundedFile::read_regular_to_string(spec_path, 4 * 1024 * 1024)
-            .map_err(|error| format!("Failed to read {}: {error}", spec_path.display()))?;
-        let catalog: ScenarioCatalog = ron::from_str(&raw)
-            .map_err(|error| format!("Failed to parse {}: {error}", spec_path.display()))?;
-        let manifest = if demos_ron_path.is_file() {
-            ManifestSummary::parse_ron(&vmux_path::BoundedFile::read_regular_to_string(
-                demos_ron_path,
-                4 * 1024 * 1024,
-            )?)
+    pub(super) fn load_and_validate(spec: &Path, demos_ron: &Path) -> Result<ScenarioCatalog> {
+        let raw = vmux_path::BoundedFile::read_regular_to_string(spec, 4 * 1024 * 1024)
+            .map_err(|error| format!("Failed to read {}: {error}", spec.display()))?;
+        let catalog: ScenarioCatalog = raw
+            .parse()
+            .map_err(|error| format!("Failed to parse {}: {error}", spec.display()))?;
+        let manifest = if demos_ron.is_file() {
+            let text = vmux_path::BoundedFile::read_regular_to_string(demos_ron, 4 * 1024 * 1024)?;
+            ManifestSummary::parse_ron(&text)
         } else {
             ManifestSummary::default()
         };

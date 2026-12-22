@@ -286,10 +286,13 @@ mod tests {
         let mut count = 0;
         for group in ["product/feature", "product", "sdk", "product/app"] {
             for entry in std::fs::read_dir(crates.join(group)).unwrap() {
-                let path = entry.unwrap().path().join("src/feature.ron");
-                if !path.is_file() {
+                let crate_dir = entry.unwrap().path();
+                let Some(path) = crate::manifest::ManifestLocation::try_from(crate_dir.as_path())
+                    .unwrap()
+                    .0
+                else {
                     continue;
-                }
+                };
                 let owner = Box::leak(path.display().to_string().into_boxed_str());
                 let manifest = FeatureManifest::parse(&std::fs::read_to_string(&path).unwrap());
                 claims.include(owner, &manifest).unwrap();

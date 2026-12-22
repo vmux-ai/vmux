@@ -166,7 +166,8 @@ fn seed(requests: Seeding, mut commands: Commands) {
                 Directory {
                     client: ProjectConfigLoader::is_workspace_manifest(&path),
                     cloud: path.join("Cargo.toml").is_file()
-                        && (path.join("dx/feature.ron").is_file()
+                        && (path.join("dx/vmux.ron").is_file()
+                            || path.join("dx/feature.ron").is_file()
                             || path.join("docker-compose.yml").is_file()
                             || path.join(".gitmodules").is_file()),
                     external: input.allow_external && ProjectKind::is_external_root(&path),

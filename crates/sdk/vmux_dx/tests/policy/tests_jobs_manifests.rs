@@ -762,6 +762,9 @@ fn feature_manifest_macro_proves_stateless_markers_and_rejects_shadowed_or_state
         #[vmux_feature::manifest("feature.ron")]
         pub(crate) struct ExplicitFeature;
 
+        #[vmux_feature::manifest("vmux.ron")]
+        pub(crate) struct VmuxFeature;
+
         #[vmux_feature::manifest]
         pub(crate) struct DefaultFeature;
 
@@ -806,6 +809,7 @@ fn feature_manifest_macro_proves_stateless_markers_and_rejects_shadowed_or_state
     let policy = Policy::default();
     for key in [
         "crates/feature/example/src/lib.rs||struct:ExplicitFeature",
+        "crates/feature/example/src/lib.rs||struct:VmuxFeature",
         "crates/feature/example/src/lib.rs||struct:DefaultFeature",
         "crates/feature/example/src/lib.rs||struct:GatedFeature",
         "crates/feature/example/src/lib.rs||struct:WithWorkflow",

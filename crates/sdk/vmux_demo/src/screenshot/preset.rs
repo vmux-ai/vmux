@@ -246,7 +246,9 @@ impl ScreenshotCatalog {
     }
 
     pub fn parse(source: &str) -> Result<Self> {
-        let catalog: Self = ron::from_str(source)
+        let catalog: Self = ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str(source)
             .map_err(|error| format!("Invalid screenshot preset catalog: {error}"))?;
         if catalog.presets.is_empty() {
             return Err("Screenshot preset catalog contains no presets".into());

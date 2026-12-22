@@ -16,7 +16,11 @@ impl CliManifest {
     pub fn providers<T: DeserializeOwned>(&self) -> Result<Option<T>, String> {
         self.providers
             .as_deref()
-            .map(|value| ron::from_str(value.get_ron()))
+            .map(|value| {
+                ron::Options::default()
+                    .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+                    .from_str(value.get_ron())
+            })
             .transpose()
             .map_err(|error| error.to_string())
     }
@@ -224,24 +228,26 @@ mod tests {
 
     #[test]
     fn parses_nested_command_manifest() {
-        let manifest = ron::from_str::<CliManifest>(
-            r#"(
-                default: Some("app.open"),
-                commands: [(
-                    id: "tool",
-                    name: "tools",
+        let manifest = ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str::<CliManifest>(
+                r#"(
+                    default: Some("app.open"),
                     commands: [(
-                        id: "tool.import.npm",
-                        name: "npm",
-                        arguments: [(
-                            id: "path",
-                            index: Some(1),
+                        id: "tool",
+                        name: "tools",
+                        commands: [(
+                            id: "tool.import.npm",
+                            name: "npm",
+                            arguments: [(
+                                id: "path",
+                                index: Some(1),
+                            )],
                         )],
                     )],
-                )],
-            )"#,
-        )
-        .unwrap();
+                )"#,
+            )
+            .unwrap();
 
         assert_eq!(manifest.default.as_deref(), Some("app.open"));
         assert_eq!(manifest.commands[0].commands[0].id, "tool.import.npm");
@@ -251,6 +257,61 @@ mod tests {
             CliArgType::String
         );
         assert_eq!(manifest.commands[0].commands[0].arguments[0].tool_arg, None);
+    }
+
+    #[test]
+    fn parses_implicit_some_cli_manifest_identically_to_explicit_some() {
+        let explicit = FeatureManifest::try_parse(
+            r#"(
+                cli: Some((
+                    default: Some("app.open"),
+                    commands: [(
+                        id: "agent.sample.run",
+                        name: "run",
+                        about: Some("Run sample"),
+                        tool: Some("sample_run"),
+                        default_timeout_secs: Some(30),
+                        arguments: [(
+                            id: "out",
+                            long: Some("out"),
+                            short: Some('o'),
+                            value_name: Some("PATH"),
+                            default: Some("out.txt"),
+                            index: Some(1),
+                            help: Some("Output file"),
+                            tool_arg: Some("output"),
+                        )],
+                    )],
+                )),
+            )"#,
+        )
+        .unwrap();
+        let implicit = FeatureManifest::try_parse(
+            r#"(
+                cli: (
+                    default: "app.open",
+                    commands: [(
+                        id: "agent.sample.run",
+                        name: "run",
+                        about: "Run sample",
+                        tool: "sample_run",
+                        default_timeout_secs: 30,
+                        arguments: [(
+                            id: "out",
+                            long: "out",
+                            short: 'o',
+                            value_name: "PATH",
+                            default: "out.txt",
+                            index: 1,
+                            help: "Output file",
+                            tool_arg: "output",
+                        )],
+                    )],
+                ),
+            )"#,
+        )
+        .unwrap();
+        assert_eq!(explicit.cli, implicit.cli);
     }
 
     #[test]

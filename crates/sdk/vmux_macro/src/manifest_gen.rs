@@ -7,6 +7,8 @@ use quote::quote;
 use serde::Deserialize;
 use syn::{Ident, LitStr, Path as SynPath, Visibility};
 
+use crate::manifest_path::ManifestPathResolver;
+
 #[derive(Default, Deserialize)]
 pub(crate) struct ManifestFile {
     #[serde(default)]
@@ -57,17 +59,33 @@ pub(crate) struct CliArgumentEntry {
     pub(crate) tool_arg: Option<String>,
 }
 
-pub(crate) struct ManifestSource<'a>(pub(crate) &'a LitStr);
+pub(crate) struct ManifestSource<'a>(pub(crate) Option<&'a LitStr>, pub(crate) Span);
 
 impl ManifestSource<'_> {
-    pub(crate) fn load(&self, call_site_file: Option<&Path>) -> syn::Result<ManifestFile> {
-        let resolved = self.resolve_path(call_site_file)?;
+    pub(crate) fn load(
+        &self,
+        call_site_file: Option<&Path>,
+    ) -> syn::Result<(ManifestFile, LitStr)> {
+        let manifest_root = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
+        self.load_in(call_site_file, manifest_root.as_deref())
+    }
+
+    pub(crate) fn load_in(
+        &self,
+        call_site_file: Option<&Path>,
+        manifest_root: Option<&Path>,
+    ) -> syn::Result<(ManifestFile, LitStr)> {
+        let (resolved, include) = ManifestPathResolver {
+            explicit: self.0,
+            span: self.1,
+        }
+        .resolve(call_site_file, manifest_root)?;
         let mut file = std::fs::OpenOptions::new()
             .read(true)
             .open(&resolved)
             .map_err(|error| {
-                syn::Error::new_spanned(
-                    self.0,
+                syn::Error::new(
+                    self.1,
                     format!(
                         "failed to open feature manifest {}: {error}",
                         resolved.display()
@@ -76,62 +94,23 @@ impl ManifestSource<'_> {
             })?;
         let mut body = String::new();
         file.read_to_string(&mut body).map_err(|error| {
-            syn::Error::new_spanned(
-                self.0,
+            syn::Error::new(
+                self.1,
                 format!(
                     "failed to read feature manifest {}: {error}",
                     resolved.display()
                 ),
             )
         })?;
-        self.parse(&body)
+        let manifest = self.parse(&body)?;
+        Ok((manifest, include))
     }
 
     pub(crate) fn parse(&self, source: &str) -> syn::Result<ManifestFile> {
         ron::Options::default()
             .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
             .from_str::<ManifestFile>(source)
-            .map_err(|error| {
-                syn::Error::new_spanned(self.0, format!("invalid feature manifest: {error}"))
-            })
-    }
-
-    fn resolve_path(&self, call_site_file: Option<&Path>) -> syn::Result<PathBuf> {
-        let raw = self.0.value();
-        let relative = Path::new(&raw);
-        if relative.is_absolute() {
-            return Ok(relative.to_path_buf());
-        }
-        let manifest_root = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
-        if let Some(source_dir) = call_site_file.and_then(Path::parent) {
-            let direct = source_dir.join(relative);
-            if direct.exists() {
-                return Ok(direct);
-            }
-            if source_dir.is_relative()
-                && let Some(root) = manifest_root.as_deref()
-            {
-                for ancestor in root.ancestors() {
-                    let candidate = ancestor.join(source_dir).join(relative);
-                    if candidate.exists() {
-                        return Ok(candidate);
-                    }
-                }
-            }
-        }
-        let root = manifest_root.ok_or_else(|| {
-            syn::Error::new_spanned(self.0, "CARGO_MANIFEST_DIR is not set for manifest codegen")
-        })?;
-        for candidate in [
-            root.join("src").join(relative),
-            root.join(relative),
-            root.join("tests").join(relative),
-        ] {
-            if candidate.exists() {
-                return Ok(candidate);
-            }
-        }
-        Ok(root.join(relative))
+            .map_err(|error| syn::Error::new(self.1, format!("invalid feature manifest: {error}")))
     }
 }
 
@@ -450,7 +429,9 @@ mod tests {
     #[test]
     fn generates_cli_commands_and_skips_declarative_only_manifests() {
         let span = LitStr::new("feature.ron", Span::call_site());
-        let manifest = ManifestSource(&span).parse(SAMPLE_MANIFEST).unwrap();
+        let manifest = ManifestSource(Some(&span), span.span())
+            .parse(SAMPLE_MANIFEST)
+            .unwrap();
         let vis: Visibility = parse_quote!(pub(crate));
         let crate_path: SynPath = parse_quote!(::vmux_feature);
 
@@ -486,10 +467,10 @@ mod tests {
         );
         assert!(!output.contains("pub anchor :"));
 
-        let declarative_only = ManifestSource(&span)
+        let declarative_only = ManifestSource(Some(&span), span.span())
             .parse(
                 r#"(
-                    cli: Some((
+                    cli: (
                         commands: [(
                             id: "agent.vault",
                             name: "vault",
@@ -497,10 +478,10 @@ mod tests {
                             commands: [(
                                 id: "agent.vault.status",
                                 name: "status",
-                                tool: Some("vault_status"),
+                                tool: "vault_status",
                             )],
                         )],
-                    )),
+                    ),
                 )"#,
             )
             .unwrap();
@@ -548,19 +529,75 @@ mod tests {
         .unwrap();
         std::fs::write(
             &nested_manifest,
-            r#"(cli: Some((commands: [(id: "nested.cmd", name: "nested")])))"#,
+            r#"(cli: (commands: [(id: "nested.cmd", name: "nested")]))"#,
         )
         .unwrap();
 
         let call_site = nested_dir.join("feature.rs");
         let span = LitStr::new("feature.ron", Span::call_site());
-        let resolved = ManifestSource(&span)
-            .resolve_path(Some(&call_site))
-            .unwrap();
+        let (resolved, include) = ManifestPathResolver {
+            explicit: Some(&span),
+            span: span.span(),
+        }
+        .resolve(Some(&call_site), Some(&base))
+        .unwrap();
         assert_eq!(resolved, nested_manifest);
-        let loaded = ManifestSource(&span).load(Some(&call_site)).unwrap();
+        assert_eq!(include.value(), "feature.ron");
+        let (loaded, _) = ManifestSource(Some(&span), span.span())
+            .load_in(Some(&call_site), Some(&base))
+            .unwrap();
         assert_eq!(loaded.cli.unwrap().commands[0].id, "nested.cmd");
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn discovers_vmux_and_feature_ron_and_rejects_duplicates() {
+        let cases = [
+            ("vmux.ron", "../vmux.ron"),
+            ("src/vmux.ron", "vmux.ron"),
+            ("feature.ron", "../feature.ron"),
+            ("src/feature.ron", "feature.ron"),
+        ];
+        for (index, (relative, expected_include)) in cases.into_iter().enumerate() {
+            let base = std::env::temp_dir().join(format!(
+                "vmux-macro-discover-{}-{index}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&base);
+            std::fs::create_dir_all(base.join("src")).unwrap();
+            std::fs::write(
+                base.join(relative),
+                r#"(cli: (commands: [(id: "sample.ok", name: "ok")]))"#,
+            )
+            .unwrap();
+            let call_site = base.join("src/lib.rs");
+            let (manifest, include) = ManifestSource(None, Span::call_site())
+                .load_in(Some(&call_site), Some(&base))
+                .unwrap();
+            assert_eq!(include.value(), expected_include);
+            assert_eq!(manifest.cli.unwrap().commands[0].id, "sample.ok");
+            let _ = std::fs::remove_dir_all(&base);
+        }
+
+        let dup_base =
+            std::env::temp_dir().join(format!("vmux-macro-discover-dup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dup_base);
+        std::fs::create_dir_all(dup_base.join("src")).unwrap();
+        std::fs::write(dup_base.join("vmux.ron"), "()").unwrap();
+        std::fs::write(dup_base.join("src/feature.ron"), "()").unwrap();
+        let call_site = dup_base.join("src/lib.rs");
+        assert!(
+            ManifestSource(None, Span::call_site())
+                .load_in(Some(&call_site), Some(&dup_base))
+                .is_err()
+        );
+        let explicit = LitStr::new("feature.ron", Span::call_site());
+        assert!(
+            ManifestSource(Some(&explicit), explicit.span())
+                .load_in(Some(&call_site), Some(&dup_base))
+                .is_err()
+        );
+        let _ = std::fs::remove_dir_all(&dup_base);
     }
 }

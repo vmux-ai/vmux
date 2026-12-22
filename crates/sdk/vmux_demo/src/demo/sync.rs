@@ -13,6 +13,8 @@ struct ManifestFile {
     #[serde(default)]
     features: Vec<ManifestDemoEntry>,
     #[serde(default)]
+    feature_demos: Vec<ManifestDemoEntry>,
+    #[serde(default)]
     demos: Vec<ManifestDemoEntry>,
 }
 
@@ -33,7 +35,10 @@ pub(crate) struct ManifestSummary {
 
 impl ManifestSummary {
     pub(crate) fn parse_ron(text: &str) -> Self {
-        if let Ok(parsed) = ron::from_str::<ManifestFile>(text) {
+        if let Ok(parsed) = ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str::<ManifestFile>(text)
+        {
             let mut chapter_counts = BTreeMap::new();
             let mut ui_fingerprints = BTreeMap::new();
             for demo in parsed
@@ -41,6 +46,7 @@ impl ManifestSummary {
                 .into_iter()
                 .chain(parsed.use_cases)
                 .chain(parsed.features)
+                .chain(parsed.feature_demos)
                 .chain(parsed.demos)
                 .filter(|demo| !demo.slug.trim().is_empty())
             {
@@ -70,11 +76,11 @@ impl ManifestSummary {
                     in_chapters = false;
                 }
             } else if let Some(rest) = line.strip_prefix("ui_fingerprint:") {
-                let cleaned = rest
-                    .trim()
-                    .trim_end_matches(',')
+                let trimmed = rest.trim().trim_end_matches(',');
+                let cleaned = trimmed
                     .strip_prefix("Some(\"")
-                    .and_then(|s| s.strip_suffix("\")"));
+                    .and_then(|s| s.strip_suffix("\")"))
+                    .or_else(|| trimmed.strip_prefix('"').and_then(|s| s.strip_suffix('"')));
                 if let (Some(slug), Some(fp)) = (current_slug.as_deref(), cleaned)
                     && !fp.is_empty()
                 {
@@ -371,5 +377,44 @@ mod tests {
         assert!(synced.contains("r2_key: Some(\"demos/git-new.mp4\"),"));
         assert!(synced.contains("video: Some(\"/demos/git-tui.mp4\"),"));
         assert!(synced.contains("r2_key: Some(\"demos/git-tui.mp4\"),"));
+    }
+
+    #[test]
+    fn manifest_summary_parses_implicit_some_and_explicit_some_identically() {
+        let explicit = ManifestSummary::parse_ron(
+            r#"(
+                hero: Some((
+                    slug: "hero",
+                    ui_fingerprint: Some("abc123"),
+                    chapters: [(start_sec: 0.0)],
+                )),
+                features: [(
+                    slug: "terminal",
+                    ui_fingerprint: Some("def456"),
+                    chapters: [(start_sec: 0.0), (start_sec: 4.0)],
+                )],
+            )"#,
+        );
+        let implicit = ManifestSummary::parse_ron(
+            r#"(
+                hero: (
+                    slug: "hero",
+                    ui_fingerprint: "abc123",
+                    chapters: [(start_sec: 0.0)],
+                ),
+                features: [(
+                    slug: "terminal",
+                    ui_fingerprint: "def456",
+                    chapters: [(start_sec: 0.0), (start_sec: 4.0)],
+                )],
+            )"#,
+        );
+        assert_eq!(explicit, implicit);
+        assert_eq!(implicit.chapter_counts.get("hero"), Some(&1));
+        assert_eq!(implicit.chapter_counts.get("terminal"), Some(&2));
+        assert_eq!(
+            implicit.ui_fingerprints.get("hero").map(String::as_str),
+            Some("abc123")
+        );
     }
 }
