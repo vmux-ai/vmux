@@ -8,32 +8,15 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "desktop")]
+use bevy_app::App;
+
+use super::GitPlatform;
 use crate::core::repository::GitError;
 
-pub(super) struct UnixHost;
+pub(crate) struct Host;
 
-pub(super) trait UnixGitPlatform {
-    fn metadata_identity(metadata: &Metadata) -> (u64, u64);
-
-    fn metadata_marker(metadata: &Metadata) -> (u64, u64, u64, i64, i64);
-
-    fn lock_worktree_file(file: &File) -> Result<(), GitError>;
-
-    fn unlock_worktree_file(file: &File);
-
-    fn apply_regular_read_flags(options: &mut OpenOptions);
-
-    fn path_bytes(path: &Path) -> Vec<u8>;
-
-    fn path_from_bytes(bytes: &[u8]) -> PathBuf;
-
-    fn index_path_spec(target: &Path) -> OsString;
-
-    #[cfg(feature = "host")]
-    fn path_argument(path: &Path) -> io::Result<CString>;
-}
-
-impl UnixGitPlatform for UnixHost {
+impl GitPlatform for Host {
     fn metadata_identity(metadata: &Metadata) -> (u64, u64) {
         (metadata.dev(), metadata.ino())
     }
@@ -84,8 +67,38 @@ impl UnixGitPlatform for UnixHost {
     }
 
     #[cfg(feature = "host")]
-    fn path_argument(path: &Path) -> io::Result<CString> {
-        CString::new(path.as_os_str().as_bytes())
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains a null byte"))
+    fn rename_exclusive(source: &Path, destination: &Path) -> io::Result<()> {
+        let source = CString::new(source.as_os_str().as_bytes()).map_err(|_| {
+            io::Error::new(io::ErrorKind::InvalidInput, "path contains a null byte")
+        })?;
+        let destination = CString::new(destination.as_os_str().as_bytes()).map_err(|_| {
+            io::Error::new(io::ErrorKind::InvalidInput, "path contains a null byte")
+        })?;
+        #[cfg(target_os = "macos")]
+        let result =
+            unsafe { libc::renamex_np(source.as_ptr(), destination.as_ptr(), libc::RENAME_EXCL) };
+        #[cfg(target_os = "linux")]
+        let result = unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                libc::AT_FDCWD,
+                source.as_ptr(),
+                libc::AT_FDCWD,
+                destination.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        };
+        if result == 0 {
+            return Ok(());
+        }
+        Err(io::Error::last_os_error())
+    }
+
+    #[cfg(feature = "desktop")]
+    fn register_desktop_page(app: &mut App) {
+        #[cfg(target_os = "macos")]
+        app.add_plugins(crate::ui::GitPage::plugin());
+        #[cfg(not(target_os = "macos"))]
+        let _ = app;
     }
 }

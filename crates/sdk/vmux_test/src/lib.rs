@@ -27,7 +27,6 @@ mod harness;
 #[cfg(feature = "http-bridge")]
 mod http_bridge;
 mod mock_http;
-mod platform;
 mod ui_recorder;
 mod wake;
 

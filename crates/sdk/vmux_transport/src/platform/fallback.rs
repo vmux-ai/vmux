@@ -4,8 +4,6 @@ use std::path::Path;
 use tokio::net::UnixStream;
 
 use super::TransportPlatform;
-#[cfg(unix)]
-use super::unix::UnixHost;
 
 pub(crate) struct Host;
 
@@ -23,7 +21,7 @@ impl TransportPlatform for Host {
     fn current_euid() -> Option<u32> {
         #[cfg(unix)]
         {
-            Some(UnixHost::current_euid())
+            Some(unsafe { libc::geteuid() })
         }
         #[cfg(not(unix))]
         {

@@ -2,10 +2,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::page::HostsPage;
 use vmux_ecs::{JobWake, PageMetadata};
+use vmux_job::Job;
 
-use crate::platform::{ExplorerPlatform, Host};
-
-use super::explorer::{HttpExplorerState, HttpExplorerTask, SqlExplorerState, SqlExplorerTask};
+use super::explorer::{
+    HttpExplorerJob, HttpExplorerState, HttpExplorerTask, SqlExplorerJob, SqlExplorerState,
+    SqlExplorerTask,
+};
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 struct ExplorerQuerySource(String);
@@ -95,7 +97,13 @@ fn init_http_from_url(
         if is_safe_auto {
             let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
             let task = bevy_tasks::IoTaskPool::get().spawn(async move {
-                let result = Host::send_http(&method, &url, &headers, "");
+                let result = HttpExplorerJob {
+                    method,
+                    url,
+                    headers_text: headers,
+                    body: String::new(),
+                }
+                .run();
                 if let Some(waker) = waker {
                     waker.wake();
                 }
@@ -158,7 +166,12 @@ fn init_sql_from_url(pages: SqlExplorerPages, wake: Option<Res<JobWake>>, mut co
         if is_safe_auto {
             let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
             let task = bevy_tasks::IoTaskPool::get().spawn(async move {
-                let result = Host::run_sql_readonly(&connection, &query);
+                let result = SqlExplorerJob {
+                    connection,
+                    query,
+                    readonly: true,
+                }
+                .run();
                 if let Some(waker) = waker {
                     waker.wake();
                 }
