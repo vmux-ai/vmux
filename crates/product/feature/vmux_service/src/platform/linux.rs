@@ -1,20 +1,43 @@
+#[cfg(target_os = "linux")]
 use std::fs::OpenOptions;
+#[cfg(target_os = "linux")]
 use std::future::Future;
+#[cfg(target_os = "linux")]
 use std::io;
+#[cfg(target_os = "linux")]
 use std::os::unix::net::UnixStream;
+#[cfg(target_os = "linux")]
 use std::path::Path;
+#[cfg(target_os = "linux")]
 use std::process::Child;
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 
-use super::ServicePlatform;
-use super::unix::{self, AuthFileLock, RawStdinGuard};
-use crate::DaemonBinary;
-use crate::registry::{Backend, RegistrationError};
+#[cfg(target_os = "linux")]
+use vmux_profile::{ServicePaths, SessionEnvironment};
 
+#[cfg(target_os = "linux")]
+use super::ServicePlatform;
+#[cfg(target_os = "linux")]
+use super::unix::{self, AuthFileLock, RawStdinGuard};
+#[cfg(target_os = "linux")]
+use crate::DaemonBinary;
+#[cfg(target_os = "linux")]
+use crate::registry::{Backend, RegistrationError, RegistrationStep};
+#[cfg(target_os = "linux")]
+use systemd_ctl::SystemdAgent;
+
+#[cfg(target_os = "linux")]
+mod systemd_ctl;
+mod systemd_unit;
+
+#[cfg(target_os = "linux")]
 pub(crate) struct Host;
 
-pub(crate) struct ManagedAgent;
+#[cfg(target_os = "linux")]
+pub(crate) struct ManagedAgent(Option<SystemdAgent>);
 
+#[cfg(target_os = "linux")]
 impl ServicePlatform for Host {
     type LocalStream = UnixStream;
     type AuthFileLock = AuthFileLock;
@@ -88,24 +111,41 @@ impl ServicePlatform for Host {
     }
 
     fn default_managed_agent() -> Self::ManagedAgent {
-        ManagedAgent
+        if ServicePaths::build_profile() == "release"
+            && !SessionEnvironment::requires_inherited_service_environment()
+        {
+            ManagedAgent(Some(SystemdAgent::for_profile("release")))
+        } else {
+            ManagedAgent(None)
+        }
     }
 
     #[cfg(test)]
     fn unmanaged_agent() -> Self::ManagedAgent {
-        ManagedAgent
+        ManagedAgent(None)
     }
 
-    fn bootout_managed_agent(_agent: &Self::ManagedAgent) -> io::Result<bool> {
-        Ok(false)
+    fn bootout_managed_agent(agent: &Self::ManagedAgent) -> io::Result<bool> {
+        let Some(agent) = &agent.0 else {
+            return Ok(false);
+        };
+        agent.stop()?;
+        Ok(true)
     }
 
     fn prepare_detached_spawn(_binary: &DaemonBinary) {}
 
     fn execute_registration(
-        _backend: &Backend,
-        _binary: &DaemonBinary,
+        backend: &Backend,
+        binary: &DaemonBinary,
     ) -> Result<(), RegistrationError> {
+        for step in backend.registration_steps() {
+            if matches!(step, RegistrationStep::EnsureLaunchAgent) {
+                SystemdAgent::for_profile(ServicePaths::build_profile())
+                    .ensure_running(&binary.0)
+                    .map_err(RegistrationError::from)?;
+            }
+        }
         Ok(())
     }
 
@@ -116,34 +156,53 @@ impl ServicePlatform for Host {
     }
 
     fn cli_before_stop() -> io::Result<()> {
+        let detached = ServicePaths::build_profile() != "release"
+            || SessionEnvironment::requires_inherited_service_environment();
+        if !detached {
+            SystemdAgent::current().stop()?;
+        }
         Ok(())
     }
 
     fn cli_start_service(
-        _is_live: fn() -> bool,
-        _wait_live: fn() -> io::Result<()>,
+        is_live: fn() -> bool,
+        wait_live: fn() -> io::Result<()>,
     ) -> io::Result<i32> {
-        eprintln!("vmux service: launchd commands are macOS-only");
-        Ok(2)
+        if is_live() {
+            return Ok(0);
+        }
+        let binary = DaemonBinary::current()?;
+        let detached = ServicePaths::build_profile() != "release"
+            || SessionEnvironment::requires_inherited_service_environment();
+        if detached {
+            vmux_job::process::Reaper::start(Self::spawn_detached(&binary.0)?)?;
+        } else {
+            SystemdAgent::current().ensure_running(&binary.0)?;
+        }
+        wait_live()?;
+        Ok(0)
     }
 
     fn cli_restart_service(
-        _stop: fn() -> io::Result<()>,
-        _is_live: fn() -> bool,
-        _wait_live: fn() -> io::Result<()>,
+        stop: fn() -> io::Result<()>,
+        is_live: fn() -> bool,
+        wait_live: fn() -> io::Result<()>,
     ) -> io::Result<i32> {
-        eprintln!("vmux service: launchd commands are macOS-only");
-        Ok(2)
+        stop()?;
+        Self::cli_start_service(is_live, wait_live)
     }
 
     fn cli_install_service() -> io::Result<i32> {
-        eprintln!("vmux service: launchd commands are macOS-only");
-        Ok(2)
+        let binary = DaemonBinary::current()?;
+        let path = SystemdAgent::current().install(&binary.0)?;
+        println!("installed: {}", path.display());
+        Ok(0)
     }
 
     fn cli_uninstall_service() -> io::Result<i32> {
-        eprintln!("vmux service: launchd commands are macOS-only");
-        Ok(2)
+        let path = SystemdAgent::current().uninstall()?;
+        println!("uninstalled: {}", path.display());
+        Ok(0)
     }
 
     fn cli_remote_pair(_reset: bool) -> io::Result<i32> {
@@ -185,19 +244,24 @@ impl ServicePlatform for Host {
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod test_proc {
-    use std::fs;
+    use vmux_path::BoundedFile;
 
     pub(super) struct ProcStat(pub(super) u32);
 
     impl ProcStat {
         pub(super) fn state(&self) -> Option<char> {
-            let stat = fs::read_to_string(format!("/proc/{}/stat", self.0)).ok()?;
+            let stat =
+                BoundedFile::read_regular_to_string(format!("/proc/{}/stat", self.0), 16 * 1024)
+                    .ok()?;
             stat.rsplit_once(')')?.1.trim_start().chars().next()
         }
 
         pub(super) fn starttime(&self) -> Option<String> {
-            let stat = fs::read_to_string(format!("/proc/{}/stat", self.0)).ok()?;
+            let stat =
+                BoundedFile::read_regular_to_string(format!("/proc/{}/stat", self.0), 16 * 1024)
+                    .ok()?;
             stat.rsplit_once(')')?
                 .1
                 .split_whitespace()
