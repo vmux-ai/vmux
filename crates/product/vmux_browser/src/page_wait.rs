@@ -6,11 +6,11 @@ use vmux_ecs::browser::{BrowserWaitForRequest, BrowserWaitForResponse};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_layout::Browser;
 
-use crate::dom_snapshot::{RawSnapshot, Snapshot};
 use crate::page_backend::{
     PageAutomationSet, PageDocRevision, PageSnapshotCompleted, PageSnapshotDispatch,
 };
 use crate::snapshot::{BrowserTarget, LastSnapshotRefs};
+use vmux_webview::dom_snapshot::{RawSnapshot, Snapshot};
 
 struct PageWaitPollDeadline;
 

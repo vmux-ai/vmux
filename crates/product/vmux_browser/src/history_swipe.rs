@@ -1,4 +1,4 @@
-use crate::native_bridge::HistoryClaims;
+use crate::native_history::HistoryClaims;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
     App, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageReader,
@@ -23,7 +23,7 @@ impl Plugin for HistorySwipePlugin {
                 (initialize, receive, invalidate, install, dispatch)
                     .chain()
                     .after(crate::BrowserLoadSet)
-                    .after(crate::native_bridge::NativeHistoryReceiveSet)
+                    .after(crate::native_history::NativeHistoryReceiveSet)
                     .before(DomainSet::Domain),
             );
     }
@@ -204,7 +204,7 @@ mod tests {
             let (_, receiver) = async_channel::bounded(32);
             app.add_plugins((
                 bevy::prelude::MinimalPlugins,
-                crate::native_bridge::NativeHistoryPlugin,
+                crate::native_history::NativeHistoryPlugin,
                 HistorySwipePlugin,
             ))
             .insert_non_send(Browsers::default())

@@ -2,17 +2,19 @@ use bevy::prelude::*;
 use vmux_flex::prelude::{ComputedNode, Visibility};
 use vmux_layout::active_pane::ActiveStack;
 use vmux_layout::settings::LayoutSettings;
+pub(crate) use vmux_webview::WindowedFrameRect;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct WindowedFrameRect {
-    pub(crate) left: f32,
-    pub(crate) top: f32,
-    pub(crate) width: f32,
-    pub(crate) height: f32,
+pub(super) trait WindowedFrameRectLayout: Sized {
+    fn from_node(rect: &ComputedNode) -> Option<Self>;
+
+    fn z_position(
+        layout_captures_pointer: bool,
+        presentation: vmux_layout::presentation::Layer,
+    ) -> f64;
 }
 
-impl WindowedFrameRect {
-    pub(super) fn from_node(rect: &ComputedNode) -> Option<Self> {
+impl WindowedFrameRectLayout for WindowedFrameRect {
+    fn from_node(rect: &ComputedNode) -> Option<Self> {
         if vmux_flex::NodeGeometry::is_empty(rect) {
             return None;
         }
@@ -25,65 +27,7 @@ impl WindowedFrameRect {
         })
     }
 
-    pub(super) fn for_page(pane: Self, header: Option<Self>, visible_pane_count: usize) -> Self {
-        let Some(header) = header else {
-            return pane;
-        };
-        let (left, right) = if visible_pane_count == 1 {
-            (header.left.ceil(), header.right().floor())
-        } else {
-            (pane.left.ceil(), pane.right().floor())
-        };
-        let top = header.bottom().ceil().max(pane.top.ceil());
-        let bottom = pane.bottom().floor();
-        if right <= left || bottom <= top {
-            return pane;
-        }
-        Self {
-            left,
-            top,
-            width: right - left,
-            height: bottom - top,
-        }
-    }
-
-    pub(super) fn all_corners(layout_hidden: bool, visible_pane_count: usize) -> bool {
-        layout_hidden || visible_pane_count > 1
-    }
-
-    pub(crate) fn right(self) -> f32 {
-        self.left + self.width
-    }
-
-    pub(crate) fn bottom(self) -> f32 {
-        self.top + self.height
-    }
-
-    pub(crate) fn contains(self, point: Vec2) -> bool {
-        point.x >= self.left
-            && point.x <= self.right()
-            && point.y >= self.top
-            && point.y <= self.bottom()
-    }
-
-    pub(super) fn needs_reveal(
-        became_visible: bool,
-        browser_ready: bool,
-        was_raised: bool,
-    ) -> bool {
-        became_visible || (browser_ready && !was_raised)
-    }
-
-    pub(super) fn is_visible(
-        renderable: bool,
-        tab_active: bool,
-        stack_active: bool,
-        stack_previous: bool,
-    ) -> bool {
-        renderable && tab_active && (stack_active || stack_previous)
-    }
-
-    pub(super) fn z_position(
+    fn z_position(
         layout_captures_pointer: bool,
         presentation: vmux_layout::presentation::Layer,
     ) -> f64 {

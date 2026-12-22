@@ -1,12 +1,8 @@
 use bevy::prelude::*;
 use vmux_ecs::browser::{BrowserNetworkRequestsRequest, BrowserNetworkRequestsResponse};
 
-use crate::page_backend::{
-    PageAutomationSet, PageNetworkBuffer, PageNetworkEntry, PageNetworkRecorded,
-};
+use crate::page_backend::{PageAutomationSet, PageNetworkBuffer, PageNetworkEntry};
 use crate::snapshot::BrowserTarget;
-
-const MAX_NETWORK_ENTRIES: usize = 200;
 
 pub(crate) struct PageNetworkPlugin;
 
@@ -14,45 +10,7 @@ impl Plugin for PageNetworkPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<BrowserNetworkRequestsRequest>()
             .add_message::<BrowserNetworkRequestsResponse>()
-            .add_systems(
-                PostUpdate,
-                (record, query).chain().in_set(PageAutomationSet::Complete),
-            );
-    }
-}
-
-fn record(
-    mut reader: MessageReader<PageNetworkRecorded>,
-    mut buffers: Query<&mut PageNetworkBuffer>,
-    mut commands: Commands,
-) {
-    let mut created: std::collections::HashMap<Entity, PageNetworkBuffer> =
-        std::collections::HashMap::new();
-    for event in reader.read() {
-        let entry = PageNetworkEntry {
-            url: event.url.clone(),
-            method: event.method.clone(),
-            resource_type: event.resource_type.clone(),
-            status: event.status,
-            status_text: event.status_text.clone(),
-            bytes: event.bytes,
-            failed: event.failed,
-        };
-        if let Ok(mut buffer) = buffers.get_mut(event.webview) {
-            if buffer.entries.len() >= MAX_NETWORK_ENTRIES {
-                buffer.entries.pop_front();
-            }
-            buffer.entries.push_back(entry);
-        } else {
-            let buffer = created.entry(event.webview).or_default();
-            if buffer.entries.len() >= MAX_NETWORK_ENTRIES {
-                buffer.entries.pop_front();
-            }
-            buffer.entries.push_back(entry);
-        }
-    }
-    for (webview, buffer) in created {
-        commands.entity(webview).try_insert(buffer);
+            .add_systems(PostUpdate, query.in_set(PageAutomationSet::Complete));
     }
 }
 

@@ -1,12 +1,8 @@
 use bevy::prelude::*;
 use vmux_ecs::browser::{BrowserConsoleMessagesRequest, BrowserConsoleMessagesResponse};
 
-use crate::page_backend::{
-    PageAutomationSet, PageConsoleBuffer, PageConsoleEntry, PageConsoleRecorded,
-};
+use crate::page_backend::{PageAutomationSet, PageConsoleBuffer, PageConsoleEntry};
 use crate::snapshot::BrowserTarget;
-
-const MAX_CONSOLE_ENTRIES: usize = 200;
 
 pub(crate) struct PageConsolePlugin;
 
@@ -14,40 +10,7 @@ impl Plugin for PageConsolePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<BrowserConsoleMessagesRequest>()
             .add_message::<BrowserConsoleMessagesResponse>()
-            .add_systems(
-                PostUpdate,
-                (record, query).chain().in_set(PageAutomationSet::Complete),
-            );
-    }
-}
-
-fn record(
-    mut reader: MessageReader<PageConsoleRecorded>,
-    mut buffers: Query<&mut PageConsoleBuffer>,
-    mut commands: Commands,
-) {
-    let mut created: std::collections::HashMap<Entity, PageConsoleBuffer> =
-        std::collections::HashMap::new();
-    for event in reader.read() {
-        let entry = PageConsoleEntry {
-            level: event.level.clone(),
-            text: event.text.clone(),
-        };
-        if let Ok(mut buffer) = buffers.get_mut(event.webview) {
-            if buffer.entries.len() >= MAX_CONSOLE_ENTRIES {
-                buffer.entries.pop_front();
-            }
-            buffer.entries.push_back(entry);
-        } else {
-            let buffer = created.entry(event.webview).or_default();
-            if buffer.entries.len() >= MAX_CONSOLE_ENTRIES {
-                buffer.entries.pop_front();
-            }
-            buffer.entries.push_back(entry);
-        }
-    }
-    for (webview, buffer) in created {
-        commands.entity(webview).try_insert(buffer);
+            .add_systems(PostUpdate, query.in_set(PageAutomationSet::Complete));
     }
 }
 

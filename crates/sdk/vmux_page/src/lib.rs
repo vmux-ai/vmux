@@ -8,6 +8,7 @@ pub use host::{
 #[cfg(feature = "hot-reload")]
 pub use host_hot_reload::{HotReloadPlugin, HotReloadStylesheet, StylesheetReloaded};
 pub use instance::{Instance, PageScope};
+pub use lifecycle::LifecycleUpdate;
 pub use overlay_slot::{
     LayoutOverlayActivation, LayoutOverlayFrame, LayoutOverlayRenderer, LayoutOverlaySlots,
     RegisteredLayoutOverlay,
@@ -21,10 +22,10 @@ pub use shell::InterpreterShell;
 pub use vmux_macro::page;
 #[cfg(native_webview)]
 pub use webview::{
-    Appearance, AssetReply, Assets, Embedding, LifecycleSink, LifecycleUpdate, Outbox,
-    PageInteractiveState, PageNavigationCommitted, PageRouteState, PageSurfaceAppearance,
-    PlatformWebView, SiblingOrder, Wake, WebViewLoadEvent, WryWebView, WryWebViewBuilder,
-    WryWebViewPlugin, WryWebViewSet, WryWebViewState, WryWebViews,
+    Appearance, AssetReply, Assets, Embedding, LifecycleSink, Outbox, PageInteractiveState,
+    PageNavigationCommitted, PageRouteState, PageSurfaceAppearance, PlatformWebView, SiblingOrder,
+    Wake, WebViewLoadEvent, WryWebView, WryWebViewBuilder, WryWebViewPlugin, WryWebViewSet,
+    WryWebViewState, WryWebViews,
 };
 
 mod event_request;
@@ -34,6 +35,7 @@ pub mod host;
 #[cfg(feature = "hot-reload")]
 mod host_hot_reload;
 mod instance;
+mod lifecycle;
 mod overlay_slot;
 mod page;
 mod page_dom;

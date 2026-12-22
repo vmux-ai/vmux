@@ -18,13 +18,13 @@ use vmux_page::{
 use vmux_ui::hooks::EventListenerError;
 
 use super::simulator_frame::{SimulatorFramePool, SimulatorFrameProxy, SimulatorFrameRequest};
-use crate::page_mailbox::{
-    PageConsoleSender, PageConsoleUpdate, PageLifecycleEnvelope, PageLifecycleSender,
-    PageMetadataSender, PageMetadataUpdate,
-};
 use crate::platform::SchemeProxy;
 use crate::platform::favicon::{FaviconProxyRequest, FaviconProxySender};
 use crate::platform::map_tile::{MapTileProxySender, MapTileRequest};
+use vmux_webview::mailbox::{
+    PageConsoleSender, PageConsoleUpdate, PageLifecycleEnvelope, PageLifecycleSender,
+    PageMetadataSender, PageMetadataUpdate,
+};
 
 #[derive(Resource, Clone)]
 pub(super) struct PageRenderDirtySender {

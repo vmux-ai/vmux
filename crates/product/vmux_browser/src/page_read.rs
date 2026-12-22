@@ -8,13 +8,13 @@ use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_layout::Browser;
 
-use crate::dom_snapshot::{PageDigest, RawSnapshot};
 use crate::page_backend::{
     PageAutomationSet, PageDocRevision, PageScriptDispatch, PageSnapshotCompleted,
     PageSnapshotDispatch,
 };
-use crate::page_scripts::ScrollScript;
 use crate::snapshot::BrowserTarget;
+use vmux_webview::dom_snapshot::{PageDigest, RawSnapshot};
+use vmux_webview::scripts::ScrollScript;
 
 struct PageReadDeadline;
 
@@ -341,7 +341,7 @@ fn cancel_missing(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dom_snapshot::{RawDomNode, RawViewport};
+    use vmux_webview::dom_snapshot::{RawDomNode, RawViewport};
 
     fn node(tag: &str, text: &str, attrs: Vec<(&str, &str)>) -> RawDomNode {
         RawDomNode {

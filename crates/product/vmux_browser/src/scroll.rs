@@ -9,9 +9,9 @@ use vmux_ecs::browser::{
 };
 
 use crate::page_backend::{PageDocRevision, PageScriptDispatch};
-use crate::page_scripts::{InteractionScript, KeyChordScript, ScrollScript};
 use crate::snapshot::{BrowserTarget, LastSnapshotRefs};
 pub use vmux_ecs::browser::SensitivePaneMask;
+use vmux_webview::scripts::{InteractionScript, KeyChordScript, ScrollScript};
 
 pub(crate) struct ScrollPlugin;
 
@@ -120,10 +120,10 @@ fn auto_reject_banners(
         let Ok(meta) = metadata.get(event.webview) else {
             continue;
         };
-        if crate::cookie_consent::CookieConsentUrl(&meta.url).should_inject() {
+        if vmux_webview::cookie_consent::CookieConsentUrl(&meta.url).should_inject() {
             browsers.execute_js(
                 &event.webview,
-                crate::cookie_consent::AUTO_REJECT_COOKIE_BANNERS_JS,
+                vmux_webview::cookie_consent::AUTO_REJECT_COOKIE_BANNERS_JS,
             );
         }
     }

@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+pub const NATIVE_DOM_SNAPSHOT_JS: &str = include_str!("native_dom_snapshot.js");
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RawDomNode {
     pub tag: String,
@@ -136,19 +138,20 @@ impl PageDigest {
             self.title = raw.title.clone();
         }
         self.steps_captured = self.steps_captured.saturating_add(1);
-        if let Some(viewport) = &raw.viewport {
-            let reached = viewport.scroll_y.saturating_add(viewport.height).max(0);
-            let total = viewport.page_height.max(1);
-            let pct = ((i64::from(reached) * 100) / i64::from(total)).clamp(0, 100) as u8;
-            self.coverage_pct = self.coverage_pct.max(pct);
-        } else {
-            self.coverage_pct = 100;
-        }
+        self.coverage_pct = match &raw.viewport {
+            Some(viewport) => {
+                let reached = viewport.scroll_y.saturating_add(viewport.height).max(0);
+                let total = viewport.page_height.max(1);
+                let pct = ((i64::from(reached) * 100) / i64::from(total)).clamp(0, 100) as u8;
+                self.coverage_pct.max(pct)
+            }
+            None => 100,
+        };
         for node in &raw.nodes {
             if node.bounds[2] <= 0 || node.bounds[3] <= 0 {
                 continue;
             }
-            let text = Self::normalize_whitespace(&node.text);
+            let text = node.text.split_whitespace().collect::<Vec<_>>().join(" ");
             if let Some(level) = Self::heading_level(&node.tag) {
                 if !text.is_empty() && !self.headings.iter().any(|item| item.text == text) {
                     self.headings.push(PageHeading { level, text });
@@ -166,11 +169,7 @@ impl PageDigest {
                         })
                 })
             {
-                let label = if text.is_empty() {
-                    node.name()
-                } else {
-                    text.clone()
-                };
+                let label = if text.is_empty() { node.name() } else { text };
                 if !label.is_empty()
                     && !self
                         .references
@@ -202,6 +201,7 @@ impl PageDigest {
             }
         }
     }
+
     fn heading_level(tag: &str) -> Option<u8> {
         match tag {
             "h1" => Some(1),
@@ -212,10 +212,6 @@ impl PageDigest {
             "h6" => Some(6),
             _ => None,
         }
-    }
-
-    fn normalize_whitespace(raw: &str) -> String {
-        raw.split_whitespace().collect::<Vec<_>>().join(" ")
     }
 }
 
@@ -263,7 +259,7 @@ impl From<RawSnapshot> for Snapshot {
 }
 
 impl RawViewport {
-    fn contains(&self, bbox: [i32; 4]) -> bool {
+    pub fn contains(&self, bbox: [i32; 4]) -> bool {
         let (x, y, width, height) = (bbox[0], bbox[1], bbox[2], bbox[3]);
         x < self.width
             && x.saturating_add(width) > 0
@@ -284,12 +280,12 @@ impl RawDomNode {
     fn attr(&self, key: &str) -> Option<&str> {
         self.attrs
             .iter()
-            .find(|(name, _)| name == key)
-            .map(|(_, value)| value.as_str())
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
     }
 
     fn has_attr(&self, key: &str) -> bool {
-        self.attrs.iter().any(|(name, _)| name == key)
+        self.attrs.iter().any(|(k, _)| k == key)
     }
 
     fn is_interesting(&self) -> bool {
@@ -297,48 +293,40 @@ impl RawDomNode {
             return false;
         }
         let tag = self.tag.as_str();
-        if Self::INTERACTIVE_TAGS.contains(&tag) {
-            return true;
-        }
-        if self.has_attr("role") || self.has_attr("tabindex") || self.has_attr("aria-label") {
-            return true;
-        }
-        Self::LANDMARK_TAGS.contains(&tag) && !self.text.trim().is_empty()
+        Self::INTERACTIVE_TAGS.contains(&tag)
+            || self.has_attr("role")
+            || self.has_attr("tabindex")
+            || self.has_attr("aria-label")
+            || (Self::LANDMARK_TAGS.contains(&tag) && !self.text.trim().is_empty())
     }
 
     fn role(&self) -> String {
-        if let Some(role) = self.attr("role")
-            && !role.is_empty()
-        {
+        if let Some(role) = self.attr("role").filter(|role| !role.is_empty()) {
             return role.to_string();
         }
-        match self.tag.as_str() {
-            "a" => "link".to_string(),
-            "button" | "summary" => "button".to_string(),
-            "select" => "combobox".to_string(),
-            "textarea" => "textbox".to_string(),
-            "option" => "option".to_string(),
-            "label" => "label".to_string(),
-            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => "heading".to_string(),
-            "nav" => "navigation".to_string(),
-            "main" => "main".to_string(),
-            "header" => "banner".to_string(),
-            "footer" => "contentinfo".to_string(),
-            "aside" => "complementary".to_string(),
-            "input" => match self
-                .attr("type")
-                .map(str::to_ascii_lowercase)
-                .as_deref()
-                .unwrap_or("text")
-            {
-                "checkbox" => "checkbox".to_string(),
-                "radio" => "radio".to_string(),
-                "submit" | "button" | "reset" => "button".to_string(),
-                "range" => "slider".to_string(),
-                _ => "textbox".to_string(),
+        let mapped = match self.tag.as_str() {
+            "a" => "link",
+            "button" | "summary" => "button",
+            "select" => "combobox",
+            "textarea" => "textbox",
+            "option" => "option",
+            "label" => "label",
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => "heading",
+            "nav" => "navigation",
+            "main" => "main",
+            "header" => "banner",
+            "footer" => "contentinfo",
+            "aside" => "complementary",
+            "input" => match self.attr("type").map(str::to_ascii_lowercase).as_deref() {
+                Some("checkbox") => "checkbox",
+                Some("radio") => "radio",
+                Some("submit" | "button" | "reset") => "button",
+                Some("range") => "slider",
+                _ => "textbox",
             },
-            other => other.to_string(),
-        }
+            other => other,
+        };
+        mapped.to_string()
     }
 
     fn name(&self) -> String {
@@ -346,11 +334,12 @@ impl RawDomNode {
             .into_iter()
             .find_map(|key| self.attr(key).filter(|value| !value.trim().is_empty()))
             .unwrap_or_else(|| self.text.trim());
-        let mut name = candidate.split_whitespace().collect::<Vec<_>>().join(" ");
+        let name = candidate.split_whitespace().collect::<Vec<_>>().join(" ");
         if name.chars().count() > Self::NAME_CAP {
-            name = name.chars().take(Self::NAME_CAP).collect();
+            name.chars().take(Self::NAME_CAP).collect()
+        } else {
+            name
         }
-        name
     }
 
     fn value(&self) -> Option<String> {

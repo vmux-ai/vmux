@@ -1,4 +1,4 @@
-use super::frame::HiddenWebviewSizing;
+use super::frame::{HiddenWebviewSizing, WindowedFrameRectLayout};
 use super::layout::LayoutPresentationPlugin;
 use super::*;
 use crate::host::CommandBarRoute;

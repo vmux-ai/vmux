@@ -9,7 +9,6 @@ use vmux_ecs::browser::{
 use vmux_layout::Browser;
 use vmux_layout::active_pane::ActivePaneQuery;
 
-use crate::dom_snapshot::{RawSnapshot, Snapshot};
 use crate::page_backend::{
     PageAutomationSet, PageDocRevision, PageSnapshotCompleted, PageSnapshotDispatch,
 };
@@ -19,6 +18,7 @@ use routes::NavigationSnapshotResponseRoute;
 use routes::{
     SnapshotResponseRoute, SnapshotRouteQueries, SnapshotRouteReplies, SnapshotRouteTarget,
 };
+use vmux_webview::dom_snapshot::{RawSnapshot, Snapshot};
 
 mod pending_nav;
 mod routes;

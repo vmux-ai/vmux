@@ -1,4 +1,4 @@
-use super::frame::{HiddenWebviewSizing, WindowedFrameRect};
+use super::frame::{HiddenWebviewSizing, WindowedFrameRect, WindowedFrameRectLayout};
 use super::{KeyboardTargetSet, LayoutChildrenSet, LayoutKeyboardHost, NativeSyncSet};
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;

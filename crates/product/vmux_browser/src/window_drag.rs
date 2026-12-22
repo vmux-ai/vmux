@@ -11,6 +11,7 @@ use vmux_layout::{
     LayoutCef,
     window::{VmuxWindow, WindowHierarchy},
 };
+use vmux_webview::{PublishedWindowDragRegions, WindowDragRegion};
 
 use crate::host::LayoutPointerCapture;
 
@@ -25,63 +26,26 @@ impl Plugin for WindowDragPlugin {
     }
 }
 
-#[derive(Resource, Clone, Default)]
-pub struct PublishedWindowDragRegions {
-    allowed: Vec<(Entity, WindowDragRegion)>,
-    blocked: Vec<(Entity, WindowDragRegion)>,
+trait DragRegionReport {
+    fn from_report(reported: WindowDragRegionEvent, header: ComputedNode) -> Option<Self>
+    where
+        Self: Sized;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct WindowDragRegion {
-    left_px: f32,
-    top_px: f32,
-    right_px: f32,
-    bottom_px: f32,
-}
-
-impl WindowDragRegion {
-    pub fn contains_point(
-        regions: &PublishedWindowDragRegions,
-        window: Entity,
-        x_px: f32,
-        y_px: f32,
-    ) -> bool {
-        regions
-            .allowed
-            .iter()
-            .any(|(owner, region)| *owner == window && region.contains(x_px, y_px))
-            && !regions
-                .blocked
-                .iter()
-                .any(|(owner, region)| *owner == window && region.contains(x_px, y_px))
-    }
-
+impl DragRegionReport for WindowDragRegion {
     fn from_report(reported: WindowDragRegionEvent, header: ComputedNode) -> Option<Self> {
         if vmux_flex::NodeGeometry::is_empty(&header) || !reported.is_finite() {
             return None;
         }
-        let scale = vmux_flex::NodeGeometry::scale(&header);
-        let left_px = reported.left * scale;
-        let top_px = reported.top * scale;
-        let region = Self {
-            left_px: left_px.max(vmux_flex::NodeGeometry::min(&header).x),
-            top_px: top_px.max(vmux_flex::NodeGeometry::min(&header).y),
-            right_px: (left_px + reported.width * scale)
-                .min(vmux_flex::NodeGeometry::max(&header).x),
-            bottom_px: (top_px + reported.height * scale)
-                .min(vmux_flex::NodeGeometry::max(&header).y),
-        };
-        if region.right_px <= region.left_px || region.bottom_px <= region.top_px {
-            return None;
-        }
-        Some(region)
-    }
-
-    fn contains(self, x_px: f32, y_px: f32) -> bool {
-        x_px >= self.left_px
-            && x_px <= self.right_px
-            && y_px >= self.top_px
-            && y_px <= self.bottom_px
+        Self::from_clipped(
+            reported.left,
+            reported.top,
+            reported.width,
+            reported.height,
+            vmux_flex::NodeGeometry::min(&header),
+            vmux_flex::NodeGeometry::max(&header),
+            vmux_flex::NodeGeometry::scale(&header),
+        )
     }
 }
 

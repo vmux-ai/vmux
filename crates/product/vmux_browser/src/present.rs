@@ -1,5 +1,4 @@
 use crate::host::LayoutPointerCapture;
-use crate::native_bridge::{WindowedPageFrames, WindowedPageFramesStore};
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use bevy_cef::prelude::{BinIpcSurfaceGeneration, Browsers, WebviewSource, WebviewWindowed};
@@ -7,8 +6,8 @@ use command_bar::CommandBarPresentationPlugin;
 pub(crate) use command_bar::CommandBarWindowedFrame;
 pub(crate) use frame::{AllCorners, FocusRing, PaneFrame, WindowedFrameRect};
 use frame::{
-    HiddenWebviewSizing, RaisedWindowedFrame, WindowedFrameTracked, WindowedFrameVisible,
-    WindowedInteractivity,
+    HiddenWebviewSizing, RaisedWindowedFrame, WindowedFrameRectLayout, WindowedFrameTracked,
+    WindowedFrameVisible, WindowedInteractivity,
 };
 use layout::LayoutPresentationPlugin;
 pub(crate) use layout::WindowFrameQueries;
@@ -21,6 +20,7 @@ use vmux_layout::settings::LayoutSettings;
 use vmux_layout::{
     Browser, LayoutCef, PendingWebviewReveal, presentation::Layer as PresentationLayer,
 };
+use vmux_webview::{WindowedPageFrames, WindowedPageFramesStore};
 
 mod command_bar;
 mod frame;

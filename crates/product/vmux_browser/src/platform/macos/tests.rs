@@ -15,11 +15,11 @@ use super::surface_state::{
 };
 use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use crate::page_lifecycle::PageLifecyclePlugin;
-use crate::page_mailbox::{
+use crate::present::PaneFrame;
+use vmux_webview::mailbox::{
     PageLifecycleMailbox, PageLifecycleReceiver, PageMetadataMailbox, PageMetadataReceiver,
     PageMetadataSender,
 };
-use crate::present::PaneFrame;
 
 #[test]
 fn cached_native_frame_rejects_a_different_surface_navigation_opacity_or_bounds() {
@@ -96,7 +96,7 @@ fn despawn_restoring_surface(
 fn interaction_restore_ignores_an_already_despawned_surface() {
     let mut app = App::new();
     app.add_plugins((
-        crate::native_bridge::NativeHistoryPlugin,
+        crate::native_history::NativeHistoryPlugin,
         PageLifecyclePlugin,
     ))
     .add_systems(
@@ -122,7 +122,7 @@ fn update_schedule_accepts_page_renderer_accesses() {
     let mut app = App::new();
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
-        crate::native_bridge::NativeHistoryPlugin,
+        crate::native_history::NativeHistoryPlugin,
         MacosBrowserPlugin,
     ));
 
@@ -462,8 +462,8 @@ fn a_navigated_page_emits_from_its_new_url() {
         navigation_revision: std::rc::Rc::new(std::cell::Cell::new(1)),
         ipc_epoch: std::rc::Rc::new(std::cell::Cell::new(1)),
         metadata: PageMetadataSender(metadata),
-        console: crate::page_mailbox::PageConsoleSender(
-            crate::page_mailbox::PageConsoleMailbox::default(),
+        console: vmux_webview::mailbox::PageConsoleSender(
+            vmux_webview::mailbox::PageConsoleMailbox::default(),
         ),
         waker: PageWaker::from_proxy(None),
     };
@@ -483,7 +483,7 @@ fn document_title_updates_an_internal_page_without_replacing_its_icon() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
-        crate::native_bridge::NativeHistoryPlugin,
+        crate::native_history::NativeHistoryPlugin,
         PageLifecyclePlugin,
     ));
     let metadata = PageMetadataMailbox::default();
@@ -511,8 +511,8 @@ fn document_title_updates_an_internal_page_without_replacing_its_icon() {
         navigation_revision: std::rc::Rc::new(std::cell::Cell::new(1)),
         ipc_epoch: std::rc::Rc::new(std::cell::Cell::new(1)),
         metadata: PageMetadataSender(metadata),
-        console: crate::page_mailbox::PageConsoleSender(
-            crate::page_mailbox::PageConsoleMailbox::default(),
+        console: vmux_webview::mailbox::PageConsoleSender(
+            vmux_webview::mailbox::PageConsoleMailbox::default(),
         ),
         waker: PageWaker::from_proxy(None),
     };

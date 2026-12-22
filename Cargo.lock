@@ -10521,6 +10521,7 @@ dependencies = [
  "vmux_project",
  "vmux_tool",
  "vmux_ui",
+ "vmux_webview",
  "wry",
  "zip",
 ]
@@ -12223,6 +12224,19 @@ dependencies = [
  "url",
  "vmux_job",
  "vmux_path",
+]
+
+[[package]]
+name = "vmux_webview"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_math",
+ "serde",
+ "serde_json",
+ "vmux_ecs",
+ "vmux_page",
 ]
 
 [[package]]

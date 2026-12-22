@@ -14,7 +14,7 @@ use vmux_layout::stack::Stack;
 use super::{
     PageAutomationSet, PageConsoleRecorded, PageDispatchedEvals, PageDispatchedSnapshots,
     PageDocRevision, PageEvalCompleted, PageEvalDispatch, PageNetworkRecorded, PageScriptDispatch,
-    PageSnapshotCompleted, PageSnapshotDispatch,
+    PageSnapshotCompleted, PageSnapshotDispatch, WebviewAutomationPlugin,
 };
 use crate::page_console::PageConsolePlugin;
 use crate::page_eval::PageEvalPlugin;
@@ -37,15 +37,7 @@ struct FakePageBackendPlugin;
 impl Plugin for FakePageBackendPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<FakePageBackend>()
-            .init_resource::<PageDispatchedSnapshots>()
-            .init_resource::<PageDispatchedEvals>()
-            .add_message::<PageSnapshotDispatch>()
-            .add_message::<PageSnapshotCompleted>()
-            .add_message::<PageScriptDispatch>()
-            .add_message::<PageConsoleRecorded>()
-            .add_message::<PageNetworkRecorded>()
-            .add_message::<PageEvalDispatch>()
-            .add_message::<PageEvalCompleted>()
+            .add_plugins(WebviewAutomationPlugin)
             .configure_sets(
                 PostUpdate,
                 (
@@ -53,34 +45,23 @@ impl Plugin for FakePageBackendPlugin {
                     PageAutomationSet::Dispatch,
                     PageAutomationSet::RejectUnclaimed,
                     PageAutomationSet::Drain,
+                    PageAutomationSet::Record,
                     PageAutomationSet::Complete,
                 )
-                    .chain()
                     .in_set(crate::BrowserSystemSet::Snapshot)
                     .after(crate::BrowserSystemSet::Scroll),
             )
             .add_systems(
                 PostUpdate,
                 (
-                    fake_clear_claimed.before(PageAutomationSet::Dispatch),
-                    (
-                        fake_dispatch_scripts,
-                        fake_dispatch_snapshots,
-                        fake_dispatch_evals,
-                    )
-                        .chain()
-                        .in_set(PageAutomationSet::Dispatch),
-                ),
+                    fake_dispatch_scripts,
+                    fake_dispatch_snapshots,
+                    fake_dispatch_evals,
+                )
+                    .chain()
+                    .in_set(PageAutomationSet::Dispatch),
             );
     }
-}
-
-fn fake_clear_claimed(
-    mut dispatched: ResMut<PageDispatchedSnapshots>,
-    mut evals: ResMut<PageDispatchedEvals>,
-) {
-    dispatched.claimed.clear();
-    evals.claimed.clear();
 }
 
 fn fake_dispatch_evals(
