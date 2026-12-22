@@ -176,7 +176,10 @@ fn project(providers: Query<Entity, With<Validated>>, catalog: Catalog, mut comm
         }
         roots.sort_by_key(|(_, _, _, order, _)| order.0);
         let mut feature = FeatureManifest::parse("()");
-        let mut cli: CliManifest = ron::from_str("(commands: [])").unwrap();
+        let mut cli: CliManifest = ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str("(commands: [])")
+            .unwrap();
         for (root, _, _, _, _) in roots {
             cli.commands.push(catalog.command(root));
         }

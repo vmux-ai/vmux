@@ -10,7 +10,7 @@ use syn::{
     Attribute, Block, Expr, ExprMethodCall, ImplItem, ImplItemFn, Item, ItemFn, Stmt, TraitItemFn,
     Type, UseTree, Visibility,
 };
-use vmux_feature::manifest::FeatureManifest;
+use vmux_feature::manifest::{FeatureManifest, ManifestLocation};
 
 #[path = "conventions/app_facade.rs"]
 mod app_facade;
@@ -100,10 +100,14 @@ fn ui_events_are_declared_in_the_owning_feature_page_manifest() {
         let entries = std::fs::read_dir(root.join(group)).expect("feature/sdk crates");
         for entry in entries.flatten() {
             let crate_dir = entry.path();
-            let manifest_path = crate_dir.join("src/feature.ron");
-            if !manifest_path.is_file() {
-                continue;
-            }
+            let manifest_path = match ManifestLocation::try_from(crate_dir.as_path()) {
+                Ok(ManifestLocation(Some(path))) => path,
+                Ok(ManifestLocation(None)) => continue,
+                Err(error) => {
+                    violations.push(error);
+                    continue;
+                }
+            };
             let source = std::fs::read_to_string(&manifest_path).expect("read feature manifest");
             let manifest = FeatureManifest::try_parse(&source).expect("parse feature manifest");
             if manifest.pages.is_empty() {

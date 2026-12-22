@@ -182,37 +182,36 @@ mod tests {
     use super::*;
 
     fn sample_catalog() -> ScenarioCatalog {
-        ron::from_str(
-            r#"(
-                defaults: (
-                    target_duration_sec: 20.0,
-                    max_width: 1440,
-                    profile: "gregor",
-                    appearance_mode: "light",
-                    appearance_preset: "default",
-                    locale: "en-US",
-                    desktop_binary: "vmux_desktop",
-                    cli_binary: "vmux",
-                    internal_scheme: "vmux://",
-                    watch_paths: ["ui/theme.css"],
+        r#"(
+            defaults: (
+                target_duration_sec: 20.0,
+                max_width: 1440,
+                profile: "gregor",
+                appearance_mode: "light",
+                appearance_preset: "default",
+                locale: "en-US",
+                desktop_binary: "vmux_desktop",
+                cli_binary: "vmux",
+                internal_scheme: "vmux://",
+                watch_paths: ["ui/theme.css"],
+            ),
+            agents: [(id: "codex", label: "Codex", command: "npx", args: [])],
+            demos: [
+                (
+                    slug: "cooking",
+                    space_name: "Kitchen",
+                    agent: "codex",
+                    watch_paths: ["feature/knowledge/src"],
+                    steps: [(action: "start_session", prompt: "Plan dinner", hold_sec: 2.0)],
                 ),
-                agents: [(id: "codex", label: "Codex", command: "npx", args: [])],
-                demos: [
-                    (
-                        slug: "cooking",
-                        space_name: Some("Kitchen"),
-                        agent: Some("codex"),
-                        watch_paths: ["feature/knowledge/src"],
-                        steps: [(action: "start_session", prompt: Some("Plan dinner"), hold_sec: 2.0)],
-                    ),
-                    (
-                        slug: "layout",
-                        space_name: Some("Work"),
-                        steps: [(action: "open_page", url: Some("vmux://spaces/"), hold_sec: 2.0)],
-                    ),
-                ],
-            )"#,
-        )
+                (
+                    slug: "layout",
+                    space_name: Some("Work"),
+                    steps: [(action: "open_page", url: Some("vmux://spaces/"), hold_sec: 2.0)],
+                ),
+            ],
+        )"#
+        .parse()
         .unwrap()
     }
 

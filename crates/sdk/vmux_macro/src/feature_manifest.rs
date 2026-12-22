@@ -8,7 +8,7 @@ use crate::manifest_gen::{CliCodegen, ManifestFile, ManifestSource};
 
 pub(crate) struct Declaration {
     item: DeriveInput,
-    path: LitStr,
+    path: Option<LitStr>,
     crate_path: Path,
 }
 
@@ -31,16 +31,13 @@ impl Declaration {
             ));
         }
         let parsed = syn::parse2::<Arguments>(args)?;
-        let path = parsed
-            .path
-            .unwrap_or_else(|| LitStr::new("feature.ron", Span::call_site()));
         let crate_path = match parsed.crate_path {
             Some(path) => path,
             None => syn::parse_str::<Path>(default_crate)?,
         };
         Ok(Self {
             item,
-            path,
+            path: parsed.path,
             crate_path,
         })
     }
@@ -49,14 +46,18 @@ impl Declaration {
         &self,
         call_site_file: Option<&std::path::Path>,
     ) -> syn::Result<TokenStream> {
-        let manifest = ManifestSource(&self.path).load(call_site_file)?;
-        Ok(self.expand_with_manifest(&manifest))
+        let span = self
+            .path
+            .as_ref()
+            .map_or_else(Span::call_site, LitStr::span);
+        let (manifest, include_path) =
+            ManifestSource(self.path.as_ref(), span).load(call_site_file)?;
+        Ok(self.expand_with_manifest(&manifest, &include_path))
     }
 
-    fn expand_with_manifest(&self, manifest: &ManifestFile) -> TokenStream {
+    fn expand_with_manifest(&self, manifest: &ManifestFile, include_path: &LitStr) -> TokenStream {
         let item = &self.item;
         let name = &item.ident;
-        let path = &self.path;
         let crate_path = &self.crate_path;
         let generated = CliCodegen {
             manifest,
@@ -79,7 +80,7 @@ impl Declaration {
             #item
 
             impl #crate_path::manifest::FeatureManifestSource for #name {
-                const SOURCE: &'static str = ::core::include_str!(#path);
+                const SOURCE: &'static str = ::core::include_str!(#include_path);
                 #cli_commands
             }
 
@@ -153,23 +154,27 @@ mod tests {
             pub(crate) struct Feature;
         };
         let empty = ManifestFile::default();
+        let default_lit = LitStr::new("vmux.ron", Span::call_site());
         let default_output = Declaration::parse(quote!(), item.clone(), "::vmux_feature")
             .unwrap()
-            .expand_with_manifest(&empty)
+            .expand_with_manifest(&empty, &default_lit)
             .to_string();
         assert!(default_output.contains("pub (crate) struct Feature ;"));
         assert!(
             default_output
                 .contains("impl :: vmux_feature :: manifest :: FeatureManifestSource for Feature")
         );
-        assert!(default_output.contains(
-            "const SOURCE : & 'static str = :: core :: include_str ! (\"feature.ron\") ;"
-        ));
+        assert!(
+            default_output.contains(
+                "const SOURCE : & 'static str = :: core :: include_str ! (\"vmux.ron\") ;"
+            )
+        );
         assert!(!default_output.contains("mod cli_commands"));
 
+        let relative_lit = LitStr::new("../feature.ron", Span::call_site());
         let relative_output = Declaration::parse(quote!("../feature.ron"), item, "::vmux_feature")
             .unwrap()
-            .expand_with_manifest(&empty)
+            .expand_with_manifest(&empty, &relative_lit)
             .to_string();
         assert!(relative_output.contains(":: core :: include_str ! (\"../feature.ron\")"));
     }
@@ -180,27 +185,28 @@ mod tests {
             pub struct Feature;
         };
         let empty = ManifestFile::default();
+        let ci_lit = LitStr::new("ci/feature.ron", Span::call_site());
         let output = Declaration::parse(
             quote!("ci/feature.ron", crate = crate),
             item,
             "::vmux_feature",
         )
         .unwrap()
-        .expand_with_manifest(&empty)
+        .expand_with_manifest(&empty, &ci_lit)
         .to_string();
         assert!(output.contains("impl crate :: manifest :: FeatureManifestSource for Feature"));
         assert!(output.contains(":: core :: include_str ! (\"ci/feature.ron\")"));
 
-        let span = LitStr::new("feature.ron", Span::call_site());
-        let with_cli = ManifestSource(&span)
-            .parse(r#"(cli: Some((commands: [(id: "sample.run", name: "run")])))"#)
+        let span = LitStr::new("vmux.ron", Span::call_site());
+        let with_cli = ManifestSource(Some(&span), span.span())
+            .parse(r#"(cli: (commands: [(id: "sample.run", name: "run")]))"#)
             .unwrap();
         let cli_item: DeriveInput = parse_quote! {
             pub(crate) struct CliFeature;
         };
-        let cli_out = Declaration::parse(quote!("feature.ron"), cli_item, "::vmux_feature")
+        let cli_out = Declaration::parse(quote!("vmux.ron"), cli_item, "::vmux_feature")
             .unwrap()
-            .expand_with_manifest(&with_cli)
+            .expand_with_manifest(&with_cli, &span)
             .to_string();
         assert!(cli_out.contains(
             "const CLI_COMMANDS : & 'static [:: vmux_feature :: cli :: CliCommandRegistration]"

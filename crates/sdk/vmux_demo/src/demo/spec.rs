@@ -17,6 +17,16 @@ pub(crate) struct ScenarioCatalog {
     pub screenshots: Vec<ScreenshotSpec>,
 }
 
+impl std::str::FromStr for ScenarioCatalog {
+    type Err = ron::error::SpannedError;
+
+    fn from_str(source: &str) -> std::result::Result<Self, Self::Err> {
+        ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str(source)
+    }
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct ScenarioDefaults {
     pub target_duration_sec: f64,
@@ -645,7 +655,7 @@ mod tests {
         let spec_raw =
             std::fs::read_to_string(root.join("website/demo-scenarios.ron")).expect("scenarios");
         let demos_raw = std::fs::read_to_string(root.join("website/demos.ron")).expect("demos");
-        let catalog: ScenarioCatalog = ron::from_str(&spec_raw).expect("parse scenarios");
+        let catalog: ScenarioCatalog = spec_raw.parse().expect("parse scenarios");
         let manifest = ManifestSummary::parse_ron(&demos_raw);
         assert_eq!(manifest.chapter_counts.get("layout"), Some(&6));
         catalog.validate(&manifest).expect("gate 1 validation");

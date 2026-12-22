@@ -434,3 +434,38 @@ fn website_catalog_starts_with_conversation_demo_and_uses_gregor_profile_default
     assert_eq!(custom_shots[0].profile.as_deref(), Some("gregor"));
     assert!(custom_shots[0].conversation.is_none());
 }
+
+#[test]
+fn screenshot_catalog_parses_implicit_some_identically_to_explicit_some() {
+    let explicit = ScreenshotCatalog::parse(
+        r#"(
+            presets: [(
+                name: "hero",
+                output: "out/hero.png",
+                category: Some("overview"),
+                conversation: Some((
+                    agent: Named("claude"),
+                    prompt: "Review PR",
+                    cwd: Some("workspace"),
+                )),
+            )],
+        )"#,
+    )
+    .unwrap();
+    let implicit = ScreenshotCatalog::parse(
+        r#"(
+            presets: [(
+                name: "hero",
+                output: "out/hero.png",
+                category: "overview",
+                conversation: (
+                    agent: Named("claude"),
+                    prompt: "Review PR",
+                    cwd: "workspace",
+                ),
+            )],
+        )"#,
+    )
+    .unwrap();
+    assert_eq!(explicit, implicit);
+}

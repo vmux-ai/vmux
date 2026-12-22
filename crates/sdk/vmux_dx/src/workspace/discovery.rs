@@ -1,7 +1,7 @@
 use bevy_app::{App, PreStartup};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, Order};
-use vmux_feature::manifest::FeatureManifest;
+use vmux_feature::manifest::{FeatureManifest, ManifestLocation};
 
 use super::{
     Admission, Chosen, Configured, Directory, Failure, GitBoundary, Input, InspectionError,
@@ -225,8 +225,36 @@ fn resolve(
                 return;
             }
         };
+        let path = if path.is_dir() {
+            match ManifestLocation::try_from(path.as_path()) {
+                Ok(ManifestLocation(Some(discovered))) => discovered,
+                Ok(ManifestLocation(None)) => {
+                    failure.0 = Some("Workspace provider directory has no crate manifest".into());
+                    return;
+                }
+                Err(error) => {
+                    failure.0 = Some(error);
+                    return;
+                }
+            }
+        } else {
+            path
+        };
         if !path.starts_with(&provider.root) || !path.is_file() {
             failure.0 = Some("Workspace provider manifest escapes its workspace".into());
+            return;
+        }
+        if matches!(
+            path.file_name().and_then(|name| name.to_str()),
+            Some("vmux.ron" | "feature.ron")
+        ) && let Some(parent) = path.parent()
+            && parent.join("vmux.ron").is_file()
+            && parent.join("feature.ron").is_file()
+        {
+            failure.0 = Some(format!(
+                "duplicate manifests in {}: vmux.ron and feature.ron",
+                parent.display()
+            ));
             return;
         }
         let feature = match MetadataFile(path).feature() {

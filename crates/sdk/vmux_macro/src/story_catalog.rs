@@ -276,7 +276,9 @@ impl Entry {
             PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join(file.value());
         let body = std::fs::read_to_string(&path)
             .map_err(|error| syn::Error::new_spanned(&file, error.to_string()))?;
-        let definition: Definition = ron::from_str(&body)
+        let definition: Definition = ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str(&body)
             .map_err(|error| syn::Error::new_spanned(&file, error.to_string()))?;
         self.arg_checks = definition.validate()?;
         self.name = LitStr::new(&definition.title, file.span());

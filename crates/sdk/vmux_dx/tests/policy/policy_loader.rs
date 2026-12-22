@@ -106,7 +106,10 @@ impl Policy {
         }
         let source = std::fs::read_to_string(path)
             .map_err(|error| format!("{}: {error}", path.display()))?;
-        ron::from_str(&source).map_err(|error| format!("{}: {error}", path.display()))
+        ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str(&source)
+            .map_err(|error| format!("{}: {error}", path.display()))
     }
 
     pub(super) fn paths(directory: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -373,7 +376,9 @@ impl Policy {
                 path.display()
             ));
         }
-        ron::from_str(&String::from_utf8(output.stdout).map_err(|error| error.to_string())?)
+        ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str(&String::from_utf8(output.stdout).map_err(|error| error.to_string())?)
             .map_err(|error| format!("{}: {error}", path.display()))
     }
 

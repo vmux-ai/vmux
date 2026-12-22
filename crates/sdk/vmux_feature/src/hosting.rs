@@ -101,7 +101,10 @@ impl Package {
         if source.len() > 1024 * 1024 {
             return Err("web application package exceeds 1 MiB".into());
         }
-        ron::from_str(source).map_err(|error| error.to_string())
+        ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str(source)
+            .map_err(|error| error.to_string())
     }
 }
 

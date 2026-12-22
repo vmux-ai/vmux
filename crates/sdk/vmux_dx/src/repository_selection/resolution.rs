@@ -132,7 +132,8 @@ fn finish(requests: Finishing, folders: Query<&Cwd>, mut commands: Commands) {
     }
     for (entity, input, choice) in &requests {
         let mut root = folders.get(choice.0).unwrap().0.clone();
-        let is_cloud = root.join("dx/feature.ron").is_file()
+        let is_cloud = root.join("dx/vmux.ron").is_file()
+            || root.join("dx/feature.ron").is_file()
             || root.join("docker-compose.yml").is_file()
             || root.join(".gitmodules").is_file();
         let is_external = input.allow_external && !is_cloud && ProjectKind::is_external_root(&root);

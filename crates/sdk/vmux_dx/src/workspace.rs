@@ -238,4 +238,55 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn provider_discovery_accepts_vmux_ron_with_implicit_some_and_rejects_duplicates() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(directory.path().join("dx")).unwrap();
+        std::fs::write(
+            directory.path().join("Cargo.toml"),
+            "[workspace]\nmembers = []\n[workspace.metadata.vmux.dx]\nproviders = [{name='tools',package='tools',binary='tools',manifest='dx'}]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            directory.path().join("dx/vmux.ron"),
+            r#"(cli: (commands: [
+                (id: "tools", name: "tools", commands: [
+                    (id: "tools.echo", name: "echo", arguments: [
+                        (id: "value", long: "value"),
+                    ]),
+                ]),
+            ]))"#,
+        )
+        .unwrap();
+
+        let mut app = App::new();
+        app.insert_resource(Input(vec![
+            "tools".into(),
+            "--root".into(),
+            directory.path().as_os_str().into(),
+        ]))
+        .add_plugins(WorkspacePlugin);
+        app.update();
+        assert_eq!(app.world().resource::<Failure>().0, None);
+
+        std::fs::write(directory.path().join("dx/feature.ron"), "()").unwrap();
+        let mut duplicate = App::new();
+        duplicate
+            .insert_resource(Input(vec![
+                "tools".into(),
+                "--root".into(),
+                directory.path().as_os_str().into(),
+            ]))
+            .add_plugins(WorkspacePlugin);
+        duplicate.update();
+        assert!(
+            duplicate
+                .world()
+                .resource::<Failure>()
+                .0
+                .as_deref()
+                .is_some_and(|message| message.contains("duplicate crate manifests"))
+        );
+    }
 }

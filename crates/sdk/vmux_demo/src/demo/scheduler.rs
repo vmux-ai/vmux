@@ -500,8 +500,10 @@ mod tests {
     use super::*;
 
     fn test_catalog() -> ScenarioCatalog {
-        ron::from_str(
-            r#"(
+        ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str(
+                r#"(
                 defaults: (
                     target_duration_sec: 20.0,
                     max_width: 1440,
@@ -517,8 +519,8 @@ mod tests {
                 demos: [],
                 screenshots: [],
             )"#,
-        )
-        .expect("parse empty catalog")
+            )
+            .expect("parse empty catalog")
     }
 
     #[test]
