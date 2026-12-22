@@ -86,6 +86,9 @@ mod infrastructure;
 mod input;
 #[cfg(feature = "host")]
 mod layout_placement;
+#[cfg(feature = "host")]
+#[allow(dead_code)]
+mod linux_codec;
 #[cfg(all(feature = "host", any(target_os = "macos", test)))]
 mod native_focus;
 #[cfg(feature = "host")]
@@ -132,6 +135,9 @@ mod state;
 mod tool;
 #[cfg(feature = "host")]
 mod viewport;
+#[cfg(feature = "host")]
+#[allow(dead_code)]
+mod win32_codec;
 #[cfg(feature = "host")]
 mod window_drag;
 

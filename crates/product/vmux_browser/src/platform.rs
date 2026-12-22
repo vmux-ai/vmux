@@ -5,24 +5,36 @@ use bevy::prelude::*;
 use bevy_cef::core::prelude::Responser;
 use bevy_cef::prelude::{Browsers, CefPlugin, CustomSchemeProxy};
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 use fallback::FallbackBrowserPlugin;
 use favicon::{FaviconProxyPlugin, FaviconProxyRequest, FaviconProxySender};
+#[cfg(target_os = "linux")]
+use linux::LinuxBrowserPlugin;
 #[cfg(target_os = "macos")]
 use macos::MacosBrowserPlugin;
 use map_tile::{MapTileProxyPlugin, MapTileProxySender, MapTileRequest};
+#[cfg(target_os = "windows")]
+use windows::WindowsBrowserPlugin;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 mod fallback;
 pub(crate) mod favicon;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 pub(crate) mod map_tile;
+#[cfg(target_os = "windows")]
+mod windows;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 pub(crate) type Host = fallback::Host;
+#[cfg(target_os = "linux")]
+pub(crate) type Host = linux::Host;
 #[cfg(target_os = "macos")]
 pub(crate) type Host = macos::Host;
+#[cfg(target_os = "windows")]
+pub(crate) type Host = windows::Host;
 
 pub(crate) trait SchemeProxy: Sized {
     type Sender;
@@ -61,7 +73,11 @@ impl Plugin for BrowserPlatformPlugin {
         })));
         #[cfg(target_os = "macos")]
         app.add_plugins(MacosBrowserPlugin);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "windows")]
+        app.add_plugins(WindowsBrowserPlugin);
+        #[cfg(target_os = "linux")]
+        app.add_plugins(LinuxBrowserPlugin);
+        #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
         app.add_plugins(FallbackBrowserPlugin);
     }
 }
