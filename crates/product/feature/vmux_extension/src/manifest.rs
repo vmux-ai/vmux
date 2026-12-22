@@ -3,8 +3,8 @@ use std::path::Path;
 use serde_json::Value;
 use vmux_path::BoundedFile;
 
+use crate::filesystem::ExtensionPath;
 use crate::match_pattern::ExtensionMatchPattern;
-use crate::platform::{ExtensionFsPlatform, FsHost};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExtensionManifest {
@@ -41,8 +41,7 @@ impl ExtensionManifest {
         if changed {
             let output =
                 serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
-            FsHost::write_regular_atomic(&path, output.as_bytes())
-                .map_err(|error| error.to_string())?;
+            path.write_regular_atomic(output.as_bytes())?;
         }
         Ok(())
     }

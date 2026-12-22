@@ -10,19 +10,17 @@ pub(crate) use fallback::Host;
 #[cfg(target_os = "linux")]
 pub(crate) use linux::Host;
 #[cfg(target_os = "macos")]
-pub(crate) use macos::{Host, MacosServicePlatform};
+pub(crate) use macos::Host;
 
 use crate::DaemonBinary;
 use crate::registry::{Backend, RegistrationError};
 
-pub(crate) mod connection;
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod fallback;
 #[cfg(target_os = "linux")]
 mod linux;
-pub(crate) mod listener;
 #[cfg(target_os = "macos")]
-mod macos;
+pub(crate) mod macos;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod unix;
 

@@ -4,7 +4,7 @@ use std::path::Path;
 use sha2::{Digest, Sha256};
 use vmux_path::AtomicFile;
 
-use crate::platform::{ExtensionFsPlatform, FsHost};
+use crate::filesystem::ExtensionPath;
 
 pub(crate) struct CrxArchive(Vec<u8>);
 
@@ -35,11 +35,11 @@ impl CrxArchive {
             };
             let output = destination.join(name);
             if file.is_dir() {
-                FsHost::create_dir_all(&output).map_err(|error| error.to_string())?;
+                output.create_dir_all()?;
                 continue;
             }
             if let Some(parent) = output.parent() {
-                FsHost::create_dir_all(parent).map_err(|error| error.to_string())?;
+                parent.create_dir_all()?;
             }
             let mut bytes = Vec::new();
             let mut limited = file.take(Self::MAX_FILE_BYTES + 1);

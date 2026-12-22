@@ -7,9 +7,9 @@ use tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tungstenite::http::StatusCode;
 use tungstenite::{WebSocket, protocol::WebSocketConfig};
 
-use crate::platform::{ExtensionSocketPlatform, Host};
 use crate::protocol::{BRIDGE_MAX_FRAME_SIZE, BRIDGE_MAX_MESSAGE_SIZE};
 
+use super::socket::BridgeStream;
 use super::{BridgeIdentity, ExtensionBridgeServer};
 
 pub(super) struct BridgeHandshake<'a>(pub(super) &'a HashMap<String, BridgeIdentity>);
@@ -47,7 +47,7 @@ impl BridgeHandshake<'_> {
             .max_message_size(Some(BRIDGE_MAX_MESSAGE_SIZE));
         let state = Arc::new((Mutex::new(false), Condvar::new()));
         let watchdog_state = Arc::clone(&state);
-        let watchdog_stream = Host::try_clone(&stream)?;
+        let watchdog_stream = stream.clone_stream()?;
         let handle = std::thread::Builder::new()
             .name("extension-bridge-handshake-timeout".into())
             .spawn(move || {
@@ -56,7 +56,7 @@ impl BridgeHandshake<'_> {
                 while !*completed {
                     let remaining = deadline.saturating_duration_since(Instant::now());
                     if remaining.is_zero() {
-                        Host::shutdown(&watchdog_stream);
+                        watchdog_stream.shutdown_both();
                         return;
                     }
                     let (guard, result) = cvar
@@ -64,7 +64,7 @@ impl BridgeHandshake<'_> {
                         .unwrap_or_else(|poison| poison.into_inner());
                     completed = guard;
                     if result.timed_out() && !*completed {
-                        Host::shutdown(&watchdog_stream);
+                        watchdog_stream.shutdown_both();
                         return;
                     }
                 }

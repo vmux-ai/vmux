@@ -3,8 +3,7 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 use vmux_path::{AtomicFile, BoundedFile};
 
-use crate::filesystem::FileStore;
-use crate::platform::{ExtensionFsPlatform, FsHost};
+use crate::filesystem::{ExtensionPath, FileStore};
 use crate::protocol::{
     BRIDGE_CHANNEL, BRIDGE_CONTEXT_ID, BRIDGE_MAX_FRAME_SIZE, BRIDGE_MAX_MESSAGE_SIZE,
     BRIDGE_PROTOCOL_VERSION, KEEPALIVE_CHANNEL,
@@ -95,45 +94,39 @@ impl PreparedRuntime {
         }
 
         let worker_source = Self::worker_source().map_err(PrepareRuntimeError::Infrastructure)?;
-        let runtime_hash = Self::runtime_hash(&source_hash, &worker_source)
-            .map_err(PrepareRuntimeError::Infrastructure)?;
+        let infra = PrepareRuntimeError::Infrastructure;
+        let runtime_hash = Self::runtime_hash(&source_hash, &worker_source).map_err(infra)?;
         let runtime_root = FileStore::runtime_dir(runtime_store_root, profile, &entry.id);
-        FsHost::create_dir_all(&runtime_root)
-            .map_err(|error| PrepareRuntimeError::Infrastructure(error.to_string()))?;
+        runtime_root.create_dir_all().map_err(infra)?;
         let temp_dir = runtime_root.join(format!("current-{runtime_hash}.tmp"));
         let final_dir = runtime_root.join("current");
         if temp_dir.exists() {
-            FsHost::remove_dir_all(&temp_dir)
-                .map_err(|error| PrepareRuntimeError::Infrastructure(error.to_string()))?;
+            temp_dir.remove_dir_all().map_err(infra)?;
         }
-        Self::copy_tree(&source, &temp_dir).map_err(PrepareRuntimeError::Infrastructure)?;
+        Self::copy_tree(&source, &temp_dir).map_err(infra)?;
         if let Some(key) = entry.public_key_b64.as_deref() {
             ExtensionManifest::prepare_unpacked(&temp_dir, key, entry.popup.as_deref())
-                .map_err(PrepareRuntimeError::Infrastructure)?;
+                .map_err(infra)?;
         }
         AtomicFile::write(temp_dir.join("vmux_runtime.js"), worker_source.as_bytes())
-            .map_err(|error| PrepareRuntimeError::Infrastructure(error.to_string()))?;
+            .map_err(|error| infra(error.to_string()))?;
         AtomicFile::write(
             temp_dir.join("vmux_bridge.html"),
             Self::BRIDGE_HTML.as_bytes(),
         )
-        .map_err(|error| PrepareRuntimeError::Infrastructure(error.to_string()))?;
-        Self::install_content_script(&temp_dir).map_err(PrepareRuntimeError::Infrastructure)?;
-        let loader = ExtensionShim::install_worker_loader(&temp_dir, "vmux_runtime.js")
-            .map_err(PrepareRuntimeError::Infrastructure)?;
+        .map_err(|error| infra(error.to_string()))?;
+        Self::install_content_script(&temp_dir).map_err(infra)?;
+        let loader =
+            ExtensionShim::install_worker_loader(&temp_dir, "vmux_runtime.js").map_err(infra)?;
         if let Some(popup) = entry.popup.as_deref() {
-            ExtensionShim::install_page_loader(&temp_dir, popup)
-                .map_err(PrepareRuntimeError::Infrastructure)?;
+            ExtensionShim::install_page_loader(&temp_dir, popup).map_err(infra)?;
         }
-        Self::validate(&temp_dir, &loader).map_err(PrepareRuntimeError::Infrastructure)?;
+        Self::validate(&temp_dir, &loader).map_err(infra)?;
         if final_dir.exists() {
-            FsHost::remove_dir_all(&final_dir)
-                .map_err(|error| PrepareRuntimeError::Infrastructure(error.to_string()))?;
+            final_dir.remove_dir_all().map_err(infra)?;
         }
-        FsHost::rename(&temp_dir, &final_dir)
-            .map_err(|error| PrepareRuntimeError::Infrastructure(error.to_string()))?;
-        Self::remove_siblings(&runtime_root, &final_dir)
-            .map_err(PrepareRuntimeError::Infrastructure)?;
+        temp_dir.rename_to(&final_dir).map_err(infra)?;
+        Self::remove_siblings(&runtime_root, &final_dir).map_err(infra)?;
 
         let grants = entry.grants_for(profile);
         Ok(Self {
@@ -218,15 +211,15 @@ impl PreparedRuntime {
     }
 
     fn copy_tree(source: &Path, destination: &Path) -> Result<(), String> {
-        FsHost::create_dir_all(destination).map_err(|error| error.to_string())?;
-        for entry in FsHost::read_dir(source).map_err(|error| error.to_string())? {
+        destination.create_dir_all()?;
+        for entry in source.read_dir_entries()? {
             let entry = entry.map_err(|error| error.to_string())?;
             let file_type = entry.file_type().map_err(|error| error.to_string())?;
             let target = destination.join(entry.file_name());
             if file_type.is_dir() {
                 Self::copy_tree(&entry.path(), &target)?;
             } else if file_type.is_file() {
-                FsHost::copy(entry.path(), target).map_err(|error| error.to_string())?;
+                entry.path().copy_to(target)?;
             } else {
                 return Err(format!(
                     "unsupported extension source entry: {}",
@@ -266,16 +259,16 @@ impl PreparedRuntime {
     }
 
     fn remove_siblings(runtime_root: &Path, keep: &Path) -> Result<(), String> {
-        for entry in FsHost::read_dir(runtime_root).map_err(|error| error.to_string())? {
+        for entry in runtime_root.read_dir_entries()? {
             let entry = entry.map_err(|error| error.to_string())?;
             let path = entry.path();
             if path == keep {
                 continue;
             }
             if path.is_dir() {
-                FsHost::remove_dir_all(path).map_err(|error| error.to_string())?;
+                path.remove_dir_all()?;
             } else {
-                FsHost::remove_file(path).map_err(|error| error.to_string())?;
+                path.remove_file()?;
             }
         }
         Ok(())

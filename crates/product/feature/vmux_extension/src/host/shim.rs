@@ -3,7 +3,7 @@ use std::path::{Component, Path};
 use serde_json::Value;
 use vmux_path::{BoundedFile, ScopedPath};
 
-use crate::platform::{ExtensionFsPlatform, FsHost};
+use crate::filesystem::ExtensionPath;
 use crate::protocol::{BRIDGE_CHANNEL, KEEPALIVE_CHANNEL};
 
 use super::template::Template;
@@ -34,7 +34,19 @@ impl ExtensionShim {
         directory: &Path,
         runtime_file: &str,
     ) -> Result<String, String> {
-        let manifest_path = directory.join("manifest.json");
+        WorkerLoader(directory).install(runtime_file)
+    }
+
+    pub(crate) fn install_page_loader(directory: &Path, popup: &str) -> Result<(), String> {
+        PageLoader(directory).install(popup)
+    }
+}
+
+struct WorkerLoader<'a>(&'a Path);
+
+impl WorkerLoader<'_> {
+    fn install(&self, runtime_file: &str) -> Result<String, String> {
+        let manifest_path = self.0.join("manifest.json");
         let raw = BoundedFile::read_regular_to_string(&manifest_path, 4 * 1024 * 1024)
             .map_err(|e| e.to_string())?;
         let mut manifest: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
@@ -49,24 +61,25 @@ impl ExtensionShim {
         let is_module = background.get("type").and_then(Value::as_str) == Some("module");
         let loader = Template::render_worker_loader(
             runtime_file,
-            Self::PATCH_FILE,
+            ExtensionShim::PATCH_FILE,
             original,
-            Self::WORKER_LOADER_FILE,
+            ExtensionShim::WORKER_LOADER_FILE,
             is_module,
         )?;
-        let loader_file = Self::WORKER_LOADER_FILE.to_string();
-        FsHost::write_regular_atomic(directory.join(Self::PATCH_FILE), Self::patch_source()?)
-            .map_err(|e| e.to_string())?;
-        FsHost::write_regular_atomic(directory.join(&loader_file), loader)
-            .map_err(|e| e.to_string())?;
-        background.insert("service_worker".into(), Value::String(loader_file.clone()));
+        let patch = ExtensionShim::patch_source()?;
+        self.0
+            .join(ExtensionShim::PATCH_FILE)
+            .write_regular_atomic(patch)?;
+        self.0
+            .join(ExtensionShim::WORKER_LOADER_FILE)
+            .write_regular_atomic(loader)?;
+        background.insert(
+            "service_worker".into(),
+            Value::String(ExtensionShim::WORKER_LOADER_FILE.into()),
+        );
         let body = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
-        FsHost::write_regular_atomic(manifest_path, body).map_err(|e| e.to_string())?;
-        Ok(loader_file)
-    }
-
-    pub(crate) fn install_page_loader(directory: &Path, popup: &str) -> Result<(), String> {
-        PageLoader(directory).install(popup)
+        manifest_path.write_regular_atomic(body)?;
+        Ok(ExtensionShim::WORKER_LOADER_FILE.into())
     }
 }
 
@@ -91,7 +104,7 @@ impl PageLoader<'_> {
             || format!("{}{html}", ExtensionShim::PAGE_LOADER),
             |(before, after)| format!("{before}<head>{}{after}", ExtensionShim::PAGE_LOADER),
         );
-        FsHost::write_regular_atomic(scoped.as_path(), patched).map_err(|e| e.to_string())
+        scoped.as_path().write_regular_atomic(patched)
     }
 }
 

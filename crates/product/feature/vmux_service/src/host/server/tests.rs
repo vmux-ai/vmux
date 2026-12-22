@@ -173,13 +173,14 @@ async fn run_test_server(listener: UnixListener, wake: mpsc::UnboundedSender<()>
     let (exit, mut exit_inbox) = mpsc::channel(1);
     let process: Arc<dyn ServiceProtocolDriver> = Arc::new(ProcessService::new(processes.clone()));
     let runtime = ConnectionRuntime::new(processes, vec![process], shutdown, Instant::now());
-    let listener =
-        tokio::spawn(ListenerDriver::new(listener, connections, wake, shutdown_inbox, exit).run());
+    let listener = tokio::spawn(
+        ListenerDriver::new(listener, connections, wake, shutdown_inbox, exit).into_future(),
+    );
     let mut clients = tokio::task::JoinSet::new();
     loop {
         tokio::select! {
             Some(stream) = connection_inbox.recv() => {
-                clients.spawn(Connection::new(stream, runtime.clone()).run());
+                clients.spawn(Connection::new(stream, runtime.clone()).into_future());
             }
             _ = exit_inbox.recv() => break,
         }
