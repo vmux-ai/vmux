@@ -352,7 +352,7 @@ fn release(
         }
         if stores
             .get(apply.store)
-            .is_ok_and(|store| vmux_tool::ToolStoreOps(store).is_busy())
+            .is_ok_and(|store| store.execution.is_busy())
         {
             continue;
         }

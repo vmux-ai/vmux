@@ -64,7 +64,7 @@ fn observe_fixture(
     commands.entity(request.observation).insert((
         crate::observation::Accepted,
         vmux_job::JobRequest(FixtureRead {
-            root: crate::ToolStoreOps(store).root(),
+            root: store.paths.root(),
         }),
     ));
 }
@@ -139,10 +139,10 @@ impl InventoryFixture {
         IoTaskPool::get_or_init(|| bevy::tasks::TaskPoolBuilder::new().num_threads(2).build());
         let directory = tempfile::tempdir().unwrap();
         let store = ToolStore::new(directory.path(), directory.path());
-        std::fs::create_dir_all(crate::ToolStoreOps(&store).root()).unwrap();
-        std::fs::write(crate::ToolStoreOps(&store).manifest_path(), source).unwrap();
+        std::fs::create_dir_all(store.paths.root()).unwrap();
+        std::fs::write(store.paths.manifest_path(), source).unwrap();
         if hold {
-            std::fs::write(crate::ToolStoreOps(&store).root().join("hold"), "").unwrap();
+            std::fs::write(store.paths.root().join("hold"), "").unwrap();
         }
         let mut app = App::new();
         app.add_plugins((crate::ToolRuntimePlugin, FixtureObservationPlugin));
@@ -242,13 +242,9 @@ fn completed_provider_observation_wakes_the_next_inventory_step() {
     IoTaskPool::get_or_init(|| bevy::tasks::TaskPoolBuilder::new().num_threads(2).build());
     let directory = tempfile::tempdir().unwrap();
     let store = ToolStore::new(directory.path(), directory.path());
-    std::fs::create_dir_all(crate::ToolStoreOps(&store).root()).unwrap();
-    std::fs::write(
-        crate::ToolStoreOps(&store).manifest_path(),
-        "(version: 1)\n",
-    )
-    .unwrap();
-    std::fs::write(crate::ToolStoreOps(&store).root().join("hold"), "").unwrap();
+    std::fs::create_dir_all(store.paths.root()).unwrap();
+    std::fs::write(store.paths.manifest_path(), "(version: 1)\n").unwrap();
+    std::fs::write(store.paths.root().join("hold"), "").unwrap();
     let (sender, receiver) = std::sync::mpsc::sync_channel(32);
     let mut app = App::new();
     app.add_plugins((crate::ToolRuntimePlugin, FixtureObservationPlugin));
@@ -285,13 +281,13 @@ fn completed_provider_observation_wakes_the_next_inventory_step() {
         refresh_catalogs: false,
     });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !crate::ToolStoreOps(&store).root().join("started").exists() {
+    while !store.paths.root().join("started").exists() {
         app.update();
         assert!(std::time::Instant::now() < deadline);
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
     while receiver.try_recv().is_ok() {}
-    std::fs::remove_file(crate::ToolStoreOps(&store).root().join("hold")).unwrap();
+    std::fs::remove_file(store.paths.root().join("hold")).unwrap();
     while !app.world().get::<Catalog>(registry).unwrap().loaded {
         receiver
             .recv_timeout(std::time::Duration::from_secs(1))
@@ -299,7 +295,13 @@ fn completed_provider_observation_wakes_the_next_inventory_step() {
         app.update();
         assert!(std::time::Instant::now() < deadline);
     }
-    assert!(!crate::ToolStoreOps(app.world().get::<ToolStore>(registry).unwrap()).is_busy());
+    assert!(
+        !app.world()
+            .get::<ToolStore>(registry)
+            .unwrap()
+            .execution
+            .is_busy()
+    );
 }
 
 #[test]
@@ -344,19 +346,29 @@ fn inventory_commits_observed_packages_after_read_and_preserves_existing_declara
         .world()
         .get::<ToolStore>(fixture.registry)
         .unwrap();
-    let saved = ToolsManifest::read(&crate::ToolStoreOps(store).manifest_path()).unwrap();
-    assert!(crate::ToolsManifestOps(&saved).contains("fixture", "existing"));
-    assert!(crate::ToolsManifestOps(&saved).contains("fixture", "observed"));
-    assert!(crate::ToolStoreOps(store).lease().is_some());
+    let saved = ToolsManifest::read(&store.paths.manifest_path()).unwrap();
     assert!(
-        crate::ToolsManifestOps(
-            fixture
-                .app
-                .world()
-                .get::<ToolsManifest>(fixture.registry)
-                .unwrap()
-        )
-        .contains("fixture", "observed")
+        saved
+            .packages
+            .get("fixture")
+            .is_some_and(|packages| packages.iter().any(|package| package == "existing"))
+    );
+    assert!(
+        saved
+            .packages
+            .get("fixture")
+            .is_some_and(|packages| packages.iter().any(|package| package == "observed"))
+    );
+    assert!(store.execution.lease().is_some());
+    assert!(
+        fixture
+            .app
+            .world()
+            .get::<ToolsManifest>(fixture.registry)
+            .unwrap()
+            .packages
+            .get("fixture")
+            .is_some_and(|packages| packages.iter().any(|package| package == "observed"))
     );
     let snapshot = fixture.snapshot();
     assert_eq!(snapshot.installed, 1);
@@ -377,7 +389,7 @@ fn obsolete_inventory_results_cannot_save_or_transfer_to_replacement_owners() {
             .get::<ToolStore>(fixture.registry)
             .unwrap()
             .clone();
-        assert!(crate::ToolStoreOps(&store).lease().is_none());
+        assert!(store.execution.lease().is_none());
         match interruption {
             "generation" => {
                 fixture
@@ -413,24 +425,21 @@ fn obsolete_inventory_results_cannot_save_or_transfer_to_replacement_owners() {
             _ => unreachable!(),
         }
         fixture.app.update();
-        assert!(
-            crate::ToolStoreOps(&store).lease().is_none(),
-            "{interruption}"
-        );
-        std::fs::remove_file(crate::ToolStoreOps(&store).root().join("hold")).unwrap();
+        assert!(store.execution.lease().is_none(), "{interruption}");
+        std::fs::remove_file(store.paths.root().join("hold")).unwrap();
         fixture.drain(scan);
         assert_eq!(
-            std::fs::read_to_string(crate::ToolStoreOps(&store).manifest_path()).unwrap(),
+            std::fs::read_to_string(store.paths.manifest_path()).unwrap(),
             source,
             "{interruption}"
         );
-        assert!(
-            crate::ToolStoreOps(&store).lease().is_some(),
-            "{interruption}"
-        );
+        assert!(store.execution.lease().is_some(), "{interruption}");
         if let Some(manifest) = fixture.app.world().get::<ToolsManifest>(fixture.registry) {
             assert!(
-                !crate::ToolsManifestOps(manifest).contains("fixture", "observed"),
+                !manifest
+                    .packages
+                    .get("fixture")
+                    .is_some_and(|packages| packages.iter().any(|package| package == "observed")),
                 "{interruption}"
             );
         }
@@ -449,7 +458,7 @@ fn unreadable_inventory_never_overwrites_configuration_or_claims_managed_package
         .get::<ToolStore>(fixture.registry)
         .unwrap();
     assert_eq!(
-        std::fs::read_to_string(crate::ToolStoreOps(store).manifest_path()).unwrap(),
+        std::fs::read_to_string(store.paths.manifest_path()).unwrap(),
         source
     );
     let snapshot = fixture.snapshot();
@@ -471,22 +480,22 @@ fn failed_inventory_providers_cannot_commit_partial_manifest_changes() {
         .get::<ToolStore>(fixture.registry)
         .unwrap()
         .clone();
-    std::fs::write(crate::ToolStoreOps(&store).root().join("fail"), "").unwrap();
-    std::fs::remove_file(crate::ToolStoreOps(&store).root().join("hold")).unwrap();
+    std::fs::write(store.paths.root().join("fail"), "").unwrap();
+    std::fs::remove_file(store.paths.root().join("hold")).unwrap();
     fixture.drain(scan);
     assert_eq!(
-        std::fs::read_to_string(crate::ToolStoreOps(&store).manifest_path()).unwrap(),
+        std::fs::read_to_string(store.paths.manifest_path()).unwrap(),
         source
     );
     assert!(
-        !crate::ToolsManifestOps(
-            fixture
-                .app
-                .world()
-                .get::<ToolsManifest>(fixture.registry)
-                .unwrap()
-        )
-        .contains("fixture", "observed")
+        !fixture
+            .app
+            .world()
+            .get::<ToolsManifest>(fixture.registry)
+            .unwrap()
+            .packages
+            .get("fixture")
+            .is_some_and(|packages| packages.iter().any(|package| package == "observed"))
     );
     let snapshot = fixture.snapshot();
     assert!(snapshot.error.contains("fixture provider failed"));
@@ -513,10 +522,7 @@ fn queued_inventory_writes_refuse_cancellation_and_drain_before_releasing_the_st
             .get::<ToolStore>(fixture.registry)
             .unwrap()
             .clone();
-        assert!(
-            crate::ToolStoreOps(&store).lease().is_none(),
-            "{interruption}"
-        );
+        assert!(store.execution.lease().is_none(), "{interruption}");
         match interruption {
             "generation" => {
                 fixture
@@ -552,13 +558,13 @@ fn queued_inventory_writes_refuse_cancellation_and_drain_before_releasing_the_st
             _ => unreachable!(),
         }
         fixture.drain(scan);
-        assert!(
-            crate::ToolStoreOps(&store).lease().is_some(),
-            "{interruption}"
-        );
+        assert!(store.execution.lease().is_some(), "{interruption}");
         if let Some(manifest) = fixture.app.world().get::<ToolsManifest>(fixture.registry) {
             assert!(
-                !crate::ToolsManifestOps(manifest).contains("fixture", "observed"),
+                !manifest
+                    .packages
+                    .get("fixture")
+                    .is_some_and(|packages| packages.iter().any(|package| package == "observed")),
                 "{interruption}"
             );
             assert!(
@@ -570,9 +576,12 @@ fn queued_inventory_writes_refuse_cancellation_and_drain_before_releasing_the_st
                     .dirty
             );
         }
-        let saved = ToolsManifest::read(&crate::ToolStoreOps(&store).manifest_path()).unwrap();
+        let saved = ToolsManifest::read(&store.paths.manifest_path()).unwrap();
         assert_eq!(
-            crate::ToolsManifestOps(&saved).contains("fixture", "observed"),
+            saved
+                .packages
+                .get("fixture")
+                .is_some_and(|packages| packages.iter().any(|package| package == "observed")),
             interruption != "cancel",
             "{interruption}"
         );

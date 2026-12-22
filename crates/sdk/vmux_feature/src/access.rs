@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 
 use crate::host::client::Endpoint;
-use crate::http::{Credential, CredentialOps, CredentialSource};
+use crate::http::{Credential, CredentialSource};
 use crate::runtime::Now;
 use vmux_ecs::Revision;
 use vmux_job::JobSet;
@@ -38,8 +38,8 @@ impl Access<'_, '_> {
                     .get(expected)
                     .map_err(|_| "features-authorization-unavailable")?;
                 if current.0 != revision
-                    || CredentialOps(credential).environment() != endpoint.environment
-                    || CredentialOps(credential).expires_at() <= self.now.0
+                    || credential.as_ref().environment != endpoint.environment
+                    || credential.as_ref().expires_at <= self.now.0
                 {
                     return Err("features-authorization-unavailable".into());
                 }
@@ -74,8 +74,8 @@ fn bind(
         let mut current = None;
         if let Some(source) = source
             && let Ok((credential, revision)) = credentials.get(source.0)
-            && CredentialOps(credential).environment() == endpoint.environment
-            && CredentialOps(credential).expires_at() > now.0
+            && credential.as_ref().environment == endpoint.environment
+            && credential.as_ref().expires_at > now.0
         {
             current = Some((source.0, revision.0));
         }

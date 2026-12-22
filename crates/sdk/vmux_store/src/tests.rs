@@ -15,33 +15,41 @@ enum SharedDomain {}
 type SharedStored = StoreDomain<SharedDomain>;
 
 #[test]
-fn save_completion_preserves_newer_edits_and_refuses_stale_results() {
-    let mut state = State::default();
-    StateMut(&mut state).advance();
-    let first = StateMut(&mut state).begin().unwrap();
-    StateMut(&mut state).advance();
-    assert!(StateMut(&mut state).succeed(first));
-    assert!(StateOps(&state).is_dirty());
-    let second = StateMut(&mut state).begin().unwrap();
-    assert!(!StateMut(&mut state).succeed(first));
-    assert_eq!(StateOps(&state).saving(), Some(second));
-    assert!(StateMut(&mut state).retry(second, "disk full".into()));
-    assert_eq!(StateMut(&mut state).begin(), Some(second));
-    assert!(StateMut(&mut state).succeed(second));
-    assert_eq!(StateOps(&state).loaded(), Some(second));
-    assert!(!StateOps(&state).is_dirty());
-}
-
-#[test]
 fn restoration_blocks_saves_until_runtime_resolution_commits() {
-    let mut state = State::default();
-    StateMut(&mut state).materialize();
-    StateMut(&mut state).advance();
-    assert_eq!(StateMut(&mut state).begin(), None);
-    StateMut(&mut state).resolve();
-    assert_eq!(StateMut(&mut state).begin(), None);
-    StateMut(&mut state).ready();
-    assert!(StateMut(&mut state).begin().is_some());
+    let clock = Clock::fake(1_700_000_000_000);
+    let mut app = App::new();
+    app.insert_resource(clock.clone())
+        .init_resource::<RecordedWrites>()
+        .add_plugins((
+            SchemaPlugin::<NoteStore>::default(),
+            AutoSavePlugin::<NoteStore>::default(),
+        ))
+        .add_observer(record_note_write);
+
+    let store = app
+        .world_mut()
+        .spawn((
+            AutoSave::<NoteStore>::default(),
+            StorePath::new("/tmp/restoring-notes.ron"),
+            AutoSavePolicy::new(
+                Duration::ZERO,
+                None,
+                BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4)),
+            ),
+        ))
+        .id();
+    app.world_mut().get_mut::<State>(store).unwrap().phase = Phase::Materialize;
+    app.world_mut().spawn((Note, NoteBody("v1".into())));
+    app.update();
+    assert!(app.world().resource::<RecordedWrites>().0.is_empty());
+
+    app.world_mut().get_mut::<State>(store).unwrap().phase = Phase::Resolve;
+    app.update();
+    assert!(app.world().resource::<RecordedWrites>().0.is_empty());
+
+    app.world_mut().get_mut::<State>(store).unwrap().phase = Phase::Ready;
+    app.update();
+    assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 1);
 }
 
 #[derive(Component, Reflect)]
@@ -256,7 +264,7 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
     let note = app.world_mut().spawn((Note, NoteBody("v1".into()))).id();
     app.update();
     assert_eq!(app.world().resource::<DirtyCount>().0, 0);
-    assert!(StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
+    assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
     assert!(app.world().resource::<RecordedWrites>().0.is_empty());
 
     clock.advance(Duration::from_millis(300));
@@ -285,14 +293,14 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
         .trigger(StoreWriteResult::<NoteStore>::ok(store, first_rev + 99));
     app.update();
     assert_eq!(
-        StateOps(app.world().get::<State>(store).unwrap()).saving(),
+        app.world().get::<State>(store).unwrap().saving,
         Some(first_rev)
     );
 
     app.world_mut()
         .trigger(StoreWriteResult::<NoteStore>::ok(store, first_rev));
     app.update();
-    assert!(StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
+    assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
 
     clock.advance(Duration::from_millis(500));
     app.update();
@@ -302,11 +310,11 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
     app.world_mut()
         .trigger(StoreWriteResult::<NoteStore>::ok(store, second_rev));
     app.update();
-    assert!(!StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
+    assert!(app.world().get::<State>(store).unwrap().dirty.is_none());
 
     app.world_mut().despawn(note);
     app.update();
-    assert!(StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
+    assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
     for _ in 0..5 {
         clock.advance(Duration::from_millis(400));
         app.world_mut().trigger(Dirty::<NoteStore>::new());
@@ -351,9 +359,9 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
     app.world_mut()
         .trigger(StoreWriteResult::<NoteStore>::err(store, rev, "disk full"));
     app.update();
-    assert!(StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
+    assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
     assert_eq!(
-        StateOps(app.world().get::<State>(store).unwrap()).error(),
+        app.world().get::<State>(store).unwrap().error.as_deref(),
         Some("disk full")
     );
 
@@ -510,9 +518,9 @@ fn flush_on_exit_flushes_dirty_edit_made_while_async_save_is_in_flight() {
 
     app.world_mut().get_mut::<NoteBody>(note).unwrap().0 = "v1".into();
     app.update();
-    assert!(StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
+    assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
     assert_eq!(
-        StateOps(app.world().get::<State>(store).unwrap()).saving(),
+        app.world().get::<State>(store).unwrap().saving,
         Some(first_rev)
     );
 
@@ -523,5 +531,5 @@ fn flush_on_exit_flushes_dirty_edit_made_while_async_save_is_in_flight() {
     assert_eq!(writes.len(), 2);
     assert!(writes[1].3);
     assert!(writes[1].2 > first_rev);
-    assert!(!StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
+    assert!(app.world().get::<State>(store).unwrap().dirty.is_none());
 }

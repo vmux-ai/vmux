@@ -124,8 +124,7 @@ mod tests {
             mut exits: bevy_ecs::prelude::MessageWriter<AppExit>,
         ) {
             assert!(registry.is_some_and(|registry| {
-                vmux_feature::manifest::RegistryOps(&registry)
-                    .manifest::<Feature>()
+                <Feature as vmux_feature::manifest::FeatureManifestSource>::registered(&registry)
                     .is_some()
             }));
             frozen.0.store(true, Ordering::SeqCst);

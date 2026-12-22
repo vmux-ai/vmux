@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::remote::{Live, LiveDecisionSet};
 use vmux_feature::flag::{Decision, Retention, Value};
-use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps, FeatureManifestOwner};
+use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
 use vmux_feature::{Definition, EvaluationFailure, InstallationScope, ReleaseProvider, Set};
 
 pub struct RemoteDomainPlugin;
@@ -49,8 +49,11 @@ fn define(
     let Ok((source, manifest)) = sources.single() else {
         return;
     };
-    let (index, declaration) = FeatureManifestOps(manifest)
-        .flag("remote.live")
+    let (index, declaration) = manifest
+        .flags
+        .iter()
+        .enumerate()
+        .find(|(_, declaration)| declaration.key == "remote.live")
         .expect("Live declaration");
     commands.spawn((
         Live,

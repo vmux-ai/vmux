@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use vmux_app::ecs::{EffectiveStartupUrl, Ready};
 use vmux_app::manifest::CompositionPlugin;
 use vmux_app::manifest::hosting::{
-    Contract, ContractOps, FeatureHostPlugin, HostedApplication, HostedApplicationReady, Package,
+    Contract, FeatureHostPlugin, HostedApplication, HostedApplicationReady, Package,
 };
 use vmux_app::prelude::*;
 
@@ -173,12 +173,11 @@ fn on_check_package(
                 package.schema_version
             );
         }
-        Ok(package) if package.sdk_revision != ContractOps(&contract).revision() => {
+        Ok(package) if package.sdk_revision != contract.sdk_revision => {
             check.check_ok = false;
             check.check_detail = format!(
                 "Contract rejected: sdk_revision {} != host {}",
-                package.sdk_revision,
-                ContractOps(&contract).revision()
+                package.sdk_revision, contract.sdk_revision
             );
         }
         Ok(package) => {
@@ -211,7 +210,7 @@ fn publish_state(
             startup_url,
             ready,
             ready_message_seen: check.ready_message_seen,
-            contract_revision: ContractOps(&contract).revision().to_string(),
+            contract_revision: contract.sdk_revision.clone(),
             preset: check.preset.clone(),
             check_ok: check.check_ok,
             check_detail: check.check_detail.clone(),

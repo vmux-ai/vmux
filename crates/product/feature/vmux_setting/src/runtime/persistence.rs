@@ -12,7 +12,7 @@ use serde_json::Map;
 use tracing::{debug, error, info, warn};
 use vmux_command::ResolvedLocale;
 use vmux_ecs::watch::{FileWatch, FileWatchEvent};
-use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps};
+use vmux_feature::manifest::FeatureManifest;
 pub use vmux_feature::settings::SettingsSaveRequest;
 use vmux_feature::settings::{RawRonFields, SettingsRegistry};
 
@@ -84,7 +84,7 @@ fn register_manifests(
     mut commands: Commands,
 ) {
     for (entity, manifest) in &manifests {
-        match FeatureManifestOps(manifest).settings::<SettingsManifest>() {
+        match manifest.settings.parse::<SettingsManifest>() {
             Ok(Some(settings)) => {
                 commands.entity(entity).insert(settings);
             }

@@ -127,7 +127,7 @@ fn register(
             kind: ToolOperationKind::Adopt,
         },
         McpSaveEntry {
-            path: vmux_tool::ToolStoreOps(store).config_dir().join("mcp.ron"),
+            path: store.paths.config_dir().join("mcp.ron"),
             id: id.clone(),
             entry: McpServerOverride::Define(spec),
             summary: format!("{id} registered in mcp.ron"),
@@ -155,7 +155,7 @@ fn forget_config(
         return;
     };
     commands.spawn(McpDeleteEntry {
-        path: vmux_tool::ToolStoreOps(store).config_dir().join("mcp.ron"),
+        path: store.paths.config_dir().join("mcp.ron"),
         id: payload.id.clone(),
         summary: format!("{} removed from mcp.ron", payload.id),
         ignore_missing: true,

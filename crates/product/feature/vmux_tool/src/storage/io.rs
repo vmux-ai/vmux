@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 use super::local_fs::LocalFs;
 use super::write::{ManifestReceipt, ManifestReceiptOps};
-use crate::{ToolStore, ToolStoreOps, ToolsManifestOps};
+use crate::{BrewPackageNames, ToolStore};
 
 #[derive(Component, Clone)]
 pub(super) struct Paths {
@@ -15,10 +15,9 @@ pub(super) struct Paths {
 
 impl Paths {
     pub(super) fn from_store(store: &ToolStore) -> Self {
-        let ops = ToolStoreOps(store);
         Self {
-            config_dir: ops.config_dir().to_path_buf(),
-            root: ops.root(),
+            config_dir: store.paths.config_dir().to_path_buf(),
+            root: store.paths.root(),
         }
     }
 }
@@ -137,12 +136,12 @@ impl From<BrewfileMerge<'_>> for String {
             }
         }
         for package in merge.formulae {
-            if !seen_formulae.contains(package) && ToolsManifestOps::valid_brew_package(package) {
+            if !seen_formulae.contains(package) && BrewPackageNames::is_valid(package) {
                 lines.push(format!("brew {package:?}"));
             }
         }
         for package in merge.casks {
-            if !seen_casks.contains(package) && ToolsManifestOps::valid_brew_package(package) {
+            if !seen_casks.contains(package) && BrewPackageNames::is_valid(package) {
                 lines.push(format!("cask {package:?}"));
             }
         }

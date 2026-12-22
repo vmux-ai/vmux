@@ -75,8 +75,7 @@ impl Endpoint {
     }
 
     pub(crate) fn with_captured(mut self, credential: Option<&crate::http::Credential>) -> Self {
-        self.captured =
-            credential.map(|credential| crate::http::CredentialOps(credential).lease().token);
+        self.captured = credential.map(|credential| credential.as_ref().token.clone());
         self
     }
 }

@@ -67,7 +67,7 @@ impl Plugin for FeatureHostPlugin {
 
 #[derive(Clone, Debug, Resource)]
 pub struct Contract {
-    sdk_revision: String,
+    pub sdk_revision: String,
     events: Vec<String>,
 }
 
@@ -84,14 +84,6 @@ impl Contract {
             self.events.push(T::PERMISSION.into());
         }
         self
-    }
-}
-
-pub struct ContractOps<'a>(pub &'a Contract);
-
-impl ContractOps<'_> {
-    pub fn revision(&self) -> &str {
-        &self.0.sdk_revision
     }
 }
 

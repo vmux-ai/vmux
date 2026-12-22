@@ -6,7 +6,7 @@ use bevy_ecs::system::SystemParam;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_api::JsonSchema;
-use vmux_feature::manifest::{FeatureManifestOps, ToolDisclosure};
+use vmux_feature::manifest::ToolDisclosure;
 use vmux_tool::{AsyncToolExecution, ToolCatalog, ToolCatalogRequest, ToolDefinition};
 
 use crate::bridge::AgentBridge;
@@ -86,7 +86,7 @@ impl DisclosureCatalog<'_, '_> {
             let list = groups.into_iter().collect::<Vec<_>>().join(", ");
             format!("Optional tool group filter (e.g. {list}).")
         });
-        FeatureManifestOps::of::<crate::Feature>()
+        <crate::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest()
             .tools
             .iter()
             .filter(|tool| tool.group.as_deref() == Some("meta"))

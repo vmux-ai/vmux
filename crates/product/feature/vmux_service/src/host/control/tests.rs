@@ -110,7 +110,7 @@ impl Fixture {
             .query_filtered::<&Credential, With<ControlSource>>()
             .single(world)
             .ok()
-            .map(|credential| vmux_feature::http::CredentialOps(credential).lease())
+            .map(|credential| credential.as_ref().clone())
     }
 
     async fn stop(mut self) {

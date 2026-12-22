@@ -580,12 +580,12 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
             disclosure: crate::McpDisclosure::Compact,
         }),
     );
-    crate::mcp_config::McpConfigStore::at(vmux_tool::ToolStoreOps(&store).config_dir())
+    crate::mcp_config::McpConfigStore::at(store.paths.config_dir())
         .write(&original)
         .unwrap();
     let access = McpCredentialAccess::default();
     let transaction = future::block_on(access.transaction()).unwrap();
-    let store_lease = future::block_on(vmux_tool::ToolStoreOps(&store).lease_async());
+    let store_lease = future::block_on(store.execution.lease_async());
     let mut app = App::new();
     app.add_plugins((
         vmux_ecs::OperationPlugin,
@@ -654,7 +654,7 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
             disclosure: crate::McpDisclosure::Compact,
         }),
     );
-    crate::mcp_config::McpConfigStore::at(vmux_tool::ToolStoreOps(&store).config_dir())
+    crate::mcp_config::McpConfigStore::at(store.paths.config_dir())
         .write(&partial)
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -664,7 +664,7 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(
-        crate::mcp_config::McpConfigStore::at(vmux_tool::ToolStoreOps(&store).config_dir())
+        crate::mcp_config::McpConfigStore::at(store.paths.config_dir())
             .read()
             .unwrap()
             .servers,

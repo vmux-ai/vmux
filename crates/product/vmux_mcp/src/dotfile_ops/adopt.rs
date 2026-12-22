@@ -59,7 +59,7 @@ fn select(
             continue;
         }
         let path = match request.0.path.strip_prefix("~") {
-            Ok(relative) => vmux_tool::ToolStoreOps(store).home().join(relative),
+            Ok(relative) => store.paths.home().join(relative),
             Err(_) => request.0.path.clone(),
         };
         commands.entity(entity).insert((
@@ -77,7 +77,7 @@ fn select(
             ChildOf(entity),
             AdoptHome,
             JobRequest(ObservePath {
-                path: vmux_tool::ToolStoreOps(store).home().to_path_buf(),
+                path: store.paths.home().to_path_buf(),
             }),
         ));
         commands.spawn((
@@ -87,7 +87,7 @@ fn select(
             ChildOf(entity),
             AdoptRoot,
             JobRequest(ObservePath {
-                path: vmux_tool::ToolStoreOps(store).dotfiles_dir(),
+                path: store.paths.dotfiles_dir(),
             }),
         ));
     }

@@ -9,7 +9,6 @@ use vmux_ecs::service::{
 };
 use vmux_ecs::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::{DomainSet, KeyboardOwner, PageMetadata, PipelinePlugin, PresentSet};
-use vmux_feature::manifest::FeatureManifestOps;
 use vmux_layout::pane::Pane;
 use vmux_layout::stack::Stack;
 
@@ -187,10 +186,11 @@ fn respond_spawn(
         };
         if let Some(mut metadata) = req.metadata.clone() {
             if metadata.url.is_empty()
-                && let Some(url) = FeatureManifestOps::of::<crate::Feature>()
-                    .pages
-                    .first()
-                    .map(|page| page.url.clone())
+                && let Some(url) =
+                    <crate::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest()
+                        .pages
+                        .first()
+                        .map(|page| page.url.clone())
             {
                 metadata.url = url;
             }
@@ -522,12 +522,13 @@ mod tests {
         });
         app.update();
 
-        let expected = FeatureManifestOps::of::<crate::Feature>()
-            .pages
-            .first()
-            .expect("terminal feature declares a page")
-            .url
-            .clone();
+        let expected =
+            <crate::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest()
+                .pages
+                .first()
+                .expect("terminal feature declares a page")
+                .url
+                .clone();
         let mut stacks = app
             .world_mut()
             .query_filtered::<&PageMetadata, With<Stack>>();

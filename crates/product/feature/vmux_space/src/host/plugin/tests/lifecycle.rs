@@ -4,7 +4,6 @@ use bevy_ecs::system::RunSystemOnce;
 use bevy_window::PrimaryWindow;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::PageManifest;
-use vmux_feature::manifest::FeatureManifestOps;
 use vmux_layout::TabLayoutSpawnRequest;
 use vmux_layout::space::CurrentSpace;
 use vmux_layout::tab::Tab;
@@ -16,12 +15,13 @@ use super::IdentityFixture;
 
 #[test]
 fn space_mcp_definition_dispatches_to_the_typed_request() {
-    let definitions = (FeatureManifestOps::of::<crate::Feature>())
-        .commands
-        .iter()
-        .cloned()
-        .map(vmux_command::CommandDefinition::from)
-        .collect::<Vec<_>>();
+    let definitions =
+        (<crate::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest())
+            .commands
+            .iter()
+            .cloned()
+            .map(vmux_command::CommandDefinition::from)
+            .collect::<Vec<_>>();
     let tools = definitions
         .iter()
         .filter_map(|definition| vmux_api::protocol::AgentCommandTool::try_from(definition).ok())

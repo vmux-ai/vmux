@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ScheduleLabel;
 
 use crate::cli::CliCommandManifest;
-use crate::manifest::{FeatureId, FeatureManifest, FeatureManifestSource};
+use crate::manifest::{FeatureId, FeatureManifest};
 
 pub(crate) struct RegistryPlugin;
 
@@ -71,21 +71,13 @@ fn freeze(
 }
 
 #[derive(serde::Deserialize)]
-struct Entry {
+pub(crate) struct Entry {
     owner: String,
-    manifest: FeatureManifest,
+    pub(crate) manifest: FeatureManifest,
 }
 
 #[derive(Resource)]
-pub struct Registry(HashMap<FeatureId, Entry>);
-
-pub struct RegistryOps<'a>(pub &'a Registry);
-
-impl<'a> RegistryOps<'a> {
-    pub fn manifest<M: FeatureManifestSource>(&self) -> Option<&'a FeatureManifest> {
-        Some(&self.0.0.get(&FeatureId::of::<M>())?.manifest)
-    }
-}
+pub struct Registry(pub(crate) HashMap<FeatureId, Entry>);
 
 #[derive(Default)]
 #[allow(unknown_lints, vmux_ecs_ownership)]
@@ -161,7 +153,7 @@ impl Claims {
 mod tests {
     use super::*;
     use crate::FeatureBindingAppExt;
-    use crate::manifest::{FeatureManifestOwner, FeaturePlugin};
+    use crate::manifest::{FeatureManifestOwner, FeatureManifestSource, FeaturePlugin};
 
     struct Feature;
     struct Conflict;
@@ -225,11 +217,7 @@ mod tests {
         let mut isolated = App::new();
         isolated.add_plugins(FeaturePlugin::<UnpermittedPage>::default());
         isolated.finish();
-        assert!(
-            RegistryOps(isolated.world().resource::<Registry>())
-                .manifest::<UnpermittedPage>()
-                .is_some()
-        );
+        assert!(UnpermittedPage::registered(isolated.world().resource::<Registry>()).is_some());
 
         let mut app = App::new();
         let page = crate::PageBindingRegistration::of::<UnpermittedPage>(None, &["Allowed"]);
@@ -267,11 +255,7 @@ mod tests {
         .register_feature_command_binding::<OpenCommandBinding>();
         app.finish();
         app.finish();
-        assert!(
-            RegistryOps(app.world().resource::<Registry>())
-                .manifest::<Feature>()
-                .is_some()
-        );
+        assert!(Feature::registered(app.world().resource::<Registry>()).is_some());
         assert_eq!(
             app.world_mut()
                 .query_filtered::<Entity, With<FeatureManifestOwner<Feature>>>()
@@ -361,10 +345,6 @@ mod tests {
         .register_command_binding(command_binding);
         app.finish();
         app.cleanup();
-        assert!(
-            RegistryOps(app.world().resource::<Registry>())
-                .manifest::<ExternalBindings>()
-                .is_some()
-        );
+        assert!(ExternalBindings::registered(app.world().resource::<Registry>()).is_some());
     }
 }

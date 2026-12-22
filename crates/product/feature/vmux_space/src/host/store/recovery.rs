@@ -171,7 +171,7 @@ fn resolve_ready(
     mut stores: Query<&mut State, With<AutoSave<WorkspaceStore>>>,
 ) {
     if let Ok(mut state) = stores.get_mut(request.store) {
-        vmux_ecs::store::StateMut(&mut state).resolve();
+        state.phase = vmux_ecs::store::Phase::Resolve;
     }
 }
 
@@ -203,7 +203,7 @@ fn complete_restore(
         return;
     }
     restore.complete = true;
-    vmux_ecs::store::StateMut(&mut state).ready();
+    state.phase = vmux_ecs::store::Phase::Ready;
     commands.entity(*store).remove::<RestorePending>();
 }
 
@@ -320,7 +320,7 @@ fn begin_load(
     let Ok(mut state) = stores.get_mut(request.store) else {
         return;
     };
-    vmux_ecs::store::StateMut(&mut state).materialize();
+    state.phase = vmux_ecs::store::Phase::Materialize;
     commands.entity(request.store).insert(WorkspaceLoading);
     commands.queue(DecodeSnapshot {
         target: EntityTarget::new(request.store),
@@ -344,8 +344,9 @@ mod tests {
             .world_mut()
             .spawn((AutoSave::<WorkspaceStore>::default(), State::default()))
             .id();
-        vmux_ecs::store::StateMut(&mut app.world_mut().get_mut::<State>(store).unwrap())
-            .fail("disk error".into());
+        let mut state = app.world_mut().get_mut::<State>(store).unwrap();
+        state.phase = vmux_ecs::store::Phase::Failed;
+        state.error = Some("disk error".into());
 
         app.world_mut().trigger(Loaded {
             entity_map: Default::default(),
@@ -353,7 +354,7 @@ mod tests {
         app.update();
 
         assert_eq!(
-            vmux_ecs::store::StateOps(app.world().get::<State>(store).unwrap()).phase(),
+            app.world().get::<State>(store).unwrap().phase,
             vmux_ecs::store::Phase::Failed
         );
         assert!(app.world().get::<RestorePending>(store).is_none());
@@ -370,7 +371,7 @@ mod tests {
         app.update();
 
         assert_eq!(
-            vmux_ecs::store::StateOps(app.world().get::<State>(store).unwrap()).phase(),
+            app.world().get::<State>(store).unwrap().phase,
             vmux_ecs::store::Phase::Resolve
         );
         assert!(app.world().get::<WorkspaceLoading>(store).is_none());

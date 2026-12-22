@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::targeting::Match;
 use super::{
-    Configuration, Context, ContextOps, Declaration, OfflinePolicy, ValidConfiguration, Value,
+    Configuration, Context, Declaration, OfflinePolicy, ValidConfiguration, ValidContext, Value,
     ValueType,
 };
 
@@ -192,7 +192,7 @@ impl
             decision.details.reason = Reason::DevelopmentOverride;
             return Ok(decision);
         }
-        if ContextOps(context).validate().is_err() {
+        if ValidContext::try_from(context).is_err() {
             decision.details.reason = Reason::MissingContext;
             return Ok(decision);
         }

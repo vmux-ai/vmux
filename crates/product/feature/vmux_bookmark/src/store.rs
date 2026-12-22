@@ -178,12 +178,15 @@ fn load_bookmarks_on_startup(
         Err(error) => {
             error!(path = %path.0.display(), %error, "bookmark load failed");
             let message = error.to_string();
-            vmux_ecs::store::StateMut(&mut state).fail(message.clone());
+            {
+                state.phase = vmux_ecs::store::Phase::Failed;
+                state.error = Some(message.clone());
+            }
             commands.entity(*store).insert(Failure::new(message));
             return;
         }
     };
-    vmux_ecs::store::StateMut(&mut state).materialize();
+    state.phase = vmux_ecs::store::Phase::Materialize;
     commands.entity(*store).insert(Loading);
     commands.trigger_load(load);
 }
@@ -197,7 +200,7 @@ fn seed_defaults(
     let Some(pending) = pending else {
         return;
     };
-    vmux_ecs::store::StateMut(&mut state).ready();
+    state.phase = vmux_ecs::store::Phase::Ready;
     commands.entity(*pending).remove::<Loading>().insert(Ready);
     commands.trigger(SeedBookmarkDefaults);
 }
@@ -218,7 +221,7 @@ fn recover_failed_load(
                 backup = %backup.display(),
                 "bookmark store load did not complete; preserved original file and recovering with defaults"
             );
-            vmux_ecs::store::StateMut(&mut state).ready();
+            state.phase = vmux_ecs::store::Phase::Ready;
             commands.entity(entity).remove::<Loading>().insert(Ready);
             commands.trigger(SeedBookmarkDefaults);
         }
@@ -229,7 +232,10 @@ fn recover_failed_load(
                 "bookmark store load failed and backup could not be preserved; keeping autosave blocked"
             );
             let message = error.to_string();
-            vmux_ecs::store::StateMut(&mut state).fail(message.clone());
+            {
+                state.phase = vmux_ecs::store::Phase::Failed;
+                state.error = Some(message.clone());
+            }
             commands
                 .entity(entity)
                 .remove::<Loading>()

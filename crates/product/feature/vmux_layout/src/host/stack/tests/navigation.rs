@@ -3,7 +3,6 @@ use bevy::prelude::*;
 use vmux_command::CommandInvocation;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, PageOpenRequest, PageOpenTarget};
-use vmux_feature::manifest::FeatureManifestOps;
 
 use crate::active_pane::{ActiveStack, FocusedStack, ProfileId};
 use crate::host::target::SiblingDirection;
@@ -114,12 +113,13 @@ impl StackNavigationFixture {
 
 #[test]
 fn stack_mcp_definitions_are_the_dispatchable_command_set() {
-    let definitions = (FeatureManifestOps::of::<crate::Feature>())
-        .commands
-        .iter()
-        .cloned()
-        .map(vmux_command::CommandDefinition::from)
-        .collect::<Vec<_>>();
+    let definitions =
+        (<crate::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest())
+            .commands
+            .iter()
+            .cloned()
+            .map(vmux_command::CommandDefinition::from)
+            .collect::<Vec<_>>();
     let tools = definitions
         .iter()
         .filter_map(|definition| vmux_api::protocol::AgentCommandTool::try_from(definition).ok())

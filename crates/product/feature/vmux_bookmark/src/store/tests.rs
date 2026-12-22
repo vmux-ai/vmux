@@ -80,10 +80,13 @@ fn failed_bookmark_write_retries_after_storage_recovers_without_a_new_edit() {
     ));
     app.world_mut().run_schedule(PostUpdate);
     assert!(path.is_dir());
-    assert!(vmux_ecs::store::StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
+    assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
     assert!(
-        vmux_ecs::store::StateOps(app.world().get::<State>(store).unwrap())
-            .error()
+        app.world()
+            .get::<State>(store)
+            .unwrap()
+            .error
+            .as_deref()
             .is_some()
     );
     std::fs::remove_dir(&path).unwrap();
@@ -91,9 +94,9 @@ fn failed_bookmark_write_retries_after_storage_recovers_without_a_new_edit() {
     app.update();
     assert!(path.is_file());
     let state = app.world().get::<State>(store).unwrap();
-    assert!(!vmux_ecs::store::StateOps(state).is_dirty());
-    assert!(vmux_ecs::store::StateOps(state).loaded().is_some());
-    assert!(vmux_ecs::store::StateOps(state).error().is_none());
+    assert!(state.dirty.is_none());
+    assert!(state.loaded.is_some());
+    assert!(state.error.is_none());
 }
 
 #[test]
@@ -660,16 +663,13 @@ fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
             Loading,
         ))
         .id();
-    vmux_ecs::store::StateMut(&mut app.world_mut().get_mut::<State>(store).unwrap()).materialize();
+    app.world_mut().get_mut::<State>(store).unwrap().phase = vmux_ecs::store::Phase::Materialize;
     let load = BookmarkFile(&path).load().unwrap();
     app.world_mut().commands().trigger_load(load);
     app.update();
 
     let state = app.world().get::<State>(store).unwrap();
-    assert_eq!(
-        vmux_ecs::store::StateOps(state).phase(),
-        vmux_ecs::store::Phase::Ready
-    );
+    assert_eq!(state.phase, vmux_ecs::store::Phase::Ready);
     assert!(app.world().get::<Loading>(store).is_none());
     assert!(app.world().get::<Ready>(store).is_some());
     let backups: Vec<_> = std::fs::read_dir(directory.path())

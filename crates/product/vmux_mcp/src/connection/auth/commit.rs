@@ -108,7 +108,7 @@ fn manifest_write(
         } else {
             let entry = McpServerOverride::Define(crate::mcp_config::McpServerSpec::from(server));
             let id = source.id.clone();
-            let config_dir = vmux_tool::ToolStoreOps(store).config_dir().to_path_buf();
+            let config_dir = store.paths.config_dir().to_path_buf();
             commands.entity(entity).insert(IoTask::spawn(async move {
                 McpConfigStore::at(&config_dir)
                     .update_entry(&id, Some(entry))
@@ -178,7 +178,7 @@ fn rollback(
                     .as_ref()
                     .and_then(|config| config.servers.get(&source.id).cloned());
                 let id = source.id.clone();
-                let config_dir = vmux_tool::ToolStoreOps(store).config_dir().to_path_buf();
+                let config_dir = store.paths.config_dir().to_path_buf();
                 commands.entity(entity).insert(IoTask::spawn(async move {
                     McpConfigStore::at(&config_dir)
                         .update_entry(&id, prior)

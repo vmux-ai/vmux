@@ -269,7 +269,12 @@ impl<S: Send + Sync + 'static> DirtyStores<'_, '_, S> {
         for (entity, mut state, policy, paused, has_periodic, has_forced_due, retry) in
             &mut self.stores
         {
-            crate::StateMut(&mut state).advance();
+            let revision = state
+                .loaded
+                .unwrap_or_default()
+                .max(state.dirty.unwrap_or_default())
+                .max(state.saving.unwrap_or_default());
+            state.dirty = Some(revision.saturating_add(1));
             if has_forced_due {
                 continue;
             }
@@ -283,10 +288,7 @@ impl<S: Send + Sync + 'static> DirtyStores<'_, '_, S> {
                         .remove::<RetryBackoff<(RetryTag, S)>>();
                 }
             }
-            if paused
-                || crate::StateOps(&state).phase() != Phase::Ready
-                || crate::StateOps(&state).saving().is_some()
-            {
+            if paused || state.phase != Phase::Ready || state.saving.is_some() {
                 continue;
             }
             if policy.debounce.is_zero() {
@@ -353,7 +355,7 @@ fn arm_dirty<S: Send + Sync + 'static>(
     mut commands: Commands,
 ) {
     for (entity, state, policy, has_debounce, has_periodic, has_due, retry) in &stores {
-        if !crate::StateOps(state).is_dirty() {
+        if state.dirty.is_none() {
             if has_periodic {
                 commands
                     .entity(entity)
@@ -361,9 +363,7 @@ fn arm_dirty<S: Send + Sync + 'static>(
             }
             continue;
         }
-        if crate::StateOps(state).phase() != Phase::Ready
-            || crate::StateOps(state).saving().is_some()
-        {
+        if state.phase != Phase::Ready || state.saving.is_some() {
             continue;
         }
         if retry.is_some_and(|retry| {
@@ -404,15 +404,13 @@ fn dispatch<S: Send + Sync + 'static>(
     mut commands: Commands,
 ) {
     for (entity, mut state, path, retry) in &mut stores {
-        if !crate::StateOps(&state).is_dirty() {
+        if state.dirty.is_none() {
             commands
                 .entity(entity)
                 .remove::<(SaveDue<S>, ForcedSaveDue<S>)>();
             continue;
         }
-        if crate::StateOps(&state).phase() != Phase::Ready
-            || crate::StateOps(&state).saving().is_some()
-        {
+        if state.phase != Phase::Ready || state.saving.is_some() {
             continue;
         }
         if retry.is_some_and(|retry| retry.next_retry.is_some()) {
@@ -421,9 +419,10 @@ fn dispatch<S: Send + Sync + 'static>(
                 .remove::<(SaveDue<S>, ForcedSaveDue<S>)>();
             continue;
         }
-        let Some(revision) = crate::StateMut(&mut state).begin() else {
+        let Some(revision) = state.dirty.take() else {
             continue;
         };
+        state.saving = Some(revision);
         commands.entity(entity).remove::<(
             SaveDue<S>,
             ForcedSaveDue<S>,
@@ -452,16 +451,16 @@ fn on_result<S: Send + Sync + 'static>(
     };
     match &result.result {
         Ok(()) => {
-            if !crate::StateMut(&mut state).succeed(result.revision) {
+            if state.saving != Some(result.revision) {
                 return;
             }
+            state.loaded = Some(result.revision);
+            state.saving = None;
+            state.error = None;
             commands
                 .entity(entity)
                 .remove::<RetryBackoff<(RetryTag, S)>>();
-            if crate::StateOps(&state).is_dirty()
-                && !paused
-                && crate::StateOps(&state).phase() == Phase::Ready
-            {
+            if state.dirty.is_some() && !paused && state.phase == Phase::Ready {
                 if policy.debounce.is_zero() {
                     commands.entity(entity).insert(SaveDue::<S>::default());
                     if let Some(wake) = wake.as_deref() {
@@ -481,9 +480,12 @@ fn on_result<S: Send + Sync + 'static>(
             }
         }
         Err(error) => {
-            if !crate::StateMut(&mut state).retry(result.revision, error.clone()) {
+            if state.saving != Some(result.revision) {
                 return;
             }
+            state.saving = None;
+            state.dirty = Some(state.dirty.unwrap_or_default().max(result.revision));
+            state.error = Some(error.clone());
             commands.entity(entity).remove::<(
                 SaveDue<S>,
                 ForcedSaveDue<S>,
@@ -513,7 +515,7 @@ fn flush_on_exit<S: Send + Sync + 'static>(
         return;
     }
     for (entity, mut state, path) in &mut stores {
-        if crate::StateOps(&state).phase() != Phase::Ready {
+        if state.phase != Phase::Ready {
             continue;
         }
         let Some(revision) = state.dirty.take().or(state.saving) else {

@@ -59,7 +59,7 @@ fn store_lease(
         let store = store.clone();
         commands.entity(entity).insert(IoTask::spawn(async move {
             Ok::<_, String>(StoreLease {
-                _lease: vmux_tool::ToolStoreOps(&store).lease_async().await,
+                _lease: store.execution.lease_async().await,
             })
         }));
     }

@@ -214,7 +214,7 @@ impl Current<'_, '_> {
     fn binding(&self, inst: Uuid, env: &str) -> ControlResult<Binding> {
         let unavail = CredentialOutcome::Unavailable;
         let ctx = self.scopes.single().map_err(|_| unavail)?;
-        if vmux_feature::flag::ContextOps(ctx).validate().is_err()
+        if vmux_feature::flag::ValidContext::try_from(ctx).is_err()
             || Uuid::parse_str(&ctx.subject.key).ok() != Some(inst)
         {
             return Err(CredentialOutcome::Invalid);
@@ -327,7 +327,7 @@ fn expire(
     mut commands: Commands,
 ) {
     for (source, installed, credential) in &sources {
-        if vmux_feature::http::CredentialOps(credential).expires_at() <= now.0
+        if credential.as_ref().expires_at <= now.0
             || current
                 .binding(
                     installed.binding.installation,

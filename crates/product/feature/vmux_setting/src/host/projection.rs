@@ -226,8 +226,9 @@ mod projection_tests {
             .add_observer(record_settings_state);
         let feature =
             vmux_feature::manifest::FeatureManifest::parse(include_str!("../feature.ron"));
-        let settings = vmux_feature::manifest::FeatureManifestOps(&feature)
-            .settings::<SettingsManifest>()
+        let settings = feature
+            .settings
+            .parse::<SettingsManifest>()
             .unwrap()
             .expect("settings manifest");
         app.world_mut().spawn((feature, settings));
@@ -297,8 +298,9 @@ mod projection_tests {
         let page = app.world_mut().spawn(Settings).id();
         for source in manifests {
             let feature = vmux_feature::manifest::FeatureManifest::parse(source);
-            let settings = vmux_feature::manifest::FeatureManifestOps(&feature)
-                .settings::<SettingsManifest>()
+            let settings = feature
+                .settings
+                .parse::<SettingsManifest>()
                 .unwrap()
                 .expect("settings manifest");
             app.world_mut().spawn((feature, settings));

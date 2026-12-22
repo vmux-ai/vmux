@@ -95,11 +95,11 @@ fn observe(
         Accepted,
         Listing,
         Paths {
-            root: vmux_tool::ToolStoreOps(store).dotfiles_dir(),
-            home: vmux_tool::ToolStoreOps(store).home().to_path_buf(),
+            root: store.paths.dotfiles_dir(),
+            home: store.paths.home().to_path_buf(),
         },
         JobRequest(ReadDirectory {
-            path: vmux_tool::ToolStoreOps(store).dotfiles_dir(),
+            path: store.paths.dotfiles_dir(),
             limit: 4096,
         }),
     ));
@@ -453,7 +453,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let home = directory.path().join("home");
         let store = ToolStore::new(directory.path().join("config"), home.clone());
-        let package = vmux_tool::ToolStoreOps(&store).dotfiles_dir().join("shell");
+        let package = store.paths.dotfiles_dir().join("shell");
         std::fs::create_dir_all(package.join("config")).unwrap();
         std::fs::create_dir_all(home.join("config")).unwrap();
         std::fs::write(package.join(".shellrc"), "linked").unwrap();
@@ -462,10 +462,8 @@ mod tests {
         std::fs::write(home.join("config/settings"), "keep this file").unwrap();
         std::os::unix::fs::symlink(package.join(".shellrc"), home.join(".shellrc")).unwrap();
         let mut original = vmux_tool::ToolsManifest::default();
-        vmux_tool::ToolsManifestMut(&mut original).set_dotfile_package("missing-declared", true);
-        vmux_tool::ToolsManifestOps(&original)
-            .write_to(&vmux_tool::ToolStoreOps(&store).manifest_path())
-            .unwrap();
+        original = std::mem::take(&mut original).with_dotfile_package("missing-declared", true);
+        store.paths.write_manifest(&original).unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy::app::TaskPoolPlugin::default(),
@@ -534,10 +532,8 @@ mod tests {
             std::fs::read_link(home.join(".shellrc")).unwrap(),
             package.join(".shellrc")
         );
-        let saved =
-            vmux_tool::ToolsManifest::read(&vmux_tool::ToolStoreOps(&store).manifest_path())
-                .unwrap();
+        let saved = vmux_tool::ToolsManifest::read(&store.paths.manifest_path()).unwrap();
         assert_eq!(saved.dotfiles.packages, ["missing-declared", "shell"]);
-        assert!(vmux_tool::ToolStoreOps(&store).lease().is_some());
+        assert!(store.execution.lease().is_some());
     }
 }

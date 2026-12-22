@@ -32,15 +32,17 @@ impl Context {
     }
 }
 
-pub struct ContextOps<'a>(pub &'a Context);
+pub struct ValidContext;
 
-impl ContextOps<'_> {
-    pub fn validate(&self) -> Result<(), String> {
-        self.0.subject.validate()?;
-        for (attribute, value) in &self.0.attributes {
+impl TryFrom<&Context> for ValidContext {
+    type Error = String;
+
+    fn try_from(context: &Context) -> Result<Self, Self::Error> {
+        context.subject.validate()?;
+        for (attribute, value) in &context.attributes {
             attribute.validate(value)?;
         }
-        Ok(())
+        Ok(Self)
     }
 }
 

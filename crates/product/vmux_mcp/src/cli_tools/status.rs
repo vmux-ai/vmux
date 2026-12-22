@@ -72,16 +72,14 @@ fn execute(
                 .remove::<(StoreLease, StatusSource, StatusCancelled)>();
             continue;
         };
-        println!("{}", vmux_tool::ToolStoreOps(store).root().display());
+        println!("{}", store.paths.root().display());
         for (provider, packages) in &manifest.packages {
             println!("{provider} ({})", packages.len());
             for package in packages {
                 println!("  {package}");
             }
         }
-        if let Ok(mcp) =
-            crate::mcp_config::McpConfigStore::at(vmux_tool::ToolStoreOps(store).config_dir())
-                .read()
+        if let Ok(mcp) = crate::mcp_config::McpConfigStore::at(store.paths.config_dir()).read()
             && !mcp.servers.is_empty()
         {
             println!("mcp ({})", mcp.servers.len());

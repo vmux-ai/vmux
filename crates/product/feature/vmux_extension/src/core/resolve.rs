@@ -67,11 +67,18 @@ fn reset(
             directory: root.0.clone(),
             generation: clock.generation,
         };
-        let mut state = State::default();
-        vmux_ecs::store::StateMut(&mut state).materialize();
+        let mut state = State {
+            phase: vmux_ecs::store::Phase::Materialize,
+            ..Default::default()
+        };
         let repair = writing.is_some() || repair_required || repair_suspended;
         if repair {
-            vmux_ecs::store::StateMut(&mut state).advance();
+            let revision = state
+                .loaded
+                .unwrap_or_default()
+                .max(state.dirty.unwrap_or_default())
+                .max(state.saving.unwrap_or_default());
+            state.dirty = Some(revision.saturating_add(1));
         }
         commands
             .entity(owner)
@@ -248,17 +255,28 @@ fn restore(
         let snapshot = match &completion.result {
             Ok(snapshot) => snapshot,
             Err(error) => {
-                vmux_ecs::store::StateMut(&mut state).fail(error.clone());
+                {
+                    state.phase = vmux_ecs::store::Phase::Failed;
+                    state.error = Some(error.clone());
+                }
                 continue;
             }
         };
         if let Err(error) = snapshot.validate() {
-            vmux_ecs::store::StateMut(&mut state).fail(error);
+            {
+                state.phase = vmux_ecs::store::Phase::Failed;
+                state.error = Some(error);
+            }
             continue;
         }
-        vmux_ecs::store::StateMut(&mut state).ready();
+        state.phase = vmux_ecs::store::Phase::Ready;
         if snapshot.requires_save() {
-            vmux_ecs::store::StateMut(&mut state).advance();
+            let revision = state
+                .loaded
+                .unwrap_or_default()
+                .max(state.dirty.unwrap_or_default())
+                .max(state.saving.unwrap_or_default());
+            state.dirty = Some(revision.saturating_add(1));
         }
         commands.entity(ticket.owner).insert(Loaded);
         updates.write(Reconcile {
@@ -270,17 +288,40 @@ fn restore(
 }
 
 #[derive(SystemParam)]
-struct WriteEffects<'w> {
+struct WriteEffects<'w, 's> {
+    installs: Query<'w, 's, &'static InstallRequest>,
     updates: MessageWriter<'w, Reconcile>,
     changed: MessageWriter<'w, Changed>,
     cleanup: MessageWriter<'w, CleanupRequest>,
+}
+
+impl WriteEffects<'_, '_> {
+    fn publish_success(&mut self, ticket: &Ticket, writing: &Writing, revision: Revision) {
+        self.updates.write(Reconcile {
+            ticket: ticket.clone(),
+            snapshot: writing.snapshot.clone(),
+            revision,
+        });
+        self.changed.write(Changed(ticket.owner));
+        if let Some((id, profile)) = &writing.cleanup {
+            self.cleanup.write(CleanupRequest {
+                ticket: ticket.clone(),
+                id: id.clone(),
+                profile: profile.clone(),
+                package: !self
+                    .installs
+                    .iter()
+                    .any(|install| install.ticket == *ticket && install.id == *id)
+                    && !writing.snapshot.entries.iter().any(|entry| entry.id == *id),
+            });
+        }
+    }
 }
 
 fn finish(
     mut completed: MessageReader<WriteCompleted>,
     mut roots: Query<(&Root, &Scope, &Writing, &mut State, &mut Revision)>,
     states: Query<&OperationState>,
-    installs: Query<&InstallRequest>,
     mut effects: WriteEffects,
     mut commands: Commands,
 ) {
@@ -315,30 +356,16 @@ fn finish(
                         ticket.owner,
                         completion.revision,
                     ));
-                } else {
-                    vmux_ecs::store::StateMut(&mut state).succeed(completion.revision);
+                } else if state.saving == Some(completion.revision) {
+                    state.loaded = Some(completion.revision);
+                    state.saving = None;
+                    state.error = None;
                 }
                 *revision = Revision(completion.revision);
-                effects.updates.write(Reconcile {
-                    ticket: ticket.clone(),
-                    snapshot: writing.snapshot.clone(),
-                    revision: *revision,
-                });
                 commands
                     .entity(ticket.owner)
                     .remove::<(WriteError, RepairRequired, RepairSuspended)>();
-                effects.changed.write(Changed(ticket.owner));
-                if let Some((id, profile)) = &writing.cleanup {
-                    effects.cleanup.write(CleanupRequest {
-                        ticket: ticket.clone(),
-                        id: id.clone(),
-                        profile: profile.clone(),
-                        package: !installs
-                            .iter()
-                            .any(|install| install.ticket == *ticket && install.id == *id)
-                            && !writing.snapshot.entries.iter().any(|entry| entry.id == *id),
-                    });
-                }
+                effects.publish_success(ticket, writing, *revision);
             }
             Err(error) => {
                 if writing.managed {
@@ -347,16 +374,21 @@ fn finish(
                         completion.revision,
                         error.clone(),
                     ));
-                } else if completion.result.is_ok() {
-                    vmux_ecs::store::StateMut(&mut state).retry(completion.revision, error.clone());
-                    commands
-                        .entity(ticket.owner)
-                        .remove::<RepairSuspended>()
-                        .insert(RepairRequired);
-                } else if *revision == writing.base {
+                } else if completion.result.is_err() && *revision == writing.base {
                     *state = writing.before.clone();
                 } else {
-                    vmux_ecs::store::StateMut(&mut state).retry(completion.revision, error.clone());
+                    if state.saving == Some(completion.revision) {
+                        state.saving = None;
+                        state.dirty =
+                            Some(state.dirty.unwrap_or_default().max(completion.revision));
+                        state.error = Some(error.clone());
+                    }
+                    if completion.result.is_ok() {
+                        commands
+                            .entity(ticket.owner)
+                            .remove::<RepairSuspended>()
+                            .insert(RepairRequired);
+                    }
                 }
                 commands
                     .entity(ticket.owner)
@@ -466,7 +498,12 @@ fn evidence(
         commands.entity(owner).remove::<PreparedEvidence>();
         if touched {
             *revision = revision.saturating_next();
-            vmux_ecs::store::StateMut(&mut state).advance();
+            let revision = state
+                .loaded
+                .unwrap_or_default()
+                .max(state.dirty.unwrap_or_default())
+                .max(state.saving.unwrap_or_default());
+            state.dirty = Some(revision.saturating_add(1));
             changed.write(Changed(owner));
         }
     }

@@ -34,7 +34,7 @@ fn invocation(command: &str, pairs: &[(&str, &[&str])]) -> CliInvocation {
 
 #[test]
 fn generated_cli_components_parse_typed_arguments_and_register_per_app() {
-    let manifest = vmux_feature::manifest::FeatureManifestOps::of::<CodegenFeature>();
+    let manifest = CodegenFeature::manifest();
     assert!(manifest.cli.is_some());
     assert_eq!(
         cli_commands::SampleBookmarkList::COMMAND,

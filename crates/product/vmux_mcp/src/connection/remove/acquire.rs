@@ -60,7 +60,7 @@ fn store_lock(requests: StoreLockRequests<'_, '_>, mut commands: Commands) {
             let store = store.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
                 Ok::<_, String>(StoreLease {
-                    _lease: vmux_tool::ToolStoreOps(&store).lease_async().await,
+                    _lease: store.execution.lease_async().await,
                 })
             }));
         }
@@ -131,7 +131,7 @@ fn read_manifest(
                 PhaseState(Phase::Credential),
             ));
         } else {
-            let config_dir = vmux_tool::ToolStoreOps(store).config_dir().to_path_buf();
+            let config_dir = store.paths.config_dir().to_path_buf();
             commands.entity(entity).insert(IoTask::spawn(async move {
                 McpConfigStore::at(&config_dir).read().map(McpConfigLoaded)
             }));

@@ -22,7 +22,7 @@ use std::time::Duration;
 use vmux_ecs::JobWake;
 use vmux_ecs::cli::{CliInvocation, CliResult, CliWake};
 use vmux_ecs::{CreatedAt, Cwd, Operation, OperationState, Order};
-use vmux_feature::manifest::{FeatureManifestOps, FeaturePlugin};
+use vmux_feature::manifest::FeaturePlugin;
 use vmux_job::{JobRequest, JobSet};
 mod artifact;
 mod cache;
@@ -101,22 +101,7 @@ impl CiPlugin {
 }
 #[vmux_feature::manifest("ci/feature.ron")]
 pub(crate) struct Feature;
-impl Feature {
-    fn recognizes(command: &str) -> bool {
-        let manifest = FeatureManifestOps::of::<Self>();
-        let Some(cli) = &manifest.cli else {
-            return false;
-        };
-        for root in &cli.commands {
-            for operation in &root.commands {
-                if operation.id == command {
-                    return true;
-                }
-            }
-        }
-        false
-    }
-}
+
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Stage {
     Admit,
@@ -306,7 +291,17 @@ fn admit(invocations: AdmitInvocations<'_, '_>, input: Res<Input>, mut commands:
         if !invocation.command.starts_with("dx.ci.") {
             continue;
         }
-        if !Feature::recognizes(&invocation.command) {
+        let recognized = <Feature as vmux_feature::manifest::FeatureManifestSource>::manifest()
+            .cli
+            .as_ref()
+            .is_some_and(|cli| {
+                cli.commands.iter().any(|root| {
+                    root.commands
+                        .iter()
+                        .any(|operation| operation.id == invocation.command)
+                })
+            });
+        if !recognized {
             commands
                 .entity(entity)
                 .insert(CliResult(Err("Unknown CI operation".into())));

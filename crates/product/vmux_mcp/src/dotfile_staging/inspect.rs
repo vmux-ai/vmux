@@ -40,7 +40,7 @@ fn observe_roots(
             continue;
         }
         let path = match work.path.strip_prefix("~") {
-            Ok(relative) => vmux_tool::ToolStoreOps(store).home().join(relative),
+            Ok(relative) => store.paths.home().join(relative),
             Err(_) => work.path.clone(),
         };
         commands.spawn((
@@ -58,7 +58,7 @@ fn observe_roots(
             ChildOf(entity),
             OutputRoot,
             JobRequest(ObservePath {
-                path: vmux_tool::ToolStoreOps(store).dotfiles_dir(),
+                path: store.paths.dotfiles_dir(),
             }),
         ));
         commands.entity(entity).insert(Observing);

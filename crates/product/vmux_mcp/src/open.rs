@@ -59,8 +59,8 @@ fn accept(
     let Ok(url) = url::Url::from_file_path(&path) else {
         return;
     };
-    let mcp_config = path == vmux_tool::ToolStoreOps(store).config_dir().join("mcp.ron");
-    if path != vmux_tool::ToolStoreOps(store).brewfile_path() && !mcp_config {
+    let mcp_config = path == store.paths.config_dir().join("mcp.ron");
+    if path != store.paths.brewfile_path() && !mcp_config {
         requests.write(PageOpenRequest {
             target: PageOpenTarget::NewStack,
             url: url.to_string(),
@@ -200,7 +200,7 @@ mod tests {
     fn opening_the_managed_brewfile_creates_only_missing_files_and_preserves_foreign_contents() {
         let mut fixture = Fixture::new();
         let page = fixture.page("vmux://tools/homebrew");
-        let path = vmux_tool::ToolStoreOps(&fixture.store).brewfile_path();
+        let path = fixture.store.paths.brewfile_path();
         for existing in [false, true] {
             if existing {
                 std::fs::write(&path, b"# existing native configuration\n").unwrap();
@@ -259,7 +259,7 @@ mod tests {
         for interruption in ["page", "store"] {
             let mut fixture = Fixture::new();
             let page = fixture.page("vmux://tools/homebrew");
-            let path = vmux_tool::ToolStoreOps(&fixture.store).brewfile_path();
+            let path = fixture.store.paths.brewfile_path();
             fixture.app.world_mut().trigger(UiEvent {
                 page,
                 payload: ToolOpenRequest {
@@ -280,7 +280,7 @@ mod tests {
                     .entity_mut(fixture.registry)
                     .insert(ToolStore::new(
                         fixture.directory.path().join("replacement"),
-                        vmux_tool::ToolStoreOps(&fixture.store).home(),
+                        fixture.store.paths.home(),
                     ));
             }
             let deadline = Instant::now() + Duration::from_secs(5);

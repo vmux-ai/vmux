@@ -3,8 +3,7 @@ use bevy_ecs::prelude::*;
 use sdk_core::{Document, DocumentId, DocumentsPlugin, RenameRequest};
 use vmux_app::ecs::{Operation, OperationState, Revision};
 use vmux_app::manifest::{
-    CompositionPlugin, FeatureManifest, FeatureManifestSource, FeaturePlugin, Profile, ProfileOps,
-    Registry, RegistryOps,
+    CompositionPlugin, FeatureManifest, FeatureManifestSource, FeaturePlugin, Profile, Registry,
 };
 
 struct Notes;
@@ -82,9 +81,7 @@ fn public_feature_contributions_compose_without_product_adapters_and_preserve_ty
         Some(Storage::SOURCE),
     );
     consumer.finish().unwrap();
-    let manifest = RegistryOps(consumer.app.world().resource::<Registry>())
-        .manifest::<Notes>()
-        .unwrap();
+    let manifest = Notes::registered(consumer.app.world().resource::<Registry>()).unwrap();
     assert_eq!(
         manifest
             .pages
@@ -234,11 +231,7 @@ fn host_capabilities_satisfy_explicit_requirements_without_an_extra_feature_regi
         Some(Storage::SOURCE),
     );
     consumer.finish().unwrap();
-    assert!(
-        RegistryOps(consumer.app.world().resource::<Registry>())
-            .manifest::<Storage>()
-            .is_some()
-    );
+    assert!(Storage::registered(consumer.app.world().resource::<Registry>()).is_some());
 }
 
 #[test]
@@ -282,7 +275,7 @@ fn external_manifest_decoding_refuses_malformed_contracts_and_keeps_legacy_sourc
     app.finish();
     let world = app.world_mut();
     assert_eq!(
-        ProfileOps(world.query::<&Profile>().single(world).unwrap()).target(),
+        world.query::<&Profile>().single(world).unwrap().target,
         "headless"
     );
     assert!(FeatureManifest::try_parse("(name: \"Legacy\", commands: [])").is_ok());

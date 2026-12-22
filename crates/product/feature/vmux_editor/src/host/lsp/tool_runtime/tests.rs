@@ -163,10 +163,8 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
             directory.path().join("home"),
         );
         let mut manifest = vmux_tool::ToolsManifest::default();
-        vmux_tool::ToolsManifestMut(&mut manifest).set_package("other", "preserved", true);
-        vmux_tool::ToolsManifestOps(&manifest)
-            .write_to(&vmux_tool::ToolStoreOps(&store).manifest_path())
-            .unwrap();
+        manifest = std::mem::take(&mut manifest).with_package("other", "preserved", true);
+        store.paths.write_manifest(&manifest).unwrap();
         let source = app.world_mut().spawn(store.clone()).id();
         let provider = app
             .world_mut()
@@ -245,8 +243,7 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
 fn install_and_update_succeed_only_after_the_managed_manifest_commits() {
     for update in [false, true] {
         let mut fixture = Fixture::new();
-        let before =
-            std::fs::read(vmux_tool::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+        let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
         let operation = if update {
             fixture.request(ToolUpdateRequest {
                 provider: ToolProvider::new("lsp"),
@@ -260,7 +257,7 @@ fn install_and_update_succeed_only_after_the_managed_manifest_commits() {
         };
         let configuration = fixture.configured(operation);
         assert_eq!(
-            std::fs::read(vmux_tool::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
+            std::fs::read(fixture.store.paths.manifest_path()).unwrap(),
             before
         );
         assert!(
@@ -285,12 +282,19 @@ fn install_and_update_succeed_only_after_the_managed_manifest_commits() {
                 .get::<ToolOperationSucceeded>(operation)
                 .is_some()
         );
-        let saved = vmux_tool::ToolsManifest::read(
-            &vmux_tool::ToolStoreOps(&fixture.store).manifest_path(),
-        )
-        .unwrap();
-        assert!(vmux_tool::ToolsManifestOps(&saved).contains("lsp", "server"));
-        assert!(vmux_tool::ToolsManifestOps(&saved).contains("other", "preserved"));
+        let saved = vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
+        assert!(
+            saved
+                .packages
+                .get("lsp")
+                .is_some_and(|packages| packages.iter().any(|package| package == "server"))
+        );
+        assert!(
+            saved
+                .packages
+                .get("other")
+                .is_some_and(|packages| packages.iter().any(|package| package == "preserved"))
+        );
         let binary = fixture
             .packages
             .bin_path(&PackageName::parse("server").unwrap())
@@ -305,8 +309,7 @@ fn install_and_update_succeed_only_after_the_managed_manifest_commits() {
 fn canceled_or_replaced_configuration_preserves_committed_declarations() {
     for interruption in ["cancel", "profile", "catalog", "provider", "requester"] {
         let mut fixture = Fixture::new();
-        let before =
-            std::fs::read(vmux_tool::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+        let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
         let operation = fixture.request(ToolInstallRequest {
             provider: ToolProvider::new("lsp"),
             id: "server".into(),
@@ -350,7 +353,7 @@ fn canceled_or_replaced_configuration_preserves_committed_declarations() {
         fixture.app.update();
         fixture.finish(operation);
         assert_eq!(
-            std::fs::read(vmux_tool::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
+            std::fs::read(fixture.store.paths.manifest_path()).unwrap(),
             before,
             "{interruption}"
         );
@@ -406,12 +409,9 @@ fn uninstall_preserves_replaced_bin_entries_and_commits_forget_after_native_remo
     )
     .unwrap();
     let mut manifest =
-        vmux_tool::ToolsManifest::read(&vmux_tool::ToolStoreOps(&fixture.store).manifest_path())
-            .unwrap();
-    vmux_tool::ToolsManifestMut(&mut manifest).set_package("lsp", "server", true);
-    vmux_tool::ToolsManifestOps(&manifest)
-        .write_to(&vmux_tool::ToolStoreOps(&fixture.store).manifest_path())
-        .unwrap();
+        vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
+    manifest = std::mem::take(&mut manifest).with_package("lsp", "server", true);
+    fixture.store.paths.write_manifest(&manifest).unwrap();
     let operation = fixture.request(ToolUninstallRequest {
         provider: ToolProvider::new("lsp"),
         id: "server".into(),
@@ -430,11 +430,19 @@ fn uninstall_preserves_replaced_bin_entries_and_commits_forget_after_native_remo
         std::fs::read(fixture.packages.bin_dir().join("server")).unwrap(),
         b"foreign replacement"
     );
-    let saved =
-        vmux_tool::ToolsManifest::read(&vmux_tool::ToolStoreOps(&fixture.store).manifest_path())
-            .unwrap();
-    assert!(!vmux_tool::ToolsManifestOps(&saved).contains("lsp", "server"));
-    assert!(vmux_tool::ToolsManifestOps(&saved).contains("other", "preserved"));
+    let saved = vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
+    assert!(
+        !saved
+            .packages
+            .get("lsp")
+            .is_some_and(|packages| packages.iter().any(|package| package == "server"))
+    );
+    assert!(
+        saved
+            .packages
+            .get("other")
+            .is_some_and(|packages| packages.iter().any(|package| package == "preserved"))
+    );
 }
 
 #[test]
@@ -523,7 +531,7 @@ fn a_replaced_catalog_after_backup_restores_the_previous_package_before_commit()
         .package_dir(&PackageName::parse("server").unwrap());
     std::fs::create_dir_all(&previous).unwrap();
     std::fs::write(previous.join("sentinel"), b"previous package").unwrap();
-    let before = std::fs::read(vmux_tool::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+    let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
     let operation = fixture.request(ToolInstallRequest {
         provider: ToolProvider::new("lsp"),
         id: "server".into(),
@@ -546,7 +554,7 @@ fn a_replaced_catalog_after_backup_restores_the_previous_package_before_commit()
         b"previous package"
     );
     assert_eq!(
-        std::fs::read(vmux_tool::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
+        std::fs::read(fixture.store.paths.manifest_path()).unwrap(),
         before
     );
     assert!(

@@ -94,7 +94,12 @@ fn mutate(
             revision = revision.saturating_next();
             changed = true;
             if let Some(state) = state.as_mut() {
-                vmux_ecs::store::StateMut(state).advance();
+                let revision = state
+                    .loaded
+                    .unwrap_or_default()
+                    .max(state.dirty.unwrap_or_default())
+                    .max(state.saving.unwrap_or_default());
+                state.dirty = Some(revision.saturating_add(1));
             }
         }
         if !changed {
@@ -146,10 +151,18 @@ fn finish(
         }
         match &completion.result {
             Ok(()) => {
-                vmux_ecs::store::StateMut(&mut state).succeed(completion.revision);
+                if state.saving == Some(completion.revision) {
+                    state.loaded = Some(completion.revision);
+                    state.saving = None;
+                    state.error = None;
+                }
             }
             Err(error) => {
-                vmux_ecs::store::StateMut(&mut state).retry(completion.revision, error.clone());
+                if state.saving == Some(completion.revision) {
+                    state.saving = None;
+                    state.dirty = Some(state.dirty.unwrap_or_default().max(completion.revision));
+                    state.error = Some(error.clone());
+                }
             }
         }
         commands.entity(ticket.owner).remove::<Saving>();
@@ -181,13 +194,16 @@ fn save(
     mut commands: Commands,
 ) {
     for (owner, root, scope, mut state, retry) in &mut roots {
-        if root.0 != scope.0.path || (vmux_ecs::store::StateOps(&state).error().is_some() && !retry)
-        {
+        if root.0 != scope.0.path || (state.error.is_some() && !retry) {
             continue;
         }
-        let Some(revision) = vmux_ecs::store::StateMut(&mut state).begin() else {
+        if state.phase != vmux_ecs::store::Phase::Ready || state.saving.is_some() {
+            continue;
+        }
+        let Some(revision) = state.dirty.take() else {
             continue;
         };
+        state.saving = Some(revision);
         let mut snapshot = Snapshot::default();
         let mut seen = HashSet::new();
         let mut duplicate = false;
@@ -207,8 +223,11 @@ fn save(
             }
         }
         if duplicate {
-            vmux_ecs::store::StateMut(&mut state)
-                .retry(revision, "duplicate fold file identity".into());
+            if state.saving == Some(revision) {
+                state.saving = None;
+                state.dirty = Some(state.dirty.unwrap_or_default().max(revision));
+                state.error = Some("duplicate fold file identity".into());
+            }
             commands.entity(owner).remove::<Retry>();
             continue;
         }

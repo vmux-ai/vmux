@@ -111,6 +111,79 @@ pub struct ToolsSnapshot {
     pub error: String,
 }
 
+#[cfg(not(target_os = "ios"))]
+impl ToolsSnapshot {
+    pub(crate) fn append_error(&mut self, error: &str) {
+        if !self.error.is_empty() {
+            self.error.push('\n');
+        }
+        self.error.push_str(error);
+    }
+
+    pub(crate) fn recount(&mut self) {
+        let mut installed = 0;
+        let mut updates = 0;
+        let mut conflicts = 0;
+        for category in &self.categories {
+            for item in &category.items {
+                match item.status {
+                    ToolStatus::Installed => installed += 1,
+                    ToolStatus::Outdated => {
+                        installed += 1;
+                        updates += 1;
+                    }
+                    ToolStatus::Conflict => conflicts += 1,
+                    _ => {}
+                }
+            }
+        }
+        self.installed = installed;
+        self.updates = updates;
+        self.conflicts = conflicts;
+    }
+
+    pub(crate) fn apply_management(&mut self, committed: &crate::ToolsManifest) {
+        for category in &mut self.categories {
+            for item in &mut category.items {
+                match item.provider.id() {
+                    "dotfiles" => {
+                        item.managed = committed.dotfiles.packages.contains(&item.id);
+                        if !item.managed {
+                            item.operations
+                                .retain(|operation| *operation != ToolOperationKind::Unlink);
+                        }
+                    }
+                    "mcp" => {
+                        if !item.managed {
+                            item.operations
+                                .retain(|operation| *operation != ToolOperationKind::Forget);
+                        }
+                    }
+                    _ => {
+                        item.managed =
+                            committed
+                                .packages
+                                .get(item.provider.id())
+                                .is_some_and(|packages| {
+                                    packages.iter().any(|package| package == &item.id)
+                                });
+                        if item.managed {
+                            item.operations
+                                .retain(|operation| *operation != ToolOperationKind::Adopt);
+                        } else if matches!(
+                            item.status,
+                            ToolStatus::Installed | ToolStatus::Outdated
+                        ) && !item.operations.contains(&ToolOperationKind::Adopt)
+                        {
+                            item.operations.insert(0, ToolOperationKind::Adopt);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[vmux_api::contract(Default, Eq)]
 pub struct ToolsView {
     pub route: String,

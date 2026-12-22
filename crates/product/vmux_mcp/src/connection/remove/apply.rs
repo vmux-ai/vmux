@@ -62,7 +62,7 @@ fn write_manifest(
         } else {
             let _ = original;
             let id = source.id.clone();
-            let config_dir = vmux_tool::ToolStoreOps(store).config_dir().to_path_buf();
+            let config_dir = store.paths.config_dir().to_path_buf();
             commands.entity(entity).insert(IoTask::spawn(async move {
                 McpConfigStore::at(&config_dir)
                     .update_entry(&id, None)
@@ -168,7 +168,7 @@ fn rollback(
                     .as_ref()
                     .and_then(|config| config.servers.get(&source.id).cloned());
                 let id = source.id.clone();
-                let config_dir = vmux_tool::ToolStoreOps(store).config_dir().to_path_buf();
+                let config_dir = store.paths.config_dir().to_path_buf();
                 commands.entity(entity).insert(IoTask::spawn(async move {
                     McpConfigStore::at(&config_dir)
                         .update_entry(&id, prior)

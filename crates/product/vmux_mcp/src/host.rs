@@ -83,7 +83,7 @@ fn wake(
         return;
     };
     for store in &stores {
-        vmux_tool::ToolStoreOps(store).bind_waker(notification.0.clone());
+        store.execution.bind_waker(notification.0.clone());
     }
     for mut waker in &mut tasks {
         if waker.0.is_none() {
@@ -145,7 +145,7 @@ mod tests {
                 .get::<ExternalToolOperation>(operation)
                 .is_none()
         );
-        assert!(vmux_tool::ToolStoreOps(&store).lease().is_some());
+        assert!(store.execution.lease().is_some());
     }
 
     #[test]

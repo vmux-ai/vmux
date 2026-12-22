@@ -140,9 +140,7 @@ fn offer(
                     .get(&source_entity)
                     .map(|(_, lease)| lease == &request.lease)
                     .unwrap_or_else(|| {
-                        credential.is_some_and(|c| {
-                            vmux_feature::http::CredentialOps(c).lease() == request.lease
-                        })
+                        credential.is_some_and(|c| c.as_ref().clone() == request.lease)
                     })
         });
         if duplicate {

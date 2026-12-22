@@ -162,10 +162,8 @@ impl Fixture {
             directory.path().join("home"),
         );
         let mut manifest = vmux_tool::ToolsManifest::default();
-        vmux_tool::ToolsManifestMut(&mut manifest).set_package("other", "preserved", true);
-        vmux_tool::ToolsManifestOps(&manifest)
-            .write_to(&vmux_tool::ToolStoreOps(&captured).manifest_path())
-            .unwrap();
+        manifest = std::mem::take(&mut manifest).with_package("other", "preserved", true);
+        captured.paths.write_manifest(&manifest).unwrap();
         let store = app.world_mut().spawn(captured.clone()).id();
         let provider = app
             .world_mut()
@@ -285,13 +283,11 @@ fn acp_tool_success_waits_for_typed_configuration_commit() {
             .is_none()
     );
     assert!(
-        !vmux_tool::ToolsManifestOps(
-            &vmux_tool::ToolsManifest::read(
-                &vmux_tool::ToolStoreOps(&fixture.store).manifest_path()
-            )
+        !vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path())
             .unwrap()
-        )
-        .contains("acp", "agent")
+            .packages
+            .get("acp")
+            .is_some_and(|packages| packages.iter().any(|package| package == "agent"))
     );
     fixture.finish();
     assert!(
@@ -301,11 +297,19 @@ fn acp_tool_success_waits_for_typed_configuration_commit() {
             .get::<ToolOperationSucceeded>(fixture.operation)
             .is_some()
     );
-    let committed =
-        vmux_tool::ToolsManifest::read(&vmux_tool::ToolStoreOps(&fixture.store).manifest_path())
-            .unwrap();
-    assert!(vmux_tool::ToolsManifestOps(&committed).contains("acp", "agent"));
-    assert!(vmux_tool::ToolsManifestOps(&committed).contains("other", "preserved"));
+    let committed = vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
+    assert!(
+        committed
+            .packages
+            .get("acp")
+            .is_some_and(|packages| packages.iter().any(|package| package == "agent"))
+    );
+    assert!(
+        committed
+            .packages
+            .get("other")
+            .is_some_and(|packages| packages.iter().any(|package| package == "preserved"))
+    );
 }
 
 #[test]
@@ -341,13 +345,11 @@ fn queued_tool_changes_refuse_replaced_profiles_or_catalogs() {
         }
         fixture.finish();
         assert!(
-            !vmux_tool::ToolsManifestOps(
-                &vmux_tool::ToolsManifest::read(
-                    &vmux_tool::ToolStoreOps(&fixture.store).manifest_path()
-                )
+            !vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path())
                 .unwrap()
-            )
-            .contains("acp", "agent")
+                .packages
+                .get("acp")
+                .is_some_and(|packages| packages.iter().any(|package| package == "agent"))
         );
         assert_eq!(
             fixture.app.world().get::<OperationState>(fixture.operation),
@@ -367,11 +369,11 @@ fn queued_tool_changes_refuse_replaced_profiles_or_catalogs() {
 fn configuration_failure_preserves_manifest_and_refuses_outer_success() {
     let mut fixture = Fixture::new();
     fixture.configured();
-    let before = std::fs::read(vmux_tool::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
-    std::fs::create_dir_all(vmux_tool::ToolStoreOps(&fixture.store).brewfile_path()).unwrap();
+    let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
+    std::fs::create_dir_all(fixture.store.paths.brewfile_path()).unwrap();
     fixture.finish();
     assert_eq!(
-        std::fs::read(vmux_tool::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
+        std::fs::read(fixture.store.paths.manifest_path()).unwrap(),
         before
     );
     assert!(
@@ -411,13 +413,11 @@ fn configuration_commit_and_retirement_complete_from_native_wakes() {
         fixture.app.update();
     }
     assert!(
-        vmux_tool::ToolsManifestOps(
-            &vmux_tool::ToolsManifest::read(
-                &vmux_tool::ToolStoreOps(&fixture.store).manifest_path()
-            )
+        vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path())
             .unwrap()
-        )
-        .contains("acp", "agent")
+            .packages
+            .get("acp")
+            .is_some_and(|packages| packages.iter().any(|package| package == "agent"))
     );
     assert!(
         fixture
@@ -435,8 +435,7 @@ fn revoked_acp_configuration_preserves_manifest_and_native_lease_until_drain() {
     ] {
         let mut fixture = Fixture::new();
         fixture.configured();
-        let before =
-            std::fs::read(vmux_tool::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+        let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
         let configuration = fixture.app.world().resource::<Effects>().configured[0];
         assert!(
             fixture
@@ -536,7 +535,7 @@ fn revoked_acp_configuration_preserves_manifest_and_native_lease_until_drain() {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         assert_eq!(
-            std::fs::read(vmux_tool::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
+            std::fs::read(fixture.store.paths.manifest_path()).unwrap(),
             before,
             "{interruption}: revoked configuration mutated the manifest"
         );

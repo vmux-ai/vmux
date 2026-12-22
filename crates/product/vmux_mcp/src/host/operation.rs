@@ -161,7 +161,7 @@ fn start(
     let Ok(storage) = stores.get(context.registry) else {
         return;
     };
-    if storage != &context.store || vmux_tool::ToolStoreOps(storage).is_busy() {
+    if storage != &context.store || storage.execution.is_busy() {
         return;
     }
     let mut operation_entity = commands.entity(entity);
