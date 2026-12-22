@@ -380,7 +380,11 @@ fn native_backend_handles_registration_or_reports_failure_cleanly() {
         .count();
     let failures = app.world().resource::<RecordedFailures>().0.len();
 
-    if cfg!(target_os = "macos") {
+    if cfg!(any(
+        target_os = "macos",
+        target_os = "windows",
+        target_os = "linux"
+    )) {
         assert_eq!(registered + failures, 1);
         if registered == 1 {
             app.world_mut().write_message(UnregisterHotkeyRequest {

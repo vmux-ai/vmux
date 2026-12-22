@@ -463,6 +463,7 @@ fn empty_test_queue_defaults_to_cancelled_and_propagates_backend_errors() {
     assert!(active_operations(&mut app).is_empty());
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn native_backend_on_worker_thread_reports_error_without_opening_windows() {
     let result = std::thread::spawn(|| {

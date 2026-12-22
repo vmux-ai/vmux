@@ -1,0 +1,219 @@
+use std::env;
+use std::io::{BufRead, BufReader};
+use std::process::{Command, Stdio, id};
+
+use super::DialogPlatform;
+use crate::linux_codec::{
+    LinuxAlertExit, LinuxAlertTool, LinuxCommandSpec, LinuxKdialogAlertCommand,
+    LinuxKdialogOpenCommand, LinuxKdialogSaveCommand, LinuxPortalHandlePath,
+    LinuxPortalOpenCommand, LinuxPortalResponse, LinuxPortalSaveCommand, LinuxUriList,
+    LinuxZenityAlertCommand, LinuxZenityOpenCommand, LinuxZenitySaveCommand,
+};
+use crate::model::{
+    AlertDialogOutcome, AlertDialogRequest, FileDialogOutcome, OpenFileDialogRequest,
+    SaveFileDialogRequest,
+};
+
+#[derive(Clone, Copy)]
+struct LinuxDisplaySession {
+    active: bool,
+}
+
+impl Default for LinuxDisplaySession {
+    fn default() -> Self {
+        let active = env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+            || env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
+        Self { active }
+    }
+}
+
+struct LinuxPortalExecution(Option<FileDialogOutcome>);
+
+impl From<&LinuxCommandSpec> for LinuxPortalExecution {
+    fn from(portal_cmd: &LinuxCommandSpec) -> Self {
+        let Ok(mut monitor) = Command::new("gdbus")
+            .args([
+                "monitor",
+                "--session",
+                "--dest",
+                "org.freedesktop.portal.Desktop",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+        else {
+            return Self(None);
+        };
+
+        let mut outcome = None;
+        if let Ok(output) = Command::new(&portal_cmd.program)
+            .args(&portal_cmd.args)
+            .output()
+            && output.status.success()
+            && let Ok(handle) =
+                LinuxPortalHandlePath::try_from(String::from_utf8_lossy(&output.stdout).as_ref())
+            && let Some(stdout) = monitor.stdout.take()
+        {
+            let mut reader = BufReader::new(stdout);
+            let mut line = String::new();
+            while let Ok(read) = reader.read_line(&mut line) {
+                if read == 0 {
+                    break;
+                }
+                if line.contains(&handle.0)
+                    && let Ok(response) = LinuxPortalResponse::try_from(line.as_str())
+                {
+                    outcome = Some(response.0);
+                    break;
+                }
+                line.clear();
+            }
+        }
+        let _ = monitor.kill();
+        let _ = monitor.wait();
+        Self(outcome)
+    }
+}
+
+struct LinuxFallbackFileDialog(Option<FileDialogOutcome>);
+
+impl From<&[LinuxCommandSpec]> for LinuxFallbackFileDialog {
+    fn from(candidates: &[LinuxCommandSpec]) -> Self {
+        for spec in candidates {
+            if let Ok(output) = Command::new(&spec.program).args(&spec.args).output() {
+                if output.status.success() {
+                    let stdout = String::from_utf8_lossy(&output.stdout);
+                    return Self(Some(FileDialogOutcome {
+                        paths: LinuxUriList::from(stdout.as_ref()).0,
+                        cancelled: false,
+                        error: None,
+                    }));
+                }
+                if matches!(output.status.code(), Some(1) | Some(5)) {
+                    return Self(Some(FileDialogOutcome {
+                        paths: Vec::new(),
+                        cancelled: true,
+                        error: None,
+                    }));
+                }
+            }
+        }
+        Self(None)
+    }
+}
+
+pub(crate) struct Platform;
+
+impl DialogPlatform for Platform {
+    fn open_file(request: &OpenFileDialogRequest) -> FileDialogOutcome {
+        if !LinuxDisplaySession::default().active {
+            return FileDialogOutcome {
+                paths: Vec::new(),
+                cancelled: false,
+                error: Some(
+                    "no graphical Linux session (WAYLAND_DISPLAY and DISPLAY are unset)"
+                        .to_string(),
+                ),
+            };
+        }
+
+        let token = format!("vmux_open_{}_{}", id(), request.id.0);
+        let portal_cmd = LinuxPortalOpenCommand::from((request, token.as_str())).0;
+        if let Some(outcome) = LinuxPortalExecution::from(&portal_cmd).0 {
+            return outcome;
+        }
+
+        let candidates = [
+            LinuxZenityOpenCommand::from(request).0,
+            LinuxKdialogOpenCommand::from(request).0,
+        ];
+        if let Some(outcome) = LinuxFallbackFileDialog::from(candidates.as_slice()).0 {
+            return outcome;
+        }
+
+        FileDialogOutcome {
+            paths: Vec::new(),
+            cancelled: false,
+            error: Some(
+                "no Linux dialog backend succeeded (tried XDG Desktop Portal, zenity, kdialog)"
+                    .to_string(),
+            ),
+        }
+    }
+
+    fn save_file(request: &SaveFileDialogRequest) -> FileDialogOutcome {
+        if !LinuxDisplaySession::default().active {
+            return FileDialogOutcome {
+                paths: Vec::new(),
+                cancelled: false,
+                error: Some(
+                    "no graphical Linux session (WAYLAND_DISPLAY and DISPLAY are unset)"
+                        .to_string(),
+                ),
+            };
+        }
+
+        let token = format!("vmux_save_{}_{}", id(), request.id.0);
+        let portal_cmd = LinuxPortalSaveCommand::from((request, token.as_str())).0;
+        if let Some(outcome) = LinuxPortalExecution::from(&portal_cmd).0 {
+            return outcome;
+        }
+
+        let candidates = [
+            LinuxZenitySaveCommand::from(request).0,
+            LinuxKdialogSaveCommand::from(request).0,
+        ];
+        if let Some(outcome) = LinuxFallbackFileDialog::from(candidates.as_slice()).0 {
+            return outcome;
+        }
+
+        FileDialogOutcome {
+            paths: Vec::new(),
+            cancelled: false,
+            error: Some(
+                "no Linux save dialog backend succeeded (tried XDG Desktop Portal, zenity, kdialog)"
+                    .to_string(),
+            ),
+        }
+    }
+
+    fn alert(request: &AlertDialogRequest) -> AlertDialogOutcome {
+        if !LinuxDisplaySession::default().active {
+            return AlertDialogOutcome {
+                button_index: None,
+                cancelled: false,
+                error: Some(
+                    "no graphical Linux session (WAYLAND_DISPLAY and DISPLAY are unset)"
+                        .to_string(),
+                ),
+            };
+        }
+
+        let candidates = [
+            (
+                LinuxAlertTool::Zenity,
+                LinuxZenityAlertCommand::from(request).0,
+            ),
+            (
+                LinuxAlertTool::Kdialog,
+                LinuxKdialogAlertCommand::from(request).0,
+            ),
+        ];
+        for (tool, spec) in candidates {
+            if let Ok(output) = Command::new(&spec.program).args(&spec.args).output() {
+                return AlertDialogOutcome::from(LinuxAlertExit {
+                    tool,
+                    exit_code: output.status.code(),
+                    stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+                    buttons: request.buttons.clone(),
+                });
+            }
+        }
+
+        AlertDialogOutcome {
+            button_index: None,
+            cancelled: false,
+            error: Some("no Linux alert dialog tool found (install zenity or kdialog)".to_string()),
+        }
+    }
+}
