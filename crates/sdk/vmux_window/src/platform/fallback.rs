@@ -3,7 +3,7 @@ use std::future::Future;
 #[cfg(feature = "relaunch")]
 use std::path::Path;
 
-#[cfg(all(feature = "native", feature = "menu-native"))]
+#[cfg(feature = "native")]
 use bevy_ecs::entity::Entity;
 #[cfg(feature = "tray")]
 use tray_icon::{Icon, TrayIcon};
@@ -12,9 +12,11 @@ use vmux_ecs::channel::MessageSender;
 #[cfg(feature = "notify")]
 use vmux_ecs::notify::OsNotify;
 
-use super::WindowPlatform;
 #[cfg(all(unix, any(feature = "relaunch", feature = "shutdown-signal")))]
 use super::unix::UnixPlatform;
+#[cfg(feature = "native")]
+use super::{BackdropOutcome, WindowBackdropConfig};
+use super::{SystemAppearance, WindowPlatform};
 #[cfg(feature = "shutdown-signal")]
 use crate::shutdown_signal::ShutdownRequested;
 
@@ -85,5 +87,17 @@ impl WindowPlatform for Platform {
     #[cfg(all(feature = "native", feature = "menu-native"))]
     fn native_menu_window_handle(_window_entity: Entity) -> Option<isize> {
         None
+    }
+
+    fn detect_system_appearance() -> SystemAppearance {
+        SystemAppearance::Unknown
+    }
+
+    #[cfg(feature = "native")]
+    fn apply_window_backdrop(
+        _window_entity: Entity,
+        _config: WindowBackdropConfig,
+    ) -> BackdropOutcome {
+        BackdropOutcome::SolidFallback
     }
 }
