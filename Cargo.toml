@@ -69,6 +69,7 @@ tokio = { version = "1", features = [
 ] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+syn = { version = "2", features = ["full", "visit"] }
 ron = "0.12"
 toml = "1"
 chrono = { version = "0.4", default-features = false, features = [
@@ -113,8 +114,12 @@ vmux_shell = { version = "=0.0.35", path = "crates/sdk/vmux_shell" }
 vmux_flag = { version = "=0.0.35", path = "crates/sdk/vmux_flag" }
 vmux_acl = { version = "=0.0.35", path = "crates/sdk/vmux_acl" }
 vmux_autostart = { version = "=0.0.35", path = "crates/sdk/vmux_autostart" }
+vmux_bridge = { version = "=0.0.35", path = "crates/sdk/vmux_bridge" }
 vmux_crash = { version = "=0.0.35", path = "crates/sdk/vmux_crash" }
+vmux_notify = { version = "=0.0.35", path = "crates/sdk/vmux_notify" }
 vmux_power = { version = "=0.0.35", path = "crates/sdk/vmux_power" }
+vmux_tray = { version = "=0.0.35", path = "crates/sdk/vmux_tray" }
+vmux_typegen = { version = "=0.0.35", path = "crates/sdk/vmux_typegen" }
 vmux_update = { version = "=0.0.35", path = "crates/sdk/vmux_update" }
 
 [profile.dev]

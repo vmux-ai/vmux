@@ -10513,6 +10513,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_bridge"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "serde",
+ "serde_json",
+ "vmux_ecs",
+]
+
+[[package]]
 name = "vmux_browser"
 version = "0.0.35"
 dependencies = [
@@ -11459,6 +11470,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_notify"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "serde",
+ "vmux_ecs",
+ "vmux_job",
+]
+
+[[package]]
 name = "vmux_page"
 version = "0.0.35"
 dependencies = [
@@ -12144,6 +12166,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_tray"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "serde",
+ "vmux_ecs",
+]
+
+[[package]]
 name = "vmux_tui_app"
 version = "0.0.35"
 dependencies = [
@@ -12208,6 +12243,13 @@ dependencies = [
  "vmux_ecs",
  "vmux_flex",
  "vmux_ui",
+]
+
+[[package]]
+name = "vmux_typegen"
+version = "0.0.35"
+dependencies = [
+ "syn 2.0.117",
 ]
 
 [[package]]

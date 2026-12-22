@@ -1,0 +1,20 @@
+[package]
+name = "vmux_typegen"
+description = "Pure-Rust AST to TypeScript contract generator for Vmux UI state and events"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["typescript", "codegen", "serde", "syn", "vmux"]
+categories = ["development-tools", "parsing", "wasm"]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+syn = { workspace = true }
+
+[lints]
+workspace = true
