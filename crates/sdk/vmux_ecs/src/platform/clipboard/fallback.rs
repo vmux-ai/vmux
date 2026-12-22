@@ -14,6 +14,15 @@ impl ClipboardPlatform for Host {
         None
     }
 
+    fn write_html_blocking(_html: &str) -> bool {
+        warn!("clipboard html write not implemented on this platform");
+        false
+    }
+
+    fn read_html() -> Option<String> {
+        None
+    }
+
     fn has_image() -> bool {
         false
     }
