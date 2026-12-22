@@ -10489,6 +10489,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_bridge"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "serde",
+ "serde_json",
+ "vmux_ecs",
+]
+
+[[package]]
 name = "vmux_browser"
 version = "0.0.35"
 dependencies = [
