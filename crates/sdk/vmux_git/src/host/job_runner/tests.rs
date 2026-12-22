@@ -10,7 +10,7 @@ use crate::event::{
     GitOperationError, GitOperationResult, GitRepositorySnapshot,
 };
 use crate::host::job::{CatalogJob, DiffJob, DiffScope, RepositoryJob, StageJob};
-use crate::host::repository::{GitRepository, test_repo};
+use crate::host::repository::{GitRepository, RepositorySummaryLoader, test_repo};
 use crate::state::GitUiState;
 
 use super::catalog::CatalogOutput;

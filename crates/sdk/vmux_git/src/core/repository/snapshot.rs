@@ -8,7 +8,7 @@ use crate::event::{
 };
 
 use super::catalog::{CatalogPage, RepositorySummary};
-use super::{GitError, GitRepository};
+use super::{GitError, GitRepository, RepositoryExt};
 
 pub(crate) struct RequestPath<'a> {
     display: &'a str,
@@ -187,12 +187,18 @@ impl GitStashEntry {
     }
 }
 
-impl GitRepositorySnapshot {
-    pub fn summary(path: &Path) -> Result<Self, GitError> {
+pub trait RepositorySnapshotExt: Sized {
+    fn summary(path: &Path) -> Result<Self, GitError>;
+
+    fn load(path: &Path) -> Result<Self, GitError>;
+}
+
+impl RepositorySnapshotExt for GitRepositorySnapshot {
+    fn summary(path: &Path) -> Result<Self, GitError> {
         Ok(Self::load_summary(path)?.snapshot)
     }
 
-    pub fn load(path: &Path) -> Result<Self, GitError> {
+    fn load(path: &Path) -> Result<Self, GitError> {
         let mut snapshot = Self::load_summary(path)?.snapshot;
         let root = Path::new(&snapshot.repo_root);
         snapshot.commits = GitCommitEntry::recent(root)?;
@@ -202,18 +208,30 @@ impl GitRepositorySnapshot {
         snapshot.stashes = GitStashEntry::list(root)?;
         Ok(snapshot)
     }
+}
 
-    pub(crate) fn load_summary(path: &Path) -> Result<RepositorySummary, GitError> {
-        let (repository, is_worktree) = super::GitRepositoryOps::discover_with_worktree(path)?;
+pub(crate) trait RepositorySummaryLoader {
+    fn load_summary(path: &Path) -> Result<RepositorySummary, GitError>;
+
+    fn load_discovered_summary(
+        requested_path: &Path,
+        repository: &GitRepository,
+        is_worktree: bool,
+    ) -> Result<RepositorySummary, GitError>;
+}
+
+impl RepositorySummaryLoader for GitRepositorySnapshot {
+    fn load_summary(path: &Path) -> Result<RepositorySummary, GitError> {
+        let (repository, is_worktree) = GitRepository::discover_with_worktree(path)?;
         Self::load_discovered_summary(path, &repository, is_worktree)
     }
 
-    pub(crate) fn load_discovered_summary(
+    fn load_discovered_summary(
         requested_path: &Path,
         repository: &GitRepository,
         is_worktree: bool,
     ) -> Result<RepositorySummary, GitError> {
-        let repo_root = super::GitRepositoryOps(repository).path();
+        let repo_root = repository.path();
         let args = [
             "status",
             "--porcelain=v2",

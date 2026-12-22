@@ -5,12 +5,38 @@ use std::sync::Arc;
 
 use crate::core::command::GitCommand;
 
-use super::branch_diff::BranchDiffContext;
+use super::branch_diff::{BranchDiffContext, BranchDiffOps};
+use super::branch_paths::BranchPathsOps;
 use super::review_diff::{DiffSource, ReviewDiffDocument};
-use super::{GitError, GitRepositoryOps};
+use super::{GitError, GitRepository};
 
-impl GitRepositoryOps<'_> {
-    pub(super) fn branch_diff_text_with(
+pub(super) trait BranchSpoolOps {
+    fn branch_diff_text_with(
+        &self,
+        branch: &BranchDiffContext,
+        context: u32,
+        prefix: &Path,
+        targets: &[PathBuf],
+    ) -> Result<String, GitError>;
+
+    fn branch_diff_command(
+        &self,
+        branch: &BranchDiffContext,
+        context: u32,
+        prefix: &Path,
+        targets: &[PathBuf],
+    ) -> Command;
+
+    fn branch_diff_source_for_paths_at(
+        &self,
+        reference: &str,
+        prefix: &Path,
+        paths: &[PathBuf],
+    ) -> Result<DiffSource, GitError>;
+}
+
+impl BranchSpoolOps for GitRepository {
+    fn branch_diff_text_with(
         &self,
         branch: &BranchDiffContext,
         context: u32,
@@ -31,11 +57,7 @@ impl GitRepositoryOps<'_> {
         }
         for (path, repository, reference) in &branch.submodules {
             let nested_prefix = prefix.join(path);
-            let nested = GitRepositoryOps(repository).branch_diff_text(
-                reference,
-                context,
-                &nested_prefix,
-            )?;
+            let nested = repository.branch_diff_text(reference, context, &nested_prefix)?;
             if nested.trim().is_empty() {
                 continue;
             }
@@ -47,7 +69,7 @@ impl GitRepositoryOps<'_> {
         Ok(stdout)
     }
 
-    pub(super) fn branch_diff_command(
+    fn branch_diff_command(
         &self,
         branch: &BranchDiffContext,
         context: u32,
@@ -55,7 +77,7 @@ impl GitRepositoryOps<'_> {
         targets: &[PathBuf],
     ) -> Command {
         let unified = format!("--unified={context}");
-        let mut command = GitCommand::command(&self.0.0);
+        let mut command = GitCommand::command(&self.0);
         command
             .arg("diff")
             .arg("--no-ext-diff")
@@ -90,7 +112,7 @@ impl GitRepositoryOps<'_> {
         command
     }
 
-    pub(super) fn branch_diff_source_for_paths_at(
+    fn branch_diff_source_for_paths_at(
         &self,
         reference: &str,
         prefix: &Path,

@@ -11,7 +11,10 @@ use crate::event::{DiffKind, FileStatus, GitBranchEntry, GitRepositorySnapshot};
 
 #[cfg(target_os = "linux")]
 use super::super::RequestPath;
-use super::super::{GitCommand, GitRepository, test_repo};
+use super::super::{
+    GitCommand, GitRepository, RepositoryDiffExt, RepositoryExt, RepositoryOperations,
+    RepositorySnapshotExt, ReviewWindowOps, test_repo,
+};
 
 #[test]
 fn branch_operations_create_and_delete_a_branch() {
@@ -221,20 +224,12 @@ fn status_reports_modified_then_staged() {
     test_repo::write(repo.path(), "a.txt", "two\n");
 
     assert_eq!(
-        crate::core::repository::GitRepositoryOps(&repository)
-            .status(&file)
-            .unwrap()
-            .file_status,
+        repository.status(&file).unwrap().file_status,
         FileStatus::Modified
     );
-    crate::core::repository::GitRepositoryOps(&repository)
-        .stage(&file)
-        .unwrap();
+    repository.stage(&file).unwrap();
     assert_eq!(
-        crate::core::repository::GitRepositoryOps(&repository)
-            .status(&file)
-            .unwrap()
-            .file_status,
+        repository.status(&file).unwrap().file_status,
         FileStatus::Staged
     );
 }
@@ -247,10 +242,7 @@ fn status_reports_nested_untracked_file() {
     let file = test_repo::write(repo.path(), "nested/new.txt", "new\n");
 
     assert_eq!(
-        crate::core::repository::GitRepositoryOps(&repository)
-            .status(&file)
-            .unwrap()
-            .file_status,
+        repository.status(&file).unwrap().file_status,
         FileStatus::Untracked
     );
 }
@@ -298,12 +290,8 @@ fn non_utf8_path_round_trips_through_repository_actions() {
     let raw_path = b"invalid-\x80-name.txt".to_vec();
     let file = repo.path().join(OsString::from_vec(raw_path.clone()));
     std::fs::write(&file, "one\n").unwrap();
-    crate::core::repository::GitRepositoryOps(&git)
-        .stage(&file)
-        .unwrap();
-    crate::core::repository::GitRepositoryOps(&git)
-        .commit("initial")
-        .unwrap();
+    git.stage(&file).unwrap();
+    git.commit("initial").unwrap();
     std::fs::write(&file, "two\n").unwrap();
 
     let repository = GitRepositorySnapshot::load(repo.path()).unwrap();
@@ -315,35 +303,18 @@ fn non_utf8_path_round_trips_through_repository_actions() {
     let request_path = RequestPath::new(&entry.path, &entry.path_bytes).resolve(repo.path());
 
     assert_eq!(request_path, file);
-    assert!(
-        !crate::core::repository::GitRepositoryOps(&git)
-            .diff_lines(&request_path)
-            .unwrap()
-            .is_empty()
-    );
-    crate::core::repository::GitRepositoryOps(&git)
-        .stage(&request_path)
-        .unwrap();
+    assert!(!git.diff_lines(&request_path).unwrap().is_empty());
+    git.stage(&request_path).unwrap();
     assert_eq!(
-        crate::core::repository::GitRepositoryOps(&git)
-            .status(&request_path)
-            .unwrap()
-            .file_status,
+        git.status(&request_path).unwrap().file_status,
         FileStatus::Staged
     );
-    crate::core::repository::GitRepositoryOps(&git)
-        .unstage(&request_path)
-        .unwrap();
+    git.unstage(&request_path).unwrap();
     assert_eq!(
-        crate::core::repository::GitRepositoryOps(&git)
-            .status(&request_path)
-            .unwrap()
-            .file_status,
+        git.status(&request_path).unwrap().file_status,
         FileStatus::Modified
     );
-    crate::core::repository::GitRepositoryOps(&git)
-        .discard(&request_path)
-        .unwrap();
+    git.discard(&request_path).unwrap();
     assert_eq!(std::fs::read_to_string(request_path).unwrap(), "one\n");
 }
 
@@ -363,7 +334,7 @@ fn background_status_does_not_refresh_index() {
         .unwrap();
 
     assert_eq!(
-        crate::core::repository::GitRepositoryOps(&GitRepository::at(repo.path()))
+        GitRepository::at(repo.path())
             .status(&file)
             .unwrap()
             .file_status,
@@ -381,9 +352,7 @@ fn diff_lines_show_added_and_removed() {
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
     test_repo::write(repo.path(), "a.txt", "two\n");
 
-    let lines = crate::core::repository::GitRepositoryOps(&GitRepository::at(repo.path()))
-        .diff_lines(&file)
-        .unwrap();
+    let lines = GitRepository::at(repo.path()).diff_lines(&file).unwrap();
     assert!(lines.iter().any(|l| matches!(l.kind, DiffKind::Add)));
     assert!(lines.iter().any(|l| matches!(l.kind, DiffKind::Remove)));
 }
@@ -393,9 +362,7 @@ fn diff_lines_show_untracked_file_as_additions() {
     let repo = test_repo::init();
     let file = test_repo::write(repo.path(), "new.txt", "one\ntwo\n");
 
-    let lines = crate::core::repository::GitRepositoryOps(&GitRepository::at(repo.path()))
-        .diff_lines(&file)
-        .unwrap();
+    let lines = GitRepository::at(repo.path()).diff_lines(&file).unwrap();
 
     assert_eq!(lines.len(), 2);
     assert!(lines.iter().all(|line| line.kind == DiffKind::Add));
@@ -421,26 +388,16 @@ fn repository_root_keeps_a_changed_nested_repository_as_the_selected_path() {
     test_repo::run(&nested, &["commit", "-qm", "advance client"]);
 
     let repository = GitRepository::at(repo.path());
-    let lines = crate::core::repository::GitRepositoryOps(&repository)
-        .diff_lines(&nested)
-        .unwrap();
+    let lines = repository.diff_lines(&nested).unwrap();
     assert!(!lines.is_empty());
     assert_eq!(
-        crate::core::repository::GitRepositoryOps(&repository)
-            .status(&nested)
-            .unwrap()
-            .file_status,
+        repository.status(&nested).unwrap().file_status,
         FileStatus::Modified
     );
 
-    crate::core::repository::GitRepositoryOps(&repository)
-        .stage(&nested)
-        .unwrap();
+    repository.stage(&nested).unwrap();
     assert_eq!(
-        crate::core::repository::GitRepositoryOps(&repository)
-            .status(&nested)
-            .unwrap()
-            .file_status,
+        repository.status(&nested).unwrap().file_status,
         FileStatus::Staged
     );
 }
@@ -452,7 +409,7 @@ fn diff_lines_with_content_reads_unsaved_buffer() {
     test_repo::run(repo.path(), &["add", "a.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
 
-    let lines = crate::core::repository::GitRepositoryOps(&GitRepository::at(repo.path()))
+    let lines = GitRepository::at(repo.path())
         .diff_lines_with_content(&file, "one\nchanged\nthree\n")
         .unwrap();
 
@@ -474,14 +431,9 @@ fn handles_path_with_spaces_and_metachars() {
     let repo = test_repo::init();
     let repository = GitRepository::at(repo.path());
     let file = test_repo::write(repo.path(), "a b; rm.txt", "one\n");
-    crate::core::repository::GitRepositoryOps(&repository)
-        .stage(&file)
-        .unwrap();
+    repository.stage(&file).unwrap();
     assert_eq!(
-        crate::core::repository::GitRepositoryOps(&repository)
-            .status(&file)
-            .unwrap()
-            .file_status,
+        repository.status(&file).unwrap().file_status,
         FileStatus::Staged
     );
 }
@@ -494,17 +446,10 @@ fn unstage_returns_to_modified() {
     test_repo::run(repo.path(), &["add", "a.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
     test_repo::write(repo.path(), "a.txt", "two\n");
-    crate::core::repository::GitRepositoryOps(&repository)
-        .stage(&file)
-        .unwrap();
-    crate::core::repository::GitRepositoryOps(&repository)
-        .unstage(&file)
-        .unwrap();
+    repository.stage(&file).unwrap();
+    repository.unstage(&file).unwrap();
     assert_eq!(
-        crate::core::repository::GitRepositoryOps(&repository)
-            .status(&file)
-            .unwrap()
-            .file_status,
+        repository.status(&file).unwrap().file_status,
         FileStatus::Modified
     );
 }
@@ -517,9 +462,7 @@ fn discard_reverts_working_tree() {
     test_repo::run(repo.path(), &["add", "a.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
     test_repo::write(repo.path(), "a.txt", "two\n");
-    crate::core::repository::GitRepositoryOps(&repository)
-        .discard(&file)
-        .unwrap();
+    repository.discard(&file).unwrap();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\n");
 }
 
@@ -528,19 +471,9 @@ fn commit_clears_staged_and_advances_head() {
     let repo = test_repo::init();
     let repository = GitRepository::at(repo.path());
     let file = test_repo::write(repo.path(), "a.txt", "one\n");
-    crate::core::repository::GitRepositoryOps(&repository)
-        .stage(&file)
-        .unwrap();
-    crate::core::repository::GitRepositoryOps(&repository)
-        .commit("add a")
-        .unwrap();
-    assert_eq!(
-        crate::core::repository::GitRepositoryOps(&repository)
-            .status(&file)
-            .unwrap()
-            .staged_count,
-        0
-    );
+    repository.stage(&file).unwrap();
+    repository.commit("add a").unwrap();
+    assert_eq!(repository.status(&file).unwrap().staged_count, 0);
     let (log, _, ok) = GitCommand::run(repo.path(), &["log", "--oneline"]).unwrap();
     assert!(ok && log.contains("add a"));
 }
@@ -552,11 +485,7 @@ fn commit_with_nothing_staged_errors() {
     test_repo::write(repo.path(), "a.txt", "one\n");
     test_repo::run(repo.path(), &["add", "a.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
-    assert!(
-        crate::core::repository::GitRepositoryOps(&repository)
-            .commit("noop")
-            .is_err()
-    );
+    assert!(repository.commit("noop").is_err());
 }
 
 #[test]
@@ -566,12 +495,8 @@ fn push_updates_bare_remote() {
     let repo = test_repo::init();
     let repository = GitRepository::at(repo.path());
     let file = test_repo::write(repo.path(), "a.txt", "one\n");
-    crate::core::repository::GitRepositoryOps(&repository)
-        .stage(&file)
-        .unwrap();
-    crate::core::repository::GitRepositoryOps(&repository)
-        .commit("init")
-        .unwrap();
+    repository.stage(&file).unwrap();
+    repository.commit("init").unwrap();
     test_repo::run(
         repo.path(),
         &["remote", "add", "origin", remote.path().to_str().unwrap()],
@@ -579,15 +504,9 @@ fn push_updates_bare_remote() {
     test_repo::run(repo.path(), &["push", "-u", "origin", "main"]);
 
     test_repo::write(repo.path(), "a.txt", "two\n");
-    crate::core::repository::GitRepositoryOps(&repository)
-        .stage(&file)
-        .unwrap();
-    crate::core::repository::GitRepositoryOps(&repository)
-        .commit("second")
-        .unwrap();
-    crate::core::repository::GitRepositoryOps(&repository)
-        .push()
-        .unwrap();
+    repository.stage(&file).unwrap();
+    repository.commit("second").unwrap();
+    repository.push().unwrap();
 
     let (log, _, ok) = GitCommand::run(remote.path(), &["log", "--oneline", "main"]).unwrap();
     assert!(ok && log.contains("second"));
@@ -610,20 +529,13 @@ fn apply_hunk_accept_stages_then_reject_reverts() {
         "L1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nL10\n",
     );
 
-    crate::core::repository::GitRepositoryOps(&repository)
-        .apply_hunk(&file, 0, true)
-        .unwrap();
+    repository.apply_hunk(&file, 0, true).unwrap();
     assert_eq!(
-        crate::core::repository::GitRepositoryOps(&repository)
-            .status(&file)
-            .unwrap()
-            .file_status,
+        repository.status(&file).unwrap().file_status,
         FileStatus::StagedModified
     );
 
-    crate::core::repository::GitRepositoryOps(&repository)
-        .apply_hunk(&file, 0, false)
-        .unwrap();
+    repository.apply_hunk(&file, 0, false).unwrap();
     let content = std::fs::read_to_string(&file).unwrap();
     let lines: Vec<&str> = content.lines().collect();
     assert_eq!(lines.first().copied(), Some("L1"));
@@ -644,12 +556,8 @@ fn diff_lines_marks_accepted_hunk_staged_unstaged_remains() {
         "L1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\nl11\nL12\n",
     );
 
-    crate::core::repository::GitRepositoryOps(&repository)
-        .apply_hunk(&file, 0, true)
-        .unwrap();
-    let lines = crate::core::repository::GitRepositoryOps(&repository)
-        .diff_lines(&file)
-        .unwrap();
+    repository.apply_hunk(&file, 0, true).unwrap();
+    let lines = repository.diff_lines(&file).unwrap();
     assert!(lines.iter().any(|l| matches!(l.kind, DiffKind::Staged)));
     assert!(
         lines
@@ -667,7 +575,7 @@ fn close_changes_are_independent_hunks() {
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
     test_repo::write(repo.path(), "a.txt", "X1\nl2\nX3\nl4\nl5\n");
 
-    let hunks: HashSet<u32> = crate::core::repository::GitRepositoryOps(&repository)
+    let hunks: HashSet<u32> = repository
         .diff_lines(&file)
         .unwrap()
         .iter()
@@ -675,10 +583,8 @@ fn close_changes_are_independent_hunks() {
         .collect();
     assert_eq!(hunks.len(), 2, "expected 2 separate hunks, got {hunks:?}");
 
-    crate::core::repository::GitRepositoryOps(&repository)
-        .apply_hunk(&file, 0, true)
-        .unwrap();
-    let removes: Vec<_> = crate::core::repository::GitRepositoryOps(&repository)
+    repository.apply_hunk(&file, 0, true).unwrap();
+    let removes: Vec<_> = repository
         .diff_lines(&file)
         .unwrap()
         .into_iter()
@@ -700,14 +606,10 @@ fn deny_hunk_restores_line_and_clears_its_highlight() {
     let work = format!("fn greet() {{\n    B();\n}}\n{filler}fn main() {{\n}}\n");
     test_repo::write(repo.path(), "a.rs", &work);
 
-    crate::core::repository::GitRepositoryOps(&repository)
-        .apply_hunk(&file, 1, false)
-        .unwrap();
+    repository.apply_hunk(&file, 1, false).unwrap();
 
     assert!(std::fs::read_to_string(&file).unwrap().contains("done();"));
-    let after = crate::core::repository::GitRepositoryOps(&repository)
-        .diff_lines(&file)
-        .unwrap();
+    let after = repository.diff_lines(&file).unwrap();
     let removes: Vec<_> = after
         .iter()
         .filter(|l| matches!(l.kind, DiffKind::Remove))
@@ -725,13 +627,9 @@ fn diff_lines_fully_staged_shows_code_without_signs() {
     test_repo::run(repo.path(), &["add", "a.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
     test_repo::write(repo.path(), "a.txt", "L1\nl2\nl3\nl4\nl5\n");
-    crate::core::repository::GitRepositoryOps(&repository)
-        .stage(&file)
-        .unwrap();
+    repository.stage(&file).unwrap();
 
-    let lines = crate::core::repository::GitRepositoryOps(&repository)
-        .diff_lines(&file)
-        .unwrap();
+    let lines = repository.diff_lines(&file).unwrap();
     assert_eq!(lines.len(), 5);
     assert!(lines.iter().any(|l| matches!(l.kind, DiffKind::Staged)));
     assert!(
@@ -753,13 +651,9 @@ fn file_diff_windows_defer_highlighting_and_preserve_staged_hunks_and_line_numbe
         let changed = format!("changed\n{}", "line\n".repeat(1_999));
         test_repo::write(repo.path(), "large.txt", &changed);
         if staged_only {
-            crate::core::repository::GitRepositoryOps(&repository)
-                .stage(&file)
-                .unwrap();
+            repository.stage(&file).unwrap();
         }
-        let source = crate::core::repository::GitRepositoryOps(&repository)
-            .diff_source(&file)
-            .unwrap();
+        let source = repository.diff_source(&file).unwrap();
 
         assert_eq!(source.take_highlighted_lines(), 0);
         let (total, initial) = source.window(&repository, 0, 8).unwrap();
@@ -798,9 +692,7 @@ fn staged_deletion_uses_the_git_diff_without_a_working_tree_file() {
     std::fs::remove_file(&file).unwrap();
     test_repo::run(repo.path(), &["add", "-u"]);
 
-    let lines = crate::core::repository::GitRepositoryOps(&repository)
-        .diff_lines(&file)
-        .unwrap();
+    let lines = repository.diff_lines(&file).unwrap();
 
     assert!(
         lines
@@ -822,9 +714,7 @@ fn discard_uses_literal_pathspecs_for_bracketed_paths() {
     test_repo::write(repo.path(), "app/users/i/page.tsx", "sibling-changed\n");
 
     let repository = GitRepository::at(repo.path());
-    crate::core::repository::GitRepositoryOps(&repository)
-        .discard(&bracketed)
-        .unwrap();
+    repository.discard(&bracketed).unwrap();
 
     assert_eq!(std::fs::read_to_string(&bracketed).unwrap(), "base\n");
     assert_eq!(
@@ -838,27 +728,11 @@ fn unstage_succeeds_on_unborn_head() {
     let repo = test_repo::init();
     let file = test_repo::write(repo.path(), "new.txt", "hello\n");
     let repository = GitRepository::at(repo.path());
-    crate::core::repository::GitRepositoryOps(&repository)
-        .stage(&file)
-        .unwrap();
-    assert_eq!(
-        crate::core::repository::GitRepositoryOps(&repository)
-            .status(&file)
-            .unwrap()
-            .staged_count,
-        1
-    );
+    repository.stage(&file).unwrap();
+    assert_eq!(repository.status(&file).unwrap().staged_count, 1);
 
-    crate::core::repository::GitRepositoryOps(&repository)
-        .unstage(&file)
-        .unwrap();
+    repository.unstage(&file).unwrap();
 
-    assert_eq!(
-        crate::core::repository::GitRepositoryOps(&repository)
-            .status(&file)
-            .unwrap()
-            .staged_count,
-        0
-    );
+    assert_eq!(repository.status(&file).unwrap().staged_count, 0);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "hello\n");
 }

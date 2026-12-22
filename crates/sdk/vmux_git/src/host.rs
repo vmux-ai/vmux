@@ -28,7 +28,7 @@ pub use runtime::{GitRuntime, GitRuntimeOps, GitTask};
 pub use status::{FileGit, FileGitOps};
 use vmux_ecs::{CheckUpdatesRequest, JobWake, PageOpenRequest, PageOpenTarget, UiEvent, UiPlugin};
 use vmux_feature::manifest::FeaturePlugin;
-pub use watch::{RepoInfoCache, RepoInfoCacheMut, RepoInfoCacheOps};
+pub use watch::{RepoInfoCache, RepoInfoCacheMut, RepoInfoLookup};
 
 mod catalog;
 mod changes;

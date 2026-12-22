@@ -32,7 +32,9 @@ pub use preset::{
     ApplyLayoutPresetRequest, NextLayoutPresetRequest, PaneLayoutPreset, TabLayoutPreset,
 };
 use resize::ResizePlugin;
-pub use resize::{PaneDrag, PaneSize, PaneSplitGaps, ResizeGrip, ResizeGripMasks, ResizeGripOps};
+pub use resize::{
+    PaneDrag, PaneSize, PaneSplitGaps, RESIZE_GRIP_MINIMUM_WIDTH, ResizeGrip, ResizeGripMasks,
+};
 use sync::SynchronizePanesPlugin;
 pub use sync::{SynchronizePanes, ToggleSynchronizePanesRequest};
 pub(crate) use tree::PaneHierarchy;

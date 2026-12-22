@@ -7,7 +7,10 @@ use crate::core::highlight::{FileHighlight, Highlighter};
 use crate::core::parse;
 use crate::event::{DiffKind, DiffLine};
 
-use super::{GitError, GitRepository};
+use super::branch_highlight::BranchHighlightOps;
+use super::diff_spool::DiffSpoolOps;
+use super::review_index::ContentDiffOps;
+use super::{GitError, GitRepository, RepositoryExt};
 
 pub(super) struct DiffFileContent {
     pub(super) text: Option<String>,
@@ -105,14 +108,12 @@ impl DiffSource {
             Self::ReadyLines(lines) => Ok(parse::DiffParser::window(lines, top_line, rows)),
             #[cfg(test)]
             Self::SourceLines(lines) => Ok(Self::highlight_diff_window(
-                super::GitRepositoryOps(repository).path(),
+                repository.path(),
                 lines,
                 top_line,
                 rows,
             )),
-            Self::Review(document) => {
-                document.window(super::GitRepositoryOps(repository).path(), top_line, rows)
-            }
+            Self::Review(document) => document.window(repository.path(), top_line, rows),
         }
     }
 
@@ -149,20 +150,19 @@ impl DiffSource {
         target: &Path,
         staged: HashSet<u32>,
     ) -> Result<Self, GitError> {
-        let ops = super::GitRepositoryOps(repository);
-        let staged_diff = ops.diff_spool(target, true, 100_000)?;
+        let staged_diff = repository.diff_spool(target, true, 100_000)?;
         let document = ReviewDiffDocument::read(staged_diff, true)?;
         if document.is_empty() {
             return Ok(Self::Review(Arc::new(document)));
         }
-        let Some(content) = ops
+        let Some(content) = repository
             .read_diff_file(target)
             .ok()
             .and_then(DiffFileContent::text)
         else {
             return Ok(Self::Review(Arc::new(document)));
         };
-        ops.content_diff_source(file, &content, &content, staged)
+        repository.content_diff_source(file, &content, &content, staged)
     }
 }
 

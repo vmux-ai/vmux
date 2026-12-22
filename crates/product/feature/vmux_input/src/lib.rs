@@ -12,7 +12,7 @@ pub use native_key::{
 };
 #[cfg(feature = "host")]
 pub use pointer::{
-    PointerCapture, PointerCaptureMut, PointerCaptureRef, PointerInbox, PointerInboxHandle,
+    PointerCapture, PointerCaptureMut, PointerCaptureRef, PointerInbox, PointerInboxPort,
     PointerInput, PointerPlugin, PointerSet, PointerState, PointerStateMut, PointerUpdated,
     WindowGesture,
 };

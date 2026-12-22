@@ -11,7 +11,7 @@ use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSEventType, NS
 use vmux_api::input::KeyModifiers;
 use vmux_ecs::time::Clock;
 use vmux_input::{
-    NativeWheelInput, PointerInbox, PointerInboxHandle, PointerInput, WheelInbox, WheelInboxHandle,
+    NativeWheelInput, PointerInbox, PointerInboxPort, PointerInput, WheelInbox, WheelInboxHandle,
     WheelPhase,
 };
 
@@ -144,7 +144,7 @@ impl InputMonitorOps for InputMonitor {
         ) {
             HistoryScroll::cancel(Some(source), &self.wheel);
         }
-        let previous = PointerInboxHandle(&self.pointer).position(source);
+        let previous = self.pointer.position(source);
         let motion = self.pointer(native, source, position, token);
         self.wake(native, source, previous, position, native_webview, motion);
         if capture {
@@ -194,7 +194,7 @@ impl InputMonitorDetail for InputMonitor {
                 alt: flags.contains(NSEventModifierFlags::Option),
                 super_key: flags.contains(NSEventModifierFlags::Command),
             });
-            PointerInboxHandle(&self.pointer).send(sample);
+            self.pointer.send(sample);
         }
         motion
     }
@@ -221,7 +221,7 @@ impl InputMonitorDetail for InputMonitor {
         let near_edge = position.is_some_and(|position| {
             vmux_browser::NativeBridge::windowed_page_edge_contains(
                 position,
-                vmux_layout::pane::ResizeGripOps::minimum_width(scale) * 0.5,
+                vmux_layout::pane::RESIZE_GRIP_MINIMUM_WIDTH * scale * 0.5,
             )
         });
         let over_grip = position.is_some_and(|position| self.windows.grip_inside(source, position));
@@ -267,7 +267,6 @@ trait NativeEventInput {
 
 impl NativeEventInput for NSEvent {
     fn origin(&self, pointer: &PointerInbox) -> Option<(Entity, bool)> {
-        let pointer = PointerInboxHandle(pointer);
         let native_window = MainThreadMarker::new().and_then(|mtm| self.window(mtm));
         let direct = native_window
             .as_ref()

@@ -7,8 +7,12 @@ use crate::core::highlight::{FileHighlight, Highlighter};
 use crate::core::parse;
 use crate::event::{DiffKind, DiffLine, FileStatus};
 
+use super::branch_diff::BranchDiffOps;
+use super::branch_highlight::BranchHighlightOps;
+use super::diff_spool::DiffSpoolOps;
 use super::review_diff::{DiffFileContent, DiffSource, ReviewDiffDocument};
-use super::{GitError, GitRepositoryCmd, GitRepositoryOps};
+use super::review_index::ContentDiffOps;
+use super::{GitError, GitRepository, GitRepositoryCmd, RepositoryExt};
 
 impl ReviewDiffDocument {
     pub(super) fn window(
@@ -87,14 +91,64 @@ impl ReviewDiffDocument {
     }
 }
 
-impl GitRepositoryOps<'_> {
-    pub fn diff_lines(&self, file: &Path) -> Result<Vec<DiffLine>, GitError> {
-        let source = self.diff_source(file)?;
-        source.window(self.0, 0, u32::MAX).map(|(_, lines)| lines)
+pub trait RepositoryDiffExt {
+    fn branch_diff_lines(&self, reference: &str) -> Result<Vec<DiffLine>, GitError>;
+
+    fn diff_lines(&self, file: &Path) -> Result<Vec<DiffLine>, GitError>;
+
+    fn diff_lines_with_content(
+        &self,
+        file: &Path,
+        content: &str,
+    ) -> Result<Vec<DiffLine>, GitError>;
+
+    fn commit_diff_lines(&self, reference: &str) -> Result<Vec<DiffLine>, GitError>;
+
+    fn stash_diff_lines(&self, reference: &str) -> Result<Vec<DiffLine>, GitError>;
+}
+
+impl RepositoryDiffExt for GitRepository {
+    fn branch_diff_lines(&self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
+        let stdout = self.branch_diff_text(reference, 3, Path::new(""))?;
+        Ok(DiffSource::highlight_diff(&self.0, &stdout))
     }
 
-    pub(crate) fn diff_source(&self, file: &Path) -> Result<DiffSource, GitError> {
-        let target = GitRepositoryCmd(&self.0.0).relative_path(file);
+    fn diff_lines(&self, file: &Path) -> Result<Vec<DiffLine>, GitError> {
+        let source = self.diff_source(file)?;
+        source.window(self, 0, u32::MAX).map(|(_, lines)| lines)
+    }
+
+    fn diff_lines_with_content(
+        &self,
+        file: &Path,
+        content: &str,
+    ) -> Result<Vec<DiffLine>, GitError> {
+        let source = self.diff_source_with_content(file, content)?;
+        source.window(self, 0, u32::MAX).map(|(_, lines)| lines)
+    }
+
+    fn commit_diff_lines(&self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
+        let source = self.commit_diff_source(reference)?;
+        source.window(self, 0, u32::MAX).map(|(_, lines)| lines)
+    }
+
+    fn stash_diff_lines(&self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
+        let source = self.stash_diff_source(reference)?;
+        source.window(self, 0, u32::MAX).map(|(_, lines)| lines)
+    }
+}
+
+pub(crate) trait ReviewWindowOps {
+    fn diff_source(&self, file: &Path) -> Result<DiffSource, GitError>;
+
+    fn commit_diff_source(&self, reference: &str) -> Result<DiffSource, GitError>;
+
+    fn stash_diff_source(&self, reference: &str) -> Result<DiffSource, GitError>;
+}
+
+impl ReviewWindowOps for GitRepository {
+    fn diff_source(&self, file: &Path) -> Result<DiffSource, GitError> {
+        let target = GitRepositoryCmd(&self.0).relative_path(file);
         if let Some((_, repository, branch)) = self
             .branch_submodules()
             .into_iter()
@@ -102,12 +156,7 @@ impl GitRepositoryOps<'_> {
         {
             let mut spool = tempfile::NamedTempFile::new()
                 .map_err(|error| GitError(format!("failed to create diff spool: {error}")))?;
-            GitRepositoryOps(&repository).branch_diff_spool_at(
-                &branch,
-                100_000,
-                &target,
-                spool.as_file_mut(),
-            )?;
+            repository.branch_diff_spool_at(&branch, 100_000, &target, spool.as_file_mut())?;
             let document = ReviewDiffDocument::read(spool, true)?;
             if !document.is_empty() {
                 return Ok(DiffSource::Review(Arc::new(document)));
@@ -124,7 +173,7 @@ impl GitRepositoryOps<'_> {
                 }
                 return self.diff_source_with_content(file, &content.text().unwrap_or_default());
             }
-            return DiffSource::staged_only(self.0, file, &target, staged);
+            return DiffSource::staged_only(self, file, &target, staged);
         }
         let ranges = DiffFileContent::read_hunk_ranges(self.diff_spool(&target, false, 0)?)?;
         let highlight = self
@@ -137,14 +186,9 @@ impl GitRepositoryOps<'_> {
         )))
     }
 
-    pub fn commit_diff_lines(&self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
-        let source = self.commit_diff_source(reference)?;
-        source.window(self.0, 0, u32::MAX).map(|(_, lines)| lines)
-    }
-
-    pub(crate) fn commit_diff_source(&self, reference: &str) -> Result<DiffSource, GitError> {
-        let reference = GitRepositoryCmd(&self.0.0).revision(reference)?;
-        let mut command = GitCommand::command(&self.0.0);
+    fn commit_diff_source(&self, reference: &str) -> Result<DiffSource, GitError> {
+        let reference = GitRepositoryCmd(&self.0).revision(reference)?;
+        let mut command = GitCommand::command(&self.0);
         command.args([
             "show",
             "--no-ext-diff",
@@ -163,14 +207,9 @@ impl GitRepositoryOps<'_> {
         )?)))
     }
 
-    pub fn stash_diff_lines(&self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
-        let source = self.stash_diff_source(reference)?;
-        source.window(self.0, 0, u32::MAX).map(|(_, lines)| lines)
-    }
-
-    pub(crate) fn stash_diff_source(&self, reference: &str) -> Result<DiffSource, GitError> {
-        let reference = GitRepositoryCmd(&self.0.0).revision(reference)?;
-        let mut command = GitCommand::command(&self.0.0);
+    fn stash_diff_source(&self, reference: &str) -> Result<DiffSource, GitError> {
+        let reference = GitRepositoryCmd(&self.0).revision(reference)?;
+        let mut command = GitCommand::command(&self.0);
         command.args([
             "stash",
             "show",

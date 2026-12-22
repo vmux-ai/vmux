@@ -8,7 +8,7 @@ use vmux_path::PathIdentity;
 
 use super::job::RepositoryJob;
 use super::job_runner::{GitJob, GitJobRunning, RepositoryOutput, RetirementSet};
-use super::repository::GitRepository;
+use super::repository::{GitRepository, RepositoryExt, RepositorySummaryLoader};
 use super::runtime::{GitRuntime, GitTask};
 use crate::event::{GitOperationError, GitRepositorySnapshot};
 pub(super) use cache::Repositories;
@@ -90,11 +90,9 @@ fn request(
     let Some(task) = crate::GitRuntimeOps(&runtime).spawn(
         wake.as_deref().map(|wake| wake.0.clone()),
         move || {
-            crate::core::repository::GitRepositoryOps::discover_with_worktree(&path)
+            GitRepository::discover_with_worktree(&path)
                 .map(|(repository, is_worktree)| RepositoryDiscovery {
-                    source: SourceIdentity::capture(
-                        crate::core::repository::GitRepositoryOps(&repository).path(),
-                    ),
+                    source: SourceIdentity::capture(repository.path()),
                     repository,
                     is_worktree,
                 })
@@ -197,12 +195,7 @@ fn join(
                 selected = Some(read_entity);
                 break;
             }
-            if running
-                && read.source.path
-                    == PathIdentity::resolve(
-                        crate::core::repository::GitRepositoryOps(&discovery.repository).path(),
-                    )
-            {
+            if running && read.source.path == PathIdentity::resolve(discovery.repository.path()) {
                 waiting = true;
             }
         }
@@ -228,7 +221,7 @@ fn join(
             move || {
                 RepositoryOutput(
                     GitRepositorySnapshot::load_discovered_summary(
-                        crate::core::repository::GitRepositoryOps(&repository).path(),
+                        repository.path(),
                         &repository,
                         is_worktree,
                     )

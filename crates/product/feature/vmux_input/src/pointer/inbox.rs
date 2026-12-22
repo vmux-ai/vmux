@@ -41,11 +41,25 @@ impl PointerOrigin {
     }
 }
 
-pub struct PointerInboxHandle<'a>(pub &'a PointerInbox);
+pub(super) const POINTER_INBOX_CAPACITY: usize = 256;
 
-impl PointerInboxHandle<'_> {
-    pub fn set_native_enabled(&self, enabled: bool) {
-        let mut mailbox = self.0.0.lock().unwrap_or_else(|error| error.into_inner());
+pub trait PointerInboxPort {
+    fn set_native_enabled(&self, enabled: bool);
+
+    fn cancel(&self);
+
+    fn send(&self, input: PointerInput);
+
+    fn source(&self, native_window: isize) -> Option<Entity>;
+
+    fn position(&self, window: Entity) -> Option<Vec2>;
+
+    fn release_outside(&self, buttons: NativeMouseButtons);
+}
+
+impl PointerInboxPort for PointerInbox {
+    fn set_native_enabled(&self, enabled: bool) {
+        let mut mailbox = self.0.lock().unwrap_or_else(|error| error.into_inner());
         mailbox.native_enabled = enabled;
         if !enabled {
             mailbox.origins.clear();
@@ -54,17 +68,15 @@ impl PointerInboxHandle<'_> {
         }
     }
 
-    pub fn cancel(&self) {
-        let mut mailbox = self.0.0.lock().unwrap_or_else(|error| error.into_inner());
+    fn cancel(&self) {
+        let mut mailbox = self.0.lock().unwrap_or_else(|error| error.into_inner());
         mailbox.pending.clear();
         mailbox.reset = true;
     }
 
-    pub(super) const CAPACITY: usize = 256;
-
-    pub fn send(&self, input: PointerInput) {
-        let mut mailbox = self.0.0.lock().unwrap_or_else(|error| error.into_inner());
-        if mailbox.pending.len() == Self::CAPACITY {
+    fn send(&self, input: PointerInput) {
+        let mut mailbox = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        if mailbox.pending.len() == POINTER_INBOX_CAPACITY {
             if let Some(index) = mailbox.pending.iter().position(|sample| sample.motion) {
                 mailbox.pending.remove(index);
             } else {
@@ -75,8 +87,8 @@ impl PointerInboxHandle<'_> {
         mailbox.pending.push_back(input);
     }
 
-    pub fn source(&self, native_window: isize) -> Option<Entity> {
-        let mailbox = self.0.0.lock().unwrap_or_else(|error| error.into_inner());
+    fn source(&self, native_window: isize) -> Option<Entity> {
+        let mailbox = self.0.lock().unwrap_or_else(|error| error.into_inner());
         mailbox
             .origins
             .iter()
@@ -84,8 +96,8 @@ impl PointerInboxHandle<'_> {
             .map(|origin| origin.window)
     }
 
-    pub fn position(&self, window: Entity) -> Option<Vec2> {
-        let mailbox = self.0.0.lock().unwrap_or_else(|error| error.into_inner());
+    fn position(&self, window: Entity) -> Option<Vec2> {
+        let mailbox = self.0.lock().unwrap_or_else(|error| error.into_inner());
         for input in mailbox.pending.iter().rev() {
             if input.window == window && input.position_px.is_some() {
                 return input.position_px;
@@ -98,8 +110,8 @@ impl PointerInboxHandle<'_> {
             .and_then(|origin| origin.position)
     }
 
-    pub fn release_outside(&self, buttons: NativeMouseButtons) {
-        let mut mailbox = self.0.0.lock().unwrap_or_else(|error| error.into_inner());
+    fn release_outside(&self, buttons: NativeMouseButtons) {
+        let mut mailbox = self.0.lock().unwrap_or_else(|error| error.into_inner());
         let origins = mailbox.origins.clone();
         for origin in origins {
             let pending_held = mailbox
@@ -113,7 +125,7 @@ impl PointerInboxHandle<'_> {
             if !origin.held && !pending_held {
                 continue;
             }
-            if mailbox.pending.len() == Self::CAPACITY {
+            if mailbox.pending.len() == POINTER_INBOX_CAPACITY {
                 mailbox.pending.clear();
                 mailbox.reset = true;
             }
@@ -122,9 +134,15 @@ impl PointerInboxHandle<'_> {
                 .push_back(PointerInput::buttons(origin.window, buttons));
         }
     }
+}
 
-    pub(super) fn uses_native(&self, window: Entity) -> bool {
-        let mailbox = self.0.0.lock().unwrap_or_else(|error| error.into_inner());
+pub(super) trait PointerInboxQuery {
+    fn uses_native(&self, window: Entity) -> bool;
+}
+
+impl PointerInboxQuery for PointerInbox {
+    fn uses_native(&self, window: Entity) -> bool {
+        let mailbox = self.0.lock().unwrap_or_else(|error| error.into_inner());
         mailbox.native_enabled && mailbox.origins.iter().any(|origin| origin.window == window)
     }
 }

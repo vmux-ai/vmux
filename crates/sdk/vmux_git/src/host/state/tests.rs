@@ -4,7 +4,7 @@ use std::os::unix::fs::symlink;
 use super::*;
 use crate::event::{DiffKind, DiffLine};
 use crate::host::job_runner::GitJob;
-use crate::host::repository::test_repo;
+use crate::host::repository::{RepositorySummaryLoader, test_repo};
 use crate::host::watch::{GitWatch, GitWatchSubscription};
 use crate::state::GitCatalogProgress;
 
