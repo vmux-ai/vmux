@@ -1,0 +1,120 @@
+use std::ffi::c_void;
+use std::process::Command;
+
+use bevy::prelude::*;
+use bevy_cef::prelude::{Browsers, CefPlugin};
+
+use crate::platform::BrowserPlatform;
+use crate::win32_codec::{WindowsCefEnvironment, WindowsCefSwitches, WindowsPresentationPolicy};
+
+mod host_focus;
+mod presentation;
+
+const SM_REMOTESESSION: i32 = 0x1000;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(super) struct Win32Point {
+    pub(super) x: i32,
+    pub(super) y: i32,
+}
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    pub(super) fn GetActiveWindow() -> *mut c_void;
+    pub(super) fn GetForegroundWindow() -> *mut c_void;
+    pub(super) fn GetFocus() -> *mut c_void;
+    pub(super) fn SetFocus(hwnd: *mut c_void) -> *mut c_void;
+    pub(super) fn IsWindow(hwnd: *mut c_void) -> i32;
+    pub(super) fn GetDpiForWindow(hwnd: *mut c_void) -> u32;
+    pub(super) fn ScreenToClient(hwnd: *mut c_void, point: *mut Win32Point) -> i32;
+    fn GetSystemMetrics(index: i32) -> i32;
+    pub(super) fn SystemParametersInfoW(
+        ui_action: u32,
+        ui_param: u32,
+        pv_param: *mut c_void,
+        f_win_ini: u32,
+    ) -> i32;
+}
+
+pub(super) struct Win32EnvProbe;
+
+impl From<Win32EnvProbe> for WindowsCefEnvironment {
+    fn from(_probe: Win32EnvProbe) -> Self {
+        let disable_gpu_sandbox = std::env::var("VMUX_CEF_DISABLE_GPU_SANDBOX")
+            .ok()
+            .is_none_or(|value| !matches!(value.trim(), "0" | "false" | "FALSE"));
+        let force_software_osr = std::env::var("VMUX_CEF_SOFTWARE_OSR")
+            .ok()
+            .is_some_and(|value| matches!(value.trim(), "1" | "true" | "TRUE"));
+        let headless = std::env::var("VMUX_HEADLESS")
+            .ok()
+            .is_some_and(|value| matches!(value.trim(), "1" | "true" | "TRUE"));
+        let remote_desktop = unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 };
+        Self {
+            disable_gpu_sandbox,
+            force_software_osr,
+            remote_desktop,
+            headless,
+            d3d11_shared_texture_supported: !remote_desktop && !headless,
+        }
+    }
+}
+
+pub(crate) struct Host;
+
+impl BrowserPlatform for Host {
+    fn configure_cef_plugin(mut plugin: CefPlugin) -> CefPlugin {
+        let env = WindowsCefEnvironment::from(Win32EnvProbe);
+        let policy = WindowsPresentationPolicy::from(&env);
+        let additions = WindowsCefSwitches::from(policy);
+        for switch in additions.switches {
+            if !plugin.command_line_config.switches.contains(&switch) {
+                plugin.command_line_config.switches.push(switch);
+            }
+        }
+        for (key, value) in additions.switch_values {
+            if !plugin
+                .command_line_config
+                .switch_values
+                .iter()
+                .any(|(existing, _)| *existing == key)
+            {
+                plugin.command_line_config.switch_values.push((key, value));
+            }
+        }
+        plugin
+    }
+
+    fn install_host_focus(app: &mut App) {
+        app.add_plugins(host_focus::HostFocusPlatformPlugin);
+    }
+
+    fn install_page_backend(_app: &mut App) {}
+
+    fn windowed_view_matches_window(browsers: &Browsers, owner: Entity, _host: Entity) -> bool {
+        if !browsers.has_browser(owner) || browsers.is_windowed(&owner) != Some(true) {
+            return false;
+        }
+        let host_hwnd = unsafe { GetActiveWindow() };
+        host_hwnd.is_null() || unsafe { IsWindow(host_hwnd) != 0 }
+    }
+
+    fn supports_auth_modal() -> bool {
+        false
+    }
+
+    fn external_open_command(url: &str) -> Command {
+        let mut cmd = Command::new("rundll32.exe");
+        cmd.args(["url.dll,FileProtocolHandler", url]);
+        cmd
+    }
+}
+
+pub(crate) struct WindowsBrowserPlugin;
+
+impl Plugin for WindowsBrowserPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(presentation::PresentationPlatformPlugin);
+    }
+}
