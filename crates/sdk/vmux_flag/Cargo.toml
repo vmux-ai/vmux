@@ -1,0 +1,21 @@
+[package]
+name = "vmux_flag"
+description = "Pure Data-Oriented Bevy ECS feature flag evaluation, targeting, rollouts, and prerequisites"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bevy", "ecs", "feature-flags", "rollout", "vmux"]
+categories = ["config", "data-structures"]
+
+[dependencies]
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+serde = { workspace = true }
+sha2 = "0.10"
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
+
+[lints]
+workspace = true

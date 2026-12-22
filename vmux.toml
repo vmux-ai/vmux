@@ -293,6 +293,11 @@ dir = "crates/sdk/vmux_hotkey"
 tier = "sdk"
 in_sdk_closure = true
 
+[[publish.crates]]
+name = "vmux_flag"
+dir = "crates/sdk/vmux_flag"
+tier = "sdk"
+in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_job"
