@@ -11,7 +11,7 @@ use crate::webview::route::PageRoutes;
 
 pub use crate::platform::PlatformWebView;
 pub use builder::WryWebViewBuilder;
-pub use embed::{AssetReply, Assets, Embedding, LifecycleSink, LifecycleUpdate, Outbox, Wake};
+pub use embed::{AssetReply, Assets, Embedding, LifecycleSink, Outbox, Wake};
 pub(crate) use frame::InitialFrame;
 pub use plugin::{WryWebViewPlugin, WryWebViewSet};
 
