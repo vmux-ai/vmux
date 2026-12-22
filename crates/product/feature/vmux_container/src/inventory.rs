@@ -10,11 +10,11 @@ use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{JobWake, Revision, TaskPoll, UiIpcEventPlugin};
 use vmux_vm::{Container as DockerContainer, DockerClient, DockerPort, Settings};
 
-use crate::driver::inventory::Cache;
 use crate::event::{
     ContainerChangeOperationRequests, ContainerEntry, ContainerInspectRequest, ContainerPort,
 };
 use crate::host::{ContainerSet, EngineView, Observed};
+use crate::platform::{ContainerPlatform, Host};
 
 use self::control::InventoryControlPlugin;
 use self::logs::ContainerLogsPlugin;
@@ -202,7 +202,7 @@ fn begin(
         .map_or_else(Instant::now, |clock| clock.now());
     for (entity, settings, observed, revision, inventory, next, task) in &mut engines {
         let (Some(mut inventory), Some(next)) = (inventory, next) else {
-            let cache = Cache::new(settings);
+            let settings = settings.clone();
             let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
             commands.entity(entity).insert((
                 Inventory::default(),
@@ -211,7 +211,7 @@ fn begin(
                     revision: *revision,
                     origin: Origin::Cache,
                     task: IoTaskPool::get().spawn(async move {
-                        let result = cache.load();
+                        let result = Host::load_inventory_cache(&settings);
                         if let Some(wake) = wake {
                             wake.wake();
                         }
@@ -364,14 +364,14 @@ type PendingSaves<'w, 's> = Query<
 
 fn begin_save(engines: PendingSaves, wake: Option<Res<JobWake>>, mut commands: Commands) {
     for (entity, settings, pending) in &engines {
-        let cache = Cache::new(settings);
+        let settings = settings.clone();
         let containers = pending.0.clone();
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         commands
             .entity(entity)
             .remove::<PendingSave>()
             .insert(SaveTask(IoTaskPool::get().spawn(async move {
-                let result = cache.save(containers);
+                let result = Host::save_inventory_cache(&settings, containers);
                 if let Some(wake) = wake {
                     wake.wake();
                 }

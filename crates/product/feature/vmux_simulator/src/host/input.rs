@@ -3,7 +3,6 @@ use super::{
     ActiveSimulatorView, DevicePoints, HardwareButtonRequest, SimulatorClipboardRequest,
     SimulatorInputSet, SimulatorSoftwareKeyboardRequest, ViewSelector,
 };
-use crate::driver::hid::{HidBroker, HidBrokerIo, HidRequest};
 use crate::event::{
     SimulatorClipboardCopyRequest, SimulatorClipboardCutRequest, SimulatorClipboardOperation,
     SimulatorClipboardPasteRequest, SimulatorClipboardSelectAllRequest,
@@ -16,6 +15,7 @@ use bevy_ecs::prelude::*;
 pub(super) use clipboard::SimulatorClipboard;
 use clipboard::SimulatorClipboardInput;
 use control::SimulatorControlPlugin;
+pub(crate) use hid::{HidBroker, HidPrimitive, HidRequest};
 use keyboard::AxeKeyboardStep;
 pub(super) use keyboard::SimulatorKeyboard;
 use shortcut::SimulatorNativeKeyPlugin;
@@ -23,6 +23,7 @@ use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 mod clipboard;
 mod control;
+mod hid;
 mod keyboard;
 mod shortcut;
 
@@ -122,16 +123,16 @@ fn touch(
     let Some(point) = TouchPoint(touch).normalize((points.0, points.1)) else {
         return;
     };
-    let hid = HidBrokerIo(hid);
+    let mut requests = Vec::new();
     match touch.phase {
         SimulatorTouchPhase::Down => {
             if let Some(previous) = session.last {
-                hid.dispatch(HidRequest::up(previous));
+                requests.push(HidRequest::up(previous));
             }
             session.start = Some(point);
             session.last = Some(point);
             session.dragging = false;
-            hid.dispatch(HidRequest::down(point));
+            requests.push(HidRequest::down(point));
         }
         SimulatorTouchPhase::Move => {
             let Some(start) = session.start else {
@@ -143,7 +144,7 @@ fn touch(
             }
             session.last = Some(point);
             if session.dragging {
-                hid.dispatch(HidRequest::move_to(point));
+                requests.push(HidRequest::move_to(point));
             }
         }
         SimulatorTouchPhase::Up => {
@@ -154,13 +155,13 @@ fn touch(
                 session.focus = Some(point);
             }
             session.last = None;
-            hid.dispatch(HidRequest::up(point));
+            requests.push(HidRequest::up(point));
             session.dragging = false;
         }
         SimulatorTouchPhase::Cancel => {
             session.start = None;
             if let Some(last) = session.last.take() {
-                hid.dispatch(HidRequest::up(last));
+                requests.push(HidRequest::up(last));
             }
             session.last = None;
             session.dragging = false;
@@ -170,7 +171,12 @@ fn touch(
             session.last = None;
             session.focus = Some(point);
             session.dragging = false;
-            hid.dispatch(HidRequest::tap(point));
+            requests.push(HidRequest::tap(point));
+        }
+    }
+    for request in requests {
+        if hid.sender.send(request).is_err() {
+            tracing::error!("simulator input worker stopped");
         }
     }
 }
@@ -333,7 +339,9 @@ fn send_clipboard_requests(
         if request.input == SimulatorClipboardInput::SelectAll
             && let Some(point) = touch.focus
         {
-            HidBrokerIo(hid).dispatch(HidRequest::triple_tap(point));
+            if hid.sender.send(HidRequest::triple_tap(point)).is_err() {
+                tracing::error!("simulator input worker stopped");
+            }
             continue;
         }
         if clipboard.sender.send(request.input).is_err() {

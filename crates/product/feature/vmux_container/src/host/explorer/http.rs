@@ -6,11 +6,11 @@ use vmux_ecs::{
     JobWake, TaskPoll, UiEvent, UiIpcEventPlugin, UiState, UiStatePlugin, UiStateWrite,
 };
 
-use crate::driver::explorer::{ExplorerDriver, RawHttpOutput};
 use crate::explorer::{
     HttpExplorerDraftRequest, HttpExplorerSendRequest, HttpExplorerTabRequest, HttpExplorerUiState,
     HttpHistoryRow, HttpRequestTab, HttpResponseTab,
 };
+use crate::platform::{ExplorerPlatform, Host, RawHttpOutput};
 
 use super::ExplorerSet;
 
@@ -172,7 +172,7 @@ fn on_send(
     }
     let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     let task = bevy_tasks::IoTaskPool::get().spawn(async move {
-        let result = ExplorerDriver::send_http(
+        let result = Host::send_http(
             &payload.method,
             &payload.url,
             &payload.headers_text,

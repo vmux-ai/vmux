@@ -5,9 +5,9 @@ use super::super::{
     SimulatorControlResponse, SimulatorKeyPressRequest, SimulatorSwipeRequest, SimulatorTapRequest,
     SimulatorTypeTextRequest, ViewSelector,
 };
+use super::hid::{HidBroker, HidRequest};
 use super::keyboard::{AxeKeyboardStep, SimulatorKeyboard};
 use super::{ControlInputSet, SimulatorInputRequest};
-use crate::driver::hid::{HidBroker, HidBrokerIo, HidRequest};
 use crate::event::HardwareButton;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -102,8 +102,13 @@ fn handle_tap_requests(
         };
         let result = match (DeviceCoordinates::from_components(points, pixels), hid) {
             (Ok(coordinates), Some(hid)) => {
-                HidBrokerIo(hid)
-                    .dispatch(HidRequest::tap(coordinates.point((request.x, request.y))));
+                if hid
+                    .sender
+                    .send(HidRequest::tap(coordinates.point((request.x, request.y))))
+                    .is_err()
+                {
+                    tracing::error!("simulator input worker stopped");
+                }
                 Ok(format!(
                     "tapped simulator at ({}, {})",
                     request.x, request.y
@@ -142,7 +147,13 @@ fn handle_swipe_requests(
             (Ok(coordinates), Some(hid)) => {
                 let from = coordinates.point((request.start_x, request.start_y));
                 let to = coordinates.point((request.end_x, request.end_y));
-                HidBrokerIo(hid).dispatch(HidRequest::swipe(from, to, request.duration_ms));
+                if hid
+                    .sender
+                    .send(HidRequest::swipe(from, to, request.duration_ms))
+                    .is_err()
+                {
+                    tracing::error!("simulator input worker stopped");
+                }
                 Ok(format!(
                     "swiped simulator from ({}, {}) to ({}, {})",
                     request.start_x, request.start_y, request.end_x, request.end_y

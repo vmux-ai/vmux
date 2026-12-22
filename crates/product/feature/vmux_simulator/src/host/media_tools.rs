@@ -14,7 +14,7 @@ use super::{
     ActiveSimulatorView, Axe, SimulatorControlResponse, SimulatorDevice, SimulatorToolHandleSet,
     ViewSelector,
 };
-use crate::driver::media::SimulatorMediaDriver;
+use crate::platform::{Host, SimulatorMediaPlatform};
 
 pub(super) struct SimulatorMediaToolsPlugin;
 
@@ -198,7 +198,7 @@ fn handle_record_tool(
                     continue;
                 }
             };
-            let result = SimulatorMediaDriver::start_recording(&device.udid, &path).map(|child| {
+            let result = Host::start_recording(&device.udid, &path).map(|child| {
                 let saved = path.to_string_lossy().into_owned();
                 let handle = Arc::new(Mutex::new(Some(child)));
                 started_this_tick.insert(entity, (saved.clone(), Arc::clone(&handle)));
@@ -226,10 +226,8 @@ fn handle_record_tool(
                 request_id: request.request_id,
                 task: IoTaskPool::get().spawn(async move {
                     let result = match child {
-                        Some(mut child) => SimulatorMediaDriver::stop_recording(&mut child)
-                            .and_then(|()| {
-                                SimulatorMediaDriver::verify_output(&PathBuf::from(&saved))
-                            })
+                        Some(mut child) => Host::stop_recording(&mut child)
+                            .and_then(|()| Host::verify_output(&PathBuf::from(&saved)))
                             .map(|()| format!("recording saved: {saved}")),
                         None => Err("simulator recording handle already closed".to_string()),
                     };
@@ -303,14 +301,12 @@ fn handle_visual_diff_tool(
             request_id: request.request_id,
             task: IoTaskPool::get().spawn(async move {
                 let result = (|| {
-                    let baseline = SimulatorMediaDriver::read_bytes(&baseline_path)?;
+                    let baseline = Host::read_bytes(&baseline_path)?;
                     let current_bytes = if let Some(path) = current_path {
-                        SimulatorMediaDriver::read_bytes(&path)?
+                        Host::read_bytes(&path)?
                     } else if let Some((device, axe)) = capture {
                         let temp = MediaPathGenerator::temp_file("diff-current", "png");
-                        let captured = crate::driver::device::SimulatorDeviceDriver::screenshot(
-                            &device, &axe, &temp,
-                        );
+                        let captured = Host::screenshot(&device, &axe, &temp);
                         let _ = std::fs::remove_file(&temp);
                         captured?
                     } else {
@@ -324,7 +320,7 @@ fn handle_visual_diff_tool(
                     .compare()?;
                     let diff_path =
                         diff_output.unwrap_or_else(|| MediaPathGenerator::temp_file("diff", "png"));
-                    SimulatorMediaDriver::write_bytes(&diff_path, &outcome.diff_png)?;
+                    Host::write_bytes(&diff_path, &outcome.diff_png)?;
                     Ok(format!(
                         "diff {:.2}% ({}/{} px, {}x{}) saved to {}",
                         f64::from(outcome.diff_ratio_bps) / 100.0,
@@ -370,13 +366,8 @@ fn handle_console_logs_tool(
         commands.spawn(PendingMediaToolTask {
             request_id: request.request_id,
             task: IoTaskPool::get().spawn(async move {
-                let result = SimulatorMediaDriver::read_console_logs(
-                    &udid,
-                    seconds,
-                    filter.as_deref(),
-                    limit,
-                )
-                .map(|lines| lines.join("\n"));
+                let result = Host::read_console_logs(&udid, seconds, filter.as_deref(), limit)
+                    .map(|lines| lines.join("\n"));
                 if let Some(wake) = wake {
                     wake.wake();
                 }
@@ -414,7 +405,7 @@ fn handle_ui_config_tool(
                 let mut applied = Vec::new();
                 let mut err = None;
                 if let Some(appearance) = appearance {
-                    match SimulatorMediaDriver::set_appearance(&udid, &appearance) {
+                    match Host::set_appearance(&udid, &appearance) {
                         Ok(()) => applied.push(format!("appearance={appearance}")),
                         Err(message) => err = Some(message),
                     }
@@ -422,7 +413,7 @@ fn handle_ui_config_tool(
                 if err.is_none()
                     && let Some(content_size) = content_size
                 {
-                    match SimulatorMediaDriver::set_content_size(&udid, &content_size) {
+                    match Host::set_content_size(&udid, &content_size) {
                         Ok(()) => applied.push(format!("content_size={content_size}")),
                         Err(message) => err = Some(message),
                     }

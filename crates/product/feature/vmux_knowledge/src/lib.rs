@@ -1,6 +1,4 @@
 #[cfg(feature = "host")]
-pub use driver::{KnowledgeVault, RawNote, RawSnapshot, VaultIo};
-#[cfg(feature = "host")]
 pub use graph::{
     KnowledgeBacklink, KnowledgeBrokenLink, KnowledgeGraph, KnowledgeGraphPlugin, KnowledgeIndex,
     KnowledgeReady, KnowledgeResolvedLink, KnowledgeSearchHit, LiveKnowledge, MaterializeKnowledge,
@@ -17,6 +15,8 @@ pub use rename::{
     PrepareKnowledgeRename,
 };
 #[cfg(feature = "host")]
+pub use storage::{KnowledgeVault, RawNote, RawSnapshot, VaultIo};
+#[cfg(feature = "host")]
 pub use tool::KnowledgeToolPlugin;
 pub use vmux_api::knowledge::{KnowledgeProperty, KnowledgePropertyKind, KnowledgeReference};
 pub use vmux_markdown::{DocumentLink, LinkSyntax};
@@ -25,13 +25,13 @@ pub use vmux_markdown::{DocumentLink, LinkSyntax};
 pub struct Feature;
 
 #[cfg(feature = "host")]
-mod driver;
-#[cfg(feature = "host")]
 mod host;
 mod markdown;
 pub mod outline;
 #[cfg(feature = "host")]
 mod platform;
+#[cfg(feature = "host")]
+mod storage;
 #[cfg(feature = "host")]
 mod tool;
 

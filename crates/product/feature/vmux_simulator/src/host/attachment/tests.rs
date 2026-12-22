@@ -1,4 +1,5 @@
 use super::*;
+use crate::platform::{Host, SimulatorMediaPlatform};
 use bevy_tasks::TaskPoolBuilder;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -189,10 +190,8 @@ done
             version: None,
         };
         std::thread::scope(|threads| {
-            let first = threads
-                .spawn(|| crate::driver::device::SimulatorDeviceDriver::pixel_size(&device, &axe));
-            let second = threads
-                .spawn(|| crate::driver::device::SimulatorDeviceDriver::pixel_size(&device, &axe));
+            let first = threads.spawn(|| Host::pixel_size(&device, &axe));
+            let second = threads.spawn(|| Host::pixel_size(&device, &axe));
             let deadline = Instant::now() + Duration::from_secs(15);
             let mut ready = false;
             while Instant::now() < deadline {
