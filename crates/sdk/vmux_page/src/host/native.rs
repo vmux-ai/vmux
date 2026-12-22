@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use bevy_ecs::prelude::{Entity, NonSendMut};
+use bevy_ecs::prelude::{Entity, NonSendMut, Res};
 use bevy_ecs::system::SystemParam;
 use bevy_winit::{EventLoopProxy, WINIT_WINDOWS, WinitUserEvent};
 use crossbeam_channel::{Receiver, Sender};
@@ -83,6 +83,7 @@ impl From<PageAppearance> for Appearance {
 pub(super) struct NativePages<'w> {
     pub(super) renderer: NonSendMut<'w, NativeRenderer>,
     pub(super) views: NonSendMut<'w, WryWebViews>,
+    pub(super) runtime: Res<'w, vmux_task::TokioRuntime>,
 }
 
 impl NativePages<'_> {
@@ -140,7 +141,7 @@ impl NativePages<'_> {
                 appearance: native_appearance,
                 interactive,
             }
-            .build(&**window)
+            .build_with_runtime(&**window, self.runtime.clone())
             .map_err(|error| error.to_string())
         })?;
         let _ = webview

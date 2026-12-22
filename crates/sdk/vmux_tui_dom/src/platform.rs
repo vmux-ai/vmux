@@ -17,8 +17,12 @@ use crate::terminal::{TerminalError, TerminalOptions};
 
 #[cfg(not(unix))]
 pub(crate) use other::Host;
+#[cfg(all(not(unix), feature = "dom"))]
+pub(crate) use other::TerminalRestore;
 #[cfg(unix)]
 pub(crate) use unix::Host;
+#[cfg(all(unix, feature = "dom"))]
+pub(crate) use unix::TerminalRestore;
 
 #[cfg(not(unix))]
 mod other;
@@ -26,7 +30,12 @@ mod other;
 mod unix;
 
 #[cfg(feature = "dom")]
-pub(crate) type OpenedTerminal = (AsyncChannel<TuiTerminalInput>, Arc<AtomicBool>, (u16, u16));
+pub(crate) type OpenedTerminal = (
+    AsyncChannel<TuiTerminalInput>,
+    Arc<AtomicBool>,
+    (u16, u16),
+    Arc<TerminalRestore>,
+);
 
 pub(crate) trait TuiDomPlatform {
     #[cfg(feature = "theme")]
@@ -39,5 +48,5 @@ pub(crate) trait TuiDomPlatform {
     ) -> Result<OpenedTerminal, TerminalError>;
 
     #[cfg(feature = "dom")]
-    fn restore_terminal();
+    fn restore_terminal(restore: &TerminalRestore);
 }

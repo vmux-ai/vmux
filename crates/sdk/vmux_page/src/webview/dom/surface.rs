@@ -1,7 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
-use std::sync::OnceLock;
 
 use vmux_api::BinEvent;
 use vmux_ui::hooks::EventListenerError;
@@ -118,11 +117,6 @@ pub(super) struct SurfaceHost {
 }
 
 impl SurfaceHost {
-    pub(super) fn reactor() -> &'static tokio::runtime::Handle {
-        static REACTOR: OnceLock<vmux_task::TokioRuntime> = OnceLock::new();
-        &REACTOR.get_or_init(vmux_task::TokioRuntime::new).handle
-    }
-
     pub(super) fn deliver(
         self: &Rc<Self>,
         reactor: &tokio::runtime::Handle,
@@ -204,6 +198,20 @@ impl SurfaceHost {
 
     fn request(&self, request: DomRequest) {
         self.requests.push(request);
+    }
+
+    fn wait_dismiss(measurement: Measurement, requests: RequestQueue) -> DismissAnswer {
+        let guard = WatchCancelGuard {
+            token: measurement.token(),
+            requests,
+            completed: false,
+        };
+        Box::pin(async move {
+            let mut guard = guard;
+            let result = measurement.await;
+            guard.completed = true;
+            matches!(result, Ok([flag, ..]) if flag > 0.5)
+        })
     }
 }
 
@@ -444,7 +452,7 @@ impl PageHost for SurfaceHost {
         self.request(DomRequest::WatchWindowDismiss {
             token: measurement.token(),
         });
-        WatchCancelGuard::wait(measurement, self.requests.clone())
+        Self::wait_dismiss(measurement, self.requests.clone())
     }
 
     fn watch_outside_dismiss(
@@ -458,7 +466,7 @@ impl PageHost for SurfaceHost {
             element: element_id.to_string(),
             open_attribute: open_attribute.map(str::to_string),
         });
-        WatchCancelGuard::wait(measurement, self.requests.clone())
+        Self::wait_dismiss(measurement, self.requests.clone())
     }
 
     fn watch_dropdown_dismiss(&self, popup_id: &str, activation: u64) -> DismissAnswer {
@@ -468,7 +476,7 @@ impl PageHost for SurfaceHost {
             element: popup_id.to_string(),
             activation,
         });
-        WatchCancelGuard::wait(measurement, self.requests.clone())
+        Self::wait_dismiss(measurement, self.requests.clone())
     }
 }
 
@@ -476,22 +484,6 @@ struct WatchCancelGuard {
     token: u64,
     requests: RequestQueue,
     completed: bool,
-}
-
-impl WatchCancelGuard {
-    fn wait(measurement: Measurement, requests: RequestQueue) -> DismissAnswer {
-        let guard = Self {
-            token: measurement.token(),
-            requests,
-            completed: false,
-        };
-        Box::pin(async move {
-            let mut guard = guard;
-            let result = measurement.await;
-            guard.completed = true;
-            matches!(result, Ok([flag, ..]) if flag > 0.5)
-        })
-    }
 }
 
 impl Drop for WatchCancelGuard {

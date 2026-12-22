@@ -4,9 +4,8 @@ use std::sync::{
 };
 
 use bevy_app::{App, Plugin, Startup};
-use bevy_asset::io::embedded::EmbeddedAssetRegistry;
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Message, On, Query, ResMut, With,
+    Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Message, On, Query, With,
 };
 use bevy_ecs::system::SystemParam;
 pub use vmux_api::PageReady;
@@ -31,8 +30,8 @@ pub use manifest::{
 pub use route::{PageRoute, PageRoutePlugin};
 
 use crate::KeyboardOwner;
-use crate::platform::{Host, PageAssetsPlatform};
 
+mod assets;
 mod history;
 mod hosted_ui;
 mod manifest;
@@ -192,21 +191,22 @@ fn mark_webview_ready(trigger: On<UiPageReady>, mut commands: Commands) {
     commands.entity(trigger.event().page).insert(PageReady {});
 }
 
-fn embed_static_assets(
-    manifests: Query<&PageManifest>,
-    registry: Option<ResMut<EmbeddedAssetRegistry>>,
-) {
-    let Some(mut reg) = registry else {
+fn embed_static_assets(manifests: Query<&PageManifest>, mut embedder: assets::PageAssetEmbedder) {
+    let Some(mut reg) = embedder.registry.take() else {
         return;
     };
-    let resources_dir = Host::current_resources();
+    let resources_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| assets::PageAssetEmbedder::resources_from_exe(&exe));
     for manifest in &manifests {
-        let bundle_root = Host::page_root(manifest, resources_dir.as_deref());
+        let bundle_root = assets::PageAssetEmbedder::page_root(manifest, resources_dir.as_deref());
         if !bundle_root.is_dir() {
             tracing::warn!("PagePlugin: skip {:?}: not a directory", bundle_root);
             continue;
         }
-        if let Err(e) = Host::embed_page_assets(&mut reg, manifest, &bundle_root) {
+        if let Err(e) =
+            assets::PageAssetEmbedder::embed_page_assets(&mut reg, manifest, &bundle_root)
+        {
             tracing::error!("PagePlugin: failed to embed {:?}: {e}", bundle_root);
         }
     }

@@ -8,7 +8,7 @@ use vmux_ecs::channel::AsyncChannel;
 pub use crate::parser::InputParser;
 
 use crate::input::TuiTerminalInput;
-use crate::platform::{Host, TuiDomPlatform};
+use crate::platform::{Host, TerminalRestore, TuiDomPlatform};
 use crate::style::ColorProfile;
 
 #[derive(Debug)]
@@ -56,16 +56,18 @@ pub struct TerminalDriver {
     inputs: AsyncChannel<TuiTerminalInput>,
     stop: Arc<AtomicBool>,
     initial_size: (u16, u16),
+    restore: Arc<TerminalRestore>,
 }
 
 impl TerminalDriver {
     pub fn open(options: TerminalOptions, wake: Waker) -> Result<Self, TerminalError> {
-        let (inputs, stop, initial_size) = Host::open_terminal(options, wake)?;
+        let (inputs, stop, initial_size, restore) = Host::open_terminal(options, wake)?;
         Ok(Self {
             options,
             inputs,
             stop,
             initial_size,
+            restore,
         })
     }
 
@@ -94,6 +96,6 @@ impl TerminalDriver {
 impl Drop for TerminalDriver {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        Host::restore_terminal();
+        Host::restore_terminal(&self.restore);
     }
 }
