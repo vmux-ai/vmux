@@ -105,43 +105,23 @@ fn platform_purity_rejects_cross_platform_services_and_accepts_genuine_os_shims(
     for (label, source) in [
         (
             "axum",
-            r#"
-            use axum::Router;
-            pub(crate) fn router() -> Router { Router::new() }
-            "#,
+            "use axum::Router; pub(crate) fn router() -> Router { Router::new() }",
         ),
         (
             "quinn",
-            r#"
-            #[cfg(unix)]
-            use quinn::Endpoint;
-            #[cfg(unix)]
-            pub(crate) fn make() -> Option<Endpoint> { None }
-            "#,
+            "#[cfg(unix)] use quinn::Endpoint; #[cfg(unix)] pub(crate) fn make() -> Option<Endpoint> { None }",
         ),
         (
             "rusqlite",
-            r#"
-            use rusqlite::Connection;
-            pub(crate) fn open() -> Result<Connection, rusqlite::Error> {
-                Connection::open_in_memory()
-            }
-            "#,
+            "use rusqlite::Connection; pub(crate) fn open() -> Result<Connection, rusqlite::Error> { Connection::open_in_memory() }",
         ),
         (
             "reqwest",
-            r#"
-            pub(crate) fn client() -> reqwest::Client {
-                reqwest::Client::new()
-            }
-            "#,
+            "pub(crate) fn client() -> reqwest::Client { reqwest::Client::new() }",
         ),
         (
             "hyper",
-            r#"
-            use hyper::body::Incoming;
-            pub(crate) fn inspect(_body: Incoming) {}
-            "#,
+            "use hyper::body::Incoming; pub(crate) fn inspect(_body: Incoming) {}",
         ),
     ] {
         let file = syn::parse_file(source).expect("parse forbidden io fixture");
@@ -155,46 +135,23 @@ fn platform_purity_rejects_cross_platform_services_and_accepts_genuine_os_shims(
     for (label, source) in [
         (
             "router",
-            r#"
-            #[cfg(target_os = "macos")]
-            mod macos;
-            #[cfg(not(target_os = "macos"))]
-            mod fallback;
-            "#,
+            r#"#[cfg(target_os = "macos")] mod macos; #[cfg(not(target_os = "macos"))] mod fallback;"#,
         ),
         (
             "libc_ffi",
-            r#"
-            use std::os::unix::io::AsRawFd;
-            pub(crate) fn fd_of(f: &std::fs::File) -> i32 {
-                let _ = libc::O_CLOEXEC;
-                f.as_raw_fd()
-            }
-            "#,
+            "use std::os::unix::io::AsRawFd; pub(crate) fn fd_of(f: &std::fs::File) -> i32 { let _ = libc::O_CLOEXEC; f.as_raw_fd() }",
         ),
         (
             "extern_c",
-            r#"
-            unsafe extern "C" {
-                fn custom_native_hook();
-            }
-            "#,
+            r#"unsafe extern "C" { fn custom_native_hook(); }"#,
         ),
         (
             "objc2",
-            r#"
-            use objc2::runtime::AnyObject;
-            pub(crate) fn touch(_obj: *mut AnyObject) {}
-            "#,
+            "use objc2::runtime::AnyObject; pub(crate) fn touch(_obj: *mut AnyObject) {}",
         ),
         (
             "win32_handle",
-            r#"
-            use raw_window_handle::RawWindowHandle;
-            pub(crate) fn inspect(handle: RawWindowHandle) -> bool {
-                matches!(handle, RawWindowHandle::Win32(_))
-            }
-            "#,
+            "use raw_window_handle::RawWindowHandle; pub(crate) fn inspect(handle: RawWindowHandle) -> bool { matches!(handle, RawWindowHandle::Win32(_)) }",
         ),
     ] {
         let file = syn::parse_file(source).expect("parse valid platform fixture");
@@ -276,13 +233,75 @@ fn platform_purity_ratchet_allows_shrinking_and_rejects_growth() {
         ("crates/a/src/platform/fallback.rs", true),
         ("crates/a/src/platform/other.rs", true),
         ("crates/a/src/platform/clipboard/linux.rs", true),
+        ("crates/a/src/platform/macos/embedder.rs", true),
+        ("crates/a/src/platform/macos/nested/deep.rs", true),
+        ("crates/a/src/platform/unix/bounded.rs", true),
+        ("crates/a/src/platform/windows/hook.rs", true),
+        ("crates/a/src/platform/ios/capture.rs", true),
+        ("crates/a/src/platform/android/bridge.rs", true),
         ("crates/a/src/platform.rs", false),
         ("crates/a/src/platform/fs.rs", false),
+        ("crates/a/src/platform/foo.rs", false),
         ("crates/a/src/platform/explorer.rs", false),
-        ("crates/a/src/platform/macos/embedder.rs", false),
+        ("crates/a/src/platform/foo/bar.rs", false),
     ] {
-        assert_eq!(is_os_target_leaf_path(Path::new(path)), expected, "{path}");
+        assert_eq!(is_os_target_path(Path::new(path)), expected, "{path}");
     }
+}
+
+#[test]
+fn platform_purity_propagates_os_gating_to_nested_os_modules() {
+    let entries = [
+        (
+            "crates/a/src/platform.rs",
+            r#"#[cfg(target_os = "macos")] mod macos; #[cfg(target_os = "linux")] mod custom_linux; mod foo;"#,
+        ),
+        (
+            "crates/a/src/platform/macos/embedder.rs",
+            "pub(crate) struct Embedder;",
+        ),
+        (
+            "crates/a/src/platform/custom_linux/helper.rs",
+            "pub(crate) struct Helper;",
+        ),
+        (
+            "crates/a/src/platform/unix/worker.rs",
+            "pub(crate) struct Worker;",
+        ),
+        (
+            "crates/a/src/platform/foo.rs",
+            "pub(crate) struct CrossPlatform;",
+        ),
+        (
+            "crates/a/src/platform/macos/bad_io.rs",
+            "pub(crate) fn client() -> reqwest::Client { reqwest::Client::new() }",
+        ),
+    ];
+    let files: BTreeMap<String, File> = entries
+        .into_iter()
+        .map(|(path, src)| (path.to_string(), syn::parse_file(src).expect(path)))
+        .collect();
+
+    let counts = collect_platform_purity_from_files(&files);
+    assert_eq!(
+        counts,
+        BTreeMap::from([
+            (
+                (
+                    "crates/a/src/platform/foo.rs".to_string(),
+                    PlatformPurityKind::MissingOsMarker,
+                ),
+                1,
+            ),
+            (
+                (
+                    "crates/a/src/platform/macos/bad_io.rs".to_string(),
+                    PlatformPurityKind::ForbiddenIo,
+                ),
+                2,
+            ),
+        ])
+    );
 }
 
 fn collect_workspace_platform_purity(root: &Path) -> BTreeMap<(String, PlatformPurityKind), usize> {
@@ -297,9 +316,15 @@ fn collect_workspace_platform_purity(root: &Path) -> BTreeMap<(String, PlatformP
         }
     });
 
-    let os_gated_stubs = collect_os_gated_stub_paths(&parsed_files);
+    collect_platform_purity_from_files(&parsed_files)
+}
+
+fn collect_platform_purity_from_files(
+    parsed_files: &BTreeMap<String, File>,
+) -> BTreeMap<(String, PlatformPurityKind), usize> {
+    let os_gated_stubs = collect_os_gated_stub_paths(parsed_files);
     let mut counts = BTreeMap::new();
-    for (rel, file) in &parsed_files {
+    for (rel, file) in parsed_files {
         let analysis = analyze_platform_file(file);
         if analysis.forbidden_io_count > 0 {
             counts.insert(
@@ -309,7 +334,7 @@ fn collect_workspace_platform_purity(root: &Path) -> BTreeMap<(String, PlatformP
         }
         if !analysis.has_os_marker
             && !os_gated_stubs.contains(rel)
-            && !is_os_target_leaf_path(Path::new(rel))
+            && !is_os_target_path(Path::new(rel))
         {
             counts.insert((rel.clone(), PlatformPurityKind::MissingOsMarker), 1);
         }
@@ -317,7 +342,7 @@ fn collect_workspace_platform_purity(root: &Path) -> BTreeMap<(String, PlatformP
     counts
 }
 
-fn is_os_target_leaf_path(rel: &Path) -> bool {
+fn is_os_target_path(rel: &Path) -> bool {
     let mut components = rel.components().filter_map(|c| c.as_os_str().to_str());
     let mut in_platform_dir = false;
     while let Some(part) = components.next() {
@@ -329,20 +354,21 @@ fn is_os_target_leaf_path(rel: &Path) -> bool {
     if !in_platform_dir {
         return false;
     }
-    matches!(
-        rel.file_name().and_then(|name| name.to_str()),
-        Some(
-            "macos.rs"
-                | "linux.rs"
-                | "windows.rs"
-                | "unix.rs"
-                | "posix.rs"
-                | "ios.rs"
-                | "android.rs"
-                | "fallback.rs"
-                | "other.rs"
+    components.any(|segment| {
+        let stem = segment.strip_suffix(".rs").unwrap_or(segment);
+        matches!(
+            stem,
+            "macos"
+                | "linux"
+                | "windows"
+                | "unix"
+                | "posix"
+                | "ios"
+                | "android"
+                | "fallback"
+                | "other"
         )
-    )
+    })
 }
 
 fn collect_os_gated_stub_paths(files: &BTreeMap<String, File>) -> BTreeSet<String> {
@@ -358,12 +384,8 @@ fn collect_os_gated_stub_paths(files: &BTreeMap<String, File>) -> BTreeSet<Strin
             if module.content.is_some() {
                 continue;
             }
-            let name = module.ident.to_string();
-            if !matches!(name.as_str(), "fallback" | "other") {
-                continue;
-            }
             if attrs_reference_os_cfg(&module.attrs) {
-                gated_prefixes.push(format!("{parent_dir}/{name}"));
+                gated_prefixes.push(format!("{parent_dir}/{}", module.ident));
             }
         }
     }

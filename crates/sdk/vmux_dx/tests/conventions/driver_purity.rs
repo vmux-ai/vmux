@@ -26,65 +26,55 @@ struct PureDriverHelper {
 fn driver_files_do_not_grow_beyond_merge_base() {
     let root = Workspace::current().0;
     let crates_dir = root.join("crates");
-    let Some(base_files) = load_base_driver_files(&root) else {
-        return;
-    };
     let mut current_files = BTreeSet::new();
     walk_driver_sources(&crates_dir, &root, &mut |rel_path, _| {
         current_files.insert(rel_path.to_string_lossy().replace('\\', "/"));
     });
-    let added = evaluate_driver_file_ratchet(&current_files, &base_files);
+    let violations = evaluate_zero_driver_files(&current_files);
     assert!(
-        added.is_empty(),
-        "do not add new src/driver.rs or src/driver/* files; wrap external handles in thin ECS Resource/Component types mutated by private systems (reserve platform/ or ffi/ strictly for foreign C/ObjC/C++ ABI shims):\n{}",
-        added.join("\n")
+        violations.is_empty(),
+        "src/driver.rs and src/driver/* files are permanently banned (0-driver invariant); wrap external handles in thin ECS Resource/Component types mutated by private systems (reserve platform/ or ffi/ strictly for foreign C/ObjC/C++ ABI shims):\n{}",
+        violations.join("\n")
     );
 }
 
 #[test]
-fn driver_file_ratchet_rejects_new_driver_files_and_allows_deletions() {
-    let base: BTreeSet<String> = [
-        "crates/sdk/demo/src/driver.rs".to_string(),
-        "crates/sdk/demo/src/driver/io.rs".to_string(),
-    ]
-    .into_iter()
-    .collect();
-    let shrunk: BTreeSet<String> = ["crates/sdk/demo/src/driver.rs".to_string()]
-        .into_iter()
-        .collect();
-    assert!(evaluate_driver_file_ratchet(&shrunk, &base).is_empty());
-    assert!(evaluate_driver_file_ratchet(&BTreeSet::new(), &base).is_empty());
+fn driver_file_lock_rejects_any_driver_file() {
+    assert!(evaluate_zero_driver_files(&BTreeSet::new()).is_empty());
 
-    let grown: BTreeSet<String> = [
-        "crates/sdk/demo/src/driver.rs".to_string(),
-        "crates/sdk/demo/src/driver/io.rs".to_string(),
-        "crates/sdk/demo/src/driver/new_wrapper.rs".to_string(),
-    ]
-    .into_iter()
-    .collect();
-    assert_eq!(
-        evaluate_driver_file_ratchet(&grown, &base),
-        vec!["crates/sdk/demo/src/driver/new_wrapper.rs".to_string()]
-    );
-
-    let replaced: BTreeSet<String> = [
-        "crates/sdk/demo/src/driver.rs".to_string(),
-        "crates/sdk/demo/src/driver/renamed.rs".to_string(),
-    ]
-    .into_iter()
-    .collect();
-    assert_eq!(
-        evaluate_driver_file_ratchet(&replaced, &base),
-        vec!["crates/sdk/demo/src/driver/renamed.rs".to_string()]
-    );
-
-    let revived: BTreeSet<String> = ["crates/sdk/demo/src/driver.rs".to_string()]
+    let single: BTreeSet<String> = ["crates/sdk/demo/src/driver.rs".to_string()]
         .into_iter()
         .collect();
     assert_eq!(
-        evaluate_driver_file_ratchet(&revived, &BTreeSet::new()),
+        evaluate_zero_driver_files(&single),
         vec!["crates/sdk/demo/src/driver.rs".to_string()]
     );
+
+    let nested: BTreeSet<String> = [
+        "crates/sdk/demo/src/driver.rs".to_string(),
+        "crates/sdk/demo/src/driver/io.rs".to_string(),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(
+        evaluate_zero_driver_files(&nested),
+        vec![
+            "crates/sdk/demo/src/driver.rs".to_string(),
+            "crates/sdk/demo/src/driver/io.rs".to_string(),
+        ]
+    );
+
+    for (path, expected) in [
+        ("crates/sdk/demo/src/driver.rs", true),
+        ("crates/sdk/demo/src/driver/io.rs", true),
+        ("crates/sdk/demo/src/driver/sub/net.rs", true),
+        ("crates/product/feature/x/src/foo/driver.rs", true),
+        ("crates/product/feature/x/src/foo/driver/bar.rs", true),
+        ("crates/sdk/demo/src/platform/macos.rs", false),
+        ("crates/sdk/demo/src/driver_config.rs", false),
+    ] {
+        assert_eq!(is_driver_path(Path::new(path)), expected, "{path}");
+    }
 }
 
 #[test]
@@ -556,57 +546,8 @@ fn walk_driver_sources(dir: &Path, root: &Path, visit_file: &mut impl FnMut(&Pat
     }
 }
 
-fn evaluate_driver_file_ratchet(
-    current: &BTreeSet<String>,
-    base: &BTreeSet<String>,
-) -> Vec<String> {
-    current.difference(base).cloned().collect()
-}
-
-fn load_base_driver_files(root: &Path) -> Option<BTreeSet<String>> {
-    let base_ref = Command::new("git")
-        .args(["merge-base", "origin/main", "HEAD"])
-        .current_dir(root)
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| String::from("origin/main"));
-    let output = Command::new("git")
-        .args(["ls-tree", "-r", "--name-only", &base_ref, "crates/"])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let listing = String::from_utf8(output.stdout).ok()?;
-    let mut files = BTreeSet::new();
-    for line in listing.lines() {
-        let path = Path::new(line);
-        let name = path.file_name().and_then(|v| v.to_str()).unwrap_or("");
-        if path.extension().and_then(|v| v.to_str()) != Some("rs")
-            || name == "build.rs"
-            || name == "tests.rs"
-            || name.ends_with("_test.rs")
-            || name.ends_with("_tests.rs")
-        {
-            continue;
-        }
-        if path.components().any(|c| {
-            c.as_os_str()
-                .to_str()
-                .is_some_and(|n| matches!(n, "target" | "tests" | "benches" | "examples" | "lints"))
-        }) {
-            continue;
-        }
-        if is_driver_path(path) {
-            files.insert(line.to_string());
-        }
-    }
-    Some(files)
+fn evaluate_zero_driver_files(current: &BTreeSet<String>) -> Vec<String> {
+    current.iter().cloned().collect()
 }
 
 fn is_driver_path(rel: &Path) -> bool {
