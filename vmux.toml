@@ -295,6 +295,12 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
+name = "vmux_crash"
+dir = "crates/sdk/vmux_crash"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
 name = "vmux_query"
 dir = "crates/sdk/vmux_query"
 tier = "sdk"

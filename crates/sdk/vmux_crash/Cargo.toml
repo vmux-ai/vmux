@@ -1,0 +1,27 @@
+[package]
+name = "vmux_crash"
+description = "Pure Data-Oriented Bevy ECS crash reporting, bounded breadcrumbs, local retention, and opt-in upload gating"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bevy", "ecs", "crash", "diagnostics", "vmux"]
+categories = ["development-tools::debugging", "filesystem"]
+
+[dependencies]
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+ron = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
+vmux_job = { version = "=0.0.35", path = "../vmux_job" }
+vmux_path = { version = "=0.0.35", path = "../vmux_path" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

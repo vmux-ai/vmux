@@ -10693,6 +10693,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_crash"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "ron",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "vmux_ecs",
+ "vmux_job",
+ "vmux_path",
+]
+
+[[package]]
 name = "vmux_demo"
 version = "0.0.35"
 dependencies = [
