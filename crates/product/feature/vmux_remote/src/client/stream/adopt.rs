@@ -1,9 +1,11 @@
+use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use vmux_api::session::{RemoteEvent, SessionId};
 use vmux_ecs::time::Clock;
 use vmux_ecs::{OperationRetained, OperationState};
 use vmux_session::host::Reported;
 
+use crate::client::MaterializeAdoptSet;
 use crate::client::catalog::{RemoteSessionItem, UpdateSessionItem};
 use crate::client::connection::{ConnectionSource, MobileRoot, SourceEpoch, SourceUnauthorized};
 use crate::client::io::{
@@ -17,8 +19,21 @@ use super::{
     StreamReconnectDeadline, StreamResetOp, StreamSession, StreamSource, StreamTerminalRefusal,
 };
 
+pub(super) struct StreamAdoptPlugin;
+
+impl BevyPlugin for StreamAdoptPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<AdoptedStreamEvent>().add_systems(
+            PreUpdate,
+            (reset, open, read, dispatch_read_events)
+                .chain()
+                .in_set(MaterializeAdoptSet),
+        );
+    }
+}
+
 #[derive(Message)]
-pub(super) struct AdoptedStreamEvent {
+struct AdoptedStreamEvent {
     session: Entity,
     source: Entity,
     source_epoch: u64,
@@ -36,7 +51,7 @@ type ReadRootQuery<'w, 's> = Query<
     With<MobileRoot>,
 >;
 
-pub(super) fn adopt_reset(
+fn reset(
     ops: Query<(Entity, &StreamResetOp), With<ResetConnectionReceipt>>,
     streams: Query<&StreamSession>,
     mut commands: Commands,
@@ -55,7 +70,7 @@ pub(super) fn adopt_reset(
     }
 }
 
-pub(super) fn adopt_open(
+fn open(
     mut ops: Query<(Entity, &StreamOpenOp, &mut OpenStreamReceipt)>,
     mut streams: Query<(&StreamSession, &StreamSource, &mut ActiveStreamHandle)>,
     mut roots: Query<(&SessionGeneration, &mut StreamConnected), With<MobileRoot>>,
@@ -131,7 +146,7 @@ pub(super) fn adopt_open(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn adopt_read(
+fn read(
     mut ops: Query<(Entity, &StreamReadOp, &mut ReadStreamEventReceipt)>,
     mut streams: Query<(&StreamSession, &StreamSource, &mut ActiveStreamHandle)>,
     mut roots: ReadRootQuery,
@@ -223,7 +238,7 @@ pub(super) fn adopt_read(
     }
 }
 
-pub(super) fn dispatch_read_events(
+fn dispatch_read_events(
     mut events: MessageReader<AdoptedStreamEvent>,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
     mut reported: MessageWriter<Reported>,

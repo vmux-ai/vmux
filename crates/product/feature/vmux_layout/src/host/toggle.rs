@@ -188,7 +188,7 @@ struct StartVisibilityTransition {
 }
 
 #[derive(SystemParam)]
-struct WindowChrome<'w, 's> {
+struct WindowBars<'w, 's> {
     headers: Query<'w, 's, (Entity, &'static Node), With<Header>>,
     side_sheets:
         Query<'w, 's, (Entity, &'static SideSheetPosition, &'static Node), With<SideSheet>>,
@@ -196,7 +196,7 @@ struct WindowChrome<'w, 's> {
     hierarchy: crate::window::WindowHierarchy<'w, 's>,
 }
 
-impl WindowChrome<'_, '_> {
+impl WindowBars<'_, '_> {
     fn header_height(&self, window: Entity, fallback: f32) -> f32 {
         self.headers
             .iter()
@@ -309,7 +309,7 @@ fn start_visibility_transition(
     existing: Query<&LayoutTransition>,
     settings: Res<LayoutSettings>,
     time: Res<Time>,
-    chrome: WindowChrome,
+    bars: WindowBars,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -318,9 +318,9 @@ fn start_visibility_transition(
         } else {
             0.0
         };
-        let header_start = chrome.header_height(request.window, header_fallback);
-        let side_sheet_start = chrome.left_side_sheet_width(request.window);
-        let insets = chrome.root_insets(request.window);
+        let header_start = bars.header_height(request.window, header_fallback);
+        let side_sheet_start = bars.left_side_sheet_width(request.window);
+        let insets = bars.root_insets(request.window);
         let previous = request
             .url_only
             .then(|| existing.get(request.window).ok())
@@ -339,10 +339,10 @@ fn start_visibility_transition(
         let open_header = transition.header_end > 0.0;
         commands.entity(request.window).insert(transition);
         if open_header {
-            chrome.open_headers(request.window, &mut commands);
+            bars.open_headers(request.window, &mut commands);
         }
         if !request.url_only && !request.hide {
-            chrome.open_left_side_sheets(request.window, &mut commands);
+            bars.open_left_side_sheets(request.window, &mut commands);
         }
     }
 }

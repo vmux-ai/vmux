@@ -1,8 +1,10 @@
+use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use vmux_api::session::SessionId;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{Operation, OperationRetained};
 
+use crate::client::DecideSet;
 use crate::client::catalog::RemoteSessionItem;
 use crate::client::connection::{
     ActiveConnectionHandle, ConnectionSource, MobileRoot, SourceEpoch,
@@ -15,8 +17,19 @@ use super::{
     StreamResetOp, StreamSession, StreamSource, StreamTerminalRefusal,
 };
 
+pub(super) struct StreamDecidePlugin;
+
+impl BevyPlugin for StreamDecidePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            PreUpdate,
+            (ensure_active, advance).chain().in_set(DecideSet),
+        );
+    }
+}
+
 #[allow(clippy::type_complexity)]
-pub(super) fn ensure_active(
+fn ensure_active(
     roots: Query<
         (
             Entity,
@@ -85,7 +98,7 @@ type AdvanceStreamQuery<'w, 's> = Query<
 >;
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn advance(
+fn advance(
     mut streams: AdvanceStreamQuery,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
     sources: Query<(&SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
