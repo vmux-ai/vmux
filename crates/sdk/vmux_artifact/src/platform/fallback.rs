@@ -1,6 +1,4 @@
-#[cfg(feature = "jobs")]
-use std::fs::Metadata;
-use std::fs::{File, OpenOptions};
+use std::fs::{File, Metadata, OpenOptions};
 #[cfg(not(feature = "jobs"))]
 use std::io;
 #[cfg(feature = "jobs")]
@@ -13,6 +11,11 @@ pub(crate) struct Host;
 
 impl ArtifactPlatform for Host {
     fn apply_regular_read_flags(_options: &mut OpenOptions) {}
+
+    fn is_regular_non_reparse(metadata: &Metadata) -> bool {
+        let kind = metadata.file_type();
+        kind.is_file() && !kind.is_symlink()
+    }
 
     fn create_archive_symlink(_target: &Path, _link: &Path) -> Result<(), String> {
         Err("symbolic links are unsupported on this platform".to_string())
@@ -36,9 +39,13 @@ impl ArtifactPlatform for Host {
         Ok(())
     }
 
+    fn replace_staged_bin(temporary: &Path, link: &Path) -> io::Result<()> {
+        std::fs::rename(temporary, link)
+    }
+
     #[cfg(feature = "jobs")]
     fn matches_copied_bin(path: &Path, expected: &Path, metadata: &Metadata) -> bool {
-        if !metadata.file_type().is_file() {
+        if !Self::is_regular_non_reparse(metadata) {
             return false;
         }
         let Ok(exp) = std::fs::metadata(expected) else {

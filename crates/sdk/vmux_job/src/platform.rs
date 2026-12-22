@@ -5,8 +5,15 @@ pub use unix::{
     BoundedOutput, BoundedProcess, Descriptors, OwnedProcessGroup, OwnedProcessGroupIo,
     ProcessGroup,
 };
+#[cfg(target_os = "windows")]
+pub use windows::{
+    BoundedOutput, BoundedProcess, Descriptors, JobObjectGuard, OwnedProcessGroup,
+    OwnedProcessGroupIo, ProcessGroup,
+};
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, target_os = "windows")))]
 mod fallback;
 #[cfg(unix)]
 mod unix;
+#[cfg(target_os = "windows")]
+mod windows;
