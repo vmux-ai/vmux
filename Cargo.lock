@@ -11416,6 +11416,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_power"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "serde",
+]
+
+[[package]]
 name = "vmux_process"
 version = "0.0.35"
 dependencies = [
