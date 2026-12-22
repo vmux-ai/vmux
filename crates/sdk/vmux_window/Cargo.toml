@@ -23,7 +23,7 @@ relaunch = []
 dialog = ["dep:rfd"]
 shutdown-signal = ["dep:tokio", "winit", "dep:vmux_task"]
 tray = ["menu", "dep:image", "dep:tray-icon", "dep:objc2-foundation", "dep:gtk"]
-update = ["dep:base64", "dep:bevy_tasks", "dep:flate2", "dep:minisign-verify", "dep:semver", "dep:serde", "dep:serde_json", "dep:tar", "dep:url", "dep:vmux_http"]
+update = ["dep:base64", "dep:bevy_tasks", "dep:flate2", "dep:minisign-verify", "dep:semver", "dep:tar", "dep:url", "dep:vmux_http"]
 macos-glass = [
     "winit",
     "dep:block2",
@@ -50,8 +50,8 @@ image = { version = "0.25", default-features = false, features = ["png"], option
 minisign-verify = { version = "0.2", optional = true }
 rfd = { workspace = true, optional = true }
 semver = { version = "1", optional = true }
-serde = { workspace = true, optional = true }
-serde_json = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 tar = { version = "0.4", optional = true }
 tokio = { workspace = true, optional = true }
 tracing = "0.1"
@@ -63,6 +63,7 @@ vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["ui"] }
 vmux_http = { version = "=0.0.35", path = "../vmux_http", default-features = false, features = ["client"], optional = true }
 vmux_menu = { version = "=0.0.35", path = "../vmux_menu", optional = true }
 vmux_page = { version = "=0.0.35", path = "../vmux_page", features = ["host"] }
+vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
 vmux_runner = { version = "=0.0.35", path = "../vmux_runner" }
 vmux_task = { version = "=0.0.35", path = "../vmux_task", features = ["tokio"], optional = true }

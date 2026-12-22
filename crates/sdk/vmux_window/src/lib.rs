@@ -16,8 +16,19 @@ use vmux_page::{HostedPage, Page, PageAppearance, PageHostPlugin, PageRoot, Page
 #[cfg(feature = "diagnostics")]
 pub use diagnostics::{DiagnosticsConfig, DiagnosticsPlugin, DiagnosticsSetup};
 pub use display::DisplayRelocationPlugin;
+pub use file_drop::{
+    FileDragCancelled, FileDragDropped, FileDragHovered, FileDragOutCompleted,
+    FileDragOutDispatched, FileDropPosition, PendingFileDragOut, StartFileDragOutRequest,
+    WindowFileDropPlugin, WindowFileDropSet, WindowFileHoverState,
+};
 #[cfg(feature = "mobile")]
 pub use mobile::{MobileConfig, MobilePlugin, MobileRuntime};
+pub use persistence::{
+    DisplayWorkArea, LoadWindowStatesRequest, PersistedWindowGeometry, RecordWindowGeometryRequest,
+    SaveWindowStatesRequest, WindowGeometryClamp, WindowGeometryError, WindowPersistenceKey,
+    WindowStateIoFailed, WindowStatePlugin, WindowStateSet, WindowStateStore, WindowStatesLoaded,
+    WindowStatesSaved,
+};
 #[cfg(feature = "shutdown-signal")]
 pub use shutdown_signal::ShutdownSignalPlugin;
 #[cfg(feature = "winit")]
@@ -32,10 +43,12 @@ pub mod diagnostics;
 #[cfg(feature = "dialog")]
 pub mod dialog;
 mod display;
+pub mod file_drop;
 #[cfg(feature = "mobile")]
 pub mod mobile;
 #[cfg(feature = "notify")]
 pub mod notify;
+pub mod persistence;
 #[cfg(any(
     feature = "diagnostics",
     feature = "dialog",
