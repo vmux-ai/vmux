@@ -1,17 +1,46 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::RunSystemOnce;
 use vmux_acl::{
-    Acl, AclAuditEvent, AclDecision, AclPlugin, AclSet, CapabilityGrant, CapabilityId,
-    DenialReason, FsScope, IpcScope, NetworkScope, OriginPattern, RegisterCapabilityRequest,
-    RevokeCapabilityRequest, ShellScope, SubjectContext, WindowPattern,
+    AclAuditEvent, AclDecision, AclEvaluated, AclPlugin, AclSet, CapabilityGrant, CapabilityId,
+    CheckFsReadAccess, CheckFsWriteAccess, CheckIpcAccess, CheckNetworkAccess,
+    CheckShellOpenAccess, CheckShellRevealAccess, CheckShellTrashAccess, DenialReason, FsScope,
+    IpcScope, NetworkScope, OriginPattern, RegisterCapabilityRequest, RevokeCapabilityRequest,
+    ShellScope, SubjectContext, WindowPattern,
 };
+
+#[derive(Resource, Default)]
+struct EvalLog {
+    evaluated: Vec<AclEvaluated>,
+    audit_messages: Vec<AclAuditEvent>,
+    audit_observed: Vec<AclAuditEvent>,
+    next_id: u64,
+}
+
+fn collect_results(
+    mut eval_reader: MessageReader<AclEvaluated>,
+    mut audit_reader: MessageReader<AclAuditEvent>,
+    mut log: ResMut<EvalLog>,
+) {
+    for event in eval_reader.read() {
+        log.evaluated.push(event.clone());
+    }
+    for event in audit_reader.read() {
+        log.audit_messages.push(event.clone());
+    }
+}
+
+fn observe_audit(trigger: On<AclAuditEvent>, mut log: ResMut<EvalLog>) {
+    log.audit_observed.push(trigger.event().clone());
+}
 
 fn build_app() -> App {
     let mut app = App::new();
-    app.add_plugins(AclPlugin);
+    app.add_plugins(AclPlugin)
+        .init_resource::<EvalLog>()
+        .add_observer(observe_audit)
+        .add_systems(Update, collect_results.after(AclSet::Evaluate));
     app
 }
 
@@ -20,6 +49,19 @@ fn subject(window: &str, origin: &str) -> SubjectContext {
         window: window.to_string(),
         origin: origin.to_string(),
     }
+}
+
+fn next_correlation_id(app: &mut App) -> u64 {
+    let mut log = app.world_mut().resource_mut::<EvalLog>();
+    log.next_id += 1;
+    log.next_id
+}
+
+fn clear_logs(app: &mut App) {
+    let mut log = app.world_mut().resource_mut::<EvalLog>();
+    log.evaluated.clear();
+    log.audit_messages.clear();
+    log.audit_observed.clear();
 }
 
 fn register_grant(app: &mut App, grant: CapabilityGrant) {
@@ -34,24 +76,128 @@ fn revoke_grant(app: &mut App, id: &str) {
     app.update();
 }
 
+fn check_ipc(app: &mut App, subject: SubjectContext, event_id: &str) -> AclDecision {
+    let correlation_id = next_correlation_id(app);
+    clear_logs(app);
+    app.world_mut().write_message(CheckIpcAccess {
+        correlation_id,
+        subject: subject.clone(),
+        event_id: event_id.to_string(),
+    });
+    app.update();
+    take_single_decision(app, correlation_id, &subject, &format!("ipc:{event_id}"))
+}
+
+fn check_fs_read(app: &mut App, subject: SubjectContext, path: &str) -> AclDecision {
+    let correlation_id = next_correlation_id(app);
+    clear_logs(app);
+    app.world_mut().write_message(CheckFsReadAccess {
+        correlation_id,
+        subject: subject.clone(),
+        path: PathBuf::from(path),
+    });
+    app.update();
+    take_single_decision(app, correlation_id, &subject, &format!("fs.read:{path}"))
+}
+
+fn check_fs_write(app: &mut App, subject: SubjectContext, path: &str) -> AclDecision {
+    let correlation_id = next_correlation_id(app);
+    clear_logs(app);
+    app.world_mut().write_message(CheckFsWriteAccess {
+        correlation_id,
+        subject: subject.clone(),
+        path: PathBuf::from(path),
+    });
+    app.update();
+    take_single_decision(app, correlation_id, &subject, &format!("fs.write:{path}"))
+}
+
+fn check_shell_open(app: &mut App, subject: SubjectContext, scheme: &str) -> AclDecision {
+    let correlation_id = next_correlation_id(app);
+    clear_logs(app);
+    app.world_mut().write_message(CheckShellOpenAccess {
+        correlation_id,
+        subject: subject.clone(),
+        scheme: scheme.to_string(),
+    });
+    app.update();
+    take_single_decision(
+        app,
+        correlation_id,
+        &subject,
+        &format!("shell.open:{scheme}"),
+    )
+}
+
+fn check_shell_reveal(app: &mut App, subject: SubjectContext) -> AclDecision {
+    let correlation_id = next_correlation_id(app);
+    clear_logs(app);
+    app.world_mut().write_message(CheckShellRevealAccess {
+        correlation_id,
+        subject: subject.clone(),
+    });
+    app.update();
+    take_single_decision(app, correlation_id, &subject, "shell.reveal")
+}
+
+fn check_shell_trash(app: &mut App, subject: SubjectContext) -> AclDecision {
+    let correlation_id = next_correlation_id(app);
+    clear_logs(app);
+    app.world_mut().write_message(CheckShellTrashAccess {
+        correlation_id,
+        subject: subject.clone(),
+    });
+    app.update();
+    take_single_decision(app, correlation_id, &subject, "shell.trash")
+}
+
+fn check_network(app: &mut App, subject: SubjectContext, origin: &str) -> AclDecision {
+    let correlation_id = next_correlation_id(app);
+    clear_logs(app);
+    app.world_mut().write_message(CheckNetworkAccess {
+        correlation_id,
+        subject: subject.clone(),
+        origin: origin.to_string(),
+    });
+    app.update();
+    take_single_decision(app, correlation_id, &subject, &format!("network:{origin}"))
+}
+
+fn take_single_decision(
+    app: &App,
+    correlation_id: u64,
+    expected_subject: &SubjectContext,
+    expected_target: &str,
+) -> AclDecision {
+    let log = app.world().resource::<EvalLog>();
+    assert_eq!(log.evaluated.len(), 1);
+    let eval = &log.evaluated[0];
+    assert_eq!(eval.correlation_id, correlation_id);
+    assert_eq!(&eval.subject, expected_subject);
+    assert_eq!(eval.target, expected_target);
+    let expected_audit = AclAuditEvent {
+        subject: expected_subject.clone(),
+        resource: expected_target.to_string(),
+        decision: eval.decision.clone(),
+    };
+    assert_eq!(log.audit_messages, vec![expected_audit.clone()]);
+    assert_eq!(log.audit_observed, vec![expected_audit]);
+    eval.decision.clone()
+}
+
 #[test]
 fn default_deny_with_no_grants() {
     let mut app = build_app();
     let ctx = subject("main", "vmux://workspace");
-    let decisions = app
-        .world_mut()
-        .run_system_once(move |acl: Acl| {
-            vec![
-                acl.check_ipc(&ctx, "pane.focus"),
-                acl.check_fs_read(&ctx, Path::new("/workspace/readme.md")),
-                acl.check_fs_write(&ctx, Path::new("/workspace/readme.md")),
-                acl.check_shell_open(&ctx, "https"),
-                acl.check_shell_reveal(&ctx),
-                acl.check_shell_trash(&ctx),
-                acl.check_network(&ctx, "https://api.example.com"),
-            ]
-        })
-        .unwrap();
+    let decisions = vec![
+        check_ipc(&mut app, ctx.clone(), "pane.focus"),
+        check_fs_read(&mut app, ctx.clone(), "/workspace/readme.md"),
+        check_fs_write(&mut app, ctx.clone(), "/workspace/readme.md"),
+        check_shell_open(&mut app, ctx.clone(), "https"),
+        check_shell_reveal(&mut app, ctx.clone()),
+        check_shell_trash(&mut app, ctx.clone()),
+        check_network(&mut app, ctx, "https://api.example.com"),
+    ];
 
     for decision in decisions {
         assert_eq!(
@@ -119,72 +265,78 @@ fn window_and_origin_pattern_matching_and_localhost_spoof_rejection() {
         },
     );
 
-    app.world_mut()
-        .run_system_once(|acl: Acl| {
-            assert_eq!(
-                acl.check_ipc(&subject("main", "HTTPS://APP.EXAMPLE.COM/"), "ui.exact"),
-                AclDecision::Allowed {
-                    matched_grant: "exact-win".into()
-                }
-            );
-            assert_eq!(
-                acl.check_ipc(&subject("main-2", "https://app.example.com"), "ui.exact"),
-                AclDecision::Denied {
-                    reason: DenialReason::NoMatchingGrant
-                }
-            );
-            assert_eq!(
-                acl.check_ipc(
-                    &subject("settings-profile", "vmux://settings"),
-                    "settings.read"
-                ),
-                AclDecision::Allowed {
-                    matched_grant: "prefix-win".into()
-                }
-            );
-            assert_eq!(
-                acl.check_ipc(
-                    &subject("settings-profile", "https://settings"),
-                    "settings.read"
-                ),
-                AclDecision::Denied {
-                    reason: DenialReason::NoMatchingGrant
-                }
-            );
-            for valid_local in [
-                "http://localhost",
-                "http://localhost:3000",
-                "https://LOCALHOST:8443/",
-                "http://127.0.0.1:8080",
-                "http://[::1]:5173",
-                "ws://[::1]",
-            ] {
-                assert_eq!(
-                    acl.check_ipc(&subject("any-window", valid_local), "dev.reload"),
-                    AclDecision::Allowed {
-                        matched_grant: "local-dev".into()
-                    },
-                    "expected localhost match for {valid_local}"
-                );
-            }
-            for spoof in [
-                "http://localhost.evil.com",
-                "http://localhost@evil.com",
-                "http://127.0.0.1.evil.com",
-                "http://evil.com/localhost",
-                "http://[::1]evil.com",
-                "localhost:3000",
-            ] {
-                assert_eq!(
-                    acl.check_ipc(&subject("any-window", spoof), "dev.reload"),
-                    AclDecision::Denied {
-                        reason: DenialReason::NoMatchingGrant
-                    },
-                    "expected localhost spoof rejection for {spoof}"
-                );
-            }
-        })
-        .unwrap();
+    assert_eq!(
+        check_ipc(
+            &mut app,
+            subject("main", "HTTPS://APP.EXAMPLE.COM/"),
+            "ui.exact"
+        ),
+        AclDecision::Allowed {
+            matched_grant: "exact-win".into()
+        }
+    );
+    assert_eq!(
+        check_ipc(
+            &mut app,
+            subject("main-2", "https://app.example.com"),
+            "ui.exact"
+        ),
+        AclDecision::Denied {
+            reason: DenialReason::NoMatchingGrant
+        }
+    );
+    assert_eq!(
+        check_ipc(
+            &mut app,
+            subject("settings-profile", "vmux://settings"),
+            "settings.read"
+        ),
+        AclDecision::Allowed {
+            matched_grant: "prefix-win".into()
+        }
+    );
+    assert_eq!(
+        check_ipc(
+            &mut app,
+            subject("settings-profile", "https://settings"),
+            "settings.read"
+        ),
+        AclDecision::Denied {
+            reason: DenialReason::NoMatchingGrant
+        }
+    );
+    for valid_local in [
+        "http://localhost",
+        "http://localhost:3000",
+        "https://LOCALHOST:8443/",
+        "http://127.0.0.1:8080",
+        "http://[::1]:5173",
+        "ws://[::1]",
+    ] {
+        assert_eq!(
+            check_ipc(&mut app, subject("any-window", valid_local), "dev.reload"),
+            AclDecision::Allowed {
+                matched_grant: "local-dev".into()
+            },
+            "expected localhost match for {valid_local}"
+        );
+    }
+    for spoof in [
+        "http://localhost.evil.com",
+        "http://localhost@evil.com",
+        "http://127.0.0.1.evil.com",
+        "http://evil.com/localhost",
+        "http://[::1]evil.com",
+        "localhost:3000",
+    ] {
+        assert_eq!(
+            check_ipc(&mut app, subject("any-window", spoof), "dev.reload"),
+            AclDecision::Denied {
+                reason: DenialReason::NoMatchingGrant
+            },
+            "expected localhost spoof rejection for {spoof}"
+        );
+    }
 }
 
 #[test]
@@ -230,54 +382,50 @@ fn ipc_exact_prefix_wildcard_and_cross_grant_deny_overrides_allow() {
         },
     );
 
-    app.world_mut()
-        .run_system_once(|acl: Acl| {
-            let main = subject("main", "vmux://app");
-            assert_eq!(
-                acl.check_ipc(&main, "fs.read"),
-                AclDecision::Allowed {
-                    matched_grant: "grant-allow-all".into()
-                }
-            );
-            assert_eq!(
-                acl.check_ipc(&main, "terminal.open"),
-                AclDecision::Allowed {
-                    matched_grant: "grant-allow-all".into()
-                }
-            );
-            assert_eq!(
-                acl.check_ipc(&main, "terminal.close"),
-                AclDecision::Denied {
-                    reason: DenialReason::NoMatchingGrant
-                }
-            );
-            assert_eq!(
-                acl.check_ipc(&main, "fs.delete"),
-                AclDecision::Denied {
-                    reason: DenialReason::ExplicitlyDenied
-                }
-            );
-            assert_eq!(
-                acl.check_ipc(&main, "fs.admin.wipe"),
-                AclDecision::Denied {
-                    reason: DenialReason::ExplicitlyDenied
-                }
-            );
-            assert_eq!(
-                acl.check_ipc(&main, ""),
-                AclDecision::Denied {
-                    reason: DenialReason::NoMatchingGrant
-                }
-            );
-            let admin = subject("admin", "vmux://console");
-            assert_eq!(
-                acl.check_ipc(&admin, "anything.goes"),
-                AclDecision::Allowed {
-                    matched_grant: "grant-global-star".into()
-                }
-            );
-        })
-        .unwrap();
+    let main = subject("main", "vmux://app");
+    assert_eq!(
+        check_ipc(&mut app, main.clone(), "fs.read"),
+        AclDecision::Allowed {
+            matched_grant: "grant-allow-all".into()
+        }
+    );
+    assert_eq!(
+        check_ipc(&mut app, main.clone(), "terminal.open"),
+        AclDecision::Allowed {
+            matched_grant: "grant-allow-all".into()
+        }
+    );
+    assert_eq!(
+        check_ipc(&mut app, main.clone(), "terminal.close"),
+        AclDecision::Denied {
+            reason: DenialReason::NoMatchingGrant
+        }
+    );
+    assert_eq!(
+        check_ipc(&mut app, main.clone(), "fs.delete"),
+        AclDecision::Denied {
+            reason: DenialReason::ExplicitlyDenied
+        }
+    );
+    assert_eq!(
+        check_ipc(&mut app, main.clone(), "fs.admin.wipe"),
+        AclDecision::Denied {
+            reason: DenialReason::ExplicitlyDenied
+        }
+    );
+    assert_eq!(
+        check_ipc(&mut app, main, ""),
+        AclDecision::Denied {
+            reason: DenialReason::NoMatchingGrant
+        }
+    );
+    let admin = subject("admin", "vmux://console");
+    assert_eq!(
+        check_ipc(&mut app, admin, "anything.goes"),
+        AclDecision::Allowed {
+            matched_grant: "grant-global-star".into()
+        }
+    );
 }
 
 #[test]
@@ -329,89 +477,85 @@ fn fs_scope_root_containment_traversal_rejection_and_cross_grant_deny() {
         },
     );
 
-    app.world_mut()
-        .run_system_once(|acl: Acl| {
-            let editor = subject("editor", "vmux://editor");
-            assert_eq!(
-                acl.check_fs_read(&editor, Path::new("/workspace/src/main.rs")),
-                AclDecision::Allowed {
-                    matched_grant: "workspace-ro".into()
-                }
-            );
-            assert_eq!(
-                acl.check_fs_read(&editor, Path::new("/workspace/./src/main.rs")),
-                AclDecision::Allowed {
-                    matched_grant: "workspace-ro".into()
-                }
-            );
-            assert_eq!(
-                acl.check_fs_write(&editor, Path::new("/workspace/src/main.rs")),
-                AclDecision::Denied {
-                    reason: DenialReason::NoMatchingGrant
-                }
-            );
-            assert_eq!(
-                acl.check_fs_write(&editor, Path::new("/workspace/notes/todo.md")),
-                AclDecision::Allowed {
-                    matched_grant: "workspace-notes-rw".into()
-                }
-            );
-            assert_eq!(
-                acl.check_fs_read(&editor, Path::new("/workspace/notes/secrets/key.pem")),
-                AclDecision::Denied {
-                    reason: DenialReason::ExplicitlyDenied
-                }
-            );
-            assert_eq!(
-                acl.check_fs_write(&editor, Path::new("/workspace/notes/secrets/key.pem")),
-                AclDecision::Denied {
-                    reason: DenialReason::ExplicitlyDenied
-                }
-            );
-            assert_eq!(
-                acl.check_fs_read(&editor, Path::new("/workspace_evil/leak.txt")),
-                AclDecision::Denied {
-                    reason: DenialReason::NoMatchingGrant
-                }
-            );
-            assert_eq!(
-                acl.check_fs_read(&editor, Path::new("/workspace/../etc/passwd")),
-                AclDecision::Denied {
-                    reason: DenialReason::PathTraversalRejected
-                }
-            );
-            assert_eq!(
-                acl.check_fs_write(&editor, Path::new("/workspace/notes/../../etc/hosts")),
-                AclDecision::Denied {
-                    reason: DenialReason::PathTraversalRejected
-                }
-            );
-            assert_eq!(
-                acl.check_fs_read(&editor, Path::new("../etc/passwd")),
-                AclDecision::Denied {
-                    reason: DenialReason::PathTraversalRejected
-                }
-            );
-            assert_eq!(
-                acl.check_fs_read(&editor, Path::new("relative/file.txt")),
-                AclDecision::Denied {
-                    reason: DenialReason::InvalidPath
-                }
-            );
-            assert_eq!(
-                acl.check_fs_read(&editor, Path::new("")),
-                AclDecision::Denied {
-                    reason: DenialReason::InvalidPath
-                }
-            );
-            assert_eq!(
-                acl.check_fs_read(&editor, Path::new("/workspace/bad\0name")),
-                AclDecision::Denied {
-                    reason: DenialReason::InvalidPath
-                }
-            );
-        })
-        .unwrap();
+    let editor = subject("editor", "vmux://editor");
+    assert_eq!(
+        check_fs_read(&mut app, editor.clone(), "/workspace/src/main.rs"),
+        AclDecision::Allowed {
+            matched_grant: "workspace-ro".into()
+        }
+    );
+    assert_eq!(
+        check_fs_read(&mut app, editor.clone(), "/workspace/./src/main.rs"),
+        AclDecision::Allowed {
+            matched_grant: "workspace-ro".into()
+        }
+    );
+    assert_eq!(
+        check_fs_write(&mut app, editor.clone(), "/workspace/src/main.rs"),
+        AclDecision::Denied {
+            reason: DenialReason::NoMatchingGrant
+        }
+    );
+    assert_eq!(
+        check_fs_write(&mut app, editor.clone(), "/workspace/notes/todo.md"),
+        AclDecision::Allowed {
+            matched_grant: "workspace-notes-rw".into()
+        }
+    );
+    assert_eq!(
+        check_fs_read(&mut app, editor.clone(), "/workspace/notes/secrets/key.pem"),
+        AclDecision::Denied {
+            reason: DenialReason::ExplicitlyDenied
+        }
+    );
+    assert_eq!(
+        check_fs_write(&mut app, editor.clone(), "/workspace/notes/secrets/key.pem"),
+        AclDecision::Denied {
+            reason: DenialReason::ExplicitlyDenied
+        }
+    );
+    assert_eq!(
+        check_fs_read(&mut app, editor.clone(), "/workspace_evil/leak.txt"),
+        AclDecision::Denied {
+            reason: DenialReason::NoMatchingGrant
+        }
+    );
+    assert_eq!(
+        check_fs_read(&mut app, editor.clone(), "/workspace/../etc/passwd"),
+        AclDecision::Denied {
+            reason: DenialReason::PathTraversalRejected
+        }
+    );
+    assert_eq!(
+        check_fs_write(&mut app, editor.clone(), "/workspace/notes/../../etc/hosts"),
+        AclDecision::Denied {
+            reason: DenialReason::PathTraversalRejected
+        }
+    );
+    assert_eq!(
+        check_fs_read(&mut app, editor.clone(), "../etc/passwd"),
+        AclDecision::Denied {
+            reason: DenialReason::PathTraversalRejected
+        }
+    );
+    assert_eq!(
+        check_fs_read(&mut app, editor.clone(), "relative/file.txt"),
+        AclDecision::Denied {
+            reason: DenialReason::InvalidPath
+        }
+    );
+    assert_eq!(
+        check_fs_read(&mut app, editor.clone(), ""),
+        AclDecision::Denied {
+            reason: DenialReason::InvalidPath
+        }
+    );
+    assert_eq!(
+        check_fs_read(&mut app, editor, "/workspace/bad\0name"),
+        AclDecision::Denied {
+            reason: DenialReason::InvalidPath
+        }
+    );
 }
 
 #[test]
@@ -446,67 +590,63 @@ fn shell_scheme_reveal_and_trash_checks() {
         },
     );
 
-    app.world_mut()
-        .run_system_once(|acl: Acl| {
-            let main = subject("main", "vmux://app");
-            assert_eq!(
-                acl.check_shell_open(&main, "HTTPS"),
-                AclDecision::Allowed {
-                    matched_grant: "shell-basic".into()
-                }
-            );
-            assert_eq!(
-                acl.check_shell_open(&main, "https://"),
-                AclDecision::Allowed {
-                    matched_grant: "shell-basic".into()
-                }
-            );
-            assert_eq!(
-                acl.check_shell_open(&main, "mailto"),
-                AclDecision::Allowed {
-                    matched_grant: "shell-basic".into()
-                }
-            );
-            assert_eq!(
-                acl.check_shell_open(&main, "file"),
-                AclDecision::Denied {
-                    reason: DenialReason::NoMatchingGrant
-                }
-            );
-            assert_eq!(
-                acl.check_shell_open(&main, "123invalid"),
-                AclDecision::Denied {
-                    reason: DenialReason::NoMatchingGrant
-                }
-            );
-            assert_eq!(
-                acl.check_shell_reveal(&main),
-                AclDecision::Allowed {
-                    matched_grant: "shell-basic".into()
-                }
-            );
-            assert_eq!(
-                acl.check_shell_trash(&main),
-                AclDecision::Denied {
-                    reason: DenialReason::NoMatchingGrant
-                }
-            );
+    let main = subject("main", "vmux://app");
+    assert_eq!(
+        check_shell_open(&mut app, main.clone(), "HTTPS"),
+        AclDecision::Allowed {
+            matched_grant: "shell-basic".into()
+        }
+    );
+    assert_eq!(
+        check_shell_open(&mut app, main.clone(), "https://"),
+        AclDecision::Allowed {
+            matched_grant: "shell-basic".into()
+        }
+    );
+    assert_eq!(
+        check_shell_open(&mut app, main.clone(), "mailto"),
+        AclDecision::Allowed {
+            matched_grant: "shell-basic".into()
+        }
+    );
+    assert_eq!(
+        check_shell_open(&mut app, main.clone(), "file"),
+        AclDecision::Denied {
+            reason: DenialReason::NoMatchingGrant
+        }
+    );
+    assert_eq!(
+        check_shell_open(&mut app, main.clone(), "123invalid"),
+        AclDecision::Denied {
+            reason: DenialReason::NoMatchingGrant
+        }
+    );
+    assert_eq!(
+        check_shell_reveal(&mut app, main.clone()),
+        AclDecision::Allowed {
+            matched_grant: "shell-basic".into()
+        }
+    );
+    assert_eq!(
+        check_shell_trash(&mut app, main),
+        AclDecision::Denied {
+            reason: DenialReason::NoMatchingGrant
+        }
+    );
 
-            let files = subject("files", "vmux://files");
-            assert_eq!(
-                acl.check_shell_reveal(&files),
-                AclDecision::Denied {
-                    reason: DenialReason::NoMatchingGrant
-                }
-            );
-            assert_eq!(
-                acl.check_shell_trash(&files),
-                AclDecision::Allowed {
-                    matched_grant: "shell-trash".into()
-                }
-            );
-        })
-        .unwrap();
+    let files = subject("files", "vmux://files");
+    assert_eq!(
+        check_shell_reveal(&mut app, files.clone()),
+        AclDecision::Denied {
+            reason: DenialReason::NoMatchingGrant
+        }
+    );
+    assert_eq!(
+        check_shell_trash(&mut app, files),
+        AclDecision::Allowed {
+            matched_grant: "shell-trash".into()
+        }
+    );
 }
 
 #[test]
@@ -542,35 +682,31 @@ fn network_origin_checks_and_cross_grant_deny_overrides_allow() {
         },
     );
 
-    app.world_mut()
-        .run_system_once(|acl: Acl| {
-            let ctx = subject("browser", "vmux://browser");
-            assert_eq!(
-                acl.check_network(&ctx, "https://api.github.com"),
-                AclDecision::Allowed {
-                    matched_grant: "net-https".into()
-                }
-            );
-            assert_eq!(
-                acl.check_network(&ctx, "http://127.0.0.1:4000"),
-                AclDecision::Allowed {
-                    matched_grant: "net-https".into()
-                }
-            );
-            assert_eq!(
-                acl.check_network(&ctx, "http://insecure.example.com"),
-                AclDecision::Denied {
-                    reason: DenialReason::NoMatchingGrant
-                }
-            );
-            assert_eq!(
-                acl.check_network(&ctx, "https://blocked.internal/"),
-                AclDecision::Denied {
-                    reason: DenialReason::ExplicitlyDenied
-                }
-            );
-        })
-        .unwrap();
+    let ctx = subject("browser", "vmux://browser");
+    assert_eq!(
+        check_network(&mut app, ctx.clone(), "https://api.github.com"),
+        AclDecision::Allowed {
+            matched_grant: "net-https".into()
+        }
+    );
+    assert_eq!(
+        check_network(&mut app, ctx.clone(), "http://127.0.0.1:4000"),
+        AclDecision::Allowed {
+            matched_grant: "net-https".into()
+        }
+    );
+    assert_eq!(
+        check_network(&mut app, ctx.clone(), "http://insecure.example.com"),
+        AclDecision::Denied {
+            reason: DenialReason::NoMatchingGrant
+        }
+    );
+    assert_eq!(
+        check_network(&mut app, ctx, "https://blocked.internal/"),
+        AclDecision::Denied {
+            reason: DenialReason::ExplicitlyDenied
+        }
+    );
 }
 
 #[test]
@@ -591,15 +727,8 @@ fn live_registration_upsert_and_revocation_and_same_frame_revoke_wins() {
             ..Default::default()
         },
     );
-    let first = app
-        .world_mut()
-        .run_system_once({
-            let ctx = ctx.clone();
-            move |acl: Acl| acl.check_ipc(&ctx, "pane.open")
-        })
-        .unwrap();
     assert_eq!(
-        first,
+        check_ipc(&mut app, ctx.clone(), "pane.open"),
         AclDecision::Allowed {
             matched_grant: "dynamic".into()
         }
@@ -625,45 +754,29 @@ fn live_registration_upsert_and_revocation_and_same_frame_revoke_wins() {
         .count();
     assert_eq!(grant_count, 1);
 
-    let after_upsert = app
-        .world_mut()
-        .run_system_once({
-            let ctx = ctx.clone();
-            move |acl: Acl| {
-                (
-                    acl.check_ipc(&ctx, "pane.open"),
-                    acl.check_ipc(&ctx, "pane.close"),
-                )
-            }
-        })
-        .unwrap();
     assert_eq!(
-        after_upsert,
-        (
-            AclDecision::Denied {
-                reason: DenialReason::NoMatchingGrant
-            },
-            AclDecision::Allowed {
-                matched_grant: "dynamic".into()
-            }
-        )
+        check_ipc(&mut app, ctx.clone(), "pane.open"),
+        AclDecision::Denied {
+            reason: DenialReason::NoMatchingGrant
+        }
+    );
+    assert_eq!(
+        check_ipc(&mut app, ctx.clone(), "pane.close"),
+        AclDecision::Allowed {
+            matched_grant: "dynamic".into()
+        }
     );
 
     revoke_grant(&mut app, "dynamic");
-    let after_revoke = app
-        .world_mut()
-        .run_system_once({
-            let ctx = ctx.clone();
-            move |acl: Acl| acl.check_ipc(&ctx, "pane.close")
-        })
-        .unwrap();
     assert_eq!(
-        after_revoke,
+        check_ipc(&mut app, ctx.clone(), "pane.close"),
         AclDecision::Denied {
             reason: DenialReason::NoMatchingGrant
         }
     );
 
+    let same_frame_id = next_correlation_id(&mut app);
+    clear_logs(&mut app);
     app.world_mut().write_message(RegisterCapabilityRequest {
         grant: CapabilityGrant {
             id: "ephemeral".into(),
@@ -679,14 +792,15 @@ fn live_registration_upsert_and_revocation_and_same_frame_revoke_wins() {
     app.world_mut().write_message(RevokeCapabilityRequest {
         id: CapabilityId::from("ephemeral"),
     });
+    app.world_mut().write_message(CheckIpcAccess {
+        correlation_id: same_frame_id,
+        subject: ctx.clone(),
+        event_id: "pane.close".to_string(),
+    });
     app.update();
 
-    let after_same_frame = app
-        .world_mut()
-        .run_system_once(move |acl: Acl| acl.check_ipc(&ctx, "pane.close"))
-        .unwrap();
     assert_eq!(
-        after_same_frame,
+        take_single_decision(&app, same_frame_id, &ctx, "ipc:pane.close"),
         AclDecision::Denied {
             reason: DenialReason::NoMatchingGrant
         }
@@ -694,27 +808,8 @@ fn live_registration_upsert_and_revocation_and_same_frame_revoke_wins() {
 }
 
 #[test]
-fn audit_event_works_as_message_and_observer_event_and_manifest_roundtrips_ron_and_json() {
-    #[derive(Resource, Default)]
-    struct AuditLog {
-        from_messages: Vec<AclAuditEvent>,
-        from_observer: Vec<AclAuditEvent>,
-    }
-
-    fn collect_messages(mut reader: MessageReader<AclAuditEvent>, mut log: ResMut<AuditLog>) {
-        for event in reader.read() {
-            log.from_messages.push(event.clone());
-        }
-    }
-
-    fn observe_event(trigger: On<AclAuditEvent>, mut log: ResMut<AuditLog>) {
-        log.from_observer.push(trigger.event().clone());
-    }
-
+fn audit_event_emitted_automatically_and_manifest_roundtrips_ron_and_json() {
     let mut app = build_app();
-    app.init_resource::<AuditLog>()
-        .add_observer(observe_event)
-        .add_systems(Update, collect_messages.after(AclSet::Revoke));
 
     let ron_manifest = r#"
         (
@@ -730,26 +825,23 @@ fn audit_event_works_as_message_and_observer_event_and_manifest_roundtrips_ron_a
         serde_json::from_str(&json).expect("deserialize JSON capability grant");
     assert_eq!(grant, roundtrip);
 
-    register_grant(&mut app, roundtrip);
-
     let ctx = subject("main", "http://localhost:3000");
-    let decision = app
-        .world_mut()
-        .run_system_once({
-            let ctx = ctx.clone();
-            move |acl: Acl| acl.check_ipc(&ctx, "fs.read")
-        })
-        .unwrap();
-    let audit = AclAuditEvent {
-        subject: ctx,
-        resource: "ipc:fs.read".into(),
-        decision,
-    };
-    app.world_mut().write_message(audit.clone());
-    app.world_mut().trigger(audit.clone());
+    let correlation_id = next_correlation_id(&mut app);
+    clear_logs(&mut app);
+    app.world_mut()
+        .write_message(RegisterCapabilityRequest { grant: roundtrip });
+    app.world_mut().write_message(CheckIpcAccess {
+        correlation_id,
+        subject: ctx.clone(),
+        event_id: "fs.read".to_string(),
+    });
     app.update();
 
-    let log = app.world().resource::<AuditLog>();
-    assert_eq!(log.from_messages, vec![audit.clone()]);
-    assert_eq!(log.from_observer, vec![audit]);
+    let decision = take_single_decision(&app, correlation_id, &ctx, "ipc:fs.read");
+    assert_eq!(
+        decision,
+        AclDecision::Allowed {
+            matched_grant: "ron-manifest".into()
+        }
+    );
 }

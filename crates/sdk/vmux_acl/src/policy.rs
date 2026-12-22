@@ -119,6 +119,61 @@ pub struct RevokeCapabilityRequest {
     pub id: CapabilityId,
 }
 
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct CheckIpcAccess {
+    pub correlation_id: u64,
+    pub subject: SubjectContext,
+    pub event_id: String,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct CheckFsReadAccess {
+    pub correlation_id: u64,
+    pub subject: SubjectContext,
+    pub path: PathBuf,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct CheckFsWriteAccess {
+    pub correlation_id: u64,
+    pub subject: SubjectContext,
+    pub path: PathBuf,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct CheckShellOpenAccess {
+    pub correlation_id: u64,
+    pub subject: SubjectContext,
+    pub scheme: String,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct CheckShellRevealAccess {
+    pub correlation_id: u64,
+    pub subject: SubjectContext,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct CheckShellTrashAccess {
+    pub correlation_id: u64,
+    pub subject: SubjectContext,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct CheckNetworkAccess {
+    pub correlation_id: u64,
+    pub subject: SubjectContext,
+    pub origin: String,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AclEvaluated {
+    pub correlation_id: u64,
+    pub subject: SubjectContext,
+    pub target: String,
+    pub decision: AclDecision,
+}
+
 #[derive(Message, Event, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AclAuditEvent {
     pub subject: SubjectContext,

@@ -1,6 +1,8 @@
 use std::path::{Component, Path, PathBuf};
 
-use crate::policy::{DenialReason, OriginPattern, WindowPattern};
+use crate::policy::{
+    AclDecision, CapabilityGrant, CapabilityId, DenialReason, OriginPattern, WindowPattern,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GrantVote {
@@ -15,6 +17,38 @@ pub(crate) struct SubjectMatcher<'a> {
 }
 
 impl SubjectMatcher<'_> {
+    pub(crate) fn evaluate_grants<'a>(
+        &self,
+        grants: impl IntoIterator<Item = &'a CapabilityGrant>,
+        vote: impl Fn(&CapabilityGrant) -> GrantVote,
+    ) -> AclDecision {
+        let mut allowed: Option<&CapabilityId> = None;
+        for grant in grants {
+            if !self.matches_grant(&grant.windows, &grant.origins) {
+                continue;
+            }
+            match vote(grant) {
+                GrantVote::Deny => {
+                    return AclDecision::Denied {
+                        reason: DenialReason::ExplicitlyDenied,
+                    };
+                }
+                GrantVote::Allow if allowed.is_none_or(|cur| &grant.id < cur) => {
+                    allowed = Some(&grant.id);
+                }
+                GrantVote::Allow | GrantVote::Ignore => {}
+            }
+        }
+        match allowed {
+            Some(id) => AclDecision::Allowed {
+                matched_grant: id.clone(),
+            },
+            None => AclDecision::Denied {
+                reason: DenialReason::NoMatchingGrant,
+            },
+        }
+    }
+
     pub(crate) fn matches_grant(
         &self,
         windows: &[WindowPattern],

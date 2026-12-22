@@ -6,7 +6,7 @@ Part of the [Vmux Framework](https://vmux.ai/docs/framework) pure-Rust Bevy ECS 
 
 ## Capabilities
 
-- Default-deny evaluation across canonical `CapabilityGrant` entities
+- Pure message/system-driven default-deny evaluation across canonical `CapabilityGrant` entities (`CheckIpcAccess`, `CheckFsReadAccess`, `CheckFsWriteAccess`, `CheckShellOpenAccess`, `CheckShellRevealAccess`, `CheckShellTrashAccess`, `CheckNetworkAccess` -> `AclEvaluated` + automatic `AclAuditEvent` message & observer trigger)
 - Explicit deny rules always override allow rules across all matching grants
 - Lexical path traversal (`..`) rejection and component-wise root containment
 - Live capability registration (`RegisterCapabilityRequest`) and revocation (`RevokeCapabilityRequest`)

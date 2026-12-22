@@ -3,14 +3,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
-pub use acl::Acl;
 pub use policy::{
-    AclAuditEvent, AclDecision, CapabilityGrant, CapabilityId, DenialReason, FsScope, IpcScope,
-    NetworkScope, OriginPattern, RegisterCapabilityRequest, RevokeCapabilityRequest, ShellScope,
-    SubjectContext, WindowPattern,
+    AclAuditEvent, AclDecision, AclEvaluated, CapabilityGrant, CapabilityId, CheckFsReadAccess,
+    CheckFsWriteAccess, CheckIpcAccess, CheckNetworkAccess, CheckShellOpenAccess,
+    CheckShellRevealAccess, CheckShellTrashAccess, DenialReason, FsScope, IpcScope, NetworkScope,
+    OriginPattern, RegisterCapabilityRequest, RevokeCapabilityRequest, ShellScope, SubjectContext,
+    WindowPattern,
 };
 
-mod acl;
+mod evaluate;
 mod matcher;
 mod policy;
 
@@ -20,10 +21,22 @@ impl Plugin for AclPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<RegisterCapabilityRequest>()
             .add_message::<RevokeCapabilityRequest>()
+            .add_message::<CheckIpcAccess>()
+            .add_message::<CheckFsReadAccess>()
+            .add_message::<CheckFsWriteAccess>()
+            .add_message::<CheckShellOpenAccess>()
+            .add_message::<CheckShellRevealAccess>()
+            .add_message::<CheckShellTrashAccess>()
+            .add_message::<CheckNetworkAccess>()
+            .add_message::<AclEvaluated>()
             .add_message::<AclAuditEvent>()
-            .configure_sets(Update, (AclSet::Register, AclSet::Revoke).chain())
+            .configure_sets(
+                Update,
+                (AclSet::Register, AclSet::Revoke, AclSet::Evaluate).chain(),
+            )
             .add_systems(Update, register.in_set(AclSet::Register))
-            .add_systems(Update, revoke.in_set(AclSet::Revoke));
+            .add_systems(Update, revoke.in_set(AclSet::Revoke))
+            .add_plugins(evaluate::EvaluatePlugin);
     }
 }
 
@@ -31,6 +44,7 @@ impl Plugin for AclPlugin {
 pub enum AclSet {
     Register,
     Revoke,
+    Evaluate,
 }
 
 fn register(
