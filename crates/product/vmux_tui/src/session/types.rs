@@ -106,6 +106,7 @@ pub(crate) struct PaneWeightResize {
 #[derive(Component, Default)]
 pub(crate) struct TuiInputQueue {
     pub(crate) chunks: VecDeque<(Vec<u8>, bool)>,
+    pub(crate) active: Option<(Vec<u8>, bool)>,
 }
 
 #[derive(Clone)]

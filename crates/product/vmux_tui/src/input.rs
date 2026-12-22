@@ -9,7 +9,7 @@ pub use decoded_key::DecodedKey;
 pub use keys::MouseEvent;
 pub(crate) use keys::{CsiInput, RawKeyInput};
 #[cfg(feature = "runtime")]
-pub(crate) use mouse::TuiMouseRouter;
+pub(crate) use mouse::TuiMousePlugin;
 #[cfg(feature = "runtime")]
 pub(crate) use tree_picker::PowerModalInput;
 
