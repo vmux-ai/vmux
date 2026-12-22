@@ -119,10 +119,13 @@ impl TryFrom<&LinuxHotkeySpec> for X11HotkeyGrab {
 }
 
 #[derive(Debug)]
-pub(crate) enum NativeHotkeyHandle {
+enum LinuxHotkeyHandle {
     X11(X11HotkeyGrab),
     Portal { session_path: String },
 }
+
+#[derive(Debug)]
+pub(crate) struct NativeHotkeyHandle(LinuxHotkeyHandle);
 
 impl TryFrom<(HotkeyChord, u32)> for NativeHotkeyHandle {
     type Error = String;
@@ -139,7 +142,7 @@ impl TryFrom<(HotkeyChord, u32)> for NativeHotkeyHandle {
         let spec = LinuxHotkeySpec::from(chord);
 
         if has_x11 && let Ok(grab) = X11HotkeyGrab::try_from(&spec) {
-            return Ok(Self::X11(grab));
+            return Ok(Self(LinuxHotkeyHandle::X11(grab)));
         }
 
         if has_wayland {
@@ -164,9 +167,9 @@ impl TryFrom<(HotkeyChord, u32)> for NativeHotkeyHandle {
                 ))
                 .0;
                 let _ = Command::new(&bind.program).args(&bind.args).output();
-                return Ok(Self::Portal {
+                return Ok(Self(LinuxHotkeyHandle::Portal {
                     session_path: session_path.0,
-                });
+                }));
             }
         }
 
@@ -179,8 +182,8 @@ impl TryFrom<(HotkeyChord, u32)> for NativeHotkeyHandle {
 
 impl Drop for NativeHotkeyHandle {
     fn drop(&mut self) {
-        match self {
-            Self::X11(grab) => {
+        match &mut self.0 {
+            LinuxHotkeyHandle::X11(grab) => {
                 if grab.display != 0 {
                     let ungrab = unsafe {
                         transmute::<*mut c_void, XUngrabKeyFn>(grab.ungrab_fn as *mut c_void)
@@ -205,7 +208,7 @@ impl Drop for NativeHotkeyHandle {
                     grab.dl_handle = 0;
                 }
             }
-            Self::Portal { session_path } => {
+            LinuxHotkeyHandle::Portal { session_path } => {
                 if !session_path.is_empty() {
                     let _ = Command::new("gdbus")
                         .args([
