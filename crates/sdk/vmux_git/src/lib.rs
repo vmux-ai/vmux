@@ -2,11 +2,11 @@
 
 use sha2::Digest;
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub use core::{GitError, GitRepository, GitRepositoryOps, worktree};
-#[cfg(all(not(target_os = "ios"), feature = "desktop"))]
+#[cfg(feature = "desktop")]
 pub use host::GitPlugin;
-#[cfg(all(not(target_os = "ios"), feature = "host"))]
+#[cfg(feature = "host")]
 pub use host::{
     FileGit, FileGitOps, GitDiffSource, GitHostPlugin, GitRuntime, GitRuntimeOps, GitTask,
     RepoInfoCache, RepoInfoCacheMut, RepoInfoCacheOps, RepositoryProvisionCompleted,
@@ -214,11 +214,11 @@ pub mod tui;
 ))]
 pub mod ui;
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod core;
-#[cfg(all(not(target_os = "ios"), feature = "host"))]
+#[cfg(feature = "host")]
 mod host;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod platform;
 
 #[cfg(test)]

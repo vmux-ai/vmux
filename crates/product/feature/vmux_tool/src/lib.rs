@@ -1,4 +1,5 @@
 #![allow(clippy::type_complexity)]
+#![cfg_attr(not(feature = "host"), allow(dead_code))]
 
 use std::path::PathBuf;
 
@@ -10,15 +11,19 @@ pub use cli_bridge::{
 pub use execution::{
     AsyncToolExecution, ToolCommandOutput, ToolExecutionContext, ToolExecutionFuture,
 };
+#[cfg(feature = "host")]
 pub use homebrew::*;
+#[cfg(feature = "host")]
 pub use manifest::*;
+#[cfg(feature = "host")]
 pub use npm::*;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub use package::{Published as ToolPackagePublished, ToolPackageDrain};
 pub use provider::*;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub use query::*;
 pub use registry::*;
+#[cfg(feature = "host")]
 pub use runtime::{
     ExternalToolOperation, ToolInventoryChanged, ToolOperationCancelSet, ToolOperationFailed,
     ToolOperationFinished, ToolOperationRequest, ToolOperationRouteSet, ToolOperationSucceeded,
@@ -68,34 +73,40 @@ pub struct McpResolveResult {
 #[vmux_feature::manifest("feature.ron")]
 pub struct Feature;
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub mod catalog;
 mod cli_bridge;
 mod execution;
+#[cfg(feature = "host")]
 mod homebrew;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod homebrew_inventory;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub mod io;
+#[cfg(feature = "host")]
 mod manifest;
+#[cfg(feature = "host")]
 mod npm;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod npm_inventory;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub mod observation;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod package;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod platform;
+#[cfg(feature = "host")]
 mod process;
 mod provider;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 mod query;
 mod registry;
+#[cfg(feature = "host")]
 mod runtime;
 pub mod state;
+#[cfg(feature = "host")]
 pub mod storage;
-#[cfg(test)]
+#[cfg(all(test, feature = "host"))]
 mod tests;
-#[cfg(not(target_os = "ios"))]
+#[cfg(feature = "host")]
 pub mod tool_inventory;

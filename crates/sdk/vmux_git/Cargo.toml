@@ -14,7 +14,12 @@ default = ["host", "desktop"]
 host = [
     "vmux_ecs/headless-host",
     "vmux_ecs/ui",
+    "vmux_ui/syntaxes",
     "dep:bevy_app",
+    "dep:bevy_tasks",
+    "dep:similar",
+    "dep:syntect",
+    "dep:tempfile",
     "dep:tracing",
 ]
 tui = [
@@ -35,33 +40,32 @@ desktop = [
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"] }
+bevy_app = { workspace = true, optional = true }
+bevy_ecs = { workspace = true }
+bevy_tasks = { workspace = true, optional = true }
+dioxus = { workspace = true, optional = true }
 percent-encoding = "2"
 rkyv = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"
-url = { workspace = true }
-bevy_app = { workspace = true, optional = true }
-bevy_ecs = { workspace = true }
-dioxus = { workspace = true, optional = true }
+similar = { version = "2", optional = true }
+syntect = { workspace = true, optional = true }
+tempfile = { version = "3", optional = true }
 tracing = { version = "0.1", optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["contracts"] }
-vmux_job = { version = "=0.0.35", path = "../vmux_job" }
-vmux_path = { version = "=0.0.35", path = "../vmux_path" }
+url = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["contracts"] }
+vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"] }
+vmux_job = { version = "=0.0.35", path = "../vmux_job" }
 vmux_page = { version = "=0.0.35", path = "../vmux_page", optional = true }
+vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 vmux_tui_dom = { version = "=0.0.35", path = "../vmux_tui_dom", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false }
-
-[target.'cfg(not(target_os = "ios"))'.dependencies]
-bevy_tasks = { workspace = true }
-libc = "0.2"
 vmux_window = { version = "=0.0.35", path = "../vmux_window", features = ["dialog"], optional = true }
-syntect = { workspace = true }
-similar = "2"
-tempfile = "3"
-vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, features = ["syntaxes"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [lints]
 workspace = true

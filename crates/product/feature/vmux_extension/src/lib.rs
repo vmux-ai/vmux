@@ -1,20 +1,20 @@
 #![allow(clippy::type_complexity)]
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use catalog::OpenManagerRequest;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use crx::ChromeExtensionId;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use host::ExtensionPlugin as ExtensionHostPlugin;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use host::method::{ExtensionMethod, ExtensionMethodAppExt, ExtensionMethodRegistration};
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use install::{ExtensionInstallCompleted, ExtensionInstallRequest};
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use manifest::ExtensionManifest;
-#[cfg(all(any(feature = "tool", feature = "host"), not(target_os = "ios")))]
+#[cfg(any(feature = "tool", feature = "host"))]
 pub use tool::ExtensionToolPlugin;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub use vmux_macro::extension_method as method;
 
 pub use core::CorePlugin as ExtensionPlugin;
@@ -30,33 +30,33 @@ pub use core::{
 
 extern crate self as vmux_extension;
 
-#[cfg(all(any(feature = "tool", feature = "host"), not(target_os = "ios")))]
+#[cfg(any(feature = "tool", feature = "host"))]
 #[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
-#[cfg(all(any(feature = "tool", feature = "host"), not(target_os = "ios")))]
+#[cfg(any(feature = "tool", feature = "host"))]
 mod tool;
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 mod catalog;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 mod crx;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 mod download;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 mod host;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 mod install;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub mod manifest;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub mod match_pattern;
-#[cfg(any(feature = "filesystem", all(feature = "host", not(target_os = "ios"))))]
+#[cfg(any(feature = "filesystem", feature = "host"))]
 pub mod platform;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub mod protocol;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub mod store;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub mod webstore;
 
 pub mod snapshot;

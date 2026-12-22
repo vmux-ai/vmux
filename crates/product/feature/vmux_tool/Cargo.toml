@@ -9,29 +9,36 @@ repository.workspace = true
 keywords = ["tools", "broker", "ai", "bevy", "vmux"]
 categories = ["development-tools", "asynchronous"]
 
+[features]
+default = ["host"]
+host = [
+    "dep:bevy",
+    "dep:uuid",
+]
+
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 async-lock = "3"
+bevy = { workspace = true, optional = true }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_tasks = { workspace = true }
 inventory = "0.3"
-ron = { workspace = true }
 rkyv = { workspace = true }
+ron = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }
+uuid = { workspace = true, optional = true }
+vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"] }
+vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
+vmux_macro = { version = "=0.0.35", path = "../../../sdk/vmux_macro", features = ["product"] }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile" }
-vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"] }
-vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
-vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
-vmux_macro = { version = "=0.0.35", path = "../../../sdk/vmux_macro", features = ["product"] }
 
-[target.'cfg(not(target_os = "ios"))'.dependencies]
-bevy = { workspace = true }
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
-uuid = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"

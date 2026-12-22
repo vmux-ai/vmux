@@ -117,7 +117,7 @@ impl Index {
             {
                 return Err("invalid extension package version".into());
             }
-            #[cfg(all(feature = "host", not(target_os = "ios")))]
+            #[cfg(feature = "host")]
             for pattern in entry
                 .host_permissions
                 .iter()

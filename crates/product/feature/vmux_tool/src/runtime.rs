@@ -13,7 +13,6 @@ use crate::state::{
     ToolLinkRequest, ToolProvider, ToolUninstallRequest, ToolUnlinkRequest, ToolUpdateRequest,
 };
 use crate::{ToolProviderId, ToolRegistryPlugin, ToolStore, homebrew, npm, state, storage};
-#[cfg(not(target_os = "ios"))]
 use crate::{io, package, tool_inventory};
 
 pub struct ToolRuntimePlugin;
@@ -21,7 +20,6 @@ pub struct ToolRuntimePlugin;
 impl Plugin for ToolRuntimePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((storage::StoragePlugin, ToolRegistryPlugin));
-        #[cfg(not(target_os = "ios"))]
         app.add_plugins((
             io::ObservationIoPlugin,
             tool_inventory::InventoryPlugin,

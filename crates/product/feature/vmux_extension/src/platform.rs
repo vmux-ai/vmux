@@ -1,35 +1,27 @@
 #[cfg(feature = "filesystem")]
 use std::fs::{self, DirEntry};
-#[cfg(any(feature = "filesystem", all(feature = "host", not(target_os = "ios"))))]
+#[cfg(any(feature = "filesystem", feature = "host"))]
 use std::io;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 #[cfg(any(feature = "filesystem", feature = "conformance"))]
 use std::path::Path;
 #[cfg(feature = "conformance")]
 use std::path::PathBuf;
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 use std::time::Duration;
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 use vmux_path::AtomicFile;
 
-#[cfg(all(
-    feature = "host",
-    not(target_os = "ios"),
-    not(any(target_os = "macos", target_os = "linux"))
-))]
+#[cfg(all(feature = "host", not(any(target_os = "macos", target_os = "linux"))))]
 pub use fallback::Host;
 #[cfg(all(feature = "host", target_os = "linux"))]
 pub use linux::Host;
 #[cfg(all(feature = "host", target_os = "macos"))]
 pub use macos::Host;
 
-#[cfg(all(
-    feature = "host",
-    not(target_os = "ios"),
-    not(any(target_os = "macos", target_os = "linux"))
-))]
+#[cfg(all(feature = "host", not(any(target_os = "macos", target_os = "linux"))))]
 mod fallback;
 #[cfg(all(feature = "host", target_os = "linux"))]
 mod linux;
@@ -38,7 +30,7 @@ mod macos;
 #[cfg(all(feature = "host", unix, feature = "conformance"))]
 mod unix;
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub trait ExtensionPlatform {
     const PLATFORM_NAME: &'static str;
 
@@ -47,7 +39,7 @@ pub trait ExtensionPlatform {
     fn supports_native_popups() -> bool;
 }
 
-#[cfg(all(feature = "host", not(target_os = "ios"), feature = "conformance"))]
+#[cfg(all(feature = "host", feature = "conformance"))]
 pub trait ConformancePlatform {
     fn vmux_data_dir(home: &Path, suffix: &Path) -> PathBuf;
 
@@ -95,7 +87,7 @@ pub(crate) trait ExtensionFsPlatform {
         Ok(fs::read_dir(path)?.collect())
     }
 
-    #[cfg(all(feature = "host", not(target_os = "ios")))]
+    #[cfg(feature = "host")]
     fn write_regular_atomic(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> io::Result<()> {
         let path = path.as_ref();
         match fs::symlink_metadata(path) {
@@ -116,7 +108,7 @@ pub(crate) trait ExtensionFsPlatform {
 #[cfg(feature = "filesystem")]
 impl ExtensionFsPlatform for FsHost {}
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 pub(crate) trait ExtensionSocketPlatform {
     fn bind_loopback() -> Result<(TcpListener, String), String> {
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|error| error.to_string())?;
@@ -165,5 +157,5 @@ pub(crate) trait ExtensionSocketPlatform {
     }
 }
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
+#[cfg(feature = "host")]
 impl ExtensionSocketPlatform for Host {}
