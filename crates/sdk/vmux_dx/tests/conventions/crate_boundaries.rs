@@ -220,23 +220,24 @@ vmux_i18n = { path = "../../../sdk/vmux_i18n" }
 name = "vmux_tool"
 
 [dependencies]
-vmux_artifact = { path = "../../../sdk/vmux_artifact" }
-vmux_http = { path = "../../../sdk/vmux_http" }
-vmux_page = { path = "../../../sdk/vmux_page" }
-vmux_runner = { path = "../../../sdk/vmux_runner" }
-vmux_ui = { path = "../../../sdk/vmux_ui" }
+vmux_artifact = { path = "../vmux_artifact" }
+vmux_http = { path = "../vmux_http" }
+vmux_page = { path = "../vmux_page" }
+vmux_runner = { path = "../vmux_runner" }
+vmux_ui = { path = "../vmux_ui" }
 "#;
     assert_eq!(
-        audit_crate_boundaries(
-            "crates/product/feature/vmux_tool/Cargo.toml",
-            tool_manifest
-        ),
+        audit_crate_boundaries("crates/sdk/vmux_tool/Cargo.toml", tool_manifest),
         vec![
-            "crates/product/feature/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_artifact`".to_string(),
-            "crates/product/feature/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_http`".to_string(),
-            "crates/product/feature/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_page`".to_string(),
-            "crates/product/feature/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_runner`".to_string(),
-            "crates/product/feature/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_ui`".to_string(),
+            "crates/sdk/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_artifact`"
+                .to_string(),
+            "crates/sdk/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_http`"
+                .to_string(),
+            "crates/sdk/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_page`"
+                .to_string(),
+            "crates/sdk/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_runner`"
+                .to_string(),
+            "crates/sdk/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_ui`".to_string(),
         ]
     );
 }

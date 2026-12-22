@@ -48,7 +48,7 @@ vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-featur
 vmux_menu = { version = "=0.0.35", path = "../../../sdk/vmux_menu", optional = true }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_setting = { version = "=0.0.35", path = "../vmux_setting", default-features = false }
-vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
+vmux_tool = { version = "=0.0.35", path = "../../../sdk/vmux_tool", optional = true }
 vmux_i18n = { version = "=0.0.35", path = "../../../sdk/vmux_i18n", optional = true, features = ["product"] }
 
 [dev-dependencies]

@@ -226,7 +226,7 @@ fn evaluate_baseline_growth(
 ) -> Vec<String> {
     let mut violations = Vec::new();
     for (key, &count) in current {
-        match base.get(key).copied() {
+        match lookup_base_entry(key, current, base) {
             None => violations.push(format!(
                 "{} (`{}`): new baseline entry (methods {count})",
                 key.0, key.1
@@ -239,6 +239,26 @@ fn evaluate_baseline_growth(
         }
     }
     violations
+}
+
+fn lookup_base_entry(
+    key: &(String, String),
+    current: &BTreeMap<(String, String), usize>,
+    base: &BTreeMap<(String, String), usize>,
+) -> Option<usize> {
+    if let Some(&count) = base.get(key) {
+        return Some(count);
+    }
+    let rest = key.0.strip_prefix("crates/sdk/")?;
+    for old_prefix in ["crates/product/", "crates/product/feature/"] {
+        let old_key = (format!("{old_prefix}{rest}"), key.1.clone());
+        if !current.contains_key(&old_key)
+            && let Some(&count) = base.get(&old_key)
+        {
+            return Some(count);
+        }
+    }
+    None
 }
 
 fn parse_baseline(content: &str) -> Result<BTreeMap<(String, String), usize>, String> {

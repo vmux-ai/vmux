@@ -335,7 +335,7 @@ impl Inventory {
             || (path.starts_with("crates/") && path.contains("/src/bin/"))
             || matches!(
                 path,
-                "crates/product/vmux_vm/src/main.rs"
+                "crates/sdk/vmux_vm/src/main.rs"
                     | "crates/sdk/vmux_dx/src/ci_main.rs"
                     | "website/src/main.rs"
             )

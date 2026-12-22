@@ -3,9 +3,10 @@ name = "vmux_tool"
 description = "Host tool broker and structured capability dispatch for Vmux"
 version.workspace = true
 edition.workspace = true
-license = "GPL-3.0-or-later"
+license = "MIT OR Apache-2.0"
 homepage.workspace = true
 repository.workspace = true
+readme = "README.md"
 keywords = ["tools", "broker", "ai", "bevy", "vmux"]
 categories = ["development-tools", "asynchronous"]
 
@@ -29,13 +30,13 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }
 uuid = { workspace = true, optional = true }
-vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
-vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"] }
-vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
-vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
-vmux_macro = { version = "=0.0.35", path = "../../../sdk/vmux_macro", features = ["product"] }
-vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
-vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile" }
+vmux_api = { version = "=0.0.35", path = "../vmux_api" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["host"] }
+vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"] }
+vmux_job = { version = "=0.0.35", path = "../vmux_job" }
+vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
+vmux_path = { version = "=0.0.35", path = "../vmux_path" }
+vmux_profile = { version = "=0.0.35", path = "../vmux_profile" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -1,6 +1,4 @@
 crates/product/feature/vmux_simulator/src/host/stream.rs|StreamServer|1
-crates/product/feature/vmux_tool/src/io/links/directory.rs|OwnedDirectory|1
-crates/product/feature/vmux_tool/src/manifest.rs|Lease|1
 crates/product/vmux_mcp/src/mcp_gateway/transport.rs|SseConnection|3
 crates/product/vmux_mcp/src/mcp_gateway/transport.rs|StdioConnection|3
 crates/product/vmux_process/src/pty.rs|NativePty|9
@@ -18,3 +16,5 @@ crates/sdk/vmux_profile/src/lease.rs|DataLease|8
 crates/sdk/vmux_task/src/tokio_task.rs|TokioRuntime|1
 crates/sdk/vmux_task/src/tokio_task.rs|TokioTaskHandle|6
 crates/sdk/vmux_time/src/scheduler.rs|WakeHandle|2
+crates/sdk/vmux_tool/src/io/links/directory.rs|OwnedDirectory|1
+crates/sdk/vmux_tool/src/manifest.rs|Lease|1

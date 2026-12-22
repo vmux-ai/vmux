@@ -301,13 +301,20 @@ fn is_driver_source(rel: &Path) -> bool {
 }
 
 fn load_base_source(root: &Path, rel: &str) -> Option<String> {
-    let output = Command::new("git")
-        .args(["show", &format!("origin/main:{rel}")])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    if output.status.success() {
-        return String::from_utf8(output.stdout).ok();
+    let mut candidates = vec![rel.to_string()];
+    if let Some(rest) = rel.strip_prefix("crates/sdk/") {
+        candidates.push(format!("crates/product/{rest}"));
+        candidates.push(format!("crates/product/feature/{rest}"));
+    }
+    for candidate in candidates {
+        let output = Command::new("git")
+            .args(["show", &format!("origin/main:{candidate}")])
+            .current_dir(root)
+            .output()
+            .ok()?;
+        if output.status.success() {
+            return String::from_utf8(output.stdout).ok();
+        }
     }
     None
 }
