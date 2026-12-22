@@ -1,23 +1,32 @@
+#[cfg(feature = "runtime")]
 use std::ffi::CStr;
+#[cfg(feature = "runtime")]
 use std::fs::OpenOptions;
+#[cfg(feature = "runtime")]
 use std::mem::MaybeUninit;
+#[cfg(feature = "runtime")]
 use std::os::unix::fs::OpenOptionsExt;
+#[cfg(feature = "runtime")]
 use std::path::Path;
+#[cfg(feature = "runtime")]
 use std::ptr;
 
-pub(super) struct UnixPlatform;
+use super::TuiHostOs;
 
-impl UnixPlatform {
-    pub(super) fn prepare_preview_open(_path: &Path, options: &mut OpenOptions) -> bool {
+impl TuiHostOs for super::Host {
+    #[cfg(feature = "runtime")]
+    fn prepare_preview_open(_path: &Path, options: &mut OpenOptions) -> bool {
         options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
         true
     }
 
-    pub(super) fn apply_pipe_open_flags(options: &mut OpenOptions) {
+    #[cfg(feature = "runtime")]
+    fn apply_pipe_open_flags(options: &mut OpenOptions) {
         options.custom_flags(libc::O_NONBLOCK);
     }
 
-    pub(super) fn login_shell() -> Option<String> {
+    #[cfg(feature = "runtime")]
+    fn login_shell() -> Option<String> {
         let uid = unsafe { libc::getuid() };
         let mut capacity = 1024usize;
         while capacity <= 64 * 1024 {

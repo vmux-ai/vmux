@@ -6,13 +6,13 @@ use std::path::Path;
 #[cfg(feature = "window")]
 use bevy::prelude::Entity;
 
-use super::TuiPlatform;
+use super::{TuiHostOs, TuiPlatform};
 #[cfg(feature = "window")]
 use crate::Rgb;
 
 pub(crate) struct Host;
 
-impl TuiPlatform for Host {
+impl TuiHostOs for Host {
     #[cfg(feature = "runtime")]
     fn prepare_preview_open(path: &Path, _options: &mut OpenOptions) -> bool {
         fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file())
@@ -25,7 +25,9 @@ impl TuiPlatform for Host {
     fn login_shell() -> Option<String> {
         None
     }
+}
 
+impl TuiPlatform for Host {
     #[cfg(feature = "window")]
     fn present_window(
         _entity: Entity,

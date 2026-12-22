@@ -7,11 +7,12 @@ use bevy::prelude::{
 };
 use dioxus::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
+use vmux_job::Job;
 use vmux_tui_dom::prelude::*;
 use vmux_tui_dom::theme::ThemeStore;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 
-use crate::platform::{Host, WorkspacePlatform};
+use super::ListWorkspaceFiles;
 
 use super::contract::{
     EDITOR_PAGE_URL, EditorMode, EditorTuiInitRequest, EditorTuiKeyRequest,
@@ -55,7 +56,11 @@ fn on_init(
     let page = trigger.event().page;
     let req = &trigger.event().payload;
     let root = PathBuf::from(&req.workspace);
-    let files = Host::list_workspace_files(&root, None);
+    let files = ListWorkspaceFiles {
+        root,
+        ext_filter: None,
+    }
+    .run();
     let active_file = req
         .file
         .as_deref()

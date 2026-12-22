@@ -1,12 +1,14 @@
 use std::path::{Path, PathBuf};
 
+use vmux_job::Job;
+
 use crate::Result;
 
 use super::{
     AssetsConfig, BundleMode, DesktopTargetConfig, DxProjectConfig, ProjectConfigKind, ProjectInfo,
     TailwindAssetConfig, TargetsConfig,
 };
-use crate::platform::{Host, PlatformFs};
+use crate::fs_jobs::ReadSymlinkMetadata;
 
 pub struct ProjectConfigLoader<'a> {
     root: &'a Path,
@@ -22,13 +24,15 @@ impl<'a> ProjectConfigLoader<'a> {
     }
 
     pub fn has_manifest(dir: &Path) -> bool {
-        Host::symlink_metadata(dir.join("vmux.toml"))
+        ReadSymlinkMetadata(dir.join("vmux.toml"))
+            .run()
             .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
     }
 
     pub fn is_workspace_manifest(dir: &Path) -> bool {
         let path = dir.join("vmux.toml");
-        if !Host::symlink_metadata(&path)
+        if !ReadSymlinkMetadata(path.clone())
+            .run()
             .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
         {
             return false;
@@ -51,7 +55,8 @@ impl<'a> ProjectConfigLoader<'a> {
 
     fn load_manifest(&self) -> Result<DxProjectConfig> {
         let vmux_toml = self.root.join("vmux.toml");
-        if Host::symlink_metadata(&vmux_toml)
+        if ReadSymlinkMetadata(vmux_toml.clone())
+            .run()
             .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
         {
             let source = vmux_path::BoundedFile::read_following_symlinks_to_string(
@@ -70,7 +75,8 @@ struct CargoFallback<'a>(&'a Path);
 impl CargoFallback<'_> {
     fn load(&self) -> Result<DxProjectConfig> {
         let cargo_toml = self.0.join("Cargo.toml");
-        if !Host::symlink_metadata(&cargo_toml)
+        if !ReadSymlinkMetadata(cargo_toml.clone())
+            .run()
             .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
         {
             return Err(format!(

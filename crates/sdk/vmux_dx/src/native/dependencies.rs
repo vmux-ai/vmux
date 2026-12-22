@@ -4,13 +4,15 @@ use std::path::{Path, PathBuf};
 
 pub(crate) use doctor::Doctor;
 pub(crate) use toolchains::{DioxusBinary, DioxusInstaller, TailwindInstaller};
+use vmux_job::Job;
 use vmux_path::BoundedFile;
 
 use super::cef::CefInstaller;
 use super::{Native, NativeCommand};
 use crate::Result;
 use crate::execution::Execution;
-use crate::platform::{DxPlatform, Host, PlatformFs};
+use crate::fs_jobs::{CreateDirAll, OpenAppend, Rename};
+use crate::platform::{DxPlatform, Host};
 use crate::project_config::{DxProjectConfig, DxProjectConfigOps};
 use crate::temporary::Temporary;
 
@@ -101,7 +103,7 @@ impl BinaryInstaller {
         let directory = destination
             .parent()
             .ok_or("Missing binary destination parent")?;
-        Host::create_dir_all(directory)?;
+        CreateDirAll(directory.to_path_buf()).run()?;
         let temporary = Temporary::create(directory, ".vmux-tool")?;
         let binary = temporary.path().join("binary");
         NativeCommand(self.0.clone()).copy(source, &binary)?;
@@ -124,7 +126,11 @@ impl BinaryInstaller {
             )
             .into());
         }
-        Host::rename(binary, destination)?;
+        Rename {
+            from: binary,
+            to: destination.to_path_buf(),
+        }
+        .run()?;
         Host::clear_quarantine(&self.0.env_snapshot(), &self.0.checkout.root, destination);
         Ok(())
     }
@@ -142,7 +148,7 @@ impl BinaryInstaller {
             if value.contains(['\r', '\n']) {
                 return Err("CI tool path must be a single line".into());
             }
-            writeln!(Host::open_append(path)?, "{value}")?;
+            writeln!(OpenAppend(PathBuf::from(path)).run()?, "{value}")?;
         }
         Ok(())
     }
@@ -226,7 +232,7 @@ impl NativeDependencies {
             &format!("https://github.com/WebAssembly/binaryen/releases/download/version_{version}/binaryen-version_{version}-{architecture}.tar.gz"),
             &archive,
         )?;
-        Host::create_dir_all(&directory)?;
+        CreateDirAll(directory.clone()).run()?;
         NativeCommand(self.0.clone()).run(
             "tar",
             &[
@@ -284,7 +290,7 @@ impl CargoEnvironment {
         };
         self.0.env_remove("CEF_PATH");
         if let Some(cache) = cache {
-            Host::create_dir_all(&cache)?;
+            CreateDirAll(cache.clone()).run()?;
             self.0.env_set("CEF_PATH", cache.as_os_str());
         }
         if self.0.env_eq("VMUX_BUILD_PROFILE", "dev") && !self.0.env_present("CARGO_INCREMENTAL") {

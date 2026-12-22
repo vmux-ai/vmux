@@ -1,12 +1,13 @@
 use std::env;
+use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use vmux_job::Job;
 
 use crate::grid::TuiGrid;
-use crate::platform::{Host, WorkspacePlatform};
 use crate::render::RenderedFrame;
 use crate::session::{TuiDisplay, TuiInputQueue, TuiSessionPlugin};
 use crate::theme::{Rgb, Theme, ThemePreset, ThemeStore};
@@ -29,7 +30,7 @@ impl TuiWindowHost {
         let rows = rows.max(6);
         let id = NEXT_WINDOW_HOST_ID.fetch_add(1, Ordering::Relaxed);
         let store_dir = env::temp_dir().join(format!("vmux-tui-win-{}-{id}", std::process::id()));
-        Host::ensure_dir(&store_dir);
+        EnsureStoreDir(store_dir.clone()).run();
         let saved_theme = ThemeStore::load_explicit();
         let is_explicit = explicit_theme.is_some() || saved_theme.is_some();
         let theme = explicit_theme.or(saved_theme).unwrap_or_default();
@@ -166,7 +167,18 @@ impl TuiWindowHostMut<'_> {
 
 impl Drop for TuiWindowHost {
     fn drop(&mut self) {
-        Host::remove_dir(&self.store_dir);
+        let _ = fs::remove_dir_all(&self.store_dir);
+    }
+}
+
+#[derive(Clone)]
+struct EnsureStoreDir(PathBuf);
+
+impl Job for EnsureStoreDir {
+    type Output = ();
+
+    fn run(self) -> Self::Output {
+        let _ = fs::create_dir_all(self.0);
     }
 }
 
@@ -186,7 +198,7 @@ mod tests {
         let rows = 24;
         let theme = ThemePreset::Nord;
         let store_dir = dir.path().join("store");
-        Host::ensure_dir(&store_dir);
+        fs::create_dir_all(&store_dir).unwrap();
         let mut app = App::new();
         app.add_plugins((
             TuiRuntimePlugin {

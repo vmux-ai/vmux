@@ -5,11 +5,12 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use sha2::{Digest, Sha256};
+use vmux_job::Job;
 
 use crate::Result;
 use crate::environment::Environment;
 use crate::execution::{Execution, Failure};
-use crate::platform::{Host, PlatformFs};
+use crate::fs_jobs::{CopyFile, CreateDirAll, OpenRead, RemoveDirAll, Rename};
 use crate::product::ProductMetadata;
 use crate::repository::Checkout;
 use crate::temporary::Temporary;
@@ -143,20 +144,28 @@ impl NativeCommand {
             return Ok(());
         }
         if let Some(parent) = destination.parent() {
-            Host::create_dir_all(parent)?;
+            CreateDirAll(parent.to_path_buf()).run()?;
         }
         let parent = destination
             .parent()
             .ok_or("Copy destination has no parent")?;
         let temporary = Temporary::create(parent, ".vmux-copy")?;
         let staged = temporary.path().join("file");
-        Host::copy_file(source, &staged)?;
-        Host::rename(staged, destination)?;
+        CopyFile {
+            from: source.to_path_buf(),
+            to: staged.clone(),
+        }
+        .run()?;
+        Rename {
+            from: staged,
+            to: destination.to_path_buf(),
+        }
+        .run()?;
         Ok(())
     }
 
     pub(crate) fn checksum(&self, path: &Path) -> Result<String> {
-        let mut file = Host::open_read(path)?;
+        let mut file = OpenRead(path.to_path_buf()).run()?;
         let mut hash = Sha256::new();
         let mut buffer = [0; 65536];
         loop {
@@ -250,7 +259,7 @@ impl NativeWeb {
             .join("dx/vmux_website/release/web/public");
         NativeCommand(self.0.clone())
             .copy(&public.join("_home/index.html"), &public.join("index.html"))?;
-        Host::remove_dir_all(public.join("_home"))?;
+        RemoveDirAll(public.join("_home")).run()?;
         Ok(())
     }
 

@@ -7,10 +7,11 @@ use bevy::prelude::{
 };
 use dioxus::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
+use vmux_job::Job;
 use vmux_tui_dom::prelude::*;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 
-use crate::platform::{Host, WorkspacePlatform};
+use super::ListWorkspaceFiles;
 
 use super::contract::{
     EncodedKey, KNOWLEDGE_PAGE_URL, KnowledgeTuiInitRequest, KnowledgeTuiKeyRequest,
@@ -155,7 +156,11 @@ struct KnowledgeLoader<'a>(&'a mut KnowledgeTuiUiState);
 impl KnowledgeLoader<'_> {
     fn reload(&mut self) {
         let root = PathBuf::from(&self.0.root);
-        self.0.notes = Host::list_workspace_files(&root, Some("md"));
+        self.0.notes = ListWorkspaceFiles {
+            root,
+            ext_filter: Some("md"),
+        }
+        .run();
         let filtered_len = self.filtered_notes().len();
         self.0.selected = self.0.selected.min(filtered_len.saturating_sub(1));
         self.read_selected();

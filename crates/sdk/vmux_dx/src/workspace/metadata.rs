@@ -7,7 +7,7 @@ use serde::Deserialize;
 use vmux_feature::manifest::FeatureManifest;
 
 use crate::Result;
-use crate::platform::{Host, PlatformFs};
+use crate::platform::{DxPlatform, Host};
 use crate::temporary::Temporary;
 
 pub struct MetadataFile(pub PathBuf);
@@ -31,8 +31,8 @@ impl MetadataFile {
     }
 
     fn text(&self) -> Result<String> {
-        let file = Host::open_read_nonblock_cloexec(&self.0)?;
-        if !Host::file_metadata(&file)?.is_file() {
+        let (file, metadata) = Host::open_read_nonblock_cloexec_with_metadata(&self.0)?;
+        if !metadata.is_file() {
             return Err("Workspace CLI metadata must be a regular file".into());
         }
         let mut text = String::new();

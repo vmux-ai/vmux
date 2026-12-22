@@ -9,7 +9,7 @@ use vmux_job::blocking::Lane;
 use crate::Result;
 use crate::environment::Environment;
 use crate::execution::Execution;
-use crate::platform::{Host, PlatformFs};
+use crate::fs_jobs::CreateDirAll;
 
 #[derive(Component, Clone, Debug)]
 pub struct Checkout {
@@ -92,7 +92,7 @@ impl TryFrom<(&Path, Option<&OsStr>, Option<&OsStr>)> for ConfiguredTarget {
         };
         let path = std::path::absolute(path)?;
         let parent = path.parent().ok_or("Missing target parent")?;
-        Host::create_dir_all(parent)?;
+        CreateDirAll(parent.to_path_buf()).run()?;
         let path = parent
             .canonicalize()?
             .join(path.file_name().ok_or("Missing target name")?);

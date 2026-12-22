@@ -7,10 +7,11 @@ use bevy::prelude::{
 };
 use dioxus::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
+use vmux_job::Job;
 use vmux_tui_dom::prelude::*;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 
-use crate::platform::{Host, WorkspacePlatform};
+use super::ListWorkspaceFiles;
 
 use super::contract::{
     EncodedKey, TASKS_PAGE_URL, TasksTuiInitRequest, TasksTuiKeyRequest, TasksTuiUiState,
@@ -125,7 +126,11 @@ impl TaskStore<'_> {
 
     fn reload(&mut self) {
         let dir = self.tasks_dir();
-        let files = Host::list_workspace_files(&dir, Some("md"));
+        let files = ListWorkspaceFiles {
+            root: dir.clone(),
+            ext_filter: Some("md"),
+        }
+        .run();
         let mut tasks = Vec::new();
         for rel in files {
             if let Ok(raw) =

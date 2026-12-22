@@ -1,9 +1,11 @@
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
+use vmux_job::Job;
+
 use super::{Native, NativeCargo, NativeCommand};
 use crate::Result;
-use crate::platform::{Host, PlatformFs};
+use crate::fs_jobs::CreateDirAll;
 use crate::project_config::DxProjectConfig;
 use crate::repository::CheckoutOps;
 
@@ -50,7 +52,7 @@ impl ConformanceRunner {
             cargo.cargo(&args)?;
         }
         let output = self.0.checkout.target.join("extension-conformance");
-        Host::create_dir_all(&output)?;
+        CreateDirAll(output.clone()).run()?;
         let harness = CheckoutOps(&self.0.checkout)
             .directory("debug")
             .join(&conformance.harness_bin);

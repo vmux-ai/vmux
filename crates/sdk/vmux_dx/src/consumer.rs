@@ -2,11 +2,13 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use vmux_job::Job;
+
 use crate::Result;
 use crate::consumer_graph::Graph;
 use crate::environment::Environment;
 use crate::execution::Execution;
-use crate::platform::{Host, PlatformFs};
+use crate::fs_jobs::{CopyFile, CreateDir, ReadDir};
 use crate::publish_audit::PublishRunner;
 use crate::temporary::Temporary;
 
@@ -250,13 +252,22 @@ impl GitConsumer {
             "tests/sdk/core"
         });
         if !host {
-            Directory::copy(&source.join("src"), &temporary.path().join("src"))?;
+            CopyDirectory {
+                source: source.join("src"),
+                destination: temporary.path().join("src"),
+            }
+            .run()?;
         }
-        Directory::copy(&source.join("tests"), &temporary.path().join("tests"))?;
-        Host::copy_file(
-            source.join("Cargo.lock"),
-            temporary.path().join("Cargo.lock"),
-        )?;
+        CopyDirectory {
+            source: source.join("tests"),
+            destination: temporary.path().join("tests"),
+        }
+        .run()?;
+        CopyFile {
+            from: source.join("Cargo.lock"),
+            to: temporary.path().join("Cargo.lock"),
+        }
+        .run()?;
         let manifest = GitManifest::pin(
             &vmux_path::BoundedFile::read_following_symlinks_to_string(
                 source.join("Cargo.toml"),
@@ -279,18 +290,32 @@ impl GitConsumer {
     }
 }
 
-struct Directory;
+#[derive(Clone)]
+struct CopyDirectory {
+    source: PathBuf,
+    destination: PathBuf,
+}
 
-impl Directory {
-    fn copy(source: &Path, destination: &Path) -> Result<()> {
-        Host::create_dir(destination)?;
-        for entry in Host::read_dir(source)? {
+impl Job for CopyDirectory {
+    type Output = Result<()>;
+
+    fn run(self) -> Self::Output {
+        CreateDir(self.destination.clone()).run()?;
+        for entry in ReadDir(self.source).run()? {
             let entry = entry?;
-            let target = destination.join(entry.file_name());
+            let target = self.destination.join(entry.file_name());
             if entry.file_type()?.is_dir() {
-                Self::copy(&entry.path(), &target)?;
+                Self {
+                    source: entry.path(),
+                    destination: target,
+                }
+                .run()?;
             } else {
-                Host::copy_file(entry.path(), target)?;
+                CopyFile {
+                    from: entry.path(),
+                    to: target,
+                }
+                .run()?;
             }
         }
         Ok(())

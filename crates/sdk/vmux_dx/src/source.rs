@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::platform::{Host, PlatformFs};
+use crate::fs_jobs::{Job, ReadDir, ReadSymlinkMetadata};
+use crate::platform::{DxPlatform, Host};
 
 pub struct Source(PathBuf);
 
@@ -41,8 +42,8 @@ impl Source {
                     .as_encoded_bytes(),
             );
             hash.update([0]);
-            let file = Host::open_read_nofollow_nonblock(&path)?;
-            if !Host::file_metadata(&file)?.is_file() {
+            let (file, metadata) = Host::open_read_nofollow_nonblock_with_metadata(&path)?;
+            if !metadata.is_file() {
                 return Err(std::io::Error::other(
                     "CLI compiler input must be a regular file",
                 ));
@@ -80,10 +81,12 @@ struct BootstrapDirs<'a>(&'a Path);
 
 impl BootstrapDirs<'_> {
     fn read(&self) -> Vec<String> {
-        let Ok(file) = Host::open_read_nofollow_nonblock(self.0.join("vmux.toml")) else {
+        let Ok((file, metadata)) =
+            Host::open_read_nofollow_nonblock_with_metadata(self.0.join("vmux.toml"))
+        else {
             return Vec::new();
         };
-        if !Host::file_metadata(&file).is_ok_and(|meta| meta.is_file()) {
+        if !metadata.is_file() {
             return Vec::new();
         }
         let mut bytes = Vec::new();
@@ -138,7 +141,10 @@ impl BootstrapDirs<'_> {
                 continue;
             }
             let directory = self.0.join(&relative);
-            if !Host::symlink_metadata(&directory).is_ok_and(|meta| meta.file_type().is_dir()) {
+            if !ReadSymlinkMetadata(directory.clone())
+                .run()
+                .is_ok_and(|meta| meta.file_type().is_dir())
+            {
                 continue;
             }
             paths.push(directory.join("Cargo.toml"));
@@ -187,7 +193,7 @@ impl SourceTreeWalk<'_> {
                 "CLI source tree exceeds its traversal bound",
             ));
         }
-        for entry in Host::read_dir(path)? {
+        for entry in ReadDir(path.to_path_buf()).run()? {
             if canceled() {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::Interrupted,

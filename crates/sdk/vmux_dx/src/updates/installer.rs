@@ -14,7 +14,8 @@ use vmux_job::blocking::Lane;
 use super::{Channel, Download, Installation, InstallationStatus, Manifest, Preferences};
 use crate::Result;
 use crate::execution::{Execution, Failure};
-use crate::platform::{DxPlatform, Host, PlatformFs};
+use crate::fs_jobs::{OpenRead, RemoveDirAll, Rename};
+use crate::platform::{DxPlatform, Host};
 use crate::temporary::Temporary;
 
 const PREFERENCES_FILE: &str = "update.json";
@@ -282,7 +283,8 @@ impl Job for DownloadRelease {
         Host::apply_download_rlimits(&mut command);
         Execution::new(command).run()?;
         let mut bytes = Vec::new();
-        Host::open_read(&archive)?
+        OpenRead(archive)
+            .run()?
             .take(64 * 1024 * 1024 + 1)
             .read_to_end(&mut bytes)?;
         if bytes.len() > 64 * 1024 * 1024 {
@@ -382,7 +384,7 @@ impl Job for PublishRelease {
         }
         let backup = self.verified.temporary.path().join("previous");
         fs::copy(&self.installation.executable, &backup)?;
-        Host::open_read(&backup)?.sync_all()?;
+        OpenRead(backup.clone()).run()?.sync_all()?;
         Host::check_signal()?;
         fs::rename(&self.verified.path, &self.installation.executable)?;
         Ok(Published {
@@ -467,7 +469,7 @@ impl Published {
     }
 
     pub(crate) fn complete(&self) -> Result<()> {
-        if let Err(error) = Host::remove_dir_all(self.temporary.path()) {
+        if let Err(error) = RemoveDirAll(self.temporary.path().to_path_buf()).run() {
             self.temporary.retention().store(true, Ordering::Release);
             return Err(format!("{}: {error}", self.temporary.path().display()).into());
         }
@@ -475,7 +477,12 @@ impl Published {
     }
 
     fn restore(&self) -> Result<()> {
-        if let Err(error) = Host::rename(&self.backup, &self.executable) {
+        if let Err(error) = (Rename {
+            from: self.backup.clone(),
+            to: self.executable.clone(),
+        })
+        .run()
+        {
             self.temporary.retention().store(true, Ordering::Release);
             return Err(format!(
                 "CLI rollback failed; backup retained at {}: {error}",

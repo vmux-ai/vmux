@@ -1,4 +1,5 @@
 use std::env;
+use std::fs;
 use std::path::PathBuf;
 
 use bevy::prelude::*;
@@ -9,7 +10,7 @@ use vmux_ecs::store::{AutoSave, StorePath, WorkspaceSaveRequest, WorkspaceStore}
 use vmux_layout::space::Space;
 
 use crate::page_host::PageLaunch;
-use crate::platform::{Host, TuiPlatform, WorkspacePlatform};
+use crate::platform::{Host, TuiPlatform};
 use crate::service::bridge::TuiWindowRequest;
 use crate::session::{TuiDisplay, TuiSessionPlugin};
 use crate::start_tui::StartInitRequest;
@@ -99,12 +100,16 @@ fn handle_interactive(
             commands.entity(entity).insert(CliResult::default());
             continue;
         }
+        let store_dir = ProfilePaths::for_profile(config.profile.clone())
+            .profile()
+            .join("tui");
+        let _ = fs::create_dir_all(&store_dir);
         let result = match (TuiSessionLaunch {
             theme,
             explicit_theme,
             color,
         })
-        .run(config)
+        .run(config, store_dir)
         {
             Ok(()) => CliResult::default(),
             Err(error) => CliResult(Err(error)),
@@ -232,17 +237,13 @@ struct TuiSessionLaunch {
 }
 
 impl TuiSessionLaunch {
-    fn run(self, config: DesktopConfig) -> Result<(), String> {
+    fn run(self, config: DesktopConfig, store_dir: PathBuf) -> Result<(), String> {
         let Self {
             theme,
             explicit_theme,
             color,
         } = self;
         let (cols, rows) = Host::terminal_size();
-        let store_dir = ProfilePaths::for_profile(config.profile.clone())
-            .profile()
-            .join("tui");
-        Host::ensure_dir(&store_dir);
         let bar_position = ThemeStore::load_bar_position();
         let sidebar_width = ThemeStore::load_sidebar_width();
         let mut app = App::new();

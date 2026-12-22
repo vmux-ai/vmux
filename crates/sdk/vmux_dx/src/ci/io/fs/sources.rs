@@ -8,7 +8,8 @@ use vmux_job::Job;
 
 use super::super::IoJob;
 use super::Location;
-use crate::platform::{DxPlatform, Host, PlatformFs};
+use crate::fs_jobs::{ReadDir, ReadSymlinkMetadata};
+use crate::platform::{DxPlatform, Host};
 
 #[derive(Clone)]
 pub(crate) struct SourceFacts {
@@ -123,12 +124,9 @@ impl SourceFileCapture {
         if metadata.len() > 256 * 1024 * 1024 {
             return Err("CI tracked file exceeds 256 MiB".into());
         }
-        let mut file =
-            Host::open_read_nofollow_nonblock(&path).map_err(|error| error.to_string())?;
-        if !Host::file_metadata(&file)
-            .map_err(|error| error.to_string())?
-            .is_file()
-        {
+        let (mut file, opened_metadata) = Host::open_read_nofollow_nonblock_with_metadata(&path)
+            .map_err(|error| error.to_string())?;
+        if !opened_metadata.is_file() {
             return Err("CI tracked input changed file type".into());
         }
         let mut hash = Sha256::new();
@@ -173,7 +171,7 @@ impl SourceTreeCapture {
         .resolve()?;
         let metadata = path.metadata().map_err(|error| error.to_string())?;
         let mut children = Vec::new();
-        for entry in Host::read_dir(&path).map_err(|error| error.to_string())? {
+        for entry in ReadDir(path).run().map_err(|error| error.to_string())? {
             if vmux_job::blocking::BlockingCancellation::canceled() {
                 return Err("CI source capture canceled".into());
             }
@@ -223,7 +221,7 @@ impl SourceTreeCapture {
                     .into(),
             }
             .resolve()?;
-            for entry in Host::read_dir(&path).map_err(|error| error.to_string())? {
+            for entry in ReadDir(path).run().map_err(|error| error.to_string())? {
                 if vmux_job::blocking::BlockingCancellation::canceled() {
                     return Err("CI source capture canceled".into());
                 }
@@ -264,7 +262,8 @@ impl GitReferenceCapture {
         let git_directory = self.root.join(".git");
         let mut references = Vec::new();
         if !git_directory.is_dir()
-            || Host::symlink_metadata(&git_directory)
+            || ReadSymlinkMetadata(git_directory.clone())
+                .run()
                 .map_err(|error| error.to_string())?
                 .file_type()
                 .is_symlink()
@@ -292,8 +291,7 @@ impl GitReferenceCapture {
         if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() > 4096 {
             return None;
         }
-        let file = Host::open_read_nofollow_nonblock(path).ok()?;
-        let opened = Host::file_metadata(&file).ok()?;
+        let (file, opened) = Host::open_read_nofollow_nonblock_with_metadata(path).ok()?;
         if !opened.is_file() || opened.len() > 4096 {
             return None;
         }

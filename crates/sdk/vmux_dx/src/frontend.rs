@@ -4,9 +4,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
+use vmux_job::Job;
 
 use crate::Result;
-use crate::platform::{Host, PlatformFs};
+use crate::fs_jobs::ReadSymlinkMetadata;
 use crate::project_config::FrontendTargetConfig;
 
 #[cfg(test)]
@@ -26,18 +27,24 @@ pub enum FrontendPackageManager {
 impl FrontendPackageManager {
     pub fn detect(frontend_dir: &Path, project_root: &Path) -> Self {
         for base in [frontend_dir, project_root] {
-            if Host::symlink_metadata(base.join("pnpm-lock.yaml")).is_ok() {
+            if ReadSymlinkMetadata(base.join("pnpm-lock.yaml"))
+                .run()
+                .is_ok()
+            {
                 return Self::Pnpm;
             }
-            if Host::symlink_metadata(base.join("bun.lock")).is_ok()
-                || Host::symlink_metadata(base.join("bun.lockb")).is_ok()
+            if ReadSymlinkMetadata(base.join("bun.lock")).run().is_ok()
+                || ReadSymlinkMetadata(base.join("bun.lockb")).run().is_ok()
             {
                 return Self::Bun;
             }
-            if Host::symlink_metadata(base.join("yarn.lock")).is_ok() {
+            if ReadSymlinkMetadata(base.join("yarn.lock")).run().is_ok() {
                 return Self::Yarn;
             }
-            if Host::symlink_metadata(base.join("package-lock.json")).is_ok() {
+            if ReadSymlinkMetadata(base.join("package-lock.json"))
+                .run()
+                .is_ok()
+            {
                 return Self::Npm;
             }
         }

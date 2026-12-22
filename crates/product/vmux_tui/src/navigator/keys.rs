@@ -2,7 +2,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Entity, Query};
 
 use crate::input::CsiInput;
-use crate::platform::{Host, WorkspacePlatform};
+use crate::platform::{Host, TuiPlatform};
 
 use super::actions::NavigatorNavigation;
 use super::browse::NavigatorListing;

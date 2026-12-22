@@ -13,7 +13,7 @@ use super::jobs::{
     TemporaryValue,
 };
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host, PlatformFs};
+use crate::platform::{DxPlatform, Host};
 use crate::temporary::Temporary;
 
 #[derive(Component, Clone)]

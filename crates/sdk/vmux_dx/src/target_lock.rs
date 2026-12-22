@@ -11,7 +11,8 @@ use vmux_job::blocking::Lane;
 use vmux_path::{BoundedFile, FileLock};
 
 use crate::Result;
-use crate::platform::{DxPlatform, Host, PlatformFs};
+use crate::fs_jobs::{CreateDirAll, ReadSymlinkMetadata};
+use crate::platform::{DxPlatform, Host};
 use crate::tui::progress_feed::ProgressFeed;
 use crate::tui::terminal::TerminalProbe;
 
@@ -112,10 +113,13 @@ impl TargetLock {
                 temporary.join(format!("vmux-target-locks-{}", uid.trim()))
             }
         };
-        if Host::symlink_metadata(&lock_root).is_ok_and(|metadata| metadata.is_symlink()) {
+        if ReadSymlinkMetadata(lock_root.clone())
+            .run()
+            .is_ok_and(|metadata| metadata.is_symlink())
+        {
             return Err("Unsafe target lock root".into());
         }
-        Host::create_dir_all(&lock_root)?;
+        CreateDirAll(lock_root.clone()).run()?;
         Host::set_permissions_mode(&lock_root, 0o700)?;
         Ok(lock_root.join(format!("{}.lock", key.trim())))
     }

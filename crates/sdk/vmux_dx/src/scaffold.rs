@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
 
 use vmux_ecs::cli::CliInvocation;
+use vmux_job::Job;
 
 use crate::Result;
-use crate::platform::{Host, PlatformFs};
+use crate::fs_jobs::{CreateDirAll, ReadDir, ReadSymlinkMetadata};
 use crate::scaffold_react_vite::{REACT_VITE_MAIN, ReactViteTemplate};
 
 const RUST_KEYWORDS: &[&str] = &[
@@ -384,11 +385,11 @@ impl ScaffoldPlan {
 
     pub fn write(&self) -> Result<()> {
         ScaffoldValidator(&self.root).validate_target()?;
-        Host::create_dir_all(&self.root)?;
+        CreateDirAll(self.root.clone()).run()?;
         for file in &self.files {
             let destination = self.root.join(&file.relative);
             if let Some(parent) = destination.parent() {
-                Host::create_dir_all(parent)?;
+                CreateDirAll(parent.to_path_buf()).run()?;
             }
             vmux_path::AtomicFile::write(&destination, file.contents.as_bytes())?;
         }
@@ -446,7 +447,7 @@ impl ScaffoldValidator<'_> {
     }
 
     fn validate_target(&self) -> Result<()> {
-        let Ok(metadata) = Host::symlink_metadata(self.0) else {
+        let Ok(metadata) = ReadSymlinkMetadata(self.0.to_path_buf()).run() else {
             return Ok(());
         };
         if !metadata.is_dir() || metadata.file_type().is_symlink() {
@@ -456,7 +457,7 @@ impl ScaffoldValidator<'_> {
             )
             .into());
         }
-        if Host::read_dir(self.0)?.next().is_some() {
+        if !ReadDir(self.0.to_path_buf()).run()?.is_empty() {
             return Err(format!(
                 "Target directory '{}' already exists and is not empty",
                 self.0.display()

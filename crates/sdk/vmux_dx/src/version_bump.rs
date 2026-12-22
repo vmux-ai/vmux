@@ -4,8 +4,9 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use semver::Version;
 use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult};
+use vmux_job::Job;
 
-use crate::platform::{Host, PlatformFs};
+use crate::fs_jobs::{ReadDir, ReadSymlinkMetadata};
 use crate::{Result, Stage};
 
 pub struct VersionBumpPlugin;
@@ -55,12 +56,11 @@ pub struct VersionBumpPlan {
 
 impl VersionBumpPlan {
     pub fn build(root: &Path, target_version: &str) -> Result<Self> {
-        let parsed = Version::parse(target_version.trim())
-            .map_err(|err| format!("Invalid semver '{target_version}': {err}"))?;
-        let to = parsed.to_string();
-        let root_cargo_path = root.join("Cargo.toml");
+        let to = Version::parse(target_version.trim())
+            .map_err(|err| format!("Invalid semver '{target_version}': {err}"))?
+            .to_string();
         let root_cargo = vmux_path::BoundedFile::read_following_symlinks_to_string(
-            &root_cargo_path,
+            root.join("Cargo.toml"),
             16 * 1024 * 1024,
         )?;
         let from = VersionRewriter::extract_workspace_version(&root_cargo)
@@ -72,12 +72,12 @@ impl VersionBumpPlan {
                 edits: Vec::new(),
             });
         }
-        let mut edits = Vec::new();
-        let next_root = VersionRewriter {
+        let rewriter = VersionRewriter {
             from: &from,
             to: &to,
-        }
-        .rewrite_cargo_toml(&root_cargo, true);
+        };
+        let mut edits = Vec::new();
+        let next_root = rewriter.rewrite_cargo_toml(&root_cargo, true);
         if next_root != root_cargo {
             edits.push(VersionBumpEdit {
                 relative: PathBuf::from("Cargo.toml"),
@@ -89,10 +89,6 @@ impl VersionBumpPlan {
             VersionRewriter::collect_cargo_manifests(&root.join(dir), root, &mut cargo_paths);
         }
         cargo_paths.sort();
-        let rewriter = VersionRewriter {
-            from: &from,
-            to: &to,
-        };
         for relative in cargo_paths {
             let content = vmux_path::BoundedFile::read_following_symlinks_to_string(
                 root.join(&relative),
@@ -105,9 +101,10 @@ impl VersionBumpPlan {
         }
         let js_rel = PathBuf::from("packages/vmux-js/package.json");
         let js_path = root.join(&js_rel);
-        if Host::symlink_metadata(&js_path)
-            .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
-        {
+        let has_js = ReadSymlinkMetadata(js_path.clone())
+            .run()
+            .is_ok_and(|meta| meta.is_file() && !meta.file_type().is_symlink());
+        if has_js {
             let content = vmux_path::BoundedFile::read_following_symlinks_to_string(
                 &js_path,
                 16 * 1024 * 1024,
@@ -204,10 +201,10 @@ impl VersionRewriter<'_> {
     }
 
     fn collect_cargo_manifests(dir: &Path, root: &Path, out: &mut Vec<PathBuf>) {
-        let Ok(entries) = Host::read_dir(dir) else {
+        let Ok(entries) = ReadDir(dir.to_path_buf()).run() else {
             return;
         };
-        for entry in entries.flatten() {
+        for entry in entries.into_iter().flatten() {
             let path = entry.path();
             if path.is_dir() {
                 if path.file_name().and_then(|n| n.to_str()) == Some("target") {
