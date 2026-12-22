@@ -3,9 +3,10 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use objc2_app_kit::{
-    NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeTIFF,
+    NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardTypeHTML, NSPasteboardTypePNG,
+    NSPasteboardTypeTIFF,
 };
-use objc2_foundation::{NSArray, NSURL};
+use objc2_foundation::{NSArray, NSString, NSURL};
 use tracing::warn;
 
 use super::ClipboardPlatform;
@@ -40,6 +41,20 @@ impl ClipboardPlatform for Host {
             return None;
         }
         Some(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    fn write_html_blocking(html: &str) -> bool {
+        let html_type = unsafe { NSPasteboardTypeHTML };
+        let pasteboard = NSPasteboard::generalPasteboard();
+        pasteboard.clearContents();
+        let value = NSString::from_str(html);
+        pasteboard.setString_forType(&value, html_type)
+    }
+
+    fn read_html() -> Option<String> {
+        let html_type = unsafe { NSPasteboardTypeHTML };
+        let text = NSPasteboard::generalPasteboard().stringForType(html_type)?;
+        Some(text.to_string())
     }
 
     fn has_image() -> bool {

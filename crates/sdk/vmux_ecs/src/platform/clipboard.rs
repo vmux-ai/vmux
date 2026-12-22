@@ -1,18 +1,22 @@
 use std::path::Path;
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub(crate) use fallback::Host;
 #[cfg(target_os = "linux")]
 pub(crate) use linux::Host;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::Host;
+#[cfg(target_os = "windows")]
+pub(crate) use windows::Host;
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod fallback;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(target_os = "windows", test))]
+mod windows;
 
 pub enum Clipboard {}
 
@@ -36,6 +40,14 @@ impl Clipboard {
         Host::read_text()
     }
 
+    pub fn write_html_blocking(html: &str) -> bool {
+        Host::write_html_blocking(html)
+    }
+
+    pub fn read_html() -> Option<String> {
+        Host::read_html()
+    }
+
     pub fn has_image() -> bool {
         Host::has_image()
     }
@@ -51,12 +63,24 @@ impl Clipboard {
     pub fn image_file_path() -> Option<String> {
         Host::image_file_path()
     }
+
+    pub(crate) fn is_image_path(path: &Path) -> bool {
+        const IMAGE_EXTS: &[&str] = &[
+            "png", "jpg", "jpeg", "gif", "webp", "tiff", "tif", "bmp", "heic",
+        ];
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        IMAGE_EXTS.iter().any(|k| ext.eq_ignore_ascii_case(k))
+    }
 }
 
 pub(crate) trait ClipboardPlatform {
     fn write_blocking(text: &str) -> bool;
 
     fn read_text() -> Option<String>;
+
+    fn write_html_blocking(html: &str) -> bool;
+
+    fn read_html() -> Option<String>;
 
     fn has_image() -> bool;
 
@@ -68,11 +92,7 @@ pub(crate) trait ClipboardPlatform {
 
     #[allow(dead_code)]
     fn is_image_path(path: &Path) -> bool {
-        const IMAGE_EXTS: &[&str] = &[
-            "png", "jpg", "jpeg", "gif", "webp", "tiff", "tif", "bmp", "heic",
-        ];
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        IMAGE_EXTS.iter().any(|k| ext.eq_ignore_ascii_case(k))
+        Clipboard::is_image_path(path)
     }
 }
 
