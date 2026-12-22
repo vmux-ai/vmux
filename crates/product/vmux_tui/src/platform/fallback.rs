@@ -1,4 +1,6 @@
+#[cfg(feature = "runtime")]
 use std::fs::{self, OpenOptions};
+#[cfg(feature = "runtime")]
 use std::path::Path;
 
 #[cfg(feature = "window")]
@@ -11,12 +13,15 @@ use crate::Rgb;
 pub(crate) struct Host;
 
 impl TuiPlatform for Host {
+    #[cfg(feature = "runtime")]
     fn prepare_preview_open(path: &Path, _options: &mut OpenOptions) -> bool {
         fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file())
     }
 
+    #[cfg(feature = "runtime")]
     fn apply_pipe_open_flags(_options: &mut OpenOptions) {}
 
+    #[cfg(feature = "runtime")]
     fn login_shell() -> Option<String> {
         None
     }

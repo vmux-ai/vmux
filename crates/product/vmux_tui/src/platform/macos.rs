@@ -1,6 +1,8 @@
 #[cfg(feature = "window")]
 use core::ffi::c_void;
+#[cfg(feature = "runtime")]
 use std::fs::OpenOptions;
+#[cfg(feature = "runtime")]
 use std::path::Path;
 
 #[cfg(feature = "window")]
@@ -17,6 +19,7 @@ use objc2_core_graphics::{
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::TuiPlatform;
+#[cfg(feature = "runtime")]
 use super::unix::UnixPlatform;
 #[cfg(feature = "window")]
 use crate::Rgb;
@@ -24,14 +27,17 @@ use crate::Rgb;
 pub(crate) struct Host;
 
 impl TuiPlatform for Host {
+    #[cfg(feature = "runtime")]
     fn prepare_preview_open(path: &Path, options: &mut OpenOptions) -> bool {
         UnixPlatform::prepare_preview_open(path, options)
     }
 
+    #[cfg(feature = "runtime")]
     fn apply_pipe_open_flags(options: &mut OpenOptions) {
         UnixPlatform::apply_pipe_open_flags(options);
     }
 
+    #[cfg(feature = "runtime")]
     fn login_shell() -> Option<String> {
         UnixPlatform::login_shell()
     }

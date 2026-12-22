@@ -1,6 +1,8 @@
 use std::env;
+#[cfg(feature = "runtime")]
 use std::fs::OpenOptions;
 use std::io::{self, IsTerminal, Write};
+#[cfg(feature = "runtime")]
 use std::path::Path;
 
 #[cfg(feature = "window")]
@@ -24,16 +26,19 @@ mod fallback;
 mod macos;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod posix;
-#[cfg(unix)]
+#[cfg(all(unix, feature = "runtime"))]
 mod unix;
 #[cfg(feature = "runtime")]
 mod workspace;
 
 pub(crate) trait TuiPlatform {
+    #[cfg(feature = "runtime")]
     fn prepare_preview_open(path: &Path, options: &mut OpenOptions) -> bool;
 
+    #[cfg(feature = "runtime")]
     fn apply_pipe_open_flags(options: &mut OpenOptions);
 
+    #[cfg(feature = "runtime")]
     fn login_shell() -> Option<String>;
 
     #[cfg(feature = "window")]
