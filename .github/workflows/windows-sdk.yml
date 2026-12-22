@@ -48,47 +48,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-sdk
-      - name: Check Windows-compatible SDK crates
+      - name: Check Windows-compatible check-only SDK crates
         shell: pwsh
         run: |
-          cargo check --locked --lib --tests `
-            -p vmux_macro `
-            -p vmux_api `
-            -p vmux_time `
-            -p vmux_channel `
-            -p vmux_task `
-            -p vmux_flex `
-            -p vmux_markdown `
-            -p vmux_i18n `
-            -p vmux_store `
-            -p vmux_dialog `
-            -p vmux_display `
-            -p vmux_hotkey `
-            -p vmux_inspect `
-            -p vmux_job `
-            -p vmux_query `
-            -p vmux_http `
-            -p vmux_quic `
-            -p vmux_test `
-            -p vmux_ui `
-            -p vmux_runner `
-            -p vmux_capture `
-            -p vmux_tui_dom
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo check --locked -p vmux_lsp --lib
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo check --locked -p vmux_transport --no-default-features --lib --tests
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo check --locked -p vmux_ecs --no-default-features --features contracts,store,records,ui,cli,watch --lib --tests
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo check --locked -p vmux_project --no-default-features --features contracts --lib --tests
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo check --locked -p vmux_capture --features screenshots,recording --lib --tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test Windows-compatible SDK crates
         shell: pwsh
         run: |
-          cargo test --locked `
+          cargo test --locked --no-fail-fast `
             -p vmux_macro `
             -p vmux_api `
             -p vmux_time `

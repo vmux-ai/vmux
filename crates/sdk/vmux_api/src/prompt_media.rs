@@ -77,6 +77,37 @@ impl ChatAttachments {
     }
 }
 
+struct FileUrlToken<'a>(&'a str);
+
+impl TryFrom<FileUrlToken<'_>> for String {
+    type Error = ();
+
+    fn try_from(token: FileUrlToken<'_>) -> Result<Self, Self::Error> {
+        let url = url::Url::parse(token.0).map_err(|_| ())?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Ok(path) = url.to_file_path() {
+            return Ok(path.to_string_lossy().into_owned());
+        }
+        let raw = url.path().as_bytes();
+        let mut decoded = Vec::with_capacity(raw.len());
+        let mut idx = 0;
+        while idx < raw.len() {
+            if raw[idx] == b'%'
+                && let Some(hex) = raw.get(idx + 1..idx + 3)
+                && let Ok(text) = std::str::from_utf8(hex)
+                && let Ok(byte) = u8::from_str_radix(text, 16)
+            {
+                decoded.push(byte);
+                idx += 3;
+            } else {
+                decoded.push(raw[idx]);
+                idx += 1;
+            }
+        }
+        Ok(String::from_utf8_lossy(&decoded).into_owned())
+    }
+}
+
 pub struct PromptMediaPaths;
 
 impl PromptMediaPaths {
@@ -109,20 +140,10 @@ impl PromptMediaPaths {
             }
             let path = if !token.starts_with("file://") {
                 token
+            } else if let Ok(path) = String::try_from(FileUrlToken(&token)) {
+                path
             } else {
-                let Ok(url) = url::Url::parse(&token) else {
-                    continue;
-                };
-                #[cfg(not(target_arch = "wasm32"))]
-                let Ok(p) = url.to_file_path() else { continue };
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    p.to_string_lossy().into_owned()
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    url.path().to_string()
-                }
+                continue;
             };
             if crate::media::MediaKind::from_path(&path) == Some(crate::media::MediaKind::Video)
                 && !paths.contains(&path)

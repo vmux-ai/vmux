@@ -35,6 +35,24 @@ impl CommandText<'_> {
         }
         false
     }
+
+    fn join_directory(&self, directory: &std::path::Path) -> String {
+        let dir = directory.to_string_lossy();
+        if dir.is_empty() || self.0.starts_with('/') || std::path::Path::new(self.0).is_absolute() {
+            return self.0.to_string();
+        }
+        let sep = if dir.contains('\\') && !dir.contains('/') {
+            '\\'
+        } else {
+            '/'
+        };
+        let trimmed = dir.trim_end_matches(['/', '\\']);
+        if trimmed.is_empty() {
+            format!("{sep}{}", self.0)
+        } else {
+            format!("{trimmed}{sep}{}", self.0)
+        }
+    }
 }
 
 impl ExploreStep {
@@ -78,7 +96,7 @@ impl ExploreStep {
             if words.len() != 2 || path == "-" {
                 return None;
             }
-            *directory = directory.join(path);
+            *directory = std::path::PathBuf::from(CommandText(path).join_directory(directory));
             return Some(());
         }
         const FIND_MUT: &[&str] = &[
@@ -182,9 +200,7 @@ impl ExploreStep {
         let path = match self {
             Self::Read { path } | Self::List { path } | Self::Search { path, .. } => path,
         };
-        if !directory.as_os_str().is_empty() && !std::path::Path::new(path).is_absolute() {
-            *path = directory.join(&*path).to_string_lossy().into_owned();
-        }
+        *path = CommandText(path).join_directory(directory);
     }
 }
 
