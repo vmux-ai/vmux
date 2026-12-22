@@ -276,9 +276,34 @@ fn catalogs(
             }
             let mut description = description.0.clone();
             if shell_aware.is_some() {
-                description.push_str(&ToolDescriptionOps::shell_note(
-                    shell.map_or("", |shell| shell.0.as_str()),
-                ));
+                let shell = shell.map_or("", |shell| shell.0.as_str());
+                let base = shell
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(shell)
+                    .trim()
+                    .to_ascii_lowercase();
+                if !base.is_empty() {
+                    let differences = match base.as_str() {
+                        "nu" | "nushell" => concat!(
+                            " Write nushell, not POSIX: redirect both streams with `out+err>` (`2>&1` is a parse error),",
+                            " substitute with `(cmd)` not `$(cmd)`, set variables with `$env.NAME = \"value\"` not `export`,",
+                            " and use `| ignore` rather than `> /dev/null` to discard output."
+                        ),
+                        "fish" => concat!(
+                            " Write fish, not POSIX: redirect both streams with `&>`, set variables with `set -x NAME value`",
+                            " not `export`, and note that `&&` and `||` are `; and` and `; or`."
+                        ),
+                        _ => "",
+                    };
+                    if differences.is_empty() {
+                        description.push_str(&format!(" The shell is {base}."));
+                    } else {
+                        description.push_str(&format!(
+                            " The shell is {base}.{differences} To run a POSIX script instead, invoke `bash -c \"...\"` as the command."
+                        ));
+                    }
+                }
             }
             definitions.push((
                 order.0,
@@ -421,40 +446,6 @@ struct ToolAliases(pub(crate) Vec<String>);
 
 #[derive(Component)]
 struct ToolDescription(pub(crate) String);
-
-struct ToolDescriptionOps<'a>(#[allow(dead_code)] &'a ToolDescription);
-
-impl ToolDescriptionOps<'_> {
-    fn shell_note(shell: &str) -> String {
-        let base = shell
-            .rsplit('/')
-            .next()
-            .unwrap_or(shell)
-            .trim()
-            .to_ascii_lowercase();
-        if base.is_empty() {
-            return String::new();
-        }
-        let differences = match base.as_str() {
-            "nu" | "nushell" => concat!(
-                " Write nushell, not POSIX: redirect both streams with `out+err>` (`2>&1` is a parse error),",
-                " substitute with `(cmd)` not `$(cmd)`, set variables with `$env.NAME = \"value\"` not `export`,",
-                " and use `| ignore` rather than `> /dev/null` to discard output."
-            ),
-            "fish" => concat!(
-                " Write fish, not POSIX: redirect both streams with `&>`, set variables with `set -x NAME value`",
-                " not `export`, and note that `&&` and `||` are `; and` and `; or`."
-            ),
-            _ => "",
-        };
-        if differences.is_empty() {
-            return format!(" The shell is {base}.");
-        }
-        format!(
-            " The shell is {base}.{differences} To run a POSIX script instead, invoke `bash -c \"...\"` as the command."
-        )
-    }
-}
 
 #[derive(Component)]
 struct ToolInputSchema(pub(crate) Value);

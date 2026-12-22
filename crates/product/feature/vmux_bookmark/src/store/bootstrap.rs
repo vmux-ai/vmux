@@ -346,7 +346,13 @@ fn finish_defaults(trigger: On<FinishDefaults>, roots: Query<&Seeding>, mut seed
         return;
     };
     if state.changed {
-        vmux_ecs::store::StateMut(&mut seed.auto.1).advance();
+        let store_state = &mut seed.auto.1;
+        let revision = store_state
+            .loaded
+            .unwrap_or_default()
+            .max(store_state.dirty.unwrap_or_default())
+            .max(store_state.saving.unwrap_or_default());
+        store_state.dirty = Some(revision.saturating_add(1));
     }
     seed.commands
         .entity(entity)

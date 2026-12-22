@@ -33,7 +33,7 @@ fn retry(
         if root.0 != ticket.path || scope.0 != *ticket {
             continue;
         }
-        if vmux_ecs::store::StateOps(state).phase() == Phase::Failed {
+        if state.phase == Phase::Failed {
             commands.entity(ticket.owner).insert(Reload);
         } else {
             commands.entity(ticket.owner).insert(Retry);
@@ -70,7 +70,7 @@ fn reset(
         }
         let ticket = tickets.issue(owner, root.0.clone());
         let mut state = State::default();
-        vmux_ecs::store::StateMut(&mut state).materialize();
+        state.phase = Phase::Materialize;
         commands
             .entity(owner)
             .remove::<(Loaded, Saving, Retry, Reload)>()
@@ -123,10 +123,13 @@ fn restore(
                         ChildOf(ticket.owner),
                     ));
                 }
-                vmux_ecs::store::StateMut(&mut state).ready();
+                state.phase = Phase::Ready;
                 commands.entity(ticket.owner).insert(Loaded);
             }
-            Err(error) => vmux_ecs::store::StateMut(&mut state).fail(error.clone()),
+            Err(error) => {
+                state.phase = Phase::Failed;
+                state.error = Some(error.clone());
+            }
         }
     }
 }

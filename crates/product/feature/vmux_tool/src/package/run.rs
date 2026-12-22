@@ -30,9 +30,9 @@ fn begin(
             continue;
         }
         if let Some(wake) = &wake {
-            crate::ToolStoreOps(store).bind_waker(wake.0.clone());
+            store.execution.bind_waker(wake.0.clone());
         }
-        let Some(lease) = crate::ToolStoreOps(store).lease() else {
+        let Some(lease) = store.execution.lease() else {
             continue;
         };
         commands.entity(entity).insert((
@@ -149,12 +149,16 @@ fn reconcile(
         if *state != OperationState::Running {
             continue;
         }
-        let present = crate::ToolsManifestOps(&manifest.0).contains(change.id.id(), &change.item);
+        let present = manifest
+            .0
+            .packages
+            .get(change.id.id())
+            .is_some_and(|packages| packages.iter().any(|package| package == &change.item));
         if present == change.enabled {
             commands.entity(entity).insert(Outcome(Ok(())));
             continue;
         }
-        crate::ToolsManifestMut(&mut manifest.0).set_package(
+        manifest.0 = std::mem::take(&mut manifest.0).with_package(
             change.id.id(),
             &change.item,
             change.enabled,

@@ -68,10 +68,15 @@ fn reset(
             generation: clock.generation,
         };
         let mut state = State::default();
-        vmux_ecs::store::StateMut(&mut state).materialize();
+        state.phase = vmux_ecs::store::Phase::Materialize;
         let repair = writing.is_some() || repair_required || repair_suspended;
         if repair {
-            vmux_ecs::store::StateMut(&mut state).advance();
+            let revision = state
+                .loaded
+                .unwrap_or_default()
+                .max(state.dirty.unwrap_or_default())
+                .max(state.saving.unwrap_or_default());
+            state.dirty = Some(revision.saturating_add(1));
         }
         commands
             .entity(owner)
@@ -248,17 +253,28 @@ fn restore(
         let snapshot = match &completion.result {
             Ok(snapshot) => snapshot,
             Err(error) => {
-                vmux_ecs::store::StateMut(&mut state).fail(error.clone());
+                {
+                    state.phase = vmux_ecs::store::Phase::Failed;
+                    state.error = Some(error.clone());
+                }
                 continue;
             }
         };
         if let Err(error) = snapshot.validate() {
-            vmux_ecs::store::StateMut(&mut state).fail(error);
+            {
+                state.phase = vmux_ecs::store::Phase::Failed;
+                state.error = Some(error);
+            }
             continue;
         }
-        vmux_ecs::store::StateMut(&mut state).ready();
+        state.phase = vmux_ecs::store::Phase::Ready;
         if snapshot.requires_save() {
-            vmux_ecs::store::StateMut(&mut state).advance();
+            let revision = state
+                .loaded
+                .unwrap_or_default()
+                .max(state.dirty.unwrap_or_default())
+                .max(state.saving.unwrap_or_default());
+            state.dirty = Some(revision.saturating_add(1));
         }
         commands.entity(ticket.owner).insert(Loaded);
         updates.write(Reconcile {
@@ -316,7 +332,11 @@ fn finish(
                         completion.revision,
                     ));
                 } else {
-                    vmux_ecs::store::StateMut(&mut state).succeed(completion.revision);
+                    if state.saving == Some(completion.revision) {
+                        state.loaded = Some(completion.revision);
+                        state.saving = None;
+                        state.error = None;
+                    }
                 }
                 *revision = Revision(completion.revision);
                 effects.updates.write(Reconcile {
@@ -348,7 +368,12 @@ fn finish(
                         error.clone(),
                     ));
                 } else if completion.result.is_ok() {
-                    vmux_ecs::store::StateMut(&mut state).retry(completion.revision, error.clone());
+                    if state.saving == Some(completion.revision) {
+                        state.saving = None;
+                        state.dirty =
+                            Some(state.dirty.unwrap_or_default().max(completion.revision));
+                        state.error = Some(error.clone());
+                    }
                     commands
                         .entity(ticket.owner)
                         .remove::<RepairSuspended>()
@@ -356,7 +381,12 @@ fn finish(
                 } else if *revision == writing.base {
                     *state = writing.before.clone();
                 } else {
-                    vmux_ecs::store::StateMut(&mut state).retry(completion.revision, error.clone());
+                    if state.saving == Some(completion.revision) {
+                        state.saving = None;
+                        state.dirty =
+                            Some(state.dirty.unwrap_or_default().max(completion.revision));
+                        state.error = Some(error.clone());
+                    }
                 }
                 commands
                     .entity(ticket.owner)
@@ -466,7 +496,12 @@ fn evidence(
         commands.entity(owner).remove::<PreparedEvidence>();
         if touched {
             *revision = revision.saturating_next();
-            vmux_ecs::store::StateMut(&mut state).advance();
+            let revision = state
+                .loaded
+                .unwrap_or_default()
+                .max(state.dirty.unwrap_or_default())
+                .max(state.saving.unwrap_or_default());
+            state.dirty = Some(revision.saturating_add(1));
             changed.write(Changed(owner));
         }
     }

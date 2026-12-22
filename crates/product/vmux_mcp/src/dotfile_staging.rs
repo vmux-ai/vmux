@@ -325,9 +325,9 @@ fn begin(
             continue;
         }
         if let Some(wake) = &wake {
-            vmux_tool::ToolStoreOps(store).bind_waker(wake.0.clone());
+            store.execution.bind_waker(wake.0.clone());
         }
-        let Some(lease) = vmux_tool::ToolStoreOps(store).lease() else {
+        let Some(lease) = store.execution.lease() else {
             continue;
         };
         commands.entity(entity).insert((

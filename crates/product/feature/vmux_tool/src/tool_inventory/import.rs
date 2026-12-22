@@ -109,7 +109,7 @@ fn start(
                 .remove::<ImportRequest>();
             continue;
         };
-        let Some(lease) = crate::ToolStoreOps(store).lease() else {
+        let Some(lease) = store.execution.lease() else {
             continue;
         };
         let scan = commands
@@ -129,10 +129,7 @@ fn start(
                 },
                 ScanSnapshot(ToolsSnapshot {
                     loaded: true,
-                    root: crate::ToolStoreOps(store)
-                        .root()
-                        .to_string_lossy()
-                        .into_owned(),
+                    root: store.paths.root().to_string_lossy().into_owned(),
                     ..Default::default()
                 }),
                 ImportSink {
@@ -219,9 +216,9 @@ fn commit(
                 .insert(ImportOutcome(Err(snapshot.0.error.clone())));
             continue;
         }
-        let result = super::ManifestOps(manifest).imported(&sink.id);
-        if result.is_err() || manifest.original.as_ref() == Some(&manifest.desired) {
-            commands.entity(entity).insert(ImportOutcome(result));
+        let outcome = ImportOutcome::from((manifest, &sink.id));
+        if outcome.0.is_err() || manifest.original.as_ref() == Some(&manifest.desired) {
+            commands.entity(entity).insert(outcome);
         } else {
             commands.entity(entity).insert(WriteRequest {
                 manifest: manifest.desired.clone(),
@@ -236,11 +233,11 @@ fn finish_commits(
     mut commands: Commands,
 ) {
     for (entity, sink, manifest, result) in &scans {
-        let result = match &result.0 {
-            Ok(()) => super::ManifestOps(manifest).imported(&sink.id),
-            Err(error) => Err(error.clone()),
+        let outcome = match &result.0 {
+            Ok(()) => ImportOutcome::from((manifest, &sink.id)),
+            Err(error) => ImportOutcome(Err(error.clone())),
         };
-        commands.entity(entity).insert(ImportOutcome(result));
+        commands.entity(entity).insert(outcome);
     }
 }
 

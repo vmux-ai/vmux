@@ -28,9 +28,9 @@ impl Plugin for CompositionPlugin {
 
 #[derive(Clone, Debug, Component)]
 pub struct Profile {
-    target: String,
-    capabilities: Vec<String>,
-    permissions: Vec<String>,
+    pub target: String,
+    pub capabilities: Vec<String>,
+    pub permissions: Vec<String>,
 }
 
 impl Profile {
@@ -50,35 +50,6 @@ impl Profile {
     pub fn permission(mut self, permission: impl Into<String>) -> Self {
         self.permissions.push(permission.into());
         self
-    }
-}
-
-pub struct ProfileOps<'a>(pub &'a Profile);
-
-impl ProfileOps<'_> {
-    pub fn target(&self) -> &str {
-        &self.0.target
-    }
-
-    pub fn capabilities(&self) -> &[String] {
-        &self.0.capabilities
-    }
-
-    pub fn permissions(&self) -> &[String] {
-        &self.0.permissions
-    }
-
-    fn validate(&self) -> Result<(), String> {
-        Metadata::identifier(&self.0.target)?;
-        for values in [&self.0.capabilities, &self.0.permissions] {
-            if values.len() > 256 {
-                return Err("composition profile exceeds metadata limits".into());
-            }
-            for value in values {
-                Metadata::identifier(value)?;
-            }
-        }
-        Ok(())
     }
 }
 
@@ -201,9 +172,18 @@ fn validate(features: Features, profiles: Query<&Profile>) {
     let profile = profiles
         .single()
         .expect("one application composition profile is required");
-    ProfileOps(profile)
-        .validate()
+    Metadata::identifier(&profile.target)
         .unwrap_or_else(|error| panic!("invalid SDK composition: {error}"));
+    for values in [&profile.capabilities, &profile.permissions] {
+        assert!(
+            values.len() <= 256,
+            "invalid SDK composition: composition profile exceeds metadata limits"
+        );
+        for value in values {
+            Metadata::identifier(value)
+                .unwrap_or_else(|error| panic!("invalid SDK composition: {error}"));
+        }
+    }
     features
         .check(profile)
         .unwrap_or_else(|error| panic!("invalid SDK composition: {error}"));

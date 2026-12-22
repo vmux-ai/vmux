@@ -99,8 +99,8 @@ impl ImportFixture {
     fn new(source: &str) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let store = ToolStore::new(directory.path(), directory.path());
-        std::fs::create_dir_all(crate::ToolStoreOps(&store).root()).unwrap();
-        std::fs::write(crate::ToolStoreOps(&store).manifest_path(), source).unwrap();
+        std::fs::create_dir_all(store.paths.root()).unwrap();
+        std::fs::write(store.paths.manifest_path(), source).unwrap();
         std::fs::write(directory.path().join("hold"), "").unwrap();
         std::fs::write(
             directory.path().join("output.json"),
@@ -192,7 +192,7 @@ fn installed_import_saves_observed_packages_and_preserves_other_declarations() {
     );
     let scan = fixture.wait_started();
     fixture.drain(scan);
-    let saved = ToolsManifest::read(&crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+    let saved = ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
     assert_eq!(saved.packages["npm"], ["alpha", "beta", "declared"]);
     assert_eq!(saved.packages["fixture"], ["unrelated"]);
     assert_eq!(
@@ -212,7 +212,7 @@ fn installed_import_saves_observed_packages_and_preserves_other_declarations() {
         fixture.app.world().get::<ToolsManifest>(fixture.registry),
         Some(&saved)
     );
-    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
+    assert!(fixture.store.execution.lease().is_some());
 }
 
 #[test]
@@ -296,12 +296,12 @@ fn installed_import_rejects_late_results_after_owner_replacement_or_cancellation
             "{interruption}: native scan must remain owned"
         );
         assert!(
-            crate::ToolStoreOps(&fixture.store).lease().is_none(),
+            fixture.store.execution.lease().is_none(),
             "{interruption}: lease released before IO drain"
         );
         fixture.drain(scan);
         assert_eq!(
-            std::fs::read_to_string(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
+            std::fs::read_to_string(fixture.store.paths.manifest_path()).unwrap(),
             source,
             "{interruption}"
         );
@@ -313,10 +313,7 @@ fn installed_import_rejects_late_results_after_owner_replacement_or_cancellation
                 .is_none(),
             "{interruption}"
         );
-        assert!(
-            crate::ToolStoreOps(&fixture.store).lease().is_some(),
-            "{interruption}"
-        );
+        assert!(fixture.store.execution.lease().is_some(), "{interruption}");
         if interruption == "replacement" {
             assert_eq!(
                 fixture
@@ -370,7 +367,7 @@ fn queued_import_writes_refuse_replaced_owners_and_preserve_committed_configurat
             );
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
-        assert!(crate::ToolStoreOps(&fixture.store).lease().is_none());
+        assert!(fixture.store.execution.lease().is_none());
         match interruption {
             "cancel" => {
                 fixture
@@ -405,10 +402,12 @@ fn queued_import_writes_refuse_replaced_owners_and_preserve_committed_configurat
             );
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
-        let saved =
-            ToolsManifest::read(&crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+        let saved = ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
         assert!(
-            !crate::ToolsManifestOps(&saved).contains("npm", "alpha"),
+            !saved
+                .packages
+                .get("npm")
+                .is_some_and(|packages| packages.iter().any(|package| package == "alpha")),
             "{interruption}"
         );
         assert!(
@@ -420,14 +419,14 @@ fn queued_import_writes_refuse_replaced_owners_and_preserve_committed_configurat
             "{interruption}"
         );
         assert!(
-            !crate::ToolsManifestOps(
-                fixture
-                    .app
-                    .world()
-                    .get::<ToolsManifest>(fixture.registry)
-                    .unwrap()
-            )
-            .contains("npm", "alpha"),
+            !fixture
+                .app
+                .world()
+                .get::<ToolsManifest>(fixture.registry)
+                .unwrap()
+                .packages
+                .get("npm")
+                .is_some_and(|packages| packages.iter().any(|package| package == "alpha")),
             "{interruption}"
         );
         if interruption != "store" {
@@ -441,10 +440,7 @@ fn queued_import_writes_refuse_replaced_owners_and_preserve_committed_configurat
                 "{interruption}"
             );
         }
-        assert!(
-            crate::ToolStoreOps(&fixture.store).lease().is_some(),
-            "{interruption}"
-        );
+        assert!(fixture.store.execution.lease().is_some(), "{interruption}");
     }
 }
 
@@ -457,7 +453,7 @@ fn installed_import_reports_provider_errors_and_diagnostics_without_partial_save
         std::fs::write(fixture.directory.path().join(failure), "").unwrap();
         fixture.drain(scan);
         assert_eq!(
-            std::fs::read_to_string(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
+            std::fs::read_to_string(fixture.store.paths.manifest_path()).unwrap(),
             source
         );
         assert!(
@@ -476,7 +472,7 @@ fn installed_import_reports_provider_errors_and_diagnostics_without_partial_save
                 .get::<crate::ToolOperationSucceeded>(fixture.requester)
                 .is_none()
         );
-        assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
+        assert!(fixture.store.execution.lease().is_some());
     }
 }
 
@@ -484,8 +480,8 @@ fn installed_import_reports_provider_errors_and_diagnostics_without_partial_save
 fn installed_import_reports_failed_persistence_and_preserves_committed_state() {
     let mut fixture = ImportFixture::new("(version: 1)\n");
     let scan = fixture.wait_started();
-    std::fs::remove_file(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
-    std::fs::create_dir(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+    std::fs::remove_file(fixture.store.paths.manifest_path()).unwrap();
+    std::fs::create_dir(fixture.store.paths.manifest_path()).unwrap();
     fixture.drain(scan);
     assert!(
         fixture
@@ -502,14 +498,14 @@ fn installed_import_reports_failed_persistence_and_preserves_committed_state() {
             .is_none()
     );
     assert!(
-        !crate::ToolsManifestOps(
-            fixture
-                .app
-                .world()
-                .get::<ToolsManifest>(fixture.registry)
-                .unwrap()
-        )
-        .contains("npm", "alpha")
+        !fixture
+            .app
+            .world()
+            .get::<ToolsManifest>(fixture.registry)
+            .unwrap()
+            .packages
+            .get("npm")
+            .is_some_and(|packages| packages.iter().any(|package| package == "alpha"))
     );
-    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
+    assert!(fixture.store.execution.lease().is_some());
 }

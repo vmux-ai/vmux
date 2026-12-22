@@ -124,7 +124,7 @@ impl Fixture {
             server.id.clone(),
             crate::mcp_config::McpServerOverride::Define(spec.clone()),
         );
-        crate::mcp_config::McpConfigStore::at(vmux_tool::ToolStoreOps(&self.store).config_dir())
+        crate::mcp_config::McpConfigStore::at(self.store.paths.config_dir())
             .write(&config)
             .unwrap();
         let resolved = vec![crate::mcp_config::McpResolvedServer {
@@ -136,7 +136,7 @@ impl Fixture {
             repo_root: None,
             digest: None,
         }];
-        let store_lease = vmux_tool::ToolStoreOps(&self.store).lease().unwrap();
+        let store_lease = self.store.execution.lease().unwrap();
         let lease = future::block_on(self.access.transaction()).unwrap();
         self.app.world_mut().entity_mut(operation).insert((
             SnapshotMcp(Ok(resolved)),
@@ -237,12 +237,10 @@ fn complete_snapshot_materializes_each_catalog_slot_and_keeps_foreign_configurat
         "custom".into(),
         crate::mcp_config::McpServerOverride::Define(first),
     );
-    crate::mcp_config::McpConfigStore::at(vmux_tool::ToolStoreOps(&fixture.store).config_dir())
+    crate::mcp_config::McpConfigStore::at(fixture.store.paths.config_dir())
         .write(&config)
         .unwrap();
-    let mcp_path = vmux_tool::ToolStoreOps(&fixture.store)
-        .config_dir()
-        .join("mcp.ron");
+    let mcp_path = fixture.store.paths.config_dir().join("mcp.ron");
     let before = std::fs::read(&mcp_path).unwrap();
     let operation = fixture.snapshot();
     fixture
@@ -250,9 +248,7 @@ fn complete_snapshot_materializes_each_catalog_slot_and_keeps_foreign_configurat
         .world_mut()
         .entity_mut(operation)
         .insert(SnapshotPaths {
-            config_dir: vmux_tool::ToolStoreOps(&fixture.store)
-                .config_dir()
-                .to_path_buf(),
+            config_dir: fixture.store.paths.config_dir().to_path_buf(),
             profile_dir: fixture.directory.path().join("profile"),
         });
     fixture.finish(operation);
@@ -287,7 +283,7 @@ fn complete_snapshot_materializes_each_catalog_slot_and_keeps_foreign_configurat
             .get::<McpObservationVersion>(fixture.owner)
             .is_some_and(|version| version.valid)
     );
-    assert!(vmux_tool::ToolStoreOps(&fixture.store).lease().is_some());
+    assert!(fixture.store.execution.lease().is_some());
     assert_eq!(std::fs::read(&mcp_path).unwrap(), before);
 }
 
@@ -295,23 +291,19 @@ fn complete_snapshot_materializes_each_catalog_slot_and_keeps_foreign_configurat
 fn canceled_manifest_admission_waits_for_storage_drain_and_never_reads_credentials() {
     let mut fixture = Fixture::new();
     let config = crate::mcp_config::McpConfigFile::default();
-    crate::mcp_config::McpConfigStore::at(vmux_tool::ToolStoreOps(&fixture.store).config_dir())
+    crate::mcp_config::McpConfigStore::at(fixture.store.paths.config_dir())
         .write(&config)
         .unwrap();
-    let mcp_path = vmux_tool::ToolStoreOps(&fixture.store)
-        .config_dir()
-        .join("mcp.ron");
+    let mcp_path = fixture.store.paths.config_dir().join("mcp.ron");
     let before = std::fs::read(&mcp_path).unwrap();
-    let blocker = vmux_tool::ToolStoreOps(&fixture.store).lease().unwrap();
+    let blocker = fixture.store.execution.lease().unwrap();
     let operation = fixture.snapshot();
     fixture
         .app
         .world_mut()
         .entity_mut(operation)
         .insert(SnapshotPaths {
-            config_dir: vmux_tool::ToolStoreOps(&fixture.store)
-                .config_dir()
-                .to_path_buf(),
+            config_dir: fixture.store.paths.config_dir().to_path_buf(),
             profile_dir: fixture.directory.path().join("profile"),
         });
     fixture.app.update();
@@ -339,7 +331,7 @@ fn canceled_manifest_admission_waits_for_storage_drain_and_never_reads_credentia
     drop(blocker);
     fixture.finish(operation);
     assert_eq!(std::fs::read(&mcp_path).unwrap(), before);
-    assert!(vmux_tool::ToolStoreOps(&fixture.store).lease().is_some());
+    assert!(fixture.store.execution.lease().is_some());
     assert_eq!(fixture.access.revision(), 0);
     assert!(
         !fixture
@@ -393,7 +385,7 @@ fn native_credential_facts_authorize_only_the_owned_https_resource() {
                 .get::<OperationRetained>(operation)
                 .is_none()
         );
-        assert!(vmux_tool::ToolStoreOps(&fixture.store).lease().is_some());
+        assert!(fixture.store.execution.lease().is_some());
         assert_eq!(
             fixture.access.with_revision(revision, || "stale").unwrap(),
             None
@@ -424,12 +416,7 @@ fn retired_sources_and_generations_keep_jobs_and_leases_until_late_delivery_drai
     ] {
         let mut fixture = Fixture::new();
         let (operation, read, gate) = fixture.blocked_read("https://mcp.linear.app/mcp");
-        let before = std::fs::read(
-            vmux_tool::ToolStoreOps(&fixture.store)
-                .config_dir()
-                .join("mcp.ron"),
-        )
-        .unwrap();
+        let before = std::fs::read(fixture.store.paths.config_dir().join("mcp.ron")).unwrap();
         fixture
             .app
             .world_mut()
@@ -560,15 +547,10 @@ fn retired_sources_and_generations_keep_jobs_and_leases_until_late_delivery_drai
             !facts.owned && !facts.authenticated && !facts.readable,
             "{retirement}"
         );
-        assert!(vmux_tool::ToolStoreOps(&fixture.store).lease().is_some());
+        assert!(fixture.store.execution.lease().is_some());
         assert!(fixture.access.stable_revision().unwrap().is_multiple_of(2));
         assert_eq!(
-            std::fs::read(
-                vmux_tool::ToolStoreOps(&fixture.store)
-                    .config_dir()
-                    .join("mcp.ron")
-            )
-            .unwrap(),
+            std::fs::read(fixture.store.paths.config_dir().join("mcp.ron")).unwrap(),
             before
         );
         assert!(
@@ -601,7 +583,7 @@ fn canceled_queued_credentials_never_start_native_storage() {
         OperationState::Canceled,
         CredentialLease { _lease: lease },
         StoreLease {
-            _lease: vmux_tool::ToolStoreOps(&fixture.store).lease().unwrap(),
+            _lease: fixture.store.execution.lease().unwrap(),
         },
     ));
     let request = fixture.read_request();
@@ -618,12 +600,8 @@ fn canceled_queued_credentials_never_start_native_storage() {
         .id();
     fixture.finish(operation);
     assert!(fixture.app.world().get_entity(read).is_err());
-    assert!(
-        !vmux_tool::ToolStoreOps(&fixture.store)
-            .manifest_path()
-            .exists()
-    );
-    assert!(vmux_tool::ToolStoreOps(&fixture.store).lease().is_some());
+    assert!(!fixture.store.paths.manifest_path().exists());
+    assert!(fixture.store.execution.lease().is_some());
     assert!(
         !fixture
             .app
@@ -684,13 +662,9 @@ fn snapshot_from_an_old_profile_cannot_replace_current_global_observations() {
 #[test]
 fn failed_manifest_read_drains_without_credential_io_or_authorization() {
     let mut fixture = Fixture::new();
-    let config_dir = vmux_tool::ToolStoreOps(&fixture.store)
-        .config_dir()
-        .to_path_buf();
+    let config_dir = fixture.store.paths.config_dir().to_path_buf();
     std::fs::create_dir_all(&config_dir).unwrap();
-    let mcp_path = vmux_tool::ToolStoreOps(&fixture.store)
-        .config_dir()
-        .join("mcp.ron");
+    let mcp_path = fixture.store.paths.config_dir().join("mcp.ron");
     std::fs::write(&mcp_path, "(version: 999)\n").unwrap();
     let operation = fixture.snapshot();
     fixture
@@ -723,7 +697,7 @@ fn failed_manifest_read_drains_without_credential_io_or_authorization() {
             .get::<CredentialLease>(operation)
             .is_none()
     );
-    assert!(vmux_tool::ToolStoreOps(&fixture.store).lease().is_some());
+    assert!(fixture.store.execution.lease().is_some());
     assert_eq!(
         std::fs::read_to_string(&mcp_path).unwrap(),
         "(version: 999)\n"
@@ -739,7 +713,7 @@ fn profile_replacement_while_waiting_for_a_credential_lease_drains_the_accepted_
     fixture.app.world_mut().entity_mut(operation).insert((
         SnapshotMcp(Ok(Vec::new())),
         StoreLease {
-            _lease: vmux_tool::ToolStoreOps(&fixture.store).lease().unwrap(),
+            _lease: fixture.store.execution.lease().unwrap(),
         },
     ));
     fixture.app.update();
@@ -759,10 +733,10 @@ fn profile_replacement_while_waiting_for_a_credential_lease_drains_the_accepted_
             .get::<CredentialLeaseTask>(operation)
             .is_some()
     );
-    assert!(vmux_tool::ToolStoreOps(&fixture.store).lease().is_none());
+    assert!(fixture.store.execution.lease().is_none());
     drop(blocker);
     fixture.finish(operation);
-    assert!(vmux_tool::ToolStoreOps(&fixture.store).lease().is_some());
+    assert!(fixture.store.execution.lease().is_some());
     assert!(fixture.access.stable_revision().unwrap().is_multiple_of(2));
     assert!(
         !fixture

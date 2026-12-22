@@ -131,14 +131,8 @@ impl InFlight<'_, '_> {
     }
 }
 
-pub(crate) struct PackageOps<'a>(#[allow(dead_code)] pub(crate) &'a Package);
-
-impl PackageOps<'_> {
-    pub(crate) fn operations(
-        status: ToolStatus,
-        managed: bool,
-        removable: bool,
-    ) -> Vec<ToolOperationKind> {
+impl From<(ToolStatus, bool, bool)> for Operations {
+    fn from((status, managed, removable): (ToolStatus, bool, bool)) -> Self {
         let mut operations = Vec::new();
         if !managed && matches!(status, ToolStatus::Installed | ToolStatus::Outdated) {
             operations.push(ToolOperationKind::Adopt);
@@ -152,6 +146,6 @@ impl PackageOps<'_> {
         if removable {
             operations.push(ToolOperationKind::Uninstall);
         }
-        operations
+        Self(operations)
     }
 }

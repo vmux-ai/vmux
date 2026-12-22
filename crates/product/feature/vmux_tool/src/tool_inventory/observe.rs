@@ -170,7 +170,9 @@ fn reconcile(
             continue;
         };
         if let Some(error) = &finished.error {
-            super::ScanSnapshotMut(&mut snapshot).error(&format!("{}: {error}", provider.id.id()));
+            snapshot
+                .0
+                .append_error(&format!("{}: {error}", provider.id.id()));
             commands.entity(entity).insert(Observed);
             continue;
         }
@@ -179,14 +181,15 @@ fn reconcile(
                 continue;
             }
             if package && matches!(status.0, ToolStatus::Installed | ToolStatus::Outdated) {
-                crate::ToolsManifestMut(&mut manifest.desired).set_package(
+                manifest.desired = std::mem::take(&mut manifest.desired).with_package(
                     provider.id.id(),
                     &id.0,
                     true,
                 );
             }
             if dotfile && discovered {
-                crate::ToolsManifestMut(&mut manifest.desired).set_dotfile_package(&id.0, true);
+                manifest.desired =
+                    std::mem::take(&mut manifest.desired).with_dotfile_package(&id.0, true);
             }
         }
         commands.entity(entity).insert(Reconciled);
@@ -249,14 +252,19 @@ fn project(
             let managed = match provider.id.id() {
                 "dotfiles" => manifest.desired.dotfiles.packages.contains(&id.0),
                 "mcp" => observed_managed,
-                _ => crate::ToolsManifestOps(&manifest.desired).contains(provider.id.id(), &id.0),
+                _ => manifest
+                    .desired
+                    .packages
+                    .get(provider.id.id())
+                    .is_some_and(|packages| packages.iter().any(|package| package == &id.0)),
             };
             let operations = if package {
-                crate::observation::PackageOps::operations(
+                crate::observation::Operations::from((
                     status.0,
                     managed,
                     removable.is_some_and(|removable| removable.0),
-                )
+                ))
+                .0
             } else {
                 operations.0.clone()
             };
@@ -312,9 +320,15 @@ fn publish(
             })
             .unwrap_or(false);
         if package {
-            for id in crate::ToolsManifestOps(&manifest.desired)
-                .managed_packages(category.0.provider.id())
-            {
+            let managed = manifest
+                .desired
+                .packages
+                .get(category.0.provider.id())
+                .into_iter()
+                .flatten()
+                .cloned()
+                .collect::<std::collections::BTreeSet<_>>();
+            for id in managed {
                 if category.0.items.iter().any(|item| item.id == id) {
                     continue;
                 }
@@ -340,7 +354,7 @@ fn publish(
         });
         if let Some(diagnostics) = diagnostics {
             for error in &diagnostics.0 {
-                super::ScanSnapshotMut(&mut snapshot).error(error);
+                snapshot.0.append_error(error);
             }
         }
         snapshot.0.categories.push(category.0.clone());

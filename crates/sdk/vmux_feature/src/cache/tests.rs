@@ -7,7 +7,7 @@ use super::*;
 use crate::flag::{Configuration, Decision, Source, Value};
 #[cfg(feature = "http")]
 use crate::http::{Credential, CredentialSource, Endpoint, HttpPlugin, RequireAuthorization};
-use crate::manifest::{FeatureManifestOps, FeatureManifestOwner, FeatureManifestSource};
+use crate::manifest::{FeatureManifestOwner, FeatureManifestSource};
 use crate::snapshot::Document;
 use crate::{Current, Definition, Receive, Tick};
 use vmux_job::{Job, JobOwner, JobRequest};
@@ -120,7 +120,7 @@ impl Fixture {
                 },
             ))
             .id();
-        let declarations = &FeatureManifestOps::of::<FixtureFeature>().flags;
+        let declarations = &FixtureFeature::manifest().flags;
         let normal = app
             .world_mut()
             .spawn(Definition::bundle(
@@ -794,7 +794,7 @@ fn a_type_error_default_false_cannot_be_saved_as_a_cloud_disable() {
         .get::<Definition>(fixture.live)
         .unwrap()
         .scope;
-    let declaration = &FeatureManifestOps::of::<FixtureFeature>().flags[2];
+    let declaration = &FixtureFeature::manifest().flags[2];
     let evaluation = fixture
         .app
         .world_mut()

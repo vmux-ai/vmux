@@ -22,7 +22,7 @@ use std::time::Duration;
 use vmux_ecs::JobWake;
 use vmux_ecs::cli::{CliInvocation, CliResult, CliWake};
 use vmux_ecs::{CreatedAt, Cwd, Operation, OperationState, Order};
-use vmux_feature::manifest::{FeatureManifestOps, FeaturePlugin};
+use vmux_feature::manifest::FeaturePlugin;
 use vmux_job::{JobRequest, JobSet};
 mod artifact;
 mod cache;
@@ -103,7 +103,7 @@ impl CiPlugin {
 pub(crate) struct Feature;
 impl Feature {
     fn recognizes(command: &str) -> bool {
-        let manifest = FeatureManifestOps::of::<Self>();
+        let manifest = <Self as vmux_feature::manifest::FeatureManifestSource>::manifest();
         let Some(cli) = &manifest.cli else {
             return false;
         };

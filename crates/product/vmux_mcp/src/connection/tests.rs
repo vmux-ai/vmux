@@ -10,7 +10,6 @@ use vmux_api::mcp::{
     McpAuthorization, McpLinkOpenRequest, McpServerCancelRequest, McpServerRequest,
 };
 use vmux_ecs::{EntityTarget, OperationTarget, UiEvent, UiPageReady};
-use vmux_feature::manifest::FeatureManifestOps;
 
 #[test]
 fn connector_links_open_in_app_and_queue_external_opening_only_on_request() {
@@ -21,8 +20,9 @@ fn connector_links_open_in_app_and_queue_external_opening_only_on_request() {
         crate::McpRegistryPlugin,
         super::McpConnectionPlugin,
     ));
-    app.world_mut()
-        .spawn(FeatureManifestOps::of::<crate::Feature>().clone());
+    app.world_mut().spawn(
+        <crate::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest().clone(),
+    );
     app.update();
     let url = "https://github.com/login/device";
     let target = app

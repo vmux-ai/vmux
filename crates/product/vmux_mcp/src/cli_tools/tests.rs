@@ -12,11 +12,12 @@ fn cli_adoption_uses_the_selected_home_and_commits_after_linking() {
         directory.path().join("config"),
         directory.path().join("home"),
     );
-    vmux_tool::ToolsManifestOps(&ToolsManifest::default())
-        .write_to(&vmux_tool::ToolStoreOps(&store).manifest_path())
+    store
+        .paths
+        .write_manifest(&ToolsManifest::default())
         .unwrap();
-    std::fs::create_dir_all(vmux_tool::ToolStoreOps(&store).home()).unwrap();
-    let source = vmux_tool::ToolStoreOps(&store).home().join(".adopt-qa");
+    std::fs::create_dir_all(store.paths.home()).unwrap();
+    let source = store.paths.home().join(".adopt-qa");
     std::fs::write(&source, b"original").unwrap();
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
@@ -43,22 +44,17 @@ fn cli_adoption_uses_the_selected_home_and_commits_after_linking() {
     assert!(source.symlink_metadata().unwrap().file_type().is_symlink());
     assert_eq!(std::fs::read(&source).unwrap(), b"original");
     assert_eq!(
-        std::fs::read(
-            vmux_tool::ToolStoreOps(&store)
-                .dotfiles_dir()
-                .join("shell/.adopt-qa")
-        )
-        .unwrap(),
+        std::fs::read(store.paths.dotfiles_dir().join("shell/.adopt-qa")).unwrap(),
         b"original"
     );
     assert_eq!(
-        ToolsManifest::read(&vmux_tool::ToolStoreOps(&store).manifest_path())
+        ToolsManifest::read(&store.paths.manifest_path())
             .unwrap()
             .dotfiles
             .packages,
         ["shell"]
     );
-    assert!(vmux_tool::ToolStoreOps(&store).lease().is_some());
+    assert!(store.execution.lease().is_some());
 }
 
 #[test]
@@ -69,11 +65,9 @@ fn cli_available_import_uses_the_selected_store_and_preserves_other_packages() {
         directory.path().join("home"),
     );
     let mut manifest = ToolsManifest::default();
-    vmux_tool::ToolsManifestMut(&mut manifest).set_package("npm", "preserved", true);
-    vmux_tool::ToolsManifestOps(&manifest)
-        .write_to(&vmux_tool::ToolStoreOps(&store).manifest_path())
-        .unwrap();
-    let package = vmux_tool::ToolStoreOps(&store).dotfiles_dir().join("shell");
+    manifest = std::mem::take(&mut manifest).with_package("npm", "preserved", true);
+    store.paths.write_manifest(&manifest).unwrap();
+    let package = store.paths.dotfiles_dir().join("shell");
     std::fs::create_dir_all(&package).unwrap();
     std::fs::write(package.join(".zshrc"), b"shell").unwrap();
     let mut app = App::new();
@@ -95,10 +89,10 @@ fn cli_available_import_uses_the_selected_store_and_preserves_other_packages() {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(app.world().get::<CliResult>(request).unwrap().0, Ok(0));
-    let saved = ToolsManifest::read(&vmux_tool::ToolStoreOps(&store).manifest_path()).unwrap();
+    let saved = ToolsManifest::read(&store.paths.manifest_path()).unwrap();
     assert_eq!(saved.dotfiles.packages, ["shell"]);
     assert_eq!(saved.packages["npm"], ["preserved"]);
-    assert!(vmux_tool::ToolStoreOps(&store).lease().is_some());
+    assert!(store.execution.lease().is_some());
 }
 
 #[test]
@@ -109,10 +103,8 @@ fn cli_physical_import_uses_the_selected_store_and_refuses_duplicate_packages() 
         directory.path().join("home"),
     );
     let mut manifest = ToolsManifest::default();
-    vmux_tool::ToolsManifestMut(&mut manifest).set_package("npm", "preserved", true);
-    vmux_tool::ToolsManifestOps(&manifest)
-        .write_to(&vmux_tool::ToolStoreOps(&store).manifest_path())
-        .unwrap();
+    manifest = std::mem::take(&mut manifest).with_package("npm", "preserved", true);
+    store.paths.write_manifest(&manifest).unwrap();
     let input = directory.path().join("input");
     std::fs::create_dir_all(input.join("shell")).unwrap();
     std::fs::write(input.join("shell/.zshrc"), b"shell").unwrap();
@@ -143,18 +135,13 @@ fn cli_physical_import_uses_the_selected_store_and_refuses_duplicate_packages() 
             duplicate
         );
         assert_eq!(
-            std::fs::read(
-                vmux_tool::ToolStoreOps(&store)
-                    .dotfiles_dir()
-                    .join("shell/.zshrc")
-            )
-            .unwrap(),
+            std::fs::read(store.paths.dotfiles_dir().join("shell/.zshrc")).unwrap(),
             b"shell"
         );
-        let saved = ToolsManifest::read(&vmux_tool::ToolStoreOps(&store).manifest_path()).unwrap();
+        let saved = ToolsManifest::read(&store.paths.manifest_path()).unwrap();
         assert_eq!(saved.dotfiles.packages, ["shell"]);
         assert_eq!(saved.packages["npm"], ["preserved"]);
-        assert!(vmux_tool::ToolStoreOps(&store).lease().is_some());
+        assert!(store.execution.lease().is_some());
         app.world_mut().despawn(request);
     }
 }
@@ -167,16 +154,12 @@ fn cli_apply_and_unlink_share_dotfile_operations_for_the_selected_store() {
         directory.path().join("home"),
     );
     let mut manifest = ToolsManifest::default();
-    vmux_tool::ToolsManifestMut(&mut manifest).set_dotfile_package("shell", true);
-    vmux_tool::ToolsManifestOps(&manifest)
-        .write_to(&vmux_tool::ToolStoreOps(&store).manifest_path())
-        .unwrap();
-    let source = vmux_tool::ToolStoreOps(&store)
-        .dotfiles_dir()
-        .join("shell/.zshrc");
+    manifest = std::mem::take(&mut manifest).with_dotfile_package("shell", true);
+    store.paths.write_manifest(&manifest).unwrap();
+    let source = store.paths.dotfiles_dir().join("shell/.zshrc");
     std::fs::create_dir_all(source.parent().unwrap()).unwrap();
     std::fs::write(&source, b"shell").unwrap();
-    let target = vmux_tool::ToolStoreOps(&store).home().join(".zshrc");
+    let target = store.paths.home().join(".zshrc");
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
     for command in ["tool.apply", "tool.unlink"] {
@@ -206,17 +189,14 @@ fn cli_apply_and_unlink_share_dotfile_operations_for_the_selected_store() {
         } else {
             assert!(target.symlink_metadata().is_err());
             assert!(
-                ToolsManifest::read(&vmux_tool::ToolStoreOps(&store).manifest_path())
+                ToolsManifest::read(&store.paths.manifest_path())
                     .unwrap()
                     .dotfiles
                     .packages
                     .is_empty()
             );
         }
-        assert!(
-            vmux_tool::ToolStoreOps(&store).lease().is_some(),
-            "{command}"
-        );
+        assert!(store.execution.lease().is_some(), "{command}");
         app.world_mut().despawn(request);
     }
 }
@@ -229,15 +209,13 @@ fn cli_status_uses_canonical_dotfile_plans_for_the_selected_store() {
         directory.path().join("home"),
     );
     let mut manifest = ToolsManifest::default();
-    vmux_tool::ToolsManifestMut(&mut manifest).set_dotfile_package("shell", true);
-    vmux_tool::ToolsManifestMut(&mut manifest).set_dotfile_package("missing", true);
-    vmux_tool::ToolsManifestOps(&manifest)
-        .write_to(&vmux_tool::ToolStoreOps(&store).manifest_path())
-        .unwrap();
-    let package = vmux_tool::ToolStoreOps(&store).dotfiles_dir().join("shell");
+    manifest = std::mem::take(&mut manifest).with_dotfile_package("shell", true);
+    manifest = std::mem::take(&mut manifest).with_dotfile_package("missing", true);
+    store.paths.write_manifest(&manifest).unwrap();
+    let package = store.paths.dotfiles_dir().join("shell");
     std::fs::create_dir_all(&package).unwrap();
     std::fs::write(package.join(".zshrc"), b"shell").unwrap();
-    let before = std::fs::read(vmux_tool::ToolStoreOps(&store).manifest_path()).unwrap();
+    let before = std::fs::read(store.paths.manifest_path()).unwrap();
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
     let request = app
@@ -257,11 +235,8 @@ fn cli_status_uses_canonical_dotfile_plans_for_the_selected_store() {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(app.world().get::<CliResult>(request).unwrap().0, Ok(0));
-    assert_eq!(
-        std::fs::read(vmux_tool::ToolStoreOps(&store).manifest_path()).unwrap(),
-        before
-    );
-    assert!(vmux_tool::ToolStoreOps(&store).lease().is_some());
+    assert_eq!(std::fs::read(store.paths.manifest_path()).unwrap(), before);
+    assert!(store.execution.lease().is_some());
     assert!(
         app.world_mut()
             .query_filtered::<Entity, With<StatusPlan>>()
@@ -279,10 +254,11 @@ fn cli_status_cancellation_and_store_replacement_drain_owned_plans() {
             directory.path().join("config"),
             directory.path().join("home"),
         );
-        vmux_tool::ToolsManifestOps(&ToolsManifest::default())
-            .write_to(&vmux_tool::ToolStoreOps(&store).manifest_path())
+        store
+            .paths
+            .write_manifest(&ToolsManifest::default())
             .unwrap();
-        let package = vmux_tool::ToolStoreOps(&store).dotfiles_dir().join("shell");
+        let package = store.paths.dotfiles_dir().join("shell");
         std::fs::create_dir_all(&package).unwrap();
         std::fs::write(package.join(".zshrc"), b"shell").unwrap();
         let mut app = App::new();
@@ -328,10 +304,7 @@ fn cli_status_cancellation_and_store_replacement_drain_owned_plans() {
             app.world().get::<CliResult>(request).unwrap().0.is_err(),
             "{interruption}"
         );
-        assert!(
-            vmux_tool::ToolStoreOps(&store).lease().is_some(),
-            "{interruption}"
-        );
+        assert!(store.execution.lease().is_some(), "{interruption}");
     }
 }
 
@@ -340,10 +313,8 @@ fn cli_imports_use_the_selected_store_and_preserve_existing_packages_and_brewfil
     let directory = tempfile::tempdir().unwrap();
     let store = ToolStore::new(directory.path(), directory.path());
     let mut original = ToolsManifest::default();
-    vmux_tool::ToolsManifestMut(&mut original).set_package("npm", "preserved", true);
-    vmux_tool::ToolsManifestOps(&original)
-        .write_to(&vmux_tool::ToolStoreOps(&store).manifest_path())
-        .unwrap();
+    original = std::mem::take(&mut original).with_package("npm", "preserved", true);
+    store.paths.write_manifest(&original).unwrap();
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
     for (command, path, contents) in [
@@ -378,14 +349,14 @@ fn cli_imports_use_the_selected_store_and_preserve_existing_packages_and_brewfil
         assert_eq!(app.world().get::<CliResult>(entity).unwrap().0, Ok(0));
         app.world_mut().despawn(entity);
     }
-    let saved = ToolsManifest::read(&vmux_tool::ToolStoreOps(&store).manifest_path()).unwrap();
+    let saved = ToolsManifest::read(&store.paths.manifest_path()).unwrap();
     assert_eq!(saved.packages["npm"], ["eslint", "preserved"]);
     assert_eq!(saved.packages["homebrew-formula"], ["ripgrep"]);
     assert_eq!(
-        std::fs::read_to_string(vmux_tool::ToolStoreOps(&store).brewfile_path()).unwrap(),
+        std::fs::read_to_string(store.paths.brewfile_path()).unwrap(),
         "tap \"homebrew/cask-fonts\"\n# keep\nbrew \"ripgrep\", link: false\n"
     );
-    assert!(!vmux_tool::ToolStoreOps(&store).is_busy());
+    assert!(!store.execution.is_busy());
 }
 
 #[test]
@@ -395,20 +366,14 @@ fn status_holds_one_store_read_until_all_link_counts_are_reported() {
         directory.path().join("config"),
         directory.path().join("home"),
     );
-    let root = vmux_tool::ToolStoreOps(&store).dotfiles_dir().join("shell");
+    let root = store.paths.dotfiles_dir().join("shell");
     std::fs::create_dir_all(&root).unwrap();
-    std::fs::create_dir_all(vmux_tool::ToolStoreOps(&store).home()).unwrap();
+    std::fs::create_dir_all(store.paths.home()).unwrap();
     std::fs::write(root.join(".zshrc"), b"shell").unwrap();
-    std::os::unix::fs::symlink(
-        root.join(".zshrc"),
-        vmux_tool::ToolStoreOps(&store).home().join(".zshrc"),
-    )
-    .unwrap();
+    std::os::unix::fs::symlink(root.join(".zshrc"), store.paths.home().join(".zshrc")).unwrap();
     let mut manifest = ToolsManifest::default();
-    vmux_tool::ToolsManifestMut(&mut manifest).set_dotfile_package("shell", true);
-    vmux_tool::ToolsManifestOps(&manifest)
-        .write_to(&vmux_tool::ToolStoreOps(&store).manifest_path())
-        .unwrap();
+    manifest = std::mem::take(&mut manifest).with_dotfile_package("shell", true);
+    store.paths.write_manifest(&manifest).unwrap();
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
     let status = app
@@ -439,15 +404,9 @@ fn status_holds_one_store_read_until_all_link_counts_are_reported() {
         ))
         .id();
     while app.world().get::<CliResult>(status).is_none() {
+        assert!(store.paths.home().join(".zshrc").symlink_metadata().is_ok());
         assert!(
-            vmux_tool::ToolStoreOps(&store)
-                .home()
-                .join(".zshrc")
-                .symlink_metadata()
-                .is_ok()
-        );
-        assert!(
-            ToolsManifest::read(&vmux_tool::ToolStoreOps(&store).manifest_path())
+            ToolsManifest::read(&store.paths.manifest_path())
                 .unwrap()
                 .dotfiles
                 .packages
@@ -467,20 +426,21 @@ fn status_holds_one_store_read_until_all_link_counts_are_reported() {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert!(
-        vmux_tool::ToolStoreOps(&store)
+        store
+            .paths
             .home()
             .join(".zshrc")
             .symlink_metadata()
             .is_err()
     );
     assert!(
-        ToolsManifest::read(&vmux_tool::ToolStoreOps(&store).manifest_path())
+        ToolsManifest::read(&store.paths.manifest_path())
             .unwrap()
             .dotfiles
             .packages
             .is_empty()
     );
-    assert!(vmux_tool::ToolStoreOps(&store).lease().is_some());
+    assert!(store.execution.lease().is_some());
 }
 
 #[test]
@@ -498,24 +458,20 @@ fn cancelled_cli_dotfile_requests_return_errors_before_and_after_admission() {
                 directory.path().join("config"),
                 directory.path().join("home"),
             );
-            let root = vmux_tool::ToolStoreOps(&store).dotfiles_dir().join("shell");
+            let root = store.paths.dotfiles_dir().join("shell");
             std::fs::create_dir_all(&root).unwrap();
-            std::fs::create_dir_all(vmux_tool::ToolStoreOps(&store).home()).unwrap();
+            std::fs::create_dir_all(store.paths.home()).unwrap();
             std::fs::write(root.join(".zshrc"), b"shell").unwrap();
-            let original = vmux_tool::ToolStoreOps(&store)
-                .home()
-                .join(".adopt-original");
+            let original = store.paths.home().join(".adopt-original");
             std::fs::write(&original, b"original").unwrap();
             let input = directory.path().join("input");
             std::fs::create_dir_all(input.join("incoming")).unwrap();
             std::fs::write(input.join("incoming/.profile"), b"incoming").unwrap();
             let mut manifest = ToolsManifest::default();
-            vmux_tool::ToolsManifestMut(&mut manifest).set_dotfile_package("shell", true);
-            vmux_tool::ToolsManifestOps(&manifest)
-                .write_to(&vmux_tool::ToolStoreOps(&store).manifest_path())
-                .unwrap();
-            let before = std::fs::read(vmux_tool::ToolStoreOps(&store).manifest_path()).unwrap();
-            let blocker = vmux_tool::ToolStoreOps(&store).lease().unwrap();
+            manifest = std::mem::take(&mut manifest).with_dotfile_package("shell", true);
+            store.paths.write_manifest(&manifest).unwrap();
+            let before = std::fs::read(store.paths.manifest_path()).unwrap();
+            let blocker = store.execution.lease().unwrap();
             let mut app = App::new();
             app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
             let mut arguments = BTreeMap::from([("package".into(), vec![OsString::from("shell")])]);
@@ -559,25 +515,18 @@ fn cancelled_cli_dotfile_requests_return_errors_before_and_after_admission() {
                 std::thread::sleep(Duration::from_millis(1));
             }
             assert!(app.world().get::<CliResult>(request).unwrap().0.is_err());
-            assert_eq!(
-                std::fs::read(vmux_tool::ToolStoreOps(&store).manifest_path()).unwrap(),
-                before
-            );
+            assert_eq!(std::fs::read(store.paths.manifest_path()).unwrap(), before);
             assert!(
-                vmux_tool::ToolStoreOps(&store)
+                store
+                    .paths
                     .home()
                     .join(".zshrc")
                     .symlink_metadata()
                     .is_err()
             );
             assert_eq!(std::fs::read(&original).unwrap(), b"original");
-            assert!(
-                !vmux_tool::ToolStoreOps(&store)
-                    .dotfiles_dir()
-                    .join("incoming")
-                    .exists()
-            );
-            assert!(vmux_tool::ToolStoreOps(&store).lease().is_some());
+            assert!(!store.paths.dotfiles_dir().join("incoming").exists());
+            assert!(store.execution.lease().is_some());
         }
     }
 }
@@ -590,12 +539,8 @@ fn status_read_failures_and_pre_cancel_release_the_store() {
             directory.path().join("config"),
             directory.path().join("home"),
         );
-        std::fs::create_dir_all(vmux_tool::ToolStoreOps(&store).root()).unwrap();
-        std::fs::write(
-            vmux_tool::ToolStoreOps(&store).manifest_path(),
-            b"not a valid TOML document",
-        )
-        .unwrap();
+        std::fs::create_dir_all(store.paths.root()).unwrap();
+        std::fs::write(store.paths.manifest_path(), b"not a valid TOML document").unwrap();
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
         let request = app
@@ -620,7 +565,7 @@ fn status_read_failures_and_pre_cancel_release_the_store() {
             std::thread::sleep(Duration::from_millis(1));
         }
         assert!(app.world().get::<CliResult>(request).unwrap().0.is_err());
-        assert!(vmux_tool::ToolStoreOps(&store).lease().is_some());
+        assert!(store.execution.lease().is_some());
     }
 }
 
@@ -631,18 +576,17 @@ fn status_reports_package_directories_among_more_than_4096_ordinary_entries() {
         directory.path().join("config"),
         directory.path().join("home"),
     );
-    std::fs::create_dir_all(vmux_tool::ToolStoreOps(&store).dotfiles_dir().join("shell")).unwrap();
+    std::fs::create_dir_all(store.paths.dotfiles_dir().join("shell")).unwrap();
     for index in 0..4097 {
         std::fs::write(
-            vmux_tool::ToolStoreOps(&store)
-                .dotfiles_dir()
-                .join(format!("entry-{index}")),
+            store.paths.dotfiles_dir().join(format!("entry-{index}")),
             b"ordinary",
         )
         .unwrap();
     }
-    vmux_tool::ToolsManifestOps(&ToolsManifest::default())
-        .write_to(&vmux_tool::ToolStoreOps(&store).manifest_path())
+    store
+        .paths
+        .write_manifest(&ToolsManifest::default())
         .unwrap();
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
@@ -666,8 +610,8 @@ fn status_reports_package_directories_among_more_than_4096_ordinary_entries() {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(app.world().get::<CliResult>(request).unwrap().0, Ok(0));
-    assert!(vmux_tool::ToolStoreOps(&store).lease().is_some());
-    let before = std::fs::read(vmux_tool::ToolStoreOps(&store).manifest_path()).unwrap();
+    assert!(store.execution.lease().is_some());
+    let before = std::fs::read(store.paths.manifest_path()).unwrap();
     let import = app
         .world_mut()
         .spawn((
@@ -685,11 +629,8 @@ fn status_reports_package_directories_among_more_than_4096_ordinary_entries() {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert!(app.world().get::<CliResult>(import).unwrap().0.is_err());
-    assert_eq!(
-        std::fs::read(vmux_tool::ToolStoreOps(&store).manifest_path()).unwrap(),
-        before
-    );
-    assert!(vmux_tool::ToolStoreOps(&store).lease().is_some());
+    assert_eq!(std::fs::read(store.paths.manifest_path()).unwrap(), before);
+    assert!(store.execution.lease().is_some());
 }
 
 #[test]
@@ -712,8 +653,8 @@ fn missing_cli_import_path_refuses_without_creating_storage() {
         app.update();
         assert!(app.world().get::<CliResult>(entity).unwrap().0.is_err());
     }
-    assert!(!vmux_tool::ToolStoreOps(&store).root().exists());
-    assert!(!vmux_tool::ToolStoreOps(&store).is_busy());
+    assert!(!store.paths.root().exists());
+    assert!(!store.execution.is_busy());
 }
 
 #[test]
@@ -752,8 +693,7 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
     }
     assert_eq!(app.world().get::<CliResult>(add).unwrap().0, Ok(0));
     let global = crate::McpConfigFile::parse(
-        &std::fs::read_to_string(vmux_tool::ToolStoreOps(&store).config_dir().join("mcp.ron"))
-            .unwrap(),
+        &std::fs::read_to_string(store.paths.config_dir().join("mcp.ron")).unwrap(),
     )
     .unwrap();
     assert!(global.servers.contains_key("linear-vmx"));
@@ -810,8 +750,7 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
     }
     assert_eq!(app.world().get::<CliResult>(remove).unwrap().0, Ok(0));
     let global = crate::McpConfigFile::parse(
-        &std::fs::read_to_string(vmux_tool::ToolStoreOps(&store).config_dir().join("mcp.ron"))
-            .unwrap(),
+        &std::fs::read_to_string(store.paths.config_dir().join("mcp.ron")).unwrap(),
     )
     .unwrap();
     assert!(!global.servers.contains_key("linear-vmx"));

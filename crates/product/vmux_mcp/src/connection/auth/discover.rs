@@ -67,7 +67,7 @@ fn inspect(
                 commands.entity(entity).insert(PhaseState(Phase::Bind));
             }
         } else {
-            let config_dir = vmux_tool::ToolStoreOps(store).config_dir().to_path_buf();
+            let config_dir = store.paths.config_dir().to_path_buf();
             commands.entity(entity).insert(IoTask::spawn(async move {
                 McpConfigStore::at(&config_dir).read().map(McpConfigLoaded)
             }));

@@ -97,11 +97,11 @@ impl TaskFixture {
             .get::<ToolStore>(self.store)
             .unwrap()
             .clone();
-        let lease = crate::ToolStoreOps(&store).lease().unwrap();
-        let path = crate::ToolStoreOps(&store).manifest_path();
+        let lease = store.execution.lease().unwrap();
+        let path = store.paths.manifest_path();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let mut manifest = ToolsManifest::default();
-        crate::ToolsManifestMut(&mut manifest).set_package("npm", "first", true);
+        manifest = std::mem::take(&mut manifest).with_package("npm", "first", true);
         let bytes = String::try_from(&manifest).unwrap();
         let (started_tx, started_rx) = std::sync::mpsc::sync_channel(1);
         let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
@@ -156,8 +156,8 @@ fn canceled_requests_never_start_adapter_writes() {
     let entity = fixture.import(&path, true);
     fixture.settle();
     let store = fixture.app.world().get::<ToolStore>(fixture.store).unwrap();
-    assert!(!crate::ToolStoreOps(store).manifest_path().exists());
-    assert!(!crate::ToolStoreOps(store).is_busy());
+    assert!(!store.paths.manifest_path().exists());
+    assert!(!store.execution.is_busy());
     assert_eq!(
         fixture.app.world().get::<OperationState>(entity),
         Some(&OperationState::Canceled)
@@ -191,18 +191,18 @@ fn canceled_blocking_writers_keep_the_store_lease_until_they_finish() {
             .is_none()
     );
     let store = fixture.app.world().get::<ToolStore>(fixture.store).unwrap();
-    assert!(crate::ToolStoreOps(store).is_busy());
-    assert!(!crate::ToolStoreOps(store).manifest_path().exists());
+    assert!(store.execution.is_busy());
+    assert!(!store.paths.manifest_path().exists());
     release.send(()).unwrap();
     fixture.finish(second);
     let store = fixture.app.world().get::<ToolStore>(fixture.store).unwrap();
     assert_eq!(
-        ToolsManifest::read(&crate::ToolStoreOps(store).manifest_path())
+        ToolsManifest::read(&store.paths.manifest_path())
             .unwrap()
             .packages["npm"],
         ["first", "second"]
     );
-    assert!(!crate::ToolStoreOps(store).is_busy());
+    assert!(!store.execution.is_busy());
     assert_eq!(
         fixture.app.world().get::<OperationState>(first),
         Some(&OperationState::Canceled)
@@ -233,7 +233,7 @@ fn helper_imports_complete_without_operation_state() {
     fixture.finish(entity);
     let store = fixture.app.world().get::<ToolStore>(fixture.store).unwrap();
     assert_eq!(
-        ToolsManifest::read(&crate::ToolStoreOps(store).manifest_path())
+        ToolsManifest::read(&store.paths.manifest_path())
             .unwrap()
             .packages["npm"],
         ["typescript"]
@@ -318,11 +318,16 @@ fn manifest_roundtrip_normalizes_packages() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("tools.ron");
     let mut manifest = ToolsManifest::default();
-    crate::ToolsManifestMut(&mut manifest).set_package("npm", "typescript", true);
-    crate::ToolsManifestMut(&mut manifest).set_package("npm", "eslint", true);
-    crate::ToolsManifestMut(&mut manifest).set_package("npm", "typescript", true);
-    crate::ToolsManifestMut(&mut manifest).set_dotfile_package("shell", true);
-    crate::ToolsManifestOps(&manifest).write_to(&path).unwrap();
+    manifest = std::mem::take(&mut manifest).with_package("npm", "typescript", true);
+    manifest = std::mem::take(&mut manifest).with_package("npm", "eslint", true);
+    manifest = std::mem::take(&mut manifest).with_package("npm", "typescript", true);
+    manifest = std::mem::take(&mut manifest).with_dotfile_package("shell", true);
+    String::try_from(&manifest)
+        .and_then(|source| {
+            vmux_path::AtomicFile::write(&path, source.as_bytes())
+                .map_err(|error| error.to_string())
+        })
+        .unwrap();
 
     let loaded = ToolsManifest::read(&path).unwrap();
     assert_eq!(loaded.packages["npm"], ["eslint", "typescript"]);
@@ -334,9 +339,14 @@ fn manifest_omits_empty_sections() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("tools.ron");
     let mut manifest = ToolsManifest::default();
-    crate::ToolsManifestMut(&mut manifest).set_package("npm", "typescript", true);
+    manifest = std::mem::take(&mut manifest).with_package("npm", "typescript", true);
 
-    crate::ToolsManifestOps(&manifest).write_to(&path).unwrap();
+    String::try_from(&manifest)
+        .and_then(|source| {
+            vmux_path::AtomicFile::write(&path, source.as_bytes())
+                .map_err(|error| error.to_string())
+        })
+        .unwrap();
 
     let source = std::fs::read_to_string(path).unwrap();
     assert!(source.contains("packages:"));
@@ -393,9 +403,12 @@ fn legacy_tools_toml_migrates_packages_dotfiles_and_mcp_idempotently() {
     assert!(mcp.contains("\"filesystem\""));
 
     let mut updated = manifest.clone();
-    crate::ToolsManifestMut(&mut updated).set_package("npm", "eslint", true);
-    crate::ToolsManifestOps(&updated)
-        .write_to(&config_dir.join("tools.ron"))
+    updated = std::mem::take(&mut updated).with_package("npm", "eslint", true);
+    String::try_from(&updated)
+        .and_then(|source| {
+            vmux_path::AtomicFile::write(&config_dir.join("tools.ron"), source.as_bytes())
+                .map_err(|error| error.to_string())
+        })
         .unwrap();
     let reloaded = ToolsManifest::read(&config_dir.join("tools.ron")).unwrap();
     assert_eq!(reloaded.packages["npm"], ["eslint", "typescript"]);
@@ -513,7 +526,7 @@ fn npm_provider_routes_request_and_updates_the_target_store() {
             .is_none()
     );
     assert_eq!(
-        ToolsManifest::read(&crate::ToolStoreOps(&store).manifest_path())
+        ToolsManifest::read(&store.paths.manifest_path())
             .unwrap()
             .packages["npm"],
         ["typescript"]
@@ -528,13 +541,16 @@ fn npm_provider_routes_request_and_updates_the_target_store() {
 fn package_imports_merge_without_removing_existing_desired_state() {
     let temp = tempfile::tempdir().unwrap();
     let store = ToolStore::new(temp.path(), temp.path());
-    let manifest_path = crate::ToolStoreOps(&store).manifest_path();
+    let manifest_path = store.paths.manifest_path();
     let brewfile = temp.path().join("Brewfile");
     let package_json = temp.path().join("package.json");
     let mut manifest = ToolsManifest::default();
-    crate::ToolsManifestMut(&mut manifest).set_package("npm", "existing", true);
-    crate::ToolsManifestOps(&manifest)
-        .write_to(&manifest_path)
+    manifest = std::mem::take(&mut manifest).with_package("npm", "existing", true);
+    String::try_from(&manifest)
+        .and_then(|source| {
+            vmux_path::AtomicFile::write(&manifest_path, source.as_bytes())
+                .map_err(|error| error.to_string())
+        })
         .unwrap();
     std::fs::write(&brewfile, "tap \"homebrew/cask-fonts\"\n# retained\nbrew \"ripgrep\", link: false\ncask \"ghostty\"\n").unwrap();
     std::fs::write(&package_json, r#"{"devDependencies":{"eslint":"1"}}"#).unwrap();
@@ -566,7 +582,7 @@ fn package_imports_merge_without_removing_existing_desired_state() {
     }
     assert!(app.world().get::<ToolOperationFailed>(brew).is_none());
     assert_eq!(
-        std::fs::read_to_string(crate::ToolStoreOps(&store).brewfile_path()).unwrap(),
+        std::fs::read_to_string(store.paths.brewfile_path()).unwrap(),
         "tap \"homebrew/cask-fonts\"\n# retained\nbrew \"ripgrep\", link: false\ncask \"ghostty\"\n"
     );
 

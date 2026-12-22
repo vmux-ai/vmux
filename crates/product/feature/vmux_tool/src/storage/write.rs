@@ -167,7 +167,7 @@ fn lease(
                 AcquiredLease,
                 IoTask::spawn(async move {
                     Ok::<_, String>(StoreLease {
-                        _lease: crate::ToolStoreOps(&store).lease_async().await,
+                        _lease: store.execution.lease_async().await,
                     })
                 }),
             ));
@@ -285,12 +285,24 @@ fn write(
                 .insert((Failure(failure.to_string()), Done));
             continue;
         }
-        let formulae = crate::ToolsManifestOps(&request.manifest)
-            .managed_packages("homebrew-formula")
+        let formulae = request
+            .manifest
+            .packages
+            .get("homebrew-formula")
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
-        let casks = crate::ToolsManifestOps(&request.manifest)
-            .managed_packages("homebrew-cask")
+        let casks = request
+            .manifest
+            .packages
+            .get("homebrew-cask")
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
         if written.is_some() || formulae.is_empty() && casks.is_empty() && !brewfile.exists {

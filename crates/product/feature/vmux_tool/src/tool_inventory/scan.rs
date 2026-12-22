@@ -69,7 +69,7 @@ fn request(
         catalog.providers = metadata.clone();
         catalog.revision = catalog.revision.wrapping_add(1);
     }
-    let Some(lease) = crate::ToolStoreOps(store).lease() else {
+    let Some(lease) = store.execution.lease() else {
         return;
     };
     let scan = commands
@@ -87,10 +87,7 @@ fn request(
             },
             ScanSnapshot(ToolsSnapshot {
                 loaded: true,
-                root: crate::ToolStoreOps(store)
-                    .root()
-                    .to_string_lossy()
-                    .into_owned(),
+                root: store.paths.root().to_string_lossy().into_owned(),
                 providers: metadata,
                 ..Default::default()
             }),
@@ -138,7 +135,7 @@ fn load(
                 desired: manifest.clone(),
             },
             Err(error) => {
-                super::ScanSnapshotMut(&mut snapshot).error(error);
+                snapshot.0.append_error(error);
                 Manifest {
                     original: None,
                     desired: target
@@ -308,8 +305,8 @@ fn commit(
             }
             committed.clone_from(&manifest.desired);
         }
-        super::ScanSnapshotMut(&mut snapshot).management(&committed);
-        super::ScanSnapshotMut(&mut snapshot).count();
+        snapshot.0.apply_management(&committed);
+        snapshot.0.recount();
         commands.trigger(Received {
             entity: target.entity(),
             snapshot: snapshot.0.clone(),
@@ -370,14 +367,14 @@ fn finish_commits(
         match &result.0 {
             Ok(()) => committed.clone_from(&manifest.desired),
             Err(error) => {
-                super::ScanSnapshotMut(&mut snapshot).error(&format!("Tools: {error}"));
+                snapshot.0.append_error(&format!("Tools: {error}"));
                 if let Some(original) = &manifest.original {
                     committed.clone_from(original);
                 }
             }
         }
-        super::ScanSnapshotMut(&mut snapshot).management(&committed);
-        super::ScanSnapshotMut(&mut snapshot).count();
+        snapshot.0.apply_management(&committed);
+        snapshot.0.recount();
         commands.trigger(Received {
             entity: target.entity(),
             snapshot: snapshot.0.clone(),

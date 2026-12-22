@@ -35,16 +35,16 @@ pub struct PipePaneRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_feature::manifest::FeatureManifestOps;
 
     #[test]
     fn terminal_mcp_definitions_are_the_dispatchable_command_set() {
-        let definitions = (FeatureManifestOps::of::<crate::Feature>())
-            .commands
-            .iter()
-            .cloned()
-            .map(vmux_command::CommandDefinition::from)
-            .collect::<Vec<_>>();
+        let definitions =
+            (<crate::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest())
+                .commands
+                .iter()
+                .cloned()
+                .map(vmux_command::CommandDefinition::from)
+                .collect::<Vec<_>>();
         let tools = definitions
             .iter()
             .filter_map(|definition| {

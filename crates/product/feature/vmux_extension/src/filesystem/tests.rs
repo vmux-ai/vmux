@@ -220,9 +220,13 @@ impl Host {
                 .iter(self.app.world())
                 .next()
                 .is_some();
-            let dirty =
-                vmux_ecs::store::StateOps(self.app.world().get::<crate::State>(self.root).unwrap())
-                    .is_dirty();
+            let dirty = self
+                .app
+                .world()
+                .get::<crate::State>(self.root)
+                .unwrap()
+                .dirty
+                .is_some();
             if !running && !dirty {
                 return;
             }
@@ -501,9 +505,13 @@ fn reseeding_the_same_store_compensates_an_older_write_before_becoming_clean() {
             .iter(host.app.world())
             .next()
             .is_some();
-        let dirty =
-            vmux_ecs::store::StateOps(host.app.world().get::<crate::State>(host.root).unwrap())
-                .is_dirty();
+        let dirty = host
+            .app
+            .world()
+            .get::<crate::State>(host.root)
+            .unwrap()
+            .dirty
+            .is_some();
         if !running && !dirty {
             break;
         }
@@ -639,8 +647,12 @@ fn failed_compensation_stays_suspended_and_reseed_retries_after_io_recovers() {
             .is_none()
     );
     assert!(
-        vmux_ecs::store::StateOps(host.app.world().get::<crate::State>(host.root).unwrap())
-            .is_dirty()
+        host.app
+            .world()
+            .get::<crate::State>(host.root)
+            .unwrap()
+            .dirty
+            .is_some()
     );
     std::fs::remove_dir(&path).unwrap();
     FileStore::write(directory.path(), &old.snapshot).unwrap();
@@ -653,8 +665,12 @@ fn failed_compensation_stays_suspended_and_reseed_retries_after_io_recovers() {
     assert_eq!(FileStore::read(directory.path()).unwrap(), snapshot);
     assert_eq!(snapshot, original);
     assert!(
-        !vmux_ecs::store::StateOps(host.app.world().get::<crate::State>(host.root).unwrap())
-            .is_dirty()
+        host.app
+            .world()
+            .get::<crate::State>(host.root)
+            .unwrap()
+            .dirty
+            .is_none()
     );
 }
 

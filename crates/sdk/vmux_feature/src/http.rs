@@ -84,27 +84,9 @@ impl Credential {
     }
 }
 
-pub struct CredentialOps<'a>(pub &'a Credential);
-
-impl CredentialOps<'_> {
-    pub fn lease(&self) -> ControlLease {
-        self.0.lease.as_ref().clone()
-    }
-
-    pub fn account(&self) -> Uuid {
-        self.0.lease.account_id
-    }
-    pub fn device(&self) -> Uuid {
-        self.0.lease.device_id
-    }
-    pub fn workspace(&self) -> Uuid {
-        self.0.lease.workspace_id
-    }
-    pub fn environment(&self) -> &str {
-        &self.0.lease.environment
-    }
-    pub fn expires_at(&self) -> u64 {
-        self.0.lease.expires_at
+impl AsRef<ControlLease> for Credential {
+    fn as_ref(&self) -> &ControlLease {
+        &self.lease
     }
 }
 
@@ -132,11 +114,9 @@ impl Endpoint {
     }
 }
 
-pub struct EndpointOps<'a>(pub &'a Endpoint);
-
-impl EndpointOps<'_> {
-    pub fn as_str(&self) -> &str {
-        self.0.0.as_str()
+impl AsRef<str> for Endpoint {
+    fn as_ref(&self) -> &str {
+        self.0.as_str()
     }
 }
 

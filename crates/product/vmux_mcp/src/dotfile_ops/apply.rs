@@ -324,7 +324,7 @@ fn save(
         }
         let mut desired = before.0.clone();
         for name in &names.0 {
-            vmux_tool::ToolsManifestMut(&mut desired).set_dotfile_package(name, enable);
+            desired = std::mem::take(&mut desired).with_dotfile_package(name, enable);
         }
         commands.entity(entity).insert((
             Saving,

@@ -75,11 +75,8 @@ fn failed_saves_retain_dirty_state_and_wait_for_explicit_retry() {
     let request = fixture.change(&[7, 2]);
     fixture.finish(&request, Err("disk full".into()));
     let state = fixture.app.world().get::<State>(fixture.root).unwrap();
-    assert_eq!(
-        vmux_ecs::store::StateOps(state).dirty(),
-        Some(request.revision)
-    );
-    assert_eq!(vmux_ecs::store::StateOps(state).error(), Some("disk full"));
+    assert_eq!(state.dirty, Some(request.revision));
+    assert_eq!(state.error.as_deref(), Some("disk full"));
     fixture.app.update();
     assert!(
         fixture
@@ -99,8 +96,8 @@ fn failed_saves_retain_dirty_state_and_wait_for_explicit_retry() {
     assert_eq!(retry.snapshot.files["/files/shared.rs"], [2, 7]);
     fixture.finish(&retry, Ok(()));
     let state = fixture.app.world().get::<State>(fixture.root).unwrap();
-    assert!(!vmux_ecs::store::StateOps(state).is_dirty());
-    assert!(vmux_ecs::store::StateOps(state).error().is_none());
+    assert!(state.dirty.is_none());
+    assert!(state.error.is_none());
     assert_eq!(
         fixture.app.world().get::<OperationState>(retry.operation),
         Some(&OperationState::Succeeded)
@@ -126,12 +123,22 @@ fn older_save_success_cannot_clear_newer_fold_changes() {
     assert_eq!(second.snapshot.files["/files/shared.rs"], [9]);
     fixture.finish(&first, Ok(()));
     assert_eq!(
-        vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.root).unwrap()).saving(),
+        fixture
+            .app
+            .world()
+            .get::<State>(fixture.root)
+            .unwrap()
+            .saving,
         Some(second.revision)
     );
     fixture.finish(&second, Ok(()));
     assert_eq!(
-        vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.root).unwrap()).loaded(),
+        fixture
+            .app
+            .world()
+            .get::<State>(fixture.root)
+            .unwrap()
+            .loaded,
         Some(second.revision)
     );
 }
@@ -177,8 +184,13 @@ fn same_frame_fold_deltas_keep_fifo_order_and_noop_updates_do_not_save() {
             .is_none()
     );
     assert!(
-        !vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.root).unwrap())
-            .is_dirty()
+        fixture
+            .app
+            .world()
+            .get::<State>(fixture.root)
+            .unwrap()
+            .dirty
+            .is_none()
     );
 }
 
@@ -210,8 +222,13 @@ fn duplicate_file_identity_refuses_mutation_without_losing_existing_folds() {
     lines.sort();
     assert_eq!(lines, [BTreeSet::from([2]), BTreeSet::from([99])]);
     assert!(
-        !vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.root).unwrap())
-            .is_dirty()
+        fixture
+            .app
+            .world()
+            .get::<State>(fixture.root)
+            .unwrap()
+            .dirty
+            .is_none()
     );
     assert!(
         fixture
@@ -303,7 +320,12 @@ fn owner_removal_cancels_the_operation_and_refuses_its_late_result() {
     );
     fixture.finish(&request, Ok(()));
     assert_eq!(
-        vmux_ecs::store::StateOps(fixture.app.world().get::<State>(replacement).unwrap()).loaded(),
+        fixture
+            .app
+            .world()
+            .get::<State>(replacement)
+            .unwrap()
+            .loaded,
         None
     );
     assert!(fixture.app.world().get::<Loaded>(replacement).is_none());
@@ -390,7 +412,12 @@ fn unreadable_store_stays_failed_and_cannot_be_overwritten_by_an_update() {
     });
     fixture.app.update();
     assert_eq!(
-        vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.root).unwrap()).phase(),
+        fixture
+            .app
+            .world()
+            .get::<State>(fixture.root)
+            .unwrap()
+            .phase,
         Phase::Failed
     );
     assert!(

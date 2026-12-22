@@ -423,7 +423,7 @@ fn inspector_includes_published_and_declared_flags_without_staging_defaults() {
         source,
         0,
         scope,
-        &crate::manifest::FeatureManifestOps::of::<DeclaredFeature>().flags[0],
+        &<DeclaredFeature as crate::manifest::FeatureManifestSource>::manifest().flags[0],
     ));
     fixture.wait_for_request(&server);
     server.release.send(()).unwrap();

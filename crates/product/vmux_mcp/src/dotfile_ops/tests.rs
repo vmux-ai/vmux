@@ -24,8 +24,9 @@ impl Fixture {
         let home = directory.path().join("home");
         std::fs::create_dir_all(&home).unwrap();
         let store = ToolStore::new(config, home);
-        vmux_tool::ToolsManifestOps(&vmux_tool::ToolsManifest::default())
-            .write_to(&vmux_tool::ToolStoreOps(&store).manifest_path())
+        store
+            .paths
+            .write_manifest(&vmux_tool::ToolsManifest::default())
             .unwrap();
         let mut app = App::new();
         app.add_plugins((
@@ -42,9 +43,7 @@ impl Fixture {
     }
 
     pub(super) fn package(&self, name: &str) -> PathBuf {
-        let root = vmux_tool::ToolStoreOps(&self.store)
-            .dotfiles_dir()
-            .join(name);
+        let root = self.store.paths.dotfiles_dir().join(name);
         std::fs::create_dir_all(root.join(".config")).unwrap();
         std::fs::write(root.join(".zshrc"), b"shell").unwrap();
         std::fs::write(root.join(".config/editor"), b"editor").unwrap();

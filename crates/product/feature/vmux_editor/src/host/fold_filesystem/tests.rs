@@ -61,8 +61,11 @@ fn legacy_snapshot_restores_and_commits_on_the_frame_awakened_by_io() {
     host.app.update();
     host.awakened_frame();
     assert!(
-        vmux_ecs::store::StateOps(host.app.world().get::<State>(host.root).unwrap())
-            .loaded()
+        host.app
+            .world()
+            .get::<State>(host.root)
+            .unwrap()
+            .loaded
             .is_some()
     );
     assert_eq!(
@@ -81,11 +84,8 @@ fn malformed_legacy_data_is_reported_without_replacing_the_file() {
     host.app.update();
     host.awakened_frame();
     let state = host.app.world().get::<State>(host.root).unwrap();
-    assert_eq!(
-        vmux_ecs::store::StateOps(state).phase(),
-        crate::host::fold_preferences::Phase::Failed
-    );
-    assert!(vmux_ecs::store::StateOps(state).error().is_some());
+    assert_eq!(state.phase, crate::host::fold_preferences::Phase::Failed);
+    assert!(state.error.is_some());
     assert_eq!(std::fs::read_to_string(path).unwrap(), source);
 }
 
@@ -252,11 +252,8 @@ fn unavailable_native_pool_reports_load_failure_without_touching_snapshot() {
     host.app.update();
     host.awakened_frame();
     let state = host.app.world().get::<State>(host.root).unwrap();
-    assert_eq!(
-        vmux_ecs::store::StateOps(state).phase(),
-        crate::host::fold_preferences::Phase::Failed
-    );
-    assert!(vmux_ecs::store::StateOps(state).error().is_some());
+    assert_eq!(state.phase, crate::host::fold_preferences::Phase::Failed);
+    assert!(state.error.is_some());
     assert_eq!(std::fs::read_to_string(path).unwrap(), source);
 }
 

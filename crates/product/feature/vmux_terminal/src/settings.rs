@@ -3,7 +3,7 @@ use std::str::FromStr;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::LayoutStartupSet;
-use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps};
+use vmux_feature::manifest::FeatureManifest;
 use vmux_feature::settings::{SettingsSection, SettingsSectionPlugin};
 use vmux_setting::{DefaultShell, MonospaceFont};
 
@@ -33,9 +33,7 @@ fn load_color_schemes(
             .cmp(right.0.map(Name::as_str).unwrap_or_default())
     });
     for (_, manifest) in manifests {
-        let Ok(Some(parsed)) =
-            FeatureManifestOps(manifest).settings::<TerminalColorSchemesManifest>()
-        else {
+        let Ok(Some(parsed)) = manifest.settings.parse::<TerminalColorSchemesManifest>() else {
             continue;
         };
         for scheme in parsed.terminal_color_schemes {

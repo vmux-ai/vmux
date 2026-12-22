@@ -171,8 +171,11 @@ fn define(
     let Ok((source, manifest)) = sources.single() else {
         return;
     };
-    let (index, declaration) = vmux_feature::manifest::FeatureManifestOps(manifest)
-        .flag("profile.sync")
+    let (index, declaration) = manifest
+        .flags
+        .iter()
+        .enumerate()
+        .find(|(_, declaration)| declaration.key == "profile.sync")
         .expect("Profile sync declaration");
     commands.spawn((
         ProfileSyncFlag,

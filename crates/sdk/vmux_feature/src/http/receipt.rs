@@ -84,8 +84,7 @@ fn receive(
                     .credentials
                     .get(source)
                     .is_ok_and(|(credential, current)| {
-                        current.0 == revision
-                            && super::CredentialOps(credential).expires_at() > authority.now.0
+                        current.0 == revision && credential.as_ref().expires_at > authority.now.0
                     })
             })
         {

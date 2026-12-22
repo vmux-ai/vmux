@@ -257,10 +257,8 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let store = crate::ToolStore::new(directory.path(), directory.path());
         let mut manifest = crate::ToolsManifest::default();
-        crate::ToolsManifestMut(&mut manifest).set_package("npm", "declared", true);
-        crate::ToolsManifestOps(&manifest)
-            .write_to(&crate::ToolStoreOps(&store).manifest_path())
-            .unwrap();
+        manifest = std::mem::take(&mut manifest).with_package("npm", "declared", true);
+        store.paths.write_manifest(&manifest).unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy::app::TaskPoolPlugin::default(),
@@ -321,12 +319,11 @@ mod tests {
         assert_eq!(items[3].status, ToolStatus::Missing);
         assert!(items.iter().all(|item| item.managed));
         assert_eq!(snapshot.updates, 2);
-        let saved =
-            crate::ToolsManifest::read(&crate::ToolStoreOps(&store).manifest_path()).unwrap();
+        let saved = crate::ToolsManifest::read(&store.paths.manifest_path()).unwrap();
         assert_eq!(
             saved.packages["npm"],
             ["@scope/tool", "alpha", "beta", "declared"]
         );
-        assert!(crate::ToolStoreOps(&store).lease().is_some());
+        assert!(store.execution.lease().is_some());
     }
 }

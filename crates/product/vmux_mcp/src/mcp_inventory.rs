@@ -74,7 +74,7 @@ fn observe(
     commands
         .entity(request.observation)
         .insert((Accepted, Observing, Diagnostics::default()));
-    let global_path = vmux_tool::ToolStoreOps(store).config_dir().join("mcp.ron");
+    let global_path = store.paths.config_dir().join("mcp.ron");
     commands.spawn((
         Name::new("Vmux MCP configuration"),
         Operation::bundle("tool.mcp.observe").unwrap().running(),
@@ -96,7 +96,7 @@ fn observe(
         ".gemini/settings.json",
         ".mcp.json",
     ] {
-        let path = vmux_tool::ToolStoreOps(store).home().join(path);
+        let path = store.paths.home().join(path);
         commands.spawn((
             Name::new("MCP configuration source"),
             Operation::bundle("tool.mcp.observe").unwrap().running(),
@@ -392,13 +392,9 @@ mod tests {
         )
         .unwrap();
         let store = ToolStore::new(directory.path().join("config"), home);
-        std::fs::create_dir_all(vmux_tool::ToolStoreOps(&store).root()).unwrap();
+        std::fs::create_dir_all(store.paths.root()).unwrap();
         let original = "(\n  version: 1,\n  servers: {\n    \"managed\": Define(Http(\n      url: \"https://example.com/managed\",\n    )),\n  },\n)\n";
-        std::fs::write(
-            vmux_tool::ToolStoreOps(&store).config_dir().join("mcp.ron"),
-            original,
-        )
-        .unwrap();
+        std::fs::write(store.paths.config_dir().join("mcp.ron"), original).unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy::app::TaskPoolPlugin::default(),
@@ -457,10 +453,9 @@ mod tests {
         assert_eq!(snapshot.conflicts, 1);
         assert!(snapshot.error.contains(".mcp.json"));
         assert_eq!(
-            std::fs::read_to_string(vmux_tool::ToolStoreOps(&store).config_dir().join("mcp.ron"))
-                .unwrap(),
+            std::fs::read_to_string(store.paths.config_dir().join("mcp.ron")).unwrap(),
             original
         );
-        assert!(vmux_tool::ToolStoreOps(&store).lease().is_some());
+        assert!(store.execution.lease().is_some());
     }
 }

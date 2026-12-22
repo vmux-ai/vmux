@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Added, Commands, Component, Entity, Query, With};
 use serde::Deserialize;
-use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps, FeatureManifestOwner};
+use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
 #[cfg(test)]
 use vmux_feature::manifest::{FeatureManifestSource, FeaturePlugin};
 #[cfg(test)]
@@ -41,8 +41,9 @@ type AddedEditorManifests<'w, 's> = Query<
 
 fn load(manifests: AddedEditorManifests, mut commands: Commands) {
     for (entity, manifest) in &manifests {
-        let policies = FeatureManifestOps(manifest)
-            .policies::<EditorPolicies>()
+        let policies = manifest
+            .policies
+            .parse::<EditorPolicies>()
             .expect("editor feature manifest contains valid policies");
         if let Some(policies) = policies {
             commands.entity(entity).insert(policies.lsp);
@@ -191,8 +192,9 @@ mod tests {
 
     impl LspRegistry {
         fn sample() -> Self {
-            FeatureManifestOps(FeatureManifestOps::of::<crate::Feature>())
-                .policies::<EditorPolicies>()
+            crate::Feature::manifest()
+                .policies
+                .parse::<EditorPolicies>()
                 .unwrap()
                 .unwrap()
                 .lsp

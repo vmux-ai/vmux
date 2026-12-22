@@ -57,12 +57,12 @@ impl Default for Configuration {
 
 impl Configuration {
     fn load() -> Self {
-        let session: SessionConfiguration = vmux_feature::manifest::FeatureManifestOps(
-            vmux_feature::manifest::FeatureManifestOps::of::<crate::Feature>(),
-        )
-        .session()
-        .expect("embedded Session configuration must be valid RON")
-        .expect("Session feature declares its configuration");
+        let session: SessionConfiguration =
+            <crate::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest()
+                .session
+                .parse()
+                .expect("embedded Session configuration must be valid RON")
+                .expect("Session feature declares its configuration");
         session.validate();
         Self {
             default_stage: StageId(session.default_stage),

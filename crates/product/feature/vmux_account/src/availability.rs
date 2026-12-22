@@ -1,6 +1,6 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps, FeatureManifestOwner};
+use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
 use vmux_feature::{Current, Definition, InstallationScope, ReleaseProvider};
 
 use crate::{CloudAvailable, Connection, Root};
@@ -45,8 +45,11 @@ fn define(
     let Ok((source, manifest)) = sources.single() else {
         return;
     };
-    let (index, declaration) = FeatureManifestOps(manifest)
-        .flag("account.cloud")
+    let (index, declaration) = manifest
+        .flags
+        .iter()
+        .enumerate()
+        .find(|(_, declaration)| declaration.key == "account.cloud")
         .expect("Account cloud declaration");
     commands.spawn((
         AccountCloudFlag,

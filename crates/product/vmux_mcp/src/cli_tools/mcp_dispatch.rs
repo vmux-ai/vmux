@@ -38,7 +38,7 @@ fn route_read(
                 target.insert((
                     WaitingMcpList,
                     crate::McpResolveRequest {
-                        config_dir: vmux_tool::ToolStoreOps(&store).config_dir().to_path_buf(),
+                        config_dir: store.paths.config_dir().to_path_buf(),
                         profile_dir,
                         cwd,
                         agent_id: None,
@@ -61,7 +61,7 @@ fn route_read(
                         trust_path: profile_dir.join("mcp-trust.ron"),
                     },
                     crate::McpResolveRequest {
-                        config_dir: vmux_tool::ToolStoreOps(&store).config_dir().to_path_buf(),
+                        config_dir: store.paths.config_dir().to_path_buf(),
                         profile_dir,
                         cwd,
                         agent_id: None,
@@ -158,7 +158,7 @@ fn route_write(
                 .join(".vmux")
                 .join("mcp.ron")
         } else {
-            vmux_tool::ToolStoreOps(&store).config_dir().join("mcp.ron")
+            store.paths.config_dir().join("mcp.ron")
         };
         let mut target = commands.entity(entity);
         match invocation.command.as_str() {
@@ -256,7 +256,7 @@ fn route_auth(
                         paths,
                     },
                     crate::McpResolveRequest {
-                        config_dir: vmux_tool::ToolStoreOps(&store).config_dir().to_path_buf(),
+                        config_dir: store.paths.config_dir().to_path_buf(),
                         profile_dir,
                         cwd,
                         agent_id: None,
@@ -301,12 +301,12 @@ fn route_ops(
                     .or_else(|| std::env::current_dir().ok());
                 target.insert((
                     WaitingMcpDoctor {
-                        home: vmux_tool::ToolStoreOps(&store).home().to_path_buf(),
+                        home: store.paths.home().to_path_buf(),
                         profile,
                         paths,
                     },
                     crate::McpResolveRequest {
-                        config_dir: vmux_tool::ToolStoreOps(&store).config_dir().to_path_buf(),
+                        config_dir: store.paths.config_dir().to_path_buf(),
                         profile_dir,
                         cwd,
                         agent_id: None,
@@ -333,13 +333,13 @@ fn route_ops(
                 target.insert((
                     WaitingMcpSync {
                         agent,
-                        home: vmux_tool::ToolStoreOps(&store).home().to_path_buf(),
+                        home: store.paths.home().to_path_buf(),
                         profile_name,
                         cwd: cwd.clone(),
                         dry_run: vmux_ecs::cli::CliInvocationOps(invocation).flag("dry_run"),
                     },
                     crate::McpResolveRequest {
-                        config_dir: vmux_tool::ToolStoreOps(&store).config_dir().to_path_buf(),
+                        config_dir: store.paths.config_dir().to_path_buf(),
                         profile_dir,
                         cwd,
                         agent_id: None,

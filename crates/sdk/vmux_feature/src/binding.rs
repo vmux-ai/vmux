@@ -2,9 +2,7 @@ use std::marker::PhantomData;
 #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
 use vmux_ecs::page::PageManifest;
 
-use crate::manifest::{
-    FeatureId, FeatureManifest, FeatureManifestOps, FeatureManifestSource, Page,
-};
+use crate::manifest::{FeatureId, FeatureManifest, FeatureManifestSource, Page};
 use crate::page_binding::ResolvedPage;
 
 pub struct FeaturePageBinding<M> {
@@ -21,7 +19,7 @@ impl<M: FeatureManifestSource> FeaturePageBinding<M> {
     }
 
     pub fn declaration(&self) -> Result<&'static Page, String> {
-        let manifest = FeatureManifestOps::of::<M>();
+        let manifest = M::manifest();
         let Some(selector) = self.selector else {
             return manifest
                 .pages
@@ -122,7 +120,7 @@ impl PageBindingRegistration {
         manifest: &FeatureManifest,
         registration: &Self,
     ) -> Result<(), String> {
-        if manifest.pages != FeatureManifestOps::of::<M>().pages {
+        if manifest.pages != M::manifest().pages {
             return Err("accepted page declarations differ from cached Rust bindings".into());
         }
         FeaturePageBinding::<M>::new(registration.selector).validate(registration.states)
@@ -164,7 +162,7 @@ impl CommandBindingRegistration {
     pub const fn of<M: FeatureManifestSource>(selector: Option<&'static str>) -> Self {
         Self {
             owner: FeatureId::of::<M>,
-            declaration: FeatureManifestOps::of::<M>,
+            declaration: M::manifest,
             selector,
         }
     }
@@ -297,7 +295,7 @@ mod tests {
         binding.validate(&["Detail"]).unwrap();
         assert!(std::ptr::eq(
             binding.declaration().unwrap(),
-            &FeatureManifestOps::of::<Feature>().pages[1]
+            &Feature::manifest().pages[1]
         ));
         assert!(binding.validate(&["Allowed"]).is_err());
         assert!(

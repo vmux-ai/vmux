@@ -17,14 +17,14 @@ use vmux_api::address::{AddressIntent, AddressOption};
 use crate::cli::CliCommandAppExt;
 use crate::cli::CliManifest;
 #[cfg(feature = "ecs")]
-pub use crate::composition::{CompositionPlugin, Profile, ProfileOps};
+pub use crate::composition::{CompositionPlugin, Profile};
 #[cfg(feature = "hosting")]
 pub use crate::hosting;
 pub use crate::metadata::{Dependency, Lifecycle, Metadata};
 #[cfg(feature = "ecs")]
-use crate::registry::RegistryPlugin;
+pub use crate::registry::Registry;
 #[cfg(feature = "ecs")]
-pub use crate::registry::{Registry, RegistryOps};
+use crate::registry::RegistryPlugin;
 pub use declarations::{
     AgentWorkflow, Command, CommandBarEntry, CommandMcp, CommandToolbar, DemoCategory,
     DemoChapterManifest, DemoManifest, McpServer, PaneContext, PaneToolAction,
@@ -72,13 +72,13 @@ pub struct FeatureManifest {
     #[serde(default)]
     pub mcp_servers: Vec<McpServer>,
     #[serde(default)]
-    settings: Option<Box<RawValue>>,
+    pub settings: ManifestSection,
     #[serde(default)]
-    policy: Option<Box<RawValue>>,
+    pub policy: ManifestSection,
     #[serde(default)]
-    policies: Option<Box<RawValue>>,
-    #[serde(default, deserialize_with = "FeatureManifestOps::section")]
-    session: Option<Box<RawValue>>,
+    pub policies: ManifestSection,
+    #[serde(default, deserialize_with = "ManifestSection::deserialize_present")]
+    pub session: ManifestSection,
 }
 
 impl FeatureManifest {
@@ -94,41 +94,30 @@ impl FeatureManifest {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct FeatureManifestOps<'a>(pub &'a FeatureManifest);
+#[derive(Clone, Default, Deserialize)]
+#[serde(transparent)]
+pub struct ManifestSection(Option<Box<RawValue>>);
 
-impl<'a> FeatureManifestOps<'a> {
-    pub fn flag(self, key: &str) -> Option<(usize, &'a crate::flag::Declaration)> {
+impl ManifestSection {
+    pub fn parse<T: DeserializeOwned>(&self) -> Result<Option<T>, String> {
         self.0
-            .flags
-            .iter()
-            .enumerate()
-            .find(|(_, declaration)| declaration.key == key)
+            .as_deref()
+            .map(|value| ron::from_str(value.get_ron()))
+            .transpose()
+            .map_err(|error| error.to_string())
     }
 
-    pub fn of<M: FeatureManifestSource>() -> &'static FeatureManifest {
-        static PARSED: OnceLock<Mutex<HashMap<TypeId, &'static OnceLock<FeatureManifest>>>> =
-            OnceLock::new();
-        let cell = {
-            let mut parsed = PARSED
-                .get_or_init(|| Mutex::new(HashMap::new()))
-                .lock()
-                .expect("feature manifest cache");
-            let id = TypeId::of::<M>();
-            if let Some(cell) = parsed.get(&id) {
-                *cell
-            } else {
-                let cell: &'static OnceLock<FeatureManifest> = Box::leak(Box::new(OnceLock::new()));
-                parsed.insert(id, cell);
-                cell
-            }
-        };
-        cell.get_or_init(|| FeatureManifest::parse(M::SOURCE))
+    fn deserialize_present<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        Box::<RawValue>::deserialize(deserializer).map(|value| Self(Some(value)))
     }
+}
 
-    pub fn address_options(
-        manifests: impl IntoIterator<Item = &'a FeatureManifest>,
-    ) -> Vec<AddressOption> {
+pub struct AddressOptions(pub Vec<AddressOption>);
+
+impl<'a> FromIterator<&'a FeatureManifest> for AddressOptions {
+    fn from_iter<T: IntoIterator<Item = &'a FeatureManifest>>(manifests: T) -> Self {
         let mut entries = Vec::new();
         for manifest in manifests {
             for page in &manifest.pages {
@@ -151,43 +140,7 @@ impl<'a> FeatureManifestOps<'a> {
             }
         }
         entries.sort_by_key(|(order, _)| *order);
-        entries.into_iter().map(|(_, option)| option).collect()
-    }
-
-    pub fn policy<T: DeserializeOwned>(self) -> Result<Option<T>, String> {
-        ParsedSection::try_from(self.0.policy.as_deref()).map(|section| section.0)
-    }
-
-    pub fn policies<T: DeserializeOwned>(self) -> Result<Option<T>, String> {
-        ParsedSection::try_from(self.0.policies.as_deref()).map(|section| section.0)
-    }
-
-    pub fn settings<T: DeserializeOwned>(self) -> Result<Option<T>, String> {
-        ParsedSection::try_from(self.0.settings.as_deref()).map(|section| section.0)
-    }
-
-    pub fn session<T: DeserializeOwned>(self) -> Result<Option<T>, String> {
-        ParsedSection::try_from(self.0.session.as_deref()).map(|section| section.0)
-    }
-
-    fn section<'de, D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Option<Box<RawValue>>, D::Error> {
-        Box::<RawValue>::deserialize(deserializer).map(Some)
-    }
-}
-
-struct ParsedSection<T>(Option<T>);
-
-impl<T: DeserializeOwned> TryFrom<Option<&RawValue>> for ParsedSection<T> {
-    type Error = String;
-
-    fn try_from(value: Option<&RawValue>) -> Result<Self, Self::Error> {
-        value
-            .map(|value| ron::from_str(value.get_ron()))
-            .transpose()
-            .map(Self)
-            .map_err(|error| error.to_string())
+        Self(entries.into_iter().map(|(_, option)| option).collect())
     }
 }
 
@@ -282,6 +235,40 @@ pub trait FeatureManifestSource: Send + Sync + 'static {
 
     #[cfg(feature = "ecs")]
     const CLI_COMMANDS: &'static [crate::cli::CliCommandRegistration] = &[];
+
+    fn manifest() -> &'static FeatureManifest
+    where
+        Self: Sized,
+    {
+        static PARSED: OnceLock<Mutex<HashMap<TypeId, &'static OnceLock<FeatureManifest>>>> =
+            OnceLock::new();
+        let cell = {
+            let mut parsed = PARSED
+                .get_or_init(|| Mutex::new(HashMap::new()))
+                .lock()
+                .expect("feature manifest cache");
+            let id = TypeId::of::<Self>();
+            if let Some(cell) = parsed.get(&id) {
+                *cell
+            } else {
+                let cell: &'static OnceLock<FeatureManifest> = Box::leak(Box::new(OnceLock::new()));
+                parsed.insert(id, cell);
+                cell
+            }
+        };
+        cell.get_or_init(|| FeatureManifest::parse(Self::SOURCE))
+    }
+
+    #[cfg(feature = "ecs")]
+    fn registered(registry: &Registry) -> Option<&FeatureManifest>
+    where
+        Self: Sized,
+    {
+        registry
+            .0
+            .get(&FeatureId::of::<Self>())
+            .map(|entry| &entry.manifest)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -346,7 +333,7 @@ impl<M: FeatureManifestSource> Plugin for FeaturePlugin<M> {
         }
         let manifest = match &self.manifest {
             Some(manifest) => manifest.clone(),
-            None => FeatureManifestOps::of::<M>().clone(),
+            None => M::manifest().clone(),
         };
         ValidFeatureManifest::try_from(&manifest).expect("valid feature manifest");
         app.world_mut().spawn((
@@ -496,14 +483,11 @@ mod tests {
 
     #[test]
     fn cached_declarations_keep_owner_identity_and_isolate_invalid_sources() {
-        let first = FeatureManifestOps::of::<Feature>();
-        assert!(std::panic::catch_unwind(FeatureManifestOps::of::<InvalidFeature>).is_err());
-        let repeated = FeatureManifestOps::of::<Feature>();
+        let first = Feature::manifest();
+        assert!(std::panic::catch_unwind(InvalidFeature::manifest).is_err());
+        let repeated = Feature::manifest();
         assert!(std::ptr::eq(first, repeated));
-        assert!(!std::ptr::eq(
-            first,
-            FeatureManifestOps::of::<OtherFeature>()
-        ));
+        assert!(!std::ptr::eq(first, OtherFeature::manifest()));
         assert_eq!(first.pages[0].permissions, ["PageReady"]);
     }
 
@@ -535,13 +519,9 @@ mod tests {
             .providers::<std::collections::BTreeMap<String, Provider>>()
             .unwrap()
             .unwrap();
-        let policy = FeatureManifestOps(manifests[0]).policy::<Policy>().unwrap();
-        let settings = FeatureManifestOps(manifests[0])
-            .settings::<Policy>()
-            .unwrap();
-        let session = FeatureManifestOps(manifests[0])
-            .session::<Policy>()
-            .unwrap();
+        let policy = manifests[0].policy.parse::<Policy>().unwrap();
+        let settings = manifests[0].settings.parse::<Policy>().unwrap();
+        let session = manifests[0].session.parse::<Policy>().unwrap();
         assert_eq!(providers["example"], Provider { enabled: true });
         assert_eq!(policy, Some(Policy { enabled: true }));
         assert_eq!(settings, Some(Policy { enabled: true }));
@@ -592,7 +572,7 @@ mod tests {
                 (url: "vmux://hidden/", title: "Hidden", icon: "Code"),
             ])"#,
         );
-        let options = FeatureManifestOps::address_options(std::iter::once(&manifest));
+        let options = std::iter::once(&manifest).collect::<AddressOptions>().0;
         assert_eq!(
             options
                 .iter()

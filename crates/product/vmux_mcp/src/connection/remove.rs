@@ -192,12 +192,12 @@ mod tests {
                 &server,
             )),
         );
-        crate::mcp_config::McpConfigStore::at(vmux_tool::ToolStoreOps(&store).config_dir())
+        crate::mcp_config::McpConfigStore::at(store.paths.config_dir())
             .write(&McpConfigFile::default())
             .unwrap();
         let access = McpCredentialAccess::default();
         let transaction = future::block_on(access.transaction()).unwrap();
-        let store_lease = future::block_on(vmux_tool::ToolStoreOps(&store).lease_async());
+        let store_lease = future::block_on(store.execution.lease_async());
         let credentials = McpCredentials {
             access: access.clone(),
             storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
@@ -253,7 +253,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(
-            crate::mcp_config::McpConfigStore::at(vmux_tool::ToolStoreOps(&store).config_dir())
+            crate::mcp_config::McpConfigStore::at(store.paths.config_dir())
                 .read()
                 .unwrap()
                 .servers,

@@ -307,8 +307,13 @@ fn bootstrap_schedule_applies_runtime_evidence_without_running_application_start
         "validated-source"
     );
     assert!(
-        vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.root).unwrap())
-            .is_dirty()
+        fixture
+            .app
+            .world()
+            .get::<State>(fixture.root)
+            .unwrap()
+            .dirty
+            .is_some()
     );
     assert!(
         fixture
@@ -684,8 +689,13 @@ fn canceled_successful_io_is_compensated_with_the_canonical_snapshot() {
     assert_eq!(repair.snapshot, before);
     fixture.finish(&repair, Ok(()));
     assert!(
-        !vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.root).unwrap())
-            .is_dirty()
+        fixture
+            .app
+            .world()
+            .get::<State>(fixture.root)
+            .unwrap()
+            .dirty
+            .is_none()
     );
     assert!(
         fixture
@@ -743,8 +753,13 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
     let first = fixture.write();
     fixture.finish(&first, Err("disk full".into()));
     assert!(
-        vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.root).unwrap())
-            .is_dirty()
+        fixture
+            .app
+            .world()
+            .get::<State>(fixture.root)
+            .unwrap()
+            .dirty
+            .is_some()
     );
 
     clock.advance(std::time::Duration::from_millis(500));
@@ -764,7 +779,12 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
     let retry = fixture.write();
     fixture.finish(&retry, Ok(()));
     assert!(
-        !vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.root).unwrap())
-            .is_dirty()
+        fixture
+            .app
+            .world()
+            .get::<State>(fixture.root)
+            .unwrap()
+            .dirty
+            .is_none()
     );
 }

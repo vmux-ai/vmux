@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
-use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps, FeatureManifestOwner};
+use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
 #[cfg(test)]
 use vmux_feature::manifest::{FeatureManifestSource, FeaturePlugin};
 
@@ -39,8 +39,9 @@ pub(crate) struct AcpWorkspacePolicy {
 #[cfg(test)]
 impl AcpWorkspacePolicy {
     pub(crate) fn bundled() -> Self {
-        FeatureManifestOps(FeatureManifestOps::of::<crate::Feature>())
-            .policies::<AgentPolicies>()
+        crate::Feature::manifest()
+            .policies
+            .parse::<AgentPolicies>()
             .unwrap()
             .unwrap()
             .acp_workspace
@@ -58,8 +59,9 @@ fn load(
     mut commands: Commands,
 ) {
     for (entity, manifest) in &manifests {
-        let policies = FeatureManifestOps(manifest)
-            .policies::<AgentPolicies>()
+        let policies = manifest
+            .policies
+            .parse::<AgentPolicies>()
             .expect("agent feature manifest contains valid policies");
         let mut entity = commands.entity(entity);
         if let Some(policies) = policies {

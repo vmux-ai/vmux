@@ -3,7 +3,7 @@ use vmux_ecs::{EntityTarget, OperationState, OperationTarget};
 use vmux_feature::manifest::{FeatureId, FeatureManifest};
 
 use crate::catalog::Catalog;
-use crate::state::{ToolOperationKind, ToolProvider, ToolStatus, ToolsSnapshot};
+use crate::state::{ToolProvider, ToolsSnapshot};
 use crate::{ToolProviderBinding, ToolProviderId, ToolStore, ToolTaskSet, ToolsManifest};
 
 mod import;
@@ -168,75 +168,6 @@ pub struct Manifest {
 #[derive(Component)]
 struct ScanSnapshot(ToolsSnapshot);
 
-struct ScanSnapshotMut<'a>(&'a mut ScanSnapshot);
-
-impl ScanSnapshotMut<'_> {
-    fn error(&mut self, error: &str) {
-        if !self.0.0.error.is_empty() {
-            self.0.0.error.push('\n');
-        }
-        self.0.0.error.push_str(error);
-    }
-
-    fn count(&mut self) {
-        let mut installed = 0;
-        let mut updates = 0;
-        let mut conflicts = 0;
-        for category in &self.0.0.categories {
-            for item in &category.items {
-                match item.status {
-                    ToolStatus::Installed => installed += 1,
-                    ToolStatus::Outdated => {
-                        installed += 1;
-                        updates += 1;
-                    }
-                    ToolStatus::Conflict => conflicts += 1,
-                    _ => {}
-                }
-            }
-        }
-        self.0.0.installed = installed;
-        self.0.0.updates = updates;
-        self.0.0.conflicts = conflicts;
-    }
-
-    fn management(&mut self, committed: &ToolsManifest) {
-        for category in &mut self.0.0.categories {
-            for item in &mut category.items {
-                match item.provider.id() {
-                    "dotfiles" => {
-                        item.managed = committed.dotfiles.packages.contains(&item.id);
-                        if !item.managed {
-                            item.operations
-                                .retain(|operation| *operation != ToolOperationKind::Unlink);
-                        }
-                    }
-                    "mcp" => {
-                        if !item.managed {
-                            item.operations
-                                .retain(|operation| *operation != ToolOperationKind::Forget);
-                        }
-                    }
-                    _ => {
-                        item.managed = crate::ToolsManifestOps(committed)
-                            .contains(item.provider.id(), &item.id);
-                        if item.managed {
-                            item.operations
-                                .retain(|operation| *operation != ToolOperationKind::Adopt);
-                        } else if matches!(
-                            item.status,
-                            ToolStatus::Installed | ToolStatus::Outdated
-                        ) && !item.operations.contains(&ToolOperationKind::Adopt)
-                        {
-                            item.operations.insert(0, ToolOperationKind::Adopt);
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 #[derive(Component)]
 struct ScanProvider {
     id: ToolProvider,
@@ -347,21 +278,27 @@ impl ImportWitness<'_, '_> {
     }
 }
 
-struct ManifestOps<'a>(&'a Manifest);
-
-impl ManifestOps<'_> {
-    fn imported(&self, provider: &ToolProvider) -> Result<String, String> {
-        let Some(original) = &self.0.original else {
-            return Err("tool configuration could not be read".into());
+impl From<(&Manifest, &ToolProvider)> for ImportOutcome {
+    fn from((manifest, provider): (&Manifest, &ToolProvider)) -> Self {
+        let Some(original) = &manifest.original else {
+            return Self(Err("tool configuration could not be read".into()));
         };
-        let imported = crate::ToolsManifestOps(&self.0.desired)
-            .managed_packages(provider.id())
-            .len()
-            .saturating_sub(
-                crate::ToolsManifestOps(original)
-                    .managed_packages(provider.id())
-                    .len(),
-            );
-        Ok(format!("imported {imported} {} item(s)", provider.id()))
+        let desired_count = manifest
+            .desired
+            .packages
+            .get(provider.id())
+            .into_iter()
+            .flatten()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
+        let original_count = original
+            .packages
+            .get(provider.id())
+            .into_iter()
+            .flatten()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
+        let imported = desired_count.saturating_sub(original_count);
+        Self(Ok(format!("imported {imported} {} item(s)", provider.id())))
     }
 }

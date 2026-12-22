@@ -137,7 +137,7 @@ fn lease(
                 AcquiredLease,
                 IoTask::spawn(async move {
                     Ok::<_, String>(StoreLease {
-                        _lease: crate::ToolStoreOps(&store).lease_async().await,
+                        _lease: store.execution.lease_async().await,
                     })
                 }),
             ));
@@ -211,7 +211,7 @@ fn decode(
             .entity(entity)
             .remove::<(Read, ManifestBytes, TaskError<ManifestBytes>)>();
         match result {
-            Ok(mut manifest) => {
+            Ok(manifest) => {
                 if manifest.version != ToolsManifest::default().version {
                     commands.entity(entity).insert((
                         Failure(format!(
@@ -222,7 +222,7 @@ fn decode(
                     ));
                     continue;
                 }
-                crate::ToolsManifestMut(&mut manifest).normalize();
+                let manifest = manifest.normalized();
                 commands
                     .entity(entity)
                     .insert((Manifest(manifest), ReadBrewfile));
@@ -276,7 +276,7 @@ fn reconcile(
                     manifest.0.packages.insert(provider.to_string(), packages);
                 }
             }
-            crate::ToolsManifestMut(&mut manifest.0).normalize();
+            manifest.0 = std::mem::take(&mut manifest.0).normalized();
             commands.entity(entity).insert(Done);
         } else {
             commands.entity(entity).insert(WriteBrewfile);
@@ -306,12 +306,24 @@ fn write(
                 .remove::<WriteBrewfile>();
             continue;
         }
-        let formulae = crate::ToolsManifestOps(&manifest.0)
-            .managed_packages("homebrew-formula")
+        let formulae = manifest
+            .0
+            .packages
+            .get("homebrew-formula")
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
-        let casks = crate::ToolsManifestOps(&manifest.0)
-            .managed_packages("homebrew-cask")
+        let casks = manifest
+            .0
+            .packages
+            .get("homebrew-cask")
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
         if written.is_some() || formulae.is_empty() && casks.is_empty() && !brewfile.exists {
