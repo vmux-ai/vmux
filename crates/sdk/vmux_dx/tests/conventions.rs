@@ -69,6 +69,8 @@ mod sdk_publish;
 mod storage_layout;
 #[path = "conventions/system_composability.rs"]
 mod system_composability;
+#[path = "conventions/system_param_arity.rs"]
+mod system_param_arity;
 #[path = "conventions/system_set_boundaries.rs"]
 mod system_set_boundaries;
 #[path = "conventions/tui_boundaries.rs"]
