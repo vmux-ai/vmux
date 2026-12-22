@@ -424,7 +424,7 @@ mod tests {
         let lifecycle = Rc::new(TestLifecycle);
         let reads = PendingReads::new(lifecycle.clone());
         let mut measurement = reads.ask();
-        let token = measurement.token();
+        let token = measurement.token;
         let message = PageMessage::new(
             Rc::new(Cell::new(&TEST_PAGE)),
             outbox.clone(),

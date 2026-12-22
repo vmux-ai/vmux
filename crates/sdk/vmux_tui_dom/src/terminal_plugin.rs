@@ -67,12 +67,12 @@ fn ensure_session(
     }
     let (cols, rows) = driver
         .as_ref()
-        .map(|driver| driver.size())
+        .map(|driver| driver.initial_size)
         .or(config.headless_size)
         .unwrap_or((80, 24));
     let color_profile = driver
         .as_ref()
-        .map(|driver| driver.color_profile())
+        .map(|driver| driver.options.color_profile)
         .unwrap_or(config.options.color_profile);
     commands.spawn((
         Name::new("TuiSession"),
@@ -96,7 +96,7 @@ fn drain(driver: Option<NonSend<TerminalDriver>>, mut writer: MessageWriter<TuiT
     let Some(driver) = driver else {
         return;
     };
-    for event in driver.drain_inputs() {
+    for event in driver.inputs.drain() {
         writer.write(event);
     }
 }

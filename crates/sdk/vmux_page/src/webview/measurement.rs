@@ -88,15 +88,9 @@ impl PendingReads {
 }
 
 pub(crate) struct Measurement {
-    token: u64,
+    pub(crate) token: u64,
     reads: PendingReads,
     tracked: bool,
-}
-
-impl Measurement {
-    pub(crate) fn token(&self) -> u64 {
-        self.token
-    }
 }
 
 impl Future for Measurement {
@@ -174,7 +168,7 @@ mod tests {
         let mut first = reads.ask();
         let mut second = reads.ask();
 
-        reads.answer(second.token(), Some([1.0, 2.0, 3.0, 4.0]));
+        reads.answer(second.token, Some([1.0, 2.0, 3.0, 4.0]));
 
         assert!(matches!(poll_once(&mut first), Poll::Pending));
         assert!(matches!(
@@ -190,7 +184,7 @@ mod tests {
             let _abandoned = reads.ask();
         }
         let mut answered = reads.ask();
-        reads.answer(answered.token(), Some([0.0; 4]));
+        reads.answer(answered.token, Some([0.0; 4]));
         let _ = poll_once(&mut answered);
         drop(answered);
 
@@ -241,7 +235,7 @@ mod tests {
         *sink.0.borrow_mut() = Some(reads.clone());
 
         let mut measurement = reads.ask();
-        reads.answer(measurement.token(), Some([1.0, 2.0, 3.0, 4.0]));
+        reads.answer(measurement.token, Some([1.0, 2.0, 3.0, 4.0]));
         assert!(matches!(
             poll_once(&mut measurement),
             Poll::Ready(Ok([1.0, 2.0, 3.0, 4.0]))

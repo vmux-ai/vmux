@@ -7,11 +7,11 @@ use crate::platform::{AcpPlatform, Host};
 
 pub(crate) struct AgentProcess {
     pub(crate) child: Child,
-    group: ProcessGroup,
+    pub(crate) group: ProcessGroup,
 }
 
 impl AgentProcess {
-    pub(crate) fn spawn(command: &mut Command) -> io::Result<Self> {
+    pub(crate) fn new(command: &mut Command) -> io::Result<Self> {
         command.kill_on_drop(true);
         Host::configure_agent_process_group(command.as_std_mut());
         Descriptors::isolate(command.as_std_mut())?;
@@ -22,11 +22,6 @@ impl AgentProcess {
                 .ok_or_else(|| io::Error::other("missing child PID"))?,
         )?;
         Ok(Self { child, group })
-    }
-
-    pub(crate) async fn stop(&mut self) {
-        let _ = self.group.kill();
-        let _ = self.child.kill().await;
     }
 }
 
@@ -51,7 +46,7 @@ mod tests {
         command
             .args(["-c", "sleep 30 & printf 'ready\\n'"])
             .stdout(Stdio::piped());
-        let mut process = AgentProcess::spawn(&mut command).unwrap();
+        let mut process = AgentProcess::new(&mut command).unwrap();
         let mut output = process.child.stdout.take().unwrap();
         assert!(process.child.wait().await.unwrap().success());
         assert!(process.child.id().is_none());
@@ -72,7 +67,7 @@ mod tests {
             command
                 .args(["-c", "sleep 30 & printf 'ready\\n'; wait"])
                 .stdout(Stdio::piped());
-            let mut process = AgentProcess::spawn(&mut command).unwrap();
+            let mut process = AgentProcess::new(&mut command).unwrap();
             ready.send(process.child.stdout.take().unwrap()).unwrap();
             let _ = process.child.wait().await;
         });

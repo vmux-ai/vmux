@@ -183,7 +183,7 @@ impl CatalogRequest {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        let mut process = AgentProcess::spawn(&mut command)
+        let mut process = AgentProcess::new(&mut command)
             .map_err(|error| format!("ACP catalog spawn failed: {error}"))?;
         let stdin = process
             .child
@@ -210,7 +210,11 @@ impl CatalogRequest {
         })
         .await
         .map_err(|_| "ACP session/list timed out".to_string())?;
-        let _ = tokio::time::timeout(Self::SHUTDOWN_TIMEOUT, process.stop()).await;
+        let _ = tokio::time::timeout(Self::SHUTDOWN_TIMEOUT, async {
+            let _ = process.group.kill();
+            let _ = process.child.kill().await;
+        })
+        .await;
         result
     }
 }

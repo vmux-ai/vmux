@@ -34,7 +34,7 @@ mod platform {
     }
 
     impl LifecycleGuard {
-        pub(crate) fn install(runtime: &RuntimeHandle) -> Self {
+        pub(crate) fn new(runtime: &RuntimeHandle) -> Self {
             let Some(mtm) = MainThreadMarker::new() else {
                 tracing::error!(
                     "runtime: the lifecycle observer must be installed on the main thread"
@@ -113,7 +113,7 @@ mod platform {
     pub(crate) struct LifecycleGuard(());
 
     impl LifecycleGuard {
-        pub(crate) fn install(runtime: &RuntimeHandle) -> Self {
+        pub(crate) fn new(runtime: &RuntimeHandle) -> Self {
             runtime.report_lifecycle(AppLifecycle::Running);
             Self(())
         }
