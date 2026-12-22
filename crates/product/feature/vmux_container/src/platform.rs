@@ -1,21 +1,32 @@
 use std::fs::OpenOptions;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use bevy_app::App;
 use vmux_path::{AtomicFile, BoundedFile};
 use vmux_profile::storage::STORAGE_CATALOG;
 use vmux_vm::{Container as DockerContainer, Settings, SettingsPaths};
 
-#[cfg(not(target_os = "macos"))]
+use crate::runtime_discovery::DiscoveredRuntime;
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub(crate) use fallback::Host;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::Host;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::Host;
+#[cfg(target_os = "windows")]
+pub(crate) use windows::Host;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod fallback;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "windows")]
+mod windows;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct SavedInventory {
@@ -34,6 +45,10 @@ pub(crate) trait ContainerPlatform {
     fn register_vm_ui(app: &mut App);
 
     fn register_explorer_ui(app: &mut App);
+
+    fn discover_runtime() -> Option<DiscoveredRuntime>;
+
+    fn configure_runtime_command(command: &mut Command);
 
     fn read_engine_logs(settings: &Settings) -> io::Result<String> {
         let mut logs = String::new();

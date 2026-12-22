@@ -174,10 +174,10 @@ fn read(
         {
             continue;
         }
-        let directory = PathBuf::from(vmux_path::PathIdentity::resolve(&request.ticket.directory));
+        let directory = Host::canonicalize_root(&request.ticket.directory);
         if roots.iter().any(|(owner, root)| {
             owner != request.ticket.owner
-                && vmux_path::PathIdentity::resolve(&root.0).as_path() == directory
+                && Host::roots_match(&Host::canonicalize_root(&root.0), &directory)
         }) {
             completed.write(LoadCompleted {
                 ticket: request.ticket.clone(),
@@ -209,7 +209,7 @@ fn write(
         {
             continue;
         }
-        let directory = PathBuf::from(vmux_path::PathIdentity::resolve(&request.ticket.directory));
+        let directory = Host::canonicalize_root(&request.ticket.directory);
         commands.spawn((
             Cwd(directory),
             QueuedWrite {
@@ -232,7 +232,7 @@ fn aliases(
         {
             continue;
         }
-        let root = PathBuf::from(vmux_path::PathIdentity::resolve(&request.ticket.directory));
+        let root = Host::canonicalize_root(&request.ticket.directory);
         commands.spawn((
             Cwd(root),
             QueuedAliases {

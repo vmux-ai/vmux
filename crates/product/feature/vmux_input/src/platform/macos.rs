@@ -15,11 +15,45 @@ use objc2_app_kit::{NSApp, NSEvent, NSEventMask, NSEventModifierFlags, NSEventTy
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_ecs::UnixMillis;
 
+use super::InputPlatform;
 use crate::keyboard::{
     KeyboardEffect, KeyboardInitializeSet, KeyboardPress, KeyboardPublishSet, KeyboardRouteSet,
     KeyboardStream, KeyboardSuppression,
 };
+use crate::platform_codec::{
+    ClampedDoubleClickMs, InputDisplayBackend, InputKeyboardLayout, MacosDoubleClickSeconds,
+};
 use crate::{NativeKey, NativeKeyInput};
+
+pub(crate) struct Host;
+
+impl InputPlatform for Host {
+    fn current_modifiers() -> vmux_api::input::KeyModifiers {
+        let flags = NSEvent::modifierFlags_class();
+        vmux_api::input::KeyModifiers {
+            ctrl: flags.contains(NSEventModifierFlags::Control),
+            shift: flags.contains(NSEventModifierFlags::Shift),
+            alt: flags.contains(NSEventModifierFlags::Option),
+            super_key: flags.contains(NSEventModifierFlags::Command),
+        }
+    }
+
+    fn keyboard_layout() -> InputKeyboardLayout {
+        InputKeyboardLayout {
+            layout: "us".to_string(),
+            backend: InputDisplayBackend::AppKit,
+            ..Default::default()
+        }
+    }
+
+    fn double_click_interval_ms() -> u32 {
+        ClampedDoubleClickMs::from(MacosDoubleClickSeconds(NSEvent::doubleClickInterval())).0
+    }
+
+    fn primary_modifier_is_super() -> bool {
+        true
+    }
+}
 
 pub(crate) struct MacosKeyboardPlugin;
 
