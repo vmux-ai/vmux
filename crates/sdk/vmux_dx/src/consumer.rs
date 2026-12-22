@@ -252,9 +252,17 @@ impl GitConsumer {
             "tests/sdk/core"
         });
         if !host {
-            Directory::copy(&source.join("src"), &temporary.path().join("src"))?;
+            CopyDirectory {
+                source: source.join("src"),
+                destination: temporary.path().join("src"),
+            }
+            .run()?;
         }
-        Directory::copy(&source.join("tests"), &temporary.path().join("tests"))?;
+        CopyDirectory {
+            source: source.join("tests"),
+            destination: temporary.path().join("tests"),
+        }
+        .run()?;
         CopyFile {
             from: source.join("Cargo.lock"),
             to: temporary.path().join("Cargo.lock"),
@@ -282,16 +290,26 @@ impl GitConsumer {
     }
 }
 
-struct Directory;
+#[derive(Clone)]
+struct CopyDirectory {
+    source: PathBuf,
+    destination: PathBuf,
+}
 
-impl Directory {
-    fn copy(source: &Path, destination: &Path) -> Result<()> {
-        CreateDir(destination.to_path_buf()).run()?;
-        for entry in ReadDir(source.to_path_buf()).run()? {
+impl Job for CopyDirectory {
+    type Output = Result<()>;
+
+    fn run(self) -> Self::Output {
+        CreateDir(self.destination.clone()).run()?;
+        for entry in ReadDir(self.source).run()? {
             let entry = entry?;
-            let target = destination.join(entry.file_name());
+            let target = self.destination.join(entry.file_name());
             if entry.file_type()?.is_dir() {
-                Self::copy(&entry.path(), &target)?;
+                Self {
+                    source: entry.path(),
+                    destination: target,
+                }
+                .run()?;
             } else {
                 CopyFile {
                     from: entry.path(),
