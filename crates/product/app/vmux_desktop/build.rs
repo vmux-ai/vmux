@@ -11,7 +11,7 @@ fn emit_platform_cfg() {
     println!("cargo::rustc-check-cfg=cfg(ui)");
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let phone = os == "ios";
-    if phone || os == "macos" {
+    if phone || os == "macos" || os == "windows" {
         println!("cargo::rustc-cfg=ui");
     }
     if !phone {

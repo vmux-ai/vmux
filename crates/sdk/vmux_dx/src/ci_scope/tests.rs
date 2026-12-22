@@ -659,6 +659,7 @@ fn explicit_global_inputs_require_full_validation() {
         ".github/workflows/cache-maintenance.yml",
         ".github/workflows/deploy-website.yml",
         ".github/workflows/release.yml",
+        ".github/workflows/windows-sdk.yml",
     ] {
         let selection = Workspace::fixture().select(&[path.into()]).unwrap();
         assert!(!selection.workspace, "{path}");

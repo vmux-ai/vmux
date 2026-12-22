@@ -5,7 +5,7 @@ fn main() {
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let phone = os == "ios";
 
-    if phone || os == "macos" {
+    if phone || os == "macos" || os == "windows" {
         println!("cargo::rustc-cfg=ui");
     }
     if !phone {

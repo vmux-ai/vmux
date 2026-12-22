@@ -169,7 +169,7 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
 
         #[allow(unexpected_cfgs)]
         const _: () = {
-            #[cfg(any(ui, all(any(feature = "ui", feature = "desktop", feature = "tui"), any(target_os = "ios", target_os = "macos"))))]
+            #[cfg(any(ui, all(any(feature = "ui", feature = "desktop", feature = "tui"), any(target_os = "ios", target_os = "macos", target_os = "windows"))))]
             impl #operation_ident {
                 #visibility fn send(self, #(#shared_parameters),*) {
                     let _ = match self { #(#send_arms),* };
