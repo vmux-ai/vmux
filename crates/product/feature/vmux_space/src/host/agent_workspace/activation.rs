@@ -6,6 +6,7 @@ use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage, Serv
 use vmux_ecs::Cwd;
 use vmux_ecs::agent::AgentRequestGate;
 use vmux_ecs::service::{ServiceConnected, ServiceInbound, ServiceRequest};
+use vmux_layout::tab::Tab;
 use vmux_layout::worktree::{
     CheckoutTargetRevision, PreparedCheckout, ReleaseCheckout, RetainCheckout,
 };
@@ -28,7 +29,9 @@ impl Plugin for WorkspaceActivationPlugin {
                 begin_directory,
                 receive_rebind,
                 retry_rebind,
-                apply_rebind,
+                fail_observed_rebind,
+                validate_rebind,
+                commit_rebind,
                 begin_return,
                 complete_return,
             )
@@ -159,6 +162,20 @@ fn retry_rebind(
     }
 }
 
+#[derive(Component)]
+struct ValidatedRebind;
+
+type FailedRebindRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ObservedRebind,
+        Option<&'static WaitingCheckout>,
+    ),
+    (With<WaitingRebind>, Without<ReturningRebind>),
+>;
+
 type RebindRequests<'w, 's> = Query<
     'w,
     's,
@@ -174,27 +191,48 @@ type RebindRequests<'w, 's> = Query<
     Without<ReturningRebind>,
 >;
 
-fn apply_rebind(
-    requests: RebindRequests,
-    resolved: Query<&PreparedCheckout>,
-    revisions: Query<&CheckoutTargetRevision>,
-    actors: Actors,
-    mut workspace: AgentWorkspaceState,
+type ValidatedRebindRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static WaitingCheckout>,
+        Option<&'static PendingDirectory>,
+    ),
+    (With<ValidatedRebind>, Without<ReturningRebind>),
+>;
+
+fn fail_observed_rebind(
+    requests: FailedRebindRequests,
     mut releases: MessageWriter<ReleaseCheckout>,
     mut commands: Commands,
 ) {
+    for (operation, observed, checkout) in &requests {
+        let Some(error) = &observed.error else {
+            continue;
+        };
+        if let Some(checkout) = checkout {
+            releases.write(ReleaseCheckout {
+                operation: checkout.checkout,
+                owner: operation,
+            });
+        }
+        commands
+            .entity(operation)
+            .insert(WorkspaceFailure(error.clone()))
+            .remove::<(WaitingRebind, ObservedRebind)>();
+    }
+}
+
+fn validate_rebind(
+    requests: RebindRequests,
+    revisions: Query<&CheckoutTargetRevision>,
+    tabs: Query<&Tab>,
+    actors: Actors,
+    mut commands: Commands,
+) {
     for (operation, gate, waiting, observed, checkout, directory, failed) in &requests {
-        if let Some(error) = &observed.error {
-            if let Some(checkout) = checkout {
-                releases.write(ReleaseCheckout {
-                    operation: checkout.checkout,
-                    owner: operation,
-                });
-            }
-            commands
-                .entity(operation)
-                .insert(WorkspaceFailure(error.clone()))
-                .remove::<(WaitingRebind, ObservedRebind)>();
+        if observed.error.is_some() {
             continue;
         }
         commands
@@ -210,8 +248,7 @@ fn apply_rebind(
             }
             (_, Some(directory)) => {
                 actor.is_ok_and(|(agent, tab)| agent == directory.agent && tab == directory.tab)
-                    && workspace
-                        .tabs
+                    && tabs
                         .get(directory.tab)
                         .is_ok_and(|tab| tab.startup_dir == directory.previous_startup)
             }
@@ -225,6 +262,18 @@ fn apply_rebind(
                 .remove::<ObservedRebind>();
             continue;
         }
+        commands.entity(operation).insert(ValidatedRebind);
+    }
+}
+
+fn commit_rebind(
+    requests: ValidatedRebindRequests,
+    resolved: Query<&PreparedCheckout>,
+    mut workspace: AgentWorkspaceState,
+    mut releases: MessageWriter<ReleaseCheckout>,
+    mut commands: Commands,
+) {
+    for (operation, checkout, directory) in &requests {
         let result = match (checkout, directory) {
             (Some(checkout), _) => match resolved.get(checkout.checkout) {
                 Ok(prepared) => workspace
@@ -238,15 +287,25 @@ fn apply_rebind(
                     .map(|_| ()),
                 Err(_) => Err("prepared checkout is unavailable after rebind".into()),
             },
-            (_, Some(directory)) => workspace
-                .activate_directory(
-                    directory.tab,
-                    directory.agent,
-                    &directory.project,
-                    &directory.directory,
-                    &mut commands,
-                )
-                .map(|_| ()),
+            (_, Some(directory)) => {
+                if !workspace
+                    .tabs
+                    .get(directory.tab)
+                    .is_ok_and(|tab| tab.startup_dir == directory.previous_startup)
+                {
+                    Err("workspace owner or native directory changed before activation".into())
+                } else {
+                    workspace
+                        .activate_directory(
+                            directory.tab,
+                            directory.agent,
+                            &directory.project,
+                            &directory.directory,
+                            &mut commands,
+                        )
+                        .map(|_| ())
+                }
+            }
             _ => Err("workspace activation is unavailable after rebind".into()),
         };
         match result {
@@ -267,13 +326,13 @@ fn apply_rebind(
                         .insert(WorkspaceResult(AgentCommandResult::Text(message)))
                         .remove::<PendingDirectory>();
                 }
-                entity.remove::<(WaitingRebind, ObservedRebind)>();
+                entity.remove::<(WaitingRebind, ObservedRebind, ValidatedRebind)>();
             }
             Err(error) => {
                 commands
                     .entity(operation)
                     .insert((ReturnRebind, WorkspaceFailure(error)))
-                    .remove::<ObservedRebind>();
+                    .remove::<(ObservedRebind, ValidatedRebind)>();
             }
         }
     }

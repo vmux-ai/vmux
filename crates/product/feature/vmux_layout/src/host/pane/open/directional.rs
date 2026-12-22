@@ -1,10 +1,11 @@
-use crate::host::command::LayoutRequestSet;
-use crate::stack::{ActiveTabParam, LayoutFocus, Stack};
-use bevy::ecs::system::Commands;
+use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
-use vmux_api::open_target::{PaneOpenMode, PaneTarget};
-use vmux_ecs::LastActivatedAt;
-use vmux_ecs::{PageOpenRequest, PageOpenTarget};
+use vmux_api::open_target::{PaneDirection, PaneOpenMode, PaneTarget};
+use vmux_ecs::{ActivateRequest, LastActivatedAt, PageOpenRequest, PageOpenTarget};
+
+use crate::host::command::LayoutRequestSet;
+use crate::space::FocusedSpace;
+use crate::stack::{ActiveTabParam, LayoutFocus, Stack};
 
 use super::super::{
     OpenRequest, Pane, PaneHierarchy, PaneSplitDirection, PaneStacks, PaneTree, PendingCursorWarp,
@@ -15,107 +16,123 @@ pub(in crate::host::pane) struct DirectionalOpenPlugin;
 impl Plugin for DirectionalOpenPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<OpenRequest>()
-            .add_systems(Update, handle_in.in_set(LayoutRequestSet::Handle));
+            .add_message::<ResolvedPaneOpen>()
+            .add_systems(
+                Update,
+                (resolve_target, launch_stack)
+                    .chain()
+                    .in_set(LayoutRequestSet::Handle),
+            );
     }
 }
 
-fn handle_in(
+#[derive(Message)]
+struct ResolvedPaneOpen {
+    pane: Entity,
+    was_split: bool,
+    mode: PaneOpenMode,
+    url: String,
+}
+
+#[derive(SystemParam)]
+struct DirectionalSplit<'w, 's> {
+    pane_children: Query<'w, 's, &'static Children, With<Pane>>,
+    stacks: Query<'w, 's, Entity, With<Stack>>,
+    hierarchy: PaneHierarchy<'w, 's>,
+    tree: PaneTree<'w, 's>,
+}
+
+impl DirectionalSplit<'_, '_> {
+    fn resolve(
+        &mut self,
+        active: Entity,
+        direction: PaneDirection,
+        target: PaneTarget,
+    ) -> (Entity, bool) {
+        if target == PaneTarget::Existing
+            && let Some(sibling) = self.hierarchy.sibling(active, direction)
+        {
+            return (sibling, false);
+        }
+        let split_dir = PaneSplitDirection::from(direction);
+        let before = matches!(direction, PaneDirection::Left | PaneDirection::Top);
+        let existing_tabs: Vec<Entity> = self
+            .pane_children
+            .get(active)
+            .map(|children| {
+                children
+                    .iter()
+                    .filter(|&entity| self.stacks.contains(entity))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let pane = self
+            .tree
+            .split_leaf(active, split_dir, &existing_tabs, true, before);
+        (pane, true)
+    }
+}
+
+fn resolve_target(
     mut reader: MessageReader<OpenRequest>,
-    active_tab_param: ActiveTabParam,
+    active_tab: ActiveTabParam,
     focus: LayoutFocus,
-    pane_children: Query<&Children, With<Pane>>,
-    tab_filter: Query<Entity, With<Stack>>,
-    pane_stacks: PaneStacks,
-    focused_space: crate::space::FocusedSpace,
-    pane_hierarchy: PaneHierarchy,
-    mut tree: PaneTree,
-    mut commands: Commands,
-    mut page_open_requests: MessageWriter<PageOpenRequest>,
+    focused_space: FocusedSpace,
+    mut splitter: DirectionalSplit,
+    mut resolved: MessageWriter<ResolvedPaneOpen>,
 ) {
     for request in reader.read() {
-        let OpenRequest {
-            direction,
-            target,
-            mode,
-            url,
-        } = request;
-
-        let (_, active_pane_opt, _) = focus.resolve(active_tab_param.get());
-        let Some(active) = active_pane_opt else {
+        let (_, active_pane, _) = focus.resolve(active_tab.get());
+        let Some(active) = active_pane else {
             continue;
         };
-
-        let resolved = url
+        let url = request
+            .url
             .clone()
             .filter(|url| !url.is_empty())
             .unwrap_or_else(|| focused_space.resolved_startup_url());
+        let (pane, was_split) = splitter.resolve(active, request.direction, request.target);
+        resolved.write(ResolvedPaneOpen {
+            pane,
+            was_split,
+            mode: request.mode,
+            url,
+        });
+    }
+}
 
-        let split_dir = PaneSplitDirection::from(*direction);
-        let before = matches!(
-            direction,
-            vmux_api::open_target::PaneDirection::Left | vmux_api::open_target::PaneDirection::Top
-        );
-
-        let (target_pane, was_split) = match target {
-            PaneTarget::Existing => match pane_hierarchy.sibling(active, *direction) {
-                Some(sibling) => (sibling, false),
-                None => {
-                    let existing_tabs: Vec<Entity> = pane_children
-                        .get(active)
-                        .map(|c| c.iter().filter(|&e| tab_filter.contains(e)).collect())
-                        .unwrap_or_default();
-                    let p2 = tree.split_leaf(active, split_dir, &existing_tabs, true, before);
-                    (p2, true)
-                }
-            },
-            PaneTarget::NewSplit => {
-                let existing_tabs: Vec<Entity> = pane_children
-                    .get(active)
-                    .map(|c| c.iter().filter(|&e| tab_filter.contains(e)).collect())
-                    .unwrap_or_default();
-                let p2 = tree.split_leaf(active, split_dir, &existing_tabs, true, before);
-                (p2, true)
-            }
-        };
-
-        if was_split {
-            let new_stack = commands
-                .spawn((
-                    Stack::bundle(),
-                    LastActivatedAt::now(),
-                    ChildOf(target_pane),
-                ))
-                .id();
-            page_open_requests.write(PageOpenRequest {
-                target: PageOpenTarget::Stack(new_stack),
-                url: resolved,
-                request_id: None,
-            });
+fn launch_stack(
+    mut reader: MessageReader<ResolvedPaneOpen>,
+    focus: LayoutFocus,
+    pane_stacks: PaneStacks,
+    mut commands: Commands,
+    mut page_open_requests: MessageWriter<PageOpenRequest>,
+) {
+    for open in reader.read() {
+        let target_stack = if open.was_split {
+            commands
+                .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(open.pane)))
+                .id()
         } else {
-            let stack = match mode {
+            let stack = match open.mode {
                 PaneOpenMode::InPlace => focus
-                    .stack(target_pane)
-                    .or_else(|| pane_stacks.first(target_pane)),
+                    .stack(open.pane)
+                    .or_else(|| pane_stacks.first(open.pane)),
                 PaneOpenMode::NewStack => None,
             };
-            let target_stack = stack.unwrap_or_else(|| {
+            let target = stack.unwrap_or_else(|| {
                 commands
-                    .spawn((
-                        Stack::bundle(),
-                        LastActivatedAt::now(),
-                        ChildOf(target_pane),
-                    ))
+                    .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(open.pane)))
                     .id()
             });
-            commands.trigger(vmux_ecs::ActivateRequest {
-                entity: target_stack,
-            });
-            page_open_requests.write(PageOpenRequest {
-                target: PageOpenTarget::Stack(target_stack),
-                url: resolved,
-                request_id: None,
-            });
-        }
-        commands.entity(target_pane).insert(PendingCursorWarp);
+            commands.trigger(ActivateRequest { entity: target });
+            target
+        };
+        page_open_requests.write(PageOpenRequest {
+            target: PageOpenTarget::Stack(target_stack),
+            url: open.url.clone(),
+            request_id: None,
+        });
+        commands.entity(open.pane).insert(PendingCursorWarp);
     }
 }

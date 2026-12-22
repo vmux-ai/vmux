@@ -3,11 +3,10 @@ use std::collections::HashSet;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::StartupPageUrl;
 use vmux_ecs::{
-    ActivateRequest, Active, DomainSet, EffectiveStartupUrl, Order, PageMetadata, PageOpenRequest,
-    PageOpenTarget, PipelinePlugin, RenameRequest,
+    ActivateRequest, Active, DomainSet, EffectiveStartupUrl, LastActivatedAt, Order, PageMetadata,
+    PageOpenRequest, PageOpenTarget, PipelinePlugin, RenameRequest, UiEvent,
 };
 use vmux_layout::space::{EffectiveStartupDir, FocusedSpace, Space, SpaceId, SpaceOfflineMode};
 use vmux_layout::stack::{FocusedStack, Stack};
@@ -15,7 +14,7 @@ use vmux_layout::tab::Tab;
 use vmux_layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 use vmux_setting::SettingsSaveRequest;
 
-use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceConfigRead, SpaceKey, StartupDir};
+use crate::settings::{SpaceConfig, SpaceConfigRead};
 
 use super::super::identity::SpaceIdentity;
 use super::surface::OpenSpaceForm;
@@ -37,6 +36,8 @@ impl Plugin for SpaceLifecyclePlugin {
             .add_observer(attach)
             .add_observer(create)
             .add_observer(delete)
+            .add_observer(prune_deleted_settings)
+            .add_observer(rehome_deleted_mains)
             .add_observer(open_page)
             .add_observer(rename)
             .add_observer(set_offline_mode)
@@ -100,22 +101,14 @@ impl SpaceGraph<'_, '_> {
 
     fn template_layout_request(
         &self,
-        template: &(String, String, u32),
+        space_id: &str,
         space: Entity,
         window: Entity,
-        settings: Option<&SpaceConfig>,
-        settings_document: Option<&vmux_setting::SettingsDocument>,
-        global_url: Option<&GlobalStartupUrl>,
+        settings: &SpaceConfigRead,
         startup_page: &str,
     ) -> TabLayoutSpawnRequest {
-        let empty = std::collections::BTreeMap::new();
-        let spaces = settings.map_or(&empty, |s| &s.spaces);
-        let global_dir = SpaceConfigRead::global_startup_dir(settings_document);
-        let global_url = global_url.map(|u| u.0.as_str()).unwrap_or_default();
-        let startup_dir =
-            StartupDir::resolve(spaces, global_dir, &template.0, None).map(|dir| dir.path);
-        let url =
-            SpaceKey(template.0.clone()).resolve_startup_url(spaces, global_url, startup_page);
+        let startup_dir = settings.startup_dir(space_id);
+        let url = settings.startup_url(space_id, startup_page);
         let content = if url.is_empty() {
             TabLayoutSpawnContent::startup_url_or_prompt()
         } else {
@@ -155,11 +148,14 @@ impl SpaceGraph<'_, '_> {
     }
 }
 
-fn rename(
-    trigger: On<vmux_ecs::UiEvent<SpaceRenameRequest>>,
-    graph: SpaceGraph,
-    mut commands: Commands,
-) {
+#[derive(Event)]
+struct SpaceDeleted {
+    space_id: String,
+    fallback: (String, String, u32),
+    affected_mains: Vec<Entity>,
+}
+
+fn rename(trigger: On<UiEvent<SpaceRenameRequest>>, graph: SpaceGraph, mut commands: Commands) {
     let request = &trigger.event().payload;
     for (entity, id, _, _, _) in &graph.spaces {
         if id.0 != request.space_id {
@@ -170,7 +166,7 @@ fn rename(
 }
 
 fn set_offline_mode(
-    trigger: On<vmux_ecs::UiEvent<SpaceOfflineModeRequest>>,
+    trigger: On<UiEvent<SpaceOfflineModeRequest>>,
     mut spaces: Query<(&SpaceId, &mut SpaceOfflineMode), With<Space>>,
     settings: Option<ResMut<SpaceConfig>>,
     mut saves: MessageWriter<SettingsSaveRequest>,
@@ -214,7 +210,7 @@ fn handle_toggle_offline(
 }
 
 fn open_page(
-    trigger: On<vmux_ecs::UiEvent<SpaceOpenPageRequest>>,
+    trigger: On<UiEvent<SpaceOpenPageRequest>>,
     space_window: SpaceWindow,
     focus: FocusedStack,
     mut spawn_requests: Option<MessageWriter<PageOpenRequest>>,
@@ -253,15 +249,9 @@ fn open_page(
 }
 
 fn delete(
-    trigger: On<vmux_ecs::UiEvent<SpaceDeleteRequest>>,
+    trigger: On<UiEvent<SpaceDeleteRequest>>,
     graph: SpaceGraph,
     space_window: SpaceWindow,
-    mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
-    mut settings: Option<ResMut<SpaceConfig>>,
-    settings_document: Option<Res<vmux_setting::SettingsDocument>>,
-    global_url: Option<Res<GlobalStartupUrl>>,
-    mut saves: Option<MessageWriter<SettingsSaveRequest>>,
-    startup_page: StartupPageUrl,
     mut commands: Commands,
 ) {
     if space_window.for_webview(trigger.event().page).is_none() {
@@ -292,6 +282,19 @@ fn delete(
     if affected_mains.is_empty() {
         return;
     }
+    commands.trigger(SpaceDeleted {
+        space_id: id.to_owned(),
+        fallback,
+        affected_mains,
+    });
+}
+
+fn prune_deleted_settings(
+    trigger: On<SpaceDeleted>,
+    mut settings: Option<ResMut<SpaceConfig>>,
+    mut saves: Option<MessageWriter<SettingsSaveRequest>>,
+) {
+    let id = trigger.event().space_id.as_str();
     if let Some(settings) = settings.as_mut()
         && let Some(key) = settings
             .spaces
@@ -304,7 +307,21 @@ fn delete(
             saves.write(SettingsSaveRequest);
         }
     }
-    for affected_main in affected_mains {
+}
+
+fn rehome_deleted_mains(
+    trigger: On<SpaceDeleted>,
+    graph: SpaceGraph,
+    space_window: SpaceWindow,
+    mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
+    settings: SpaceConfigRead,
+    startup_page: StartupPageUrl,
+    mut commands: Commands,
+) {
+    let deleted = trigger.event();
+    let id = deleted.space_id.as_str();
+    let startup_page = startup_page.get().unwrap_or_default();
+    for &affected_main in &deleted.affected_mains {
         graph.deactivate_in_main(affected_main, Some(id), &mut commands);
         if let Some((target_entity, target_id, _, _, _)) = graph
             .spaces
@@ -320,15 +337,12 @@ fn delete(
             if !graph.bump_tab(target_entity, &mut commands)
                 && let Some(affected_window) = space_window.window_of(affected_main)
             {
-                let template = (target_id.0.clone(), String::new(), 0);
                 layout_requests.write(graph.template_layout_request(
-                    &template,
+                    &target_id.0,
                     target_entity,
                     affected_window,
-                    settings.as_deref(),
-                    settings_document.as_deref(),
-                    global_url.as_deref(),
-                    startup_page.get().unwrap_or_default(),
+                    &settings,
+                    startup_page,
                 ));
             }
             continue;
@@ -337,22 +351,20 @@ fn delete(
             continue;
         };
         let space = commands
-            .spawn(graph.template_bundle(&fallback, affected_main))
+            .spawn(graph.template_bundle(&deleted.fallback, affected_main))
             .id();
         layout_requests.write(graph.template_layout_request(
-            &fallback,
+            &deleted.fallback.0,
             space,
             affected_window,
-            settings.as_deref(),
-            settings_document.as_deref(),
-            global_url.as_deref(),
-            startup_page.get().unwrap_or_default(),
+            &settings,
+            startup_page,
         ));
     }
 }
 
 fn attach(
-    trigger: On<vmux_ecs::UiEvent<SpaceAttachRequest>>,
+    trigger: On<UiEvent<SpaceAttachRequest>>,
     graph: SpaceGraph,
     space_window: SpaceWindow,
     mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
@@ -375,12 +387,10 @@ fn attach(
         graph.deactivate_in_main(main, None, &mut commands);
         let space = commands.spawn(graph.template_bundle(&template, main)).id();
         layout_requests.write(graph.template_layout_request(
-            &template,
+            &template.0,
             space,
             window,
-            settings.config.as_deref(),
-            settings.settings_document.as_deref(),
-            settings.global_url.as_deref(),
+            &settings,
             startup_page.get().unwrap_or_default(),
         ));
         return;
@@ -393,21 +403,18 @@ fn attach(
         .entity(entity)
         .insert((Active, LastActivatedAt::now()));
     if !graph.bump_tab(entity, &mut commands) {
-        let template = (id.to_owned(), String::new(), 0);
         layout_requests.write(graph.template_layout_request(
-            &template,
+            id,
             entity,
             window,
-            settings.config.as_deref(),
-            settings.settings_document.as_deref(),
-            settings.global_url.as_deref(),
+            &settings,
             startup_page.get().unwrap_or_default(),
         ));
     }
 }
 
 fn create(
-    trigger: On<vmux_ecs::UiEvent<SpaceCreateRequest>>,
+    trigger: On<UiEvent<SpaceCreateRequest>>,
     identity: SpaceIdentity,
     graph: SpaceGraph,
     space_window: SpaceWindow,

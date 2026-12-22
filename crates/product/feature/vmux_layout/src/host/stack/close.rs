@@ -3,17 +3,22 @@ use std::collections::HashSet;
 use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
-use vmux_ecs::LastActivatedAt;
-use vmux_ecs::{PageOpenRequest, PageOpenTarget};
-use vmux_flex::prelude::*;
+use vmux_ecs::page::{CloseItemRequest, CloseItemRequestOps};
+use vmux_ecs::{LastActivatedAt, LastActivatedAtOps};
 
-use crate::pane::{Pane, PaneHierarchy, PaneSize, PaneSplit, PaneStacks};
+use crate::hosted_page::StackSurface;
+use crate::pane::{PaneHierarchy, PaneSplit, PaneStacks};
 use crate::presentation::{Projection, Retiring, Transition};
+use crate::space::FocusedSpace;
 use crate::tab::{CloseTabRequest, Tab};
 
+use self::last::{LastStackCloser, LastStackTarget};
 use super::focus::{ActiveTabParam, LayoutFocus};
 use super::request::{CloseRequest, CloseStackReason, CloseStackRequest};
 use super::{ClosePhase, CloseStackSet, Stack};
+
+mod collapse;
+mod last;
 
 pub(super) struct ClosePlugin;
 
@@ -33,7 +38,6 @@ impl Plugin for ClosePlugin {
 struct StackCloser<'w, 's> {
     all_children: Query<'w, 's, &'static Children>,
     panes: PaneHierarchy<'w, 's>,
-    pane_ts: Query<'w, 's, (Entity, &'static LastActivatedAt), With<Pane>>,
     stack_ts: Query<'w, 's, (Entity, &'static LastActivatedAt), With<Stack>>,
     stacks: Query<'w, 's, Entity, With<Stack>>,
     tabs: Query<'w, 's, &'static Tab, Without<Retiring>>,
@@ -43,10 +47,7 @@ struct StackCloser<'w, 's> {
     pane_stacks: PaneStacks<'w, 's>,
     child_of: Query<'w, 's, &'static ChildOf>,
     splits: Query<'w, 's, &'static PaneSplit>,
-    startup_urls: Query<'w, 's, &'static vmux_ecs::EffectiveStartupUrl, With<crate::space::Space>>,
-    startup_page: vmux_ecs::page::StartupPageUrl<'w, 's>,
     close_tab_requests: MessageWriter<'w, CloseTabRequest>,
-    page_open_requests: MessageWriter<'w, PageOpenRequest>,
 }
 
 impl StackCloser<'_, '_> {
@@ -62,7 +63,7 @@ impl StackCloser<'_, '_> {
 
     fn active_stack(&self, pane: Entity) -> Option<Entity> {
         self.panes.children(pane).and_then(|children| {
-            vmux_ecs::LastActivatedAtOps::latest(
+            LastActivatedAtOps::latest(
                 children
                     .iter()
                     .filter(|entity| !self.retiring.contains(*entity))
@@ -70,19 +71,6 @@ impl StackCloser<'_, '_> {
                     .map(|(entity, activated_at)| (entity, *activated_at)),
             )
         })
-    }
-
-    fn startup_url(&self, entity: Entity) -> String {
-        let mut current = entity;
-        loop {
-            if let Ok(url) = self.startup_urls.get(current) {
-                return self.startup_page.resolve(Some(&url.0));
-            }
-            let Ok(parent) = self.child_of.get(current) else {
-                return self.startup_page.resolve(None);
-            };
-            current = parent.parent();
-        }
     }
 
     fn first_stack_to_activate(&self, pane: Entity) -> Option<Entity> {
@@ -111,6 +99,7 @@ impl StackCloser<'_, '_> {
         }
         false
     }
+
     fn closes_tab(&mut self, tab: Entity, stack: Entity, closed: &HashSet<Entity>) -> bool {
         if self.tree_contains_stack_other_than(tab, stack, closed) {
             return false;
@@ -142,8 +131,39 @@ struct StackSuccessor<'w, 's> {
 }
 
 impl StackSuccessor<'_, '_> {
+    fn try_cancel(
+        &self,
+        request: CloseStackRequest,
+        was_active: bool,
+        requested: &HashSet<Entity>,
+        batch: &CloseBatch,
+        commands: &mut Commands,
+    ) -> bool {
+        if request.reason == CloseStackReason::ResetPane || !was_active {
+            return false;
+        }
+        let Some(visible) = self.presentation.retained(request.stack) else {
+            return false;
+        };
+        if visible == request.stack
+            || requested.contains(&visible)
+            || batch.closed.contains(&visible)
+            || !self.presentation.cancelable(request.stack)
+        {
+            return false;
+        }
+        if let Ok(transition) = self.transitions.get(request.stack) {
+            for entity in &transition.retire {
+                commands.entity(*entity).try_remove::<Retiring>();
+            }
+        }
+        commands.entity(visible).insert(LastActivatedAt::now());
+        commands.entity(request.stack).try_despawn();
+        true
+    }
+
     fn activate(&self, stack: Entity, stacks_in_pane: &[Entity], commands: &mut Commands) {
-        let successor = vmux_ecs::LastActivatedAtOps::latest(
+        let successor = LastActivatedAtOps::latest(
             stacks_in_pane
                 .iter()
                 .filter(|&&entity| entity != stack)
@@ -173,195 +193,11 @@ impl StackSuccessor<'_, '_> {
     }
 }
 
-#[derive(SystemParam)]
-struct PaneSiblingCollapser<'w, 's> {
-    pane_sizes: Query<'w, 's, &'static PaneSize>,
-    nodes: Query<'w, 's, &'static mut Node, With<Pane>>,
-}
-
-impl PaneSiblingCollapser<'_, '_> {
-    fn collapse(
-        &mut self,
-        pane: Entity,
-        parent: Entity,
-        sibling: Entity,
-        closer: &StackCloser,
-        closed: &HashSet<Entity>,
-        commands: &mut Commands,
-    ) {
-        let sibling_children: Vec<Entity> = closer
-            .panes
-            .children(sibling)
-            .map(|children| children.iter().collect())
-            .unwrap_or_default();
-        for &child in &sibling_children {
-            if !closed.contains(&child) {
-                commands.entity(child).try_insert(ChildOf(parent));
-            }
-        }
-        let new_active_pane;
-        if closer.splits.contains(sibling) {
-            let sibling_direction = closer
-                .splits
-                .get(sibling)
-                .map(|split| split.direction)
-                .unwrap_or_default();
-            new_active_pane = closer.panes.first_leaf(sibling);
-            commands.entity(sibling).remove::<ChildOf>();
-            commands.entity(sibling).try_despawn();
-            commands.entity(parent).insert(PaneSplit {
-                direction: sibling_direction,
-            });
-            if let Ok(mut node) = self.nodes.get_mut(parent) {
-                node.flex_direction = sibling_direction.flex_direction();
-                let gaps = sibling_direction.gaps(crate::event::PANE_GAP_PX);
-                node.column_gap = gaps.column_gap;
-                node.row_gap = gaps.row_gap;
-            }
-        } else {
-            new_active_pane = parent;
-            let flex_grow = self
-                .pane_sizes
-                .get(parent)
-                .map(|size| size.flex_grow)
-                .unwrap_or(1.0);
-            commands.entity(parent).remove::<PaneSplit>();
-            commands.entity(parent).insert(Node {
-                flex_grow,
-                flex_basis: Val::Px(0.0),
-                align_items: AlignItems::Stretch,
-                justify_content: JustifyContent::Stretch,
-                ..default()
-            });
-            commands.entity(sibling).try_despawn();
-        }
-        commands.entity(pane).try_despawn();
-        let next = closer
-            .first_stack_to_activate(new_active_pane)
-            .filter(|entity| !closed.contains(entity))
-            .or_else(|| {
-                sibling_children
-                    .iter()
-                    .copied()
-                    .find(|&entity| closer.stacks.contains(entity) && !closed.contains(&entity))
-            });
-        commands.trigger(vmux_ecs::ActivateRequest {
-            entity: next.unwrap_or(new_active_pane),
-        });
-    }
-}
-
 #[derive(Default)]
 struct CloseBatch {
     closed: HashSet<Entity>,
     closed_panes: HashSet<Entity>,
     collapsed_splits: HashSet<Entity>,
-}
-
-#[derive(SystemParam)]
-struct LastStackCloser<'w, 's> {
-    collapser: PaneSiblingCollapser<'w, 's>,
-}
-
-impl LastStackCloser<'_, '_> {
-    fn close_last(
-        &mut self,
-        pane: Entity,
-        stack: Entity,
-        tab: Entity,
-        close_tab: bool,
-        batch: &mut CloseBatch,
-        closer: &mut StackCloser,
-        commands: &mut Commands,
-    ) {
-        if close_tab && closer.closes_tab(tab, stack, &batch.closed) {
-            return;
-        }
-        let split_parent = closer
-            .child_of
-            .get(pane)
-            .map(Relationship::get)
-            .ok()
-            .filter(|parent| closer.splits.contains(*parent));
-        let replacement_leaf = match split_parent {
-            Some(parent)
-                if batch.collapsed_splits.contains(&parent)
-                    || batch.closed_panes.contains(&pane) =>
-            {
-                Some(parent)
-            }
-            None => Some(pane),
-            Some(_) => None,
-        };
-        if let Some(leaf) = replacement_leaf {
-            let visible = closer.presentation.retained(stack).unwrap_or(stack);
-            let pending = closer.transitions.get(stack).ok();
-            commands.entity(stack).insert(Retiring);
-            commands
-                .entity(tab)
-                .remove::<crate::page_context::PendingWorkspaceSelection>();
-            let mut transition = Transition::retiring(visible, stack, pending);
-            if !close_tab && let Some(children) = closer.panes.children(pane) {
-                for sibling in children.iter() {
-                    if sibling != stack && closer.stacks.contains(sibling) {
-                        commands.entity(sibling).insert(Retiring);
-                        transition = transition.with_retired(sibling);
-                    }
-                }
-            }
-            let replacement = commands
-                .spawn((
-                    Stack::bundle(),
-                    LastActivatedAt::now(),
-                    transition,
-                    ChildOf(leaf),
-                ))
-                .id();
-            closer.page_open_requests.write(PageOpenRequest {
-                target: PageOpenTarget::Stack(replacement),
-                url: closer.startup_url(stack),
-                request_id: None,
-            });
-            return;
-        }
-        let Some(parent) = split_parent else { return };
-        commands.entity(stack).try_despawn();
-        let Some(siblings) = closer.panes.children(parent) else {
-            return;
-        };
-        let pane_siblings: Vec<Entity> = siblings
-            .iter()
-            .filter(|&e| {
-                e != pane
-                    && !batch.closed_panes.contains(&e)
-                    && (closer.panes.is_leaf(e) || closer.splits.contains(e))
-            })
-            .collect();
-        if pane_siblings.len() >= 2 {
-            batch.closed_panes.insert(pane);
-            commands.entity(pane).try_despawn();
-            let newest = pane_siblings
-                .iter()
-                .copied()
-                .max_by_key(|&e| closer.pane_ts.get(e).map(|(_, t)| t.0).unwrap_or(0))
-                .unwrap_or(pane_siblings[0]);
-            let leaf = closer.panes.first_leaf(newest);
-            let target = closer
-                .first_stack_to_activate(leaf)
-                .filter(|e| !batch.closed.contains(e))
-                .unwrap_or(leaf);
-            commands.trigger(vmux_ecs::ActivateRequest { entity: target });
-            return;
-        }
-        let Some(sibling) = pane_siblings.into_iter().next() else {
-            return;
-        };
-        batch.closed_panes.insert(pane);
-        batch.closed_panes.insert(sibling);
-        batch.collapsed_splits.insert(parent);
-        self.collapser
-            .collapse(pane, parent, sibling, closer, &batch.closed, commands);
-    }
 }
 
 #[derive(SystemParam)]
@@ -401,21 +237,10 @@ impl StackCloseRunner<'_, '_> {
             return;
         };
         let was_active = closer.active_stack(pane) == Some(request.stack);
-        if request.reason != CloseStackReason::ResetPane
-            && was_active
-            && let Some(visible) = closer.presentation.retained(request.stack)
-            && visible != request.stack
-            && !requested.contains(&visible)
-            && !batch.closed.contains(&visible)
-            && closer.presentation.cancelable(request.stack)
+        if self
+            .successor
+            .try_cancel(request, was_active, requested, batch, &mut self.commands)
         {
-            if let Ok(transition) = closer.transitions.get(request.stack) {
-                for entity in &transition.retire {
-                    self.commands.entity(*entity).try_remove::<Retiring>();
-                }
-            }
-            self.commands.entity(visible).insert(LastActivatedAt::now());
-            self.commands.entity(request.stack).try_despawn();
             return;
         }
         let stacks_in_pane: Vec<Entity> = children
@@ -427,30 +252,28 @@ impl StackCloseRunner<'_, '_> {
             })
             .collect();
         if request.reason == CloseStackReason::ResetPane {
-            self.last.close_last(
+            let target = LastStackTarget {
                 pane,
-                request.stack,
+                stack: request.stack,
                 tab,
-                false,
-                batch,
-                closer,
-                &mut self.commands,
-            );
+                close_tab: false,
+            };
+            self.last
+                .close_last(target, batch, closer, &mut self.commands);
             return;
         }
         if stacks_in_pane.len() <= 1 {
             if request.reason == CloseStackReason::Tidying {
                 return;
             }
-            self.last.close_last(
+            let target = LastStackTarget {
                 pane,
-                request.stack,
+                stack: request.stack,
                 tab,
-                request.reason != CloseStackReason::ResetPane,
-                batch,
-                closer,
-                &mut self.commands,
-            );
+                close_tab: request.reason != CloseStackReason::ResetPane,
+            };
+            self.last
+                .close_last(target, batch, closer, &mut self.commands);
             return;
         }
         if !was_active {
@@ -466,9 +289,9 @@ fn close(
     mut reader: MessageReader<CloseRequest>,
     active_tab_param: ActiveTabParam,
     focus: LayoutFocus,
-    focused_space: crate::space::FocusedSpace,
+    focused_space: FocusedSpace,
     mut requests: MessageWriter<CloseStackRequest>,
-    surfaces: crate::hosted_page::StackSurface,
+    surfaces: StackSurface,
     mut commands: Commands,
 ) {
     for _ in reader.read() {
@@ -480,9 +303,9 @@ fn close(
             focus.is_only_startup_stack(active_stack, &focused_space.resolved_startup_url());
         if let Some(page) = surfaces.current(active_stack) {
             commands.queue(move |world: &mut World| {
-                let request = vmux_ecs::page::CloseItemRequest::new(page);
+                let request = CloseItemRequest::new(page);
                 world.trigger(request.clone());
-                if !vmux_ecs::page::CloseItemRequestOps(&request).handled() && !startup {
+                if !CloseItemRequestOps(&request).handled() && !startup {
                     world.write_message(CloseStackRequest::by_user(active_stack));
                 }
             });
