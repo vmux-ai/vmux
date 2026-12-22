@@ -6,7 +6,7 @@ use vmux_api::session::Message;
 use vmux_ecs::Order;
 
 use super::NativeAlias;
-use super::history_index::NativeBatch;
+use super::history_index::{NativeBatch, NativeBatchAnchoring};
 use super::index::{EventIndex, SessionHistory};
 use super::materializer::EventMaterializer;
 use super::types::{FileSources, NativeFinished, NativeItem, NativeReceived, Reconciliation};
@@ -35,9 +35,12 @@ fn begin(
         return;
     };
     if let Some(page) = request.page
-        && !windows
-            .get(session)
-            .is_ok_and(|window| crate::history::WindowOps(window).pending(page))
+        && !windows.get(session).is_ok_and(|window| {
+            window.generation == page.generation
+                && window.request_id == page.request_id
+                && window.loading
+                && window.before == Some(page.before)
+        })
     {
         committed.write(Committed {
             operation: request.operation,
@@ -107,7 +110,7 @@ fn begin(
         right_anchor: None,
         incoming: Vec::new(),
     };
-    super::history_index::NativeBatchMut(&mut batch).anchor(&mut index, session, &request.read);
+    batch.anchor(&mut index, session, &request.read);
     commands
         .entity(request.operation)
         .insert((Reconciliation { index }, batch));

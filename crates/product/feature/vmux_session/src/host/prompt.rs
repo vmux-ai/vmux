@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::prompt_media::{ChatAttachments, ChatMediaEntry};
 
 use super::conversation::Submitted;
-use super::state::{ChatRuntime, ChatUiStateProjection, RepublishChatUiState};
+use super::state::{ChatRuntime, ChatUiStateProjection, ChatUiStateWriting, RepublishChatUiState};
 use crate::event::{ChatMediaState, ChatPromptFocusEffect};
 
 #[cfg(host)]
@@ -14,7 +14,7 @@ pub use input::RecoverPrompt;
 pub(super) use input::RecoveredDraft;
 pub use state::{Attach, Attachments, Browsed, Media, RemoveAttachment};
 pub(crate) use state::{
-    AttachmentPreviews, AttachmentPreviewsOps, ChatPromptFocusRevision, ChatPromptFocusRevisionMut,
+    AttachmentPreviewHydration, AttachmentPreviews, ChatPromptFocusRevision, PromptFocusRevisioning,
 };
 
 #[cfg(host)]
@@ -90,7 +90,7 @@ fn emit_media(
     if media.0.request_id == 0 || (!refresh && !media.is_changed()) {
         return;
     }
-    super::state::ChatUiStateProjectionMut(&mut projection).write(&media.0);
+    projection.write(&media.0);
 }
 
 fn emit_attachments(
@@ -104,11 +104,10 @@ fn emit_attachments(
         let payload = ChatAttachments {
             attachments: attachments.0.clone(),
         };
-        super::state::ChatUiStateProjectionMut(&mut projection).write(&payload);
+        projection.write(&payload);
     }
     if focus.0 > 0 && focus.is_changed() {
-        super::state::ChatUiStateProjectionMut(&mut projection)
-            .write(&ChatPromptFocusEffect { revision: focus.0 });
+        projection.write(&ChatPromptFocusEffect { revision: focus.0 });
     }
 }
 
@@ -121,7 +120,7 @@ fn spend_attachments(
         return;
     }
     attachments.0.clear();
-    ChatPromptFocusRevisionMut(&mut focus).next();
+    focus.next_effect();
 }
 
 fn fold_attachments(
@@ -146,7 +145,7 @@ fn fold_attachments(
         .merge_into(&mut attachments.0);
     }
     if changed {
-        ChatPromptFocusRevisionMut(&mut focus).next();
+        focus.next_effect();
     }
 }
 
@@ -162,6 +161,6 @@ fn remove_attachments(
         changed |= attachments.0.len() != previous;
     }
     if changed {
-        ChatPromptFocusRevisionMut(&mut focus).next();
+        focus.next_effect();
     }
 }

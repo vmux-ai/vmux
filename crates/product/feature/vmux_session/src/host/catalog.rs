@@ -113,15 +113,6 @@ struct PendingOpens(HashMap<SessionId, Entity>);
 #[derive(Resource, Default)]
 struct DirectoryRevision(u64);
 
-struct DirectoryRevisionMut<'a>(&'a mut DirectoryRevision);
-
-impl DirectoryRevisionMut<'_> {
-    fn next(&mut self) -> u64 {
-        self.0.0 = self.0.0.wrapping_add(1).max(1);
-        self.0.0
-    }
-}
-
 #[derive(Component)]
 struct PendingDirectoryPicker {
     webview: Entity,
@@ -279,10 +270,11 @@ fn finish_directory_pickers(
             if let Some(path) = result.0.as_ref().and_then(|path| path.canonicalize().ok())
                 && path.is_dir()
             {
+                revision.0 = revision.0.wrapping_add(1).max(1);
                 commands.trigger(UiStateWrite::<ChatUiState>::from_event(
                     picker.webview,
                     &SessionDirectorySelection {
-                        revision: DirectoryRevisionMut(&mut revision).next(),
+                        revision: revision.0,
                         path: path.to_string_lossy().into_owned(),
                     },
                 ));

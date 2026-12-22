@@ -110,13 +110,13 @@ pub struct SessionRepositories {
     pub sessions: Vec<SessionRepository>,
 }
 
-#[derive(Clone, Copy)]
-pub struct SessionRepositoriesOps<'a>(pub &'a SessionRepositories);
+pub trait SessionRepositoryLookup {
+    fn find_session(&self, id: &str) -> Option<SessionRepository>;
+}
 
-impl SessionRepositoriesOps<'_> {
-    pub fn get(self, id: &str) -> Option<SessionRepository> {
-        self.0
-            .sessions
+impl SessionRepositoryLookup for SessionRepositories {
+    fn find_session(&self, id: &str) -> Option<SessionRepository> {
+        self.sessions
             .iter()
             .find(|repository| repository.id == id)
             .cloned()

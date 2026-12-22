@@ -95,16 +95,28 @@ impl AttachmentTasks<'_, '_> {
     }
 }
 
-pub struct ChatAttachmentProjectionOps<'a>(pub &'a ChatAttachmentProjection);
+pub trait ChatAttachmentHydrating {
+    fn state(&self) -> crate::event::ChatAttachments;
 
-impl ChatAttachmentProjectionOps<'_> {
-    pub fn state(&self) -> crate::event::ChatAttachments {
+    fn hydrate_transcript(&self, state: &mut ChatTranscriptState) -> bool;
+
+    fn hydrate_snapshot(&self, snapshot: &mut ChatSnapshot) -> bool;
+
+    fn hydration_paths(
+        &self,
+        transcript: &ChatTranscriptState,
+        snapshot: &ChatSnapshot,
+    ) -> Vec<String>;
+}
+
+impl ChatAttachmentHydrating for ChatAttachmentProjection {
+    fn state(&self) -> crate::event::ChatAttachments {
         crate::event::ChatAttachments {
-            attachments: self.0.selected.clone(),
+            attachments: self.selected.clone(),
         }
     }
 
-    pub fn hydrate_transcript(&self, state: &mut ChatTranscriptState) -> bool {
+    fn hydrate_transcript(&self, state: &mut ChatTranscriptState) -> bool {
         let mut changed = false;
         for item in &mut state.items {
             let ChatItem::User {
@@ -116,12 +128,26 @@ impl ChatAttachmentProjectionOps<'_> {
             let previous = attachments.len();
             vmux_api::prompt_media::PromptMediaPaths::append_videos(text, attachments);
             changed |= previous != attachments.len();
-            changed |= self.hydrate(attachments);
+            for attachment in attachments {
+                let Some(preview) = self.previews.get(&attachment.path) else {
+                    continue;
+                };
+                if attachment.preview_data_url.is_empty() && !preview.preview_data_url.is_empty() {
+                    attachment
+                        .preview_data_url
+                        .clone_from(&preview.preview_data_url);
+                    changed = true;
+                }
+                if attachment.media_url.is_empty() && !preview.media_url.is_empty() {
+                    attachment.media_url.clone_from(&preview.media_url);
+                    changed = true;
+                }
+            }
         }
         changed
     }
 
-    pub fn hydrate_snapshot(&self, snapshot: &mut ChatSnapshot) -> bool {
+    fn hydrate_snapshot(&self, snapshot: &mut ChatSnapshot) -> bool {
         let mut changed = false;
         for prompt in &mut snapshot.queued {
             let previous = prompt.attachments.len();
@@ -130,70 +156,59 @@ impl ChatAttachmentProjectionOps<'_> {
                 &mut prompt.attachments,
             );
             changed |= previous != prompt.attachments.len();
-            changed |= self.hydrate(&mut prompt.attachments);
+            for attachment in &mut prompt.attachments {
+                let Some(preview) = self.previews.get(&attachment.path) else {
+                    continue;
+                };
+                if attachment.preview_data_url.is_empty() && !preview.preview_data_url.is_empty() {
+                    attachment
+                        .preview_data_url
+                        .clone_from(&preview.preview_data_url);
+                    changed = true;
+                }
+                if attachment.media_url.is_empty() && !preview.media_url.is_empty() {
+                    attachment.media_url.clone_from(&preview.media_url);
+                    changed = true;
+                }
+            }
         }
         changed
     }
 
-    pub fn hydration_paths(
+    fn hydration_paths(
         &self,
         transcript: &ChatTranscriptState,
         snapshot: &ChatSnapshot,
     ) -> Vec<String> {
         let mut paths = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        self.append_hydration_paths(&self.0.selected, &mut paths, &mut seen);
-        for item in &transcript.items {
-            let ChatItem::User { attachments, .. } = item else {
-                continue;
-            };
-            self.append_hydration_paths(attachments, &mut paths, &mut seen);
-        }
-        for prompt in &snapshot.queued {
-            self.append_hydration_paths(&prompt.attachments, &mut paths, &mut seen);
+        let groups = std::iter::once(self.selected.as_slice())
+            .chain(transcript.items.iter().filter_map(|item| match item {
+                ChatItem::User { attachments, .. } => Some(attachments.as_slice()),
+                _ => None,
+            }))
+            .chain(
+                snapshot
+                    .queued
+                    .iter()
+                    .map(|prompt| prompt.attachments.as_slice()),
+            );
+        for attachments in groups {
+            for attachment in attachments {
+                if !(attachment.mime_type.starts_with("image/")
+                    || attachment.mime_type.starts_with("video/"))
+                    || !attachment.preview_data_url.is_empty()
+                    || !attachment.media_url.is_empty()
+                    || self.resolved.contains(&attachment.path)
+                    || self.pending.contains(&attachment.path)
+                    || !seen.insert(attachment.path.clone())
+                {
+                    continue;
+                }
+                paths.push(attachment.path.clone());
+            }
         }
         paths
-    }
-
-    fn hydrate(&self, attachments: &mut [ChatAttachment]) -> bool {
-        let mut changed = false;
-        for attachment in attachments {
-            let Some(preview) = self.0.previews.get(&attachment.path) else {
-                continue;
-            };
-            if attachment.preview_data_url.is_empty() && !preview.preview_data_url.is_empty() {
-                attachment
-                    .preview_data_url
-                    .clone_from(&preview.preview_data_url);
-                changed = true;
-            }
-            if attachment.media_url.is_empty() && !preview.media_url.is_empty() {
-                attachment.media_url.clone_from(&preview.media_url);
-                changed = true;
-            }
-        }
-        changed
-    }
-
-    fn append_hydration_paths(
-        &self,
-        attachments: &[ChatAttachment],
-        paths: &mut Vec<String>,
-        seen: &mut std::collections::HashSet<String>,
-    ) {
-        for attachment in attachments {
-            if !(attachment.mime_type.starts_with("image/")
-                || attachment.mime_type.starts_with("video/"))
-                || !attachment.preview_data_url.is_empty()
-                || !attachment.media_url.is_empty()
-                || self.0.resolved.contains(&attachment.path)
-                || self.0.pending.contains(&attachment.path)
-                || !seen.insert(attachment.path.clone())
-            {
-                continue;
-            }
-            paths.push(attachment.path.clone());
-        }
     }
 }
 

@@ -1,5 +1,6 @@
 use super::*;
-use crate::host::{TranscriptPage, session::ChatTranscriptProjectionMut as MutProj};
+use crate::host::TranscriptPage;
+use crate::host::session::{ChatTranscriptHistory, ChatTranscriptTailMerging};
 use bevy_ecs::system::RunSystemOnce;
 use bevy_time::TimePlugin;
 use vmux_ecs::page::PageReady;
@@ -819,35 +820,27 @@ fn transcript_history_is_validated_and_merged_by_host_state() {
     let webview = world.spawn_empty().id();
     let session = world.spawn_empty().id();
     let mut transcript = ChatTranscriptProjection::default();
-    assert!(
-        crate::host::session::ChatTranscriptProjectionMut(&mut transcript).merge_tail(
-            TranscriptTail {
-                items: vec![ChatItem::user("two"), ChatItem::user("three")],
-                start: 2,
-                total: 4,
-            }
-        )
-    );
-    let query = crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
+    assert!(transcript.merge_tail(TranscriptTail {
+        items: vec![ChatItem::user("two"), ChatItem::user("three")],
+        start: 2,
+        total: 4,
+    }));
+    let query = transcript
         .start_history_query(webview, session)
         .expect("valid history request");
     let generation = query.generation;
     assert!(transcript.state.loading);
-    assert!(
-        crate::host::session::ChatTranscriptProjectionMut(&mut transcript).finish_history_query(
-            &ChatHistoryResult {
-                webview,
-                generation,
-                request_id: query.request_id,
-                page: Some(TranscriptPage {
-                    items: vec![ChatItem::user("zero"), ChatItem::user("one")],
-                    start: 0,
-                    end: query.before,
-                    total: 4,
-                }),
-            }
-        )
-    );
+    assert!(transcript.finish_history_query(&ChatHistoryResult {
+        webview,
+        generation,
+        request_id: query.request_id,
+        page: Some(TranscriptPage {
+            items: vec![ChatItem::user("zero"), ChatItem::user("one")],
+            start: 0,
+            end: query.before,
+            total: 4,
+        }),
+    }));
     assert_eq!(transcript.state.loaded_start, 0);
     assert_eq!(transcript.state.items.len(), 4);
     assert_eq!(transcript.state.prepend_revision, 1);
@@ -859,15 +852,13 @@ fn transcript_rejects_stale_generation_and_cursor_results() {
     let mut world = World::new();
     let (webview, session) = (world.spawn_empty().id(), world.spawn_empty().id());
     let mut transcript = ChatTranscriptProjection::default();
-    MutProj(&mut transcript).merge_tail(TranscriptTail {
+    transcript.merge_tail(TranscriptTail {
         items: vec![ChatItem::user("two"), ChatItem::user("three")],
         start: 2,
         total: 4,
     });
-    let stale = MutProj(&mut transcript)
-        .start_history_query(webview, session)
-        .unwrap();
-    MutProj(&mut transcript).merge_tail(TranscriptTail {
+    let stale = transcript.start_history_query(webview, session).unwrap();
+    transcript.merge_tail(TranscriptTail {
         items: vec![ChatItem::user("replacement")],
         start: 1,
         total: 2,
@@ -878,10 +869,8 @@ fn transcript_rejects_stale_generation_and_cursor_results() {
         request_id: stale.request_id,
         page: None,
     };
-    assert!(!MutProj(&mut transcript).finish_history_query(&stale_res));
-    let query = MutProj(&mut transcript)
-        .start_history_query(webview, session)
-        .unwrap();
+    assert!(!transcript.finish_history_query(&stale_res));
+    let query = transcript.start_history_query(webview, session).unwrap();
     let wrong_res = ChatHistoryResult {
         webview,
         generation: query.generation,
@@ -893,7 +882,7 @@ fn transcript_rejects_stale_generation_and_cursor_results() {
             total: 4,
         }),
     };
-    assert!(MutProj(&mut transcript).finish_history_query(&wrong_res));
+    assert!(transcript.finish_history_query(&wrong_res));
     assert_eq!(transcript.state.loaded_start, 1);
     assert_eq!(transcript.state.items.len(), 1);
     assert!(!transcript.state.loading);

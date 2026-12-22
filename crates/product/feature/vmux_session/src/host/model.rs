@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::session::RemoteModelState;
 
-use super::state::{ChatRuntime, ChatUiStateProjection, RepublishChatUiState};
+use super::state::{ChatRuntime, ChatUiStateProjection, ChatUiStateWriting, RepublishChatUiState};
 #[cfg(all(test, host))]
 use crate::event::SlashCommand;
 use crate::event::{ModeState, ModelOptionEntry, ModelState, SlashCommandEntry, SlashCommands};
@@ -37,16 +37,18 @@ pub struct Picker(pub ModelState);
 #[derive(Component, Default)]
 pub(super) struct ModelPickerProjection(pub ModelState);
 
-pub(super) struct ModelPickerProjectionOps<'a>(pub(super) &'a ModelPickerProjection);
+pub(super) trait ModelPickerFiltering {
+    fn filtered(&self, query: &str) -> Vec<ModelOptionEntry>;
+}
 
-impl ModelPickerProjectionOps<'_> {
-    pub(super) fn filtered(&self, query: &str) -> Vec<ModelOptionEntry> {
+impl ModelPickerFiltering for ModelPickerProjection {
+    fn filtered(&self, query: &str) -> Vec<ModelOptionEntry> {
         let query = query.trim().to_lowercase();
         if query.is_empty() {
-            return self.0.0.models.clone();
+            return self.0.models.clone();
         }
         let mut matching = Vec::new();
-        for model in &self.0.0.models {
+        for model in &self.0.models {
             if model.id.to_lowercase().contains(&query)
                 || model.name.to_lowercase().contains(&query)
                 || model.description.to_lowercase().contains(&query)
@@ -64,13 +66,15 @@ pub(super) struct ModeProjection(pub ModeState);
 #[derive(Component, Default)]
 pub(super) struct SlashCommandProjection(pub SlashCommands);
 
-pub(super) struct SlashCommandProjectionOps<'a>(pub(super) &'a SlashCommandProjection);
+pub(super) trait SlashCommandFiltering {
+    fn filtered(&self, query: &str) -> Vec<SlashCommandEntry>;
+}
 
-impl SlashCommandProjectionOps<'_> {
-    pub(super) fn filtered(&self, query: &str) -> Vec<SlashCommandEntry> {
+impl SlashCommandFiltering for SlashCommandProjection {
+    fn filtered(&self, query: &str) -> Vec<SlashCommandEntry> {
         let query = query.to_lowercase();
         let mut matching = Vec::new();
-        for command in &self.0.0.commands {
+        for command in &self.0.commands {
             if command.command.name().starts_with(&query) {
                 matching.push(command.clone());
             }
@@ -144,7 +148,7 @@ fn emit_picker(
         return;
     };
     if refresh || picker.is_changed() {
-        super::state::ChatUiStateProjectionMut(&mut projection).write(&picker.0);
+        projection.write(&picker.0);
     }
 }
 
@@ -274,17 +278,8 @@ mod tests {
             ..Default::default()
         });
 
-        assert_eq!(
-            ModelPickerProjectionOps(&models).filtered("son")[0].id,
-            "claude-sonnet"
-        );
-        assert_eq!(
-            ModelPickerProjectionOps(&models).filtered("capable")[0].id,
-            "claude-opus"
-        );
-        assert_eq!(
-            ModelPickerProjectionOps(&models).filtered("claude-opus")[0].name,
-            "Opus"
-        );
+        assert_eq!(models.filtered("son")[0].id, "claude-sonnet");
+        assert_eq!(models.filtered("capable")[0].id, "claude-opus");
+        assert_eq!(models.filtered("claude-opus")[0].name, "Opus");
     }
 }

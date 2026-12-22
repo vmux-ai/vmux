@@ -33,8 +33,8 @@ pub use model::{
     ProviderArchiveRequest, ProviderArchiveWriteRequest, ProviderKind, ProviderSessionId,
     ProviderSessionKey, ProviderSessionRestoreRequest, ProviderSessionTombstone, ProviderStage,
     ProviderStageChangeRequest, RenameRequest, Session, SessionDuplicate, SessionMcpScope,
-    SessionMcpScopeMut, SessionMcpScopeOps, SetupPending, SourceUpdatedAt, Stage,
-    StageChangeRequest, StageChangedAt, StageDefinition, StageId,
+    SessionMcpScopeOps, SetupPending, SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt,
+    StageDefinition, StageId,
 };
 #[cfg(host)]
 pub use plan::{
@@ -49,7 +49,7 @@ pub use queue::{
 pub use route::Route;
 pub use run_state::{
     AgentTurnMeta, Authentication, Failure, FailureKind, Preparation, PreparationPhase,
-    RunApproval, RunError, RunState, RunStateOps,
+    RunApproval, RunError, RunState,
 };
 #[cfg(host)]
 pub use runtime::SessionHostPlugin;

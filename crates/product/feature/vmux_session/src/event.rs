@@ -15,7 +15,7 @@ pub use manager::{
     ManagerCategorySelected, ManagerDateFilterAdded, ManagerFilterAdded, ManagerFilterRemoved,
     ManagerModeChanged, ManagerQueryChanged, ManagerSelectionChanged, ManagerSelectionCleared,
     ManagerWithinFilterAdded, ProviderSessionTarget, SessionDirectorySelection,
-    SessionRepositories, SessionRepositoriesOps, SessionRepository, SessionsArchive,
+    SessionRepositories, SessionRepository, SessionRepositoryLookup, SessionsArchive,
     SessionsChooseDirectory, SessionsCleanup, SessionsCompare, SessionsCreate,
     SessionsDescriptionUpdate, SessionsOpen, SessionsRename, SessionsRestoreDeleted,
     SessionsStageChange,
@@ -51,15 +51,17 @@ pub struct ChatViewport {
     pub following: bool,
 }
 
-pub struct ChatViewportOps<'a>(pub &'a ChatViewport);
+pub trait ChatViewportRange {
+    fn item_limit(&self, total: usize) -> usize;
+}
 
-impl ChatViewportOps<'_> {
-    pub fn item_limit(&self, total: usize) -> usize {
-        if self.0.following {
+impl ChatViewportRange for ChatViewport {
+    fn item_limit(&self, total: usize) -> usize {
+        if self.following {
             return CHAT_INITIAL_ITEM_LIMIT as usize;
         }
         total
-            .saturating_sub(self.0.loaded_start as usize)
+            .saturating_sub(self.loaded_start as usize)
             .max(CHAT_INITIAL_ITEM_LIMIT as usize)
     }
 }

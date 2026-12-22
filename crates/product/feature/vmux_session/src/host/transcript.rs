@@ -9,7 +9,7 @@ use super::presentation::ChatPresentation;
 use crate::event::ChatItem;
 use crate::event::{
     CHAT_INITIAL_ITEM_LIMIT, ChatHistoryMoreRequest, ChatSnapshot, ChatViewport,
-    ChatViewportChanged, PendingApproval, QueuedPromptSnapshot,
+    ChatViewportChanged, ChatViewportRange, PendingApproval, QueuedPromptSnapshot,
 };
 #[cfg(test)]
 use crate::host::{ChatHistoryResult, ChatTranscriptProjection};
@@ -338,9 +338,8 @@ impl ChatProjection {
             running,
         )
         .with_event_ids(event_ids);
-        let limit = viewport.map_or(CHAT_INITIAL_ITEM_LIMIT as usize, |viewport| {
-            crate::event::ChatViewportOps(viewport).item_limit(messages.item_count())
-        });
+        let count = messages.item_count();
+        let limit = viewport.map_or(CHAT_INITIAL_ITEM_LIMIT as usize, |v| v.item_limit(count));
         let page = messages.tail_with_prompt(limit);
         let error = if matches!(state, RunState::Errored) {
             run_error.map(|error| error.0.clone()).unwrap_or_default()
@@ -367,7 +366,7 @@ impl ChatProjection {
                 .unwrap_or(u32::MAX)
         });
         let mut snapshot = ChatSnapshot {
-            status: crate::RunStateOps(state).status().to_string(),
+            status: state.as_ref().to_string(),
             error,
             approval,
             agent_id: agent_id.0.clone(),

@@ -12,7 +12,7 @@ use vmux_ecs::page::ActiveTaskProjection;
 use vmux_ecs::{Description, EntityTarget, PageIdentity};
 use vmux_session::{AgentConversationTitle, Session, SessionId};
 #[cfg(host)]
-use vmux_session::{RunState, RunStateOps, Stage, StageDefinition, StageId};
+use vmux_session::{RunState, Stage, StageDefinition, StageId};
 
 #[cfg(test)]
 use vmux_api::ProcessId;
@@ -37,9 +37,9 @@ pub use agent::{PendingAgentChoice, USER_CHOICE_REQUESTED};
 pub use projections::{
     ChatAttachmentProjection, ChatBranchesProjection, ChatBranchesProjectionMut,
     ChatComposerContext, ChatHistoryQuery, ChatHistoryResult, ChatMediaProjection,
-    ChatResumeProjection, ChatResumeProjectionMut, ChatSnapshotProjection, ChatSynced,
-    ChatTranscriptProjection, ChatTranscriptProjectionMut, ChatTranscriptProjectionOps,
-    SessionView, SessionViews, TranscriptPage, TranscriptTail,
+    ChatResumeProjection, ChatResumeQuerying, ChatSnapshotProjection, ChatSynced,
+    ChatTranscriptHistory, ChatTranscriptProjection, SessionView, SessionViews, TranscriptPage,
+    TranscriptTail,
 };
 #[cfg(host)]
 use start::StartPlugin;
@@ -78,33 +78,39 @@ impl Plugin for ChatHostPlugin {
     }
 }
 
-impl ChatTranscriptProjectionMut<'_> {
-    pub fn replace_tail(&mut self, tail: TranscriptTail) -> bool {
-        self.0.tail.clone_from(&tail.items);
-        self.0.tail_start = tail.start;
-        self.0.state.generation = self.0.state.generation.wrapping_add(1).max(1);
-        self.0.state.request_id = 0;
-        self.0.state.prepend_revision = 0;
-        self.0.state.items = tail.items;
-        self.0.state.loaded_start = tail.start;
-        self.0.state.total = tail.total;
-        self.0.state.loading = false;
+pub trait ChatTranscriptTailMerging {
+    fn replace_tail(&mut self, tail: TranscriptTail) -> bool;
+
+    fn merge_tail(&mut self, tail: TranscriptTail) -> bool;
+}
+
+impl ChatTranscriptTailMerging for ChatTranscriptProjection {
+    fn replace_tail(&mut self, tail: TranscriptTail) -> bool {
+        self.tail.clone_from(&tail.items);
+        self.tail_start = tail.start;
+        self.state.generation = self.state.generation.wrapping_add(1).max(1);
+        self.state.request_id = 0;
+        self.state.prepend_revision = 0;
+        self.state.items = tail.items;
+        self.state.loaded_start = tail.start;
+        self.state.total = tail.total;
+        self.state.loading = false;
         self.refresh_activity();
         true
     }
 
-    pub fn merge_tail(&mut self, tail: TranscriptTail) -> bool {
-        if self.0.state.generation != 0
-            && self.0.tail_start == tail.start
-            && self.0.tail == tail.items
-            && self.0.state.total == tail.total
+    fn merge_tail(&mut self, tail: TranscriptTail) -> bool {
+        if self.state.generation != 0
+            && self.tail_start == tail.start
+            && self.tail == tail.items
+            && self.state.total == tail.total
         {
             return false;
         }
-        let initialized = self.0.state.generation != 0;
-        if initialized && tail.total > self.0.state.total {
+        let initialized = self.state.generation != 0;
+        if initialized && tail.total > self.state.total {
             let mut positions = std::collections::HashMap::new();
-            for (position, item) in self.0.state.items.iter().enumerate() {
+            for (position, item) in self.state.items.iter().enumerate() {
                 for id in item.identity_keys() {
                     positions.entry(id).or_insert(position as u32);
                 }
@@ -113,9 +119,9 @@ impl ChatTranscriptProjectionMut<'_> {
             for (position, item) in tail.items.iter().enumerate() {
                 for id in item.identity_keys() {
                     if let Some(previous) = positions.get(&id) {
-                        let old = self.0.state.loaded_start.saturating_add(*previous);
+                        let old = self.state.loaded_start.saturating_add(*previous);
                         let new = tail.start.saturating_add(position as u32);
-                        if new > old && new - old <= tail.total - self.0.state.total {
+                        if new > old && new - old <= tail.total - self.state.total {
                             shift = Some(new - old);
                         }
                         break;
@@ -126,33 +132,33 @@ impl ChatTranscriptProjectionMut<'_> {
                 }
             }
             if let Some(shift) = shift {
-                self.0.state.loaded_start = self.0.state.loaded_start.saturating_add(shift);
-                self.0.state.request_id = self.0.state.request_id.wrapping_add(1);
-                self.0.state.loading = false;
+                self.state.loaded_start = self.state.loaded_start.saturating_add(shift);
+                self.state.request_id = self.state.request_id.wrapping_add(1);
+                self.state.loading = false;
             }
         }
         let compatible = initialized
-            && tail.total >= self.0.state.total
-            && self.0.state.loaded_start <= tail.start
-            && tail.start.saturating_sub(self.0.state.loaded_start) as usize
-                <= self.0.state.items.len();
-        self.0.tail.clone_from(&tail.items);
-        self.0.tail_start = tail.start;
+            && tail.total >= self.state.total
+            && self.state.loaded_start <= tail.start
+            && tail.start.saturating_sub(self.state.loaded_start) as usize
+                <= self.state.items.len();
+        self.tail.clone_from(&tail.items);
+        self.tail_start = tail.start;
         if compatible {
-            let keep = tail.start.saturating_sub(self.0.state.loaded_start) as usize;
-            self.0.state.items.truncate(keep);
-            self.0.state.items.extend(tail.items);
+            let keep = tail.start.saturating_sub(self.state.loaded_start) as usize;
+            self.state.items.truncate(keep);
+            self.state.items.extend(tail.items);
         } else {
-            self.0.state.generation = self.0.state.generation.wrapping_add(1).max(1);
-            self.0.state.request_id = 0;
-            self.0.state.prepend_revision = 0;
-            self.0.state.items = tail.items;
-            self.0.state.loaded_start = tail.start;
-            self.0.state.loading = false;
+            self.state.generation = self.state.generation.wrapping_add(1).max(1);
+            self.state.request_id = 0;
+            self.state.prepend_revision = 0;
+            self.state.items = tail.items;
+            self.state.loaded_start = tail.start;
+            self.state.loading = false;
         }
-        self.0.state.total = tail.total;
-        if self.0.state.loaded_start == 0 {
-            self.0.state.loading = false;
+        self.state.total = tail.total;
+        if self.state.loaded_start == 0 {
+            self.state.loading = false;
         }
         self.refresh_activity();
         true
@@ -322,10 +328,7 @@ fn project_active_task(
             description: description.0.clone(),
             stage: stage.0.0.clone(),
             stage_name,
-            runtime: runtime
-                .map(|state| RunStateOps(state).status())
-                .unwrap_or("inactive")
-                .to_string(),
+            runtime: runtime.map(AsRef::as_ref).unwrap_or("inactive").to_string(),
         });
         if current != Some(&next) {
             commands.entity(stack).insert(next);

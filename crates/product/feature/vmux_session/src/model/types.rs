@@ -76,16 +76,6 @@ pub struct Stage(pub StageId);
 #[type_path = "vmux_session"]
 pub struct StageChangedAt(pub i64);
 
-#[cfg(host)]
-pub(super) struct StageChangedAtMut<'a>(pub(super) &'a mut StageChangedAt);
-
-#[cfg(host)]
-impl StageChangedAtMut<'_> {
-    pub(super) fn record_transition(self, now: i64) {
-        self.0.0 = now.max(self.0.0.saturating_add(1));
-    }
-}
-
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 #[require(Save)]
@@ -412,31 +402,6 @@ pub struct SessionMcpScopeOps<'a>(pub &'a SessionMcpScope);
 impl SessionMcpScopeOps<'_> {
     pub fn is_enabled(self, id: &str) -> bool {
         !self.0.disabled_servers.iter().any(|entry| entry == id)
-    }
-}
-
-pub struct SessionMcpScopeMut<'a>(pub &'a mut SessionMcpScope);
-
-impl SessionMcpScopeMut<'_> {
-    pub fn toggle(self, id: &str) -> bool {
-        let trimmed = id.trim();
-        if trimmed.is_empty() {
-            return true;
-        }
-        if let Some(pos) = self
-            .0
-            .disabled_servers
-            .iter()
-            .position(|entry| entry == trimmed)
-        {
-            self.0.disabled_servers.remove(pos);
-            true
-        } else {
-            self.0.disabled_servers.push(trimmed.to_string());
-            self.0.disabled_servers.sort();
-            self.0.disabled_servers.dedup();
-            false
-        }
     }
 }
 

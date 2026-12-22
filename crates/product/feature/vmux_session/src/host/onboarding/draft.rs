@@ -64,27 +64,27 @@ impl Default for Draft {
     }
 }
 
-pub(super) struct DraftRecord<'a>(pub(super) &'a mut Draft);
+pub(super) trait OnboardingDraftOps {
+    fn record_reply(&mut self, label_key: &str, value: &str);
 
-impl DraftRecord<'_> {
-    pub(super) fn reply(&mut self, label_key: &str, value: &str) {
-        if self.0.replies.len() == 64 {
-            self.0.replies.remove(0);
+    fn title_text(&self, catalog: &Catalog) -> String;
+}
+
+impl OnboardingDraftOps for Draft {
+    fn record_reply(&mut self, label_key: &str, value: &str) {
+        if self.replies.len() == 64 {
+            self.replies.remove(0);
         }
-        self.0.replies.push(SetupReply {
+        self.replies.push(SetupReply {
             label_key: label_key.to_string(),
             value: value.to_string(),
         });
-        self.0.dirty = true;
+        self.dirty = true;
     }
-}
 
-pub(super) struct DraftTitle<'a>(pub(super) &'a Draft, pub(super) &'a Catalog);
-
-impl DraftTitle<'_> {
-    pub(super) fn text(&self) -> String {
-        match self.1.0.iter().find(|agent| agent.id == self.0.agent_id) {
-            Some(agent) if self.0.setup_started => vmux_ui::i18n::translate_with(
+    fn title_text(&self, catalog: &Catalog) -> String {
+        match catalog.0.iter().find(|agent| agent.id == self.agent_id) {
+            Some(agent) if self.setup_started => vmux_ui::i18n::translate_with(
                 "onboarding-setup-agent",
                 &[(
                     "agent",

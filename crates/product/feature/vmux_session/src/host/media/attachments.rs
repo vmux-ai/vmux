@@ -10,12 +10,14 @@ use vmux_api::command_bar::{
 use vmux_api::prompt_media::{PromptComposerAttachment, PromptMediaOption};
 use vmux_ui::file_icon::FilePath;
 
-use super::super::prompt::ChatPromptFocusRevision;
+use super::super::prompt::{ChatPromptFocusRevision, PromptFocusRevisioning};
 use super::super::session::{
     ChatAttachmentProjection, ChatMediaProjection, ChatSnapshotProjection,
     ChatTranscriptProjection, SessionView,
 };
-use super::hydration::{AttachmentTasks, ChatAttachmentDelivery, ChatAttachmentTask};
+use super::hydration::{
+    AttachmentTasks, ChatAttachmentDelivery, ChatAttachmentHydrating, ChatAttachmentTask,
+};
 use crate as vmux_session;
 use crate::event::{
     ChatAttachPaths, ChatAttachment, ChatAttachments, ChatComposerMedia, ChatRemoveAttachment,
@@ -94,49 +96,60 @@ impl NonSessionAttachmentDelivery<'_, '_> {
     }
 }
 
-pub struct ChatAttachmentProjectionMut<'a>(pub &'a mut ChatAttachmentProjection);
+pub trait ChatAttachmentSelecting {
+    fn merge_selected(&mut self, incoming: &ChatAttachments) -> bool;
 
-impl ChatAttachmentProjectionMut<'_> {
-    pub(super) fn merge_selected(&mut self, incoming: &ChatAttachments) -> bool {
+    fn remove_selected(&mut self, path: &str) -> bool;
+
+    fn clear_selected(&mut self) -> bool;
+
+    fn selected_state(&self) -> ChatAttachments;
+
+    fn start_hydration(&mut self, paths: &[String]) -> Vec<PathBuf>;
+
+    fn finish_hydration(&mut self, requested: &[String], attachments: &[ChatAttachment]) -> bool;
+
+    fn hydrate_selected(&mut self) -> bool;
+}
+
+impl ChatAttachmentSelecting for ChatAttachmentProjection {
+    fn merge_selected(&mut self, incoming: &ChatAttachments) -> bool {
         for attachment in &incoming.attachments {
             if attachment.preview_data_url.is_empty() {
                 continue;
             }
-            self.0.resolved.insert(attachment.path.clone());
-            self.0
-                .previews
+            self.resolved.insert(attachment.path.clone());
+            self.previews
                 .insert(attachment.path.clone(), attachment.clone());
         }
-        let merged = incoming.merge_into(&mut self.0.selected);
+        let merged = incoming.merge_into(&mut self.selected);
         self.hydrate_selected() || merged
     }
 
-    pub(super) fn remove_selected(&mut self, path: &str) -> bool {
-        let previous = self.0.selected.len();
-        self.0.selected.retain(|attachment| attachment.path != path);
-        self.0.selected.len() != previous
+    fn remove_selected(&mut self, path: &str) -> bool {
+        let previous = self.selected.len();
+        self.selected.retain(|attachment| attachment.path != path);
+        self.selected.len() != previous
     }
 
-    pub fn clear_selected(&mut self) -> bool {
-        if self.0.selected.is_empty() {
+    fn clear_selected(&mut self) -> bool {
+        if self.selected.is_empty() {
             return false;
         }
-        self.0.selected.clear();
+        self.selected.clear();
         true
     }
 
-    pub fn state(&self) -> ChatAttachments {
+    fn selected_state(&self) -> ChatAttachments {
         ChatAttachments {
-            attachments: self.0.selected.clone(),
+            attachments: self.selected.clone(),
         }
     }
 
-    pub(super) fn start_hydration(&mut self, paths: &[String]) -> Vec<PathBuf> {
+    fn start_hydration(&mut self, paths: &[String]) -> Vec<PathBuf> {
         let mut started = Vec::new();
         for path in paths {
-            if path.is_empty()
-                || self.0.resolved.contains(path)
-                || !self.0.pending.insert(path.clone())
+            if path.is_empty() || self.resolved.contains(path) || !self.pending.insert(path.clone())
             {
                 continue;
             }
@@ -145,27 +158,22 @@ impl ChatAttachmentProjectionMut<'_> {
         started
     }
 
-    pub(super) fn finish_hydration(
-        &mut self,
-        requested: &[String],
-        attachments: &[ChatAttachment],
-    ) -> bool {
+    fn finish_hydration(&mut self, requested: &[String], attachments: &[ChatAttachment]) -> bool {
         for path in requested {
-            self.0.pending.remove(path);
-            self.0.resolved.insert(path.clone());
+            self.pending.remove(path);
+            self.resolved.insert(path.clone());
         }
         for attachment in attachments {
-            self.0
-                .previews
+            self.previews
                 .insert(attachment.path.clone(), attachment.clone());
         }
         self.hydrate_selected()
     }
 
     fn hydrate_selected(&mut self) -> bool {
-        let previews = &self.0.previews;
+        let previews = &self.previews;
         let mut changed = false;
-        for attachment in &mut self.0.selected {
+        for attachment in &mut self.selected {
             let Some(preview) = previews.get(&attachment.path) else {
                 continue;
             };
@@ -205,7 +213,7 @@ fn hydrate(
     let Ok(mut projection) = projections.get_mut(request.webview) else {
         return;
     };
-    let paths = ChatAttachmentProjectionMut(&mut projection).start_hydration(&request.paths);
+    let paths = projection.start_hydration(&request.paths);
     tasks.spawn(request.webview, ChatAttachmentDelivery::Hydrated, paths);
 }
 
@@ -221,20 +229,19 @@ fn remove(
     let Ok((mut projection, mut focus)) = projections.get_mut(webview) else {
         return;
     };
-    if !ChatAttachmentProjectionMut(&mut projection).remove_selected(&trigger.event().payload.path)
-    {
+    if !projection.remove_selected(&trigger.event().payload.path) {
         return;
     }
     commands.trigger(
         vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
             webview,
-            &ChatAttachmentProjectionMut(&mut projection).state(),
+            &projection.selected_state(),
         ),
     );
     commands.trigger(
         vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
             webview,
-            &super::super::prompt::ChatPromptFocusRevisionMut(&mut focus).next(),
+            &focus.next_effect(),
         ),
     );
 }
@@ -303,36 +310,31 @@ fn drain(
             match pending.delivery {
                 ChatAttachmentDelivery::Selected => {
                     let incoming = ChatAttachments { attachments };
-                    if ChatAttachmentProjectionMut(&mut projection).merge_selected(&incoming) {
+                    if projection.merge_selected(&incoming) {
                         delivery.tasks.commands.trigger(vmux_ecs::UiStateWrite::<
                             vmux_session::state::ChatUiState,
                         >::from_event(
                             pending.webview,
-                            &ChatAttachmentProjectionMut(&mut projection).state(),
+                            &projection.selected_state(),
                         ));
                         delivery.tasks.commands.trigger(vmux_ecs::UiStateWrite::<
                             vmux_session::state::ChatUiState,
                         >::from_event(
-                            pending.webview,
-                            &super::super::prompt::ChatPromptFocusRevisionMut(&mut focus).next(),
+                            pending.webview, &focus.next_effect()
                         ));
                     }
                 }
                 ChatAttachmentDelivery::Hydrated => {
-                    let selected_changed = ChatAttachmentProjectionMut(&mut projection)
-                        .finish_hydration(&pending.paths, &attachments);
-                    let transcript_changed =
-                        super::hydration::ChatAttachmentProjectionOps(&projection)
-                            .hydrate_transcript(&mut transcript.state);
-                    let snapshot_changed =
-                        super::hydration::ChatAttachmentProjectionOps(&projection)
-                            .hydrate_snapshot(&mut snapshot.0);
+                    let selected_changed =
+                        projection.finish_hydration(&pending.paths, &attachments);
+                    let transcript_changed = projection.hydrate_transcript(&mut transcript.state);
+                    let snapshot_changed = projection.hydrate_snapshot(&mut snapshot.0);
                     if selected_changed {
                         delivery.tasks.commands.trigger(vmux_ecs::UiStateWrite::<
                             vmux_session::state::ChatUiState,
                         >::from_event(
                             pending.webview,
-                            &ChatAttachmentProjectionMut(&mut projection).state(),
+                            &projection.selected_state(),
                         ));
                     }
                     if transcript_changed {
@@ -351,8 +353,7 @@ fn drain(
                     }
                 }
             }
-            let paths = super::hydration::ChatAttachmentProjectionOps(&projection)
-                .hydration_paths(&transcript.state, &snapshot.0);
+            let paths = projection.hydration_paths(&transcript.state, &snapshot.0);
             if !paths.is_empty() {
                 delivery
                     .tasks

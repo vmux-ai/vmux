@@ -44,23 +44,28 @@ pub struct EventIdentity {
 #[type_path = "vmux_session"]
 pub struct MessageContent(pub Message);
 
-pub(crate) struct MessageContentOps<'a>(pub(crate) &'a MessageContent);
+pub(super) trait MessageSlots {
+    fn slots(&self) -> Vec<Option<usize>>;
+}
 
-impl MessageContentOps<'_> {
-    pub(super) fn slots(message: &Message) -> Vec<Option<usize>> {
-        match message {
+impl MessageSlots for Message {
+    fn slots(&self) -> Vec<Option<usize>> {
+        match self {
             Message::Assistant { blocks } => (0..blocks.len()).map(Some).collect(),
             _ => vec![None],
         }
     }
+}
 
-    pub(super) fn same_unit(
-        &self,
-        target: Option<usize>,
-        message: &Message,
-        source: Option<usize>,
-    ) -> bool {
-        match (&self.0.0, target, message, source) {
+pub(super) trait MessageContentUnits {
+    fn same_unit(&self, target: Option<usize>, message: &Message, source: Option<usize>) -> bool;
+
+    fn replace_unit(&mut self, target: Option<usize>, message: &Message, source: Option<usize>);
+}
+
+impl MessageContentUnits for MessageContent {
+    fn same_unit(&self, target: Option<usize>, message: &Message, source: Option<usize>) -> bool {
+        match (&self.0, target, message, source) {
             (
                 Message::Assistant { blocks: current },
                 Some(target),
@@ -103,25 +108,16 @@ impl MessageContentOps<'_> {
                 };
                 left == right
             }
-            (_, None, _, None) => Versions::same(&self.0.0, message),
+            (_, None, _, None) => Versions::same(&self.0, message),
             _ => false,
         }
     }
-}
 
-pub(crate) struct MessageContentMut<'a>(pub(crate) &'a mut MessageContent);
-
-impl MessageContentMut<'_> {
-    pub(super) fn replace_unit(
-        &mut self,
-        target: Option<usize>,
-        message: &Message,
-        source: Option<usize>,
-    ) {
-        if MessageContentOps(self.0).same_unit(target, message, source) {
+    fn replace_unit(&mut self, target: Option<usize>, message: &Message, source: Option<usize>) {
+        if self.same_unit(target, message, source) {
             return;
         }
-        match (&mut self.0.0, target, message, source) {
+        match (&mut self.0, target, message, source) {
             (
                 Message::Assistant { blocks: current },
                 Some(target),
@@ -205,40 +201,16 @@ pub(crate) struct FileHistory {
     pub(super) generation: u64,
 }
 
-pub(crate) struct FileHistoryOps<'a>(pub(crate) &'a FileHistory);
-
-impl FileHistoryOps<'_> {
-    pub(crate) fn facts(&self) -> FileFacts {
-        FileFacts {
+impl From<&FileHistory> for FileFacts {
+    fn from(history: &FileHistory) -> Self {
+        Self {
             before: None,
-            identity: self.0.identity.clone(),
-            prefix: self.0.prefix.clone(),
-            length: self.0.length,
-            cursor: self.0.cursor,
+            identity: history.identity.clone(),
+            prefix: history.prefix.clone(),
+            length: history.length,
+            cursor: history.cursor,
             positions: Vec::new(),
         }
-    }
-
-    fn next(&self, facts: &FileFacts) -> Option<FileHistory> {
-        let retained = self.0.identity == facts.identity
-            && facts.length >= self.0.length
-            && facts.prefix.starts_with(&self.0.prefix);
-        let generation = if retained {
-            self.0.generation
-        } else {
-            self.0.generation.checked_add(1)?
-        };
-        Some(FileHistory {
-            identity: facts.identity.clone(),
-            prefix: facts.prefix.clone(),
-            length: facts.length,
-            cursor: if retained {
-                self.0.cursor.max(facts.cursor)
-            } else {
-                facts.cursor
-            },
-            generation,
-        })
     }
 }
 
@@ -269,7 +241,28 @@ impl FileSources<'_, '_> {
                 && kind == &read.source.kind
                 && provider == &read.source.id
             {
-                return Some((Some(entity), FileHistoryOps(history).next(facts)?));
+                let retained = history.identity == facts.identity
+                    && facts.length >= history.length
+                    && facts.prefix.starts_with(&history.prefix);
+                let generation = if retained {
+                    history.generation
+                } else {
+                    history.generation.checked_add(1)?
+                };
+                return Some((
+                    Some(entity),
+                    FileHistory {
+                        identity: facts.identity.clone(),
+                        prefix: facts.prefix.clone(),
+                        length: facts.length,
+                        cursor: if retained {
+                            history.cursor.max(facts.cursor)
+                        } else {
+                            facts.cursor
+                        },
+                        generation,
+                    },
+                ));
             }
         }
         Some((
@@ -413,13 +406,15 @@ impl EventIdentity {
     }
 }
 
-pub(crate) struct EventIdentityOps<'a>(pub(crate) &'a EventIdentity);
+pub(crate) trait EventOrdering {
+    fn order(&self, history: Option<&Order>) -> (bool, u64);
+}
 
-impl EventIdentityOps<'_> {
-    pub(crate) fn order(&self, history: Option<&Order>) -> (bool, u64) {
+impl EventOrdering for EventIdentity {
+    fn order(&self, history: Option<&Order>) -> (bool, u64) {
         match history {
             Some(order) => (false, u64::from(order.0)),
-            None => (true, self.0.sequence),
+            None => (true, self.sequence),
         }
     }
 }

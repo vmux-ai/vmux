@@ -293,9 +293,7 @@ impl CatalogSources<'_, '_> {
                 agent_color: profile
                     .map(|profile| profile.avatar.color.clone())
                     .unwrap_or_default(),
-                runtime: runtime
-                    .map_or("inactive", |state| crate::RunStateOps(state).status())
-                    .into(),
+                runtime: runtime.map_or("inactive", AsRef::as_ref).into(),
                 conversation_title: conversation.title,
                 last_prompt: conversation.last_prompt,
                 last_message: conversation.last_message,
