@@ -645,6 +645,7 @@ fn explicit_global_inputs_require_full_validation() {
         "Cargo.lock",
         "tool-versions.env",
         "Cargo.toml",
+        "vmux.toml",
         ".cargo/config.toml",
         "rust-toolchain.toml",
         ".github/workflows/ci.yml",
