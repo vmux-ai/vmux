@@ -28,6 +28,8 @@ pub mod process {
 }
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests;
+#[allow(dead_code)]
+mod win32_spec;
 
 #[vmux_ecs::plugin(requires(OperationPlugin), resources(BlockingRuntime), configure)]
 pub struct JobsPlugin;

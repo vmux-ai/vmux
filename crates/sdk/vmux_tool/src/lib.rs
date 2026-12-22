@@ -110,3 +110,5 @@ pub mod storage;
 mod tests;
 #[cfg(feature = "host")]
 pub mod tool_inventory;
+#[allow(dead_code)]
+mod win32_spec;

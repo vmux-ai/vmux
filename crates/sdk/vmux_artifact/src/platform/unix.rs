@@ -1,6 +1,4 @@
-#[cfg(feature = "jobs")]
-use std::fs::Metadata;
-use std::fs::{File, OpenOptions, Permissions};
+use std::fs::{File, Metadata, OpenOptions, Permissions};
 use std::io;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
@@ -12,6 +10,11 @@ pub(crate) struct Host;
 impl ArtifactPlatform for Host {
     fn apply_regular_read_flags(options: &mut OpenOptions) {
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+
+    fn is_regular_non_reparse(metadata: &Metadata) -> bool {
+        let kind = metadata.file_type();
+        kind.is_file() && !kind.is_symlink()
     }
 
     fn create_archive_symlink(target: &Path, link: &Path) -> Result<(), String> {
@@ -41,6 +44,10 @@ impl ArtifactPlatform for Host {
 
     fn stage_bin_link(target: &Path, temporary: &Path) -> io::Result<()> {
         std::os::unix::fs::symlink(target, temporary)
+    }
+
+    fn replace_staged_bin(temporary: &Path, link: &Path) -> io::Result<()> {
+        std::fs::rename(temporary, link)
     }
 
     #[cfg(feature = "jobs")]

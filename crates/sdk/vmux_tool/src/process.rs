@@ -1,8 +1,10 @@
-use std::process::{Command, Output};
+use std::process::Output;
 use std::time::Duration;
 
-use vmux_job::process::{BoundedOutput, BoundedProcess, BoundedProcessOptions};
+use vmux_job::process::{BoundedProcess, BoundedProcessOptions};
 use vmux_path::Executable;
+
+use crate::platform::{Host, ToolPlatform};
 
 #[derive(Clone)]
 pub struct Execute {
@@ -23,12 +25,11 @@ impl vmux_job::Job for Execute {
         if vmux_job::BlockingCancellation::canceled() {
             return Err("process execution canceled".into());
         }
-        let Some(program) = Executable::find(&self.program) else {
+        let Some(program) = Host::resolve_executable(&self.program) else {
             return Ok(None);
         };
-        let mut command = Command::new(program.as_path());
+        let mut command = Host::prepare_command(&program, &self.arguments);
         command
-            .args(self.arguments)
             .envs(self.environment)
             .env("PATH", Executable::path_env());
         let options =
@@ -36,7 +37,7 @@ impl vmux_job::Job for Execute {
                 .with_grace(Duration::ZERO)
                 .with_drain_timeout(Duration::from_millis(250));
         BoundedProcess::run(command, options, vmux_job::BlockingCancellation::canceled)
-            .map(BoundedOutput::into_std_output)
+            .map(Output::from)
             .map(|output| Some(ProcessOutput(output)))
             .map_err(|error| error.to_string())
     }

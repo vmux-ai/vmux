@@ -79,31 +79,24 @@ impl PackageStore {
 
     pub fn read_receipt(&self, name: &PackageName) -> Option<Receipt> {
         let path = self.receipt_path(name);
-        let pre_meta = std::fs::symlink_metadata(&path).ok()?;
-        if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
-            return None;
-        }
+        Host::is_regular_non_reparse(&std::fs::symlink_metadata(&path).ok()?).then_some(())?;
         let mut options = OpenOptions::new();
-        options.read(true);
-        Host::apply_regular_read_flags(&mut options);
+        Host::apply_regular_read_flags(options.read(true));
         let file = options.open(&path).ok()?;
-        if !file.metadata().ok()?.file_type().is_file() {
-            return None;
-        }
+        Host::is_regular_non_reparse(&file.metadata().ok()?).then_some(())?;
         let mut bytes = Vec::new();
         file.take(Self::RECEIPT_MAX_BYTES + 1)
             .read_to_end(&mut bytes)
             .ok()?;
-        if bytes.len() as u64 > Self::RECEIPT_MAX_BYTES {
-            return None;
-        }
-        let receipt: Receipt = serde_json::from_slice(&bytes).ok()?;
-        (receipt.name == *name).then_some(receipt)
+        (bytes.len() as u64 <= Self::RECEIPT_MAX_BYTES).then_some(())?;
+        serde_json::from_slice::<Receipt>(&bytes)
+            .ok()
+            .filter(|receipt| receipt.name == *name)
     }
 
     pub fn is_installed(&self, name: &PackageName) -> bool {
         std::fs::symlink_metadata(self.receipt_path(name))
-            .is_ok_and(|meta| meta.file_type().is_file())
+            .is_ok_and(|meta| Host::is_regular_non_reparse(&meta))
     }
 
     pub fn link_bin(
@@ -131,7 +124,7 @@ impl PackageStore {
         ));
         let _ = std::fs::remove_file(&temporary);
         Host::stage_bin_link(&target, &temporary)?;
-        if let Err(error) = std::fs::rename(&temporary, link) {
+        if let Err(error) = Host::replace_staged_bin(&temporary, &link) {
             let _ = std::fs::remove_file(&temporary);
             return Err(error);
         }

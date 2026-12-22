@@ -149,19 +149,15 @@ impl ArchiveKind {
 
     fn open_regular_file(path: &Path) -> Result<std::fs::File, String> {
         let pre_meta = std::fs::symlink_metadata(path).map_err(|error| error.to_string())?;
-        if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
+        if !Host::is_regular_non_reparse(&pre_meta) {
             return Err("archive input must be a regular file".to_string());
         }
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
         Host::apply_regular_read_flags(&mut options);
         let file = options.open(path).map_err(|error| error.to_string())?;
-        if !file
-            .metadata()
-            .map_err(|error| error.to_string())?
-            .file_type()
-            .is_file()
-        {
+        let opened_meta = file.metadata().map_err(|error| error.to_string())?;
+        if !Host::is_regular_non_reparse(&opened_meta) {
             return Err("archive input must be a regular file".to_string());
         }
         Ok(file)

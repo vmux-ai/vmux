@@ -2,8 +2,9 @@ use std::ffi::OsStr;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, target_os = "windows")))]
 pub(crate) use fallback::Host;
 #[cfg(target_os = "linux")]
 pub(crate) use linux::Host;
@@ -11,8 +12,10 @@ pub(crate) use linux::Host;
 pub(crate) use macos::Host;
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
 pub(crate) use unix::Host;
+#[cfg(target_os = "windows")]
+pub(crate) use windows::Host;
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, target_os = "windows")))]
 mod fallback;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -20,6 +23,8 @@ mod linux;
 mod macos;
 #[cfg(unix)]
 mod unix;
+#[cfg(target_os = "windows")]
+mod windows;
 
 pub(crate) trait ToolPlatform {
     fn apply_nonblock(options: &mut OpenOptions);
@@ -54,6 +59,16 @@ pub(crate) trait ToolPlatform {
     fn same_file(left: &File, right: &File) -> io::Result<bool>;
 
     fn symlink_at(dir: &File, source: &Path, name: &OsStr) -> io::Result<()>;
+
+    fn resolve_executable(program: &str) -> Option<PathBuf> {
+        vmux_path::Executable::find(program).map(vmux_path::Executable::into_path)
+    }
+
+    fn prepare_command(program: &Path, arguments: &[String]) -> Command {
+        let mut command = Command::new(program);
+        command.args(arguments);
+        command
+    }
 
     fn resolve_scoped_source(source: &Path, root: &Path) -> Result<PathBuf, String> {
         let mut candidate = source.to_path_buf();
