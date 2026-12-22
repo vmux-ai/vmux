@@ -7,6 +7,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 #[cfg(feature = "desktop")]
 use bevy_app::App;
@@ -17,6 +18,16 @@ use crate::core::repository::GitError;
 pub(crate) struct Host;
 
 impl GitPlatform for Host {
+    fn configure_command(_command: &mut Command) {}
+
+    fn git_executable() -> OsString {
+        OsString::from("git")
+    }
+
+    fn gh_executable() -> OsString {
+        OsString::from("gh")
+    }
+
     fn metadata_identity(metadata: &Metadata) -> (u64, u64) {
         (metadata.dev(), metadata.ino())
     }

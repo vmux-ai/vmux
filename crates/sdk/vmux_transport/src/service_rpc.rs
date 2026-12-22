@@ -118,7 +118,7 @@ impl ServiceRpc {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::platform::{Host, TransportPlatform};

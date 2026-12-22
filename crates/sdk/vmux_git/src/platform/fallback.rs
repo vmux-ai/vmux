@@ -3,6 +3,7 @@ use std::fs::{File, Metadata, OpenOptions};
 #[cfg(feature = "host")]
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::UNIX_EPOCH;
 
 #[cfg(feature = "desktop")]
@@ -14,6 +15,16 @@ use crate::core::repository::GitError;
 pub(crate) struct Host;
 
 impl GitPlatform for Host {
+    fn configure_command(_command: &mut Command) {}
+
+    fn git_executable() -> OsString {
+        OsString::from("git")
+    }
+
+    fn gh_executable() -> OsString {
+        OsString::from("gh")
+    }
+
     fn metadata_identity(_metadata: &Metadata) -> (u64, u64) {
         (0, 0)
     }

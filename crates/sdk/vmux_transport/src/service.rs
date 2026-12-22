@@ -11,7 +11,7 @@ use vmux_profile::ServicePaths;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::framing::LengthPrefixed;
-use crate::platform::{Host, TransportPlatform};
+use crate::platform::{Host, LocalReadHalf, LocalWriteHalf, TransportPlatform};
 use crate::service_peer::LocalPeer;
 pub use crate::service_rpc::ServiceRpc;
 
@@ -94,8 +94,8 @@ pub trait RemoteOperationStore: Send + Sync {
 
 pub struct ServiceConnection {
     peer: LocalPeer,
-    reader: Mutex<BufReader<tokio::net::unix::OwnedReadHalf>>,
-    writer: Mutex<tokio::net::unix::OwnedWriteHalf>,
+    reader: Mutex<BufReader<LocalReadHalf>>,
+    writer: Mutex<LocalWriteHalf>,
 }
 
 impl ServiceConnection {
@@ -152,8 +152,8 @@ impl ServiceConnection {
     #[cfg(test)]
     pub(crate) fn from_parts(
         peer: LocalPeer,
-        reader: tokio::net::unix::OwnedReadHalf,
-        writer: tokio::net::unix::OwnedWriteHalf,
+        reader: LocalReadHalf,
+        writer: LocalWriteHalf,
     ) -> Self {
         Self {
             peer,
@@ -173,7 +173,7 @@ impl ServiceConnection {
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 mod peer_tests {
     use super::*;
     use crate::service_peer::CodeRequirement;
@@ -184,6 +184,7 @@ mod peer_tests {
             std::env::temp_dir().join(format!("vmx235-checked-peer-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("service.sock");
+        let _ = std::fs::remove_file(&path);
         let listener = tokio::net::UnixListener::bind(&path).unwrap();
         let expected = CodeRequirement::for_binary(&std::env::current_exe().unwrap()).unwrap();
         let (release, held) = tokio::sync::oneshot::channel();
@@ -201,7 +202,12 @@ mod peer_tests {
         server.await.unwrap();
         std::fs::remove_file(&path).unwrap();
         let listener = tokio::net::UnixListener::bind(&path).unwrap();
-        let foreign = CodeRequirement::for_binary(std::path::Path::new("/bin/ls")).unwrap();
+        let foreign_path = if cfg!(target_os = "macos") {
+            "/bin/ls"
+        } else {
+            "/bin/sh"
+        };
+        let foreign = CodeRequirement::for_binary(std::path::Path::new(foreign_path)).unwrap();
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;

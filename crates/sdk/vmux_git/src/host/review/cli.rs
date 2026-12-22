@@ -5,6 +5,8 @@ use std::time::Duration;
 use vmux_job::blocking::BlockingCancellation;
 use vmux_job::process::{BoundedProcess, BoundedProcessOptions, ProcessError};
 
+use crate::platform::{GitPlatform, Host};
+
 pub(super) struct GitHubCli(pub(super) PathBuf);
 
 impl GitHubCli {
@@ -41,7 +43,8 @@ impl GitHubCli {
     }
 
     fn base_command(&self) -> Command {
-        let mut command = Command::new("gh");
+        let mut command = Command::new(Host::gh_executable());
+        Host::configure_command(&mut command);
         command
             .current_dir(&self.0)
             .env("GH_PROMPT_DISABLED", "1")
