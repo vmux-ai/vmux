@@ -2,8 +2,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use bevy::prelude::App;
-
 use super::TerminalPlatform;
 use crate::host::process_sampler::{LocalProcess, ProcSample, ProcessSnapshot};
 
@@ -18,20 +16,6 @@ pub(crate) struct MacProcessSamplerBackend {
 
 impl TerminalPlatform for Host {
     type ProcessSamplerBackend = MacProcessSamplerBackend;
-
-    fn register_terminal_page(app: &mut App) {
-        #[cfg(feature = "ui")]
-        app.add_plugins(crate::ui::TerminalPage::plugin());
-        #[cfg(not(feature = "ui"))]
-        let _ = app;
-    }
-
-    fn register_process_monitor_page(app: &mut App) {
-        #[cfg(feature = "ui")]
-        app.add_plugins(crate::ui::monitor::ProcessMonitorPage::plugin());
-        #[cfg(not(feature = "ui"))]
-        let _ = app;
-    }
 
     fn needs_initial_discovery(backend: &Self::ProcessSamplerBackend) -> bool {
         !backend.discovered

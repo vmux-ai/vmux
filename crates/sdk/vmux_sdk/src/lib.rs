@@ -108,6 +108,8 @@ pub mod __private {
 }
 
 mod groups;
+#[cfg(feature = "jobs")]
+mod platform;
 pub mod prelude;
 #[cfg(any(feature = "ui", feature = "widgets"))]
 pub mod widgets;

@@ -11,6 +11,8 @@ pub use bevy_app::{
     Startup, Update,
 };
 
+#[cfg(feature = "jobs")]
+pub use crate::platform::*;
 #[cfg(feature = "contracts")]
 pub use vmux_api::{
     BinEvent, HostEvent, UiEvent as UiEventContract, UiEventPermissions, UiStateFrame, UiStatePatch,
@@ -47,12 +49,6 @@ pub use vmux_flex::{ComputedNode, FlexPlugin, FlexViewport, LayoutContext, Node,
 pub use vmux_http::WebSession;
 #[cfg(any(feature = "web", feature = "ui-bridge"))]
 pub use vmux_http::{WebPlugin, WebRequest, WebResponder};
-#[cfg(all(feature = "jobs", unix))]
-pub use vmux_job::process::{BoundedOutput, BoundedProcess, BoundedProcessOptions, ProcessError};
-#[cfg(feature = "jobs")]
-pub use vmux_job::{
-    Job, JobOwner, JobOwnership, JobPlugin, JobReady, JobRequest, JobResult, JobSet, JobWake,
-};
 #[cfg(feature = "lsp")]
 pub use vmux_lsp::LspPlugin;
 #[cfg(feature = "menu")]

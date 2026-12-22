@@ -12,7 +12,7 @@ pub(crate) struct Feature;
 
 pub mod event;
 
-#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+#[cfg(feature = "ui")]
 pub mod ui;
 
 #[cfg(feature = "host")]

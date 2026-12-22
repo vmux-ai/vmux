@@ -18,7 +18,7 @@ pub use host::{
     PendingCommandBarReveal, RegisteredPage, WriteCommandBarRequests,
 };
 pub use palette_surface::CommandPaletteSurface;
-#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+#[cfg(feature = "ui")]
 pub use ui::{CommandBarPanel, CommandBarUi, CommandPalette, PaletteProps, ResultRow};
 pub use vmux_macro::command;
 
@@ -35,7 +35,7 @@ extern crate self as vmux_command;
 #[vmux_feature::manifest]
 pub struct Feature;
 
-#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+#[cfg(feature = "ui")]
 mod ui;
 
 mod palette_surface;

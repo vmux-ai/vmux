@@ -19,7 +19,6 @@ mod editor;
 mod entry;
 mod folder;
 mod input;
-#[cfg(target_os = "macos")]
 mod menu;
 mod request;
 mod runtime;
@@ -53,9 +52,7 @@ impl Plugin for BookmarkPlugin {
                 BookmarkRuntimePlugin,
                 crate::store::BookmarkStorePlugin,
                 BookmarkToolPlugin,
+                menu::BookmarkMenuPlugin,
             ));
-
-        #[cfg(target_os = "macos")]
-        app.add_plugins(menu::BookmarkMenuPlugin);
     }
 }

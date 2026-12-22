@@ -1,12 +1,7 @@
 crates/product/app/vmux_desktop/src/lib.rs|4
 crates/product/app/vmux_desktop/src/window_interaction.rs|2
-crates/product/feature/vmux_bookmark/src/host.rs|2
-crates/product/feature/vmux_command/src/lib.rs|2
 crates/product/feature/vmux_container/src/lib.rs|1
 crates/product/feature/vmux_editor/src/lib.rs|1
-crates/product/feature/vmux_gallery/src/catalog.rs|2
-crates/product/feature/vmux_gallery/src/host.rs|1
-crates/product/feature/vmux_gallery/src/lib.rs|5
 crates/product/feature/vmux_input/src/keyboard.rs|1
 crates/product/feature/vmux_input/src/lib.rs|3
 crates/product/feature/vmux_input/src/pointer.rs|6
@@ -18,10 +13,6 @@ crates/product/feature/vmux_service/src/lib.rs|1
 crates/product/feature/vmux_simulator/src/lib.rs|1
 crates/product/feature/vmux_space/src/host/plugin.rs|1
 crates/product/feature/vmux_space/src/lib.rs|1
-crates/product/feature/vmux_start/src/host.rs|1
-crates/product/feature/vmux_start/src/lib.rs|1
-crates/product/feature/vmux_terminal/src/lib.rs|1
-crates/product/feature/vmux_terminal/src/ui.rs|4
 crates/product/vmux_browser/src/lib.rs|4
 crates/product/vmux_browser/src/native_focus.rs|3
 crates/product/vmux_browser/src/page_backend.rs|1
@@ -32,8 +23,5 @@ crates/sdk/vmux_feature/src/registration.rs|3
 crates/sdk/vmux_git/src/lib.rs|1
 crates/sdk/vmux_git/src/ui.rs|16
 crates/sdk/vmux_git/src/ui/state.rs|2
-crates/sdk/vmux_project/src/route.rs|2
-crates/sdk/vmux_runner/src/lib.rs|2
-crates/sdk/vmux_sdk/src/prelude.rs|1
 crates/sdk/vmux_window/src/driver.rs|2
 crates/sdk/vmux_window/src/lib.rs|2

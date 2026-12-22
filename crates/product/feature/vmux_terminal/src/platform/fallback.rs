@@ -1,8 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
-use bevy::prelude::App;
-
 use super::TerminalPlatform;
 use crate::host::process_sampler::{LocalProcess, ProcSample, ProcessSnapshot};
 
@@ -22,10 +20,6 @@ impl Default for FallbackProcessSamplerBackend {
 
 impl TerminalPlatform for Host {
     type ProcessSamplerBackend = FallbackProcessSamplerBackend;
-
-    fn register_terminal_page(_app: &mut App) {}
-
-    fn register_process_monitor_page(_app: &mut App) {}
 
     fn needs_initial_discovery(backend: &Self::ProcessSamplerBackend) -> bool {
         backend.system.processes().is_empty()
