@@ -9,12 +9,11 @@ use web_time::Instant;
 
 pub use components::{
     Operation, OperationAdmitted, OperationBundle, OperationCompleted, OperationError,
-    OperationErrorOps, OperationKind, OperationKindOps, OperationPolicy, OperationRetained,
-    OperationRetry, OperationRetryOps, OperationRetryRequested, OperationRetryWaiting,
-    OperationSet, OperationState, OperationTarget, OperationTargetRevision,
-    OperationTargetRevisionOps, OperationTimeout, TargetedOperations,
+    OperationErrorOps, OperationKind, OperationPolicy, OperationRetained, OperationRetry,
+    OperationRetryRequested, OperationRetryWaiting, OperationSet, OperationState, OperationTarget,
+    OperationTargetRevision, OperationTargetRevisionOps, OperationTimeout, TargetedOperations,
 };
-use components::{OperationStateOps, RetryDeadline, TimeoutDeadline};
+use components::{RetryDeadline, TimeoutDeadline};
 use recovery::OperationRecoveryPlugin;
 
 mod components;
@@ -59,15 +58,6 @@ impl Plugin for OperationPlugin {
 #[derive(Resource, Default)]
 struct Sequence(u64);
 
-struct SequenceMut<'a>(&'a mut Sequence);
-
-impl SequenceMut<'_> {
-    fn next(&mut self) -> Arrival {
-        self.0.0 = self.0.0.saturating_add(1);
-        Arrival(self.0.0)
-    }
-}
-
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Arrival(u64);
 
@@ -107,7 +97,7 @@ impl Supersede<'_, '_> {
         else {
             return;
         };
-        if !OperationStateOps(state).is_live() {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
             return;
         }
         let Ok(members) = self.targets.get(target.entity()) else {
@@ -120,7 +110,12 @@ impl Supersede<'_, '_> {
             let Ok((other_kind, other_state, ..)) = self.entries.get(other) else {
                 continue;
             };
-            if other_kind == kind && OperationStateOps(other_state).is_live() {
+            if other_kind == kind
+                && matches!(
+                    other_state,
+                    OperationState::Pending | OperationState::Running
+                )
+            {
                 commands
                     .entity(other)
                     .try_insert(OperationState::Canceled)
@@ -145,9 +140,8 @@ fn stamp_policy(
     if let Ok((_, _, _, _, arrival)) = supersede.entries.get(entity)
         && arrival.is_none()
     {
-        commands
-            .entity(entity)
-            .try_insert(SequenceMut(&mut sequence).next());
+        sequence.0 = sequence.0.saturating_add(1);
+        commands.entity(entity).try_insert(Arrival(sequence.0));
     }
     supersede.cancel_previous(entity, &mut commands);
 }
@@ -169,7 +163,7 @@ fn detach_target(
     let Ok(mut state) = operations.get_mut(entity) else {
         return;
     };
-    if OperationStateOps(&state).is_live() {
+    if matches!(*state, OperationState::Pending | OperationState::Running) {
         *state = OperationState::Canceled;
     }
     commands.entity(entity).try_remove::<(
@@ -204,11 +198,11 @@ fn enforce_supersede(
                 continue;
             };
             if policy == Some(&OperationPolicy::SupersedePrevious)
-                && OperationStateOps(state).is_live()
+                && matches!(state, OperationState::Pending | OperationState::Running)
             {
                 let rank = (arrival.map_or(0, |value| value.0), entity);
                 latest
-                    .entry(OperationKindOps(kind).as_str())
+                    .entry(kind.as_ref())
                     .and_modify(|current| {
                         if rank > *current {
                             *current = rank;
@@ -225,11 +219,11 @@ fn enforce_supersede(
                 continue;
             };
             if policy != Some(&OperationPolicy::SupersedePrevious)
-                || !OperationStateOps(state).is_live()
+                || !matches!(state, OperationState::Pending | OperationState::Running)
             {
                 continue;
             }
-            if let Some(&(_, winner)) = latest.get(OperationKindOps(kind).as_str())
+            if let Some(&(_, winner)) = latest.get(kind.as_ref())
                 && entity != winner
             {
                 commands
@@ -315,7 +309,7 @@ fn complete(
     let Ok(mut state) = operations.get_mut(event.entity) else {
         return;
     };
-    if !OperationStateOps(&state).is_live() {
+    if !matches!(*state, OperationState::Pending | OperationState::Running) {
         return;
     }
     let mut entity = commands.entity(event.entity);
@@ -347,7 +341,7 @@ fn finish(
     mut commands: Commands,
 ) {
     for (entity, state) in &operations {
-        if OperationStateOps(state).is_live() {
+        if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<OperationExpiresAt>();
         } else {
             let deadline = clock.deadline(OperationExpiry::RETENTION);

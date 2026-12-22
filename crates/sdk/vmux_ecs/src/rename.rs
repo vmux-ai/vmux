@@ -19,15 +19,9 @@ impl Icon {
     }
 }
 
-pub struct IconOps<'a>(pub &'a Icon);
-
-impl<'a> IconOps<'a> {
-    pub fn as_str(&self) -> &'a str {
-        &self.0.0
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.0.is_empty()
+impl AsRef<str> for Icon {
+    fn as_ref(&self) -> &str {
+        &self.0
     }
 }
 

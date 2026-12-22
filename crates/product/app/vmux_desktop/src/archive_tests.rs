@@ -403,7 +403,7 @@ fn refuse(
     };
     if operations
         .get(added.entity)
-        .is_ok_and(|kind| vmux_ecs::OperationKindOps(kind).as_str() == "archive.restore")
+        .is_ok_and(|kind| kind.as_ref() == "archive.restore")
         && let Some(window) = target.0.take()
     {
         commands.entity(window).despawn();

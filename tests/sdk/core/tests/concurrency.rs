@@ -2,7 +2,7 @@ use bevy_app::{App, PostUpdate};
 use bevy_ecs::prelude::*;
 use vmux_app::ecs::{
     AtGeneration, Dirty, DirtyPlugin, DirtySet, Generation, GenerationMut, GenerationOps,
-    GenerationPlugin, GlobalSequence, GlobalSequenceMut, LeaseGranted, LeaseMode, LeasePlugin,
+    GenerationPlugin, GlobalSequence, LeaseGranted, LeaseMode, LeasePlugin,
     LeaseRequest, Operation, OperationState, OperationTarget, SelectRequest, Selected,
     SelectionPlugin, SequenceCounter, SequenceCounterMut, Stale,
 };
@@ -110,18 +110,16 @@ fn sdk_consumer_generation_sequences_and_stale_work_guarding_cancel_outdated_ope
     app.add_plugins(GenerationPlugin::<DocumentEpoch>::default())
         .init_resource::<GlobalSequence<DocumentEpoch>>();
 
-    let first_global = GlobalSequenceMut(
-        &mut app
+    let (first_global, second_global) = {
+        let mut sequence = app
             .world_mut()
-            .resource_mut::<GlobalSequence<DocumentEpoch>>(),
-    )
-    .next();
-    let second_global = GlobalSequenceMut(
-        &mut app
-            .world_mut()
-            .resource_mut::<GlobalSequence<DocumentEpoch>>(),
-    )
-    .next();
+            .resource_mut::<GlobalSequence<DocumentEpoch>>();
+        let first = sequence.next;
+        sequence.next = sequence.next.saturating_add(1);
+        let second = sequence.next;
+        sequence.next = sequence.next.saturating_add(1);
+        (first, second)
+    };
     assert_eq!((first_global, second_global), (0, 1));
 
     let owner = app

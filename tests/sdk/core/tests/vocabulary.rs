@@ -3,11 +3,10 @@ use std::path::Path;
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_app::ecs::{
-    Busy, Collapsed, ContentDigest, ContentDigestOps, Description, Disabled, Failure, FailureOps,
-    FilePath, Icon, IconOps, Loading, Operation, OperationPlugin, OperationState, OperationTarget,
-    Order, OrderPlugin, Pin, PrimitivesPlugin, ProfileId, Progress, Ready, RenamePlugin,
-    RenameRequest, Renamed, ReorderRequest, Reordered, Retired, StatusPlugin, Toggle, TogglePlugin,
-    Toggled, TogglesPlugin,
+    Busy, Collapsed, ContentDigest, Description, Disabled, Failure, FilePath, Icon, Loading,
+    Operation, OperationPlugin, OperationState, OperationTarget, Order, OrderPlugin, Pin,
+    PrimitivesPlugin, ProfileId, Progress, Ready, RenamePlugin, RenameRequest, Renamed,
+    ReorderRequest, Reordered, Retired, StatusPlugin, Toggle, TogglePlugin, Toggled, TogglesPlugin,
 };
 
 #[derive(Component, Default)]
@@ -85,9 +84,7 @@ fn vocabulary_plugins_compose_headlessly_through_vmux_app_ecs() {
         Some("Notes Workspace")
     );
     assert_eq!(
-        app.world()
-            .get::<Icon>(root)
-            .map(|icon| IconOps(icon).as_str()),
+        app.world().get::<Icon>(root).map(AsRef::as_ref),
         Some("folder")
     );
     assert_eq!(
@@ -163,18 +160,12 @@ fn status_hooks_and_resource_addressing_compose_without_host_features() {
     let path = FilePath::resolve(&file);
     let digest = ContentDigest::from_file(&path).unwrap();
     assert_eq!(
-        vmux_ecs::FilePathOps(&path).as_path(),
+        path.as_ref(),
         dir.path().canonicalize().unwrap().join("doc.txt")
     );
-    assert_eq!(
-        vmux_ecs::FilePathOps(&FilePath::lexical("a/./b/../c")).as_path(),
-        Path::new("a/c")
-    );
-    assert!(ContentDigestOps(&digest).matches_bytes(b"vmux"));
-    assert_eq!(
-        ContentDigest::parse(ContentDigestOps(&digest).as_str()).unwrap(),
-        digest
-    );
+    assert_eq!(FilePath::lexical("a/./b/../c").as_ref(), Path::new("a/c"));
+    assert_eq!(digest, ContentDigest::sha256(b"vmux"));
+    assert_eq!(ContentDigest::parse(digest.as_ref()).unwrap(), digest);
 
     let document = app
         .world_mut()
@@ -195,9 +186,7 @@ fn status_hooks_and_resource_addressing_compose_without_host_features() {
     app.world_mut().flush();
     assert!(app.world().get::<Loading>(document).is_none());
     assert_eq!(
-        app.world()
-            .get::<Failure>(document)
-            .map(|failure| FailureOps(failure).message()),
+        app.world().get::<Failure>(document).map(AsRef::as_ref),
         Some("io error")
     );
 

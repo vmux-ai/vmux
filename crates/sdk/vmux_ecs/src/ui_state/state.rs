@@ -1,22 +1,18 @@
 use std::collections::{HashMap, VecDeque};
 use std::marker::PhantomData;
 
-use bevy_ecs::prelude::{Component, Entity, EntityEvent, Resource, World};
-use bevy_ecs::system::Command;
-use rkyv::api::high::HighSerializer;
-use rkyv::ser::allocator::ArenaHandle;
-use rkyv::util::AlignedVec;
-use vmux_api::{UiState as UiStateContract, UiStateFrame};
+use bevy_ecs::prelude::{Component, Entity, EntityEvent, Query, ResMut, Resource, World};
+use bevy_ecs::system::{Command, SystemParam};
+use vmux_api::UiState as UiStateContract;
 
-use crate::ui::{UiEmitEvent, UiEmitJsonEvent, UiEmitReceipt, UiWireFormat};
+use crate::ui::{UiEmitEvent, UiEmitJsonEvent, UiWireFormat};
 
-#[derive(Resource)]
-pub(super) struct UiStateCache<S: UiStateContract> {
+pub(super) struct CacheStore<S> {
     states: HashMap<String, S>,
     order: VecDeque<String>,
 }
 
-impl<S: UiStateContract> Default for UiStateCache<S> {
+impl<S> Default for CacheStore<S> {
     fn default() -> Self {
         Self {
             states: HashMap::new(),
@@ -25,50 +21,45 @@ impl<S: UiStateContract> Default for UiStateCache<S> {
     }
 }
 
-impl<S: UiStateContract> UiStateCache<S> {
+impl<S: UiStateContract> CacheStore<S> {
     const CAPACITY: usize = 8;
-}
 
-pub(super) struct UiStateCacheMut<'a, S: UiStateContract>(pub(super) &'a mut UiStateCache<S>);
-
-impl<S: UiStateContract> UiStateCacheMut<'_, S> {
     pub(super) fn key(metadata: &crate::PageMetadata) -> Option<String> {
         if metadata.url.is_empty() {
             return None;
         }
-        Some(
-            vmux_api::VmuxRoute::canonical(metadata.url.split('#').next().unwrap_or(&metadata.url))
-                .unwrap_or_else(|| {
-                    metadata
-                        .url
-                        .split('#')
-                        .next()
-                        .unwrap_or(&metadata.url)
-                        .trim()
-                        .to_string()
-                }),
-        )
+        let base = metadata.url.split('#').next().unwrap_or(&metadata.url);
+        Some(vmux_api::VmuxRoute::canonical(base).unwrap_or_else(|| base.trim().to_string()))
     }
 
     pub(super) fn get(&mut self, key: &str) -> Option<S> {
-        let state = self.0.states.get(key)?.clone();
+        let state = self.states.get(key)?.clone();
         self.touch(key.to_string());
         Some(state)
     }
 
     pub(super) fn put(&mut self, key: String, state: S) {
-        self.0.states.insert(key.clone(), state);
+        self.states.insert(key.clone(), state);
         self.touch(key);
-        while self.0.order.len() > UiStateCache::<S>::CAPACITY {
-            if let Some(expired) = self.0.order.pop_front() {
-                self.0.states.remove(&expired);
+        while self.order.len() > Self::CAPACITY {
+            if let Some(expired) = self.order.pop_front() {
+                self.states.remove(&expired);
             }
         }
     }
 
     fn touch(&mut self, key: String) {
-        self.0.order.retain(|candidate| candidate != &key);
-        self.0.order.push_back(key);
+        self.order.retain(|candidate| candidate != &key);
+        self.order.push_back(key);
+    }
+}
+
+#[derive(Resource)]
+pub(super) struct UiStateCache<S: UiStateContract>(pub(super) CacheStore<S>);
+
+impl<S: UiStateContract> Default for UiStateCache<S> {
+    fn default() -> Self {
+        Self(CacheStore::default())
     }
 }
 
@@ -79,6 +70,7 @@ pub struct UiState<S: UiStateContract> {
     pub(super) pending: Option<UiEmitEvent>,
     pub(super) pending_json: Option<UiEmitJsonEvent>,
     pub(super) pending_snapshot: bool,
+    pub(super) pending_delivery: bool,
     pub(super) wire: UiWireFormat,
     pub(super) replay: bool,
     pub(super) synced: bool,
@@ -98,6 +90,7 @@ impl<S: UiStateContract> Default for UiState<S> {
             pending: None,
             pending_json: None,
             pending_snapshot: false,
+            pending_delivery: false,
             wire: UiWireFormat::Binary,
             replay: false,
             synced: false,
@@ -123,194 +116,86 @@ impl<'a, S: UiStateContract> UiStateOps<'a, S> {
     }
 }
 
-pub(super) struct UiStateMut<'a, S: UiStateContract>(pub(super) &'a mut UiState<S>);
+#[derive(SystemParam)]
+pub(super) struct UiStateStore<'w, 's, S: UiStateContract> {
+    pub(super) metadata: Query<'w, 's, &'static crate::PageMetadata>,
+    pub(super) updates: Query<'w, 's, &'static mut UiState<S>>,
+    pub(super) cache: ResMut<'w, UiStateCache<S>>,
+}
 
-impl<S: UiStateContract> UiStateMut<'_, S> {
-    pub(super) fn restore(&mut self, state: Option<S>) {
-        self.0.updates.clear();
-        self.0.retained = state;
-        self.0.pending = None;
-        self.0.pending_json = None;
-        self.0.pending_snapshot = false;
-        self.0.replay = true;
-        self.0.synced = false;
-        self.0.navigation_pending = false;
-        self.0.authority = None;
-        self.0.delivery_attempts = 0;
+impl<S: UiStateContract> UiStateStore<'_, '_, S> {
+    pub(super) fn restore(target: &mut UiState<S>, state: Option<S>) {
+        target.updates.clear();
+        target.retained = state;
+        target.pending = None;
+        target.pending_json = None;
+        target.pending_snapshot = false;
+        target.pending_delivery = false;
+        target.replay = true;
+        target.synced = false;
+        target.navigation_pending = false;
+        target.authority = None;
+        target.delivery_attempts = 0;
     }
 
-    pub(super) fn replace(&mut self, key: Option<String>, state: Option<S>) {
-        self.0.key = key;
-        self.restore(state);
+    pub(super) fn replace(target: &mut UiState<S>, key: Option<String>, state: Option<S>) {
+        target.key = key;
+        Self::restore(target, state);
     }
 
-    pub(super) fn bind(&mut self, key: Option<String>, cache: &mut UiStateCache<S>) {
-        if self.0.key == key {
-            if self.0.retained.is_none()
+    pub(super) fn bind(target: &mut UiState<S>, key: Option<String>, cache: &mut CacheStore<S>) {
+        if target.key == key {
+            if target.retained.is_none()
                 && let Some(key) = key.as_deref()
             {
-                self.0.retained = UiStateCacheMut(cache).get(key);
+                target.retained = cache.get(key);
             }
             return;
         }
-        let previous_key = self.0.key.take();
+        let previous_key = target.key.take();
         let mut navigation_seed = None;
         if let Some(previous_key) = previous_key.as_ref() {
-            let pending = std::mem::take(&mut self.0.updates);
+            let pending = std::mem::take(&mut target.updates);
             let retained = if pending.is_empty() {
-                self.0.retained.take()
+                target.retained.take()
             } else {
-                Some(S::from_updates(self.0.retained.take(), pending))
+                Some(S::from_updates(target.retained.take(), pending))
             };
             if let Some(mut retained) = retained {
                 retained.retain();
                 navigation_seed = retained.navigation_seed();
-                UiStateCacheMut(cache).put(previous_key.clone(), retained);
+                cache.put(previous_key.clone(), retained);
             }
         }
-        self.0.key = key;
-        if previous_key.is_some() || self.0.retained.is_none() {
-            self.0.retained = self
-                .0
-                .key
-                .as_deref()
-                .and_then(|key| UiStateCacheMut(cache).get(key));
+        target.key = key;
+        if previous_key.is_some() || target.retained.is_none() {
+            target.retained = target.key.as_deref().and_then(|key| cache.get(key));
         }
-        self.0.navigation_pending = false;
-        if self.0.retained.is_none()
+        target.navigation_pending = false;
+        if target.retained.is_none()
             && let Some(seed) = navigation_seed
         {
-            self.0.navigation_pending = !seed.navigation_ready();
-            self.0.retained = Some(seed);
+            target.navigation_pending = !seed.navigation_ready();
+            target.retained = Some(seed);
         }
-        self.0.pending = None;
-        self.0.pending_json = None;
-        self.0.pending_snapshot = false;
-        self.0.synced = false;
-        self.0.authority = None;
-        self.0.delivery_attempts = 0;
+        target.pending = None;
+        target.pending_json = None;
+        target.pending_snapshot = false;
+        target.pending_delivery = false;
+        target.synced = false;
+        target.authority = None;
+        target.delivery_attempts = 0;
     }
 
     pub(super) fn push(
-        &mut self,
+        target: &mut UiState<S>,
         key: Option<String>,
         update: S::Update,
-        cache: &mut UiStateCache<S>,
+        cache: &mut CacheStore<S>,
     ) {
-        self.bind(key, cache);
-        self.0.updates.push(update);
-        self.0.delivery_attempts = 0;
-    }
-
-    fn finish_delivery(&mut self, authority: (u64, u64, u64), delivered: bool) -> bool {
-        if self.0.authority != Some(authority) {
-            return false;
-        }
-        if delivered {
-            self.0.pending = None;
-            self.0.pending_json = None;
-            if self.0.pending_snapshot {
-                self.0.replay = false;
-                self.0.synced = true;
-            }
-            self.0.pending_snapshot = false;
-            self.0.delivery_attempts = 0;
-            return !self.0.updates.is_empty();
-        }
-        self.0.delivery_attempts = self.0.delivery_attempts.saturating_add(1);
-        self.0.delivery_attempts < 3
-    }
-}
-
-#[derive(serde::Serialize)]
-struct UiJsonEnvelope<'a, S, U> {
-    id: &'a str,
-    version: u16,
-    #[serde(flatten)]
-    frame: &'a UiStateFrame<S, U>,
-}
-
-pub(super) struct UiStateEncoder<'a, S: UiStateContract>(pub(super) &'a mut UiState<S>);
-
-impl<S> UiStateEncoder<'_, S>
-where
-    S: UiStateContract + serde::Serialize,
-    S::Update: serde::Serialize,
-    UiStateFrame<S, S::Update>:
-        for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>>,
-{
-    pub(super) fn prepare(
-        &mut self,
-        entity: Entity,
-        authority: (u64, u64, u64),
-        wire: UiWireFormat,
-    ) {
-        if self.0.authority != Some(authority) || self.0.wire != wire {
-            (self.0.pending, self.0.pending_json) = (None, None);
-            (self.0.pending_snapshot, self.0.synced) = (false, false);
-            self.0.wire = wire;
-            self.0.replay = self.0.retained.is_some();
-            self.0.authority = Some(authority);
-            self.0.delivery_attempts = 0;
-        }
-        if self.0.pending.is_some() || self.0.pending_json.is_some() {
-            return;
-        }
-        let pending = std::mem::take(&mut self.0.updates);
-        let send_snapshot = self.0.replay || !self.0.synced;
-        let frame = if pending.is_empty() {
-            let (true, Some(retained)) = (send_snapshot, self.0.retained.as_ref()) else {
-                return;
-            };
-            if self.0.navigation_pending && !retained.navigation_ready() {
-                return;
-            }
-            (self.0.navigation_pending, self.0.pending_snapshot) = (false, true);
-            UiStateFrame::<S, S::Update>::Snapshot(retained.clone())
-        } else if send_snapshot {
-            let mut state = S::from_updates(self.0.retained.take(), pending);
-            if self.0.navigation_pending && !state.navigation_ready() {
-                state.retain();
-                self.0.retained = Some(state);
-                return;
-            }
-            (self.0.navigation_pending, self.0.pending_snapshot) = (false, true);
-            let frame = UiStateFrame::<S, S::Update>::Snapshot(state.clone());
-            state.retain();
-            self.0.retained = Some(state);
-            frame
-        } else {
-            let frame = UiStateFrame::<S, S::Update>::Updates(pending.clone());
-            let mut state = S::from_updates(self.0.retained.take(), pending);
-            state.retain();
-            self.0.retained = Some(state);
-            frame
-        };
-        match wire {
-            UiWireFormat::Binary => {
-                self.0.pending = Some(UiEmitEvent::from_owned::<S, _>(entity, authority, frame));
-            }
-            UiWireFormat::Json => {
-                let Ok(json) = serde_json::to_string(&UiJsonEnvelope {
-                    id: S::id(),
-                    version: S::VERSION,
-                    frame: &frame,
-                }) else {
-                    return;
-                };
-                self.0.pending_json = Some(UiEmitJsonEvent {
-                    target: entity,
-                    id: S::id(),
-                    version: S::VERSION,
-                    permission: S::PERMISSION,
-                    json,
-                    generation: authority.0,
-                    navigation_revision: authority.1,
-                    ipc_epoch: authority.2,
-                    receipt: UiEmitReceipt::default(),
-                });
-            }
-        }
+        Self::bind(target, key, cache);
+        target.updates.push(update);
+        target.delivery_attempts = 0;
     }
 }
 
@@ -341,8 +226,23 @@ impl<S: UiStateContract> Command for UiStateDelivery<S> {
         let retry = world
             .get_mut::<UiState<S>>(self.entity)
             .is_some_and(|mut state| {
-                let retry =
-                    UiStateMut(&mut state).finish_delivery(self.authority, receipt.delivered());
+                if state.authority != Some(self.authority) {
+                    return false;
+                }
+                let retry = if receipt.delivered() {
+                    state.pending = None;
+                    state.pending_json = None;
+                    if state.pending_snapshot {
+                        state.replay = false;
+                        state.synced = true;
+                    }
+                    state.pending_snapshot = false;
+                    state.delivery_attempts = 0;
+                    !state.updates.is_empty()
+                } else {
+                    state.delivery_attempts = state.delivery_attempts.saturating_add(1);
+                    state.delivery_attempts < 3
+                };
                 if retry {
                     state.dirty = true;
                 }

@@ -58,10 +58,7 @@ fn begin_barrier_drain(
     state: Res<ShutdownState>,
     log: Res<LifecycleLog>,
 ) {
-    assert_eq!(
-        vmux_ecs::ShutdownStateOps(&state).phase(),
-        ShutdownPhase::Draining
-    );
+    assert_eq!(state.phase, ShutdownPhase::Draining);
     log.0.lock().unwrap().push("shutdown");
     commands.spawn((DrainEntity, ShutdownBarrier));
     if let Some(tx) = release.tx.take() {
@@ -88,10 +85,7 @@ fn poll_barrier_release(
 }
 
 fn record_complete(state: Res<ShutdownState>, log: Res<LifecycleLog>) {
-    assert_eq!(
-        vmux_ecs::ShutdownStateOps(&state).phase(),
-        ShutdownPhase::Complete
-    );
+    assert_eq!(state.phase, ShutdownPhase::Complete);
     log.0.lock().unwrap().push("complete");
 }
 
@@ -135,7 +129,10 @@ fn shutdown_runs_schedule_drains_barrier_and_tokio_task_then_runs_complete() {
         *log.lock().unwrap(),
         vec!["shutdown", "barrier_released", "complete"]
     );
-    assert!(vmux_ecs::ShutdownStateOps(app.world().resource::<ShutdownState>()).is_complete());
+    assert_eq!(
+        app.world().resource::<ShutdownState>().phase,
+        ShutdownPhase::Complete
+    );
 }
 
 #[test]
@@ -152,7 +149,10 @@ fn shutdown_timeout_bounds_stuck_barrier() {
     let exit = runner.run(&mut app);
     assert_eq!(exit, AppExit::Success);
     assert!(started.elapsed() < Duration::from_secs(2));
-    assert!(vmux_ecs::ShutdownStateOps(app.world().resource::<ShutdownState>()).is_complete());
+    assert_eq!(
+        app.world().resource::<ShutdownState>().phase,
+        ShutdownPhase::Complete
+    );
 }
 
 #[derive(Message, Clone)]
@@ -330,7 +330,10 @@ async fn run_async_coalesces_wakes_and_drains_shutdown_inside_tokio_runtime() {
         *log.lock().unwrap(),
         vec!["shutdown", "barrier_released", "complete"]
     );
-    assert!(vmux_ecs::ShutdownStateOps(app.world().resource::<ShutdownState>()).is_complete());
+    assert_eq!(
+        app.world().resource::<ShutdownState>().phase,
+        ShutdownPhase::Complete
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

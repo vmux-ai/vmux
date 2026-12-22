@@ -117,7 +117,10 @@ fn route_change_keeps_pending_updates_with_the_previous_route() {
             &String::from("ready"),
         ));
 
-    let previous = UiStateCacheMut(&mut app.world_mut().resource_mut::<UiStateCache<PatchState>>())
+    let previous = app
+        .world_mut()
+        .resource_mut::<UiStateCache<PatchState>>()
+        .0
         .get("vmux://previous/")
         .unwrap();
     assert_eq!(previous.first, 7);
@@ -157,7 +160,10 @@ fn route_change_never_emits_the_previous_route_updates() {
     app.update();
 
     assert!(app.world().resource::<PatchEmitted>().0.is_empty());
-    let previous = UiStateCacheMut(&mut app.world_mut().resource_mut::<UiStateCache<PatchState>>())
+    let previous = app
+        .world_mut()
+        .resource_mut::<UiStateCache<PatchState>>()
+        .0
         .get("vmux://previous/")
         .unwrap();
     assert_eq!(previous.first, 7);
@@ -282,7 +288,9 @@ fn restore_discards_the_interrupted_route_state() {
     app.update();
 
     assert!(
-        UiStateCacheMut(&mut app.world_mut().resource_mut::<UiStateCache<PatchState>>(),)
+        app.world_mut()
+            .resource_mut::<UiStateCache<PatchState>>()
+            .0
             .get("vmux://interrupted/")
             .is_none()
     );

@@ -40,7 +40,7 @@ fn arm_timeout(
     let Ok((timeout, state, waiting)) = operations.get(entity) else {
         return;
     };
-    if !super::OperationStateOps(state).is_live() || waiting {
+    if !matches!(state, OperationState::Pending | OperationState::Running) || waiting {
         commands
             .entity(entity)
             .try_remove::<Deadline<TimeoutDeadline>>();
@@ -66,7 +66,7 @@ fn on_timeout(
     let Ok((state, waiting)) = operations.get(entity) else {
         return;
     };
-    if !super::OperationStateOps(state).is_live() || waiting {
+    if !matches!(state, OperationState::Pending | OperationState::Running) || waiting {
         return;
     }
     commands.trigger(OperationRetryRequested::new(entity, "Operation timed out"));
@@ -94,7 +94,7 @@ fn retry_requested(
     let Ok((mut state, retry, backoff, waiting)) = operations.get_mut(event.entity) else {
         return;
     };
-    if !super::OperationStateOps(&state).is_live() || waiting {
+    if !matches!(*state, OperationState::Pending | OperationState::Running) || waiting {
         return;
     }
     let failure = OperationError::from_message(&event.error, "Operation failed");

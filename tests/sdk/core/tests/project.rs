@@ -117,8 +117,7 @@ impl Consumer {
             )>()
             .iter(self.0.world())
             .find(|(_, kind, target)| {
-                vmux_app::ecs::OperationKindOps(kind).as_str() == "project.write"
-                    && target.entity() == owner
+                kind.as_ref() == "project.write" && target.entity() == owner
             })
             .unwrap()
             .0

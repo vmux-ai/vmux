@@ -10,7 +10,7 @@ use bevy_ecs::prelude::{
 use bevy_ecs::schedule::ApplyDeferred;
 use tracing::warn;
 use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin, FileWatchSet};
-use vmux_ecs::{FilePath, FilePathOps, UiIpcReady};
+use vmux_ecs::{FilePath, UiIpcReady};
 
 use crate::host::{HostedPage, PageScriptRequest};
 #[cfg(native_webview)]
@@ -68,14 +68,14 @@ struct StylesheetFileIo<'a>(&'a FilePath);
 
 impl<'a> StylesheetFileIo<'a> {
     fn watch_directory(self) -> Option<&'a Path> {
-        FilePathOps(self.0)
-            .as_path()
+        self.0
+            .as_ref()
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
     }
 
     fn matches(self, candidate: &Path) -> bool {
-        let target = FilePathOps(self.0).as_path();
+        let target = self.0.as_ref();
         if candidate == target {
             return true;
         }
@@ -144,7 +144,7 @@ fn apply_changes(
         {
             continue;
         }
-        let target_path = FilePathOps(path).as_path();
+        let target_path = path.as_ref();
         let read_result: Result<String, std::io::Error> = (|| {
             let meta = fs::symlink_metadata(target_path)?;
             if meta.file_type().is_symlink() || !meta.file_type().is_file() {

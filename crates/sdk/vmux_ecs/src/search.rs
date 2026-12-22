@@ -44,8 +44,8 @@ impl<M: Send + Sync + 'static> Plugin for SearchPlugin<M> {
 
 #[derive(Component)]
 pub struct State<M> {
-    query: Option<String>,
-    revision: u64,
+    pub query: Option<String>,
+    pub revision: u64,
     marker: PhantomData<fn() -> M>,
 }
 
@@ -56,36 +56,6 @@ impl<M> Default for State<M> {
             revision: 0,
             marker: PhantomData,
         }
-    }
-}
-
-pub struct StateOps<'a, M>(pub &'a State<M>);
-
-impl<'a, M> StateOps<'a, M> {
-    pub fn query(self) -> Option<&'a str> {
-        self.0.query.as_deref()
-    }
-
-    pub fn matches(self, revision: u64) -> bool {
-        revision != 0 && self.0.revision == revision
-    }
-}
-
-struct StateMut<'a, M>(&'a mut State<M>);
-
-impl<M> StateMut<'_, M> {
-    fn request(self, query: &str, force: bool) -> Option<u64> {
-        if !force && self.0.query.as_deref() == Some(query) {
-            return None;
-        }
-        self.0.query = Some(query.to_string());
-        self.0.revision = self.0.revision.wrapping_add(1).max(1);
-        Some(self.0.revision)
-    }
-
-    fn cancel(self) {
-        self.0.query = None;
-        self.0.revision = self.0.revision.wrapping_add(1).max(1);
     }
 }
 
@@ -176,9 +146,12 @@ fn request<M: Send + Sync + 'static>(
     let Ok(mut state) = states.get_mut(event.target) else {
         return;
     };
-    let Some(revision) = StateMut(&mut state).request(&event.query, event.force) else {
+    if !event.force && state.query.as_deref() == Some(event.query.as_str()) {
         return;
-    };
+    }
+    state.query = Some(event.query.clone());
+    state.revision = state.revision.wrapping_add(1).max(1);
+    let revision = state.revision;
     if debounce.0.is_zero() {
         commands
             .entity(event.target)
@@ -208,7 +181,8 @@ fn cancel<M: Send + Sync + 'static>(
 ) {
     let target = trigger.event().target;
     if let Ok(mut state) = states.get_mut(target) {
-        StateMut(&mut state).cancel();
+        state.query = None;
+        state.revision = state.revision.wrapping_add(1).max(1);
     }
     commands
         .entity(target)
@@ -241,8 +215,9 @@ fn publish<M: Send + Sync + 'static>(
         if deadline.is_some_and(|deadline| clock.now() < deadline.at) {
             continue;
         }
-        let ready = StateOps(state).matches(pending.revision)
-            && StateOps(state).query() == Some(pending.query.as_str());
+        let ready = pending.revision != 0
+            && state.revision == pending.revision
+            && state.query.as_deref() == Some(pending.query.as_str());
         let query = pending.query.clone();
         let revision = pending.revision;
         commands
@@ -314,7 +289,7 @@ mod tests {
         let state = app.world().get::<State<Catalog>>(target).unwrap();
         let captured = app.world().get::<Captured>(target).unwrap();
         assert_eq!(pending.query, "latest");
-        assert!(StateOps(state).matches(pending.revision));
+        assert!(pending.revision != 0 && state.revision == pending.revision);
         assert!(captured.0.is_empty());
     }
 

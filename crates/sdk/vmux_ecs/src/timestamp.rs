@@ -201,17 +201,6 @@ struct Expiry;
 #[derive(Resource, Default)]
 struct ActivationClock(i64);
 
-struct ActivationClockMut<'a>(&'a mut ActivationClock);
-
-impl ActivationClockMut<'_> {
-    fn next(&mut self, now: i64, after: i64) -> LastActivatedAt {
-        self.0.0 = now
-            .max(self.0.0.saturating_add(1))
-            .max(after.saturating_add(1));
-        LastActivatedAt(self.0.0)
-    }
-}
-
 fn stamp_created(mut world: DeferredWorld, context: HookContext) {
     let current = world.get::<CreatedAt>(context.entity).map(|at| at.0);
     if current != Some(0) {
@@ -246,7 +235,10 @@ fn activate(
         }
     }
     let now = clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
-    let activated_at = ActivationClockMut(&mut sequence).next(now, after);
+    sequence.0 = now
+        .max(sequence.0.saturating_add(1))
+        .max(after.saturating_add(1));
+    let activated_at = LastActivatedAt(sequence.0);
     for entity in path {
         commands.entity(entity).insert(activated_at);
     }

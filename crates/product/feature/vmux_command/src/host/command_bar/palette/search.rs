@@ -146,7 +146,7 @@ fn receive_files(
     else {
         return;
     };
-    if !vmux_ecs::search::StateOps(search).matches(response.request_id) {
+    if response.request_id == 0 || search.revision != response.request_id {
         return;
     }
     snapshot.completions.clone_from(&response.completions);
@@ -168,7 +168,7 @@ fn receive_history(
     else {
         return;
     };
-    if !vmux_ecs::search::StateOps(search).matches(response.request_id) {
+    if response.request_id == 0 || search.revision != response.request_id {
         return;
     }
     snapshot.history.clone_from(&response.entries);

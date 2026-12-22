@@ -321,20 +321,6 @@ impl UiReceiveRaw {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct UiReceiveRawOps<'a>(pub(super) &'a UiReceiveRaw);
-
-impl UiReceiveRawOps<'_> {
-    pub(super) fn matches_authority(self, generation: u64, revision: u64, epoch: u64) -> bool {
-        generation != 0
-            && revision != 0
-            && epoch != 0
-            && self.0.generation == generation
-            && self.0.navigation_revision == revision
-            && self.0.ipc_epoch == epoch
-    }
-}
-
 #[derive(Debug, EntityEvent)]
 pub struct UiEvent<M: Send + Sync + 'static> {
     #[event_target]

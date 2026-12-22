@@ -58,17 +58,6 @@ impl<I: Component + Clone + Eq + Hash, M: Component> IdentityIndexOps<'_, I, M> 
     }
 }
 
-struct IdentityIndexMut<'a, I: Component, M: Component = I>(&'a mut IdentityIndex<I, M>);
-
-impl<I: Component + Clone + Eq + Hash, M: Component> IdentityIndexMut<'_, I, M> {
-    fn include(&mut self, id: I, entity: Entity, owner: Option<Entity>) {
-        if let Some(owner) = owner {
-            self.0.scoped.include((owner, id.clone()), entity);
-        }
-        self.0.identities.include(id, entity);
-    }
-}
-
 pub(crate) struct IdentityMap<I> {
     #[allow(unknown_lints, vmux_ecs_ownership)]
     entities: HashMap<I, Entity>,
@@ -168,7 +157,10 @@ impl<I: Component + Clone + Eq + Hash, M: Component> IdentityIndexWriter<'_, '_,
         }
         let mut next = IdentityIndex::default();
         for (entity, id, owner) in &self.entities {
-            IdentityIndexMut(&mut next).include(id.clone(), entity, owner.map(ChildOf::parent));
+            if let Some(owner) = owner {
+                next.scoped.include((owner.parent(), id.clone()), entity);
+            }
+            next.identities.include(id.clone(), entity);
         }
         *self.current = next;
     }

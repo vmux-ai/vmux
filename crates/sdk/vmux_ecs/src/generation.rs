@@ -28,7 +28,7 @@ pub struct GenerationSet(TypeId);
 
 #[derive(Component)]
 pub struct SequenceCounter<Tag: Send + Sync + 'static = ()> {
-    next: u64,
+    pub next: u64,
     marker: PhantomData<fn() -> Tag>,
 }
 
@@ -44,14 +44,6 @@ impl<Tag: Send + Sync + 'static> SequenceCounter<Tag> {
             next: start,
             marker: PhantomData,
         }
-    }
-}
-
-pub struct SequenceCounterOps<'a, Tag: Send + Sync + 'static = ()>(pub &'a SequenceCounter<Tag>);
-
-impl<Tag: Send + Sync + 'static> SequenceCounterOps<'_, Tag> {
-    pub const fn peek(self) -> u64 {
-        self.0.next
     }
 }
 
@@ -79,7 +71,7 @@ impl<Tag: Send + Sync + 'static> fmt::Debug for SequenceCounter<Tag> {
 
 #[derive(Resource)]
 pub struct GlobalSequence<Tag: Send + Sync + 'static = ()> {
-    next: u64,
+    pub next: u64,
     marker: PhantomData<fn() -> Tag>,
 }
 
@@ -95,25 +87,6 @@ impl<Tag: Send + Sync + 'static> GlobalSequence<Tag> {
             next: start,
             marker: PhantomData,
         }
-    }
-}
-
-pub struct GlobalSequenceOps<'a, Tag: Send + Sync + 'static = ()>(pub &'a GlobalSequence<Tag>);
-
-impl<Tag: Send + Sync + 'static> GlobalSequenceOps<'_, Tag> {
-    pub const fn peek(self) -> u64 {
-        self.0.next
-    }
-}
-
-pub struct GlobalSequenceMut<'a, Tag: Send + Sync + 'static = ()>(pub &'a mut GlobalSequence<Tag>);
-
-impl<Tag: Send + Sync + 'static> GlobalSequenceMut<'_, Tag> {
-    #[allow(clippy::should_implement_trait)]
-    pub fn next(self) -> u64 {
-        let value = self.0.next;
-        self.0.next = self.0.next.saturating_add(1);
-        value
     }
 }
 
@@ -405,18 +378,20 @@ mod tests {
     #[test]
     fn sequence_counters_advance_monotonically_without_wrapping_backward() {
         let mut counter = SequenceCounter::<DocumentTag>::default();
-        assert_eq!(SequenceCounterOps(&counter).peek(), 0);
+        assert_eq!(counter.next, 0);
         assert_eq!(SequenceCounterMut(&mut counter).next(), 0);
         assert_eq!(SequenceCounterMut(&mut counter).next(), 1);
-        assert_eq!(SequenceCounterOps(&counter).peek(), 2);
+        assert_eq!(counter.next, 2);
 
         let mut custom = SequenceCounter::<DocumentTag>::starting_at(10);
         assert_eq!(SequenceCounterMut(&mut custom).next(), 10);
         assert_eq!(SequenceCounterMut(&mut custom).next(), 11);
 
         let mut global = GlobalSequence::<DocumentTag>::starting_at(u64::MAX);
-        assert_eq!(GlobalSequenceMut(&mut global).next(), u64::MAX);
-        assert_eq!(GlobalSequenceMut(&mut global).next(), u64::MAX);
+        let first = global.next;
+        global.next = global.next.saturating_add(1);
+        let second = global.next;
+        assert_eq!((first, second), (u64::MAX, u64::MAX));
     }
 
     #[test]
