@@ -4,6 +4,8 @@ use vmux_profile::mcp_credentials::{McpCredentialStorage, McpOauthCredentials};
 use vmux_profile::safe_storage::SafeStorageName;
 use vmux_profile::{Profile, ProfilePaths};
 
+use crate::platform::{McpPlatform, Platform};
+
 pub(crate) struct McpOauthStorage {
     profile: Profile,
     paths: ProfilePaths,
@@ -58,8 +60,7 @@ impl McpOauthStorage {
     ) -> Result<(), String> {
         match self.storage.store(server_id, credentials) {
             Ok(()) => {
-                #[cfg(target_os = "macos")]
-                let _ = vmux_tool::io::LocalFs::remove_file(&self.fallback_path(server_id));
+                Platform::clear_fallback_oauth_credentials(&self.fallback_path(server_id));
                 Ok(())
             }
             Err(error) if Self::is_desktop_only_error(&error) => {

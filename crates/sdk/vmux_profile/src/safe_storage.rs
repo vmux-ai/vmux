@@ -1,29 +1,18 @@
-#[cfg(target_os = "macos")]
-use cipher::SafeStorageCipher;
-#[cfg(any(target_os = "macos", all(test, unix)))]
-pub use file::ProtectedFile;
-use std::fmt::{Display, Formatter};
-#[cfg(any(target_os = "macos", test))]
+use std::fmt::{Display, Formatter, Write};
 use std::path::{Path, PathBuf};
-#[cfg(any(target_os = "macos", test))]
 use std::sync::{Arc, Mutex};
-#[cfg(any(target_os = "macos", test))]
+
+use cipher::SafeStorageCipher;
+pub use file::ProtectedFile;
+use root::RootKeyStore;
 use zeroize::Zeroizing;
 
-use std::fmt::Write;
-
-#[cfg(any(target_os = "macos", test))]
 mod cipher;
-#[cfg(any(target_os = "macos", all(test, unix)))]
 mod file;
-#[cfg(any(target_os = "macos", all(test, unix)))]
 mod root;
 
-#[cfg(any(target_os = "macos", test))]
 const ROOT_KEY_LENGTH: usize = 32;
-#[cfg(any(target_os = "macos", test))]
 const BROWSER_KEY_LENGTH: usize = 16;
-#[cfg(any(target_os = "macos", test))]
 const DATA_KEY_LENGTH: usize = 32;
 
 #[derive(Debug)]
@@ -76,25 +65,19 @@ impl Display for SafeStorageError {
 
 impl std::error::Error for SafeStorageError {}
 
-#[cfg(any(target_os = "macos", test))]
 pub struct RootKey(Zeroizing<[u8; ROOT_KEY_LENGTH]>);
 
-#[cfg(any(target_os = "macos", test))]
 pub struct BrowserKey(Zeroizing<[u8; BROWSER_KEY_LENGTH]>);
 
-#[cfg(any(target_os = "macos", test))]
 pub struct DataKey(Zeroizing<[u8; DATA_KEY_LENGTH]>);
 
-#[cfg(any(target_os = "macos", test))]
 pub struct VaultWrappingKey(Zeroizing<[u8; DATA_KEY_LENGTH]>);
 
-#[cfg(any(target_os = "macos", test))]
 impl RootKey {
     fn new(bytes: [u8; ROOT_KEY_LENGTH]) -> Self {
         Self(Zeroizing::new(bytes))
     }
 
-    #[cfg(any(target_os = "macos", all(test, unix)))]
     fn duplicate(&self) -> Self {
         Self::new(*self.0)
     }
@@ -104,7 +87,6 @@ impl RootKey {
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
 impl BrowserKey {
     fn new(bytes: [u8; BROWSER_KEY_LENGTH]) -> Self {
         Self(Zeroizing::new(bytes))
@@ -115,7 +97,6 @@ impl BrowserKey {
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
 impl DataKey {
     fn new(bytes: [u8; DATA_KEY_LENGTH]) -> Self {
         Self(Zeroizing::new(bytes))
@@ -126,7 +107,6 @@ impl DataKey {
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
 impl VaultWrappingKey {
     fn new(bytes: [u8; DATA_KEY_LENGTH]) -> Self {
         Self(Zeroizing::new(bytes))
@@ -137,31 +117,26 @@ impl VaultWrappingKey {
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
 #[derive(Clone)]
 pub struct SafeStorageContext {
     access: Arc<StorageAccess>,
 }
 
-#[cfg(any(target_os = "macos", test))]
 struct StorageAccess {
     directory: PathBuf,
-    #[cfg(any(test, all(target_os = "macos", debug_assertions)))]
+    #[cfg(any(test, debug_assertions))]
     test_session: bool,
     desktop_process_required: bool,
     root_key: Mutex<Option<RootKey>>,
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     root_fixture: Option<Arc<dyn root::RootFixture>>,
 }
 
-#[cfg(any(target_os = "macos", test))]
 impl SafeStorageContext {
-    #[cfg(target_os = "macos")]
     pub fn current() -> Self {
         Self::at(crate::ProfilePaths::current().application_data())
     }
 
-    #[cfg(target_os = "macos")]
     pub fn at(application_data: PathBuf) -> Self {
         #[cfg(any(test, debug_assertions))]
         let test_session = crate::SessionEnvironment::is_test();
@@ -180,17 +155,16 @@ impl SafeStorageContext {
         Self {
             access: Arc::new(StorageAccess {
                 directory,
-                #[cfg(any(test, all(target_os = "macos", debug_assertions)))]
+                #[cfg(any(test, debug_assertions))]
                 test_session,
                 desktop_process_required: !test_session,
                 root_key: Mutex::new(None),
-                #[cfg(all(test, unix))]
+                #[cfg(test)]
                 root_fixture: None,
             }),
         }
     }
 
-    #[cfg(any(target_os = "macos", all(test, unix)))]
     pub fn protected_file(&self, relative: impl AsRef<Path>) -> ProtectedFile {
         ProtectedFile::new(
             self.directory().to_path_buf(),
@@ -202,7 +176,6 @@ impl SafeStorageContext {
         &self.access.directory
     }
 
-    #[cfg(any(target_os = "macos", all(test, unix)))]
     pub(crate) fn require_desktop_process(&self) -> Result<(), SafeStorageError> {
         if !self.access.desktop_process_required {
             return Ok(());
@@ -215,111 +188,119 @@ impl SafeStorageContext {
         }
         Err(SafeStorageError::DesktopProcessRequired)
     }
+
+    #[cfg(test)]
+    fn fixture(directory: PathBuf, source: Arc<dyn root::RootFixture>) -> Self {
+        Self {
+            access: Arc::new(StorageAccess {
+                directory,
+                test_session: false,
+                desktop_process_required: false,
+                root_key: Mutex::new(None),
+                root_fixture: Some(source),
+            }),
+        }
+    }
 }
 
-#[cfg(any(target_os = "macos", test))]
-pub struct SafeStorage;
+pub struct SafeStorage(SafeStorageContext);
 
-#[cfg(any(target_os = "macos", test))]
 impl SafeStorage {
-    #[cfg(target_os = "macos")]
     pub fn browser_key() -> Result<BrowserKey, SafeStorageError> {
-        let context = SafeStorageContext::current();
-        Self::cipher(&context, true)?.browser_key()
+        Self(SafeStorageContext::current())
+            .cipher(true)?
+            .browser_key()
     }
 
-    #[cfg(target_os = "macos")]
     pub(crate) fn seal_mcp(
         context: &SafeStorageContext,
         account: &str,
         plaintext: &[u8],
     ) -> Result<Vec<u8>, SafeStorageError> {
-        Self::cipher(context, true)?.seal_mcp(account, plaintext)
+        Self(context.clone())
+            .cipher(true)?
+            .seal_mcp(account, plaintext)
     }
 
-    #[cfg(target_os = "macos")]
     pub(crate) fn open_mcp(
         context: &SafeStorageContext,
         account: &str,
         ciphertext: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, SafeStorageError> {
-        Self::cipher(context, false)?.open_mcp(account, ciphertext)
+        Self(context.clone())
+            .cipher(false)?
+            .open_mcp(account, ciphertext)
     }
 
-    #[cfg(target_os = "macos")]
     pub(crate) fn seal_account(
         context: &SafeStorageContext,
         scope: &str,
         plaintext: &[u8],
     ) -> Result<Vec<u8>, SafeStorageError> {
-        Self::cipher(context, true)?.seal_account(scope, plaintext)
+        Self(context.clone())
+            .cipher(true)?
+            .seal_account(scope, plaintext)
     }
 
-    #[cfg(target_os = "macos")]
     pub(crate) fn open_account(
         context: &SafeStorageContext,
         scope: &str,
         ciphertext: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, SafeStorageError> {
-        Self::cipher(context, false)?.open_account(scope, ciphertext)
+        Self(context.clone())
+            .cipher(false)?
+            .open_account(scope, ciphertext)
     }
 
-    #[cfg(target_os = "macos")]
     pub(crate) fn open_account_silent(
         context: &SafeStorageContext,
         scope: &str,
         ciphertext: &[u8],
     ) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
-        let Some(cipher) = Self::cipher_silent(context)? else {
+        let Some(cipher) = Self(context.clone()).cipher_silent()? else {
             return Ok(None);
         };
         cipher.open_account(scope, ciphertext).map(Some)
     }
 
-    #[cfg(target_os = "macos")]
     pub fn wrap_vault_key(
         context: &SafeStorageContext,
         vault_id: &str,
         key: &[u8],
     ) -> Result<Vec<u8>, SafeStorageError> {
-        Self::cipher(context, true)?.wrap_vault_key(vault_id, key)
+        Self(context.clone())
+            .cipher(true)?
+            .wrap_vault_key(vault_id, key)
     }
 
-    #[cfg(target_os = "macos")]
     pub fn unwrap_vault_key(
         context: &SafeStorageContext,
         vault_id: &str,
         ciphertext: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, SafeStorageError> {
-        Self::cipher(context, false)?.unwrap_vault_key(vault_id, ciphertext)
+        Self(context.clone())
+            .cipher(false)?
+            .unwrap_vault_key(vault_id, ciphertext)
     }
 
-    #[cfg(target_os = "macos")]
     pub fn unwrap_vault_key_silent(
         context: &SafeStorageContext,
         vault_id: &str,
         ciphertext: &[u8],
     ) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
-        let Some(cipher) = Self::cipher_silent(context)? else {
+        let Some(cipher) = Self(context.clone()).cipher_silent()? else {
             return Ok(None);
         };
         cipher.unwrap_vault_key(vault_id, ciphertext).map(Some)
     }
 
-    #[cfg(target_os = "macos")]
-    fn cipher(
-        context: &SafeStorageContext,
-        create: bool,
-    ) -> Result<SafeStorageCipher, SafeStorageError> {
-        let root = context.root_key(create)?;
+    fn cipher(&self, create: bool) -> Result<SafeStorageCipher, SafeStorageError> {
+        let root = RootKeyStore::new(self.0.clone()).root_key(create)?;
         Ok(SafeStorageCipher::new(root))
     }
 
-    #[cfg(target_os = "macos")]
-    fn cipher_silent(
-        context: &SafeStorageContext,
-    ) -> Result<Option<SafeStorageCipher>, SafeStorageError> {
-        context
+    fn cipher_silent(&self) -> Result<Option<SafeStorageCipher>, SafeStorageError> {
+        RootKeyStore::new(self.0.clone())
             .root_key_silent()
             .map(|root| root.map(SafeStorageCipher::new))
     }

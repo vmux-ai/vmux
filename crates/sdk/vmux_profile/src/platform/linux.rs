@@ -2,16 +2,13 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
-#[cfg(test)]
 use zeroize::Zeroizing;
 
 use super::unix::{DirectoryAnchor, UnixPlatform};
 use super::{McpCredentialPlatform, ProfilePlatform};
 use crate::ProfilePaths;
 use crate::mcp_credentials::McpOauthCredentials;
-use crate::safe_storage::SafeStorageName;
-#[cfg(test)]
-use crate::safe_storage::{SafeStorageContext, SafeStorageError};
+use crate::safe_storage::{SafeStorageContext, SafeStorageError, SafeStorageName};
 use crate::storage::fs::ProfileFs;
 
 pub(crate) struct Platform;
@@ -69,7 +66,17 @@ impl ProfilePlatform for Platform {
         }
     }
 
-    #[cfg(test)]
+    fn read_existing_account_envelope(
+        context_dir: &Path,
+        file_path: &Path,
+    ) -> Result<Option<Vec<u8>>, String> {
+        UnixPlatform::read_existing_account_envelope(context_dir, file_path)
+    }
+
+    fn acquire_account_lock(context_dir: &Path, lock_path: &Path) -> Result<File, String> {
+        UnixPlatform::acquire_account_lock(context_dir, lock_path)
+    }
+
     fn read_safe_storage_root(
         _context: &SafeStorageContext,
         _silent: bool,
@@ -77,7 +84,6 @@ impl ProfilePlatform for Platform {
         Err(SafeStorageError::DesktopProcessRequired)
     }
 
-    #[cfg(test)]
     fn write_safe_storage_root(
         _context: &SafeStorageContext,
         _payload: &[u8],
@@ -85,7 +91,6 @@ impl ProfilePlatform for Platform {
         Err(SafeStorageError::DesktopProcessRequired)
     }
 
-    #[cfg(test)]
     fn safe_storage_root_exists_silently() -> bool {
         false
     }

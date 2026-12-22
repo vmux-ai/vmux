@@ -11,7 +11,9 @@ const STATE_VERSION: &[u8] = b"1\n";
 
 static ROOT_IO: Mutex<()> = Mutex::new(());
 
-pub(super) struct RootKeyStore;
+pub(super) struct RootKeyStore {
+    context: SafeStorageContext,
+}
 
 struct SafeStorageState<'a> {
     context: &'a SafeStorageContext,
@@ -26,15 +28,20 @@ pub(super) trait RootFixture: Send + Sync {
     }
 }
 
-impl SafeStorageContext {
+impl RootKeyStore {
+    pub(super) fn new(context: SafeStorageContext) -> Self {
+        Self { context }
+    }
+
     pub(super) fn root_key(&self, create: bool) -> Result<RootKey, SafeStorageError> {
-        self.require_desktop_process()?;
+        self.context.require_desktop_process()?;
         #[cfg(any(test, debug_assertions))]
-        if self.access.test_session {
+        if self.context.access.test_session {
             return Ok(RootKey::new([0x56; ROOT_KEY_LENGTH]));
         }
 
         let mut cached = self
+            .context
             .access
             .root_key
             .lock()
@@ -45,28 +52,29 @@ impl SafeStorageContext {
         let _io = ROOT_IO.lock().map_err(|_| SafeStorageError::LockPoisoned)?;
         if let Some(payload) = self.read_root(false)? {
             let key = RootKey::try_from(payload.as_slice())?;
-            SafeStorageState::new(self).write()?;
+            SafeStorageState::new(&self.context).write()?;
             *cached = Some(key.duplicate());
             return Ok(key);
         }
-        if !create || SafeStorageState::new(self).exists() {
+        if !create || SafeStorageState::new(&self.context).exists() {
             return Err(SafeStorageError::MissingRoot);
         }
-        let key = RootKeyStore::random()?;
+        let key = Self::random()?;
         self.write_root(&RootKeyPayload::from(&key).0)?;
-        SafeStorageState::new(self).write()?;
+        SafeStorageState::new(&self.context).write()?;
         *cached = Some(key.duplicate());
         Ok(key)
     }
 
     pub(super) fn root_key_silent(&self) -> Result<Option<RootKey>, SafeStorageError> {
-        self.require_desktop_process()?;
+        self.context.require_desktop_process()?;
         #[cfg(any(test, debug_assertions))]
-        if self.access.test_session {
+        if self.context.access.test_session {
             return Ok(Some(RootKey::new([0x56; ROOT_KEY_LENGTH])));
         }
 
         let mut cached = self
+            .context
             .access
             .root_key
             .lock()
@@ -79,7 +87,7 @@ impl SafeStorageContext {
             if self.root_exists_silently() {
                 return Ok(None);
             }
-            if SafeStorageState::new(self).exists() {
+            if SafeStorageState::new(&self.context).exists() {
                 return Err(SafeStorageError::MissingRoot);
             }
             return Ok(None);
@@ -91,7 +99,7 @@ impl SafeStorageContext {
 
     fn root_exists_silently(&self) -> bool {
         #[cfg(test)]
-        if let Some(fixture) = &self.access.root_fixture {
+        if let Some(fixture) = &self.context.access.root_fixture {
             return fixture.exists_silently();
         }
         Platform::safe_storage_root_exists_silently()
@@ -99,35 +107,20 @@ impl SafeStorageContext {
 
     fn read_root(&self, silent: bool) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
         #[cfg(test)]
-        if let Some(fixture) = &self.access.root_fixture {
+        if let Some(fixture) = &self.context.access.root_fixture {
             return fixture.read(silent);
         }
-        Platform::read_safe_storage_root(self, silent)
+        Platform::read_safe_storage_root(&self.context, silent)
     }
 
     fn write_root(&self, payload: &[u8]) -> Result<(), SafeStorageError> {
         #[cfg(test)]
-        if let Some(fixture) = &self.access.root_fixture {
+        if let Some(fixture) = &self.context.access.root_fixture {
             return fixture.write(payload);
         }
-        Platform::write_safe_storage_root(self, payload)
+        Platform::write_safe_storage_root(&self.context, payload)
     }
 
-    #[cfg(test)]
-    fn fixture(directory: std::path::PathBuf, source: std::sync::Arc<dyn RootFixture>) -> Self {
-        Self {
-            access: std::sync::Arc::new(super::StorageAccess {
-                directory,
-                test_session: false,
-                desktop_process_required: false,
-                root_key: Mutex::new(None),
-                root_fixture: Some(source),
-            }),
-        }
-    }
-}
-
-impl RootKeyStore {
     fn random() -> Result<RootKey, SafeStorageError> {
         let mut bytes = Zeroizing::new([0_u8; ROOT_KEY_LENGTH]);
         ring::rand::SystemRandom::new()

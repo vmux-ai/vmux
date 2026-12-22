@@ -4,7 +4,8 @@ pub use docker::{
     Dependency as DockerDependency, Port as DockerPort,
 };
 pub use engine::{Engine, EnginePlugin, Failure, Phase};
-pub use process::{Executable, NetworkProxy};
+use platform::{Platform, VmPlatform};
+pub use process::{Executable, NetworkProxy, ParentWatch};
 pub use settings::{Settings, SettingsPaths};
 pub use storage::settings::SettingsIo;
 
@@ -21,24 +22,10 @@ mod process;
 mod settings;
 mod storage;
 
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-mod native;
-
 pub struct NativeVm;
 
 impl NativeVm {
     pub fn run(settings: Settings) -> std::io::Result<()> {
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        {
-            native::Context::run(settings)
-        }
-        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-        {
-            let _ = settings;
-            Err(std::io::Error::new(
-                std::io::ErrorKind::Unsupported,
-                "the native VM backend currently requires Apple Silicon macOS",
-            ))
-        }
+        Platform::run_native(settings)
     }
 }

@@ -38,4 +38,8 @@ impl VmPlatform for Platform {
             "the native VM backend currently requires Apple Silicon macOS",
         ))
     }
+
+    fn run_native(_settings: Settings) -> io::Result<()> {
+        Self::require_native_backend()
+    }
 }

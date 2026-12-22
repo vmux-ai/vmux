@@ -134,12 +134,10 @@ impl NetworkProxy {
     }
 }
 
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-pub(crate) struct ParentWatch;
+pub struct ParentWatch(pub Settings);
 
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 impl ParentWatch {
-    pub(crate) fn monitor(settings: Settings) -> io::Result<()> {
+    pub fn monitor(self) -> io::Result<()> {
         let Some(parent) = std::env::var_os("VMUX_ENGINE_PARENT") else {
             return Ok(());
         };
@@ -147,6 +145,7 @@ impl ParentWatch {
             .to_string_lossy()
             .parse::<u32>()
             .map_err(io::Error::other)?;
+        let settings = self.0;
         std::thread::Builder::new()
             .name("vmux-machine-parent".into())
             .spawn(move || {

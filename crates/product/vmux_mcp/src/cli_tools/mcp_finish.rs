@@ -7,6 +7,7 @@ use super::{
     McpCliTarget, Stage, WaitingMcpAuth, WaitingMcpDoctor, WaitingMcpList, WaitingMcpMutation,
     WaitingMcpSync, WaitingMcpTrust,
 };
+use crate::platform::{McpPlatform, Platform};
 
 #[derive(Clone)]
 struct WriteSyncedConfig {
@@ -32,10 +33,7 @@ impl Job for OpenAuthUrl {
     type Output = ();
 
     fn run(self) -> Self::Output {
-        #[cfg(target_os = "macos")]
-        let _ = std::process::Command::new("open").arg(&self.0).status();
-        #[cfg(target_os = "linux")]
-        let _ = std::process::Command::new("xdg-open").arg(&self.0).status();
+        let _ = Platform::open_external_url(&self.0);
     }
 }
 

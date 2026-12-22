@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use zeroize::Zeroizing;
 
-use crate::platform::Platform;
+use crate::platform::{Platform, ProfilePlatform};
 use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageName};
 
 pub struct AccountCredentials {
@@ -79,26 +79,23 @@ mod tests {
 
     #[test]
     fn missing_enrollment_is_read_without_creating_a_directory_or_key() {
-        assert!(
-            crate::SessionEnvironment::is_test(),
-            "isolated fixed-key test composition required"
-        );
         let directory = tempfile::tempdir().unwrap();
         let data = directory.path().join("absent");
-        let credentials = AccountCredentials::at(data.clone(), "existing-only".into());
+        let credentials = AccountCredentials {
+            context: SafeStorageContext::for_environment(data.clone(), true),
+            scope: "existing-only".into(),
+        };
         assert!(credentials.load_existing().unwrap().is_none());
         assert!(!data.exists());
     }
 
     #[test]
     fn existing_enrollment_decrypts_without_replacing_its_envelope_and_corruption_is_preserved() {
-        assert!(
-            crate::SessionEnvironment::is_test(),
-            "isolated fixed-key test composition required"
-        );
         let directory = tempfile::tempdir().unwrap();
-        let credentials =
-            AccountCredentials::at(directory.path().to_path_buf(), "existing-only".into());
+        let credentials = AccountCredentials {
+            context: SafeStorageContext::for_environment(directory.path().to_path_buf(), true),
+            scope: "existing-only".into(),
+        };
         let mut proposed = Zeroizing::new([0u8; 48]);
         ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), proposed.as_mut())
             .unwrap();
