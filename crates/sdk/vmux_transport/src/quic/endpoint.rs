@@ -78,10 +78,7 @@ impl SelfSignedIdentity {
         BoundEndpoint::try_from(ServerBind { config, address }).map(|bound| bound.0)
     }
 
-    pub fn server_endpoint_on(
-        &self,
-        socket: Arc<dyn quinn::AsyncUdpSocket>,
-    ) -> Result<Endpoint, String> {
+    pub fn server_endpoint_on(&self, socket: Arc<dyn AsyncUdpSocket>) -> Result<Endpoint, String> {
         let config = self.server_config()?;
         BoundEndpoint::try_from(AbstractBind {
             server_config: Some(config),
@@ -151,7 +148,7 @@ impl Trust {
         Ok(endpoint)
     }
 
-    pub fn endpoint_on(&self, socket: Arc<dyn quinn::AsyncUdpSocket>) -> Result<Endpoint, String> {
+    pub fn endpoint_on(&self, socket: Arc<dyn AsyncUdpSocket>) -> Result<Endpoint, String> {
         let mut endpoint = BoundEndpoint::try_from(AbstractBind {
             server_config: None,
             socket,
