@@ -10,7 +10,6 @@ use syn::{
 };
 
 use crate::Result;
-use crate::driver::fs::DxFsIo;
 
 use super::spec::{CrossCrateSystemSetsRule, LayerSpec, PathScope};
 use super::syntax::CfgTestCheck;
@@ -51,7 +50,10 @@ impl<'a> CrossCrateSystemSetsScanner<'a> {
             let sources = WorkspaceWalker::new(self.root)
                 .collect_production_sources(&crate_dir.join("src"), true);
             for path in sources {
-                let Ok(source) = DxFsIo::read_to_string(&path) else {
+                let Ok(source) = vmux_path::BoundedFile::read_following_symlinks_to_string(
+                    &path,
+                    16 * 1024 * 1024,
+                ) else {
                     continue;
                 };
                 let Ok(file) = syn::parse_file(&source) else {
@@ -66,7 +68,10 @@ impl<'a> CrossCrateSystemSetsScanner<'a> {
             let sources = WorkspaceWalker::new(self.root)
                 .collect_production_sources(&crate_dir.join("src"), true);
             for path in sources {
-                let Ok(source) = DxFsIo::read_to_string(&path) else {
+                let Ok(source) = vmux_path::BoundedFile::read_following_symlinks_to_string(
+                    &path,
+                    16 * 1024 * 1024,
+                ) else {
                     continue;
                 };
                 let Ok(file) = syn::parse_file(&source) else {
@@ -97,7 +102,10 @@ impl<'a> CrossCrateSystemSetsScanner<'a> {
             if !self.scope.matches(&rel_dir) && !self.scope.matches(&rel_manifest) {
                 continue;
             }
-            let Ok(source) = DxFsIo::read_to_string(&manifest_path) else {
+            let Ok(source) = vmux_path::BoundedFile::read_following_symlinks_to_string(
+                &manifest_path,
+                16 * 1024 * 1024,
+            ) else {
                 continue;
             };
             let Some(crate_name) = WorkspaceWalker::read_crate_name(&source) else {

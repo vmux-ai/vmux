@@ -7,15 +7,11 @@ use super::Queued;
 use super::Request;
 use super::Root;
 use super::Stage;
+use super::jobs::{CleanupQueue, CleanupRoute, IoJob, IoValue, Task, TemporaryValue};
 use super::queries::Scope;
 use super::state::CleanupWitness;
 use super::state::Optional;
 use super::state::Submitted;
-use crate::driver::debug::CleanupQueue;
-use crate::driver::debug::IoJob;
-use crate::driver::debug::IoValue;
-use crate::driver::debug::Task;
-use crate::driver::debug::TemporaryValue;
 use crate::execution::Failure;
 use bevy_app::App;
 use bevy_app::Update;
@@ -137,8 +133,7 @@ fn submit<J: IoJob>(
         let witness = commands
             .spawn((Root(root), Owner(parent.parent()), CleanupWitness))
             .id();
-        let route =
-            crate::driver::debug::CleanupQueueOps(&cleanup).route(witness, root, wake.0.clone());
+        let route = CleanupRoute::from_queue(&cleanup, witness, root, wake.0.clone());
         let (task, flight, cleanup_flight) =
             Task::tracked(job.clone(), target, temporary, wake.0.clone(), route);
         commands

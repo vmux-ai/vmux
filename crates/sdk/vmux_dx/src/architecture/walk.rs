@@ -1,6 +1,5 @@
+use crate::platform::{Host, PlatformFs};
 use std::path::{Path, PathBuf};
-
-use crate::driver::fs::DxFsIo;
 
 pub(super) struct WorkspaceWalker<'a> {
     root: &'a Path,
@@ -57,10 +56,11 @@ impl<'a> WorkspaceWalker<'a> {
     }
 
     fn walk_named(&mut self, dir: &Path, target_file: &str) {
-        let Ok(paths) = DxFsIo::read_dir_paths(dir) else {
+        let Ok(entries) = Host::read_dir(dir) else {
             return;
         };
-        for path in paths {
+        for entry in entries.flatten() {
+            let path = entry.path();
             let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
                 continue;
             };
@@ -80,10 +80,11 @@ impl<'a> WorkspaceWalker<'a> {
 
     #[cfg(any(feature = "ci-syntax", test))]
     fn walk_sources(&mut self, dir: &Path, skip_build_rs: bool) {
-        let Ok(paths) = DxFsIo::read_dir_paths(dir) else {
+        let Ok(entries) = Host::read_dir(dir) else {
             return;
         };
-        for path in paths {
+        for entry in entries.flatten() {
+            let path = entry.path();
             let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
                 continue;
             };

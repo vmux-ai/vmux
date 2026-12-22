@@ -6,7 +6,8 @@ use crate::ci::io::fs::{
 };
 use crate::ci::io::process::{Capture, ProbeCapture};
 use crate::environment::Environment;
-use crate::signals::{SignalDriver, Signals};
+use crate::platform::{DxPlatform, Host};
+use crate::signals::Signals;
 use bevy_app::{App, PreStartup, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -329,7 +330,7 @@ fn admit(invocations: AdmitInvocations<'_, '_>, input: Res<Input>, mut commands:
 }
 fn cancel(roots: CancelRoots<'_, '_>, children: CancelChildren<'_, '_>, mut commands: Commands) {
     for (root, state, complete) in &roots {
-        let canceled = *state == OperationState::Canceled || SignalDriver::pending().is_some();
+        let canceled = *state == OperationState::Canceled || Host::signal_pending().is_some();
         let failed = complete.is_some_and(|complete| complete.0.is_err());
         if !canceled && !failed {
             continue;

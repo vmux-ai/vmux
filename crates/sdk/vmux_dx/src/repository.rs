@@ -1,9 +1,15 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::process::Output;
 
 use bevy_ecs::prelude::*;
+use vmux_job::Job;
+use vmux_job::blocking::Lane;
 
 use crate::Result;
+use crate::environment::Environment;
+use crate::execution::Execution;
+use crate::platform::{Host, PlatformFs};
 
 #[derive(Component, Clone, Debug)]
 pub struct Checkout {
@@ -24,8 +30,7 @@ impl CheckoutOps<'_> {
             ["symbolic-ref", "--quiet", "--short", "HEAD"].as_slice(),
             ["rev-parse", "--short=7", "HEAD"].as_slice(),
         ] {
-            let mut command =
-                crate::environment::Environment::current().command("git", &self.0.root);
+            let mut command = Environment::current().command("git", &self.0.root);
             command.args(arguments);
             let output = command.output()?;
             if output.status.success() {
@@ -53,7 +58,7 @@ impl CheckoutOps<'_> {
         path.join(profile)
     }
 
-    pub fn tools_root(&self, environment: &crate::environment::Environment) -> PathBuf {
+    pub fn tools_root(&self, environment: &Environment) -> PathBuf {
         if environment.get("CI") == Some(OsStr::new("true")) {
             return self.0.root.clone();
         }
@@ -87,7 +92,7 @@ impl TryFrom<(&Path, Option<&OsStr>, Option<&OsStr>)> for ConfiguredTarget {
         };
         let path = std::path::absolute(path)?;
         let parent = path.parent().ok_or("Missing target parent")?;
-        crate::driver::fs::DxFsIo::create_dir_all(parent)?;
+        Host::create_dir_all(parent)?;
         let path = parent
             .canonicalize()?
             .join(path.file_name().ok_or("Missing target name")?);
@@ -100,6 +105,33 @@ impl TryFrom<(&Path, Option<&OsStr>, Option<&OsStr>)> for ConfiguredTarget {
                 .filter(|value| !value.is_empty())
                 .map(OsStr::to_owned),
         })
+    }
+}
+
+#[derive(Component, Clone)]
+#[component(immutable)]
+pub struct Read {
+    pub root: PathBuf,
+    pub arguments: Vec<&'static str>,
+}
+
+impl Job for Read {
+    type Output = std::result::Result<Output, String>;
+
+    fn run(self) -> Self::Output {
+        let mut command = Environment::current().command("git", &self.root);
+        command.args(self.arguments);
+        let output = Execution::new(command)
+            .output_any(None)
+            .map_err(|error| error.to_string())?;
+        if output.stdout.len() > 1024 * 1024 || output.stderr.len() > 1024 * 1024 {
+            return Err("Git repository metadata exceeds 1 MiB".into());
+        }
+        Ok(output)
+    }
+
+    fn lane(&self) -> Lane {
+        Lane::Process
     }
 }
 

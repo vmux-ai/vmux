@@ -9,13 +9,13 @@ use vmux_ecs::{Cwd, JobWake};
 use crate::Completion;
 use crate::execution::Failure;
 use crate::policy::GIB;
-use crate::signals::SignalDriver;
 
 use super::queries::{Facts, FinishRequests, QueuedDepFiles, ReportRequests};
 use super::{
     Capacity, Complete, DecideSet, Failed, Phase, Queued, ReleaseSet, RequestKind, Root, Sent,
     Usage,
 };
+use crate::platform::{DxPlatform, Host};
 
 pub(super) struct StorageCompletionPlugin;
 
@@ -188,7 +188,7 @@ fn finish(
         let result = match failed {
             Some(failed)
                 if matches!(request.kind, RequestKind::Finish)
-                    && SignalDriver::pending().is_none() =>
+                    && Host::signal_pending().is_none() =>
             {
                 notices.write(crate::tui::Notice {
                     root: Some(captured.root),

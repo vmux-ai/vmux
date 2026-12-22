@@ -1,7 +1,13 @@
+use std::path::Path;
+
 use vmux_job::JobWake;
 
+use super::inspect::WorktreeMatcher;
+use super::progress_feed::{AnsiText, ProgressFeed};
+use super::terminal::KeyReader;
 use super::*;
 use crate::policy::GIB;
+use crate::tui_render::CockpitInput;
 
 #[test]
 fn duplicate_storage_check_and_preflight_deduplicate_per_operation() {
@@ -109,7 +115,7 @@ fn lock_wait_stays_silent_when_fast_and_tracks_contention_after_threshold() {
     let target = PathBuf::from("/tmp/vmux-test-cargo");
     let job = app
         .world_mut()
-        .spawn(crate::driver::tooling::Acquire {
+        .spawn(crate::tooling::jobs::Acquire {
             root: PathBuf::from("/tmp/vmux-root"),
             target: target.clone(),
         })
@@ -136,9 +142,116 @@ fn lock_wait_stays_silent_when_fast_and_tracks_contention_after_threshold() {
 
 #[test]
 fn compact_path_fits_long_target_paths() {
-    let long =
-        std::path::Path::new("/Users/example/.vmux/projects/github.com/vmux-ai/vmux/.vmux/cargo");
+    let long = Path::new("/Users/example/.vmux/projects/github.com/vmux-ai/vmux/.vmux/cargo");
     let compact = crate::tui_render::CompactPath(long).fit(28);
     assert!(vmux_tui_dom::Theme::display_width(&compact) <= 28);
     assert!(compact.ends_with("cargo"));
+}
+
+#[test]
+fn key_reader_decodes_arrow_vim_theme_and_action_sequences() {
+    let mut reader = KeyReader::new();
+    reader
+        .pending
+        .extend_from_slice(b"\x1b[A\x1b[B\x1b[C\x1b[Dkj\tptT\r\x02oz\x1bq\x03\x0f\x1b[111;5ufyn");
+    let mut decoded = Vec::new();
+    while let Some(input) = reader.take_one(true) {
+        decoded.push(input);
+    }
+    assert_eq!(
+        decoded,
+        vec![
+            CockpitInput::Up,
+            CockpitInput::Down,
+            CockpitInput::Right,
+            CockpitInput::Left,
+            CockpitInput::Up,
+            CockpitInput::Down,
+            CockpitInput::Tab,
+            CockpitInput::Profile,
+            CockpitInput::ThemeNext,
+            CockpitInput::ThemePrev,
+            CockpitInput::Enter,
+            CockpitInput::Leader,
+            CockpitInput::NextPane,
+            CockpitInput::ZoomPane,
+            CockpitInput::Escape,
+            CockpitInput::Quit,
+            CockpitInput::Interrupt,
+            CockpitInput::ToggleExpand,
+            CockpitInput::ToggleExpand,
+            CockpitInput::ToggleFollow,
+            CockpitInput::ConfirmYes,
+            CockpitInput::ConfirmNo,
+        ]
+    );
+    reader.pending.extend_from_slice(b"\x1b[");
+    assert_eq!(reader.take_one(false), None);
+    reader.pending.extend_from_slice(b"A");
+    assert_eq!(reader.take_one(false), Some(CockpitInput::Up));
+}
+
+#[test]
+fn mark_current_worktree_matches_longest_enclosing_root() {
+    let mut items = vec![
+        (
+            "main".into(),
+            Some("main".into()),
+            PathBuf::from("/repo"),
+            false,
+            false,
+        ),
+        (
+            "feat".into(),
+            Some("feat".into()),
+            PathBuf::from("/repo/worktrees/feat"),
+            false,
+            false,
+        ),
+    ];
+    WorktreeMatcher(Path::new("/repo/worktrees/feat/crates/vmux_dx")).mark_current(&mut items);
+    assert!(!items[0].3);
+    assert!(items[1].3);
+}
+
+#[test]
+fn live_progress_extracts_cargo_and_tool_status_lines() {
+    assert_eq!(
+        AnsiText("   \x1b[1;32mCompiling\x1b[0m vmux_desktop v0.0.35 (/Users/example/vmux)")
+            .extract_status(),
+        Some("Compiling vmux_desktop v0.0.35".into())
+    );
+    assert_eq!(
+        AnsiText("    Finished `dev` profile in 4.2s").extract_status(),
+        Some("Finished `dev` profile in 4.2s".into())
+    );
+    assert_eq!(AnsiText("warning: unused variable").extract_status(), None);
+}
+
+#[test]
+fn live_progress_parses_cargo_json_and_preserves_plain_and_unknown_json() {
+    let feed = ProgressFeed::global();
+    feed.clear();
+    assert_eq!(
+        feed.observe_line(
+            r#"{"reason":"compiler-artifact","target":{"name":"vmux_ecs"},"fresh":false}"#
+        ),
+        None
+    );
+    assert_eq!(
+        feed.current().as_deref(),
+        Some("Compiling vmux_ecs (1 built)")
+    );
+    assert_eq!(
+        feed.observe_line(
+            r#"{"reason":"compiler-message","message":{"rendered":"error: expected `;`\n"}}"#
+        ),
+        Some("error: expected `;`".into())
+    );
+    let custom_json = r#"{"reason":"failure","message":"connection refused"}"#;
+    assert_eq!(feed.observe_line(custom_json), Some(custom_json.into()));
+    feed.set_lock_holder(Some("PID 4242: cargo build".into()));
+    assert_eq!(feed.lock_holder().as_deref(), Some("PID 4242: cargo build"));
+    feed.set_lock_holder(None);
+    feed.clear();
 }

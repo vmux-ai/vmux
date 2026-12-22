@@ -6,12 +6,13 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::{OperationState, Order};
 
 use crate::Settings;
+use crate::debug::jobs::{AcquiredLock, Done, FileBytes, ToolOutput};
 use crate::debug::{Complete, Failed, Io, Root, Sequence, Stage};
-use crate::driver::debug::{AcquiredLock, Done, FileBytes, ToolOutput};
 use crate::execution::Failure;
 use crate::repository::Checkout;
 
 mod execution;
+pub(crate) mod jobs;
 mod setup;
 
 pub(crate) struct CompilerLintPlugin;

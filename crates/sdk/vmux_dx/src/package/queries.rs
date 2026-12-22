@@ -34,22 +34,22 @@ use super::state::Scanned;
 use super::state::Submitted;
 use crate::Lease;
 use crate::Settings;
-use crate::driver::cli_package::Directory as TemporaryDirectory;
-use crate::driver::debug::Flight;
-use crate::driver::debug::Task;
-use crate::driver::package::Copy;
-use crate::driver::package::Fingerprint;
-use crate::driver::package::Scoped;
-use crate::driver::package::Write;
-use crate::driver::storage::Capture;
-use crate::driver::storage::DirectoryEntries;
-use crate::driver::storage::FileBytes;
-use crate::driver::storage::PathMetadata;
-use crate::driver::storage::StorageJob;
-use crate::driver::storage::ToolOutput;
+use crate::cli_package::jobs::Directory as TemporaryDirectory;
+use crate::debug::jobs::Task;
+use crate::debug::jobs::{Flight, PendingFlight};
 use crate::execution::Failure;
+use crate::package::jobs::Copy;
+use crate::package::jobs::Fingerprint;
+use crate::package::jobs::Scoped;
+use crate::package::jobs::Write;
 use crate::publication;
 use crate::repository::Checkout;
+use crate::storage_runtime::jobs::Capture;
+use crate::storage_runtime::jobs::DirectoryEntries;
+use crate::storage_runtime::jobs::FileBytes;
+use crate::storage_runtime::jobs::PathMetadata;
+use crate::storage_runtime::jobs::StorageJob;
+use crate::storage_runtime::jobs::ToolOutput;
 use bevy_ecs::prelude::*;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -210,9 +210,11 @@ pub(super) struct Lifetimes<'w, 's> {
 
 impl Lifetimes<'_, '_> {
     pub(super) fn drained(&self, entity: Entity, desktop: bool) -> bool {
-        if self.flights.iter().any(|(owner, flight)| {
-            owner.0 == entity && crate::driver::debug::FlightOps(flight).pending()
-        }) {
+        if self
+            .flights
+            .iter()
+            .any(|(owner, flight)| owner.0 == entity && (flight).pending())
+        {
             return false;
         };
         if self

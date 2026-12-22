@@ -6,7 +6,6 @@ use std::path::Path;
 use serde::Deserialize;
 
 use crate::Result;
-use crate::driver::fs::DxFsIo;
 use crate::environment::Environment;
 use crate::native::tailwind::NativeTailwind;
 use crate::native::{Native, NativeCargo};
@@ -80,8 +79,9 @@ pub struct Catalog {
 impl Catalog {
     pub fn load(root: &Path) -> Result<Self> {
         let path = root.join("examples/Cargo.toml");
-        let source = DxFsIo::read_to_string(&path)
-            .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+        let source =
+            vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
+                .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
         Self::parse(&source)
     }
 

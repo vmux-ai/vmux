@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::Component;
@@ -8,40 +8,18 @@ use sha2::{Digest, Sha256};
 use vmux_job::Job;
 use vmux_job::blocking::Lane;
 
-use super::{
+use super::jobs::{
     DirectoryEntries, Done, FileBytes, FileDigest, IoJob, PathMetadata, PendingValue,
     TemporaryValue,
 };
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::{DxPlatform, Host, PlatformFs};
 use crate::temporary::Temporary;
 
 #[derive(Component, Clone)]
 #[component(immutable)]
 #[require(crate::debug::Io)]
 pub struct ReadFile(pub PathBuf);
-
-impl ReadFile {
-    fn open(path: &Path) -> Result<fs::File, Failure> {
-        let mut options = fs::OpenOptions::new();
-        options.read(true);
-        Host::apply_nofollow_nonblock(&mut options);
-        let file = options.open(path).map_err(|error| {
-            if Host::is_symlink_loop_error(&error) {
-                Failure::message("Debug input must be a regular file")
-            } else {
-                Failure::message(error.to_string())
-            }
-        })?;
-        let metadata = file
-            .metadata()
-            .map_err(|error| Failure::message(error.to_string()))?;
-        if !metadata.is_file() {
-            return Err(Failure::message("Debug input must be a regular file"));
-        }
-        Ok(file)
-    }
-}
 
 impl IoJob for ReadFile {
     type Data = FileBytes;
@@ -54,7 +32,20 @@ impl Job for ReadFile {
         if vmux_job::blocking::BlockingCancellation::canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        let file = Self::open(&self.0)?;
+        let file = Host::open_read_nofollow_nonblock(&self.0).map_err(|error| {
+            if Host::is_symlink_loop_error(&error) {
+                Failure::message("Debug input must be a regular file")
+            } else {
+                Failure::message(error.to_string())
+            }
+        })?;
+        if !file
+            .metadata()
+            .map_err(|error| Failure::message(error.to_string()))?
+            .is_file()
+        {
+            return Err(Failure::message("Debug input must be a regular file"));
+        }
         let mut bytes = Vec::new();
         file.take(1024 * 1024 + 1)
             .read_to_end(&mut bytes)
@@ -86,7 +77,20 @@ impl Job for HashFile {
         if vmux_job::blocking::BlockingCancellation::canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        let mut file = ReadFile::open(&self.0)?;
+        let mut file = Host::open_read_nofollow_nonblock(&self.0).map_err(|error| {
+            if Host::is_symlink_loop_error(&error) {
+                Failure::message("Debug input must be a regular file")
+            } else {
+                Failure::message(error.to_string())
+            }
+        })?;
+        if !file
+            .metadata()
+            .map_err(|error| Failure::message(error.to_string()))?
+            .is_file()
+        {
+            return Err(Failure::message("Debug input must be a regular file"));
+        }
         let mut hash = Sha256::new();
         let mut bytes = [0; 65536];
         loop {
@@ -249,7 +253,10 @@ impl Job for CloneExecutable {
         let mut destination = dest_options
             .open(&staging)
             .map_err(|error| Failure::message(error.to_string()))?;
-        Self::copy(&mut source, &mut destination)?;
+        BoundedCopy {
+            limit: 64 * 1024 * 1024,
+        }
+        .copy(&mut source, &mut destination)?;
         destination
             .set_permissions(metadata.permissions())
             .map_err(|error| Failure::message(error.to_string()))?;
@@ -262,37 +269,6 @@ impl Job for CloneExecutable {
 
     fn lane(&self) -> Lane {
         Lane::Process
-    }
-}
-
-impl CloneExecutable {
-    pub(super) fn copy(
-        source: &mut impl Read,
-        destination: &mut impl Write,
-    ) -> Result<(), Failure> {
-        let mut bytes = [0; 65536];
-        let mut size = 0u64;
-        loop {
-            if vmux_job::blocking::BlockingCancellation::canceled() {
-                return Err(Failure::message("Executable snapshot canceled"));
-            }
-            let count = source
-                .read(&mut bytes)
-                .map_err(|error| Failure::message(error.to_string()))?;
-            if count == 0 {
-                break;
-            }
-            size += count as u64;
-            if size > 64 * 1024 * 1024 {
-                return Err(Failure::message(
-                    "Workspace executable snapshot exceeds 64 MiB",
-                ));
-            }
-            destination
-                .write_all(&bytes[..count])
-                .map_err(|error| Failure::message(error.to_string()))?;
-        }
-        Ok(())
     }
 }
 
@@ -494,6 +470,42 @@ impl Job for CreateTemporary {
 
     fn lane(&self) -> Lane {
         Lane::Process
+    }
+}
+
+pub(super) struct BoundedCopy {
+    pub(super) limit: u64,
+}
+
+impl BoundedCopy {
+    pub(super) fn copy(
+        self,
+        source: &mut impl Read,
+        destination: &mut impl Write,
+    ) -> Result<(), Failure> {
+        let mut bytes = [0; 65536];
+        let mut size = 0u64;
+        loop {
+            if vmux_job::blocking::BlockingCancellation::canceled() {
+                return Err(Failure::message("Executable snapshot canceled"));
+            }
+            let count = source
+                .read(&mut bytes)
+                .map_err(|error| Failure::message(error.to_string()))?;
+            if count == 0 {
+                break;
+            }
+            size += count as u64;
+            if size > self.limit {
+                return Err(Failure::message(
+                    "Workspace executable snapshot exceeds 64 MiB",
+                ));
+            }
+            destination
+                .write_all(&bytes[..count])
+                .map_err(|error| Failure::message(error.to_string()))?;
+        }
+        Ok(())
     }
 }
 

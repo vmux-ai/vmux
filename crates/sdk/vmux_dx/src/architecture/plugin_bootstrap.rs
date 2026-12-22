@@ -9,7 +9,6 @@ use syn::{
 };
 
 use crate::Result;
-use crate::driver::fs::DxFsIo;
 
 use super::spec::{LayerKind, LayerSpec, PathScope, RuleSpec};
 use super::syntax::CfgTestCheck;
@@ -43,7 +42,9 @@ impl<'a> PluginBootstrapScanner<'a> {
             if !self.scope.matches(&rel_str) {
                 continue;
             }
-            let Ok(source) = DxFsIo::read_to_string(&path) else {
+            let Ok(source) =
+                vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
+            else {
                 continue;
             };
             for (key, count) in self.scan_source(&rel_str, &source) {

@@ -24,15 +24,15 @@ use super::state::PurposeKind;
 use super::state::RecoveryFailure;
 use crate::Lease;
 use crate::Settings;
-use crate::driver::cli_package::CreateTemporary;
-use crate::driver::cli_package::Directory as TemporaryDirectory;
-use crate::driver::debug::Flight;
-use crate::driver::storage::Capture;
-use crate::driver::storage::Inspect;
-use crate::driver::storage::ReadDirectory;
+use crate::cli_package::jobs::CreateTemporary;
+use crate::cli_package::jobs::Directory as TemporaryDirectory;
+use crate::debug::jobs::{Flight, PendingFlight};
 use crate::execution::Failure;
 use crate::publication;
 use crate::repository::Checkout;
+use crate::storage_runtime::jobs::Capture;
+use crate::storage_runtime::jobs::Inspect;
+use crate::storage_runtime::jobs::ReadDirectory;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -217,9 +217,10 @@ fn cleanup_keychain(
         if failure.is_none() && *phase != Phase::Extracted {
             continue;
         };
-        if flights.iter().any(|(witness, flight)| {
-            witness.owner == entity && crate::driver::debug::FlightOps(flight).pending()
-        }) {
+        if flights
+            .iter()
+            .any(|(witness, flight)| witness.owner == entity && (flight).pending())
+        {
             continue;
         };
         if pending.iter().any(|owner| owner.0 == entity) && failure.is_none() {

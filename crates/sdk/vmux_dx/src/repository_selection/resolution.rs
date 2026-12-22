@@ -7,10 +7,10 @@ use vmux_ecs::cli::CliResult;
 
 use super::{Choice, Input, Inspected, Location, Scan, Scanned, Step, Worktree};
 use crate::Completed;
+use crate::platform::{DxPlatform, Host};
 use crate::project_config::ProjectConfigLoader;
 use crate::project_kind::ProjectKind;
 use crate::repository::Checkout;
-use crate::signals::SignalDriver;
 
 pub(super) struct ResolutionPlugin;
 
@@ -66,7 +66,7 @@ fn choose(
     worktrees: Query<(Entity, &Cwd, &Worktree, &ChildOf)>,
     mut commands: Commands,
 ) {
-    if SignalDriver::pending().is_some() {
+    if Host::signal_pending().is_some() {
         return;
     }
     for (request, input, location) in &requests {
@@ -127,7 +127,7 @@ type Finishing<'w, 's> = Query<
 >;
 
 fn finish(requests: Finishing, folders: Query<&Cwd>, mut commands: Commands) {
-    if SignalDriver::pending().is_some() {
+    if Host::signal_pending().is_some() {
         return;
     }
     for (entity, input, choice) in &requests {

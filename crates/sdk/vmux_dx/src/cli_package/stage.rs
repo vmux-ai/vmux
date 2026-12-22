@@ -8,12 +8,12 @@ use super::{
     Writer,
 };
 use crate::Settings;
-use crate::driver::cli_package::CreateTemporary;
-use crate::driver::storage::{Capture, ReadFile, ToolOutput};
-use crate::driver::tooling::CreateDirectory;
+use crate::cli_package::jobs::CreateTemporary;
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
 use crate::repository::Checkout;
+use crate::storage_runtime::jobs::{Capture, ReadFile, ToolOutput};
+use crate::tooling::jobs::CreateDirectory;
 
 pub(super) struct StagePlugin;
 

@@ -7,9 +7,9 @@ use bevy_ecs::prelude::Component;
 use vmux_job::Job;
 use vmux_job::blocking::Lane;
 
-use crate::driver::storage::{Done, StorageJob};
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
+use crate::storage_runtime::jobs::{Done, StorageJob};
 use crate::temporary::Temporary;
 
 #[derive(Component, Clone)]

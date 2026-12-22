@@ -7,11 +7,11 @@ use vmux_ecs::{CreatedAt, OperationState};
 
 use super::{
     ActiveStep, ActiveSteps, CheckAfterSave, CheckStep, Checked, CheckedManifest, Download,
-    DownloadStep, Downloaded, HandedOff, HandedOffProcess, HandoffStep, Inspected, Lease,
-    PublishStep, PublishedArtifact, Release, ReleaseSelection, Request, SaveStep, Saved, Selection,
-    Step, StepFailed,
+    DownloadStep, Downloaded, HandedOff, HandedOffProcess, HandoffStep, Inspected,
+    InstallationStatus, Lease, PublishStep, PublishedArtifact, Release, ReleaseSelection, Request,
+    SaveStep, Saved, Selection, Step, StepFailed,
 };
-use crate::signals::SignalDriver;
+use crate::platform::{DxPlatform, Host};
 
 pub(super) struct TransitionsPlugin;
 
@@ -57,7 +57,7 @@ fn apply_failed(
         }
         commands.entity(receipt.entity).despawn();
         eprintln!("CLI update failed: {}", receipt.error);
-        let state = if SignalDriver::pending().is_some() {
+        let state = if Host::signal_pending().is_some() {
             OperationState::Canceled
         } else {
             OperationState::Failed
@@ -314,7 +314,7 @@ fn select_release(
                 .remove::<Lease>();
             continue;
         }
-        if !crate::driver::update::InstallationOps(installation).standalone() {
+        if !installation.standalone() {
             commands.entity(entity).insert((OperationState::Failed, CliResult(Err("Standalone release updates require the DX-only CLI; runtime, build-cache, and app-bundled executables retain their existing update owner".into())))).remove::<Lease>();
             continue;
         }

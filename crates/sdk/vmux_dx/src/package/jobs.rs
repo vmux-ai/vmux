@@ -2,16 +2,18 @@ use std::fs::{self, OpenOptions};
 use std::io::{Read, Write as _};
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::time::Duration;
 
 use bevy_ecs::prelude::Component;
 use sha2::{Digest, Sha256};
+use vmux_ecs::time::Clock;
 use vmux_job::Job;
 use vmux_job::blocking::{BlockingCancellation, Lane};
 
-use crate::driver::storage::{Done, StorageJob, ToolOutput};
 use crate::environment::Environment;
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
+use crate::storage_runtime::jobs::{Done, StorageJob, ToolOutput};
 use crate::temporary::Temporary;
 
 #[derive(Component, Clone)]
@@ -108,7 +110,7 @@ impl Job for Copy {
             return Err(Failure::message(
                 "Package copy source must be a bounded regular file",
             ));
-        };
+        }
         let mut dest_options = OpenOptions::new();
         dest_options.create_new(true).write(true);
         Host::apply_create_mode(&mut dest_options, Host::permissions_mode(&metadata));
@@ -120,17 +122,17 @@ impl Job for Copy {
         loop {
             if BlockingCancellation::canceled() {
                 return Err(Failure::message("Package copy canceled"));
-            };
+            }
             let count = source
                 .read(&mut bytes)
                 .map_err(|error| Failure::message(error.to_string()))?;
             if count == 0 {
                 break;
-            };
+            }
             size += count as u64;
             if size > 512 * 1024 * 1024 {
                 return Err(Failure::message("Package copy exceeds 512 MiB"));
-            };
+            }
             destination
                 .write_all(&bytes[..count])
                 .map_err(|error| Failure::message(error.to_string()))?;
@@ -212,22 +214,23 @@ impl Job for CleanupCapture {
         let mut child = command
             .spawn()
             .map_err(|error| Failure::message(error.to_string()))?;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        let clock = Clock::real();
+        let deadline = clock.now() + Duration::from_secs(15);
         loop {
             match child.try_wait() {
                 Ok(Some(status)) => {
-                    crate::signals::SignalDriver::terminate_group(child.id());
+                    Host::terminate_signal_group(child.id());
                     return Ok(ToolOutput(std::process::Output {
                         status,
                         stdout: Vec::new(),
                         stderr: Vec::new(),
                     }));
                 }
-                Ok(None) if std::time::Instant::now() < deadline => {
-                    std::thread::sleep(std::time::Duration::from_millis(10))
+                Ok(None) if clock.now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(10));
                 }
                 result => {
-                    crate::signals::SignalDriver::terminate_group(child.id());
+                    Host::terminate_signal_group(child.id());
                     let _ = child.wait();
                     return Err(Failure::message(match result {
                         Err(error) => error.to_string(),
@@ -293,7 +296,7 @@ mod tests {
             });
             assert!(
                 receiver
-                    .recv_timeout(std::time::Duration::from_secs(1))
+                    .recv_timeout(Duration::from_secs(1))
                     .expect("Package copy blocked on a non-regular source")
             );
             worker.join().unwrap();

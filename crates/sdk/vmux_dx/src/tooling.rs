@@ -8,16 +8,17 @@ use vmux_ecs::cli::CliResult;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::JobSet;
 
-use crate::driver::debug::Flight;
-use crate::driver::storage::{Capture, Done, Inspect, PathMetadata, ToolOutput};
-use crate::driver::tooling::{Acquire, CreateDirectory, Fingerprint, Handoff, Lock, SourceKey};
+use crate::debug::jobs::{Flight, PendingFlight};
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 use crate::repository::Checkout;
-use crate::signals::SignalDriver;
 use crate::storage::Storage;
+use crate::storage_runtime::jobs::{Capture, Done, Inspect, PathMetadata, ToolOutput};
 use crate::{Completion, Settings};
+use jobs::{Acquire, CreateDirectory, Fingerprint, Handoff, Lock, SourceKey};
 
 mod io;
+pub(crate) mod jobs;
 mod steps;
 
 pub(crate) struct ToolingPlugin;
@@ -275,13 +276,13 @@ fn cancel(
     mut commands: Commands,
 ) {
     for (entity, caller, parent) in &requests {
-        if SignalDriver::pending().is_none()
+        if Host::signal_pending().is_none()
             && parent.is_some_and(|parent| parent.parent() == caller.0)
             && invocations.contains(caller.0)
         {
             continue;
         };
-        let signal = SignalDriver::pending().unwrap_or(15);
+        let signal = Host::signal_pending().unwrap_or(15);
         commands.entity(entity).insert((
             Failed(Failure::interrupted(signal)),
             OperationState::Canceled,
@@ -306,9 +307,10 @@ fn finish(
         if failed.is_none() && complete.is_none() {
             continue;
         }
-        if flights.iter().any(|(owner, flight)| {
-            owner.0 == entity && crate::driver::debug::FlightOps(flight).pending()
-        }) {
+        if flights
+            .iter()
+            .any(|(owner, flight)| owner.0 == entity && (flight).pending())
+        {
             continue;
         }
         if children

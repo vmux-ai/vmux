@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, Order};
 
 use crate::Settings;
-use crate::driver::debug::{
+use crate::debug::jobs::{
     CaptureOutput, CreateDirectory, HashFile, InspectPath, LinkPath, PathMetadata, RenamePath,
     WriteFile,
 };

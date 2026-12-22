@@ -5,8 +5,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
 
 use super::{Configuration, Phase, Requests, Step};
+use crate::debug::jobs::RunProcess;
 use crate::debug::{Complete, Facts, IoWriter};
-use crate::driver::debug::RunProcess;
 
 pub(super) struct ExecutionPlugin;
 

@@ -8,9 +8,9 @@ use super::{
     Request, Returned, Scope, Step, Submitted, WakeRequests,
 };
 use crate::Lease;
-use crate::driver::debug::{Flight, Task};
+use crate::debug::jobs::{Flight, PendingFlight, Task};
 use crate::execution::Failure;
-use crate::signals::SignalDriver;
+use crate::platform::{DxPlatform, Host};
 
 pub(super) struct LifecyclePlugin;
 
@@ -106,11 +106,11 @@ fn cancel(
     mut commands: Commands,
 ) {
     for (entity, request, parent) in &requests {
-        if SignalDriver::pending().is_none() && scope.valid(request, parent) {
+        if Host::signal_pending().is_none() && scope.valid(request, parent) {
             continue;
         }
         commands.entity(entity).insert(Failed(Failure::interrupted(
-            SignalDriver::pending().unwrap_or(15),
+            Host::signal_pending().unwrap_or(15),
         )));
         for (child, owner) in &children {
             if owner.0 == entity {
@@ -128,9 +128,10 @@ fn drain(
     mut commands: Commands,
 ) {
     for entity in &requests {
-        if flights.iter().any(|(owner, flight)| {
-            owner.0 == entity && crate::driver::debug::FlightOps(flight).pending()
-        }) {
+        if flights
+            .iter()
+            .any(|(owner, flight)| owner.0 == entity && (flight).pending())
+        {
             continue;
         }
         for (child, owner) in &io {

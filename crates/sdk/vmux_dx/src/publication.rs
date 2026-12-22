@@ -7,10 +7,10 @@ use vmux_ecs::{Cwd, Operation, OperationState, Order, Ready};
 use vmux_job::JobSet;
 
 use crate::Attempt;
-use crate::driver::reset::Rename;
-use crate::driver::storage::{Inspect, Remove, StorageJob};
 use crate::execution::Failure;
-use crate::signals::SignalDriver;
+use crate::platform::{DxPlatform, Host};
+use crate::reset::jobs::Rename;
+use crate::storage_runtime::jobs::{Inspect, Remove, StorageJob};
 use crate::temporary::Temporary;
 
 mod io;
@@ -252,12 +252,12 @@ fn cancel(
         }) && states
             .get(request.context)
             .is_ok_and(|state| *state == OperationState::Running);
-        if valid && SignalDriver::pending().is_none() {
+        if valid && Host::signal_pending().is_none() {
             continue;
         }
         if failed.is_none() {
             commands.entity(entity).insert(Failed(Failure::interrupted(
-                SignalDriver::pending().unwrap_or(15),
+                Host::signal_pending().unwrap_or(15),
             )));
         }
         commands.entity(entity).insert(Aborting);

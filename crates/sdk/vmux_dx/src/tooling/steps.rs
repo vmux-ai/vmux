@@ -8,9 +8,10 @@ use super::{
     AdvanceRequests, AdvanceResults, Compiling, Complete, DecideStep, Failed, Guard, Io, Owner,
     Phase, Scope,
 };
-use crate::driver::storage::{Capture, Inspect};
-use crate::driver::tooling::{Acquire, CreateDirectory, Handoff, Lock, SourceKey};
+use crate::debug::jobs::PendingFlight;
 use crate::execution::Failure;
+use crate::storage_runtime::jobs::{Capture, Inspect};
+use crate::tooling::jobs::{Acquire, CreateDirectory, Handoff, Lock, SourceKey};
 
 pub(super) struct StepsPlugin;
 
@@ -328,7 +329,7 @@ fn handoff(
     scope: Scope,
     headers: Query<(), With<crate::tui::HeaderShown>>,
     mut hud: Option<ResMut<crate::tui::Hud>>,
-    mut terminal: Option<ResMut<crate::driver::tui::TerminalSession>>,
+    mut terminal: Option<ResMut<crate::tui::TerminalSession>>,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
@@ -340,9 +341,11 @@ fn handoff(
         }
         match *phase {
             Phase::Release => {
-                if scope.flights.iter().any(|(owner, flight)| {
-                    owner.0 == entity && crate::driver::debug::FlightOps(flight).pending()
-                }) {
+                if scope
+                    .flights
+                    .iter()
+                    .any(|(owner, flight)| owner.0 == entity && (flight).pending())
+                {
                     continue;
                 }
                 commands.entity(entity).remove::<Lock>();
@@ -354,7 +357,7 @@ fn handoff(
                 if let (Some(hud), Some(terminal)) = (hud.as_deref_mut(), terminal.as_deref_mut())
                     && hud.live_session_active
                 {
-                    crate::driver::tui::TerminalSessionMut(terminal).deactivate();
+                    terminal.0.deactivate();
                     hud.live_session_active = false;
                 }
                 commands.spawn((

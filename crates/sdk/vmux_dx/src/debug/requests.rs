@@ -1,7 +1,7 @@
 use super::Request;
+use crate::platform::{DxPlatform, Host};
 use crate::product::ProductMetadata;
 use crate::repository::Checkout;
-use crate::signals::SignalDriver;
 use bevy_ecs::prelude::*;
 use std::ffi::OsStr;
 use std::ffi::OsString;
@@ -68,7 +68,7 @@ impl From<(&Inheritance, &Checkout)> for InheritedLockMatch {
             owner != std::process::id()
                 && inheritance.root.as_deref() == Some(checkout.root.as_os_str())
                 && inheritance.target.as_deref() == Some(checkout.target.as_os_str())
-                && SignalDriver::alive(owner),
+                && Host::signal_alive(owner),
         )
     }
 }

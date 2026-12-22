@@ -10,8 +10,8 @@ use vmux_ecs::cli::CliResult;
 use crate::debug;
 use crate::environment::Environment;
 use crate::execution::Failure;
+use crate::platform::{DxPlatform, Host};
 use crate::repository::Checkout;
-use crate::signals;
 use crate::steps::{ConfiguredToolPath, ProducedArtifacts};
 use crate::{
     Assigned, Attempt, Completion, Inputs, Lease, Mailbox, NativeSubmitted, Result, Running,
@@ -103,9 +103,7 @@ impl NativeRunner<'_, '_> {
         if let Some(executable) = executable {
             environment.set(
                 "VMUX_DX_PROVIDER_EXECUTABLE",
-                crate::driver::workspace::ExecutableOps(executable)
-                    .path()
-                    .as_os_str(),
+                executable.path.as_path().as_os_str(),
             );
         }
         let lease = lease.map(|lease| lease.0.clone());
@@ -119,7 +117,7 @@ impl NativeRunner<'_, '_> {
         thread::spawn(move || {
             let _lease = lease;
             let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                signals::SignalDriver::check()?;
+                Host::check_signal()?;
                 execute(&checkout, environment, &tool_path_tx, &artifacts_tx, entity)
             })) {
                 Ok(Ok(())) => Ok(()),

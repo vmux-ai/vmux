@@ -8,7 +8,6 @@ use super::{Native, NativeCommand};
 use crate::Result;
 use crate::execution::Execution;
 use crate::platform::{DxPlatform, Host, PlatformFs};
-use crate::signals::SignalDriver;
 use crate::target_lock::TargetLock;
 use crate::temporary::Temporary;
 
@@ -196,7 +195,7 @@ impl TargetSeeder {
             staging: clone.clone(),
         }
         .relocate(&source, &self.0.checkout.target)?;
-        SignalDriver::check()?;
+        Host::check_signal()?;
         if self.0.checkout.target.exists() {
             return Err("Target appeared during seed".into());
         }
@@ -242,7 +241,7 @@ impl TargetRelocator {
             }
         }
         for path in files {
-            SignalDriver::check()?;
+            Host::check_signal()?;
             let name = path.to_string_lossy();
             if path
                 .components()

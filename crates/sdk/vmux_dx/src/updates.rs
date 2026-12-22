@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
@@ -10,10 +11,13 @@ use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_ecs::{CreatedAt, Operation, OperationState};
 
 use crate::Result;
-use crate::driver::update::{Guard, Installation, Published, Verified};
+use crate::environment::Environment;
 use crate::execution::Failure;
-use crate::signals::{SignalDriver, Signals};
+use crate::platform::{DxPlatform, Host};
+use crate::signals::Signals;
+use installer::{Guard, Published, Verified};
 
+mod installer;
 mod transitions;
 mod workers;
 
@@ -55,8 +59,15 @@ pub(super) enum Step {
 
 impl UpdatesPlugin {
     pub fn automatic() -> Option<u8> {
-        let mut arguments = std::env::args_os().skip(1);
-        for argument in &mut arguments {
+        AutoUpdateSession(std::env::args_os().skip(1).collect()).run()
+    }
+}
+
+struct AutoUpdateSession(Vec<std::ffi::OsString>);
+
+impl AutoUpdateSession {
+    fn run(self) -> Option<u8> {
+        for argument in &self.0 {
             if argument == "--" {
                 break;
             }
@@ -68,12 +79,12 @@ impl UpdatesPlugin {
             }
         }
         if std::env::var_os("VMUX_CLI_UPDATE_HANDOFF").is_some()
-            || std::env::args_os().nth(1).is_some_and(|n| n == "update")
+            || self.0.first().is_some_and(|n| n == "update")
         {
             return None;
         }
         let mut app = App::new();
-        app.add_plugins(Self);
+        app.add_plugins(UpdatesPlugin);
         let operation = app.world_mut().spawn(Request::automatic()).id();
         loop {
             app.update();
@@ -84,7 +95,7 @@ impl UpdatesPlugin {
                 if let Err(error) = &result.0 {
                     eprintln!("CLI update unavailable: {error}");
                 }
-                return SignalDriver::pending().map(|signal| (128 + signal) as u8);
+                return Host::signal_pending().map(|signal| (128 + signal) as u8);
             }
             thread::park_timeout(Duration::from_millis(100));
         }
@@ -188,6 +199,55 @@ pub(super) struct CheckAfterSave;
 
 #[derive(Component)]
 pub(super) struct Checked;
+
+#[derive(Component, Clone)]
+pub(crate) struct Installation {
+    pub(crate) executable: PathBuf,
+    pub(crate) root: PathBuf,
+    pub(crate) version: String,
+    pub(crate) platform: String,
+    pub(crate) key: String,
+    pub(crate) release_compatible: bool,
+    pub(crate) environment: Environment,
+}
+
+pub(crate) trait InstallationStatus {
+    fn standalone(&self) -> bool;
+
+    fn trusted(&self) -> bool;
+}
+
+impl InstallationStatus for Installation {
+    fn standalone(&self) -> bool {
+        if !self.release_compatible {
+            return false;
+        }
+        if self.executable.parent().is_some_and(|parent| {
+            parent.join(".cargo-lock").exists() || parent.join(".fingerprint").is_dir()
+        }) {
+            return false;
+        }
+        for component in self.executable.components() {
+            let name = component.as_os_str();
+            if name == "target"
+                || name == ".vmux"
+                || name == ".build-tools"
+                || Path::new(name)
+                    .extension()
+                    .is_some_and(|extension| extension == "app")
+            {
+                return false;
+            }
+        }
+        self.executable
+            .file_name()
+            .is_some_and(|name| name == "vmux")
+    }
+
+    fn trusted(&self) -> bool {
+        !self.key.trim().is_empty()
+    }
+}
 
 #[derive(Component)]
 pub(super) struct Lease(pub(super) Arc<Guard>);
@@ -395,7 +455,44 @@ fn accept(
         let installation = match supplied {
             Some(installation) => installation.clone(),
             None => {
-                match Installation::current() {
+                let environment = Environment::current();
+                let root = match environment.get("VMUX_CLI_UPDATE_ROOT") {
+                    Some(path) => Ok(PathBuf::from(path)),
+                    None => environment
+                        .required("HOME")
+                        .map(|home| PathBuf::from(home).join(".vmux/cli")),
+                };
+                let key = if cfg!(any(test, debug_assertions)) {
+                    match environment.get("VMUX_UPDATE_PUBLIC_KEY") {
+                        Some(key) => key.to_string_lossy().into_owned(),
+                        None => option_env!("VMUX_UPDATE_PUBLIC_KEY")
+                            .unwrap_or_default()
+                            .to_string(),
+                    }
+                } else {
+                    option_env!("VMUX_UPDATE_PUBLIC_KEY")
+                        .unwrap_or_default()
+                        .to_string()
+                };
+                let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
+                    ("macos", "aarch64") => "macos-aarch64",
+                    ("macos", "x86_64") => "macos-x86_64",
+                    ("linux", "x86_64") => "linux-x86_64",
+                    ("linux", "aarch64") => "linux-aarch64",
+                    _ => "unsupported",
+                };
+                let resolved = root.and_then(|root| {
+                    Ok(Installation {
+                        executable: std::env::current_exe()?.canonicalize()?,
+                        root,
+                        version: env!("CARGO_PKG_VERSION").into(),
+                        platform: platform.into(),
+                        key,
+                        release_compatible: !cfg!(feature = "runtime-cli"),
+                        environment,
+                    })
+                });
+                match resolved {
                     Ok(installation) => {
                         commands.entity(entity).insert(installation);
                         thread::current().unpark();
@@ -409,10 +506,7 @@ fn accept(
                 continue;
             }
         };
-        if request.automatic
-            && (!crate::driver::update::InstallationOps(&installation).standalone()
-                || !crate::driver::update::InstallationOps(&installation).trusted())
-        {
+        if request.automatic && (!installation.standalone() || !installation.trusted()) {
             commands.entity(entity).insert(CliResult::default());
             continue;
         }
@@ -550,10 +644,12 @@ esac
     #[test]
     fn automatic_update_skips_a_busy_installation_without_network_or_binary_mutation() {
         let fixture = Fixture::new();
-        let _lease = crate::driver::update::InstallationOps(&fixture.installation)
-            .lock(false)
-            .unwrap()
-            .unwrap();
+        let _lease = vmux_job::Job::run(installer::AcquireUpdateLock {
+            root: fixture.installation.root.clone(),
+            nonblocking: false,
+        })
+        .unwrap()
+        .unwrap();
         let original = std::fs::read(&fixture.installation.executable).unwrap();
         assert!(fixture.run(Request::automatic()));
         assert_eq!(
@@ -642,9 +738,10 @@ esac
         assert!(requests.contains("/nightly/updates-preview.json"));
         assert!(fixture.run(Request::automatic()));
         assert_eq!(fixture.requests(), requests);
-        let preferences = crate::driver::update::InstallationOps(&fixture.installation)
-            .load()
-            .unwrap();
+        let preferences = vmux_job::Job::run(installer::LoadPreferences {
+            root: fixture.installation.root.clone(),
+        })
+        .unwrap();
         assert!(preferences.channel == Channel::Preview);
         assert!(preferences.last_check.is_some());
 
@@ -660,10 +757,11 @@ esac
             binary
         );
         assert!(
-            crate::driver::update::InstallationOps(&fixture.installation)
-                .load()
-                .unwrap()
-                .channel
+            vmux_job::Job::run(installer::LoadPreferences {
+                root: fixture.installation.root.clone(),
+            })
+            .unwrap()
+            .channel
                 == Channel::Stable
         );
         assert!(fixture.requests().contains("https://vmux.ai/updates.json"));
@@ -680,14 +778,17 @@ esac
             .output()
             .unwrap();
         assert_eq!(output.stdout, b"vmux 9.0.0\n");
-        let mut disabled = crate::driver::update::InstallationOps(&fixture.installation)
-            .load()
-            .unwrap();
+        let mut disabled = vmux_job::Job::run(installer::LoadPreferences {
+            root: fixture.installation.root.clone(),
+        })
+        .unwrap();
         disabled.enabled = false;
         disabled.last_check = None;
-        crate::driver::update::InstallationOps(&fixture.installation)
-            .save(&disabled)
-            .unwrap();
+        vmux_job::Job::run(installer::SavePreferences {
+            root: fixture.installation.root.clone(),
+            preferences: disabled,
+        })
+        .unwrap();
         let requests = fixture.requests();
         assert!(fixture.run(Request::automatic()));
         assert_eq!(fixture.requests(), requests);

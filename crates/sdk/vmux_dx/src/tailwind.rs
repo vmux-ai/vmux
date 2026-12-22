@@ -1,7 +1,6 @@
+use crate::platform::{Host, PlatformFs};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-
-use crate::driver::fs::DxFsIo;
 
 const CONFIG_FILES: &[&str] = &[
     "tailwind.config.js",
@@ -57,7 +56,9 @@ impl TailwindTarget {
     fn detect_config(project_root: &Path) -> Option<PathBuf> {
         for candidate in CONFIG_FILES {
             let path = project_root.join(candidate);
-            if DxFsIo::is_regular_non_symlink_file(&path) {
+            if Host::symlink_metadata(&path)
+                .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+            {
                 return Some(path);
             }
         }
@@ -68,10 +69,13 @@ impl TailwindTarget {
         let mut fallback = None;
         for candidate in ENTRY_FILES {
             let path = project_root.join(candidate);
-            if !DxFsIo::is_regular_non_symlink_file(&path) {
+            if !Host::symlink_metadata(&path)
+                .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+            {
                 continue;
             }
-            if let Ok(source) = DxFsIo::read_to_string(&path)
+            if let Ok(source) =
+                vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
                 && Self::contains_directive(&source)
             {
                 return Some(candidate);
@@ -128,7 +132,9 @@ impl TailwindPlan {
                     (entry.input.as_deref(), entry.output.as_deref())
                 {
                     let input_path = directory.join(input);
-                    if DxFsIo::is_regular_non_symlink_file(&input_path) {
+                    if Host::symlink_metadata(&input_path).is_ok_and(|metadata| {
+                        metadata.is_file() && !metadata.file_type().is_symlink()
+                    }) {
                         plans.push(Self {
                             target: TailwindTarget {
                                 root: directory.clone(),

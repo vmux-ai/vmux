@@ -1,6 +1,5 @@
-use std::fs::OpenOptions;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::Component;
@@ -8,7 +7,7 @@ use serde::Deserialize;
 use vmux_feature::manifest::FeatureManifest;
 
 use crate::Result;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::{Host, PlatformFs};
 use crate::temporary::Temporary;
 
 pub struct MetadataFile(pub PathBuf);
@@ -32,11 +31,8 @@ impl MetadataFile {
     }
 
     fn text(&self) -> Result<String> {
-        let mut options = OpenOptions::new();
-        options.read(true);
-        Host::apply_nonblock_cloexec(&mut options);
-        let file = options.open(&self.0)?;
-        if !file.metadata()?.is_file() {
+        let file = Host::open_read_nonblock_cloexec(&self.0)?;
+        if !Host::file_metadata(&file)?.is_file() {
             return Err("Workspace CLI metadata must be a regular file".into());
         }
         let mut text = String::new();
@@ -63,28 +59,18 @@ pub struct Definition {
 }
 
 #[derive(Component, Clone)]
-pub struct Executable(Arc<Prepared>);
+pub struct Executable {
+    pub path: PathBuf,
+    _temporary: Arc<Temporary>,
+}
 
 impl Executable {
     pub fn new(path: PathBuf, temporary: Arc<Temporary>) -> Self {
-        Self(Arc::new(Prepared {
+        Self {
             path,
             _temporary: temporary,
-        }))
+        }
     }
-}
-
-pub struct ExecutableOps<'a>(pub &'a Executable);
-
-impl<'a> ExecutableOps<'a> {
-    pub fn path(&self) -> &'a Path {
-        &self.0.0.path
-    }
-}
-
-struct Prepared {
-    path: PathBuf,
-    _temporary: Arc<Temporary>,
 }
 
 #[cfg(all(test, unix))]

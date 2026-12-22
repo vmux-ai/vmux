@@ -8,10 +8,10 @@ use super::{
     Aborting, Backup, DecideStep, Drained, Failed, Io, Moves, Owner, Purpose, PurposeKind, Replies,
     Request, State, Writer,
 };
-use crate::driver::debug::Flight;
-use crate::driver::reset::Rename;
-use crate::driver::storage::{Done, Inspect, PathMetadata, Remove};
+use crate::debug::jobs::{Flight, PendingFlight};
 use crate::execution::Failure;
+use crate::reset::jobs::Rename;
+use crate::storage_runtime::jobs::{Done, Inspect, PathMetadata, Remove};
 
 pub(super) struct StepsPlugin;
 
@@ -225,9 +225,10 @@ fn rollback(
         }) {
             continue;
         }
-        if flights.iter().any(|(owner, flight)| {
-            owner.0 == root && crate::driver::debug::FlightOps(flight).pending()
-        }) {
+        if flights
+            .iter()
+            .any(|(owner, flight)| owner.0 == root && (flight).pending())
+        {
             continue;
         }
         for (row, owner, _) in &io_rows {
@@ -329,9 +330,10 @@ fn advance(
         }) {
             continue;
         }
-        if flights.iter().any(|(owner, flight)| {
-            owner.0 == root && crate::driver::debug::FlightOps(flight).pending()
-        }) {
+        if flights
+            .iter()
+            .any(|(owner, flight)| owner.0 == root && (flight).pending())
+        {
             continue;
         }
         for (row, owner, _) in &io_rows {

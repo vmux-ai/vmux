@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+use crate::platform::{Host, PlatformFs};
+
 pub struct Source(PathBuf);
 
 impl Source {
@@ -39,7 +41,12 @@ impl Source {
                     .as_encoded_bytes(),
             );
             hash.update([0]);
-            let file = crate::driver::source::SourceFsIo::open_regular_nofollow(&path)?;
+            let file = Host::open_read_nofollow_nonblock(&path)?;
+            if !Host::file_metadata(&file)?.is_file() {
+                return Err(std::io::Error::other(
+                    "CLI compiler input must be a regular file",
+                ));
+            }
             let mut file = file.take(16 * 1024 * 1024 + 1);
             let mut size = 0usize;
             let mut bytes = [0u8; 65536];
@@ -73,9 +80,18 @@ struct BootstrapDirs<'a>(&'a Path);
 
 impl BootstrapDirs<'_> {
     fn read(&self) -> Vec<String> {
-        let Ok(manifest) =
-            crate::driver::source::SourceFsIo::read_to_string(&self.0.join("vmux.toml"))
-        else {
+        let Ok(file) = Host::open_read_nofollow_nonblock(self.0.join("vmux.toml")) else {
+            return Vec::new();
+        };
+        if !Host::file_metadata(&file).is_ok_and(|meta| meta.is_file()) {
+            return Vec::new();
+        }
+        let mut bytes = Vec::new();
+        if file.take(1024 * 1024 + 1).read_to_end(&mut bytes).is_err() || bytes.len() > 1024 * 1024
+        {
+            return Vec::new();
+        }
+        let Ok(manifest) = String::from_utf8(bytes) else {
             return Vec::new();
         };
         let Some((_, rest)) = manifest.split_once("bootstrap_crates") else {
@@ -122,17 +138,15 @@ impl BootstrapDirs<'_> {
                 continue;
             }
             let directory = self.0.join(&relative);
-            if !crate::driver::source::SourceFsIo::is_regular_dir(&directory) {
+            if !Host::symlink_metadata(&directory).is_ok_and(|meta| meta.file_type().is_dir()) {
                 continue;
             }
             paths.push(directory.join("Cargo.toml"));
-            crate::driver::source::SourceFsIo::walk_source_files(
-                &directory.join("src"),
-                &mut paths,
-                0,
-                &mut directories,
-                canceled,
-            )?;
+            SourceTreeWalk {
+                paths: &mut paths,
+                directories: &mut directories,
+            }
+            .walk(&directory.join("src"), 0, canceled)?;
             let build = directory.join("build.rs");
             if build.is_file() {
                 paths.push(build);
@@ -146,6 +160,59 @@ impl BootstrapDirs<'_> {
         }
         paths.sort();
         Ok(paths)
+    }
+}
+
+struct SourceTreeWalk<'a> {
+    paths: &'a mut Vec<PathBuf>,
+    directories: &'a mut usize,
+}
+
+impl SourceTreeWalk<'_> {
+    fn walk(
+        &mut self,
+        path: &Path,
+        depth: usize,
+        canceled: &impl Fn() -> bool,
+    ) -> std::io::Result<()> {
+        if canceled() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "CLI bootstrap canceled",
+            ));
+        }
+        *self.directories += 1;
+        if depth >= 32 || *self.directories > 8192 || self.paths.len() > 8192 {
+            return Err(std::io::Error::other(
+                "CLI source tree exceeds its traversal bound",
+            ));
+        }
+        for entry in Host::read_dir(path)? {
+            if canceled() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::Interrupted,
+                    "CLI bootstrap canceled",
+                ));
+            }
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                self.walk(&entry.path(), depth + 1, canceled)?;
+            } else if kind.is_file()
+                && matches!(
+                    entry.path().extension().and_then(|value| value.to_str()),
+                    Some("rs" | "ron")
+                )
+            {
+                self.paths.push(entry.path());
+                if self.paths.len() > 8192 {
+                    return Err(std::io::Error::other(
+                        "CLI source tree exceeds its entry bound",
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 }
 

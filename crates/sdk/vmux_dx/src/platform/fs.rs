@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use super::DxPlatform;
 
 pub(crate) trait PlatformFs: DxPlatform {
-    #[cfg(feature = "development")]
     fn create_dir(path: impl AsRef<Path>) -> io::Result<()> {
         fs::create_dir(path)
     }
@@ -60,6 +59,29 @@ pub(crate) trait PlatformFs: DxPlatform {
         options.read(true);
         Self::apply_nofollow_nonblock(&mut options);
         options.open(path)
+    }
+
+    #[cfg(feature = "development")]
+    fn open_read_nonblock_cloexec(path: impl AsRef<Path>) -> io::Result<File> {
+        let mut options = OpenOptions::new();
+        options.read(true);
+        Self::apply_nonblock_cloexec(&mut options);
+        options.open(path)
+    }
+
+    #[cfg(feature = "development")]
+    fn open_lock_nofollow(path: impl AsRef<Path>) -> io::Result<File> {
+        let mut options = OpenOptions::new();
+        options.create(true).write(true).truncate(false);
+        Self::apply_nofollow_nonblock(&mut options);
+        let file = options.open(path)?;
+        if !file.metadata()?.file_type().is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "lock path must be a regular file",
+            ));
+        }
+        Ok(file)
     }
 
     fn file_metadata(file: &File) -> io::Result<Metadata> {

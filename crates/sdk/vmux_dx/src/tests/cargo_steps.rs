@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use super::Fixture;
+use crate::platform::{DxPlatform, Host};
 use crate::*;
 
 #[test]
@@ -281,7 +282,7 @@ fn canceled_cargo_probe_drains_its_process_and_retains_the_target_until_completi
         assert!(Instant::now() < deadline, "Cargo probe did not start");
         std::thread::park_timeout(Duration::from_millis(5));
     };
-    assert!(signals::SignalDriver::alive(pid));
+    assert!(Host::signal_alive(pid));
     assert!(
         TargetLock::try_acquire(&checkout.root, &checkout.target)
             .unwrap()
@@ -303,7 +304,7 @@ fn canceled_cargo_probe_drains_its_process_and_retains_the_target_until_completi
         );
         std::thread::park_timeout(Duration::from_millis(5));
     }
-    assert!(!signals::SignalDriver::alive(pid));
+    assert!(!Host::signal_alive(pid));
     assert!(!fixture.directory.path().join("arguments").exists());
     assert!(!fixture.directory.path().join("target/.vmux-seed").exists());
     assert_eq!(

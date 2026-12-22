@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{JobWake, Order};
 
-use crate::driver::debug::{HashFile, InspectPath, PathMetadata, ReadFile};
+use crate::debug::jobs::{HashFile, InspectPath, PathMetadata, ReadFile};
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
 use crate::product::ProductMetadata;

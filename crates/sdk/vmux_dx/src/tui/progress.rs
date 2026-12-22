@@ -7,15 +7,16 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
 use vmux_job::JobWake;
 
-use crate::driver::debug::{AcquireTarget, AcquiredLock};
-use crate::driver::tooling::{Acquire as BootstrapAcquire, Lock as BootstrapLock};
-use crate::driver::tui::{LiveProgress, TerminalSession};
+use crate::debug::jobs::{AcquireTarget, AcquiredLock};
+use crate::tooling::jobs::{Acquire as BootstrapAcquire, Lock as BootstrapLock};
 use crate::tui_render::TerminalMode;
 use crate::{Completed, Step};
 
+use super::progress_feed::ProgressFeed;
+
 use super::{
     FailedDiagnostic, HeaderShown, Hud, HudSession, LockWaitTiming, PresentSet, RunningSteps,
-    SessionCandidates, StepTiming,
+    SessionCandidates, StepTiming, TerminalSession,
 };
 
 const LOCK_WAIT_THRESHOLD: Duration = Duration::from_millis(150);
@@ -112,7 +113,7 @@ fn track_locks(
                     started: Instant::now(),
                     announced: false,
                 });
-                crate::driver::tui::LiveWriterMut(&mut hud.writer).start_ticker(wake.0.clone());
+                hud.writer.start_ticker(wake.0.clone());
             }
             Some(mut timing) => {
                 if timing.started.elapsed() >= LOCK_WAIT_THRESHOLD {
@@ -129,7 +130,7 @@ fn track_locks(
                     started: Instant::now(),
                     announced: false,
                 });
-                crate::driver::tui::LiveWriterMut(&mut hud.writer).start_ticker(wake.0.clone());
+                hud.writer.start_ticker(wake.0.clone());
             }
             Some(mut timing) => {
                 if timing.started.elapsed() >= LOCK_WAIT_THRESHOLD {
@@ -156,7 +157,7 @@ fn track_locks(
         && !target_locks.contains(prev_entity)
     {
         let compact = crate::tui_render::CompactPath(&target).fit(32);
-        LiveProgress::push_recent_log(&format!("Lock acquired ({compact})"));
+        ProgressFeed::global().push_recent_log(&format!("Lock acquired ({compact})"));
     }
 }
 
@@ -172,7 +173,7 @@ fn track_bootstrap(
     if !mode.interactive {
         for (_, state) in &compiling {
             if state.is_added() {
-                crate::driver::tui::LiveWriterMut(&mut hud.writer)
+                hud.writer
                     .write_stderr("Updating the development CLI for the selected checkout\n");
             }
         }
@@ -186,17 +187,17 @@ fn track_bootstrap(
             }
         }
         if hud.bootstrap_compile.is_none() {
-            LiveProgress::clear();
-            LiveProgress::set_quiet(true);
+            ProgressFeed::global().clear();
+            ProgressFeed::global().set_quiet(true);
         }
         hud.bootstrap_compile = Some((entity, state.0));
-        crate::driver::tui::LiveWriterMut(&mut hud.writer).start_ticker(wake.0.clone());
+        hud.writer.start_ticker(wake.0.clone());
         return;
     }
     if let Some((_, _started)) = hud.bootstrap_compile.take() {
-        LiveProgress::clear();
+        ProgressFeed::global().clear();
         if failed.is_empty() {
-            LiveProgress::push_recent_log("Updated development CLI");
+            ProgressFeed::global().push_recent_log("Updated development CLI");
         }
     }
 }
@@ -248,31 +249,31 @@ fn track_steps(
         }
         if running && timing.is_none() {
             let started = Instant::now();
-            LiveProgress::clear_step();
-            LiveProgress::push_recent_log(&format!("▸ {}", name.as_str()));
+            ProgressFeed::global().clear_step();
+            ProgressFeed::global().push_recent_log(&format!("▸ {}", name.as_str()));
             if passthrough {
-                LiveProgress::set_quiet(false);
+                ProgressFeed::global().set_quiet(false);
                 if hud.live_session_active {
-                    crate::driver::tui::TerminalSessionMut(&mut terminal).deactivate();
+                    terminal.0.deactivate();
                     hud.live_session_active = false;
                     hud.expanded = false;
                 }
-                crate::driver::tui::LiveWriterMut(&mut hud.writer).stop_ticker();
-                crate::driver::tui::LiveWriterMut(&mut hud.writer).clear_transient();
+                hud.writer.stop_ticker();
+                hud.writer.clear_transient();
                 let (done, total) = counter.counts(parent.parent());
                 let banner = crate::tui_render::ProgressRenderer(*mode).step_banner(
                     done,
                     total,
                     name.as_str(),
                 );
-                crate::driver::tui::LiveWriterMut(&mut hud.writer).write_block(&banner);
+                hud.writer.write_block(&banner);
                 hud.active_step = Some(entity);
                 hud.active_passthrough = true;
             } else {
-                LiveProgress::set_quiet(true);
+                ProgressFeed::global().set_quiet(true);
                 hud.active_step = Some(entity);
                 hud.active_passthrough = false;
-                crate::driver::tui::LiveWriterMut(&mut hud.writer).start_ticker(wake.0.clone());
+                hud.writer.start_ticker(wake.0.clone());
             }
             commands.entity(entity).insert(StepTiming {
                 started,
@@ -293,18 +294,18 @@ fn track_steps(
             if hud.active_step == Some(entity) {
                 hud.active_step = None;
                 hud.active_passthrough = false;
-                crate::driver::tui::LiveWriterMut(&mut hud.writer).stop_ticker();
+                hud.writer.stop_ticker();
             }
             let _ = session.last_step_detail.take();
             if *state == OperationState::Failed {
                 if hud.live_session_active {
-                    crate::driver::tui::TerminalSessionMut(&mut terminal).deactivate();
+                    terminal.0.deactivate();
                     hud.live_session_active = false;
                     hud.expanded = false;
                 }
                 let line = crate::tui_render::ProgressRenderer(*mode)
                     .step_fail_line(name.as_str(), elapsed);
-                crate::driver::tui::LiveWriterMut(&mut hud.writer).write_block(&line);
+                hud.writer.write_block(&line);
             }
         }
     }

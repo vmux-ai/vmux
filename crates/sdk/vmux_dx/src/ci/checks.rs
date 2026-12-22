@@ -411,6 +411,7 @@ impl From<(&Settings, &BTreeMap<String, Vec<String>>, &str)> for ResolvedProfile
 #[cfg(test)]
 mod tests {
     use crate::ci::tests::Fixture;
+    use crate::platform::{DxPlatform, Host};
     use serde_json::{Value, json};
     use std::collections::BTreeSet;
     #[cfg(test)]
@@ -554,7 +555,7 @@ mod tests {
                 .unwrap_err()
                 .contains("canceled")
         );
-        assert!(!crate::signals::SignalDriver::alive(pid));
+        assert!(!Host::signal_alive(pid));
     }
     #[test]
     fn the_gate_rejects_failures_duplicates_unknown_suites_and_unneeded_jobs() {

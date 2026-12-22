@@ -24,10 +24,11 @@ impl ProductMetadata {
     }
 
     pub fn parse(root: &Path, input: &BTreeMap<String, String>) -> Result<Self, String> {
-        let name = Self::input(input, "VMUX_HOST_NAME", "Vmux");
-        let namespace = Self::input(input, "VMUX_HOST_NAMESPACE", "ai.vmux");
-        Self::segment(&name)?;
-        Self::namespace(&namespace)?;
+        let source = ProductInput(input);
+        let name = source.get("VMUX_HOST_NAME", "Vmux");
+        let namespace = source.get("VMUX_HOST_NAMESPACE", "ai.vmux");
+        ValidSegment::try_from(name.as_str())?;
+        ValidNamespace::try_from(namespace.as_str())?;
         let custom = namespace != "ai.vmux";
         if custom != (name != "Vmux") {
             return Err(
@@ -41,179 +42,20 @@ impl ProductMetadata {
             );
         }
         let mut values = BTreeMap::new();
-        Self::parse_identity(&mut values, input, &name, &namespace, custom)?;
-        Self::parse_assets(&mut values, root, input)?;
-        Self { values }
-            .parse_endpoints(input, custom)?
-            .parse_capabilities(input, custom)
-    }
-
-    fn parse_identity(
-        values: &mut BTreeMap<&'static str, String>,
-        input: &BTreeMap<String, String>,
-        name: &str,
-        namespace: &str,
-        custom: bool,
-    ) -> Result<(), String> {
-        let config = if custom {
-            format!(".{}", namespace.replace('.', "-"))
-        } else {
-            ".vmux".into()
-        };
-        for (key, value) in [
-            ("VMUX_HOST_NAME", name.to_string()),
-            ("VMUX_HOST_NAMESPACE", namespace.to_string()),
-            (
-                "VMUX_HOST_DATA_NAME",
-                Self::input(
-                    input,
-                    "VMUX_HOST_DATA_NAME",
-                    if custom { namespace } else { name },
-                ),
-            ),
-            (
-                "VMUX_HOST_CONFIG_NAME",
-                Self::input(input, "VMUX_HOST_CONFIG_NAME", &config),
-            ),
-            ("VMUX_HOST_SERVICE_NAME", format!("{name} Service")),
-            ("VMUX_HOST_SERVICE_BUNDLE", format!("{name} Service.app")),
-            ("VMUX_HOST_BUNDLE_ID", format!("{namespace}.desktop")),
-            ("VMUX_HOST_MOBILE_ID", format!("{namespace}.mobile")),
-            (
-                "VMUX_HOST_REMOTE_DATA_NAME",
-                if custom {
-                    format!("{namespace} Remote")
-                } else {
-                    "Vmux Remote".into()
-                },
-            ),
-            ("VMUX_HOST_SERVICE_ID", format!("{namespace}.service")),
-            (
-                "VMUX_HOST_AGENT_PLIST",
-                format!("{namespace}.service.plist"),
-            ),
-            (
-                "VMUX_HOST_RUNTIME_STEM",
-                if custom {
-                    namespace.replace('.', "-")
-                } else {
-                    "vmux".into()
-                },
-            ),
-            ("VMUX_HOST_CLI_ID", format!("{namespace}.cli")),
-            (
-                "VMUX_HOST_KEYCHAIN_SERVICE",
-                format!("{namespace}.safe-storage"),
-            ),
-            ("VMUX_HOST_KEYCHAIN_LABEL", format!("{name} Safe Storage")),
-        ] {
-            Self::segment(&value)?;
-            values.insert(key, value);
+        IdentitySpec {
+            input: source,
+            name: &name,
+            namespace: &namespace,
+            custom,
         }
-        if custom
-            && (values
-                .get("VMUX_HOST_DATA_NAME")
-                .is_some_and(|v| v.eq_ignore_ascii_case("Vmux"))
-                || values
-                    .get("VMUX_HOST_CONFIG_NAME")
-                    .is_some_and(|v| v.eq_ignore_ascii_case(".vmux")))
-        {
-            return Err(
-                "A custom host cannot share the Vmux data or configuration directory".into(),
-            );
+        .apply(&mut values)?;
+        AssetSpec {
+            input: source,
+            root,
+            custom,
         }
-        Ok(())
-    }
-
-    fn parse_assets(
-        values: &mut BTreeMap<&'static str, String>,
-        root: &Path,
-        input: &BTreeMap<String, String>,
-    ) -> Result<(), String> {
-        for (key, default) in [
-            ("VMUX_HOST_ICON", "packaging/macos/Vmux.icns"),
-            ("VMUX_HOST_TRAY_ICON", "packaging/macos/tray.png"),
-            (
-                "VMUX_HOST_ENTITLEMENTS",
-                "packaging/macos/Vmux.entitlements",
-            ),
-            (
-                "VMUX_HOST_DEV_ENTITLEMENTS",
-                "packaging/macos/VmuxDev.entitlements",
-            ),
-            (
-                "VMUX_HOST_USAGE_DESCRIPTIONS",
-                "packaging/macos/usage-descriptions.plist",
-            ),
-            (
-                "VMUX_HOST_DMG_BACKGROUND",
-                "packaging/macos/dmg-background.png",
-            ),
-            (
-                "VMUX_HOST_MOBILE_ICON",
-                "packaging/ios/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
-            ),
-            ("VMUX_HOST_MOBILE_PLIST", "packaging/ios/Info.plist"),
-            (
-                "VMUX_HOST_MOBILE_LAUNCH",
-                "packaging/ios/LaunchScreen.storyboard",
-            ),
-            (
-                "VMUX_HOST_MOBILE_PRIVACY",
-                "packaging/ios/PrivacyInfo.xcprivacy",
-            ),
-            (
-                "VMUX_HOST_MOBILE_ENTITLEMENTS",
-                "packaging/ios/Vmux.entitlements",
-            ),
-        ] {
-            let path = Self::input(input, key, default);
-            let path = Self::asset(root, &path)?;
-            values.insert(key, path);
-        }
-        Ok(())
-    }
-
-    fn parse_endpoints(
-        mut self,
-        input: &BTreeMap<String, String>,
-        custom: bool,
-    ) -> Result<Self, String> {
-        for (key, default) in [
-            ("VMUX_HOST_STABLE_ENDPOINT", "https://vmux.ai/updates.json"),
-            (
-                "VMUX_HOST_PREVIEW_ENDPOINT",
-                "https://github.com/vmux-ai/vmux/releases/download/nightly/updates-preview.json",
-            ),
-        ] {
-            let endpoint = Self::input(input, key, if custom { "" } else { default });
-            if !Self::endpoint(&endpoint) {
-                return Err(format!(
-                    "{key} must be an HTTPS URL or empty to disable the channel"
-                ));
-            }
-            self.values.insert(key, endpoint);
-        }
-        Ok(self)
-    }
-
-    fn parse_capabilities(
-        mut self,
-        input: &BTreeMap<String, String>,
-        custom: bool,
-    ) -> Result<Self, String> {
-        for key in [
-            "VMUX_HOST_CAMERA",
-            "VMUX_HOST_MICROPHONE",
-            "VMUX_HOST_SCREEN",
-        ] {
-            let value = Self::input(input, key, if custom { "false" } else { "true" });
-            if !matches!(value.as_str(), "true" | "false") {
-                return Err(format!("{key} must be true or false"));
-            }
-            self.values.insert(key, value);
-        }
-        Ok(self)
+        .apply(&mut values)?;
+        Ok(Self { values })
     }
 
     pub fn value(&self, key: &str) -> &str {
@@ -253,17 +95,211 @@ impl ProductMetadata {
             if index != 0 {
                 output.push(',');
             }
-            Self::quoted(key, &mut output);
+            QuotedJson(key).write_to(&mut output);
             output.push(':');
-            Self::quoted(value, &mut output);
+            QuotedJson(value).write_to(&mut output);
         }
         output.push('}');
         output
     }
+}
 
-    fn quoted(value: &str, output: &mut String) {
+#[derive(Clone, Copy)]
+struct ProductInput<'a>(&'a BTreeMap<String, String>);
+
+impl ProductInput<'_> {
+    fn get(self, key: &str, default: &str) -> String {
+        match self.0.get(key) {
+            Some(value) => value.clone(),
+            None => default.into(),
+        }
+    }
+}
+
+struct IdentitySpec<'a> {
+    input: ProductInput<'a>,
+    name: &'a str,
+    namespace: &'a str,
+    custom: bool,
+}
+
+impl IdentitySpec<'_> {
+    fn apply(self, values: &mut BTreeMap<&'static str, String>) -> Result<(), String> {
+        let config = if self.custom {
+            format!(".{}", self.namespace.replace('.', "-"))
+        } else {
+            ".vmux".into()
+        };
+        let data_default = if self.custom {
+            self.namespace
+        } else {
+            self.name
+        };
+        let remote_data = if self.custom {
+            format!("{} Remote", self.namespace)
+        } else {
+            "Vmux Remote".into()
+        };
+        let runtime_stem = if self.custom {
+            self.namespace.replace('.', "-")
+        } else {
+            "vmux".into()
+        };
+        for (key, value) in [
+            ("VMUX_HOST_NAME", self.name.to_string()),
+            ("VMUX_HOST_NAMESPACE", self.namespace.to_string()),
+            (
+                "VMUX_HOST_DATA_NAME",
+                self.input.get("VMUX_HOST_DATA_NAME", data_default),
+            ),
+            (
+                "VMUX_HOST_CONFIG_NAME",
+                self.input.get("VMUX_HOST_CONFIG_NAME", &config),
+            ),
+            ("VMUX_HOST_SERVICE_NAME", format!("{} Service", self.name)),
+            (
+                "VMUX_HOST_SERVICE_BUNDLE",
+                format!("{} Service.app", self.name),
+            ),
+            ("VMUX_HOST_BUNDLE_ID", format!("{}.desktop", self.namespace)),
+            ("VMUX_HOST_MOBILE_ID", format!("{}.mobile", self.namespace)),
+            ("VMUX_HOST_REMOTE_DATA_NAME", remote_data),
+            (
+                "VMUX_HOST_SERVICE_ID",
+                format!("{}.service", self.namespace),
+            ),
+            (
+                "VMUX_HOST_AGENT_PLIST",
+                format!("{}.service.plist", self.namespace),
+            ),
+            ("VMUX_HOST_RUNTIME_STEM", runtime_stem),
+            ("VMUX_HOST_CLI_ID", format!("{}.cli", self.namespace)),
+            (
+                "VMUX_HOST_KEYCHAIN_SERVICE",
+                format!("{}.safe-storage", self.namespace),
+            ),
+            (
+                "VMUX_HOST_KEYCHAIN_LABEL",
+                format!("{} Safe Storage", self.name),
+            ),
+        ] {
+            ValidSegment::try_from(value.as_str())?;
+            values.insert(key, value);
+        }
+        if self.custom
+            && (values
+                .get("VMUX_HOST_DATA_NAME")
+                .is_some_and(|v| v.eq_ignore_ascii_case("Vmux"))
+                || values
+                    .get("VMUX_HOST_CONFIG_NAME")
+                    .is_some_and(|v| v.eq_ignore_ascii_case(".vmux")))
+        {
+            return Err(
+                "A custom host cannot share the Vmux data or configuration directory".into(),
+            );
+        }
+        Ok(())
+    }
+}
+
+struct AssetSpec<'a> {
+    input: ProductInput<'a>,
+    root: &'a Path,
+    custom: bool,
+}
+
+impl AssetSpec<'_> {
+    fn apply(self, values: &mut BTreeMap<&'static str, String>) -> Result<(), String> {
+        for (key, default) in [
+            ("VMUX_HOST_ICON", "packaging/macos/Vmux.icns"),
+            ("VMUX_HOST_TRAY_ICON", "packaging/macos/tray.png"),
+            (
+                "VMUX_HOST_ENTITLEMENTS",
+                "packaging/macos/Vmux.entitlements",
+            ),
+            (
+                "VMUX_HOST_DEV_ENTITLEMENTS",
+                "packaging/macos/VmuxDev.entitlements",
+            ),
+            (
+                "VMUX_HOST_USAGE_DESCRIPTIONS",
+                "packaging/macos/usage-descriptions.plist",
+            ),
+            (
+                "VMUX_HOST_DMG_BACKGROUND",
+                "packaging/macos/dmg-background.png",
+            ),
+            (
+                "VMUX_HOST_MOBILE_ICON",
+                "packaging/ios/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
+            ),
+            ("VMUX_HOST_MOBILE_PLIST", "packaging/ios/Info.plist"),
+            (
+                "VMUX_HOST_MOBILE_LAUNCH",
+                "packaging/ios/LaunchScreen.storyboard",
+            ),
+            (
+                "VMUX_HOST_MOBILE_PRIVACY",
+                "packaging/ios/PrivacyInfo.xcprivacy",
+            ),
+            (
+                "VMUX_HOST_MOBILE_ENTITLEMENTS",
+                "packaging/ios/Vmux.entitlements",
+            ),
+        ] {
+            let value = self.input.get(key, default);
+            let path = PathBuf::from(&value);
+            let full = if path.is_absolute() {
+                path
+            } else {
+                self.root.join(path)
+            };
+            let canonical = full
+                .canonicalize()
+                .map_err(|error| format!("Host asset {}: {error}", full.display()))?;
+            if !canonical.is_file() {
+                return Err(format!("Host asset is not a file: {}", canonical.display()));
+            }
+            let text = canonical.to_str().ok_or("Host asset path must be UTF-8")?;
+            if text.chars().any(char::is_control) {
+                return Err("Host asset path contains a control character".into());
+            }
+            values.insert(key, text.into());
+        }
+        for (key, default) in [
+            ("VMUX_HOST_STABLE_ENDPOINT", "https://vmux.ai/updates.json"),
+            (
+                "VMUX_HOST_PREVIEW_ENDPOINT",
+                "https://github.com/vmux-ai/vmux/releases/download/nightly/updates-preview.json",
+            ),
+        ] {
+            let endpoint = self.input.get(key, if self.custom { "" } else { default });
+            ValidEndpoint::try_from((key, endpoint.as_str()))?;
+            values.insert(key, endpoint);
+        }
+        for key in [
+            "VMUX_HOST_CAMERA",
+            "VMUX_HOST_MICROPHONE",
+            "VMUX_HOST_SCREEN",
+        ] {
+            let value = self
+                .input
+                .get(key, if self.custom { "false" } else { "true" });
+            if !matches!(value.as_str(), "true" | "false") {
+                return Err(format!("{key} must be true or false"));
+            }
+            values.insert(key, value);
+        }
+        Ok(())
+    }
+}
+
+struct QuotedJson<'a>(&'a str);
+
+impl QuotedJson<'_> {
+    fn write_to(self, output: &mut String) {
         output.push('"');
-        for character in value.chars() {
+        for character in self.0.chars() {
             match character {
                 '"' => output.push_str("\\\""),
                 '\\' => output.push_str("\\\\"),
@@ -272,15 +308,14 @@ impl ProductMetadata {
         }
         output.push('"');
     }
+}
 
-    fn input(input: &BTreeMap<String, String>, key: &str, default: &str) -> String {
-        match input.get(key) {
-            Some(value) => value.clone(),
-            None => default.into(),
-        }
-    }
+struct ValidSegment;
 
-    fn segment(value: &str) -> Result<(), String> {
+impl TryFrom<&str> for ValidSegment {
+    type Error = String;
+
+    fn try_from(value: &str) -> Result<Self, String> {
         if value.is_empty()
             || value.len() > 255
             || matches!(value, "." | "..")
@@ -291,10 +326,16 @@ impl ProductMetadata {
         {
             return Err(format!("Invalid host name or path segment: {value:?}"));
         }
-        Ok(())
+        Ok(Self)
     }
+}
 
-    fn namespace(value: &str) -> Result<(), String> {
+struct ValidNamespace;
+
+impl TryFrom<&str> for ValidNamespace {
+    type Error = String;
+
+    fn try_from(value: &str) -> Result<Self, String> {
         let mut count = 0;
         for segment in value.split('.') {
             let mut bytes = segment.bytes();
@@ -311,21 +352,28 @@ impl ProductMetadata {
         if count < 2 {
             return Err("VMUX_HOST_NAMESPACE requires a reverse-domain identifier".into());
         }
-        Ok(())
+        Ok(Self)
     }
+}
 
-    fn endpoint(value: &str) -> bool {
+struct ValidEndpoint;
+
+impl TryFrom<(&str, &str)> for ValidEndpoint {
+    type Error = String;
+
+    fn try_from((key, value): (&str, &str)) -> Result<Self, String> {
+        let invalid = || format!("{key} must be an HTTPS URL or empty to disable the channel");
         if value.is_empty() {
-            return true;
+            return Ok(Self);
         }
         let Some(rest) = value.strip_prefix("https://") else {
-            return false;
+            return Err(invalid());
         };
         for byte in value.bytes() {
             if !byte.is_ascii_graphic()
                 || matches!(byte, b'\\' | b'"' | b'<' | b'>' | b'`' | b'{' | b'}' | b'#')
             {
-                return false;
+                return Err(invalid());
             }
         }
         let mut bytes = value.bytes();
@@ -334,21 +382,21 @@ impl ProductMetadata {
                 && (!bytes.next().is_some_and(|byte| byte.is_ascii_hexdigit())
                     || !bytes.next().is_some_and(|byte| byte.is_ascii_hexdigit()))
             {
-                return false;
+                return Err(invalid());
             }
         }
         let authority = rest.split(['/', '?']).next().unwrap_or_default();
         let (host, port) = if let Some(ipv6) = authority.strip_prefix('[') {
             let Some((address, suffix)) = ipv6.split_once(']') else {
-                return false;
+                return Err(invalid());
             };
             if address.parse::<std::net::Ipv6Addr>().is_err() {
-                return false;
+                return Err(invalid());
             }
             let port = match suffix.strip_prefix(':') {
                 Some(port) => Some(port),
                 None if suffix.is_empty() => None,
-                None => return false,
+                None => return Err(invalid()),
             };
             (address, port)
         } else {
@@ -357,14 +405,14 @@ impl ProductMetadata {
                 None => (authority, None),
             };
             if host.is_empty() || host.len() > 253 {
-                return false;
+                return Err(invalid());
             }
             if host
                 .bytes()
                 .all(|byte| byte.is_ascii_digit() || byte == b'.')
             {
                 if host.parse::<std::net::Ipv4Addr>().is_err() {
-                    return false;
+                    return Err(invalid());
                 }
             } else {
                 for label in host.strip_suffix('.').unwrap_or(host).split('.') {
@@ -376,42 +424,22 @@ impl ProductMetadata {
                             .bytes()
                             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
                     {
-                        return false;
+                        return Err(invalid());
                     }
                 }
             }
             (host, port)
         };
         if host.is_empty() {
-            return false;
+            return Err(invalid());
         }
         if let Some(port) = port
             && (port.is_empty()
                 || !port.bytes().all(|byte| byte.is_ascii_digit())
                 || !port.parse::<u16>().is_ok_and(|port| port != 0))
         {
-            return false;
+            return Err(invalid());
         }
-        true
-    }
-
-    fn asset(root: &Path, value: &str) -> Result<String, String> {
-        let path = PathBuf::from(value);
-        let path = if path.is_absolute() {
-            path
-        } else {
-            root.join(path)
-        };
-        let path = path
-            .canonicalize()
-            .map_err(|error| format!("Host asset {}: {error}", path.display()))?;
-        if !path.is_file() {
-            return Err(format!("Host asset is not a file: {}", path.display()));
-        }
-        let value = path.to_str().ok_or("Host asset path must be UTF-8")?;
-        if value.chars().any(char::is_control) {
-            return Err("Host asset path contains a control character".into());
-        }
-        Ok(value.into())
+        Ok(Self)
     }
 }

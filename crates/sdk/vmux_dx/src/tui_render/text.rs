@@ -1,8 +1,6 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use vmux_tui_dom::Theme;
-
-use crate::driver::tui::Terminal;
 
 pub(crate) struct TextWrap<'a>(pub(crate) &'a str);
 
@@ -57,7 +55,8 @@ pub(crate) struct CompactPath<'a>(pub(crate) &'a Path);
 
 impl CompactPath<'_> {
     pub(crate) fn fit(self, max_width: usize) -> String {
-        let shortened = Terminal::home_dir()
+        let shortened = std::env::var_os("HOME")
+            .map(PathBuf::from)
             .and_then(|home| {
                 let rel = self.0.strip_prefix(&home).ok()?;
                 if rel.as_os_str().is_empty() {

@@ -6,11 +6,11 @@ use vmux_ecs::{JobWake, OperationState};
 use vmux_job::{JobOwner, JobOwnership, JobPlugin, JobRequest, JobResult};
 
 use super::{Bootstrap, Caller, Failed, Io, Owner, Received, Stage, Submitted};
-use crate::driver::debug::Task;
-use crate::driver::storage::StorageJob;
-use crate::driver::tooling::{Lock, Scoped};
+use crate::debug::jobs::Task;
 use crate::execution::Failure;
+use crate::storage_runtime::jobs::StorageJob;
 use crate::target_lock::TargetLock;
+use crate::tooling::jobs::{Lock, Scoped};
 
 pub(super) struct IoPlugin<J: StorageJob>(std::marker::PhantomData<fn() -> J>);
 

@@ -9,11 +9,11 @@ use super::{
     Artifacts, Complete, DecideStep, Failed, Owner, Packages, Phase, Published, Purpose, Receipts,
     Replies, Writer,
 };
-use crate::driver::cli_package::{Bytes, Directory, ReadArchive, WriteArchive};
-use crate::driver::storage::{Capture, FileBytes, ReadFile};
+use crate::cli_package::jobs::{Bytes, Directory, ReadArchive, WriteArchive};
 use crate::execution::Failure;
 use crate::publication;
 use crate::repository::Checkout;
+use crate::storage_runtime::jobs::{Capture, FileBytes, ReadFile};
 use crate::{Lease, Settings};
 
 pub(super) struct BundlePlugin;

@@ -11,7 +11,8 @@ use std::thread;
 
 use crate::Result;
 use crate::platform::{DxPlatform, Host};
-use crate::signals::SignalDriver;
+#[cfg(feature = "development")]
+use crate::tui::progress_feed::ProgressFeed;
 
 pub struct Execution {
     command: Command,
@@ -24,13 +25,13 @@ impl Execution {
 
     #[cfg(any(feature = "development", test))]
     pub fn run(&mut self) -> Result<()> {
-        SignalDriver::check()?;
+        Host::check_signal()?;
         Host::configure_process_group(&mut self.command);
-        if !crate::driver::tui::LiveProgress::is_quiet() {
+        if !ProgressFeed::global().is_quiet() {
             let mut child = self.command.spawn()?;
-            let mut group = SignalDriver::track(child.id());
+            let mut group = Host::track_signal_group(child.id());
             let status = group.wait(&mut child, false);
-            SignalDriver::check()?;
+            Host::check_signal()?;
             let status = status?;
             if !status.success() {
                 return Err(Failure::status(status).into());
@@ -42,7 +43,7 @@ impl Execution {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let mut child = self.command.spawn()?;
-        let mut group = SignalDriver::track(child.id());
+        let mut group = Host::track_signal_group(child.id());
         let tail = Arc::new(Mutex::new(VecDeque::<String>::with_capacity(120)));
         let stdout = child.stdout.take().ok_or("Missing command output")?;
         let stderr = child.stderr.take().ok_or("Missing command error output")?;
@@ -53,13 +54,13 @@ impl Execution {
         let status = group.wait(&mut child, true);
         let _ = out_handle.join();
         let _ = err_handle.join();
-        SignalDriver::check()?;
+        Host::check_signal()?;
         let status = status?;
         if !status.success() {
             if let Ok(lines) = tail.lock()
                 && !lines.is_empty()
             {
-                crate::driver::tui::LiveProgress::set_failure_tail(lines.iter().cloned().collect());
+                ProgressFeed::global().set_failure_tail(lines.iter().cloned().collect());
             }
             return Err(Failure::status(status).into());
         }
@@ -83,7 +84,7 @@ impl Execution {
                 if byte == b'\n' {
                     let decoded = String::from_utf8_lossy(&raw);
                     let text = decoded.trim_end_matches('\r');
-                    if let Some(visible) = crate::driver::tui::LiveProgress::observe_line(text)
+                    if let Some(visible) = ProgressFeed::global().observe_line(text)
                         && let Ok(mut buf) = tail.lock()
                     {
                         for line in visible.lines() {
@@ -107,7 +108,7 @@ impl Execution {
         if !raw.is_empty() {
             let decoded = String::from_utf8_lossy(&raw);
             let text = decoded.trim_end_matches('\r');
-            if let Some(visible) = crate::driver::tui::LiveProgress::observe_line(text)
+            if let Some(visible) = ProgressFeed::global().observe_line(text)
                 && let Ok(mut buf) = tail.lock()
             {
                 for line in visible.lines() {
@@ -131,14 +132,14 @@ impl Execution {
     }
 
     pub fn output_any(&mut self, input: Option<&[u8]>) -> Result<Output> {
-        SignalDriver::check()?;
+        Host::check_signal()?;
         Host::configure_process_group(&mut self.command);
         self.command.stdout(Stdio::piped()).stderr(Stdio::piped());
         if input.is_some() {
             self.command.stdin(Stdio::piped());
         }
         let mut child = self.command.spawn()?;
-        let mut group = SignalDriver::track(child.id());
+        let mut group = Host::track_signal_group(child.id());
         let stdout = child.stdout.take().ok_or("Missing command output")?;
         let stderr = child.stderr.take().ok_or("Missing command error output")?;
         let out = thread::spawn(move || Self::capture(stdout));
@@ -157,7 +158,7 @@ impl Execution {
             Some(handle) => handle.join().map_err(|_| "Command input writer panicked")?,
             None => Ok(()),
         };
-        SignalDriver::check()?;
+        Host::check_signal()?;
         let status = status?;
         if status.success() {
             input?;
@@ -176,7 +177,7 @@ impl Execution {
         #[cfg(feature = "development")]
         let mut pending = String::new();
         #[cfg(feature = "development")]
-        let quiet = crate::driver::tui::LiveProgress::is_quiet();
+        let quiet = ProgressFeed::global().is_quiet();
         loop {
             let count = stream.read(&mut buffer)?;
             if count == 0 {
@@ -190,7 +191,7 @@ impl Execution {
                         .get(..pos)
                         .unwrap_or_default()
                         .trim_end_matches('\r');
-                    crate::driver::tui::LiveProgress::observe_line(line);
+                    ProgressFeed::global().observe_line(line);
                     pending.drain(..=pos);
                 }
                 if pending.len() > 8192 {
@@ -206,7 +207,7 @@ impl Execution {
         }
         #[cfg(feature = "development")]
         if quiet && !pending.is_empty() {
-            crate::driver::tui::LiveProgress::observe_line(pending.trim_end_matches('\r'));
+            ProgressFeed::global().observe_line(pending.trim_end_matches('\r'));
         }
         if oversized {
             return Err(std::io::Error::other("Tool output exceeds 16 MiB"));

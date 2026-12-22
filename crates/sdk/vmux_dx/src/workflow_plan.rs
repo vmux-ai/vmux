@@ -4,8 +4,7 @@ use std::path::{Path, PathBuf};
 use yaml_rust2::{Yaml, YamlLoader};
 
 use crate::Result;
-use crate::driver::workflow::WorkflowIo;
-use crate::workflow::WorkflowStep;
+use crate::workflow::{WorkflowFiles, WorkflowStep};
 
 type StepSpec = (
     String,
@@ -34,7 +33,7 @@ pub(crate) struct WorkflowCatalog<'a>(pub(crate) &'a Path);
 
 impl WorkflowCatalog<'_> {
     pub(crate) fn discover(self) -> Vec<WorkflowListing> {
-        let io = WorkflowIo::new(self.0.to_path_buf());
+        let io = WorkflowFiles::new(self.0.to_path_buf());
         let mut out = Vec::new();
         for (id, path) in io.list_yaml_files() {
             let Ok(source) = io.read_yaml(&path) else {
@@ -52,7 +51,7 @@ impl WorkflowCatalog<'_> {
         out
     }
 
-    fn resolve_path(self, io: &WorkflowIo, selector: &str) -> Result<PathBuf> {
+    fn resolve_path(self, io: &WorkflowFiles, selector: &str) -> Result<PathBuf> {
         if let Some(direct) = io.resolve_direct(selector) {
             return Ok(direct);
         }
@@ -97,7 +96,7 @@ impl WorkflowDagLoader<'_> {
         selector: &str,
         job_filter: Option<&str>,
     ) -> Result<(String, Vec<PlannedJob>)> {
-        let io = WorkflowIo::new(self.0.to_path_buf());
+        let io = WorkflowFiles::new(self.0.to_path_buf());
         let path = WorkflowCatalog(self.0).resolve_path(&io, selector)?;
         let source = io.read_yaml(&path)?;
         let fallback = path

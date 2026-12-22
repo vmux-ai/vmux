@@ -4,7 +4,6 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use crate::Result;
-use crate::driver::fs::DxFsIo;
 
 #[cfg(any(feature = "ci-syntax", test))]
 pub use cross_crate_system_sets::CrossCrateSystemSetsScanner;
@@ -90,8 +89,11 @@ pub struct WorkspaceAuditor {
 impl WorkspaceAuditor {
     pub fn load(root: &Path) -> Result<Self> {
         let manifest_path = root.join("architecture.ron");
-        let source = DxFsIo::read_to_string(&manifest_path)
-            .map_err(|error| format!("Cannot read {}: {error}", manifest_path.display()))?;
+        let source = vmux_path::BoundedFile::read_following_symlinks_to_string(
+            &manifest_path,
+            16 * 1024 * 1024,
+        )
+        .map_err(|error| format!("Cannot read {}: {error}", manifest_path.display()))?;
         let spec = ArchitectureSpec::from_str(&source)
             .map_err(|error| format!("Invalid {}: {error}", manifest_path.display()))?;
         Self::new(root.to_path_buf(), spec)

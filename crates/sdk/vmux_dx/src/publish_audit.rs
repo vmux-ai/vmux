@@ -20,7 +20,10 @@ pub struct PublishAudit {
 
 impl PublishAudit {
     pub fn new(root: &Path) -> Result<Self> {
-        let root_manifest = crate::driver::fs::DxFsIo::read_to_string(&root.join("Cargo.toml"))?;
+        let root_manifest = vmux_path::BoundedFile::read_following_symlinks_to_string(
+            root.join("Cargo.toml"),
+            16 * 1024 * 1024,
+        )?;
         let parsed: toml::Value = toml::from_str(&root_manifest)?;
         let workspace_version = parsed
             .get("workspace")
@@ -65,7 +68,10 @@ impl PublishAudit {
         let mut errors = Vec::new();
         for (index, spec) in self.catalog.iter().enumerate() {
             let path = self.root.join(&spec.dir).join("Cargo.toml");
-            let source = match crate::driver::fs::DxFsIo::read_to_string(&path) {
+            let source = match vmux_path::BoundedFile::read_following_symlinks_to_string(
+                &path,
+                16 * 1024 * 1024,
+            ) {
                 Ok(source) => source,
                 Err(error) => {
                     errors.push(format!(

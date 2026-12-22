@@ -1,7 +1,7 @@
 use std::fs;
 
-use crate::driver::debug::{Guard, Task};
-use crate::driver::repository::Read;
+use crate::debug::jobs::{Guard, Task};
+use crate::repository::Read;
 use std::process::Command;
 use vmux_job::JobRequest;
 

@@ -6,8 +6,8 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::{OperationState, Order};
 
 use crate::Settings;
+use crate::debug::jobs::ToolOutput;
 use crate::debug::{Complete, Failed, Io, Root, Sequence, Stage};
-use crate::driver::debug::ToolOutput;
 use crate::repository::Checkout;
 
 mod invocation;

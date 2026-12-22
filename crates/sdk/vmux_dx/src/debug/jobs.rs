@@ -5,25 +5,23 @@ use std::sync::{Arc, Mutex};
 use std::task::Waker;
 
 use bevy_ecs::prelude::{Component, Entity, Resource};
-pub use fs::{
-    CloneExecutable, CopyFile, CreateDirectory, CreateTemporary, HashFile, InspectPath, LinkPath,
-    Pending, ReadDirectory, ReadFile, RemoveDirectory, RemoveFile, RenamePath, WriteFile,
-};
-pub use process::{
-    AcquireTarget, AcquiredLock, CaptureOutput, HashInput, ProbeProcess, Process, RunProcess,
-    SpawnProcess,
-};
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_job::Job;
 use vmux_job::blocking::Lane;
 
 use crate::execution::Failure;
-use crate::signals::SignalDriver;
+use crate::platform::{DxPlatform, Host};
 use crate::target_lock::TargetLock;
 use crate::temporary::Temporary;
 
-mod fs;
-mod process;
+pub use super::fs_jobs::{
+    CloneExecutable, CopyFile, CreateDirectory, CreateTemporary, HashFile, InspectPath, LinkPath,
+    Pending, ReadDirectory, ReadFile, RemoveDirectory, RemoveFile, RenamePath, WriteFile,
+};
+pub use super::process_jobs::{
+    AcquireTarget, AcquiredLock, CaptureOutput, HashInput, ProbeProcess, Process, RunProcess,
+    SpawnProcess,
+};
 
 pub struct Task<J: Job> {
     pub job: J,
@@ -60,6 +58,7 @@ impl<J: Job> Job for Task<J> {
             _guard: self.guard,
         }
     }
+
     fn lane(&self) -> Lane {
         self.job.lane()
     }
@@ -124,56 +123,38 @@ impl Drop for Guard {
     }
 }
 
+pub(crate) trait PendingFlight {
+    fn pending(&self) -> bool;
+}
+
 #[derive(Component, Clone)]
 pub struct Flight(pub(super) Arc<AtomicBool>);
 
-pub struct FlightOps<'a>(pub &'a Flight);
-
-impl FlightOps<'_> {
-    pub fn pending(self) -> bool {
-        !self.0.0.load(Ordering::Acquire)
+impl PendingFlight for Flight {
+    fn pending(&self) -> bool {
+        !self.0.load(Ordering::Acquire)
     }
 }
 
 #[derive(Component, Clone)]
 pub struct CleanupFlight(pub(super) Arc<AtomicBool>);
 
-pub struct CleanupFlightOps<'a>(pub &'a CleanupFlight);
-
-impl CleanupFlightOps<'_> {
-    pub fn pending(&self) -> bool {
-        !self.0.0.load(Ordering::Acquire)
+impl PendingFlight for CleanupFlight {
+    fn pending(&self) -> bool {
+        !self.0.load(Ordering::Acquire)
     }
 }
 
 #[derive(Resource)]
 pub struct CleanupQueue {
-    sender: ChannelSender<(Entity, CleanupData)>,
-    receiver: AsyncChannel<(Entity, CleanupData)>,
+    pub(super) sender: ChannelSender<(Entity, CleanupData)>,
+    pub(super) receiver: AsyncChannel<(Entity, CleanupData)>,
 }
 
 impl Default for CleanupQueue {
     fn default() -> Self {
         let (sender, receiver) = ChannelSender::unbounded();
         Self { sender, receiver }
-    }
-}
-
-pub struct CleanupQueueOps<'a>(pub &'a CleanupQueue);
-
-impl CleanupQueueOps<'_> {
-    pub fn route(self, entity: Entity, root: Entity, wake: Waker) -> CleanupRoute {
-        CleanupRoute {
-            entity,
-            root,
-            sender: self.0.sender.clone(),
-            flight: CleanupFlight(Arc::new(AtomicBool::new(true))),
-            wake,
-        }
-    }
-
-    pub fn receive(self) -> Option<(Entity, CleanupData)> {
-        self.0.receiver.try_recv()
     }
 }
 
@@ -193,6 +174,23 @@ pub struct CleanupRoute {
     #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(super) flight: CleanupFlight,
     pub(super) wake: Waker,
+}
+
+impl CleanupRoute {
+    pub(super) fn from_queue(
+        queue: &CleanupQueue,
+        entity: Entity,
+        root: Entity,
+        wake: Waker,
+    ) -> Self {
+        Self {
+            entity,
+            root,
+            sender: queue.sender.clone(),
+            flight: CleanupFlight(Arc::new(AtomicBool::new(true))),
+            wake,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -226,7 +224,7 @@ impl CleanupData {
 impl Drop for CleanupData {
     fn drop(&mut self) {
         if let Some(mut child) = self.child.take() {
-            SignalDriver::terminate_group(child.id());
+            Host::terminate_signal_group(child.id());
             let _ = child.wait();
         }
         self.retained.temporary.clear();
@@ -238,7 +236,7 @@ impl Drop for CleanupData {
 
 #[derive(Component)]
 pub struct ReapRequest {
-    data: Arc<Mutex<Option<CleanupData>>>,
+    pub(super) data: Arc<Mutex<Option<CleanupData>>>,
     #[allow(unknown_lints, vmux_ecs_ownership)]
     flight: CleanupFlight,
 }
@@ -252,23 +250,11 @@ impl ReapRequest {
     }
 }
 
-pub struct ReapJob<'a>(pub &'a ReapRequest);
-
-impl ReapJob<'_> {
-    pub fn into_work(self) -> impl FnOnce() + Send + 'static {
-        let state = self.0.data.clone();
-        move || {
-            let data = state.lock().unwrap().take();
-            drop(data);
-        }
-    }
-}
-
 impl Drop for ReapRequest {
     fn drop(&mut self) {
         let data = self.data.lock().unwrap().take();
         drop(data);
-        while CleanupFlightOps(&self.flight).pending() {
+        while self.flight.pending() {
             std::thread::park_timeout(std::time::Duration::from_millis(10));
         }
     }
@@ -276,6 +262,7 @@ impl Drop for ReapRequest {
 
 pub trait IoJob: Job<Output = Result<Self::Data, Failure>> + Component {
     type Data: IoValue;
+
     fn retain(&mut self, _guard: &Arc<Guard>) {}
 }
 
@@ -374,10 +361,11 @@ mod tests {
     use std::io::Read;
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::sync::mpsc;
-
-    use crate::environment::Environment;
     use std::task::Wake;
     use std::time::Duration;
+
+    use crate::debug::fs_jobs::BoundedCopy;
+    use crate::environment::Environment;
 
     #[test]
     fn executable_copy_enforces_the_limit_while_reading_instead_of_trusting_metadata() {
@@ -389,7 +377,11 @@ mod tests {
             let mut source = std::io::repeat(0).take(size);
             let mut destination = std::io::sink();
             assert_eq!(
-                CloneExecutable::copy(&mut source, &mut destination).is_ok(),
+                BoundedCopy {
+                    limit: 64 * 1024 * 1024,
+                }
+                .copy(&mut source, &mut destination)
+                .is_ok(),
                 allowed
             );
         }
@@ -430,7 +422,7 @@ mod tests {
         drained
             .recv_timeout(Duration::from_secs(1))
             .expect("canceled lock worker still blocks its lane");
-        assert!(!FlightOps(&flight).pending());
+        assert!(!flight.pending());
         assert!(TargetLock::try_acquire(&root, &target).unwrap().is_none());
         drop(held);
         assert!(TargetLock::try_acquire(&root, &target).unwrap().is_some());
@@ -510,7 +502,7 @@ mod tests {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "driver::debug::tests::failed_partial_staging_write_removes_the_owned_file",
+                "debug::jobs::tests::failed_partial_staging_write_removes_the_owned_file",
                 "--nocapture",
             ])
             .env(
@@ -536,8 +528,7 @@ mod tests {
         fn wake(self: Arc<Self>) {
             self.result
                 .send(
-                    !self.path.exists()
-                        && !FlightOps(self.flight.lock().unwrap().as_ref().unwrap()).pending(),
+                    !self.path.exists() && !self.flight.lock().unwrap().as_ref().unwrap().pending(),
                 )
                 .unwrap();
         }
@@ -550,8 +541,12 @@ mod tests {
         let path = temporary.path().to_owned();
         let queue = CleanupQueue::default();
         let wake = std::task::Waker::noop().clone();
-        let route =
-            CleanupQueueOps(&queue).route(Entity::PLACEHOLDER, Entity::PLACEHOLDER, wake.clone());
+        let route = CleanupRoute::from_queue(
+            &queue,
+            Entity::PLACEHOLDER,
+            Entity::PLACEHOLDER,
+            wake.clone(),
+        );
         let environment = Environment::current();
         let process = SpawnProcess::new(
             &environment,
@@ -565,15 +560,22 @@ mod tests {
         let report = task.run();
         assert!(report.result.is_ok());
         drop(report);
-        assert!(!FlightOps(&io).pending());
-        assert!(CleanupFlightOps(&cleanup).pending());
+        assert!(!io.pending());
+        assert!(cleanup.pending());
         assert!(path.exists());
-        let (_entity, data) = CleanupQueueOps(&queue)
-            .receive()
+        let (_entity, data) = queue
+            .receiver
+            .try_recv()
             .expect("discarded process must request cleanup");
         let request = ReapRequest::new(data);
         let pool = vmux_job::blocking::BlockingPool::new("cleanup-fixture", 1, 1);
-        let mut running = pool.try_spawn(None, ReapJob(&request).into_work()).unwrap();
+        let state = request.data.clone();
+        let mut running = pool
+            .try_spawn(None, move || {
+                let data = state.lock().unwrap().take();
+                drop(data);
+            })
+            .unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         loop {
             if let Some(result) = running.poll() {
@@ -586,7 +588,7 @@ mod tests {
             );
             std::thread::park_timeout(Duration::from_millis(5));
         }
-        assert!(!CleanupFlightOps(&cleanup).pending());
+        assert!(!cleanup.pending());
         assert!(!path.exists());
     }
 
@@ -609,9 +611,9 @@ mod tests {
         .run();
         assert!(report.result.is_ok());
         assert_eq!(fs::read(&path).unwrap(), b"temporary result");
-        assert!(FlightOps(&flight).pending());
+        assert!(flight.pending());
         drop(report);
         assert!(receiver.recv_timeout(Duration::from_secs(1)).unwrap());
-        assert!(!FlightOps(&flight).pending());
+        assert!(!flight.pending());
     }
 }

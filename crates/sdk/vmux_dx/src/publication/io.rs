@@ -7,9 +7,9 @@ use super::{
     Aborting, Backup, Drained, Failed, Io, Move, Owner, Purpose, PurposeKind, Received, Request,
     Stage, State, Submitted,
 };
-use crate::driver::debug::Task;
-use crate::driver::storage::StorageJob;
+use crate::debug::jobs::Task;
 use crate::execution::Failure;
+use crate::storage_runtime::jobs::StorageJob;
 
 struct Scoped<J: StorageJob>(J);
 

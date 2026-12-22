@@ -8,9 +8,10 @@ use vmux_ecs::Order;
 use vmux_feature::cli::{CliArgumentManifest, CliCommandManifest};
 use vmux_feature::manifest::FeatureManifestOps;
 
-pub use crate::driver::workspace::Executable;
+pub use metadata::Executable;
 
 mod discovery;
+pub(crate) mod metadata;
 mod projection;
 
 pub struct WorkspacePlugin;

@@ -23,8 +23,6 @@ use vmux_ecs::cli::{CliInvocation, CliResult};
 #[cfg(feature = "development")]
 use vmux_feature::manifest::FeaturePlugin;
 
-#[cfg(feature = "development")]
-use driver::product;
 use environment::Environment;
 #[cfg(feature = "development")]
 use execution::Failure;
@@ -60,7 +58,6 @@ mod consumer_graph;
 mod debug;
 #[cfg(feature = "development")]
 mod demo;
-mod driver;
 mod environment;
 #[cfg(feature = "development")]
 mod example;
@@ -90,6 +87,9 @@ mod platform;
 mod policy;
 #[cfg(feature = "development")]
 mod process_observation;
+#[allow(dead_code)]
+#[cfg(feature = "development")]
+mod product;
 pub mod project_config;
 #[cfg(feature = "development")]
 mod project_kind;

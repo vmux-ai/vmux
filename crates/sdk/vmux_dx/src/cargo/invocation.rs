@@ -6,10 +6,11 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, JobWake};
 
 use super::{Directory, Original, Phase, ProbeSlot, Requests, Slot, Step};
+use crate::debug::jobs::{CreateDirectory, ProbeOutput, ProbeProcess, RunProcess};
 use crate::debug::{Facts, Failed, IoWriter};
-use crate::driver::debug::{CreateDirectory, ProbeOutput, ProbeProcess, RunProcess};
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
+use crate::tui::progress_feed::ProgressFeed;
 
 pub(super) struct InvocationPlugin;
 
@@ -215,7 +216,7 @@ fn execute(mut requests: Requests, facts: Facts, mut io: IoWriter, wake: Res<Job
             .unwrap_or(OsStr::new("cargo"))
             .to_owned();
         let mut arguments = request.arguments.clone();
-        if crate::driver::tui::LiveProgress::is_quiet()
+        if ProgressFeed::global().is_quiet()
             && matches!(
                 arguments.first().and_then(|arg| arg.to_str()),
                 Some("build" | "check" | "clippy")

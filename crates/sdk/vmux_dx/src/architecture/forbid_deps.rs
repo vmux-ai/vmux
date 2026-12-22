@@ -4,7 +4,6 @@ use std::path::Path;
 use globset::GlobSet;
 
 use crate::Result;
-use crate::driver::fs::DxFsIo;
 
 use super::spec::{ForbidDepsRule, LayerMatcher, LayerSpec};
 use super::walk::WorkspaceWalker;
@@ -27,7 +26,10 @@ impl<'a> ForbidDepsScanner<'a> {
         let mut crate_manifests = BTreeMap::new();
         for manifest_path in WorkspaceWalker::new(self.root).collect_manifests() {
             let rel = WorkspaceWalker::new(self.root).rel_path(&manifest_path);
-            let Ok(source) = DxFsIo::read_to_string(&manifest_path) else {
+            let Ok(source) = vmux_path::BoundedFile::read_following_symlinks_to_string(
+                &manifest_path,
+                16 * 1024 * 1024,
+            ) else {
                 continue;
             };
             let Ok(table) = toml::from_str::<toml::Table>(&source) else {

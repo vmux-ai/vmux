@@ -3,11 +3,9 @@ use std::process::{Child, Stdio};
 use super::Native;
 use super::tailwind::NativeTailwind;
 use crate::Result;
-use crate::driver::fs::DxFsIo;
 use crate::execution::Execution;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::{DxPlatform, Host, PlatformFs};
 use crate::serve::ServePlan;
-use crate::signals::SignalDriver;
 use crate::ts_codegen::TsRustSync;
 
 struct ChildGuard {
@@ -19,7 +17,7 @@ impl Drop for ChildGuard {
         if self.child.try_wait().ok().flatten().is_some() {
             return;
         }
-        SignalDriver::terminate_group(self.child.id());
+        Host::terminate_signal_group(self.child.id());
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -55,7 +53,7 @@ impl NativeServe {
             self.0.env_set("VMUX_BRIDGE_TOKEN", &frontend.bridge_token);
             self.0.env_set("VMUX_HOST_URL", &frontend.host_url);
             if let Some(codegen) = &frontend.codegen
-                && DxFsIo::path_exists(&codegen.src)
+                && Host::symlink_metadata(&codegen.src).is_ok()
             {
                 let _ = TsRustSync {
                     src: &codegen.src,

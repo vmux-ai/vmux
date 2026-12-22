@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use crate::Result;
-use crate::driver::fs::DxFsIo;
+use crate::platform::{Host, PlatformFs};
 use crate::ts_codegen::{TsContractKind, TsContractSpec};
 use crate::ts_codegen_types::{MappedRustType, RustEnumParser, WireId};
 
@@ -26,16 +26,20 @@ impl RustContractScanner<'_> {
         files.sort();
         let mut sources = Vec::new();
         for file in files {
-            sources.push(DxFsIo::read_to_string(&file)?);
+            sources.push(vmux_path::BoundedFile::read_following_symlinks_to_string(
+                &file,
+                16 * 1024 * 1024,
+            )?);
         }
         Ok(Self::parse_sources(&sources))
     }
 
     fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
-        let Ok(entries) = DxFsIo::read_dir_paths(dir) else {
+        let Ok(entries) = Host::read_dir(dir) else {
             return;
         };
-        for path in entries {
+        for entry in entries.flatten() {
+            let path = entry.path();
             if path.is_dir() {
                 if path.file_name().and_then(|n| n.to_str()) == Some("target") {
                     continue;

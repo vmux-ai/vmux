@@ -8,14 +8,14 @@ use super::{
     Suffix, Writer,
 };
 use crate::Settings;
-use crate::driver::reset::Rename;
-use crate::driver::storage::{
-    CanonicalPath, Canonicalize, Capture, Done, Inspect, PathMetadata, ReadDirectory, Remove,
-    ToolOutput,
-};
 use crate::execution::Failure;
 use crate::process_observation;
 use crate::repository::Checkout;
+use crate::reset::jobs::Rename;
+use crate::storage_runtime::jobs::{
+    CanonicalPath, Canonicalize, Capture, Done, Inspect, PathMetadata, ReadDirectory, Remove,
+    ToolOutput,
+};
 
 pub(super) struct StepsPlugin;
 
