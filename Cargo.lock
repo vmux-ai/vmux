@@ -12116,6 +12116,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_update"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "minisign-verify",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "vmux_ecs",
+]
+
+[[package]]
 name = "vmux_vault"
 version = "0.0.35"
 dependencies = [
