@@ -5,14 +5,15 @@ use vmux_ecs::page::HostedPage;
 use vmux_ecs::{
     JobWake, TaskPoll, UiEvent, UiIpcEventPlugin, UiState, UiStatePlugin, UiStateWrite,
 };
+use vmux_job::Job;
 
 use crate::explorer::{
     SqlExplorerDraftRequest, SqlExplorerRunRequest, SqlExplorerUiState, SqlHistoryRow,
     SqlTableSchema,
 };
-use crate::platform::{ExplorerPlatform, Host, SqlExplorerOutput};
 
 use super::ExplorerSet;
+use super::job::{SqlExplorerJob, SqlExplorerOutput};
 
 pub(super) struct SqlExplorerPlugin;
 
@@ -127,7 +128,12 @@ fn on_run(
     }
     let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     let task = bevy_tasks::IoTaskPool::get().spawn(async move {
-        let result = Host::run_sql(&payload.connection, &payload.query);
+        let result = SqlExplorerJob {
+            connection: payload.connection,
+            query: payload.query,
+            readonly: false,
+        }
+        .run();
         if let Some(waker) = waker {
             waker.wake();
         }

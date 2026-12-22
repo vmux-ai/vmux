@@ -1,10 +1,10 @@
 use std::fs::OpenOptions;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 
 use bevy_app::App;
 
 use super::ContainerPlatform;
-#[cfg(unix)]
-use super::unix::UnixHost;
 
 pub(crate) struct Host;
 
@@ -15,7 +15,7 @@ impl ContainerPlatform for Host {
 
     fn apply_regular_log_open_flags(options: &mut OpenOptions) {
         #[cfg(unix)]
-        UnixHost::apply_regular_log_open_flags(options);
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
         #[cfg(not(unix))]
         let _ = options;
     }

@@ -1,12 +1,12 @@
 use std::collections::VecDeque;
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use bevy_tasks::{Task, block_on};
+use bevy_tasks::{IoTaskPool, Task, TaskPool, block_on};
 use vmux_time::Clock;
-
-use crate::platform::{MockHttpHost, MockHttpPlatform};
 
 #[derive(Clone, Default)]
 pub struct MockHttpRequests {
@@ -43,6 +43,105 @@ impl MockHttpRequests {
     }
 }
 
+struct MockHttpListener {
+    listener: TcpListener,
+    addr: SocketAddr,
+}
+
+impl Default for MockHttpListener {
+    fn default() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock HTTP listener");
+        let addr = listener.local_addr().expect("mock HTTP local addr");
+        listener
+            .set_nonblocking(true)
+            .expect("configure non-blocking mock HTTP listener");
+        Self { listener, addr }
+    }
+}
+
+struct MockHttpRequest(String);
+
+impl From<&mut TcpStream> for MockHttpRequest {
+    fn from(stream: &mut TcpStream) -> Self {
+        let mut bytes = Vec::new();
+        while !bytes.ends_with(b"\r\n\r\n") {
+            let mut byte = [0u8];
+            stream
+                .read_exact(&mut byte)
+                .expect("read mock HTTP request header");
+            bytes.push(byte[0]);
+            assert!(
+                bytes.len() <= 16384,
+                "mock HTTP request headers exceed bound"
+            );
+        }
+        let header_text = String::from_utf8(bytes).expect("mock HTTP headers utf-8");
+        let content_length = header_text
+            .lines()
+            .filter_map(|line| line.split_once(':'))
+            .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+            .and_then(|(_, value)| value.trim().parse::<usize>().ok())
+            .unwrap_or(0);
+        if content_length == 0 {
+            return Self(header_text);
+        }
+        assert!(
+            content_length <= 65536,
+            "mock HTTP request body exceeds bound"
+        );
+        let mut body = vec![0u8; content_length];
+        stream
+            .read_exact(&mut body)
+            .expect("read mock HTTP request body");
+        let mut full = header_text;
+        full.push_str(&String::from_utf8_lossy(&body));
+        Self(full)
+    }
+}
+
+struct MockHttpWorker {
+    listener: TcpListener,
+    replies: Vec<String>,
+    stopped: Arc<AtomicBool>,
+    requests: MockHttpRequests,
+}
+
+struct MockHttpWorkerTask(Task<()>);
+
+impl From<MockHttpWorker> for MockHttpWorkerTask {
+    fn from(worker: MockHttpWorker) -> Self {
+        let task = IoTaskPool::get_or_init(TaskPool::new).spawn(async move {
+            for reply in worker.replies {
+                let mut stream = loop {
+                    if worker.stopped.load(Ordering::Acquire) {
+                        return;
+                    }
+                    match worker.listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                        Err(error) => panic!("mock HTTP accept failed: {error}"),
+                    }
+                };
+                stream
+                    .set_nonblocking(false)
+                    .expect("configure blocking mock HTTP stream");
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .expect("configure mock HTTP read timeout");
+                stream
+                    .set_write_timeout(Some(Duration::from_secs(2)))
+                    .expect("configure mock HTTP write timeout");
+                let request = MockHttpRequest::from(&mut stream).0;
+                worker.requests.push(request);
+                let _ = stream.write_all(reply.as_bytes());
+            }
+        });
+        Self(task)
+    }
+}
+
 pub struct MockHttpServer {
     base_url: String,
     url: String,
@@ -53,7 +152,7 @@ pub struct MockHttpServer {
 
 impl MockHttpServer {
     pub fn new(path: &str, replies: Vec<String>) -> Self {
-        let (listener, addr) = MockHttpHost::bind_loopback();
+        let MockHttpListener { listener, addr } = MockHttpListener::default();
         let base_url = format!("http://{addr}");
         let url = if path.starts_with('/') {
             format!("{base_url}{path}")
@@ -64,8 +163,13 @@ impl MockHttpServer {
         };
         let stopped = Arc::new(AtomicBool::new(false));
         let requests = MockHttpRequests::default();
-        let worker =
-            MockHttpHost::spawn_worker(listener, replies, Arc::clone(&stopped), requests.clone());
+        let worker = MockHttpWorkerTask::from(MockHttpWorker {
+            listener,
+            replies,
+            stopped: Arc::clone(&stopped),
+            requests: requests.clone(),
+        })
+        .0;
         Self {
             base_url,
             url,

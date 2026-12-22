@@ -7,21 +7,15 @@ use vmux_path::{AtomicFile, BoundedFile};
 use vmux_profile::storage::STORAGE_CATALOG;
 use vmux_vm::{Container as DockerContainer, Settings, SettingsPaths};
 
-pub(crate) use explorer::{ExplorerPlatform, RawHttpOutput, SqlExplorerOutput};
 #[cfg(not(target_os = "macos"))]
 pub(crate) use fallback::Host;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::Host;
 
-mod explorer;
 #[cfg(not(target_os = "macos"))]
 mod fallback;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(unix)]
-mod unix;
-
-impl ExplorerPlatform for Host {}
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct SavedInventory {

@@ -14,17 +14,11 @@ use crate::core::repository::GitError;
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) use fallback::Host;
-#[cfg(target_os = "linux")]
-pub(crate) use linux::Host;
-#[cfg(target_os = "macos")]
-pub(crate) use macos::Host;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) use unix::Host;
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod fallback;
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "macos")]
-mod macos;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod unix;
 

@@ -1,4 +1,5 @@
 pub use language_icon::LanguageIconPath;
+pub use runtime as platform;
 pub use vmux_i18n as i18n;
 
 pub mod agent_accent;
@@ -54,7 +55,7 @@ pub mod back;
 
 pub mod components;
 
-pub mod platform;
+pub mod runtime;
 
 pub mod media;
 

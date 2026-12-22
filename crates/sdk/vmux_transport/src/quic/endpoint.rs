@@ -1,17 +1,18 @@
+use std::fmt::Write;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
 use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
-use quinn::{ClientConfig, Endpoint, ServerConfig, TransportConfig};
+use quinn::{
+    AsyncUdpSocket, ClientConfig, Endpoint, EndpointConfig, ServerConfig, TokioRuntime,
+    TransportConfig,
+};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::pem::{Error as PemError, PemObject};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::{DigitallySignedStruct, SignatureScheme};
 
 use super::{ALPN, PROBE_ALPN};
-use crate::platform::{QuicHost, QuicPlatform};
-
-use std::fmt::Write;
 
 pub const MAX_IDLE_TIMEOUT_MS: u32 = 30_000;
 
@@ -69,20 +70,22 @@ impl SelfSignedIdentity {
 
     pub fn listen(&self, address: SocketAddr) -> Result<Endpoint, String> {
         let config = self.server_config()?;
-        QuicHost::server(config, address)
+        BoundEndpoint::try_from(ServerBind { config, address }).map(|bound| bound.0)
     }
 
     pub fn listen_answering_probes(&self, address: SocketAddr) -> Result<Endpoint, String> {
         let config = self.server_config_offering(vec![ALPN.to_vec(), PROBE_ALPN.to_vec()])?;
-        QuicHost::server(config, address)
+        BoundEndpoint::try_from(ServerBind { config, address }).map(|bound| bound.0)
     }
 
-    pub fn server_endpoint_on(
-        &self,
-        socket: Arc<dyn quinn::AsyncUdpSocket>,
-    ) -> Result<Endpoint, String> {
+    pub fn server_endpoint_on(&self, socket: Arc<dyn AsyncUdpSocket>) -> Result<Endpoint, String> {
         let config = self.server_config()?;
-        QuicHost::abstract_socket(Some(config), socket, "tunnel endpoint failed")
+        BoundEndpoint::try_from(AbstractBind {
+            server_config: Some(config),
+            socket,
+            label: "tunnel endpoint failed",
+        })
+        .map(|bound| bound.0)
     }
 
     pub fn server_config(&self) -> Result<ServerConfig, String> {
@@ -132,7 +135,7 @@ impl Trust {
         } else {
             (std::net::Ipv6Addr::UNSPECIFIED, 0).into()
         };
-        let mut endpoint = QuicHost::client(local)?;
+        let mut endpoint = BoundEndpoint::try_from(ClientBind(local))?.0;
         let mut trust = self.clone();
         if matches!(self, Self::Relay)
             && remote.ip().is_loopback()
@@ -145,8 +148,13 @@ impl Trust {
         Ok(endpoint)
     }
 
-    pub fn endpoint_on(&self, socket: Arc<dyn quinn::AsyncUdpSocket>) -> Result<Endpoint, String> {
-        let mut endpoint = QuicHost::abstract_socket(None, socket, "QUIC tunnel endpoint failed")?;
+    pub fn endpoint_on(&self, socket: Arc<dyn AsyncUdpSocket>) -> Result<Endpoint, String> {
+        let mut endpoint = BoundEndpoint::try_from(AbstractBind {
+            server_config: None,
+            socket,
+            label: "QUIC tunnel endpoint failed",
+        })?
+        .0;
         endpoint.set_default_client_config(self.client_config()?);
         Ok(endpoint)
     }
@@ -157,7 +165,7 @@ impl Trust {
         } else {
             (std::net::Ipv6Addr::UNSPECIFIED, 0).into()
         };
-        let mut endpoint = QuicHost::client(local)?;
+        let mut endpoint = BoundEndpoint::try_from(ClientBind(local))?.0;
         endpoint.set_default_client_config(self.client_config_offering(PROBE_ALPN)?);
 
         let connection = endpoint
@@ -218,6 +226,56 @@ impl Trust {
         transport.max_concurrent_bidi_streams(MAX_CONCURRENT_BIDI_STREAMS.into());
         transport.max_concurrent_uni_streams(MAX_CONCURRENT_UNI_STREAMS.into());
         Arc::new(transport)
+    }
+}
+
+struct BoundEndpoint(Endpoint);
+
+struct ServerBind {
+    config: ServerConfig,
+    address: SocketAddr,
+}
+
+struct ClientBind(SocketAddr);
+
+struct AbstractBind {
+    server_config: Option<ServerConfig>,
+    socket: Arc<dyn AsyncUdpSocket>,
+    label: &'static str,
+}
+
+impl TryFrom<ServerBind> for BoundEndpoint {
+    type Error = String;
+
+    fn try_from(bind: ServerBind) -> Result<Self, Self::Error> {
+        Endpoint::server(bind.config, bind.address)
+            .map(Self)
+            .map_err(|error| format!("QUIC bind failed: {error}"))
+    }
+}
+
+impl TryFrom<ClientBind> for BoundEndpoint {
+    type Error = String;
+
+    fn try_from(bind: ClientBind) -> Result<Self, Self::Error> {
+        Endpoint::client(bind.0)
+            .map(Self)
+            .map_err(|error| format!("QUIC client bind failed: {error}"))
+    }
+}
+
+impl TryFrom<AbstractBind> for BoundEndpoint {
+    type Error = String;
+
+    fn try_from(bind: AbstractBind) -> Result<Self, Self::Error> {
+        Endpoint::new_with_abstract_socket(
+            EndpointConfig::default(),
+            bind.server_config,
+            bind.socket,
+            Arc::new(TokioRuntime),
+        )
+        .map(Self)
+        .map_err(|error| format!("{}: {error}", bind.label))
     }
 }
 

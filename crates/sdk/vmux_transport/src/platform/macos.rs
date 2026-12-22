@@ -6,7 +6,6 @@ use std::path::Path;
 use tokio::net::UnixStream;
 
 use super::TransportPlatform;
-use super::unix::UnixHost;
 
 type NativeRef = *const c_void;
 
@@ -70,7 +69,7 @@ impl TransportPlatform for Host {
     }
 
     fn current_euid() -> Option<u32> {
-        Some(UnixHost::current_euid())
+        Some(unsafe { libc::geteuid() })
     }
 }
 

@@ -5,9 +5,11 @@ use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiState, UiStatePlugin, UiStateWrite};
 use crate::explorer::{ContainerLogFilterRequest, ContainerLogFilterUiState};
 use crate::platform::{ContainerPlatform, Host};
 pub(super) use http::{HttpExplorerState, HttpExplorerTask};
+pub(super) use job::{HttpExplorerJob, SqlExplorerJob};
 pub(super) use sql::{SqlExplorerState, SqlExplorerTask};
 
 mod http;
+mod job;
 mod sql;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -91,18 +93,32 @@ mod tests {
     use std::task::{Context, Poll, Wake, Waker};
 
     use vmux_ecs::JobWake;
-
-    use crate::platform::{ExplorerPlatform, Host, RawHttpOutput};
+    use vmux_job::Job;
 
     use super::*;
     use http::RawHttpResponse;
+    use job::{RawHttpOutput, SqlExplorerJob};
 
     #[test]
     fn sql_driver_executes_sqlite_queries_and_returns_columns_and_rows() {
-        let output = Host::run_sql(":memory:", "SELECT 42 AS answer, 'ok' AS status").unwrap();
+        let output = SqlExplorerJob {
+            connection: ":memory:".to_string(),
+            query: "SELECT 42 AS answer, 'ok' AS status".to_string(),
+            readonly: false,
+        }
+        .run()
+        .unwrap();
         assert_eq!(output.columns, vec!["answer", "status"]);
         assert_eq!(output.rows, vec![vec!["42", "ok"]]);
-        assert!(Host::run_sql(":memory:", "").is_err());
+        assert!(
+            SqlExplorerJob {
+                connection: ":memory:".to_string(),
+                query: String::new(),
+                readonly: false,
+            }
+            .run()
+            .is_err()
+        );
     }
 
     #[test]
@@ -156,14 +172,21 @@ mod tests {
 
     #[test]
     fn sql_driver_rejects_psql_backslash_meta_commands() {
-        let err = Host::run_sql("postgres://localhost/test", "\\! id")
-            .err()
-            .expect("expected meta-command rejection");
+        let err = SqlExplorerJob {
+            connection: "postgres://localhost/test".to_string(),
+            query: "\\! id".to_string(),
+            readonly: false,
+        }
+        .run()
+        .err()
+        .expect("expected meta-command rejection");
         assert!(err.contains("meta-commands"));
-        let err_multiline = Host::run_sql(
-            "postgresql://localhost/test",
-            "SELECT 1;\n  \\copy t TO PROGRAM 'id'",
-        )
+        let err_multiline = SqlExplorerJob {
+            connection: "postgresql://localhost/test".to_string(),
+            query: "SELECT 1;\n  \\copy t TO PROGRAM 'id'".to_string(),
+            readonly: false,
+        }
+        .run()
         .err()
         .expect("expected multiline meta-command rejection");
         assert!(err_multiline.contains("meta-commands"));

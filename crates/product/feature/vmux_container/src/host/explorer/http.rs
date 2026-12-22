@@ -5,14 +5,15 @@ use vmux_ecs::page::HostedPage;
 use vmux_ecs::{
     JobWake, TaskPoll, UiEvent, UiIpcEventPlugin, UiState, UiStatePlugin, UiStateWrite,
 };
+use vmux_job::Job;
 
 use crate::explorer::{
     HttpExplorerDraftRequest, HttpExplorerSendRequest, HttpExplorerTabRequest, HttpExplorerUiState,
     HttpHistoryRow, HttpRequestTab, HttpResponseTab,
 };
-use crate::platform::{ExplorerPlatform, Host, RawHttpOutput};
 
 use super::ExplorerSet;
+use super::job::{HttpExplorerJob, RawHttpOutput};
 
 pub(super) struct HttpExplorerPlugin;
 
@@ -172,12 +173,13 @@ fn on_send(
     }
     let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     let task = bevy_tasks::IoTaskPool::get().spawn(async move {
-        let result = Host::send_http(
-            &payload.method,
-            &payload.url,
-            &payload.headers_text,
-            &payload.body,
-        );
+        let result = HttpExplorerJob {
+            method: payload.method,
+            url: payload.url,
+            headers_text: payload.headers_text,
+            body: payload.body,
+        }
+        .run();
         if let Some(waker) = waker {
             waker.wake();
         }

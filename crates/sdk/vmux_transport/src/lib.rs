@@ -9,6 +9,7 @@ pub use runtime::SingleWorkerRuntime;
 pub mod device;
 pub mod framing;
 pub mod pairing;
+#[cfg(all(not(target_os = "ios"), feature = "service"))]
 mod platform;
 pub mod quic;
 mod runtime;
