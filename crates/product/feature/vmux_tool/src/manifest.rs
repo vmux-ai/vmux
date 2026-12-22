@@ -204,7 +204,7 @@ impl ToolStorePaths {
 
     pub fn write_manifest(&self, manifest: &ToolsManifest) -> Result<(), String> {
         let source = String::try_from(manifest)?;
-        vmux_path::AtomicFile::write(&self.manifest_path(), source.as_bytes())
+        vmux_path::AtomicFile::write(self.manifest_path(), source.as_bytes())
             .map_err(|error| error.to_string())
     }
 }

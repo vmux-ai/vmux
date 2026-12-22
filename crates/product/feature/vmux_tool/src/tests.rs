@@ -406,7 +406,7 @@ fn legacy_tools_toml_migrates_packages_dotfiles_and_mcp_idempotently() {
     updated = std::mem::take(&mut updated).with_package("npm", "eslint", true);
     String::try_from(&updated)
         .and_then(|source| {
-            vmux_path::AtomicFile::write(&config_dir.join("tools.ron"), source.as_bytes())
+            vmux_path::AtomicFile::write(config_dir.join("tools.ron"), source.as_bytes())
                 .map_err(|error| error.to_string())
         })
         .unwrap();
