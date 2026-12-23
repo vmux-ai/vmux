@@ -1,4 +1,7 @@
 use bevy::prelude::*;
+use vmux_acl::AclPlugin;
+use vmux_autostart::{AutostartConfig, AutostartPlugin};
+use vmux_crash::{CrashConfig, CrashPlugin, CrashSet};
 use vmux_dialog::DialogPlugin;
 use vmux_display::{DisplayPlugin, DisplaySet, Displays};
 use vmux_ecs::profile::CurrentProfile;
@@ -8,7 +11,11 @@ use vmux_inspect::{
     InspectOverlayPlugin, InspectOverlaySet, RefreshInspectSnapshotRequest,
     ToggleInspectOverlayRequest,
 };
+use vmux_notify::NotifyPlugin;
+use vmux_power::PowerPlugin;
 use vmux_shell::{DeepLinkReceived as ShellDeepLinkReceived, ShellPlugin, ShellSet};
+use vmux_tray::TrayPlugin;
+use vmux_update::{UpdateConfig, UpdatePlugin};
 use vmux_window::{
     DisplayWorkArea as WindowDisplayWorkArea, WindowFileDropPlugin, WindowStatePlugin,
     WindowStateSet, WindowStateStore,
@@ -17,6 +24,7 @@ use vmux_window::{
 use crate::deep_link::{DeepLinkProcessSet, ExternalUrlOpened};
 
 pub const INSPECT_OVERLAY_HOTKEY_ID: &str = "vmux.desktop.inspect_overlay.toggle";
+pub const DESKTOP_APP_ID: &str = "ai.vmux.desktop";
 
 pub struct DesktopSdkHostPlugin;
 
@@ -39,11 +47,18 @@ impl Plugin for DesktopSdkHostPlugin {
             InspectOverlayPlugin,
             WindowStatePlugin,
             WindowFileDropPlugin,
+            PowerPlugin,
+            AclPlugin,
+            CrashPlugin,
+            AutostartPlugin,
+            UpdatePlugin,
+            NotifyPlugin,
+            TrayPlugin,
         ))
         .add_message::<ExternalUrlOpened>()
         .add_systems(
             Startup,
-            seed_flag_context.in_set(DesktopSdkHostSet::Configure),
+            (seed_flag_context, seed_host_configs).in_set(DesktopSdkHostSet::Configure),
         )
         .add_systems(
             Update,
@@ -51,6 +66,9 @@ impl Plugin for DesktopSdkHostPlugin {
                 configure_window_state_store
                     .in_set(DesktopSdkHostSet::Bridge)
                     .before(WindowStateSet::Dispatch),
+                configure_crash_report_dir
+                    .in_set(DesktopSdkHostSet::Bridge)
+                    .before(CrashSet::Dispatch),
                 (sync_primary_display_work_area, ApplyDeferred)
                     .chain()
                     .in_set(DesktopSdkHostSet::Bridge)
@@ -87,12 +105,43 @@ fn seed_flag_context(mut context: ResMut<FlagContext>) {
     );
 }
 
+fn seed_host_configs(
+    mut crash: ResMut<CrashConfig>,
+    mut autostart: ResMut<AutostartConfig>,
+    mut update: ResMut<UpdateConfig>,
+) {
+    if crash.app_name.is_empty() {
+        crash.app_name = vmux_profile::Product::name().to_string();
+    }
+    if crash.app_version.is_empty() {
+        crash.app_version = env!("CARGO_PKG_VERSION").to_string();
+    }
+    if autostart.app_id.is_empty() {
+        autostart.app_id = DESKTOP_APP_ID.to_string();
+    }
+    if autostart.display_name.is_empty() {
+        autostart.display_name = vmux_profile::Product::name().to_string();
+    }
+    if update.current_version.is_empty() {
+        update.current_version = env!("CARGO_PKG_VERSION").to_string();
+    }
+}
+
 fn configure_window_state_store(profile: CurrentProfile, mut store: ResMut<WindowStateStore>) {
     if !store.path.as_os_str().is_empty() {
         return;
     }
     if let Some(paths) = profile.paths() {
         store.path = paths.storage().window_state();
+    }
+}
+
+fn configure_crash_report_dir(profile: CurrentProfile, mut crash: ResMut<CrashConfig>) {
+    if !crash.report_dir.as_os_str().is_empty() {
+        return;
+    }
+    if let Some(paths) = profile.paths() {
+        crash.report_dir = paths.profile().join("crash-reports");
     }
 }
 

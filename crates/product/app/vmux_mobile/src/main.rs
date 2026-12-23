@@ -53,6 +53,7 @@ impl Plugin for MobilePlugin {
         app.insert_resource(vmux_inspect::MobileInspectOptIn { enabled: false })
             .add_plugins((
                 vmux_inspect::InspectProbePlugin,
+                vmux_bridge::BridgePlugin,
                 RemoteClientDomainPlugin,
                 RemoteClientIoPlugin,
                 MobileQrPlugin,

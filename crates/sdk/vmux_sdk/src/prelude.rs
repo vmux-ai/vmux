@@ -13,9 +13,35 @@ pub use bevy_app::{
 
 #[cfg(feature = "jobs")]
 pub use crate::platform::*;
+#[cfg(feature = "acl")]
+pub use vmux_acl::{
+    AclAuditEvent, AclDecision, AclEvaluated, AclPlugin, AclSet, CapabilityGrant, CapabilityId,
+    CheckFsReadAccess, CheckFsWriteAccess, CheckIpcAccess, CheckNetworkAccess,
+    CheckShellOpenAccess, CheckShellRevealAccess, CheckShellTrashAccess, DenialReason, FsScope,
+    IpcScope, NetworkScope, OriginPattern, RegisterCapabilityRequest, RevokeCapabilityRequest,
+    ShellScope, SubjectContext, WindowPattern,
+};
 #[cfg(feature = "contracts")]
 pub use vmux_api::{
     BinEvent, HostEvent, UiEvent as UiEventContract, UiEventPermissions, UiStateFrame, UiStatePatch,
+};
+#[cfg(feature = "autostart")]
+pub use vmux_autostart::{
+    AutostartBackend, AutostartBackendKind, AutostartChanged, AutostartConfig, AutostartPlugin,
+    AutostartSet, AutostartState, AutostartStatus, CodecError, DesktopEntry, DesktopFileName,
+    DisableAutostartRequest, EnableAutostartRequest, LaunchAgentFileName, LaunchAgentPlist,
+    QueryAutostartRequest, SecondInstanceArgsReceived, WindowsRunEntry,
+};
+#[cfg(feature = "bridge")]
+pub use vmux_bridge::{
+    BRIDGE_PROTOCOL_VERSION, BarcodeFormat, BarcodeScanCompleted, BarcodeScanRequest,
+    BiometricAuthCompleted, BiometricAvailability, BiometricAvailabilityUpdated, BiometricKind,
+    BridgeBackend, BridgeHostCommand, BridgeHostEnvelope, BridgeNativeEnvelope, BridgeNativeEvent,
+    BridgeNativeJson, BridgeOperation, BridgeOperationKind, BridgeOperationPhase,
+    BridgeOutboundChannel, BridgePlugin, BridgeRecorder, BridgeScript, BridgeSet, BridgeWireError,
+    BridgeWireErrorOccurred, HapticStyle, PushMessageReceived, PushRegistrationState,
+    PushTokenReceived, RegisterPushRequest, RequestBiometricAuthRequest, SafeAreaInsets,
+    SafeAreaInsetsUpdated, ShareContentCompleted, ShareContentRequest, TriggerHapticRequest,
 };
 #[cfg(feature = "capture-recording")]
 pub use vmux_capture::recording::{
@@ -31,6 +57,15 @@ pub use vmux_capture::screenshots::{
 };
 #[cfg(any(feature = "capture-screenshots", feature = "capture-recording"))]
 pub use vmux_capture::{CaptureSize, CaptureTarget, CropRect};
+#[cfg(feature = "crash")]
+pub use vmux_crash::{
+    BreadcrumbRing, CrashBreadcrumb, CrashConfig, CrashConsent, CrashPlugin, CrashReport,
+    CrashReportFormat, CrashReportPersisted, CrashReportSummary, CrashReportsDiscovered, CrashSet,
+    CrashUploadRequested, DEFAULT_MAX_BREADCRUMBS, DEFAULT_MAX_RETAINED_REPORTS,
+    EncodedCrashReport, HomeScrubInput, PendingCrashReports, PurgeCrashReportsRequest,
+    RecordBreadcrumbRequest, ScanCrashReportsRequest, ScrubbedCrashReport, ScrubbedText,
+    WriteCrashReportRequest,
+};
 #[cfg(feature = "dialog")]
 pub use vmux_dialog::{
     AlertDialogCompleted, AlertDialogOutcome, AlertDialogRequest, AlertKind, CancelDialogRequest,
@@ -110,6 +145,13 @@ pub use vmux_menu::{
     Entry as MenuEntry, MenuAction, MenuActionPlugin, MenuBar, MenuPlugin, MenuSet,
     Selected as MenuActionSelected, Selection as MenuSelection, Submenu,
 };
+#[cfg(feature = "notify")]
+pub use vmux_notify::{
+    ActiveNotification, DismissNotificationRequest, NotificationBackend, NotificationClicked,
+    NotificationDelivered, NotificationDismissed, NotificationDryRunLog, NotificationFailed,
+    NotificationId, NotificationPermission, NotificationPermissionState, NotificationUrgency,
+    NotifyPlugin, NotifySet, ShowNotificationRequest,
+};
 #[cfg(feature = "page-host")]
 pub use vmux_page::{
     HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostMode, PageHostSet,
@@ -117,6 +159,12 @@ pub use vmux_page::{
 };
 #[cfg(feature = "page")]
 pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration, StaticPage};
+#[cfg(feature = "power")]
+pub use vmux_power::{
+    MockPowerBackend, PowerPlugin, PowerSet, PowerSource, PowerState, PowerStateUpdated,
+    RefreshPowerStateRequest, ScreenLocked, ScreenUnlocked, SleepAssertionGuard, SleepBlockKind,
+    SleepBlocker, SystemDidWake, SystemWillSleep,
+};
 #[cfg(feature = "query")]
 pub use vmux_query::{
     FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfinitePageDirection,
@@ -144,6 +192,18 @@ pub use vmux_store::{
 };
 #[cfg(feature = "test-harness")]
 pub use vmux_test::{RecordedUiState, TestApp, TestAppExt, TestPagePlugin, UiStateRecorderPlugin};
+#[cfg(feature = "tray")]
+pub use vmux_tray::{
+    CreateTrayRequest, InjectTrayIconClick, InjectTrayMenuClick, RemoveTrayRequest, TrayBackend,
+    TrayHandleGuard, TrayIcon, TrayIconClicked, TrayId, TrayMenuItemClicked, TrayMenuItemId,
+    TrayMenuItemKind, TrayPlugin, TrayRecordedAction, TrayRecordedActions, TraySet,
+    UpdateTrayRequest,
+};
+#[cfg(feature = "typegen")]
+pub use vmux_typegen::{
+    CaseConvention, ContractSchema, ContractType, EnumTagging, FieldDef, SourceBatch, SourceUnit,
+    StructShape, TsType, TypeBody, TypeScriptModule, TypegenError, UiEventEntry, UiStateEntry,
+};
 #[cfg(feature = "ui")]
 pub use vmux_ui::hooks::{UiEventExt, send as send_ui_event, use_ui_state};
 #[cfg(feature = "nav")]
@@ -151,6 +211,13 @@ pub use vmux_ui::nav::{
     DeclareTab, DismissModal, GoBack, NavDepth, NavTab, NavigationPlugin, NavigationSet,
     NavigationSnapshot, PopToRoot, PresentRoute, Presentation, PresentedModal, PushRoute, Route,
     SelectTab, SelectedTab, Shows,
+};
+#[cfg(feature = "update")]
+pub use vmux_update::{
+    AvailableUpdate, CheckUpdateRequest, UpdateArtifact, UpdateArtifactVerified, UpdateAvailable,
+    UpdateChannel, UpdateCheckFailed, UpdateConfig, UpdateManifest, UpdateManifestReceived,
+    UpdatePhase, UpdatePlugin, UpdateSet, UpdateState, UpdateTarget, UpdateUpToDate,
+    UpdateVerificationFailed, VerifyStagedArtifactRequest,
 };
 #[cfg(feature = "webview")]
 pub use vmux_webview::{
@@ -162,16 +229,6 @@ pub use vmux_webview::{
 };
 #[cfg(all(feature = "window-native", not(target_os = "ios")))]
 pub use vmux_window::ReactiveWakePlugin;
-#[cfg(feature = "tray")]
-pub use vmux_window::tray::{
-    TrayConfig, TrayIconData, TrayIconUpdate, TrayItem, TrayItemSelected, TrayItemUpdate,
-    TrayPlugin, TraySet,
-};
-#[cfg(feature = "update")]
-pub use vmux_window::update::{
-    CheckUpdatesRequest, UpdateConfig, UpdatePhase, UpdatePlugin, UpdatePolicy, UpdateSet,
-    UpdateStatus,
-};
 #[cfg(feature = "window")]
 pub use vmux_window::{
     CloseWindowRequest, DesktopConfig, DesktopPlugin, DisplayRelocationPlugin, FileDragCancelled,
