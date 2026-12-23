@@ -93,42 +93,6 @@ fn hosted_page_builders_store_schemas_and_app_extensions_prove_stateless_plugins
 }
 
 #[test]
-fn story_catalog_proves_referenced_dioxus_story_components_only() {
-    let mut inventory = Inventory::default();
-    inventory.source(
-        "crates/sdk/vmux_macro/src/lib.rs",
-        "#[proc_macro_attribute] pub fn page() {} #[proc_macro_attribute] pub fn ui_state() {} #[proc_macro_attribute] pub fn story_catalog() {}",
-    );
-    inventory.source(
-        "crates/sdk/vmux_page/src/lib.rs",
-        "pub use vmux_macro::page;",
-    );
-    inventory.source(
-        "crates/sdk/vmux_api/src/lib.rs",
-        "pub use vmux_macro::ui_state;",
-    );
-    inventory.source(
-        "crates/feature/gallery/src/lib.rs",
-        "use dioxus::prelude::*; #[vmux_api::ui_state] struct GalleryUiState { id: u64 } #[vmux_macro::story_catalog(state = GalleryUiState)] enum Story { #[story(metadata = \"a.ron\", component = Preview)] Button } #[vmux_page::page(component = Page, states = [GalleryUiState])] struct GalleryPage; #[component] fn Page() -> Element { let _ = Story::Button; rsx! { div {} } } #[component] fn Preview() -> Element { rsx! { SubPreview {} } } #[component] fn SubPreview() -> Element { rsx! { div {} } } #[component] fn Orphan() -> Element { rsx! { div {} } }",
-    );
-    inventory.resolve_usage();
-    for key in [
-        "crates/feature/gallery/src/lib.rs||fn:Page",
-        "crates/feature/gallery/src/lib.rs||fn:Preview",
-        "crates/feature/gallery/src/lib.rs||fn:SubPreview",
-    ] {
-        assert!(
-            inventory.automatic_boundary(&inventory.entries[key]),
-            "expected proved story renderer: {key}"
-        );
-    }
-    assert!(
-        !inventory
-            .automatic_boundary(&inventory.entries["crates/feature/gallery/src/lib.rs||fn:Orphan"])
-    );
-}
-
-#[test]
 fn registered_compiler_helpers_moonshine_observers_and_git_test_fixtures_prove_safely() {
     let mut inventory = Inventory::default();
     inventory.source(

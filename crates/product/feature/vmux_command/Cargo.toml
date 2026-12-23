@@ -52,7 +52,7 @@ vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-featur
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }
 vmux_i18n = { version = "=0.0.35", path = "../../../sdk/vmux_i18n", features = ["product"] }
-vmux_macro = { version = "=0.0.35", path = "../../../sdk/vmux_macro", features = ["product"] }
+vmux_macro = { version = "=0.0.35", path = "../../../sdk/vmux_macro" }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"], optional = true }
 vmux_tool = { version = "=0.0.35", path = "../../../sdk/vmux_tool", optional = true }

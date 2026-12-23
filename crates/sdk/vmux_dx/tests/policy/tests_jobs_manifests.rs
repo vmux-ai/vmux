@@ -624,21 +624,6 @@ fn querying_frozen_components_does_not_approve_new_component_models() {
 }
 
 #[test]
-fn app_composition_metadata_reaches_only_its_declared_plugin_payloads() {
-    for (attribute, allowed) in [("app_plugin", true), ("vmux_api::app_plugin", false)] {
-        let inventory = Inventory::fixture(&format!(
-            "use vmux_macro::app_plugin; #[derive(Component)] struct Position {{ x: f32 }} fn read(position: Query<&Position>) {{}} struct Child; impl Plugin for Child {{ fn build(&self, app: &mut App) {{ app.register_type::<Position>().add_systems(Update, read); }} }} #[{attribute}] enum Composition {{ #[plugin] Child(Child) }}"
-        ));
-        let adapter = &inventory.entries[&inventory.key("enum:Composition")];
-        let endpoint = &inventory.entries[&inventory.key("struct:Position")];
-        assert_eq!(
-            inventory.boundary_references(adapter, endpoint, &mut BTreeSet::new()),
-            allowed
-        );
-    }
-}
-
-#[test]
 fn manifest_metadata_boundaries_require_the_real_interface_and_a_stateless_marker() {
     for (fields, interface, allowed) in [
         ("", "vmux_feature::manifest::FeatureManifestSource", true),

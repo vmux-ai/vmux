@@ -31,7 +31,7 @@ fn main() {
     let listener = runtime.block_on(start_daemon(signal_tx.clone()));
     let handle = runtime.handle().clone();
     let mut app = App::new();
-    app.add_plugins(vmux_app::VmuxPlugin::builder().daemon().build())
+    app.add_plugins(vmux_app::DaemonAppPlugins)
         .set_runner(AppRunner::from(
             HeadlessTokioRunner::new(handle)
                 .with_wake_channel(wake_rx)

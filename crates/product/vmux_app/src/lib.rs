@@ -8,11 +8,18 @@ pub use groups::ServerPlugins;
 pub use host_runtime::SessionHostRuntimePlugin;
 #[cfg(feature = "mobile")]
 pub use mobile::VmuxMobilePlugin;
+#[cfg(feature = "cli")]
+pub use plugin::CliAppPlugins;
+#[cfg(feature = "daemon")]
+pub use plugin::DaemonAppPlugins;
+#[cfg(feature = "desktop")]
+pub use plugin::DesktopAppPlugins;
+#[cfg(feature = "mobile")]
+pub use plugin::MobileAppPlugins;
 #[cfg(feature = "ecs")]
 pub use plugin::VmuxEcsPlugin;
 #[cfg(all(feature = "runtime", not(target_os = "ios")))]
 pub use plugin::VmuxRuntimePlugin;
-pub use plugin::{VmuxPlugin, VmuxPluginBuilder, VmuxPluginOptions};
 #[cfg(feature = "cli")]
 pub use tool::VmuxToolPlugin;
 #[cfg(feature = "account")]

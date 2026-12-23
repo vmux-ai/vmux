@@ -38,7 +38,6 @@ impl Inventory {
             || self.automatic_reflect_type_data(entry)
             || self.automatic_app_extension(entry)
             || self.automatic_plugin_group(entry)
-            || self.automatic_app_plugin_enum(entry)
     }
 
     pub(super) fn automatic_plugin_group(&self, entry: &Declaration) -> bool {
@@ -78,21 +77,6 @@ impl Inventory {
             }
             _ => false,
         }
-    }
-
-    pub(super) fn automatic_app_plugin_enum(&self, entry: &Declaration) -> bool {
-        entry.production
-            && matches!(entry.kind, Kind::Enum)
-            && !entry.local
-            && !entry.dynamic
-            && !entry.opaque
-            && entry.contract_paths.iter().any(|path| {
-                self.function_reference(&entry.namespace, path, &mut BTreeSet::new())
-                    .is_some_and(|attr| {
-                        attr.key == "crates/sdk/vmux_macro/src/lib.rs||fn:app_plugin"
-                            && attr.reference_paths.contains("proc_macro_attribute")
-                    })
-            })
     }
 
     pub(super) fn automatic_schedule_label(&self, entry: &Declaration) -> bool {

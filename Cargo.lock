@@ -11009,7 +11009,6 @@ dependencies = [
  "vmux_api",
  "vmux_ecs",
  "vmux_feature",
- "vmux_macro",
  "vmux_page",
  "vmux_ui",
 ]

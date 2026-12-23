@@ -130,8 +130,7 @@ pub use vmux_macro::sdk_page as page;
 pub use vmux_macro::sdk_store as store;
 #[cfg(feature = "ecs")]
 pub use vmux_macro::{
-    component, phantom_default, relation, sdk_channels as channels, sdk_plugin as plugin,
-    system_set,
+    component, phantom_default, sdk_channels as channels, sdk_plugin as plugin, system_set,
 };
 #[cfg(feature = "contracts")]
 pub use vmux_macro::{

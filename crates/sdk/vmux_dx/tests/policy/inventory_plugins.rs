@@ -166,29 +166,6 @@ impl Inventory {
         false
     }
 
-    pub(super) fn relation_target_attr(&self, entry: &Declaration) -> Option<String> {
-        for meta in self.vmux_macro_meta(entry, "relation") {
-            let syn::Meta::List(list) = meta else {
-                continue;
-            };
-            let parser = syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
-            let Ok(items) = syn::parse::Parser::parse2(parser, list.tokens) else {
-                continue;
-            };
-            for item in items {
-                let syn::Meta::NameValue(value) = item else {
-                    continue;
-                };
-                if value.path.is_ident("target")
-                    && let syn::Expr::Path(target) = value.value
-                {
-                    return Some(References::path(&target.path));
-                }
-            }
-        }
-        None
-    }
-
     pub(super) fn plugin_macro_spec(
         &self,
         entry: &Declaration,

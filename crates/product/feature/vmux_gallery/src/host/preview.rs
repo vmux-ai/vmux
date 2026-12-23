@@ -26,14 +26,18 @@ impl Plugin for PreviewPlugin {
 
 impl From<(&Preview, &str)> for GalleryUiState {
     fn from((preview, url): (&Preview, &str)) -> Self {
+        let current = preview.story.definition();
         let mut options = Vec::new();
         for story in Story::ALL {
-            if story.category() != preview.story.category() {
+            let entry = story.definition();
+            if entry.category != current.category {
                 continue;
             }
             options.push(AddressOption {
-                label: story.name().into(),
-                intent: Some(AddressIntent::Navigate { url: story.url() }),
+                label: entry.title,
+                intent: Some(AddressIntent::Navigate {
+                    url: format!("vmux://ui/{}", entry.id),
+                }),
                 ..Default::default()
             });
         }
@@ -50,7 +54,7 @@ impl From<(&Preview, &str)> for GalleryUiState {
             fixed: vec![
                 AddressCrumb {
                     entry: AddressOption {
-                        label_key: preview.story.category().into(),
+                        label_key: current.category,
                         ..Default::default()
                     },
                     options,
@@ -58,14 +62,14 @@ impl From<(&Preview, &str)> for GalleryUiState {
                 },
                 AddressCrumb {
                     entry: AddressOption {
-                        label: preview.story.name().into(),
+                        label: current.title,
                         label_key: if preview.story == Story::Icon {
                             "gallery-all-icons".into()
                         } else {
                             String::new()
                         },
                         intent: Some(AddressIntent::Navigate {
-                            url: preview.story.url(),
+                            url: format!("vmux://ui/{}", current.id),
                         }),
                         ..Default::default()
                     },
@@ -100,7 +104,7 @@ impl From<(&Preview, &str)> for GalleryUiState {
             has_attachment: preview.has_attachment,
             status: preview.status.clone(),
             submitted: preview.submitted.clone(),
-            presets: PreviewMutation::definition(preview.story).presets,
+            presets: current.presets,
             button_variant: preview.button_variant.clone(),
             button_size: preview.button_size.clone(),
             sidebar_filter: preview.sidebar_filter.clone(),

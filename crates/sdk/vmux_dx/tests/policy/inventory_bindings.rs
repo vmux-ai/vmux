@@ -36,7 +36,6 @@ impl Inventory {
                     | "contract"
                     | "agent"
                     | "string_id"
-                    | "app_plugin"
                     | "service_message"
                     | "ui_event_variants"
             )
@@ -59,9 +58,6 @@ impl Inventory {
             self.root_binding(namespace, parts[0])?
         };
         if root != "vmux_api" && root != "vmux_macro" {
-            return None;
-        }
-        if parts[1] == "app_plugin" && root != "vmux_macro" {
             return None;
         }
         Some(parts[1].into())

@@ -837,60 +837,7 @@ impl Inventory {
             return self.is_page_plugin_chain(implementation, &call.receiver)
                 && self.plugin_factory_expr(implementation, &call.args[0]);
         }
-        if method == "build" && call.args.is_empty() {
-            return self.is_vmux_plugin_builder(implementation, &call.receiver);
-        }
         false
-    }
-
-    pub(super) fn is_vmux_plugin_builder(
-        &self,
-        implementation: &Declaration,
-        mut expr: &syn::Expr,
-    ) -> bool {
-        loop {
-            match expr {
-                syn::Expr::MethodCall(call) => {
-                    let valid_args = call.args.is_empty()
-                        || (call.args.len() == 1
-                            && matches!(
-                                &call.args[0],
-                                syn::Expr::Lit(syn::ExprLit {
-                                    lit: syn::Lit::Bool(_),
-                                    ..
-                                })
-                            ));
-                    if !valid_args {
-                        return false;
-                    }
-                    expr = &call.receiver;
-                }
-                syn::Expr::Call(call) => {
-                    let syn::Expr::Path(value) = call.func.as_ref() else {
-                        return false;
-                    };
-                    if value.qself.is_some()
-                        || !call.args.is_empty()
-                        || value.path.segments.len() < 2
-                        || value.path.segments.last().unwrap().ident != "builder"
-                    {
-                        return false;
-                    }
-                    let mut owner_path = value.path.clone();
-                    owner_path.segments.pop();
-                    return self
-                        .resolve(
-                            &implementation.namespace,
-                            &References::path(&owner_path),
-                            &mut BTreeSet::new(),
-                        )
-                        .is_some_and(|owner| {
-                            owner.key == "crates/product/vmux_app/src/plugin.rs||enum:VmuxPlugin"
-                        });
-                }
-                _ => return false,
-            }
-        }
     }
 
     pub(super) fn is_manifest_call(&self, implementation: &Declaration, expr: &syn::Expr) -> bool {

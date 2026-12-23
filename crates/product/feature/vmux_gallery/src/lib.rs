@@ -271,9 +271,14 @@ impl StoryPreset {
     }
 }
 
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
-#[derive(serde::Deserialize)]
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct StoryDefinition {
+    pub id: String,
+    pub title: String,
+    pub category: String,
+    pub components: Vec<String>,
+    pub controls: Vec<String>,
     pub defaults: ArgsPatch,
     pub presets: Vec<StoryPreset>,
 }
@@ -316,13 +321,44 @@ mod tests {
             }
         }
         for story in Story::ALL {
-            let definition: StoryDefinition = ron::from_str(story.metadata_source()).unwrap();
+            let definition = story.definition();
             for preset in definition.presets {
                 assert!(
                     messages.contains(preset.label_key().as_str()),
                     "missing display label for {} / {}",
                     story.name(),
                     preset.name,
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_story_definition_has_unique_id_valid_category_and_unique_presets() {
+        let mut ids = HashSet::new();
+        for (index, story) in Story::ALL.into_iter().enumerate() {
+            assert_eq!(story as usize, index);
+            let definition = story.definition();
+            assert!(!definition.id.trim().is_empty(), "{story:?}");
+            assert!(
+                ids.insert(definition.id.clone()),
+                "duplicate story ID: {}",
+                definition.id
+            );
+            assert!(
+                Story::CATEGORIES.contains(&definition.category.as_str()),
+                "unknown category for {}: {}",
+                definition.title,
+                definition.category
+            );
+            let mut preset_names = HashSet::new();
+            for preset in &definition.presets {
+                assert!(!preset.name.trim().is_empty(), "{}", definition.title);
+                assert!(
+                    preset_names.insert(preset.name.as_str()),
+                    "duplicate preset {} in {}",
+                    preset.name,
+                    definition.title
                 );
             }
         }

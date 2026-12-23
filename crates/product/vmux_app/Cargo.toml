@@ -217,7 +217,7 @@ vmux_knowledge = { version = "=0.0.35", path = "../feature/vmux_knowledge", defa
 vmux_layout = { version = "=0.0.35", path = "../feature/vmux_layout", optional = true }
 vmux_lsp = { version = "=0.0.35", path = "../../sdk/vmux_lsp", optional = true }
 vmux_mcp = { version = "=0.0.35", path = "../../sdk/vmux_mcp", optional = true }
-vmux_macro = { version = "=0.0.35", path = "../../sdk/vmux_macro", features = ["product"] }
+vmux_macro = { version = "=0.0.35", path = "../../sdk/vmux_macro" }
 vmux_menu = { version = "=0.0.35", path = "../../sdk/vmux_menu", optional = true }
 vmux_quic = { version = "=0.0.35", path = "../../sdk/vmux_quic", optional = true }
 vmux_remote = { version = "=0.0.35", path = "../feature/vmux_remote", optional = true, default-features = false }

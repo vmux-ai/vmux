@@ -414,7 +414,7 @@ fn collect_diff_jobs(
             continue;
         };
         commands.entity(event.entity).try_despawn();
-        let Ok(mut session) = sessions.get_mut(target.entity()) else {
+        let Ok(mut session) = sessions.get_mut(target.0) else {
             continue;
         };
         if session.runtime_generation != generation.runtime_generation

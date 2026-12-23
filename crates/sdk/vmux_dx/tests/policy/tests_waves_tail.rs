@@ -147,7 +147,7 @@ fn wave15_plugin_globs_is_unique_hook_state_and_shadowing_guards_prove_safely() 
     let mut inventory = Inventory::default();
     inventory.source(
         "crates/sdk/vmux_macro/src/lib.rs",
-        "#[proc_macro_attribute] pub fn page() {} #[proc_macro_attribute] pub fn ui_state() {} #[proc_macro_attribute] pub fn app_plugin() {}",
+        "#[proc_macro_attribute] pub fn page() {} #[proc_macro_attribute] pub fn ui_state() {}",
     );
     inventory.source(
         "crates/sdk/vmux_page/src/lib.rs",
@@ -287,11 +287,11 @@ fn vmux_ecs_attribute_macros_prove_canonical_declarations_and_reject_shadowed_ma
     let mut inventory = Inventory::default();
     inventory.source(
         "crates/sdk/vmux_macro/src/lib.rs",
-        "#[proc_macro_attribute] pub fn system_set() {} #[proc_macro_attribute] pub fn phantom_default() {} #[proc_macro_attribute] pub fn plugin() {} #[proc_macro_attribute] pub fn relation() {} #[proc_macro_attribute] pub fn component() {}",
+        "#[proc_macro_attribute] pub fn system_set() {} #[proc_macro_attribute] pub fn phantom_default() {} #[proc_macro_attribute] pub fn plugin() {} #[proc_macro_attribute] pub fn component() {}",
     );
     inventory.source(
         "crates/sdk/vmux_ecs/src/lib.rs",
-        "pub use vmux_macro::{component, phantom_default, plugin, relation, system_set};",
+        "pub use vmux_macro::{component, phantom_default, plugin, system_set};",
     );
     inventory.source(
         "crates/feature/demo/src/lib.rs",
@@ -309,9 +309,6 @@ fn vmux_ecs_attribute_macros_prove_canonical_declarations_and_reject_shadowed_ma
 
         #[vmux_ecs::component(reflect = "demo", default, copy)]
         pub struct Flag;
-
-        #[vmux_ecs::relation(target = OwnedItems)]
-        pub struct OwnerRef(Entity);
 
         #[derive(Message)]
         pub struct DemoEvent;
@@ -347,7 +344,7 @@ fn vmux_ecs_attribute_macros_prove_canonical_declarations_and_reject_shadowed_ma
             }
         }
 
-        fn run_demo(_flags: Query<&Flag>, _refs: Query<&OwnerRef>) {}
+        fn run_demo(_flags: Query<&Flag>) {}
 
         mod fake {
             pub fn component() {}
@@ -388,7 +385,6 @@ fn vmux_ecs_attribute_macros_prove_canonical_declarations_and_reject_shadowed_ma
         "crates/feature/demo/src/lib.rs||enum:DemoSet",
         "crates/feature/demo/src/lib.rs||struct:TypedSet",
         "crates/feature/demo/src/lib.rs||struct:Flag",
-        "crates/feature/demo/src/lib.rs||struct:OwnerRef",
         "crates/feature/demo/src/lib.rs||struct:DemoEvent",
         "crates/feature/demo/src/lib.rs||struct:DemoClock",
         "crates/feature/demo/src/lib.rs||struct:GenericChildPlugin",

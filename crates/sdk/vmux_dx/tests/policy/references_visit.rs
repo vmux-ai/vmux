@@ -118,23 +118,6 @@ impl<'ast> Visit<'ast> for References<'_> {
                 }
             }
         }
-        if attribute.path().is_ident("story")
-            && let syn::Meta::List(arguments) = &attribute.meta
-        {
-            let parser = syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
-            if let Ok(arguments) = parser.parse2(arguments.tokens.clone()) {
-                for argument in arguments {
-                    let syn::Meta::NameValue(argument) = argument else {
-                        continue;
-                    };
-                    if argument.path.is_ident("component")
-                        && let syn::Expr::Path(component) = argument.value
-                    {
-                        self.story_components.insert(Self::path(&component.path));
-                    }
-                }
-            }
-        }
         if attribute.path().is_ident("layout")
             && let syn::Meta::List(arguments) = &attribute.meta
             && let Ok(layout) = syn::parse2::<syn::Path>(arguments.tokens.clone())

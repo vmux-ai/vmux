@@ -1,6 +1,6 @@
 [package]
 name = "vmux_macro"
-description = "Attribute macros for Vmux ECS contracts, pages, menus, stores, channels, and app plugins"
+description = "Attribute macros for Vmux ECS contracts, pages, menus, stores, and channels"
 version.workspace = true
 edition.workspace = true
 license = "MIT OR Apache-2.0"
@@ -14,7 +14,6 @@ proc-macro = true
 
 [features]
 default = []
-product = []
 
 [dependencies]
 ron = { workspace = true }

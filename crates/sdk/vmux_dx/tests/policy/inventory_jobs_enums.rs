@@ -422,9 +422,6 @@ impl Inventory {
         if self.automatic_native_io_adapter(entry) && !shape.component && !self.enum_job(entry) {
             return true;
         }
-        if self.automatic_app_plugin_enum(entry) {
-            return true;
-        }
         if self.automatic_error_type(entry) && !shape.component && !self.enum_job(entry) {
             return true;
         }

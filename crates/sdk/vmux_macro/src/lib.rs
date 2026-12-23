@@ -1,7 +1,6 @@
 use proc_macro::TokenStream;
 use syn::{DeriveInput, parse_macro_input};
 
-mod app_plugin;
 mod bin_event;
 mod channel;
 mod cli_command;
@@ -17,10 +16,8 @@ mod page;
 mod page_fn;
 mod phantom_default;
 mod plugin;
-mod relation;
 mod service_message;
 mod store;
-mod story_catalog;
 mod string_id;
 mod system_set;
 mod tool_input;
@@ -114,24 +111,6 @@ pub fn sdk_store(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
     match store::Declaration::parse(args.into(), item, "::vmux_sdk::store") {
         Ok(declaration) => declaration.expand().into(),
-        Err(error) => error.to_compile_error().into(),
-    }
-}
-
-#[proc_macro_attribute]
-pub fn app_plugin(_args: TokenStream, input: TokenStream) -> TokenStream {
-    let input = parse_macro_input!(input as DeriveInput);
-    match app_plugin::expand(input) {
-        Ok(tokens) => tokens.into(),
-        Err(error) => error.to_compile_error().into(),
-    }
-}
-
-#[proc_macro_attribute]
-pub fn story_catalog(args: TokenStream, input: TokenStream) -> TokenStream {
-    let item = parse_macro_input!(input as DeriveInput);
-    match story_catalog::Catalog::parse(args.into(), item) {
-        Ok(catalog) => proc_macro2::TokenStream::from(catalog).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
@@ -447,15 +426,6 @@ pub fn plugin(args: TokenStream, input: TokenStream) -> TokenStream {
 pub fn sdk_plugin(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
     match plugin::Declaration::parse(args.into(), item, plugin::PluginPaths::sdk()) {
-        Ok(declaration) => declaration.expand().into(),
-        Err(error) => error.to_compile_error().into(),
-    }
-}
-
-#[proc_macro_attribute]
-pub fn relation(args: TokenStream, input: TokenStream) -> TokenStream {
-    let item = parse_macro_input!(input as DeriveInput);
-    match relation::Declaration::parse(args.into(), item) {
         Ok(declaration) => declaration.expand().into(),
         Err(error) => error.to_compile_error().into(),
     }
