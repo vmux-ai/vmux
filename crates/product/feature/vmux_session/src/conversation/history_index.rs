@@ -5,8 +5,8 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::session::Message;
 use vmux_ecs::{EntityTarget, IdentityIndex};
 
+use super::FileHistory;
 use super::index::{EventIndex, SessionHistory};
-use super::{FileHistory, NativeFileAlias};
 use crate::history::{Applied, Page, Read};
 use crate::{ProviderKind, ProviderSessionId, ProviderSessionKey, RunState, Session, SessionId};
 
@@ -93,57 +93,6 @@ pub(super) struct NativeBatch {
     pub(super) page_limit: Option<usize>,
     pub(super) right_anchor: Option<Entity>,
     pub(super) incoming: Vec<Entity>,
-}
-
-pub(super) trait NativeBatchAnchoring {
-    fn anchor(&mut self, index: &mut EventIndex, session: Entity, read: &Read);
-}
-
-impl NativeBatchAnchoring for NativeBatch {
-    fn anchor(&mut self, index: &mut EventIndex, session: Entity, read: &Read) {
-        let (Some(page), Some((_, state))) = (self.page, &self.file) else {
-            return;
-        };
-        let mut first = None;
-        for ((owner, source, alias, _), bindings) in &index.native_aliases {
-            if *owner != session || source != &read.source {
-                continue;
-            }
-            let Some(NativeFileAlias {
-                generation,
-                offset,
-                subrecord,
-            }) = alias.file
-            else {
-                continue;
-            };
-            let position = (offset, subrecord);
-            if generation != state.generation
-                || position < (page.before.byte, page.before.message)
-                || first.is_some_and(|first| first < position)
-            {
-                continue;
-            }
-            for (entity, _, slot) in bindings {
-                if let Some(position_in_units) = index.unit_positions.get(&(*entity, *slot))
-                    && (first != Some(position)
-                        || self
-                            .page_limit
-                            .is_none_or(|limit| *position_in_units < limit))
-                {
-                    first = Some(position);
-                    self.page_limit = Some(*position_in_units);
-                    self.right_anchor = Some(*entity);
-                }
-            }
-        }
-        self.page_limit = Some(
-            self.page_limit
-                .unwrap_or_else(|| index.units.get(&session).map_or(0, Vec::len)),
-        );
-        index.native_positions.insert(session, 0);
-        index.latest_users.remove(&session);
-    }
 }
 
 #[derive(SystemParam)]

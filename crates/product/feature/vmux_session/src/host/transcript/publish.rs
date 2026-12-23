@@ -3,7 +3,9 @@ use bevy_ecs::prelude::*;
 use super::push::PushWorld;
 use super::{ChatProjection, PushState};
 use crate::host::ChatAttachmentHydrationRequest;
-use crate::host::media::hydration::ChatAttachmentHydrating;
+use crate::host::media::hydration::AttachmentHydrator;
+use crate::state::ChatUiState;
+use vmux_ecs::UiStateWrite;
 
 impl PushWorld<'_, '_> {
     pub(super) fn publish_updates(
@@ -53,11 +55,13 @@ impl PushWorld<'_, '_> {
         };
         snapshot.0.queued = self.queued.snapshot(session);
         snapshot.0.paused = paused;
-        attachments.hydrate_snapshot(&mut snapshot.0);
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &snapshot.0),
-        );
-        let paths = attachments.hydration_paths(&transcript.state, &snapshot.0);
+        AttachmentHydrator::hydrate_snapshot(attachments, &mut snapshot.0);
+        commands.trigger(UiStateWrite::<ChatUiState>::from_event(
+            webview,
+            &snapshot.0,
+        ));
+        let paths =
+            AttachmentHydrator::hydration_paths(attachments, &transcript.state, &snapshot.0);
         if !paths.is_empty() {
             commands.trigger(ChatAttachmentHydrationRequest { webview, paths });
         }

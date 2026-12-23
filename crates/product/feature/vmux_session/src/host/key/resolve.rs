@@ -38,13 +38,7 @@ impl ChatLists<'_, '_> {
                 };
                 ChatSelectorState {
                     active: Some(active.kind),
-                    models: self
-                        .models
-                        .get(webview)
-                        .map(|projection| {
-                            super::super::model::ModelPickerFiltering::filtered(projection, query)
-                        })
-                        .unwrap_or_default(),
+                    models: self.model_entries(webview, query),
                     ..Default::default()
                 }
             }
@@ -54,13 +48,7 @@ impl ChatLists<'_, '_> {
                 };
                 ChatSelectorState {
                     active: Some(active.kind),
-                    commands: self
-                        .commands
-                        .get(webview)
-                        .map(|projection| {
-                            super::super::model::SlashCommandFiltering::filtered(projection, query)
-                        })
-                        .unwrap_or_default(),
+                    commands: self.command_entries(webview, query),
                     ..Default::default()
                 }
             }

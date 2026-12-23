@@ -10,7 +10,7 @@ use crate::onboarding::{
     OnboardingUiState,
 };
 pub use draft::ProvidersChanged;
-use draft::{Catalog, Draft, DraftPlugin, Entered, OnboardingDraftOps};
+use draft::{Catalog, Draft, DraftPlugin, Entered};
 use views::ViewsPlugin;
 pub use views::{SetupTarget, SetupView};
 
@@ -253,7 +253,14 @@ fn connect(
     }
     draft.session_id.clear();
     if let Some(agent) = catalog.0.iter().find(|agent| agent.id == *agent_id) {
-        draft.record_reply("", &agent.name);
+        if draft.replies.len() == 64 {
+            draft.replies.remove(0);
+        }
+        draft.replies.push(crate::onboarding::SetupReply {
+            label_key: String::new(),
+            value: agent.name.clone(),
+        });
+        draft.dirty = true;
     }
     let cwd = match projects.path() {
         Ok(path) => path.to_path_buf(),
@@ -296,8 +303,14 @@ fn authentication_chosen(
     if draft.setup_started && !draft.paused && draft.session_id == id.0 && draft.agent_id == agent.0
     {
         draft.key_entry_requested = false;
+        if draft.replies.len() == 64 {
+            draft.replies.remove(0);
+        }
+        draft.replies.push(crate::onboarding::SetupReply {
+            label_key: "onboarding-connect".to_string(),
+            value: String::new(),
+        });
         draft.dirty = true;
-        draft.record_reply("onboarding-connect", "");
     }
 }
 
@@ -339,7 +352,13 @@ fn request_key(
     draft.key_entry_requested = event.requested;
     draft.dirty = true;
     if event.requested {
-        draft.record_reply("onboarding-use-key", "");
+        if draft.replies.len() == 64 {
+            draft.replies.remove(0);
+        }
+        draft.replies.push(crate::onboarding::SetupReply {
+            label_key: "onboarding-use-key".to_string(),
+            value: String::new(),
+        });
     }
 }
 

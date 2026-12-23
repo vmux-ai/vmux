@@ -10,18 +10,19 @@ use vmux_api::command_bar::{
 use vmux_api::prompt_media::{PromptComposerAttachment, PromptMediaOption};
 use vmux_ui::file_icon::FilePath;
 
-use super::super::prompt::{ChatPromptFocusRevision, PromptFocusRevisioning};
+use super::super::prompt::ChatPromptFocusRevision;
 use super::super::session::{
     ChatAttachmentProjection, ChatMediaProjection, ChatSnapshotProjection,
     ChatTranscriptProjection, SessionView,
 };
 use super::hydration::{
-    AttachmentTasks, ChatAttachmentDelivery, ChatAttachmentHydrating, ChatAttachmentTask,
+    AttachmentHydrator, AttachmentTasks, ChatAttachmentDelivery, ChatAttachmentTask,
 };
 use super::video::{Source as VideoSource, VideoServer};
 use crate as vmux_session;
 use crate::event::{
-    ChatAttachPaths, ChatAttachment, ChatAttachments, ChatComposerMedia, ChatRemoveAttachment,
+    ChatAttachPaths, ChatAttachment, ChatAttachments, ChatComposerMedia, ChatPromptFocusEffect,
+    ChatRemoveAttachment,
 };
 
 pub(super) struct AttachmentsPlugin;
@@ -36,6 +37,8 @@ impl Plugin for AttachmentsPlugin {
             .add_observer(clear_command_bar_videos)
             .add_observer(clear_command_bar_videos_on_dismiss)
             .add_observer(hydrate)
+            .add_observer(apply_selected)
+            .add_observer(apply_hydrated)
             .add_systems(Update, drain)
             .add_systems(PostUpdate, project);
     }
@@ -98,100 +101,21 @@ impl NonSessionAttachmentDelivery<'_, '_> {
     }
 }
 
-pub trait ChatAttachmentSelecting {
-    fn merge_selected(&mut self, incoming: &ChatAttachments) -> bool;
-
-    fn remove_selected(&mut self, path: &str) -> bool;
-
-    fn clear_selected(&mut self) -> bool;
-
-    fn selected_state(&self) -> ChatAttachments;
-
-    fn start_hydration(&mut self, paths: &[String]) -> Vec<PathBuf>;
-
-    fn finish_hydration(&mut self, requested: &[String], attachments: &[ChatAttachment]) -> bool;
-
-    fn hydrate_selected(&mut self) -> bool;
+#[derive(EntityEvent)]
+pub(super) struct ApplySelectedAttachments {
+    #[event_target]
+    pub(super) webview: Entity,
+    pub(super) attachments: Vec<ChatAttachment>,
+    pub(super) videos: HashMap<String, VideoSource>,
 }
 
-impl ChatAttachmentSelecting for ChatAttachmentProjection {
-    fn merge_selected(&mut self, incoming: &ChatAttachments) -> bool {
-        for attachment in &incoming.attachments {
-            if attachment.preview_data_url.is_empty() {
-                continue;
-            }
-            self.resolved.insert(attachment.path.clone());
-            self.previews
-                .insert(attachment.path.clone(), attachment.clone());
-        }
-        let merged = incoming.merge_into(&mut self.selected);
-        self.hydrate_selected() || merged
-    }
-
-    fn remove_selected(&mut self, path: &str) -> bool {
-        let previous = self.selected.len();
-        self.selected.retain(|attachment| attachment.path != path);
-        self.selected.len() != previous
-    }
-
-    fn clear_selected(&mut self) -> bool {
-        if self.selected.is_empty() {
-            return false;
-        }
-        self.selected.clear();
-        true
-    }
-
-    fn selected_state(&self) -> ChatAttachments {
-        ChatAttachments {
-            attachments: self.selected.clone(),
-        }
-    }
-
-    fn start_hydration(&mut self, paths: &[String]) -> Vec<PathBuf> {
-        let mut started = Vec::new();
-        for path in paths {
-            if path.is_empty() || self.resolved.contains(path) || !self.pending.insert(path.clone())
-            {
-                continue;
-            }
-            started.push(PathBuf::from(path));
-        }
-        started
-    }
-
-    fn finish_hydration(&mut self, requested: &[String], attachments: &[ChatAttachment]) -> bool {
-        for path in requested {
-            self.pending.remove(path);
-            self.resolved.insert(path.clone());
-        }
-        for attachment in attachments {
-            self.previews
-                .insert(attachment.path.clone(), attachment.clone());
-        }
-        self.hydrate_selected()
-    }
-
-    fn hydrate_selected(&mut self) -> bool {
-        let previews = &self.previews;
-        let mut changed = false;
-        for attachment in &mut self.selected {
-            let Some(preview) = previews.get(&attachment.path) else {
-                continue;
-            };
-            if attachment.preview_data_url.is_empty() && !preview.preview_data_url.is_empty() {
-                attachment
-                    .preview_data_url
-                    .clone_from(&preview.preview_data_url);
-                changed = true;
-            }
-            if attachment.media_url.is_empty() && !preview.media_url.is_empty() {
-                attachment.media_url.clone_from(&preview.media_url);
-                changed = true;
-            }
-        }
-        changed
-    }
+#[derive(EntityEvent)]
+pub(super) struct ApplyHydratedAttachments {
+    #[event_target]
+    pub(super) webview: Entity,
+    pub(super) paths: Vec<String>,
+    pub(super) attachments: Vec<ChatAttachment>,
+    pub(super) videos: HashMap<String, VideoSource>,
 }
 
 fn attach_paths(trigger: On<vmux_ecs::UiEvent<ChatAttachPaths>>, mut tasks: AttachmentTasks) {
@@ -215,7 +139,16 @@ fn hydrate(
     let Ok(mut projection) = projections.get_mut(request.webview) else {
         return;
     };
-    let paths = projection.start_hydration(&request.paths);
+    let mut paths = Vec::new();
+    for path in &request.paths {
+        if path.is_empty()
+            || projection.resolved.contains(path)
+            || !projection.pending.insert(path.clone())
+        {
+            continue;
+        }
+        paths.push(PathBuf::from(path));
+    }
     tasks.spawn(request.webview, ChatAttachmentDelivery::Hydrated, paths);
 }
 
@@ -231,19 +164,26 @@ fn remove(
     let Ok((mut projection, mut focus)) = projections.get_mut(webview) else {
         return;
     };
-    if !projection.remove_selected(&trigger.event().payload.path) {
+    let previous = projection.selected.len();
+    projection
+        .selected
+        .retain(|attachment| attachment.path != trigger.event().payload.path);
+    if projection.selected.len() == previous {
         return;
     }
+    focus.0 = focus.0.wrapping_add(1).max(1);
     commands.trigger(
         vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
             webview,
-            &projection.selected_state(),
+            &ChatAttachments {
+                attachments: projection.selected.clone(),
+            },
         ),
     );
     commands.trigger(
         vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
             webview,
-            &focus.next_effect(),
+            &ChatPromptFocusEffect { revision: focus.0 },
         ),
     );
 }
@@ -285,17 +225,160 @@ fn clear_command_bar_videos_on_dismiss(
     }
 }
 
-fn drain(
-    mut tasks: Query<(Entity, &mut ChatAttachmentTask)>,
+fn apply_selected(
+    mut trigger: On<ApplySelectedAttachments>,
     mut projections: Query<
         (
             &mut ChatAttachmentProjection,
             &mut ChatPromptFocusRevision,
+            &ChatTranscriptProjection,
+            &ChatSnapshotProjection,
+        ),
+        With<SessionView>,
+    >,
+    mut commands: Commands,
+) {
+    let webview = trigger.event_target();
+    let Ok((mut projection, mut focus, transcript, snapshot)) = projections.get_mut(webview) else {
+        return;
+    };
+    let videos = std::mem::take(&mut trigger.event_mut().videos);
+    let attachments = std::mem::take(&mut trigger.event_mut().attachments);
+    projection.videos.extend(videos);
+    let incoming = ChatAttachments { attachments };
+    for attachment in &incoming.attachments {
+        if attachment.preview_data_url.is_empty() {
+            continue;
+        }
+        projection.resolved.insert(attachment.path.clone());
+        projection
+            .previews
+            .insert(attachment.path.clone(), attachment.clone());
+    }
+    let mut changed = incoming.merge_into(&mut projection.selected);
+    let projection_ref = &mut *projection;
+    for attachment in &mut projection_ref.selected {
+        let Some(preview) = projection_ref.previews.get(&attachment.path) else {
+            continue;
+        };
+        if attachment.preview_data_url.is_empty() && !preview.preview_data_url.is_empty() {
+            attachment
+                .preview_data_url
+                .clone_from(&preview.preview_data_url);
+            changed = true;
+        }
+        if attachment.media_url.is_empty() && !preview.media_url.is_empty() {
+            attachment.media_url.clone_from(&preview.media_url);
+            changed = true;
+        }
+    }
+    if changed {
+        focus.0 = focus.0.wrapping_add(1).max(1);
+        commands.trigger(
+            vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
+                webview,
+                &ChatAttachments {
+                    attachments: projection.selected.clone(),
+                },
+            ),
+        );
+        commands.trigger(
+            vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
+                webview,
+                &ChatPromptFocusEffect { revision: focus.0 },
+            ),
+        );
+    }
+    let paths = AttachmentHydrator::hydration_paths(&projection, &transcript.state, &snapshot.0);
+    if !paths.is_empty() {
+        commands.trigger(ChatAttachmentHydrationRequest { webview, paths });
+    }
+}
+
+fn apply_hydrated(
+    mut trigger: On<ApplyHydratedAttachments>,
+    mut projections: Query<
+        (
+            &mut ChatAttachmentProjection,
             &mut ChatTranscriptProjection,
             &mut ChatSnapshotProjection,
         ),
         With<SessionView>,
     >,
+    mut commands: Commands,
+) {
+    let webview = trigger.event_target();
+    let Ok((mut projection, mut transcript, mut snapshot)) = projections.get_mut(webview) else {
+        return;
+    };
+    let videos = std::mem::take(&mut trigger.event_mut().videos);
+    let requested = std::mem::take(&mut trigger.event_mut().paths);
+    let attachments = std::mem::take(&mut trigger.event_mut().attachments);
+    projection.videos.extend(videos);
+    for path in &requested {
+        projection.pending.remove(path);
+        projection.resolved.insert(path.clone());
+    }
+    for attachment in &attachments {
+        projection
+            .previews
+            .insert(attachment.path.clone(), attachment.clone());
+    }
+    let mut selected_changed = false;
+    let projection_ref = &mut *projection;
+    for attachment in &mut projection_ref.selected {
+        let Some(preview) = projection_ref.previews.get(&attachment.path) else {
+            continue;
+        };
+        if attachment.preview_data_url.is_empty() && !preview.preview_data_url.is_empty() {
+            attachment
+                .preview_data_url
+                .clone_from(&preview.preview_data_url);
+            selected_changed = true;
+        }
+        if attachment.media_url.is_empty() && !preview.media_url.is_empty() {
+            attachment.media_url.clone_from(&preview.media_url);
+            selected_changed = true;
+        }
+    }
+    let transcript_changed =
+        AttachmentHydrator::hydrate_transcript(&projection, &mut transcript.state);
+    let snapshot_changed = AttachmentHydrator::hydrate_snapshot(&projection, &mut snapshot.0);
+    if selected_changed {
+        commands.trigger(
+            vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
+                webview,
+                &ChatAttachments {
+                    attachments: projection.selected.clone(),
+                },
+            ),
+        );
+    }
+    if transcript_changed {
+        commands.trigger(
+            vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
+                webview,
+                &transcript.state,
+            ),
+        );
+    }
+    if snapshot_changed {
+        commands.trigger(
+            vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
+                webview,
+                &snapshot.0,
+            ),
+        );
+    }
+    let paths = AttachmentHydrator::hydration_paths(&projection, &transcript.state, &snapshot.0);
+    if !paths.is_empty() {
+        commands.trigger(ChatAttachmentHydrationRequest { webview, paths });
+    }
+}
+
+fn drain(
+    mut tasks: Query<(Entity, &mut ChatAttachmentTask)>,
+    views: Query<(), With<SessionView>>,
     mut delivery: NonSessionAttachmentDelivery,
     wake: Option<Res<vmux_ecs::JobWake>>,
 ) {
@@ -304,72 +387,29 @@ fn drain(
         let Some(result) = vmux_ecs::TaskPoll(wake.as_deref()).poll(&mut pending.task) else {
             continue;
         };
-        let attachments = result.attachments;
-        if let Ok((mut projection, mut focus, mut transcript, mut snapshot)) =
-            projections.get_mut(pending.webview)
-        {
-            projection.videos.extend(result.videos);
+        if views.contains(pending.webview) {
             match pending.delivery {
                 ChatAttachmentDelivery::Selected => {
-                    let incoming = ChatAttachments { attachments };
-                    if projection.merge_selected(&incoming) {
-                        delivery.tasks.commands.trigger(vmux_ecs::UiStateWrite::<
-                            vmux_session::state::ChatUiState,
-                        >::from_event(
-                            pending.webview,
-                            &projection.selected_state(),
-                        ));
-                        delivery.tasks.commands.trigger(vmux_ecs::UiStateWrite::<
-                            vmux_session::state::ChatUiState,
-                        >::from_event(
-                            pending.webview, &focus.next_effect()
-                        ));
-                    }
+                    delivery.tasks.commands.trigger(ApplySelectedAttachments {
+                        webview: pending.webview,
+                        attachments: result.attachments,
+                        videos: result.videos,
+                    });
                 }
                 ChatAttachmentDelivery::Hydrated => {
-                    let selected_changed =
-                        projection.finish_hydration(&pending.paths, &attachments);
-                    let transcript_changed = projection.hydrate_transcript(&mut transcript.state);
-                    let snapshot_changed = projection.hydrate_snapshot(&mut snapshot.0);
-                    if selected_changed {
-                        delivery.tasks.commands.trigger(vmux_ecs::UiStateWrite::<
-                            vmux_session::state::ChatUiState,
-                        >::from_event(
-                            pending.webview,
-                            &projection.selected_state(),
-                        ));
-                    }
-                    if transcript_changed {
-                        delivery.tasks.commands.trigger(vmux_ecs::UiStateWrite::<
-                            vmux_session::state::ChatUiState,
-                        >::from_event(
-                            pending.webview, &transcript.state
-                        ));
-                    }
-                    if snapshot_changed {
-                        delivery.tasks.commands.trigger(vmux_ecs::UiStateWrite::<
-                            vmux_session::state::ChatUiState,
-                        >::from_event(
-                            pending.webview, &snapshot.0
-                        ));
-                    }
-                }
-            }
-            let paths = projection.hydration_paths(&transcript.state, &snapshot.0);
-            if !paths.is_empty() {
-                delivery
-                    .tasks
-                    .commands
-                    .trigger(ChatAttachmentHydrationRequest {
+                    delivery.tasks.commands.trigger(ApplyHydratedAttachments {
                         webview: pending.webview,
-                        paths,
+                        paths: std::mem::take(&mut pending.paths),
+                        attachments: result.attachments,
+                        videos: result.videos,
                     });
+                }
             }
         } else {
             delivery.deliver(
                 pending.webview,
                 pending.delivery,
-                attachments,
+                result.attachments,
                 result.videos,
                 &mut inserted_videos,
             );

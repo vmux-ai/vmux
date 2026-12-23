@@ -5,7 +5,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::session::{ClientOpId, EventId, Message};
 use vmux_ecs::{CreatedAt, IdentityIndex, Order};
 
-use super::types::{EventOrdering, MessageSlots, ReplayAlias, SourceBlock, TargetBlock};
+use super::types::{ReplayAlias, SourceBlock, TargetBlock};
 use super::{
     ConversationEvent, EventIdentity, MaterializedEvent, MessageContent, NativeAlias, SnapshotEvent,
 };
@@ -195,18 +195,17 @@ impl EventIndex {
                 if let Some(bindings) = self.native_aliases.get(&key) {
                     let covered = bindings
                         .iter()
-                        .filter_map(|(_, source, _)| *source)
+                        .filter_map(|(_, s, _)| *s)
                         .max()
-                        .map_or(0, |last| last + 1);
-                    let spread = bindings.first().is_some_and(|(first, _, _)| {
-                        bindings.iter().any(|(entity, _, _)| entity != first)
-                    });
-                    if spread && message.slots().len() > covered {
+                        .map_or(0, |l| l + 1);
+                    let spread = bindings
+                        .first()
+                        .is_some_and(|(f, _, _)| bindings.iter().any(|(e, _, _)| e != f));
+                    if spread && super::types::EventContent::slot_count(message) > covered {
                         required = required.saturating_add(1);
                     }
                     continue;
-                }
-                if !added.insert(id) {
+                } else if !added.insert(id) {
                     continue;
                 }
             }
@@ -227,20 +226,19 @@ impl EventIndex {
         message: &Message,
         order: Option<&Order>,
     ) {
-        let sequence = self.latest_sequences.entry(session).or_default();
-        *sequence = (*sequence).max(identity.sequence);
-        let position = identity.order(order);
-        if let Some(entity) = self.events.get(&(session, identity.event_id.clone())) {
-            self.event_order.insert(*entity, position);
+        let seq = self.latest_sequences.entry(session).or_default();
+        *seq = (*seq).max(identity.sequence);
+        let pos = order.map_or((true, identity.sequence), |o| (false, u64::from(o.0)));
+        if let Some(&entity) = self.events.get(&(session, identity.event_id.clone())) {
+            self.event_order.insert(entity, pos);
         }
-        if matches!(message, Message::User { .. })
-            && self
-                .latest_users
-                .get(&session)
-                .is_none_or(|(latest, _)| *latest <= position)
-        {
+        let is_latest = self
+            .latest_users
+            .get(&session)
+            .is_none_or(|(l, _)| *l <= pos);
+        if matches!(message, Message::User { .. }) && is_latest {
             self.latest_users
-                .insert(session, (position, identity.event_id.clone()));
+                .insert(session, (pos, identity.event_id.clone()));
         }
     }
 }

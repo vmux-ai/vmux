@@ -162,9 +162,24 @@ impl Log {
     }
 }
 
+fn project_log_items(log: Log, live_turn: &str, running: bool) -> Vec<ChatItem> {
+    let mut started = Started::open();
+    let mut conversation = Conversation::with_agent("ada");
+    conversation.status = if running {
+        RemoteStatus::Streaming
+    } else {
+        RemoteStatus::Idle
+    };
+    started.insert(conversation);
+    started.insert(log);
+    started.insert(LiveTurn(live_turn.to_string()));
+    started.app.update();
+    started.items()
+}
+
 #[test]
 fn groups_agent_activity_into_one_turn() {
-    let items = Log::sample().chat_items("", false);
+    let items = project_log_items(Log::sample(), "", false);
 
     assert_eq!(items.len(), 2);
     assert!(matches!(items[0], ChatItem::User { .. }));
@@ -176,7 +191,7 @@ fn groups_agent_activity_into_one_turn() {
 
 #[test]
 fn streaming_delta_extends_the_live_turn() {
-    let items = Log::sample().chat_items("partial", true);
+    let items = project_log_items(Log::sample(), "partial", true);
 
     let ChatItem::Turn(turn) = &items[1] else {
         panic!("expected a turn");
@@ -200,7 +215,7 @@ fn live_turn_without_an_agent_event_has_no_timestamp() {
         ),
     };
 
-    let items = log.chat_items("partial", true);
+    let items = project_log_items(log, "partial", true);
 
     assert!(matches!(
         &items[1],

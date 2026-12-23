@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 use vmux_api::session::{
     AssistantBlock, ClientOpId, ConversationEvent as SerializedEvent, EventId, MemberId, Message,
 };
-use vmux_ecs::Order;
 
 use super::index::EventIndex;
 use crate::history::{FileFacts, Page, Read, Versions};
@@ -44,28 +43,34 @@ pub struct EventIdentity {
 #[type_path = "vmux_session"]
 pub struct MessageContent(pub Message);
 
-pub(super) trait MessageSlots {
-    fn slots(&self) -> Vec<Option<usize>>;
+#[derive(SystemParam)]
+pub(super) struct EventContent<'w, 's> {
+    pub(super) existing: Query<'w, 's, &'static mut MessageContent, With<ConversationEvent>>,
+    pub(super) protected: Query<'w, 's, (), With<OperationEvent>>,
 }
 
-impl MessageSlots for Message {
-    fn slots(&self) -> Vec<Option<usize>> {
-        match self {
+impl EventContent<'_, '_> {
+    pub(super) fn slots(message: &Message) -> Vec<Option<usize>> {
+        match message {
             Message::Assistant { blocks } => (0..blocks.len()).map(Some).collect(),
             _ => vec![None],
         }
     }
-}
 
-pub(super) trait MessageContentUnits {
-    fn same_unit(&self, target: Option<usize>, message: &Message, source: Option<usize>) -> bool;
+    pub(super) fn slot_count(message: &Message) -> usize {
+        match message {
+            Message::Assistant { blocks } => blocks.len(),
+            _ => 1,
+        }
+    }
 
-    fn replace_unit(&mut self, target: Option<usize>, message: &Message, source: Option<usize>);
-}
-
-impl MessageContentUnits for MessageContent {
-    fn same_unit(&self, target: Option<usize>, message: &Message, source: Option<usize>) -> bool {
-        match (&self.0, target, message, source) {
+    pub(super) fn same_unit(
+        current: &Message,
+        target: Option<usize>,
+        message: &Message,
+        source: Option<usize>,
+    ) -> bool {
+        match (current, target, message, source) {
             (
                 Message::Assistant { blocks: current },
                 Some(target),
@@ -100,24 +105,25 @@ impl MessageContentUnits for MessageContent {
                 if left_args == right_args {
                     return true;
                 }
-                let Ok(left) = serde_json::from_str::<serde_json::Value>(left_args) else {
-                    return false;
-                };
-                let Ok(right) = serde_json::from_str::<serde_json::Value>(right_args) else {
-                    return false;
-                };
-                left == right
+                serde_json::from_str::<serde_json::Value>(left_args).ok()
+                    == serde_json::from_str::<serde_json::Value>(right_args).ok()
+                    && serde_json::from_str::<serde_json::Value>(left_args).is_ok()
             }
-            (_, None, _, None) => Versions::same(&self.0, message),
+            (_, None, _, None) => Versions::same(current, message),
             _ => false,
         }
     }
 
-    fn replace_unit(&mut self, target: Option<usize>, message: &Message, source: Option<usize>) {
-        if self.same_unit(target, message, source) {
+    pub(super) fn replace_unit(
+        current: &mut Message,
+        target: Option<usize>,
+        message: &Message,
+        source: Option<usize>,
+    ) {
+        if Self::same_unit(current, target, message, source) {
             return;
         }
-        match (&mut self.0, target, message, source) {
+        match (current, target, message, source) {
             (
                 Message::Assistant { blocks: current },
                 Some(target),
@@ -402,19 +408,6 @@ impl EventIdentity {
             client_op_id: event.client_op_id.clone(),
             sequence: event.server_seq,
             reply_to: event.reply_to.clone(),
-        }
-    }
-}
-
-pub(crate) trait EventOrdering {
-    fn order(&self, history: Option<&Order>) -> (bool, u64);
-}
-
-impl EventOrdering for EventIdentity {
-    fn order(&self, history: Option<&Order>) -> (bool, u64) {
-        match history {
-            Some(order) => (false, u64::from(order.0)),
-            None => (true, self.sequence),
         }
     }
 }

@@ -2,10 +2,10 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::session::RemoteModelState;
 
-use super::state::{ChatRuntime, ChatUiStateProjection, ChatUiStateWriting, RepublishChatUiState};
+use super::state::{ChatRuntime, ChatUiStateProjection, RepublishChatUiState};
 #[cfg(all(test, host))]
 use crate::event::SlashCommand;
-use crate::event::{ModeState, ModelOptionEntry, ModelState, SlashCommandEntry, SlashCommands};
+use crate::event::{ModeState, ModelState, SlashCommands};
 
 pub struct ChatModelPlugin;
 
@@ -37,51 +37,11 @@ pub struct Picker(pub ModelState);
 #[derive(Component, Default)]
 pub(super) struct ModelPickerProjection(pub ModelState);
 
-pub(super) trait ModelPickerFiltering {
-    fn filtered(&self, query: &str) -> Vec<ModelOptionEntry>;
-}
-
-impl ModelPickerFiltering for ModelPickerProjection {
-    fn filtered(&self, query: &str) -> Vec<ModelOptionEntry> {
-        let query = query.trim().to_lowercase();
-        if query.is_empty() {
-            return self.0.models.clone();
-        }
-        let mut matching = Vec::new();
-        for model in &self.0.models {
-            if model.id.to_lowercase().contains(&query)
-                || model.name.to_lowercase().contains(&query)
-                || model.description.to_lowercase().contains(&query)
-            {
-                matching.push(model.clone());
-            }
-        }
-        matching
-    }
-}
-
 #[derive(Component, Default)]
 pub(super) struct ModeProjection(pub ModeState);
 
 #[derive(Component, Default)]
 pub(super) struct SlashCommandProjection(pub SlashCommands);
-
-pub(super) trait SlashCommandFiltering {
-    fn filtered(&self, query: &str) -> Vec<SlashCommandEntry>;
-}
-
-impl SlashCommandFiltering for SlashCommandProjection {
-    fn filtered(&self, query: &str) -> Vec<SlashCommandEntry> {
-        let query = query.to_lowercase();
-        let mut matching = Vec::new();
-        for command in &self.0.commands {
-            if command.command.name().starts_with(&query) {
-                matching.push(command.clone());
-            }
-        }
-        matching
-    }
-}
 
 #[derive(EntityEvent)]
 pub struct ChatModelStateChanged {
@@ -148,7 +108,7 @@ fn emit_picker(
         return;
     };
     if refresh || picker.is_changed() {
-        projection.write(&picker.0);
+        projection.patches.push(picker.0.clone().into());
     }
 }
 
@@ -258,26 +218,50 @@ mod tests {
         );
     }
 
+    #[cfg(host)]
     #[test]
     fn model_filtering_is_host_owned() {
-        let models = ModelPickerProjection(ModelState {
-            models: vec![
-                ModelOptionEntry {
-                    id: "claude-sonnet".into(),
-                    name: "Sonnet".into(),
-                    description: "Balanced".into(),
-                },
-                ModelOptionEntry {
-                    id: "claude-opus".into(),
-                    name: "Opus".into(),
-                    description: "Most capable".into(),
-                },
-            ],
-            ..Default::default()
-        });
+        let mut app = App::new();
+        app.add_plugins(super::super::key::ChatKeyPlugin);
+        let page = app
+            .world_mut()
+            .spawn((
+                super::super::session::SessionView,
+                ModelPickerProjection(ModelState {
+                    models: vec![
+                        crate::event::ModelOptionEntry {
+                            id: "claude-sonnet".into(),
+                            name: "Sonnet".into(),
+                            description: "Balanced".into(),
+                        },
+                        crate::event::ModelOptionEntry {
+                            id: "claude-opus".into(),
+                            name: "Opus".into(),
+                            description: "Most capable".into(),
+                        },
+                    ],
+                    ..Default::default()
+                }),
+            ))
+            .id();
 
-        assert_eq!(models.filtered("son")[0].id, "claude-sonnet");
-        assert_eq!(models.filtered("capable")[0].id, "claude-opus");
-        assert_eq!(models.filtered("claude-opus")[0].name, "Opus");
+        for (draft, expected_id, expected_name) in [
+            ("/model son", "claude-sonnet", "Sonnet"),
+            ("/model capable", "claude-opus", "Opus"),
+            ("/model claude-opus", "claude-opus", "Opus"),
+        ] {
+            app.world_mut()
+                .get_mut::<super::super::composer::ComposerState>(page)
+                .unwrap()
+                .draft = draft.into();
+            app.update();
+            let selector = &app
+                .world()
+                .get::<super::super::key::ChatSelectorProjection>(page)
+                .unwrap()
+                .0;
+            assert_eq!(selector.models[0].id, expected_id);
+            assert_eq!(selector.models[0].name, expected_name);
+        }
     }
 }

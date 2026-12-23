@@ -4,12 +4,11 @@ use vmux_api::mcp::{McpServerSelectionRequest, McpServerStatus};
 use vmux_api::prompt_media::InlineMediaQuery;
 use vmux_command::CommandDispatch;
 
-use super::super::composer::{ComposerChanged, ComposerEditing, ComposerState};
-use super::super::model::{ModelPickerFiltering, SlashCommandFiltering};
+use super::super::composer::ComposerEditor;
 use super::super::session::{ChatSnapshotProjection, PendingAgentChoice};
 use super::types::{
-    ChatListChooseBinding, ChatListSelecting, ChatListSelection, ChatLists, ChoiceNumberBinding,
-    ChooseList,
+    ChatListChooseBinding, ChatListSelection, ChatLists, ChoiceNumberBinding, ChooseList,
+    DismissSelector,
 };
 use crate::event::{
     ApprovalDecision, ChatApproval, ChatAttachPaths, ChatChoiceSelected, ChatListChooseRequest,
@@ -96,11 +95,10 @@ impl ChatLists<'_, '_> {
                 Some(Some(String::new()))
             }
             ChatListKind::Model => {
-                let models = self.models.get(caller).ok()?;
                 let SelectorMode::Models(query) = SelectorMode::from_draft(draft) else {
                     return None;
                 };
-                let models = models.filtered(query);
+                let models = self.model_entries(caller, query);
                 let model = models.get(selected)?;
                 commands.trigger(vmux_ecs::UiEvent {
                     page: caller,
@@ -111,11 +109,10 @@ impl ChatLists<'_, '_> {
                 Some(Some(String::new()))
             }
             ChatListKind::Command => {
-                let command = self.commands.get(caller).ok()?;
                 let SelectorMode::Commands(query) = SelectorMode::from_draft(draft) else {
                     return None;
                 };
-                let commands_list = command.filtered(query);
+                let commands_list = self.command_entries(caller, query);
                 let command = commands_list.get(selected)?;
                 commands.trigger(vmux_ecs::UiEvent {
                     page: caller,
@@ -154,44 +151,54 @@ fn choose_from_ui(trigger: On<vmux_ecs::UiEvent<ChatListChooseRequest>>, mut com
 fn choose(
     trigger: On<ChooseList>,
     lists: ChatLists,
-    mut composers: Query<&mut ComposerState>,
     mut selections: Query<&mut ChatListSelection>,
-    mut commands: Commands,
+    mut editor: ComposerEditor,
 ) {
     let caller = trigger.event_target();
-    let Ok(mut composer) = composers.get_mut(caller) else {
+    let Ok(draft) = editor.composers.get(caller).map(|c| c.draft.clone()) else {
         return;
     };
-    let Some(list) = lists.active(caller, composer.draft()) else {
+    let Some(list) = lists.active(caller, &draft) else {
         return;
     };
     let Ok(mut selection) = selections.get_mut(caller) else {
         return;
     };
     let kind = list.kind;
-    let selected = if let Some(index) = trigger.event().index {
-        selection.update(&list, index);
-        commands.trigger(
+    let same_list = selection.kind == Some(kind)
+        && selection.composer_menu == list.composer_menu
+        && selection.identity == list.identity;
+    if trigger.event().index.is_some() || !same_list {
+        selection.kind = Some(kind);
+        selection.composer_menu = list.composer_menu;
+        selection.identity.clone_from(&list.identity);
+    }
+    let next_index = trigger.event().index.unwrap_or(if same_list {
+        selection.index
+    } else {
+        list.initial
+    });
+    selection.index = next_index.min(list.len.saturating_sub(1));
+    let selected = selection.index;
+    if trigger.event().index.is_some() {
+        editor.commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
                 caller,
                 &ChatListSelectionState {
                     kind,
-                    index: selection.index as u32,
+                    index: selected as u32,
                 },
             ),
         );
-        selection.index
-    } else {
-        *selection.current(&list)
-    };
-    let mut close_menu = false;
-    let mut change_composer = None;
+    }
     match kind {
         ChatListKind::Approval => {
-            let Ok(snapshot) = lists.snapshots.get(caller) else {
-                return;
-            };
-            let Some(approval) = &snapshot.0.approval else {
+            let Some(approval) = lists
+                .snapshots
+                .get(caller)
+                .ok()
+                .and_then(|s| s.0.approval.as_ref())
+            else {
                 return;
             };
             let decision = match selected {
@@ -200,7 +207,7 @@ fn choose(
                 2 => ApprovalDecision::Deny,
                 _ => return,
             };
-            commands.trigger(vmux_ecs::UiEvent {
+            editor.commands.trigger(vmux_ecs::UiEvent {
                 page: caller,
                 payload: ChatApproval {
                     call_id: approval.call_id.clone(),
@@ -209,7 +216,7 @@ fn choose(
             });
         }
         ChatListKind::Choice => {
-            commands.trigger(vmux_ecs::UiEvent {
+            editor.commands.trigger(vmux_ecs::UiEvent {
                 page: caller,
                 payload: ChatChoiceSelected {
                     index: selected as u32,
@@ -217,33 +224,21 @@ fn choose(
             });
         }
         ChatListKind::Composer => {
-            if !lists.choose_composer_menu(caller, selected, &mut commands) {
-                return;
+            if lists.choose_composer_menu(caller, selected, &mut editor.commands) {
+                editor.commands.trigger(DismissSelector { target: caller });
             }
-            close_menu = true;
         }
         ChatListKind::Media
         | ChatListKind::Mcp
         | ChatListKind::Session
         | ChatListKind::Model
         | ChatListKind::Command => {
-            let Some(next) =
-                lists.choose_selector(caller, kind, composer.draft(), selected, &mut commands)
-            else {
-                return;
-            };
-            change_composer = next;
+            if let Some(Some(next_draft)) =
+                lists.choose_selector(caller, kind, &draft, selected, &mut editor.commands)
+            {
+                editor.apply(caller, next_draft, true, true);
+            }
         }
-    }
-    if close_menu {
-        lists.finish_composer_menu(caller, &mut selection, &mut composer, &mut commands);
-    }
-    if let Some(draft) = change_composer {
-        let effect = composer.apply_effect(draft, true);
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(caller, &effect),
-        );
-        commands.trigger(ComposerChanged::new(caller));
     }
 }
 

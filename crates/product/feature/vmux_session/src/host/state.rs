@@ -40,25 +40,7 @@ pub struct RepublishChatUiState;
 pub struct ChatUiStateProjection {
     #[cfg(not(host))]
     state: ChatUiState,
-    patches: Vec<ChatUiStatePatch>,
-}
-
-pub trait ChatUiStateWriting {
-    fn write<T>(&mut self, payload: &T)
-    where
-        T: Clone + Into<ChatUiStatePatch>;
-}
-
-impl ChatUiStateWriting for ChatUiStateProjection {
-    fn write<T>(&mut self, payload: &T)
-    where
-        T: Clone + Into<ChatUiStatePatch>,
-    {
-        let patch = payload.clone().into();
-        #[cfg(not(host))]
-        vmux_api::UiStateProjection::apply(&mut self.state, patch.clone());
-        self.patches.push(patch);
-    }
+    pub(super) patches: Vec<ChatUiStatePatch>,
 }
 
 fn spawn_runtime(mut commands: Commands) {
@@ -89,7 +71,7 @@ fn publish_composer_effects(
         return;
     };
     for PublishComposerEffect(effect) in effects.read() {
-        projection.write(effect);
+        projection.patches.push(effect.clone().into());
     }
 }
 
@@ -129,7 +111,10 @@ fn emit_ui(
     if projection.patches.is_empty() {
         return;
     }
-    projection.patches.clear();
+    let patches = std::mem::take(&mut projection.patches);
+    for patch in patches {
+        vmux_api::UiStateProjection::apply(&mut projection.state, patch);
+    }
     let Some(emit) = UiStateEmit::from_state(&projection.state) else {
         return;
     };

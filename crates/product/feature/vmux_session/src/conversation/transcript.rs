@@ -3,7 +3,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::session::{EventId, Message};
 use vmux_ecs::{CreatedAt, Order};
 
-use super::{ConversationEvent, EventIdentity, EventOrdering, MessageContent, Retired};
+use super::{ConversationEvent, EventIdentity, MessageContent, Retired};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Transcript {
@@ -77,8 +77,11 @@ impl Transcripts<'_, '_> {
             .flat_map(|children| children.iter())
             .filter_map(|child| {
                 let (identity, content, created_at, order) = self.events.get(child).ok()?;
+                let key = order.map_or((true, identity.sequence), |order| {
+                    (false, u64::from(order.0))
+                });
                 Some((
-                    identity.order(order),
+                    key,
                     content.0.clone(),
                     created_at.0.max(0) as u64,
                     identity.event_id.clone(),
@@ -126,9 +129,12 @@ impl TranscriptEvents<'_, '_> {
             .iter()
             .filter_map(|entity| {
                 let (identity, content, created_at, order) = self.events.get(entity).ok()?;
+                let key = order.map_or((true, identity.sequence), |order| {
+                    (false, u64::from(order.0))
+                });
                 Some((
                     entity,
-                    identity.order(order),
+                    key,
                     content.0.clone(),
                     created_at.0.max(0) as u64,
                     identity.event_id.clone(),
@@ -164,7 +170,10 @@ impl TranscriptEvents<'_, '_> {
             let Some(position) = cache.indices.get(&entity).copied() else {
                 return false;
             };
-            if cache.order[position].1 != identity.order(order) {
+            let key = order.map_or((true, identity.sequence), |order| {
+                (false, u64::from(order.0))
+            });
+            if cache.order[position].1 != key {
                 return false;
             }
             count += 1;
@@ -179,7 +188,10 @@ impl TranscriptEvents<'_, '_> {
         let Ok((identity, content, created_at, order)) = self.events.get(entity) else {
             return false;
         };
-        if cache.order[index].1 != identity.order(order) {
+        let key = order.map_or((true, identity.sequence), |order| {
+            (false, u64::from(order.0))
+        });
+        if cache.order[index].1 != key {
             return false;
         }
         cache.transcript.messages[index].clone_from(&content.0);

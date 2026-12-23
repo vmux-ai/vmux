@@ -232,21 +232,6 @@ impl UpdatedFilter {
     }
 }
 
-pub(crate) trait UpdatedFilterMatching {
-    fn matches(&self, timestamp: i64) -> bool;
-}
-
-impl UpdatedFilterMatching for UpdatedFilter {
-    fn matches(&self, timestamp: i64) -> bool {
-        match self.comparison {
-            UpdatedComparison::Before | UpdatedComparison::OnOrBefore => timestamp < self.threshold,
-            UpdatedComparison::After | UpdatedComparison::OnOrAfter | UpdatedComparison::Within => {
-                timestamp >= self.threshold
-            }
-        }
-    }
-}
-
 #[vmux_api::contract(Eq)]
 pub struct StageGroup {
     pub stage: StageSummary,

@@ -3,7 +3,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{PageOpenTarget, UiStateWriter};
 
 use super::OnboardingPhase;
-use super::draft::{Catalog, Draft, OnboardingDraftOps};
+use super::draft::{Catalog, Draft};
+use crate::RunState;
+use crate::host::{ChatSynced, SessionView};
 use crate::onboarding::OnboardingUiState;
 
 pub(super) struct ViewsPlugin;
@@ -128,7 +130,7 @@ fn sync(
             &mut vmux_ecs::PageMetadata,
             &ChildOf,
             Has<SetupView>,
-            Has<crate::host::SessionView>,
+            Has<SessionView>,
             Has<vmux_ecs::page::PrewarmedPage>,
         ),
         With<vmux_ecs::page::HostsPage>,
@@ -140,7 +142,7 @@ fn sync(
             &crate::SessionId,
             Option<&crate::AgentId>,
             Has<crate::SetupPending>,
-            Option<&crate::RunState>,
+            Option<&RunState>,
             Has<vmux_ecs::ProcessAnchor>,
         ),
         With<crate::Session>,
@@ -148,16 +150,29 @@ fn sync(
     targets: Query<(&vmux_ecs::EntityTarget<crate::Session>, Has<SetupTarget>)>,
     mut output: PageOutput,
 ) {
+    let setup_url = crate::Route::Setup.url();
     let projected = drafts.single().ok();
     let draft = projected.map(|(draft, _)| draft);
-    let desired = draft.and_then(|draft| {
-        if !draft.setup_started || draft.session_id.is_empty() {
-            return None;
-        }
-        sessions.iter().find(|(_, id, agent, ..)| {
-            id.0 == draft.session_id && agent.is_some_and(|agent| agent.0 == draft.agent_id)
+    let setup_title = projected
+        .filter(|(draft, _)| draft.setup_started)
+        .and_then(|(draft, catalog)| catalog.0.iter().find(|a| a.id == draft.agent_id))
+        .map(|agent| {
+            vmux_ui::i18n::translate_with(
+                "onboarding-setup-agent",
+                &[(
+                    "agent",
+                    vmux_ui::i18n::TranslationValue::String(&agent.name),
+                )],
+            )
         })
-    });
+        .unwrap_or_else(|| vmux_ui::i18n::translate("onboarding-setup"));
+    let desired = draft
+        .filter(|d| d.setup_started && !d.session_id.is_empty())
+        .and_then(|d| {
+            sessions
+                .iter()
+                .find(|(_, id, a, ..)| id.0 == d.session_id && a.is_some_and(|a| a.0 == d.agent_id))
+        });
     for (view, mut metadata, parent, setup, session_view, prewarmed) in &mut views {
         if crate::Route::parse(&metadata.url) != Some(crate::Route::Setup) {
             if setup {
@@ -172,30 +187,21 @@ fn sync(
             continue;
         }
         let stack = parent.parent();
+        let bound_target = targets
+            .get(stack)
+            .ok()
+            .filter(|(_, s)| *s)
+            .map(|(t, _)| vmux_ecs::EntityTargetOps(*t).entity());
         let desired = desired.filter(|(session, ..)| {
-            draft.is_some_and(|draft| !draft.paused)
-                || (session_view
-                    && targets.get(stack).is_ok_and(|(target, setup)| {
-                        setup && vmux_ecs::EntityTargetOps(*target).entity() == *session
-                    }))
+            draft.is_some_and(|d| !d.paused) || (session_view && bound_target == Some(*session))
         });
         if let Some((session, id, _, pending, state, attached)) = desired {
-            let bound = targets.get(stack).is_ok_and(|(target, setup)| {
-                setup && vmux_ecs::EntityTargetOps(*target).entity() == session
-            });
-            if bound
-                && session_view
-                && !pending
-                && attached
-                && matches!(
-                    state,
-                    Some(
-                        crate::RunState::Idle
-                            | crate::RunState::Streaming
-                            | crate::RunState::AwaitingApproval
-                    )
-                )
-            {
+            let bound = bound_target == Some(session);
+            let ready = matches!(
+                state,
+                Some(RunState::Idle | RunState::Streaming | RunState::AwaitingApproval)
+            );
+            if bound && session_view && !pending && attached && ready {
                 metadata.url = crate::Route::Session(id.clone()).url();
                 output.commands.entity(view).remove::<SetupView>();
                 output.commands.entity(stack).remove::<SetupTarget>();
@@ -206,7 +212,7 @@ fn sync(
                 output
                     .commands
                     .entity(view)
-                    .remove::<(crate::host::SessionView, crate::host::ChatSynced)>();
+                    .remove::<(SessionView, ChatSynced)>();
                 output.reset(view);
                 output.commands.entity(stack).insert((
                     vmux_ecs::EntityTarget::<crate::Session>::new(session),
@@ -214,7 +220,7 @@ fn sync(
                 ));
                 output.commands.write_message(vmux_ecs::PageOpenRequest {
                     target: PageOpenTarget::Stack(stack),
-                    url: crate::Route::Setup.url(),
+                    url: setup_url.clone(),
                     request_id: None,
                 });
             }
@@ -224,27 +230,16 @@ fn sync(
                 .entity(stack)
                 .remove::<(vmux_ecs::EntityTarget<crate::Session>, SetupTarget)>();
             if session_view {
-                output
-                    .commands
-                    .entity(view)
-                    .remove::<crate::host::SessionView>();
+                output.commands.entity(view).remove::<SessionView>();
             }
         }
-        let title = projected
-            .map(|(draft, catalog)| draft.title_text(catalog))
-            .unwrap_or_else(|| vmux_ui::i18n::translate("onboarding-setup"));
-        if metadata.title != title {
-            metadata.title = title;
+        if metadata.title != setup_title {
+            metadata.title.clone_from(&setup_title);
         }
         if setup && !metadata.is_changed() {
             continue;
         }
-        output.publish(
-            view,
-            &metadata.url,
-            "onboarding-setup",
-            crate::Route::Setup.url(),
-        );
+        output.publish(view, &metadata.url, "onboarding-setup", setup_url.clone());
     }
 }
 
@@ -277,10 +272,7 @@ fn publish_readiness(
 
 fn publish(
     state: Query<(&Draft, &Catalog)>,
-    views: Query<
-        (Entity, &ChildOf, Has<crate::host::SessionView>),
-        Or<(With<SetupView>, With<crate::host::SessionView>)>,
-    >,
+    views: Query<(Entity, &ChildOf, Has<SessionView>), Or<(With<SetupView>, With<SessionView>)>>,
     targets: Query<(&vmux_ecs::EntityTarget<crate::Session>, Has<SetupTarget>)>,
     sessions: Query<&crate::SessionId, With<crate::Session>>,
     mut writer: UiStateWriter<OnboardingUiState>,

@@ -11,7 +11,7 @@ use super::types::{
     SnapshotItem, SourceBlock, TargetBlock,
 };
 use super::{
-    ConversationAppendReceived, MessageDelivery, MessageSlots, OperationReceived, SnapshotReceived,
+    ConversationAppendReceived, EventContent, MessageDelivery, OperationReceived, SnapshotReceived,
 };
 
 pub(super) struct SnapshotPlugin;
@@ -148,7 +148,7 @@ impl EventMaterializer<'_, '_> {
             ) else {
                 return Vec::new();
             };
-            for slot in event.message.slots() {
+            for slot in EventContent::slots(&event.message) {
                 bindings.push((entity, slot, slot));
             }
         } else {

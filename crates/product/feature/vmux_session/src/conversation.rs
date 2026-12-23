@@ -19,13 +19,11 @@ pub use types::{
     MaterializedEvent, Member, MessageContent, MessageDelivery, OperationCommitted,
     OperationReceived, SnapshotReceived, TranscriptReadySet,
 };
-pub(super) use types::{
-    EventOrdering, FileHistory, NativeAlias, NativeFileAlias, Retired, SnapshotEvent,
-};
 use types::{
-    ImportedEvent, MessageContentUnits, MessageSlots, NativeReceived, OperationEvent, ReplayAlias,
-    SourceBlock, TargetBlock,
+    EventContent, ImportedEvent, NativeReceived, OperationEvent, ReplayAlias, SourceBlock,
+    TargetBlock,
 };
+pub(super) use types::{FileHistory, NativeAlias, NativeFileAlias, Retired, SnapshotEvent};
 
 use crate::history::{Applied, Committed, Received, Versions};
 use crate::{AgentId, ProviderKind, ProviderSessionId, Session, SessionId};

@@ -9,7 +9,7 @@ use vmux_session::{CatalogSnapshot, Route, SessionSummaryProjection};
 
 use super::PublishSet;
 use super::queries::{SessionCatalogUiStateComponent, SessionDetailView, SessionScopeView};
-use crate::event::{SessionRepositories, SessionRepositoryLookup};
+use crate::event::SessionRepositories;
 use crate::state::{
     Navigation, NavigationProject, NavigationSession, SessionCatalogUiState,
     SessionCatalogUiStatePatch, SessionDetailUiState, SessionScopeUiState,
@@ -56,32 +56,31 @@ impl ScopeProjection<'_> {
     }
 }
 
-impl SessionDetailUiState {
-    pub(super) fn project(
+impl Navigation {
+    pub(super) fn detail(
         page: &PageMetadata,
-        catalog: &CatalogSnapshot,
-        repositories: &SessionRepositories,
+        cat: &CatalogSnapshot,
+        repos: &SessionRepositories,
         plan: Option<vmux_api::session::PlanSnapshot>,
-    ) -> Self {
+    ) -> SessionDetailUiState {
         let Some(Route::Session(id)) = Route::parse(&page.url) else {
-            return Self::default();
+            return SessionDetailUiState::default();
         };
-        let session = catalog.sessions.iter().find(|s| s.id == id.0).cloned();
+        let session = cat.sessions.iter().find(|s| s.id == id.0).cloned();
         let repository = session
             .as_ref()
-            .and_then(|s| repositories.find_session(&s.id));
-        Self {
+            .and_then(|_| repos.sessions.iter().find(|r| r.id == id.0))
+            .cloned();
+        SessionDetailUiState {
             session,
             repository,
-            stages: catalog.stages.clone(),
-            navigation: Navigation::project(catalog, repositories),
-            pending_provider: None,
+            stages: cat.stages.clone(),
+            navigation: Self::project(cat, repos),
             plan,
+            ..SessionDetailUiState::default()
         }
     }
-}
 
-impl Navigation {
     pub(super) fn project(catalog: &CatalogSnapshot, repositories: &SessionRepositories) -> Self {
         let mut project_urls = HashSet::new();
         let mut projects = Vec::new();
@@ -108,8 +107,10 @@ impl Navigation {
             }
             let presentation = SessionSummaryProjection::new(session, &catalog.stages, now);
             let project_url = repositories
-                .find_session(&session.id)
-                .map(|repository| repository.project_url)
+                .sessions
+                .iter()
+                .find(|repository| repository.id == session.id)
+                .map(|repository| repository.project_url.clone())
                 .unwrap_or_default();
             sessions.push(NavigationSession {
                 id: session.id.clone(),
@@ -247,7 +248,7 @@ fn detail(
             Some(Route::Session(id)) => plans.snapshot(&id.0),
             _ => None,
         };
-        let state = SessionDetailUiState::project(page, &snapshot, &repos, plan);
+        let state = Navigation::detail(page, &snapshot, &repos, plan);
         commands.trigger(vmux_ecs::UiEvent {
             page: target,
             payload: vmux_api::address::PageAddressPublish {

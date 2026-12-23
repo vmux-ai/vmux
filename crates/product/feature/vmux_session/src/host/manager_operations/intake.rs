@@ -55,9 +55,11 @@ fn stage_local(
     if current.is_some_and(|stage| stage.0 == event.payload.stage) {
         return;
     }
-    let Some(order) = super::OperationSequencing::next_order(&mut *sequence) else {
+    let Some(next) = sequence.0.checked_add(1) else {
         return;
     };
+    sequence.0 = next;
+    let order = vmux_ecs::Order(next);
     commands.spawn((
         StageOperation {
             stage: StageId(event.payload.stage.clone()),
@@ -113,9 +115,11 @@ fn stage_provider(
     if stage == event.payload.stage {
         return;
     }
-    let Some(order) = super::OperationSequencing::next_order(&mut *sequence) else {
+    let Some(next) = sequence.0.checked_add(1) else {
         return;
     };
+    sequence.0 = next;
+    let order = vmux_ecs::Order(next);
     commands.spawn((
         StageOperation {
             stage: StageId(event.payload.stage.clone()),
@@ -183,9 +187,11 @@ fn archive_local(
         if pending.requested(local.entity).unwrap_or(archived) == event.payload.archived {
             continue;
         }
-        let Some(order) = super::OperationSequencing::next_order(&mut *sequence) else {
+        let Some(next) = sequence.0.checked_add(1) else {
             continue;
         };
+        sequence.0 = next;
+        let order = vmux_ecs::Order(next);
         let native = match (local.kind, local.provider_id) {
             (Some(kind), Some(id)) => snapshot.native_archive(kind, id),
             _ => false,
@@ -268,9 +274,11 @@ fn archive_provider(
         if pending.requested(provider.entity).unwrap_or(archived) == event.payload.archived {
             continue;
         }
-        let Some(order) = super::OperationSequencing::next_order(&mut *sequence) else {
+        let Some(next) = sequence.0.checked_add(1) else {
             continue;
         };
+        sequence.0 = next;
+        let order = vmux_ecs::Order(next);
         let mut operation = commands.spawn((
             ArchiveOperation {
                 requester: event.page,
@@ -327,9 +335,11 @@ fn cleanup_local(
         {
             continue;
         }
-        let Some(order) = super::OperationSequencing::next_order(&mut *sequence) else {
+        let Some(next) = sequence.0.checked_add(1) else {
             continue;
         };
+        sequence.0 = next;
+        let order = vmux_ecs::Order(next);
         let mut operation = commands.spawn((
             CleanupOperation {
                 requester: event.page,
@@ -379,9 +389,11 @@ fn cleanup_provider(
         {
             continue;
         }
-        let Some(order) = super::OperationSequencing::next_order(&mut *sequence) else {
+        let Some(next) = sequence.0.checked_add(1) else {
             continue;
         };
+        sequence.0 = next;
+        let order = vmux_ecs::Order(next);
         commands.spawn((
             CleanupOperation {
                 requester: event.page,

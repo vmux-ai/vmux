@@ -1,24 +1,18 @@
 use super::ManagerFilterOps;
 use crate::SessionSummary;
-use crate::event::{SessionRepositories, SessionRepositoryLookup};
-use crate::manager::{SessionFilter, StageGroup, UpdatedFilterMatching};
+use crate::event::SessionRepositories;
+use crate::manager::{SessionFilter, StageGroup, UpdatedComparison};
 
 impl ManagerFilterOps<'_> {
     pub(super) fn stage(filters: &[SessionFilter]) -> Option<&str> {
-        filters.iter().find_map(|filter| match filter {
+        filters.iter().find_map(|f| match f {
             SessionFilter::Stage(id) => Some(id.as_str()),
-            SessionFilter::Current
-            | SessionFilter::Archived
-            | SessionFilter::Agent(_)
-            | SessionFilter::Project(_)
-            | SessionFilter::Updated(_) => None,
+            _ => None,
         })
     }
 
     pub(super) fn archived_selected(filters: &[SessionFilter]) -> bool {
-        filters
-            .iter()
-            .any(|filter| matches!(filter, SessionFilter::Archived))
+        filters.iter().any(|f| matches!(f, SessionFilter::Archived))
     }
 
     fn matches(
@@ -36,12 +30,17 @@ impl ManagerFilterOps<'_> {
                     return true;
                 }
                 repositories
-                    .find_session(&session.id)
-                    .is_some_and(|repository| {
-                        repository.project == *project || repository.project_url == *project
-                    })
+                    .sessions
+                    .iter()
+                    .find(|r| r.id == session.id)
+                    .is_some_and(|r| r.project == *project || r.project_url == *project)
             }
-            SessionFilter::Updated(updated) => updated.matches(session.last_activated_at),
+            SessionFilter::Updated(u) => match u.comparison {
+                UpdatedComparison::Before | UpdatedComparison::OnOrBefore => {
+                    session.last_activated_at < u.threshold
+                }
+                _ => session.last_activated_at >= u.threshold,
+            },
         }
     }
 
@@ -56,7 +55,7 @@ impl ManagerFilterOps<'_> {
     pub(crate) fn inbox(groups: &[StageGroup]) -> Vec<StageGroup> {
         groups
             .iter()
-            .filter(|group| !group.stage.terminal)
+            .filter(|g| !g.stage.terminal)
             .cloned()
             .collect()
     }
@@ -66,14 +65,7 @@ impl ManagerFilterOps<'_> {
         filters: &[SessionFilter],
         repositories: &SessionRepositories,
     ) -> Vec<StageGroup> {
-        let selected_stage = filters.iter().find_map(|filter| match filter {
-            SessionFilter::Stage(id) => Some(id.as_str()),
-            SessionFilter::Current
-            | SessionFilter::Archived
-            | SessionFilter::Agent(_)
-            | SessionFilter::Project(_)
-            | SessionFilter::Updated(_) => None,
-        });
+        let selected_stage = Self::stage(filters);
         let mut filtered = Vec::new();
         for group in groups {
             if filters.contains(&SessionFilter::Current)

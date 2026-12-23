@@ -243,7 +243,7 @@ fn selector_filtering_is_projected_by_host_ecs() {
     app.world_mut()
         .get_mut::<ComposerState>(page)
         .unwrap()
-        .update_draft("/model son");
+        .draft = "/model son".into();
 
     app.update();
 
@@ -260,7 +260,7 @@ fn ui_dismissal_uses_host_composer_state() {
     app.world_mut()
         .get_mut::<ComposerState>(page)
         .unwrap()
-        .update_draft("/resume previous");
+        .draft = "/resume previous".into();
 
     app.world_mut().trigger(vmux_ecs::UiEvent {
         page,
@@ -321,7 +321,7 @@ fn composer_selection_dispatches_to_its_page_and_restores_the_draft() {
     app.world_mut()
         .get_mut::<ComposerState>(page)
         .unwrap()
-        .update_draft("keep this draft");
+        .draft = "keep this draft".into();
     app.world_mut().trigger(vmux_ecs::UiEvent {
         page,
         payload: ChatComposerMenuRequest {
