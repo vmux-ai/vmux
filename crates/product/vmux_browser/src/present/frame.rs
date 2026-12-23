@@ -4,45 +4,6 @@ use vmux_layout::active_pane::ActiveStack;
 use vmux_layout::settings::LayoutSettings;
 pub(crate) use vmux_webview::WindowedFrameRect;
 
-pub(super) trait WindowedFrameRectLayout: Sized {
-    fn from_node(rect: &ComputedNode) -> Option<Self>;
-
-    fn z_position(
-        layout_captures_pointer: bool,
-        presentation: vmux_layout::presentation::Layer,
-    ) -> f64;
-}
-
-impl WindowedFrameRectLayout for WindowedFrameRect {
-    fn from_node(rect: &ComputedNode) -> Option<Self> {
-        if vmux_flex::NodeGeometry::is_empty(rect) {
-            return None;
-        }
-        let min = vmux_flex::NodeGeometry::min(rect);
-        Some(Self {
-            left: min.x,
-            top: min.y,
-            width: rect.size.x,
-            height: rect.size.y,
-        })
-    }
-
-    fn z_position(
-        layout_captures_pointer: bool,
-        presentation: vmux_layout::presentation::Layer,
-    ) -> f64 {
-        if layout_captures_pointer {
-            return 0.0;
-        }
-        match presentation {
-            vmux_layout::presentation::Layer::Retained => 600.0,
-            vmux_layout::presentation::Layer::Incoming => 400.0,
-            vmux_layout::presentation::Layer::Current => 500.0,
-            vmux_layout::presentation::Layer::Hidden => 0.0,
-        }
-    }
-}
-
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct RaisedWindowedFrame(pub(super) (i32, i32, i32, i32, u32));
 
@@ -167,6 +128,35 @@ pub(super) enum HiddenWebviewSizing {
 }
 
 impl HiddenWebviewSizing {
+    pub(super) fn windowed_frame(rect: &ComputedNode) -> Option<WindowedFrameRect> {
+        let node = vmux_flex::NodeRect::from(rect);
+        if node.is_empty() {
+            return None;
+        }
+        let min = node.min();
+        Some(WindowedFrameRect {
+            left: min.x,
+            top: min.y,
+            width: rect.size.x,
+            height: rect.size.y,
+        })
+    }
+
+    pub(super) fn z_position(
+        layout_captures_pointer: bool,
+        presentation: vmux_layout::presentation::Layer,
+    ) -> f64 {
+        if layout_captures_pointer {
+            return 0.0;
+        }
+        match presentation {
+            vmux_layout::presentation::Layer::Retained => 600.0,
+            vmux_layout::presentation::Layer::Incoming => 400.0,
+            vmux_layout::presentation::Layer::Current => 500.0,
+            vmux_layout::presentation::Layer::Hidden => 0.0,
+        }
+    }
+
     pub(super) fn should_hide_windowed(
         was_visible: bool,
         was_raised: bool,

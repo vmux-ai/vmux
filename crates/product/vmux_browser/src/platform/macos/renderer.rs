@@ -105,39 +105,8 @@ impl PageRenderer {
             ResolvedScheme::Dark => Appearance::Dark,
         }
     }
-}
 
-pub(super) trait PageSurfaceLifecycle {
-    fn retire_page(
-        &mut self,
-        views: &mut WryWebViews,
-        entity: Entity,
-        now: Instant,
-        proxy: Option<&EventLoopProxyWrapper>,
-    ) -> bool;
-
-    fn install_page(
-        &mut self,
-        views: &mut WryWebViews,
-        entity: Entity,
-        surface: WryWebView,
-        now: Instant,
-        proxy: Option<&EventLoopProxyWrapper>,
-    );
-
-    fn commit_replacement(
-        &mut self,
-        views: &mut WryWebViews,
-        entity: Entity,
-        now: Instant,
-        proxy: Option<&EventLoopProxyWrapper>,
-    );
-
-    fn collect_retired(&mut self, now: Instant, proxy: Option<&EventLoopProxyWrapper>);
-}
-
-impl PageSurfaceLifecycle for PageRenderer {
-    fn retire_page(
+    pub(super) fn retire_page(
         &mut self,
         views: &mut WryWebViews,
         entity: Entity,
@@ -159,7 +128,7 @@ impl PageSurfaceLifecycle for PageRenderer {
         retired
     }
 
-    fn install_page(
+    pub(super) fn install_page(
         &mut self,
         views: &mut WryWebViews,
         entity: Entity,
@@ -179,7 +148,7 @@ impl PageSurfaceLifecycle for PageRenderer {
         }
     }
 
-    fn commit_replacement(
+    pub(super) fn commit_replacement(
         &mut self,
         views: &mut WryWebViews,
         entity: Entity,
@@ -193,13 +162,11 @@ impl PageSurfaceLifecycle for PageRenderer {
         self.schedule_retirement_wake(now, proxy);
     }
 
-    fn collect_retired(&mut self, now: Instant, proxy: Option<&EventLoopProxyWrapper>) {
+    pub(super) fn collect_retired(&mut self, now: Instant, proxy: Option<&EventLoopProxyWrapper>) {
         self.retired.retain(|surface| surface.expires_at > now);
         self.schedule_retirement_wake(now, proxy);
     }
-}
 
-impl PageRenderer {
     fn schedule_retirement_wake(&self, now: Instant, proxy: Option<&EventLoopProxyWrapper>) {
         let Some(proxy) = proxy else {
             return;
@@ -400,11 +367,9 @@ fn forward_host_emit(
     if blocked.contains(host_emit.webview()) {
         return;
     }
-    if !vmux_api::page::UiPagePermissions::allows_page(
-        permissions.iter(),
-        page.page.url,
-        host_emit.permission(),
-    ) {
+    if !vmux_api::page::UiPermissionQuery::new(page.page.url, host_emit.permission())
+        .allowed_by(permissions.iter())
+    {
         warn!(
             "blocked binary host event {} for unexpected page URL {}",
             host_emit.id(),

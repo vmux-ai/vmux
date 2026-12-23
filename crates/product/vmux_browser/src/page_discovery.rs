@@ -97,7 +97,7 @@ impl PageDiscovery {
 #[derive(Resource, Default)]
 pub(crate) struct OpenScratch {
     initialized: bool,
-    reported_waiting: bool,
+    pub(crate) reported_waiting: bool,
     pub(crate) generations: u64,
     pub(crate) discovery: PageDiscovery,
     page_candidates: Vec<Entity>,
@@ -106,19 +106,6 @@ pub(crate) struct OpenScratch {
     forced: bevy::ecs::entity::EntityHashSet,
     current_active: bevy::ecs::entity::EntityHashSet,
     pub(crate) active_waiting: bevy::ecs::entity::EntityHashSet,
-}
-
-pub(crate) trait WaitingReport {
-    fn report_waiting(&mut self, reason: &str);
-}
-
-impl WaitingReport for OpenScratch {
-    fn report_waiting(&mut self, reason: &str) {
-        if !self.reported_waiting {
-            self.reported_waiting = true;
-            info!("browser_platform: waiting, {reason}");
-        }
-    }
 }
 
 #[derive(bevy::ecs::system::SystemParam)]

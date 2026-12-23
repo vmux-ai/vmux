@@ -26,46 +26,8 @@ impl Plugin for WindowDragPlugin {
     }
 }
 
-trait DragRegionReport {
-    fn from_report(reported: WindowDragRegionEvent, header: ComputedNode) -> Option<Self>
-    where
-        Self: Sized;
-}
-
-impl DragRegionReport for WindowDragRegion {
-    fn from_report(reported: WindowDragRegionEvent, header: ComputedNode) -> Option<Self> {
-        if vmux_flex::NodeGeometry::is_empty(&header) || !reported.is_finite() {
-            return None;
-        }
-        Self::from_clipped(
-            reported.left,
-            reported.top,
-            reported.width,
-            reported.height,
-            vmux_flex::NodeGeometry::min(&header),
-            vmux_flex::NodeGeometry::max(&header),
-            vmux_flex::NodeGeometry::scale(&header),
-        )
-    }
-}
-
 #[derive(Component, Default)]
 struct ReportedWindowDragRegions(std::collections::BTreeMap<String, WindowDragRegionEvent>);
-
-trait DragRegionStore {
-    fn update(&mut self, region: WindowDragRegionEvent);
-}
-
-impl DragRegionStore for ReportedWindowDragRegions {
-    fn update(&mut self, region: WindowDragRegionEvent) {
-        let key = region.id.clone();
-        if region.removed {
-            self.0.remove(&key);
-        } else {
-            self.0.insert(key, region);
-        }
-    }
-}
 
 fn initialize_regions(
     webviews: Query<
@@ -91,7 +53,12 @@ fn region(
     let Ok(mut reported) = reported.get_mut(trigger.event_target()) else {
         return;
     };
-    reported.update(trigger.event().payload.clone());
+    let region = trigger.event().payload.clone();
+    if region.removed {
+        reported.0.remove(&region.id);
+    } else {
+        reported.0.insert(region.id.clone(), region);
+    }
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -115,6 +82,25 @@ pub struct WindowDragRegions<'w, 's> {
 }
 
 impl WindowDragRegions<'_, '_> {
+    fn from_report(
+        reported: &WindowDragRegionEvent,
+        header: ComputedNode,
+    ) -> Option<WindowDragRegion> {
+        let rect = vmux_flex::NodeRect::from(header);
+        if rect.is_empty() || !reported.is_finite() {
+            return None;
+        }
+        WindowDragRegion::from_clipped(
+            reported.left,
+            reported.top,
+            reported.width,
+            reported.height,
+            rect.min(),
+            rect.max(),
+            rect.scale(),
+        )
+    }
+
     fn blocked(&self, window: Entity) -> bool {
         if self.captures.iter().any(|host| host.0 == window) {
             return true;
@@ -155,8 +141,7 @@ impl WindowDragRegions<'_, '_> {
                     continue;
                 }
                 for report in reported.0.values() {
-                    let Some(region) = WindowDragRegion::from_report(report.clone(), *viewport)
-                    else {
+                    let Some(region) = WindowDragRegions::from_report(report, *viewport) else {
                         continue;
                     };
                     if !region.contains(position.x, position.y) {
@@ -193,8 +178,7 @@ fn publish_region(
                     continue;
                 }
                 for report in reported.0.values() {
-                    let Some(region) = WindowDragRegion::from_report(report.clone(), *viewport)
-                    else {
+                    let Some(region) = WindowDragRegions::from_report(report, *viewport) else {
                         continue;
                     };
                     if report.blocked {
@@ -239,7 +223,7 @@ mod tests {
             height: 40.0,
         };
 
-        let region = WindowDragRegion::from_report(reported, header).expect("region");
+        let region = WindowDragRegions::from_report(&reported, header).expect("region");
 
         assert_eq!(region.left_px, 600.0);
         assert_eq!(region.top_px, 16.0);
@@ -254,8 +238,8 @@ mod tests {
     fn a_region_reaching_past_the_header_is_clipped_to_it() {
         let header = HeaderNode::at(Vec2::ZERO, Vec2::new(1000.0, 168.0), 0.5);
 
-        let region = WindowDragRegion::from_report(
-            WindowDragRegionEvent {
+        let region = WindowDragRegions::from_report(
+            &WindowDragRegionEvent {
                 id: "trailing".to_string(),
                 removed: false,
                 blocked: false,
@@ -277,8 +261,8 @@ mod tests {
         let header = HeaderNode::at(Vec2::ZERO, Vec2::new(200.0, 84.0), 1.0);
 
         assert_eq!(
-            WindowDragRegion::from_report(
-                WindowDragRegionEvent {
+            WindowDragRegions::from_report(
+                &WindowDragRegionEvent {
                     id: "trailing".to_string(),
                     removed: false,
                     blocked: false,
@@ -292,8 +276,8 @@ mod tests {
             None
         );
         assert_eq!(
-            WindowDragRegion::from_report(
-                WindowDragRegionEvent {
+            WindowDragRegions::from_report(
+                &WindowDragRegionEvent {
                     id: "trailing".to_string(),
                     removed: false,
                     blocked: false,
@@ -310,34 +294,60 @@ mod tests {
 
     #[test]
     fn removing_a_reported_region_preserves_the_same_region_in_another_window() {
-        let mut reported = ReportedWindowDragRegions::default();
-        let mut other = ReportedWindowDragRegions::default();
-        reported.update(WindowDragRegionEvent {
-            id: "leading".to_string(),
-            removed: false,
-            blocked: false,
-            left: 10.0,
-            top: 0.0,
-            width: 20.0,
-            height: 40.0,
+        let mut app = App::new();
+        app.add_plugins(WindowDragPlugin);
+        let first = app
+            .world_mut()
+            .spawn(ReportedWindowDragRegions::default())
+            .id();
+        let second = app
+            .world_mut()
+            .spawn(ReportedWindowDragRegions::default())
+            .id();
+        app.world_mut().trigger(UiEvent {
+            page: first,
+            payload: WindowDragRegionEvent {
+                id: "leading".to_string(),
+                removed: false,
+                blocked: false,
+                left: 10.0,
+                top: 0.0,
+                width: 20.0,
+                height: 40.0,
+            },
         });
-        other.update(WindowDragRegionEvent {
-            id: "leading".to_string(),
-            removed: false,
-            blocked: false,
-            left: 30.0,
-            top: 0.0,
-            width: 20.0,
-            height: 40.0,
+        app.world_mut().trigger(UiEvent {
+            page: second,
+            payload: WindowDragRegionEvent {
+                id: "leading".to_string(),
+                removed: false,
+                blocked: false,
+                left: 30.0,
+                top: 0.0,
+                width: 20.0,
+                height: 40.0,
+            },
+        });
+        app.world_mut().trigger(UiEvent {
+            page: first,
+            payload: WindowDragRegionEvent {
+                id: "leading".to_string(),
+                removed: true,
+                ..Default::default()
+            },
         });
 
-        reported.update(WindowDragRegionEvent {
-            id: "leading".to_string(),
-            removed: true,
-            ..Default::default()
-        });
-
-        assert!(reported.0.is_empty());
+        assert!(
+            app.world()
+                .get::<ReportedWindowDragRegions>(first)
+                .unwrap()
+                .0
+                .is_empty()
+        );
+        let other = app
+            .world()
+            .get::<ReportedWindowDragRegions>(second)
+            .unwrap();
         assert_eq!(other.0.len(), 1);
         assert!(other.0.contains_key("leading"));
     }
@@ -390,14 +400,17 @@ mod tests {
                 HeaderNode::at(Vec2::ZERO, Vec2::new(500.0, 40.0), 1.0),
             ));
             let mut reports = ReportedWindowDragRegions::default();
-            reports.update(WindowDragRegionEvent {
-                id: "titlebar".into(),
-                left: 0.0,
-                top: 0.0,
-                width: 500.0,
-                height: 40.0,
-                ..default()
-            });
+            reports.0.insert(
+                "titlebar".into(),
+                WindowDragRegionEvent {
+                    id: "titlebar".into(),
+                    left: 0.0,
+                    top: 0.0,
+                    width: 500.0,
+                    height: 40.0,
+                    ..default()
+                },
+            );
             app.world_mut().spawn((HostWindow(window), reports));
         }
         let parent = app.world_mut().spawn(HostWindow(first)).id();

@@ -69,28 +69,6 @@ pub(crate) struct ClosePageDropdownsRequested {
 #[derive(Resource, Default)]
 pub(crate) struct OpenPageDropdown(pub(crate) Option<Entity>);
 
-trait OpenDropdownState {
-    fn opened(&mut self, surface: Entity) -> Option<Entity>;
-    fn interacted(&mut self, surface: Entity) -> Option<Entity>;
-}
-
-impl OpenDropdownState for OpenPageDropdown {
-    fn opened(&mut self, surface: Entity) -> Option<Entity> {
-        self.0
-            .replace(surface)
-            .filter(|previous| *previous != surface)
-    }
-
-    fn interacted(&mut self, surface: Entity) -> Option<Entity> {
-        let previous = self.0?;
-        if previous == surface {
-            return None;
-        }
-        self.0 = None;
-        Some(previous)
-    }
-}
-
 fn receive(
     receiver: Single<&PageLifecycleReceiver>,
     mut batch_events: MessageWriter<PageLifecycleBatchEnvelope>,
@@ -208,8 +186,17 @@ fn apply_semantic(
                 ));
                 continue;
             }
-            LifecycleUpdate::DropdownOpened => open_dropdown.opened(envelope.webview),
-            LifecycleUpdate::PageInteracted => open_dropdown.interacted(envelope.webview),
+            LifecycleUpdate::DropdownOpened => open_dropdown
+                .0
+                .replace(envelope.webview)
+                .filter(|previous| *previous != envelope.webview),
+            LifecycleUpdate::PageInteracted => match open_dropdown.0 {
+                Some(previous) if previous != envelope.webview => {
+                    open_dropdown.0 = None;
+                    Some(previous)
+                }
+                _ => None,
+            },
             _ => continue,
         };
         if let Some(previous) = previous {
@@ -415,12 +402,9 @@ fn mark_handoff_painted(
         if !vmux_ecs::PageNavigationOps(*navigation).matches(handoff.navigation) {
             continue;
         }
-        if !handoff.navigation_started
-            || !crate::HostedPageLifecycleState::painted_after(
-                lifecycle,
-                handoff.baseline_navigation_revision,
-            )
-        {
+        let painted_after = lifecycle.navigation_revision > handoff.baseline_navigation_revision
+            && lifecycle.frame_revision_painted >= lifecycle.navigation_revision;
+        if !handoff.navigation_started || !painted_after {
             continue;
         }
         commands

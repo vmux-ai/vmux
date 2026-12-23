@@ -1,14 +1,15 @@
 use std::collections::HashMap;
 use std::task::Waker;
 
-use bevy_app::{App, AppExit, Plugin, PreUpdate, Update};
+use bevy_app::{App, Plugin, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{
     JobWake, KeyboardOwner, PageMetadata, UiEmitEvent, UiIpcEpoch, UiIpcGeneration,
     UiIpcNavigationRevision, UiIpcPlugin, UiIpcSet, UiPageReady, UiReceiveRaw, UiWireFormat,
 };
 
-use crate::dom::{TuiDom, TuiDomMut, TuiDomQuery, TuiPageComponent};
+use crate::dom::input::{DomInputPlugin, DomKeyInput, DomMouseInput, DomPasteInput, DomWheelInput};
+use crate::dom::{TuiDom, TuiDomMut, TuiPageComponent};
 use crate::elements::ScrollWheelEvent;
 use crate::grid::{HitTest, TuiHitMap};
 use crate::input::{TuiMouseKind, TuiTerminalInput};
@@ -62,6 +63,7 @@ pub struct TuiSurfacePlugin;
 impl Plugin for TuiSurfacePlugin {
     fn build(&self, app: &mut App) {
         app.init_non_send::<TuiDomStore>()
+            .add_plugins(DomInputPlugin)
             .add_observer(deliver_host_emit)
             .add_observer(cleanup_removed_page)
             .add_systems(PreUpdate, mount_pages.before(TuiInputSet::Route))
@@ -137,7 +139,7 @@ fn route_input(
     all_pages: Query<Entity, With<TuiPage>>,
     hits: Query<&TuiHitMap, With<TuiSession>>,
     mut store: NonSendMut<TuiDomStore>,
-    mut exits: MessageWriter<AppExit>,
+    mut commands: Commands,
 ) {
     let Some(page) = focused_pages
         .iter()
@@ -153,13 +155,13 @@ fn route_input(
     for event in inputs.read() {
         match event {
             TuiTerminalInput::Key(key) => {
-                let handled = TuiDomMut(dom).dispatch_key(*key);
-                if !handled && key.is_ctrl_c() {
-                    exits.write(AppExit::Success);
-                }
+                commands.trigger(DomKeyInput { page, key: *key });
             }
             TuiTerminalInput::Paste(text) => {
-                TuiDomMut(dom).dispatch_paste(text);
+                commands.trigger(DomPasteInput {
+                    page,
+                    pasted: text.clone(),
+                });
             }
             TuiTerminalInput::Mouse(mouse) => {
                 if mouse.modifiers.shift {
@@ -189,14 +191,15 @@ fn route_input(
                             }) {
                                 continue;
                             }
-                            TuiDomMut(dom).dispatch_wheel(
-                                hit.element,
-                                ScrollWheelEvent {
+                            commands.trigger(DomWheelInput {
+                                page,
+                                target: hit.element,
+                                wheel: ScrollWheelEvent {
                                     delta_y,
                                     col: mouse.col,
                                     row: mouse.row,
                                 },
-                            );
+                            });
                         }
                     }
                     _ => {
@@ -213,13 +216,11 @@ fn route_input(
                             }) {
                                 continue;
                             }
-                            if matches!(mouse.kind, TuiMouseKind::Down(_))
-                                && let Some(focusable) =
-                                    dom.tree().focusable_ancestor(hit.element, modal)
-                            {
-                                TuiDomMut(dom).set_focused(Some(focusable));
-                            }
-                            TuiDomMut(dom).dispatch_mouse(hit.element, *mouse);
+                            commands.trigger(DomMouseInput {
+                                page,
+                                target: hit.element,
+                                mouse: *mouse,
+                            });
                         }
                     }
                 }

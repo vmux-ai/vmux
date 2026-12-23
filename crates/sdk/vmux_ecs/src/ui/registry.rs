@@ -98,11 +98,9 @@ fn deliver<E>(
     {
         return;
     }
-    if !vmux_api::page::UiPagePermissions::allows_page(
-        permissions.iter(),
-        &event.page_url,
-        E::PERMISSION,
-    ) {
+    if !vmux_api::page::UiPermissionQuery::new(&event.page_url, E::PERMISSION)
+        .allowed_by(permissions.iter())
+    {
         return;
     }
     let Ok(ui_event) = UiEvent::<E>::try_from(&event) else {

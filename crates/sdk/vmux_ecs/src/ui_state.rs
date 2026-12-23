@@ -328,11 +328,9 @@ fn retry_permission<S: UiStateContract>(
         return;
     };
     for (mut state, metadata) in &mut states {
-        if vmux_api::page::UiPagePermissions::allows_page(
-            std::iter::once(permission),
-            &metadata.url,
-            S::PERMISSION,
-        ) {
+        if vmux_api::page::UiPermissionQuery::new(&metadata.url, S::PERMISSION)
+            .allowed_by_page(permission)
+        {
             state.dirty = true;
         }
     }

@@ -64,11 +64,9 @@ fn deliver(
     {
         return;
     }
-    if !vmux_api::page::UiPagePermissions::allows_page(
-        permissions.iter(),
-        &metadata.url,
-        event.permission,
-    ) {
+    if !vmux_api::page::UiPermissionQuery::new(&metadata.url, event.permission)
+        .allowed_by(permissions.iter())
+    {
         return;
     }
     let delivered = {

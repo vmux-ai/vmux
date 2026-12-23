@@ -814,19 +814,13 @@ fn the_registered_features_page_permits_its_typed_intents_only_for_its_route() {
         FeatureAssignmentRetireRequest::PERMISSION,
     ] {
         assert!(
-            vmux_api::page::UiPagePermissions::allows_page(
-                permissions.iter(),
-                "vmux://features/",
-                event
-            ),
+            vmux_api::page::UiPermissionQuery::new("vmux://features/", event)
+                .allowed_by(permissions.iter()),
             "{event}"
         );
         assert!(
-            !vmux_api::page::UiPagePermissions::allows_page(
-                permissions.iter(),
-                "vmux://settings/",
-                event
-            ),
+            !vmux_api::page::UiPermissionQuery::new("vmux://settings/", event)
+                .allowed_by(permissions.iter()),
             "{event}"
         );
     }

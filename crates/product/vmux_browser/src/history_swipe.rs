@@ -42,25 +42,6 @@ impl Installation {
     }
 }
 
-trait SwipeInstallation {
-    fn script(&self) -> String;
-    fn accepts(&self, event: &HistorySwipeRaw, current_url: &str) -> bool;
-}
-
-impl SwipeInstallation for Installation {
-    fn script(&self) -> String {
-        let recognizer = HistorySwipe::script("emit(direction, token);");
-        format!(
-            "(() => {{ const emit = window.cef?.historySwipe; if (typeof emit !== 'function') return; const token = '{}'; {recognizer} }})();",
-            self.token,
-        )
-    }
-
-    fn accepts(&self, event: &HistorySwipeRaw, current_url: &str) -> bool {
-        !self.token.is_empty() && self.token == event.token && event.page_url == current_url
-    }
-}
-
 fn initialize(
     owners: Query<Entity, (With<vmux_layout::Browser>, Without<Installation>)>,
     mut commands: Commands,
@@ -139,7 +120,12 @@ fn install(
             continue;
         }
         let installation = Installation::new();
-        if native.inject(event.webview, &installation.script()) {
+        let recognizer = HistorySwipe::script("emit(direction, token);");
+        let script = format!(
+            "(() => {{ const emit = window.cef?.historySwipe; if (typeof emit !== 'function') return; const token = '{}'; {recognizer} }})();",
+            installation.token,
+        );
+        if native.inject(event.webview, &script) {
             *current = installation;
         }
     }
@@ -169,7 +155,10 @@ fn dispatch(
         let Some(url) = native.url(event.webview) else {
             continue;
         };
-        if !installation.accepts(event, &url) {
+        if installation.token.is_empty()
+            || installation.token != event.token
+            || event.page_url != url
+        {
             continue;
         }
         let operation = match event.direction {
@@ -221,7 +210,9 @@ mod tests {
             self.app
                 .world()
                 .get::<Installation>(self.owner)
-                .is_some_and(|installation| installation.accepts(event, &event.page_url))
+                .is_some_and(|installation| {
+                    !installation.token.is_empty() && installation.token == event.token
+                })
         }
     }
 
@@ -288,13 +279,20 @@ mod tests {
             token: installation.token.clone(),
             direction: HistorySwipeDirection::Back,
         };
-        assert!(installation.accepts(&event, "https://example.com/"));
-        assert!(!installation.accepts(&event, "https://example.com/next"));
+        let accepts = |inst: &Installation, ev: &HistorySwipeRaw, url: &str| {
+            !inst.token.is_empty() && inst.token == ev.token && ev.page_url == url
+        };
+        assert!(accepts(&installation, &event, "https://example.com/"));
+        assert!(!accepts(&installation, &event, "https://example.com/next"));
         let next = Installation::new();
-        assert!(!next.accepts(&event, "https://example.com/"));
+        assert!(!accepts(&next, &event, "https://example.com/"));
         event.page_url = "https://other.example.com/".to_string();
-        assert!(!installation.accepts(&event, "https://example.com/"));
+        assert!(!accepts(&installation, &event, "https://example.com/"));
         event.page_url = "https://example.com/next#section".to_string();
-        assert!(installation.accepts(&event, "https://example.com/next#section"));
+        assert!(accepts(
+            &installation,
+            &event,
+            "https://example.com/next#section"
+        ));
     }
 }

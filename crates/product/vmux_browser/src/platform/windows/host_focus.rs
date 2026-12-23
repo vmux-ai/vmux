@@ -2,7 +2,7 @@ use bevy::ecs::system::NonSendMarker;
 use bevy::prelude::*;
 
 use crate::PopupWebview;
-use crate::host_focus::{HostFocusIntent, HostFocusQuery};
+use crate::host_focus::{HostFocusIntent, HostFocusTarget};
 use crate::popup::PopupPresented;
 use crate::win32_codec::{Win32FocusDecision, Win32FocusSnapshot, Win32FocusTransition};
 
@@ -54,7 +54,7 @@ fn apply_winit(
             focused_hwnd: focused_hwnd as isize,
             host_valid,
             popup_active,
-            winit_intent: intent.is_winit_host(),
+            winit_intent: intent.kind == HostFocusTarget::WinitHost,
         };
         let decision = Win32FocusDecision::from(snapshot);
         let transition = Win32FocusTransition::from((handoff.pending, decision));

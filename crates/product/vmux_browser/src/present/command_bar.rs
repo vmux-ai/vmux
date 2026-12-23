@@ -6,7 +6,7 @@ use vmux_command::{CommandBar, CommandBarNativeSize};
 use vmux_ecs::KeyboardOwner;
 use vmux_ecs::overlay::{OverlayState, WindowOverlay};
 use vmux_flex::prelude::{Display, Node, Visibility};
-use vmux_webview::{WindowedPageFrames, WindowedPageFramesStore};
+use vmux_webview::WindowedPageFrames;
 
 pub(super) struct CommandBarPresentationPlugin;
 
@@ -144,10 +144,7 @@ impl CommandBarWindowedSync<'_, '_> {
         size_changed: bool,
     ) {
         let measured = native_size.map(|size| Vec2::new(size.shell_width, size.shell_height));
-        let bounds = self
-            .frames
-            .as_deref()
-            .and_then(WindowedPageFramesStore::bounds);
+        let bounds = self.frames.as_deref().and_then(|frames| frames.0.bounds());
         let Some(frame) = CommandBarWindowedFrame::compute(
             window.resolution.physical_width() as f32,
             window.resolution.physical_height() as f32,

@@ -5,7 +5,7 @@ use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::core::prelude::MessageLoopWakePolicy;
 use bevy_cef::prelude::CefResponseHandle;
 
-use crate::input::RecentBrowserInteraction;
+use crate::input::RecentInteractions;
 use crate::linux_codec::{
     LinuxCefEnvironment, LinuxPresentationPolicy, LinuxWakeInput, LinuxWakeInterval,
 };
@@ -36,15 +36,13 @@ fn sync_policy(
     presentation: Res<LinuxPresentationState>,
     focused_window: vmux_layout::window::FocusedWindow,
     pending_replies: Query<(), With<CefResponseHandle>>,
-    interactions: Query<&RecentBrowserInteraction>,
+    interactions: RecentInteractions,
     mut wake_state: ResMut<LinuxWakeState>,
     wake_policy: Option<Res<MessageLoopWakePolicy>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
 ) {
     let pending = !pending_replies.is_empty();
-    let interacting = interactions
-        .iter()
-        .any(crate::input::RecentInteraction::is_active);
+    let interacting = interactions.any_active();
     let interval = LinuxWakeInterval::from(LinuxWakeInput {
         display_server: presentation.0.display_server,
         window_focused: focused_window.entity().is_some(),

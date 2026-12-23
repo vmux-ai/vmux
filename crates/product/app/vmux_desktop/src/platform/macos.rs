@@ -17,9 +17,8 @@ use objc2_app_kit::{
 use objc2_foundation::{NSNotification, NSNotificationCenter, NSObjectProtocol};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_flex::NodeGeometry;
 use vmux_flex::prelude::*;
-use vmux_input::{PointerInbox, PointerInboxPort, PointerUpdated, WheelInbox};
+use vmux_input::{PointerInbox, PointerUpdated, WheelInbox};
 use vmux_setting::{ResolvedScheme, SystemAppearance};
 
 use crate::boot_status::SplashStatus;
@@ -172,7 +171,7 @@ impl NativeInputObservers<'_> {
 impl Drop for NativeInputHandles {
     fn drop(&mut self) {
         if let Some(pointers) = &self.pointers {
-            pointers.set_native_enabled(false);
+            pointers.0.set_native_enabled(false);
         }
         for token in &self.monitors {
             unsafe {
@@ -207,7 +206,7 @@ fn install_activation_monitor(
     let windows = windows.clone();
     let wheel = wheel.clone();
     let block = block2::RcBlock::new(move |_notification: NonNull<NSNotification>| {
-        pointers.cancel();
+        pointers.0.cancel();
         windows.deactivate();
         wheel.cancel_history_scroll(None);
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
@@ -300,7 +299,7 @@ fn grab_key_window_on_pane_hover(
             continue;
         }
         if panes.iter().any(|(pane, node)| {
-            hierarchy.get(pane) == Some(event.window) && node.contains(position)
+            hierarchy.get(pane) == Some(event.window) && NodeRect::from(node).contains(position)
         }) {
             requests.write(KeyWindowRequest(event.window));
         }
@@ -412,7 +411,9 @@ fn install_input_wake_monitor(
         if event_type == NSEventType::LeftMouseUp {
             global_window_inputs.cancel_captured();
         }
-        global_pointer.release_outside(InputMonitor::mouse_buttons());
+        global_pointer
+            .0
+            .release_outside(InputMonitor::mouse_buttons());
         global_wake(InputMonitor::MOUSE_MOVE_WAKE_INTERVAL);
     });
     let mouse_mask = NSEventMask::MouseMoved
@@ -443,7 +444,7 @@ fn install_input_wake_monitor(
     let global_token =
         NSEvent::addGlobalMonitorForEventsMatchingMask_handler(global_mask, &global_block);
     if let Some(token) = local_token {
-        pointer_inbox.set_native_enabled(true);
+        pointer_inbox.0.set_native_enabled(true);
         handles.pointers = Some(pointer_inbox.clone());
         handles.monitors.push(token);
     }
@@ -474,7 +475,9 @@ fn install_live_resize_monitor(
     let start_inputs = window_inputs.clone();
     let start_block = block2::RcBlock::new(move |notification: NonNull<NSNotification>| {
         if let Some(object) = unsafe { notification.as_ref() }.object()
-            && let Some(window) = start_pointers.source((&*object as *const AnyObject) as isize)
+            && let Some(window) = start_pointers
+                .0
+                .source((&*object as *const AnyObject) as isize)
         {
             start_inputs.queue_resize(window, true);
         }
@@ -485,7 +488,9 @@ fn install_live_resize_monitor(
     let end_inputs = window_inputs.clone();
     let end_block = block2::RcBlock::new(move |notification: NonNull<NSNotification>| {
         if let Some(object) = unsafe { notification.as_ref() }.object()
-            && let Some(window) = end_pointers.source((&*object as *const AnyObject) as isize)
+            && let Some(window) = end_pointers
+                .0
+                .source((&*object as *const AnyObject) as isize)
         {
             end_inputs.queue_resize(window, false);
         }

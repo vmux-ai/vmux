@@ -68,8 +68,8 @@ pub enum HostFocusTarget {
 
 #[derive(Component, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HostFocusIntent {
-    kind: HostFocusTarget,
-    entity: Option<Entity>,
+    pub kind: HostFocusTarget,
+    pub entity: Option<Entity>,
 }
 
 impl HostFocusIntent {
@@ -107,40 +107,6 @@ impl HostFocusIntent {
             Some(webview) => Self::windowed(webview),
             None => Self::winit_host(),
         }
-    }
-}
-
-pub trait HostFocusQuery {
-    fn kind(&self) -> HostFocusTarget;
-    fn windowed_entity(&self) -> Option<Entity>;
-    fn hosted_pane_entity(&self) -> Option<Entity>;
-    fn is_winit_host(&self) -> bool;
-    fn is_layout_view(&self) -> bool;
-}
-
-impl HostFocusQuery for HostFocusIntent {
-    fn kind(&self) -> HostFocusTarget {
-        self.kind
-    }
-
-    fn windowed_entity(&self) -> Option<Entity> {
-        (self.kind == HostFocusTarget::Windowed)
-            .then_some(self.entity)
-            .flatten()
-    }
-
-    fn hosted_pane_entity(&self) -> Option<Entity> {
-        (self.kind == HostFocusTarget::HostedPane)
-            .then_some(self.entity)
-            .flatten()
-    }
-
-    fn is_winit_host(&self) -> bool {
-        self.kind == HostFocusTarget::WinitHost
-    }
-
-    fn is_layout_view(&self) -> bool {
-        self.kind == HostFocusTarget::LayoutView
     }
 }
 
@@ -235,77 +201,82 @@ fn initialize(
     }
 }
 
-trait WindowedFocusState {
-    fn release(&self, previous: Option<Entity>, selected: Option<Entity>) -> Option<Entity>;
-    fn target(
-        &mut self,
-        intent: HostFocusIntent,
-        has_browser: bool,
-        has_native_focus: Option<bool>,
-    ) -> Option<Entity>;
+#[derive(bevy::ecs::system::SystemParam)]
+struct WindowedFocusPlan<'w, 's> {
+    intent: Single<'w, 's, &'static HostFocusIntent>,
+    focused_window: vmux_layout::window::FocusedWindow<'w, 's>,
+    windows: Query<'w, 's, (Entity, &'static mut WindowedFocus), With<bevy::prelude::Window>>,
 }
 
-impl WindowedFocusState for WindowedFocus {
-    fn release(&self, previous: Option<Entity>, selected: Option<Entity>) -> Option<Entity> {
-        if self.surface == previous || previous == selected {
-            return None;
-        }
-        previous
-    }
-
-    fn target(
-        &mut self,
+impl WindowedFocusPlan<'_, '_> {
+    fn step(
+        focus: &mut WindowedFocus,
         intent: HostFocusIntent,
         has_browser: bool,
         has_native_focus: Option<bool>,
-    ) -> Option<Entity> {
-        let reclaiming = self.layout_view && !intent.is_layout_view();
-        self.layout_view = intent.is_layout_view();
-        match intent.windowed_entity() {
+        selected: Option<Entity>,
+    ) -> (Option<Entity>, Option<Entity>) {
+        let previous = focus.surface;
+        let is_layout_view = intent.kind == HostFocusTarget::LayoutView;
+        let reclaiming = focus.layout_view && !is_layout_view;
+        focus.layout_view = is_layout_view;
+        let windowed = (intent.kind == HostFocusTarget::Windowed)
+            .then_some(intent.entity)
+            .flatten();
+        let target = match windowed {
             Some(webview) if has_browser => {
                 let should_focus = reclaiming
                     || has_native_focus
                         .map(|has_focus| !has_focus)
-                        .unwrap_or(self.surface != Some(webview));
-                self.surface = Some(webview);
+                        .unwrap_or(focus.surface != Some(webview));
+                focus.surface = Some(webview);
                 should_focus.then_some(webview)
             }
             _ => {
-                self.surface = None;
+                focus.surface = None;
                 None
             }
-        }
+        };
+        let release = if focus.surface == previous || previous == selected {
+            None
+        } else {
+            previous
+        };
+        (target, release)
     }
 }
 
-fn apply_windowed(
-    intent: Single<&HostFocusIntent>,
-    browsers: NonSend<Browsers>,
-    focused_window: vmux_layout::window::FocusedWindow,
-    mut windows: Query<(Entity, &mut WindowedFocus), With<bevy::prelude::Window>>,
-) {
-    let intent = **intent;
-    let (has_browser, has_native_focus) = match intent.windowed_entity() {
+fn apply_windowed(mut plan: WindowedFocusPlan, browsers: NonSend<Browsers>) {
+    let intent = **plan.intent;
+    let windowed = (intent.kind == HostFocusTarget::Windowed)
+        .then_some(intent.entity)
+        .flatten();
+    let (has_browser, has_native_focus) = match windowed {
         Some(webview) => (
             browsers.has_browser(webview),
             browsers.windowed_has_native_focus(&webview),
         ),
         None => (false, None),
     };
-    let active_window = focused_window.entity();
-    let selected = match intent.windowed_entity() {
+    let active_window = plan.focused_window.entity();
+    let selected = match windowed {
         Some(surface) if active_window.is_some() && has_browser => Some(surface),
         _ => None,
     };
     let mut focus_target = None;
-    for (window, mut focus) in &mut windows {
-        let previous = focus.surface;
-        let target = if Some(window) == active_window {
-            focus.target(intent, has_browser, has_native_focus)
+    for (window, mut focus) in &mut plan.windows {
+        let (target, release) = if Some(window) == active_window {
+            WindowedFocusPlan::step(&mut focus, intent, has_browser, has_native_focus, selected)
         } else {
-            focus.target(HostFocusIntent::winit_host(), false, None)
+            WindowedFocusPlan::step(
+                &mut focus,
+                HostFocusIntent::winit_host(),
+                false,
+                None,
+                selected,
+            )
         };
-        if let Some(previous) = focus.release(previous, selected) {
+        if let Some(previous) = release {
             browsers.set_windowed_focus(&previous, false);
         }
         if let Some(webview) = target {

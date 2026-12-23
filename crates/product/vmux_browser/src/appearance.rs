@@ -16,13 +16,16 @@ use vmux_ui::theme::{ThemePreset, ThemeScheme, ThemeUiState};
 
 const MAX_CATALOG_BYTES: u64 = 1024 * 1024;
 
-pub(crate) trait BrowserLocaleExt {
-    fn accept_language_list(&self) -> String;
+#[derive(SystemParam)]
+pub(crate) struct BrowserTheme<'w, 's> {
+    appearance: Res<'w, AppearanceState>,
+    layout: Res<'w, LayoutSettings>,
+    resolved: Query<'w, 's, Ref<'static, ResolvedColorScheme>>,
 }
 
-impl BrowserLocaleExt for Locale {
-    fn accept_language_list(&self) -> String {
-        let locale = self.as_str().trim();
+impl BrowserTheme<'_, '_> {
+    pub(crate) fn accept_language_list(locale: &Locale) -> String {
+        let locale = locale.as_str().trim();
         let language = locale.split('-').next().unwrap_or(locale);
         if language.eq_ignore_ascii_case("en") {
             if locale.eq_ignore_ascii_case(language) {
@@ -35,16 +38,6 @@ impl BrowserLocaleExt for Locale {
         }
         format!("{locale},{language};q=0.9,en-US;q=0.8,en;q=0.7")
     }
-}
-
-#[derive(SystemParam)]
-struct BrowserTheme<'w, 's> {
-    appearance: Res<'w, AppearanceState>,
-    layout: Res<'w, LayoutSettings>,
-    resolved: Query<'w, 's, Ref<'static, ResolvedColorScheme>>,
-}
-
-impl BrowserTheme<'_, '_> {
     fn is_changed(&self) -> bool {
         self.appearance.is_changed()
             || self.layout.is_changed()
@@ -160,7 +153,7 @@ fn sync_to_cef(
         scheme.0 = mode;
     }
     let locale = Locale::requested(Some(&theme.appearance.locale));
-    let next_accept_language_list = locale.accept_language_list();
+    let next_accept_language_list = BrowserTheme::accept_language_list(&locale);
     if accept_language_list
         .as_deref()
         .is_none_or(|current| current.0 != next_accept_language_list)
@@ -180,7 +173,7 @@ fn sync_to_cef(
 
 #[cfg(test)]
 mod appearance_bridge_tests {
-    use super::{BrowserLocaleExt, BrowserTheme};
+    use super::BrowserTheme;
     use bevy::ecs::system::RunSystemOnce;
     use bevy::prelude::*;
     use bevy_cef::prelude::CefColorMode;
@@ -222,15 +215,15 @@ mod appearance_bridge_tests {
     #[test]
     fn selected_locale_leads_browser_accept_language() {
         assert_eq!(
-            Locale::from("ja").accept_language_list(),
+            BrowserTheme::accept_language_list(&Locale::from("ja")),
             "ja,en-US;q=0.9,en;q=0.8"
         );
         assert_eq!(
-            Locale::from("pt-BR").accept_language_list(),
+            BrowserTheme::accept_language_list(&Locale::from("pt-BR")),
             "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7"
         );
         assert_eq!(
-            Locale::from("en-US").accept_language_list(),
+            BrowserTheme::accept_language_list(&Locale::from("en-US")),
             "en-US,en;q=0.9"
         );
     }

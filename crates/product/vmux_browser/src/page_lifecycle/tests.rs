@@ -90,10 +90,11 @@ fn first_paint_survives_an_interaction_epoch_change_before_mount_delivery() {
     app.update();
 
     assert_eq!(app.world().resource::<ReadyEvents>().0, 1);
-    assert!(!crate::HostedPageLifecycleState::painted_after(
-        app.world().get::<crate::HostedPageLifecycle>(page).unwrap(),
-        0,
-    ));
+    let state = app.world().get::<crate::HostedPageLifecycle>(page).unwrap();
+    assert!(
+        !(state.navigation_revision > 0
+            && state.frame_revision_painted >= state.navigation_revision)
+    );
     for update in [
         LifecycleUpdate::FrameDelivered(1),
         LifecycleUpdate::FrameApplied(1),
@@ -110,10 +111,10 @@ fn first_paint_survives_an_interaction_epoch_change_before_mount_delivery() {
     }
     app.update();
 
-    assert!(crate::HostedPageLifecycleState::painted_after(
-        app.world().get::<crate::HostedPageLifecycle>(page).unwrap(),
-        0,
-    ));
+    let state = app.world().get::<crate::HostedPageLifecycle>(page).unwrap();
+    assert!(
+        state.navigation_revision > 0 && state.frame_revision_painted >= state.navigation_revision
+    );
 }
 
 #[test]

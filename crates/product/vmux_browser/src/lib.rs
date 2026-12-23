@@ -2,7 +2,7 @@
 
 #[cfg(feature = "host")]
 #[cfg(feature = "host")]
-use appearance::BrowserLocaleExt;
+use appearance::BrowserTheme;
 #[cfg(feature = "host")]
 use bevy::prelude::*;
 #[cfg(feature = "host")]
@@ -19,7 +19,7 @@ pub use host::AgentBrowserResolve;
 #[cfg(feature = "host")]
 pub use host::WebviewLoadCompleted;
 #[cfg(feature = "host")]
-pub use host_focus::{HostFocusIntent, HostFocusQuery, HostFocusTarget};
+pub use host_focus::{HostFocusIntent, HostFocusTarget};
 #[cfg(feature = "host")]
 pub use infrastructure::{InfrastructureWebview, PopupWebview, RetiredInfrastructureWebview};
 #[cfg(feature = "host")]
@@ -55,8 +55,7 @@ use vmux_layout::event::{
 pub use vmux_layout::{Browser, Loading};
 #[cfg(feature = "host")]
 pub use vmux_webview::{
-    HostedPageLifecycle, HostedPageLifecycleState, PublishedWindowDragRegions, WindowDragRegion,
-    WindowedPageFrames, WindowedPageFramesQuery,
+    HostedPageLifecycle, PublishedWindowDragRegions, WindowDragRegion, WindowedPageFrames,
 };
 #[cfg(feature = "host")]
 pub use window_drag::WindowDragRegions;
@@ -220,7 +219,7 @@ impl bevy::prelude::Plugin for BrowserPlugin {
             .map(|appearance| appearance.locale.as_str())
             .unwrap_or("system");
         let startup_locale = vmux_ui::i18n::Locale::requested(Some(startup_locale_raw));
-        let startup_accept_language_list = startup_locale.accept_language_list();
+        let startup_accept_language_list = BrowserTheme::accept_language_list(&startup_locale);
         app.add_plugins((
             BrowserSettingsPlugin,
             cef_bridge::CefUiBridgePlugin,

@@ -20,7 +20,7 @@ use vmux_layout::{
 };
 
 use crate::host::PageOpenResponse;
-use crate::input::RecentBrowserInteraction;
+use crate::input::RecentInteractions;
 use crate::snapshot::BrowserTarget;
 
 pub(crate) struct NavigationPlugin;
@@ -326,7 +326,7 @@ fn navigate(
     nav_targets: NavigateTargets,
     mut commands: Commands,
     mut page_open_writer: MessageWriter<PageOpenRequest>,
-    recent_interactions: Query<&RecentBrowserInteraction>,
+    recent_interactions: RecentInteractions,
     mut activate: MessageWriter<vmux_layout::active_pane::ActivatePane>,
     mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
 ) {
@@ -343,12 +343,8 @@ fn navigate(
                 let active_stack =
                     explicit_stack.or_else(|| nav_targets.targets.active_stack(target));
                 if new_stack {
-                    let activate_new = active_stack.is_none_or(|stack| {
-                        let Ok(interaction) = recent_interactions.get(stack) else {
-                            return true;
-                        };
-                        !crate::input::RecentInteraction::is_active(interaction)
-                    });
+                    let activate_new =
+                        active_stack.is_none_or(|stack| !recent_interactions.is_active(stack));
                     let stack = commands
                         .spawn((
                             Stack::bundle(),

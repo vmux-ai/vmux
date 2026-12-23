@@ -21,17 +21,6 @@ pub struct HostedPageLifecycle {
     pub measurements: usize,
 }
 
-pub trait HostedPageLifecycleState {
-    fn painted_after(&self, navigation_revision: u64) -> bool;
-}
-
-impl HostedPageLifecycleState for HostedPageLifecycle {
-    fn painted_after(&self, navigation_revision: u64) -> bool {
-        self.navigation_revision > navigation_revision
-            && self.frame_revision_painted >= self.navigation_revision
-    }
-}
-
 pub struct PageMetadataUpdate {
     pub webview: Entity,
     pub generation: u64,

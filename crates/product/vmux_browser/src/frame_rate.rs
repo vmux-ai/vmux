@@ -135,10 +135,11 @@ fn refresh_active_windowed_hover(
             hover.position = None;
             continue;
         };
+        let rect = vmux_flex::NodeRect::from(frame);
         if overlay.owns_input()
             || capture.claim.owner.is_some_and(|owner| owner != entity)
             || transform.scale.x <= 1.0e-3
-            || frame.is_empty()
+            || rect.is_empty()
         {
             hover.position = None;
             continue;
@@ -147,7 +148,7 @@ fn refresh_active_windowed_hover(
             hover.position = None;
             continue;
         };
-        let Some(position) = frame.local_point(cursor) else {
+        let Some(position) = rect.local_point(cursor) else {
             hover.position = None;
             continue;
         };

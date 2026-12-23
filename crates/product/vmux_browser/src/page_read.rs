@@ -89,29 +89,6 @@ impl TryFrom<&str> for PageReadRequestId {
     }
 }
 
-trait ReadScrollStep {
-    fn next_scroll_delta(&self, raw: &RawSnapshot) -> Option<i32>;
-}
-
-impl ReadScrollStep for PageReadOperation {
-    fn next_scroll_delta(&self, raw: &RawSnapshot) -> Option<i32> {
-        if self.step + 1 >= self.max_steps {
-            return None;
-        }
-        let viewport = raw.viewport.as_ref()?;
-        if viewport.height <= 0
-            || viewport.scroll_y.saturating_add(viewport.height) >= viewport.page_height
-        {
-            return None;
-        }
-        if self.last_scroll_y == Some(viewport.scroll_y) {
-            return None;
-        }
-        let delta = ((viewport.height as f32) * 0.85).round() as i32;
-        Some(delta.max(200))
-    }
-}
-
 fn start(
     mut reader: MessageReader<PageReadRequest>,
     targets: BrowserTarget,
@@ -164,6 +141,23 @@ struct PageReadResponder<'w, 's> {
 }
 
 impl PageReadResponder<'_, '_> {
+    fn next_scroll_delta(operation: &PageReadOperation, raw: &RawSnapshot) -> Option<i32> {
+        if operation.step + 1 >= operation.max_steps {
+            return None;
+        }
+        let viewport = raw.viewport.as_ref()?;
+        if viewport.height <= 0
+            || viewport.scroll_y.saturating_add(viewport.height) >= viewport.page_height
+        {
+            return None;
+        }
+        if operation.last_scroll_y == Some(viewport.scroll_y) {
+            return None;
+        }
+        let delta = ((viewport.height as f32) * 0.85).round() as i32;
+        Some(delta.max(200))
+    }
+
     fn restore_scroll(&mut self, operation: &PageReadOperation) {
         if operation.step > 0
             && let Some(origin_y) = operation.initial_scroll_y
@@ -247,7 +241,7 @@ fn step(
             operation.initial_scroll_y = raw.viewport.as_ref().map(|vp| vp.scroll_y);
         }
         operation.digest.merge_snapshot(&raw);
-        if let Some(delta) = operation.next_scroll_delta(&raw) {
+        if let Some(delta) = PageReadResponder::next_scroll_delta(&operation, &raw) {
             operation.last_scroll_y = raw.viewport.as_ref().map(|vp| vp.scroll_y);
             operation.step = operation.step.saturating_add(1);
             responder.scripts.write(PageScriptDispatch {

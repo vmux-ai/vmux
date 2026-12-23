@@ -8,7 +8,7 @@ use vmux_layout::window::FocusedWindow;
 use vmux_page::Page;
 use vmux_page::PagePlacement;
 
-use crate::host_focus::{HostFocusIntent, HostFocusQuery};
+use crate::host_focus::{HostFocusIntent, HostFocusTarget};
 
 pub(crate) struct NativeFocusPlugin;
 
@@ -49,23 +49,6 @@ pub(crate) struct HostedSurface {
     pub(crate) window: Entity,
     #[cfg(target_os = "macos")]
     pub(crate) url: String,
-}
-
-trait HostedSurfaceFocus {
-    fn requested(&self, entity: Entity, intent: HostFocusIntent, window: Option<Entity>) -> bool;
-}
-
-impl HostedSurfaceFocus for HostedSurface {
-    fn requested(&self, entity: Entity, intent: HostFocusIntent, window: Option<Entity>) -> bool {
-        if intent.is_layout_view() {
-            self.placement == PagePlacement::Layout
-                && window.is_none_or(|window| self.window == window)
-        } else if let Some(target) = intent.hosted_pane_entity() {
-            entity == target
-        } else {
-            false
-        }
-    }
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,15 +99,19 @@ fn select(
     }
     let intent = intent.single().copied().unwrap_or_default();
     let active_window = focused_window.entity();
-    let wanted = if let Some(entity) = intent.hosted_pane_entity() {
+    let wanted = if intent.kind == HostFocusTarget::HostedPane
+        && let Some(entity) = intent.entity
+    {
         match hosted.get(entity) {
             Ok((entity, surface, generation)) => Some((surface.window, entity, generation.0)),
             Err(_) => None,
         }
-    } else if intent.is_layout_view() {
+    } else if intent.kind == HostFocusTarget::LayoutView {
         let mut wanted = None;
         for (entity, surface, generation) in &hosted {
-            if surface.requested(entity, intent, active_window) {
+            if surface.placement == PagePlacement::Layout
+                && active_window.is_none_or(|window| surface.window == window)
+            {
                 wanted = Some((surface.window, entity, generation.0));
                 break;
             }
@@ -185,10 +172,17 @@ fn confirm(
         let Ok((surface, generation)) = hosted.get(attempt.surface) else {
             continue;
         };
-        if surface.window != owner.parent()
-            || generation.0 != attempt.generation
-            || !surface.requested(attempt.surface, intent, focused_window.entity())
-        {
+        let requested = match intent.kind {
+            HostFocusTarget::LayoutView => {
+                surface.placement == PagePlacement::Layout
+                    && focused_window
+                        .entity()
+                        .is_none_or(|window| surface.window == window)
+            }
+            HostFocusTarget::HostedPane => intent.entity == Some(attempt.surface),
+            HostFocusTarget::Windowed | HostFocusTarget::WinitHost => false,
+        };
+        if surface.window != owner.parent() || generation.0 != attempt.generation || !requested {
             continue;
         }
         if let Ok(mut focus) = windows.get_mut(owner.parent()) {

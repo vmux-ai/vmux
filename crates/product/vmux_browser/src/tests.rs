@@ -35,12 +35,16 @@ fn a_handoff_waits_for_the_frame_from_its_new_navigation() {
         ..Default::default()
     };
 
-    assert!(!lifecycle.painted_after(1));
+    let painted_after = |state: &HostedPageLifecycle, baseline: u64| {
+        state.navigation_revision > baseline
+            && state.frame_revision_painted >= state.navigation_revision
+    };
+    assert!(!painted_after(&lifecycle, 1));
     lifecycle.frame_revision_applied = 2;
-    assert!(!lifecycle.painted_after(1));
+    assert!(!painted_after(&lifecycle, 1));
     lifecycle.frame_revision_painted = 2;
-    assert!(lifecycle.painted_after(1));
-    assert!(!lifecycle.painted_after(2));
+    assert!(painted_after(&lifecycle, 1));
+    assert!(!painted_after(&lifecycle, 2));
 }
 
 #[test]

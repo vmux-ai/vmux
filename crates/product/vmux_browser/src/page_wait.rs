@@ -84,34 +84,6 @@ impl TryFrom<&str> for PageWaitRequestId {
     }
 }
 
-trait WaitCondition {
-    fn matches(&self, raw: &RawSnapshot, snapshot: &Snapshot) -> bool;
-}
-
-impl WaitCondition for PageWaitOperation {
-    fn matches(&self, raw: &RawSnapshot, snapshot: &Snapshot) -> bool {
-        let Some(needle) = self.text.as_deref() else {
-            return true;
-        };
-        let needle_lower = needle.to_lowercase();
-        if snapshot.title.to_lowercase().contains(&needle_lower)
-            || snapshot.url.to_lowercase().contains(&needle_lower)
-        {
-            return true;
-        }
-        raw.nodes
-            .iter()
-            .any(|node| node.text.to_lowercase().contains(&needle_lower))
-            || snapshot.nodes.iter().any(|node| {
-                node.name.to_lowercase().contains(&needle_lower)
-                    || node
-                        .value
-                        .as_deref()
-                        .is_some_and(|value| value.to_lowercase().contains(&needle_lower))
-            })
-    }
-}
-
 fn start(
     mut reader: MessageReader<BrowserWaitForRequest>,
     targets: BrowserTarget,
@@ -207,7 +179,26 @@ fn observe(
             .and_then(|json| serde_json::from_str::<RawSnapshot>(json).ok());
         if let Some(raw) = parsed {
             let snapshot = Snapshot::from(raw.clone());
-            if operation.matches(&raw, &snapshot) {
+            let matched = match operation.text.as_deref() {
+                None => true,
+                Some(needle) => {
+                    let needle = needle.to_lowercase();
+                    snapshot.title.to_lowercase().contains(&needle)
+                        || snapshot.url.to_lowercase().contains(&needle)
+                        || raw
+                            .nodes
+                            .iter()
+                            .any(|node| node.text.to_lowercase().contains(&needle))
+                        || snapshot.nodes.iter().any(|node| {
+                            node.name.to_lowercase().contains(&needle)
+                                || node
+                                    .value
+                                    .as_deref()
+                                    .is_some_and(|value| value.to_lowercase().contains(&needle))
+                        })
+                }
+            };
+            if matched {
                 let refs = snapshot
                     .nodes
                     .iter()

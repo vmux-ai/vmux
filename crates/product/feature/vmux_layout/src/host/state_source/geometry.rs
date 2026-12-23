@@ -74,10 +74,10 @@ pub struct LayoutFixedOffsets {
 
 impl LayoutFixedOffsets {
     pub fn from_node(rect: &ComputedNode, window_width_px: f32) -> Option<Self> {
-        if rect.is_empty() || window_width_px <= 0.0 {
+        if NodeRect::from(rect).is_empty() || window_width_px <= 0.0 {
             return None;
         }
-        let logical = LogicalComputedNode::from(rect).0;
+        let logical = NodeRect::from(LogicalComputedNode::from(rect).0);
         let window_width = window_width_px * rect.inverse_scale_factor.max(1.0e-6);
         Some(Self {
             left: logical.min().x,
