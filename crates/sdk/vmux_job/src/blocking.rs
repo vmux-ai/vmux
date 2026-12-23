@@ -213,6 +213,7 @@ impl BlockingPool {
                 wake: CompletionWake(wake),
             };
             if worker_canceled.load(Ordering::Acquire) {
+                drop(run);
                 return;
             }
             let token = CancelToken(Some(Arc::clone(&worker_canceled)));
