@@ -484,5 +484,18 @@ impl OperationOutput {
 #[derive(Component)]
 struct FailureOutput(GitOperationError);
 
+impl From<Box<dyn std::any::Any + Send>> for FailureOutput {
+    fn from(panic: Box<dyn std::any::Any + Send>) -> Self {
+        let message = if let Some(message) = panic.downcast_ref::<String>() {
+            message.clone()
+        } else if let Some(message) = panic.downcast_ref::<&str>() {
+            (*message).to_string()
+        } else {
+            "blocking job panicked".to_string()
+        };
+        Self(GitOperationError { message })
+    }
+}
+
 #[cfg(test)]
 mod tests;
