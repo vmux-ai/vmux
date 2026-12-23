@@ -122,7 +122,7 @@ mod tests {
     #[test]
     fn http_explorer_parses_raw_http_response_into_page_state() {
         let mut app = App::new();
-        app.add_plugins(ExplorerPlugin);
+        app.add_plugins((vmux_ecs::UiIpcPlugin, ExplorerPlugin));
         let page = app.world_mut().spawn(HttpExplorerState::default()).id();
         let task = bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new).spawn(async {
             Ok(RawHttpOutput {
@@ -221,7 +221,7 @@ mod tests {
         });
         let wakes = Arc::new(CountWake(AtomicUsize::new(0)));
         let mut app = App::new();
-        app.add_plugins(ExplorerPlugin)
+        app.add_plugins((vmux_ecs::UiIpcPlugin, ExplorerPlugin))
             .insert_resource(JobWake(Waker::from(Arc::clone(&wakes))));
         let page = app
             .world_mut()

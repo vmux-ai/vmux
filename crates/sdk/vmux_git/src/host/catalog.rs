@@ -352,6 +352,7 @@ mod tests {
     fn commit_message_edits_do_not_retry_failed_catalogs() {
         let mut app = App::new();
         app.add_plugins((
+            vmux_ecs::UiIpcPlugin,
             vmux_ecs::UiStatePlugin::<GitUiState>::default(),
             CatalogPlugin,
         ));
@@ -443,6 +444,7 @@ mod tests {
     fn automatic_commit_lookup_stops_at_the_bounded_limit() {
         let mut app = App::new();
         app.add_plugins((
+            vmux_ecs::UiIpcPlugin,
             vmux_ecs::UiStatePlugin::<GitUiState>::default(),
             CatalogPlugin,
         ));
@@ -491,6 +493,7 @@ mod tests {
     fn catalog_revision_continues_automatic_commit_lookup() {
         let mut app = App::new();
         app.add_plugins((
+            vmux_ecs::UiIpcPlugin,
             vmux_ecs::UiStatePlugin::<GitUiState>::default(),
             CatalogPlugin,
         ));
@@ -557,6 +560,7 @@ mod tests {
     fn branch_files_load_before_branch_catalogs() {
         let mut app = App::new();
         app.add_plugins((
+            vmux_ecs::UiIpcPlugin,
             vmux_ecs::UiStatePlugin::<GitUiState>::default(),
             CatalogPlugin,
         ));

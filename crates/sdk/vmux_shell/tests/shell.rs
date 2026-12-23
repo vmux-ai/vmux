@@ -13,7 +13,7 @@ use vmux_shell::{
 
 fn dry_run_app() -> App {
     let mut app = App::new();
-    app.add_plugins(ShellPlugin)
+    app.add_plugins((vmux_job::JobsPlugin, ShellPlugin))
         .insert_resource(ShellBackend::DryRun);
     app
 }

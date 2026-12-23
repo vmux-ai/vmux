@@ -299,7 +299,7 @@ mod tests {
     impl Fixture {
         fn new(path: &std::path::Path) -> Self {
             let mut app = App::new();
-            app.add_plugins(IdentityPlugin);
+            app.add_plugins((vmux_job::JobsPlugin, IdentityPlugin));
             let scope = app
                 .world_mut()
                 .spawn((

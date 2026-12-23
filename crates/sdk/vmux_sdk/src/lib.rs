@@ -165,6 +165,7 @@ mod tests {
             .insert_resource(ShellBackend::DryRun)
             .add_plugins((
                 MinimalPlugins,
+                JobsPlugin,
                 DialogPlugin,
                 DisplayPlugin,
                 HotkeyPlugin,

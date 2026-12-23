@@ -46,7 +46,14 @@ fn space_mcp_definition_dispatches_to_the_typed_request() {
 fn registers_spaces_host_before_cef_embedded_hosts_are_read() {
     let mut app = App::new();
     app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        (
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_feature::RegistryPlugin,
+        ),
         SpacePlugin,
     ));
     let mut query = app.world_mut().query::<&PageManifest>();

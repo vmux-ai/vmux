@@ -466,7 +466,8 @@ mod tests {
             .unwrap();
         let pid = child.id();
         let mut app = App::new();
-        app.add_plugins(ServicePlugin).add_message::<AppExit>();
+        app.add_plugins((vmux_feature::RegistryPlugin, ServicePlugin))
+            .add_message::<AppExit>();
         app.insert_resource(Lifetime {
             socket: socket.clone(),
             lock: lock.clone(),
@@ -527,7 +528,8 @@ mod tests {
                 }
             });
             let mut app = App::new();
-            app.add_plugins(ServicePlugin).add_message::<AppExit>();
+            app.add_plugins((vmux_feature::RegistryPlugin, ServicePlugin))
+                .add_message::<AppExit>();
             app.insert_resource(Lifetime {
                 socket,
                 lock: directory.path().join("own.lock"),

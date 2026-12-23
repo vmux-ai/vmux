@@ -249,7 +249,12 @@ mod tests {
     fn browser_snapshot_marks_missing_element_annotation_stale() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::UiIpcPlugin,
+            vmux_feature::RegistryPlugin,
+            crate::AnnotationPlugin,
+        ));
         app.world_mut()
             .query::<&mut AnnotationState>()
             .single_mut(app.world_mut())
@@ -308,7 +313,12 @@ mod tests {
         .unwrap();
 
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::UiIpcPlugin,
+            vmux_feature::RegistryPlugin,
+            crate::AnnotationPlugin,
+        ));
         app.world_mut()
             .query::<&mut AnnotationState>()
             .single_mut(app.world_mut())

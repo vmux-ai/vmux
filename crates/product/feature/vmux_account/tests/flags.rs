@@ -290,7 +290,11 @@ fn account_cloud_targeting_and_identity_bucketing_recompute_reactively() {
 fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_context() {
     let mut app = App::new();
     app.insert_resource(vmux_account::flags::WriterRole::Daemon)
-        .add_plugins((AccountPlugin, vmux_account::flags::ReleaseFlagsPlugin));
+        .add_plugins((
+            vmux_job::JobsPlugin,
+            AccountPlugin,
+            vmux_account::flags::ReleaseFlagsPlugin,
+        ));
     app.update();
 
     let scope = app

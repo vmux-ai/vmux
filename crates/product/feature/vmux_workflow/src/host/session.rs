@@ -479,7 +479,7 @@ mod tests {
         write_two_workflows(dir.path());
 
         let mut app = App::new();
-        app.add_plugins(SessionPlugin);
+        app.add_plugins((vmux_ecs::UiIpcPlugin, SessionPlugin));
         let entity = app
             .world_mut()
             .spawn(WorkflowSession {
@@ -542,7 +542,7 @@ mod tests {
         write_two_workflows(second.path());
 
         let mut app = App::new();
-        app.add_plugins(SessionPlugin);
+        app.add_plugins((vmux_ecs::UiIpcPlugin, SessionPlugin));
         let entity = app
             .world_mut()
             .spawn((
@@ -614,7 +614,7 @@ mod tests {
         write_two_workflows(dir.path());
 
         let mut app = App::new();
-        app.add_plugins(SessionPlugin);
+        app.add_plugins((vmux_ecs::UiIpcPlugin, SessionPlugin));
         let entity = app
             .world_mut()
             .spawn((

@@ -335,7 +335,13 @@ fn setup_plan_schedules_hooks_and_health_only_for_interactive_onboarding() {
             build_target: None,
         };
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::OperationPlugin, DxPlugin));
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
+            vmux_feature::RegistryPlugin,
+            DxPlugin,
+        ));
         let op = app
             .world_mut()
             .spawn((
@@ -402,7 +408,13 @@ fn setup_hooks_step_installs_executable_pre_push_hook() {
         build_target: None,
     };
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, DxPlugin));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        vmux_feature::RegistryPlugin,
+        DxPlugin,
+    ));
     let op = app
         .world_mut()
         .spawn((

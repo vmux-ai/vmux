@@ -309,7 +309,11 @@ mod tests {
             std::fs::create_dir_all(store.package_dir(&name)).unwrap();
             std::fs::write(store.package_dir(&name).join("server"), b"package bytes").unwrap();
             let mut app = App::new();
-            app.add_plugins((vmux_tool::io::ObservationIoPlugin, RemovePlugin));
+            app.add_plugins((
+                vmux_job::JobsPlugin,
+                vmux_tool::io::ObservationIoPlugin,
+                RemovePlugin,
+            ));
             let operation = app
                 .world_mut()
                 .spawn((

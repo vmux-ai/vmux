@@ -201,7 +201,7 @@ mod tests {
         let file = test_repo::write(repository.path(), "a.txt", "one\n");
         let root = repository.path().to_path_buf();
         let mut app = App::new();
-        app.add_plugins(ChangesPlugin);
+        app.add_plugins((vmux_ecs::UiIpcPlugin, ChangesPlugin));
         let webview = page(&mut app, repository.path(), &file);
 
         app.world_mut().trigger(UiEvent {
@@ -234,7 +234,7 @@ mod tests {
         let file = test_repo::write(repository.path(), "a.txt", "one\n");
         let outside = tempfile::NamedTempFile::new().unwrap();
         let mut app = App::new();
-        app.add_plugins(ChangesPlugin);
+        app.add_plugins((vmux_ecs::UiIpcPlugin, ChangesPlugin));
         let webview = page(&mut app, repository.path(), &file);
 
         app.world_mut().trigger(UiEvent {
@@ -256,7 +256,7 @@ mod tests {
         let repository = test_repo::init();
         let file = test_repo::write(repository.path(), "a.txt", "one\n");
         let mut app = App::new();
-        app.add_plugins(ChangesPlugin);
+        app.add_plugins((vmux_ecs::UiIpcPlugin, ChangesPlugin));
         let webview = page(&mut app, repository.path(), &file);
         app.world_mut()
             .get_mut::<super::super::state::GitState>(webview)

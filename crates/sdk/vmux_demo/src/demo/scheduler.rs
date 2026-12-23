@@ -646,6 +646,7 @@ mod tests {
         .expect("write spec");
         let mut app = App::new();
         app.add_plugins((
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
             DemoSchedulerPlugin,

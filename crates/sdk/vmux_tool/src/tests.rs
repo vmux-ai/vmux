@@ -18,6 +18,7 @@ impl TaskFixture {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
+            vmux_job::JobsPlugin,
             ToolRuntimePlugin,
             npm::NpmToolPlugin,
         ));
@@ -472,6 +473,7 @@ fn npm_provider_routes_request_and_updates_the_target_store() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
+        vmux_job::JobsPlugin,
         ToolRuntimePlugin,
         npm::NpmToolPlugin,
     ));
@@ -558,6 +560,7 @@ fn package_imports_merge_without_removing_existing_desired_state() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
+        vmux_job::JobsPlugin,
         ToolRuntimePlugin,
         homebrew::HomebrewToolPlugin,
         npm::NpmToolPlugin,

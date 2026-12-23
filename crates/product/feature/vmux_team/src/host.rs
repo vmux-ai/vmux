@@ -131,9 +131,14 @@ mod tests {
     #[test]
     fn team_page_open_titles_webview_profiles() {
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-            .add_plugins(vmux_layout::hosted_page::HostedPagePlugin)
-            .add_plugins(HostedUiPlugin::<Team>::new(TeamPlugin::manifest()));
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_ecs::page::PagePlugin,
+        ))
+        .add_plugins(vmux_layout::hosted_page::HostedPagePlugin)
+        .add_plugins(HostedUiPlugin::<Team>::new(TeamPlugin::manifest()));
 
         let navigation = PageOpenId::new();
         let stack = app

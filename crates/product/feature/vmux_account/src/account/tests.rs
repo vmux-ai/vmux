@@ -123,7 +123,9 @@ impl Fixture {
     fn at(data: &std::path::Path) -> Self {
         let mut app = App::new();
         app.add_plugins((
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
             AccountPlugin,
             crate::local::LocalPlugin,
         ));

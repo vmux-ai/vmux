@@ -660,6 +660,7 @@ fn overridden_data_root_keeps_configuration_and_link_effects_in_the_copy() {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
+            vmux_job::JobsPlugin,
             vmux_tool::ToolRuntimePlugin,
             crate::dotfiles::DotfileToolPlugin,
         ));

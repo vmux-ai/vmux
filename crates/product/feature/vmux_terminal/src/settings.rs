@@ -427,6 +427,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
+            vmux_feature::RegistryPlugin,
             FeaturePlugin::<crate::Feature>::default(),
             TerminalSettingsPlugin,
         ));

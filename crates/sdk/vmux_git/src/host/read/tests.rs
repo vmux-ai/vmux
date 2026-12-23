@@ -17,7 +17,13 @@ struct ReadPages(App);
 impl ReadPages {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((StatePlugin, JobPlugin, ControllerPlugin));
+        app.add_plugins((
+            vmux_ecs::UiIpcPlugin,
+            vmux_job::JobsPlugin,
+            StatePlugin,
+            JobPlugin,
+            ControllerPlugin,
+        ));
         Self(app)
     }
 

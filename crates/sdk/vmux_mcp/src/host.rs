@@ -110,6 +110,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             vmux_ecs::time::TimePlugin,
+            vmux_job::JobsPlugin,
             vmux_tool::ToolRuntimePlugin,
             crate::McpRegistryPlugin,
             ToolHostPlugin,
@@ -153,6 +154,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             vmux_ecs::time::TimePlugin,
+            vmux_job::JobsPlugin,
             vmux_tool::ToolRuntimePlugin,
             crate::McpRegistryPlugin,
             ToolHostPlugin,

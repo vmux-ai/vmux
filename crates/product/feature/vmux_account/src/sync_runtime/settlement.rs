@@ -439,6 +439,7 @@ mod tests {
         app.insert_resource(clock.clone()).add_plugins((
             TimePlugin,
             vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
             vmux_feature::FeaturePlugin,
             crate::AccountPlugin,
             crate::local::LocalPlugin,
@@ -503,6 +504,7 @@ mod tests {
         app.insert_resource(clock.clone()).add_plugins((
             TimePlugin,
             vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
             vmux_feature::FeaturePlugin,
             crate::AccountPlugin,
             crate::local::LocalPlugin,

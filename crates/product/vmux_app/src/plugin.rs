@@ -15,9 +15,9 @@ pub enum VmuxPlugin {
     Jobs(vmux_job::JobsPlugin),
     #[plugin(feature = "account", desktop, requires(ecs))]
     Account(vmux_account::AccountPlugin),
-    #[plugin(feature = "account-local", desktop, requires(account))]
+    #[plugin(feature = "account-local", desktop, requires(account, jobs))]
     AccountLocal(vmux_account::local::LocalPlugin),
-    #[plugin(feature = "release-flags", desktop, daemon, requires(ecs))]
+    #[plugin(feature = "release-flags", desktop, daemon, requires(ecs, jobs))]
     ReleaseFlags(vmux_account::flags::ReleaseFlagsPlugin),
     #[plugin(
         feature = "account-cloud",
@@ -33,7 +33,7 @@ pub enum VmuxPlugin {
     ServiceDaemon(crate::SessionHostRuntimePlugin),
     #[plugin(feature = "project", desktop, requires(ecs))]
     Project(vmux_project::ProjectPlugin),
-    #[plugin(feature = "extension-core", desktop, requires(ecs))]
+    #[plugin(feature = "extension-core", desktop, requires(ecs, jobs))]
     ExtensionCore(vmux_extension::ExtensionPlugin),
     #[plugin(feature = "lsp", requires(ecs))]
     Lsp(vmux_lsp::LspPlugin),

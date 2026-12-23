@@ -58,22 +58,27 @@ pub(crate) struct TuiRuntimePlugin {
     pub prefer_daemon: bool,
 }
 
+impl From<&TuiRuntimePlugin> for BootConfig {
+    fn from(plugin: &TuiRuntimePlugin) -> Self {
+        Self {
+            layout: plugin.config.layout.clone(),
+            terminal: plugin.config.terminal.clone(),
+            spaces: plugin.config.spaces.clone(),
+            startup_url: plugin.config.startup_url.clone(),
+            shell_override: plugin.config.shell_override.clone(),
+            cwd: plugin.config.cwd.clone(),
+            isolated_config: plugin.config.isolated_config,
+            cols: plugin.cols,
+            rows: plugin.rows,
+            store_root: plugin.store_root.clone(),
+            profile: plugin.config.profile.clone(),
+        }
+    }
+}
+
 impl Plugin for TuiRuntimePlugin {
     fn build(&self, app: &mut App) {
-        let boot = BootConfig {
-            layout: self.config.layout.clone(),
-            terminal: self.config.terminal.clone(),
-            spaces: self.config.spaces.clone(),
-            startup_url: self.config.startup_url.clone(),
-            shell_override: self.config.shell_override.clone(),
-            cwd: self.config.cwd.clone(),
-            isolated_config: self.config.isolated_config,
-            cols: self.cols,
-            rows: self.rows,
-            store_root: self.store_root.clone(),
-            profile: self.config.profile.clone(),
-        };
-        app.insert_resource(boot)
+        app.insert_resource(BootConfig::from(self))
             .add_plugins((
                 MinimalPlugins,
                 AssetPlugin::default(),

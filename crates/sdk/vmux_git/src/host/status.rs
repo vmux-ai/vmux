@@ -439,7 +439,7 @@ mod tests {
         test_repo::run(repo.path(), &["add", "a.txt", "b.txt"]);
         test_repo::run(repo.path(), &["commit", "-qm", "init"]);
         let mut app = App::new();
-        app.add_plugins(StatusPlugin);
+        app.add_plugins((vmux_ecs::UiIpcPlugin, StatusPlugin));
         let first_webview = app
             .world_mut()
             .spawn((
@@ -562,6 +562,7 @@ mod tests {
 
         let mut app = App::new();
         app.add_plugins((
+            vmux_ecs::UiIpcPlugin,
             vmux_ecs::UiStatePlugin::<FileUiState>::default(),
             StatusPlugin,
         ))

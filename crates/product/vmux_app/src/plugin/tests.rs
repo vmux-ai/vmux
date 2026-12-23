@@ -189,18 +189,19 @@ mod composition_tests {
 
     #[test]
     fn shared_jobs_compose_with_account_local_and_restore_profiles() {
-        for shared_jobs in [true, false] {
+        for explicit_jobs in [true, false] {
             let data = tempfile::tempdir().unwrap();
             let directory = data.path().join("profiles/personal");
             std::fs::create_dir_all(&directory).unwrap();
             std::fs::write(directory.join("display_name"), "Restored profile").unwrap();
             let mut app = App::new();
-            app.add_plugins(
-                VmuxPlugin::builder()
-                    .account_local(true)
-                    .jobs(shared_jobs)
-                    .build(),
-            );
+            let builder = VmuxPlugin::builder().account_local(true);
+            let plugin = if explicit_jobs {
+                builder.jobs(true).build()
+            } else {
+                builder.build()
+            };
+            app.add_plugins(plugin);
             let root = app
                 .world_mut()
                 .spawn(vmux_account::Root::at(data.path(), "personal"))

@@ -398,6 +398,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             bevy::app::TaskPoolPlugin::default(),
+            vmux_job::JobsPlugin,
             vmux_tool::ToolRuntimePlugin,
             crate::mcp::McpToolPlugin,
         ));

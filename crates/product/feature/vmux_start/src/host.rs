@@ -540,7 +540,11 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((
                 bevy_app::TaskPoolPlugin::default(),
+                vmux_ecs::time::TimePlugin,
                 vmux_ecs::OperationPlugin,
+                vmux_ecs::UiIpcPlugin,
+                vmux_layout::worktree::JobsPlugin,
+                vmux_feature::RegistryPlugin,
                 vmux_layout::worktree::CheckoutPlugin,
                 StartPlugin,
             ))
@@ -561,7 +565,11 @@ mod tests {
     fn start_plugin_registers_manifest_before_startup() {
         let mut app = App::new();
         app.add_plugins((
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_layout::worktree::JobsPlugin,
+            vmux_feature::RegistryPlugin,
             vmux_layout::worktree::CheckoutPlugin,
             StartPlugin,
         ));
@@ -574,7 +582,11 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_layout::worktree::JobsPlugin,
+            vmux_feature::RegistryPlugin,
             vmux_layout::worktree::CheckoutPlugin,
             StartPlugin,
         ));
@@ -617,7 +629,11 @@ mod tests {
     fn start_page_allows_keyboard_routing() {
         let mut app = App::new();
         app.add_plugins((
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_layout::worktree::JobsPlugin,
+            vmux_feature::RegistryPlugin,
             vmux_layout::worktree::CheckoutPlugin,
             StartPlugin,
         ));
@@ -662,7 +678,11 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_layout::worktree::JobsPlugin,
+            vmux_feature::RegistryPlugin,
             vmux_layout::worktree::CheckoutPlugin,
             StartPlugin,
         ))

@@ -22,7 +22,12 @@ fn capture_requests(
 fn sessions_route_registers_permissions_under_sessions_url() {
     let mut app = App::new();
     app.init_resource::<CapturedRequests>()
-        .add_plugins(TuiPlugin::headless(100, 30))
+        .add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_feature::RegistryPlugin,
+            vmux_job::JobsPlugin,
+            TuiPlugin::headless(100, 30),
+        ))
         .add_systems(Last, capture_requests);
     app.world_mut().spawn(ServiceConnected);
 
@@ -94,7 +99,12 @@ fn scriptable_start_formats_plain_stdout_without_tty_or_json() {
 #[test]
 fn git_route_derives_title_and_least_privilege_permissions_from_feature_manifest() {
     let mut app = App::new();
-    app.add_plugins(TuiPlugin::headless(100, 30));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        TuiPlugin::headless(100, 30),
+    ));
     let url = "git:///tmp/repo";
     let page = PageLaunch::for_test(url, None, false)
         .configure(&mut app)
@@ -149,7 +159,12 @@ fn git_route_derives_title_and_least_privilege_permissions_from_feature_manifest
 #[test]
 fn workspace_route_scopes_permissions_to_its_own_plugin() {
     let mut app = App::new();
-    app.add_plugins(TuiPlugin::headless(100, 30));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        TuiPlugin::headless(100, 30),
+    ));
     PageLaunch::for_test(EDITOR_PAGE_URL, None, false)
         .configure(&mut app)
         .expect("editor route should configure");

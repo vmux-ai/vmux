@@ -400,9 +400,14 @@ mod tests {
     fn dispatch_formats_mixed_annotations_into_session_prompt_and_marks_dispatched() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin))
-            .init_resource::<CapturedPrompts>()
-            .add_observer(capture_prompt);
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::UiIpcPlugin,
+            vmux_feature::RegistryPlugin,
+            crate::AnnotationPlugin,
+        ))
+        .init_resource::<CapturedPrompts>()
+        .add_observer(capture_prompt);
         app.world_mut()
             .query::<&mut AnnotationState>()
             .single_mut(app.world_mut())
@@ -492,9 +497,14 @@ mod tests {
     fn jump_request_emits_open_request_for_diff_and_code_anchors() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin))
-            .init_resource::<CapturedOpens>()
-            .add_observer(capture_open);
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::UiIpcPlugin,
+            vmux_feature::RegistryPlugin,
+            crate::AnnotationPlugin,
+        ))
+        .init_resource::<CapturedOpens>()
+        .add_observer(capture_open);
         app.world_mut()
             .query::<&mut AnnotationState>()
             .single_mut(app.world_mut())

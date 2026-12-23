@@ -296,7 +296,7 @@ mod cache_context_tests {
         let directory = tempfile::tempdir().unwrap();
         let mut app = App::new();
         app.insert_resource(WriterRole::Daemon);
-        app.add_plugins(ReleaseFlagsPlugin);
+        app.add_plugins((vmux_job::JobsPlugin, ReleaseFlagsPlugin));
         app.update();
         let world = app.world_mut();
         let provider = world
