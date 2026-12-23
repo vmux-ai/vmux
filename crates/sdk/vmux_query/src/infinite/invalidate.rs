@@ -1,28 +1,47 @@
 use std::collections::HashSet;
+use std::hash::Hash;
 use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Active, OperationBundle};
-use vmux_job::JobRequest;
 use vmux_time::Clock;
 
 use crate::{QueryInvalidateTag, QueryPhase, QueryPolicy, QuerySet, QueryTags};
 
 use super::types::{
-    InfiniteInFlight, InfiniteInvalidate, InfinitePageDirection, InfinitePageJob, InfinitePages,
-    InfiniteQueryFetch, InfiniteQueryKey,
+    InfiniteInFlight, InfiniteInvalidate, InfinitePageDirection, InfinitePages, InfiniteQueryKey,
+    PendingInfiniteFetch,
 };
 
 #[vmux_ecs::phantom_default]
-pub(super) struct InfiniteInvalidatePlugin<Q: InfiniteQueryFetch>(PhantomData<fn() -> Q>);
+pub(super) struct InfiniteInvalidatePlugin<
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+    C: Clone + Eq + Send + Sync + 'static,
+    P: Clone + Send + Sync + 'static,
+    E: Clone + Send + Sync + 'static,
+>(
+    PhantomData<fn() -> Q>,
+    PhantomData<fn() -> K>,
+    PhantomData<fn() -> C>,
+    PhantomData<fn() -> P>,
+    PhantomData<fn() -> E>,
+);
 
-impl<Q: InfiniteQueryFetch> Plugin for InfiniteInvalidatePlugin<Q> {
+impl<Q, K, C, P, E> Plugin for InfiniteInvalidatePlugin<Q, K, C, P, E>
+where
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+    C: Clone + Eq + Send + Sync + 'static,
+    P: Clone + Send + Sync + 'static,
+    E: Clone + Send + Sync + 'static,
+{
     fn build(&self, app: &mut App) {
-        app.add_message::<InfiniteInvalidate<Q>>().add_systems(
+        app.add_message::<InfiniteInvalidate<Q, K>>().add_systems(
             Update,
-            (by_key::<Q>, by_tag::<Q>)
+            (by_key::<Q, K, C, P, E>, by_tag::<Q, K, C, P, E>)
                 .chain()
                 .in_set(QuerySet::Invalidate),
         );
@@ -33,13 +52,13 @@ impl<Q: InfiniteQueryFetch> Plugin for InfiniteInvalidatePlugin<Q> {
     }
 }
 
-type InvalidatePages<'w, 's, Q> = Query<
+type InvalidatePages<'w, 's, Q, K, C, P, E> = Query<
     'w,
     's,
     (
         Entity,
-        &'static InfiniteQueryKey<Q>,
-        &'static mut InfinitePages<Q>,
+        &'static InfiniteQueryKey<Q, K>,
+        &'static mut InfinitePages<Q, P, C, E>,
         &'static mut QueryPhase,
         &'static QueryPolicy,
         Has<Active>,
@@ -47,14 +66,14 @@ type InvalidatePages<'w, 's, Q> = Query<
     ),
 >;
 
-type TagInvalidatePages<'w, 's, Q> = Query<
+type TagInvalidatePages<'w, 's, Q, K, C, P, E> = Query<
     'w,
     's,
     (
         Entity,
-        &'static InfiniteQueryKey<Q>,
+        &'static InfiniteQueryKey<Q, K>,
         &'static QueryTags,
-        &'static mut InfinitePages<Q>,
+        &'static mut InfinitePages<Q, P, C, E>,
         &'static mut QueryPhase,
         &'static QueryPolicy,
         Has<Active>,
@@ -70,17 +89,23 @@ struct InfiniteInvalidation<'w, 's> {
 
 impl InfiniteInvalidation<'_, '_> {
     #[allow(clippy::too_many_arguments)]
-    fn apply<Q: InfiniteQueryFetch>(
+    fn apply<Q, K, C, P, E>(
         &mut self,
         entity: Entity,
-        key: &Q::Key,
-        pages: &mut InfinitePages<Q>,
+        key: &K,
+        pages: &mut InfinitePages<Q, P, C, E>,
         phase: &mut QueryPhase,
         policy: &QueryPolicy,
         refetch: bool,
         in_flight: Option<&InfiniteInFlight>,
         started: &mut HashSet<Entity>,
-    ) {
+    ) where
+        Q: Send + Sync + 'static,
+        K: Clone + Eq + Hash + Send + Sync + 'static,
+        C: Clone + Eq + Send + Sync + 'static,
+        P: Clone + Send + Sync + 'static,
+        E: Clone + Send + Sync + 'static,
+    {
         pages.fetched_at_ms = None;
         if let Some(running) = in_flight {
             self.commands.entity(running.job).try_despawn();
@@ -90,11 +115,12 @@ impl InfiniteInvalidation<'_, '_> {
                 .commands
                 .spawn((
                     OperationBundle::named("vmux_query_page"),
-                    JobRequest(InfinitePageJob::<Q> {
+                    PendingInfiniteFetch::<Q, K, C> {
                         key: key.clone(),
                         cursor: None,
                         lane: policy.lane,
-                    }),
+                        marker: PhantomData,
+                    },
                 ))
                 .id();
             *phase = if pages.pages.is_empty() {
@@ -118,11 +144,17 @@ impl InfiniteInvalidation<'_, '_> {
     }
 }
 
-fn by_key<Q: InfiniteQueryFetch>(
-    mut requests: MessageReader<InfiniteInvalidate<Q>>,
-    mut entries: InvalidatePages<Q>,
+fn by_key<Q, K, C, P, E>(
+    mut requests: MessageReader<InfiniteInvalidate<Q, K>>,
+    mut entries: InvalidatePages<Q, K, C, P, E>,
     mut invalidator: InfiniteInvalidation,
-) {
+) where
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+    C: Clone + Eq + Send + Sync + 'static,
+    P: Clone + Send + Sync + 'static,
+    E: Clone + Send + Sync + 'static,
+{
     let mut started = HashSet::new();
     for request in requests.read() {
         for (entity, entry_key, mut pages, mut phase, policy, is_active, in_flight) in &mut entries
@@ -144,11 +176,17 @@ fn by_key<Q: InfiniteQueryFetch>(
     }
 }
 
-fn by_tag<Q: InfiniteQueryFetch>(
+fn by_tag<Q, K, C, P, E>(
     mut requests: MessageReader<QueryInvalidateTag>,
-    mut entries: TagInvalidatePages<Q>,
+    mut entries: TagInvalidatePages<Q, K, C, P, E>,
     mut invalidator: InfiniteInvalidation,
-) {
+) where
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+    C: Clone + Eq + Send + Sync + 'static,
+    P: Clone + Send + Sync + 'static,
+    E: Clone + Send + Sync + 'static,
+{
     let mut started = HashSet::new();
     for request in requests.read() {
         for (entity, entry_key, tags, mut pages, mut phase, policy, is_active, in_flight) in

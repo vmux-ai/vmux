@@ -1,10 +1,11 @@
-pub use systems::InfiniteQueryPlugin;
+pub use systems::{InfinitePageFetchFn, InfiniteQueryPlugin};
 pub use types::{
     FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfiniteInFlight, InfiniteInvalidate,
-    InfinitePageDirection, InfinitePageJob, InfinitePageOutput, InfinitePages, InfiniteQueryClient,
-    InfiniteQueryFetch, InfiniteQueryKey, InfiniteQuerySubscription,
+    InfinitePageDirection, InfinitePageOutput, InfinitePages, InfinitePagesView,
+    InfiniteQueryClient, InfiniteQueryKey, InfiniteQuerySubscription,
 };
 
+mod collect;
 mod invalidate;
 mod subscription;
 mod systems;
