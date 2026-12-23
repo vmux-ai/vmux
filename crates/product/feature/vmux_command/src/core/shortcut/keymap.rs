@@ -1,6 +1,7 @@
 use std::ops::{Deref, DerefMut};
 
 use bevy_ecs::component::Component;
+use serde::ser::SerializeStruct;
 use vmux_api::input::{ClaimedKey, KeyClaimsUiState};
 
 use super::{KeyCombo, KeyContext, Shortcut, When};
@@ -8,7 +9,6 @@ use crate::core::definition::CommandDefinition;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeymapTable {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub bindings: Vec<(Source, Binding)>,
     registered: std::collections::BTreeSet<String>,
     pub leader: Option<KeyCombo>,
@@ -39,6 +39,17 @@ pub struct Binding {
     pub command: String,
     pub when: Option<When>,
     pub repeatable: bool,
+}
+
+impl serde::Serialize for Binding {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut state = serializer.serialize_struct("Binding", 4)?;
+        state.serialize_field("shortcut", &self.shortcut.display())?;
+        state.serialize_field("command", &self.command)?;
+        state.serialize_field("when", &self.when)?;
+        state.serialize_field("repeatable", &self.repeatable)?;
+        state.end()
+    }
 }
 
 impl Binding {

@@ -298,32 +298,9 @@ async fn rotating_account_relay_credential_retires_active_dialer_and_spawns_fres
         },
     ));
     let (liveness_tx, liveness_rx) = watch::channel(true);
-    let authorizations = fixture
-        .app
-        .world()
-        .get::<RemoteAuthorizations>(fixture.root)
-        .unwrap()
-        .clone();
-    let remote = fixture
-        .app
-        .world()
-        .get::<RemoteHandler>(fixture.root)
-        .unwrap()
-        .0
-        .clone();
-    let sessions = fixture
-        .app
-        .world()
-        .get::<RemoteSessionPublisher>(fixture.root)
-        .unwrap()
-        .0
-        .clone();
-    let old_state = RemoteState {
+    let old_credential = DialCredential {
         device_id: device_id.clone(),
         relay_token: Arc::from("a1.aaaa1111.bbbb2222"),
-        authorizations,
-        remote,
-        sessions,
     };
     let old_task = tokio::spawn(async move {
         crate::remote::quic_dialer::RemoteDialer::stopped(liveness_rx).await;
@@ -340,7 +317,7 @@ async fn rotating_account_relay_credential_retires_active_dialer_and_spawns_fres
             Name::new("Active stale dialer"),
             Dialer,
             ChildOf(fixture.root),
-            old_state,
+            old_credential,
             TokioTask::new(old_task),
         ))
         .id();
@@ -358,7 +335,7 @@ async fn rotating_account_relay_credential_retires_active_dialer_and_spawns_fres
         fixture.app.update();
         let world = fixture.app.world_mut();
         let current = world
-            .query_filtered::<(Entity, &RemoteState), With<Dialer>>()
+            .query_filtered::<(Entity, &DialCredential), With<Dialer>>()
             .iter(world)
             .find(|(entity, _)| *entity != old_dialer)
             .map(|(_, state)| state.relay_token.to_string());

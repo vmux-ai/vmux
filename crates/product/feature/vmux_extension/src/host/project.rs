@@ -159,7 +159,7 @@ fn rebuild_model(
         .map(|window| window.entity);
     let pages = projection.pages();
 
-    let (projected_windows, mut projected_tabs) = {
+    let (projected_windows, projected_tabs, mut tabs) = {
         let window_ids = windows
             .iter()
             .map(|window| (window.entity, window.id))
@@ -169,28 +169,31 @@ fn rebuild_model(
             .map(|window| window.snapshot(window_ids[&window.entity]))
             .collect::<Vec<_>>();
         let mut indices = HashMap::<i32, u32>::new();
-        let projected_tabs = pages
-            .into_iter()
-            .filter_map(|page| {
-                let window_entity = page
-                    .host_window
-                    .filter(|entity| window_ids.contains_key(entity))
-                    .or(primary_window)?;
-                let window_id = window_ids[&window_entity];
-                let index = indices.entry(window_id).or_default();
-                let projected = ProjectedTab::from((page, window_id, *index));
-                *index += 1;
-                Some(projected)
-            })
-            .collect::<Vec<_>>();
-        (projected_windows, projected_tabs)
+        let mut projected_tabs = Vec::with_capacity(pages.len());
+        let mut tabs = Vec::with_capacity(pages.len());
+        for page in pages {
+            let Some(window_entity) = page
+                .host_window
+                .filter(|entity| window_ids.contains_key(entity))
+                .or(primary_window)
+            else {
+                continue;
+            };
+            let window_id = window_ids[&window_entity];
+            let index = indices.entry(window_id).or_default();
+            projected_tabs.push(ProjectedTab {
+                entity: page.entity,
+                window_id,
+                tab_id: page.id,
+                activated_at: page.activated_at,
+            });
+            tabs.push(page.snapshot(window_id, *index));
+            *index += 1;
+        }
+        (projected_windows, projected_tabs, tabs)
     };
 
-    ProjectedTab::select_active(&previous, focused_stack, &mut projected_tabs);
-    let mut tabs = projected_tabs
-        .into_iter()
-        .map(|item| item.tab)
-        .collect::<Vec<_>>();
+    ProjectedTab::select_active(&previous, focused_stack, &projected_tabs, &mut tabs);
     for (metadata, id, window_id) in &projection.popups {
         tabs.push(ExtensionTabSnapshot {
             id: id.0,
@@ -240,7 +243,7 @@ impl ProjectionData<'_, '_> {
         windows
     }
 
-    fn pages(&self) -> Vec<PageCandidate> {
+    fn pages(&self) -> Vec<PageCandidate<'_>> {
         let mut spaces = self
             .spaces
             .iter()
@@ -290,7 +293,7 @@ impl ProjectionData<'_, '_> {
         }
     }
 
-    fn page(&self, entity: Entity) -> Option<PageCandidate> {
+    fn page(&self, entity: Entity) -> Option<PageCandidate<'_>> {
         let (_, metadata, id, activated, identity, is_bridge, loading) =
             self.pages.get(entity).ok()?;
         if is_bridge || !PageCandidate::visible_url(&metadata.url) {
@@ -313,14 +316,13 @@ impl ProjectionData<'_, '_> {
             id: id.0,
             host_window: self.host_window(entity),
             activated_at: activated.map_or(0, |activated| activated.0),
-            url: metadata.url.clone(),
+            url: metadata.url.as_str(),
             title: PageCandidate::title(metadata, identity),
             status: if loading || child_loading {
                 "loading"
             } else {
                 "complete"
-            }
-            .into(),
+            },
         })
     }
 

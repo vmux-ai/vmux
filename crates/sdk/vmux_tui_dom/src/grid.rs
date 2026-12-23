@@ -69,7 +69,7 @@ impl CellRect {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct Cell {
     pub symbol: String,
     pub width: u8,
@@ -137,9 +137,7 @@ impl HitTest {
 pub struct CellGrid {
     pub cols: u16,
     pub rows: u16,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub front: Vec<Cell>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub back: Vec<Cell>,
     pub cursor: Option<(u16, u16)>,
     pub committed_cursor: Option<(u16, u16)>,

@@ -13,8 +13,6 @@ use vmux_ecs::{
     OperationTarget, TaskError,
 };
 
-pub use crate::platform::show_blocking_message;
-
 pub struct NativeDialogPlugin;
 
 #[derive(Resource, Default)]

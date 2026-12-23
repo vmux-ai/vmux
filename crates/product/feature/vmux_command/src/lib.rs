@@ -3,9 +3,10 @@
 pub use core::{
     BindCommands, Binding, ChordLookup, ChordMatch, CommandBinding, CommandBindingRegistration,
     CommandCatalog, CommandDefinition, CommandDispatch, CommandInvocation, CommandMcp,
-    CommandMessage, CommandRuntimePlugin, CommandShortcut, DispatchCommandInvocations, KeyCombo,
-    KeyContext, Keymap, KeymapTable, KeymapView, Modifiers, ReadCommandRequests, ResolvedKey,
-    ResolvedLocale, Shortcut, Source, When, WriteCommandBarSnapshots, WriteCommandRequests,
+    CommandMessage, CommandMessageBinding, CommandRuntimePlugin, CommandShortcut,
+    DispatchCommandInvocations, KeyCombo, KeyContext, Keymap, KeymapTable, KeymapView, Modifiers,
+    ReadCommandRequests, ResolvedKey, ResolvedLocale, Shortcut, Source, When,
+    WriteCommandBarSnapshots, WriteCommandRequests,
 };
 #[cfg(feature = "host")]
 pub use host::{

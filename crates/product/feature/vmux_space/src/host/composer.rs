@@ -50,15 +50,14 @@ impl Plugin for SpaceComposerPlugin {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-struct ComposerContextInput {
+struct ComposerContextInput<'a> {
     cwd: std::path::PathBuf,
     workspace_selected: bool,
     worktree: Option<TabWorktree>,
     can_manage_workspace: bool,
     auto_allow_count: u32,
     projects: Vec<ProjectRow>,
+    info: Option<&'a RepoInfo>,
 }
 
 #[derive(bevy_ecs::system::SystemParam)]
@@ -110,9 +109,9 @@ impl ComposerProjection<'_, '_> {
         };
         let (_, _, cwd, policy) = self.sessions.get(session).ok()?;
         let observer = active.then_some(webview);
-        let mut input = self.input(stack, cwd, policy);
-        input.projects = self.space_projects.selector_rows(stack);
-        let info = if input.cwd.as_os_str().is_empty() {
+        let (cwd_path, workspace_selected, worktree) = self.tab_workspace(stack, cwd);
+        let projects = self.space_projects.selector_rows(stack);
+        let info = if cwd_path.as_os_str().is_empty() {
             if let Some(observer) = observer
                 && let Some(cache) = self.repo_info.as_mut()
             {
@@ -123,20 +122,27 @@ impl ComposerProjection<'_, '_> {
             self.repo_info.as_mut().and_then(|cache| {
                 let cache = cache.bypass_change_detection();
                 match observer {
-                    Some(observer) => cache.store.observe_active(observer, &input.cwd),
-                    None => cache.store.snapshot(&input.cwd),
+                    Some(observer) => cache.store.observe_active(observer, &cwd_path),
+                    None => cache.store.snapshot(&cwd_path),
                 }
             })
         };
-        Some(input.context(info.as_ref()))
+        Some(ComposerContext::from(ComposerContextInput {
+            cwd: cwd_path,
+            workspace_selected: workspace_selected || cwd.is_some(),
+            worktree,
+            can_manage_workspace: cwd.is_some(),
+            auto_allow_count: policy.map(|policy| policy.0).unwrap_or_default(),
+            projects,
+            info: info.as_ref(),
+        }))
     }
 
-    fn input(
+    fn tab_workspace(
         &self,
         stack: Entity,
         cwd: Option<&Cwd>,
-        policy: Option<&ApprovalCount>,
-    ) -> ComposerContextInput {
+    ) -> (std::path::PathBuf, bool, Option<TabWorktree>) {
         let mut current = stack;
         let mut tab_dir = None;
         let mut workspace_selected = false;
@@ -155,14 +161,11 @@ impl ComposerProjection<'_, '_> {
             };
             current = parent.parent();
         }
-        ComposerContextInput {
-            cwd: cwd.map(|cwd| cwd.0.clone()).or(tab_dir).unwrap_or_default(),
-            workspace_selected: workspace_selected || cwd.is_some(),
+        (
+            cwd.map(|cwd| cwd.0.clone()).or(tab_dir).unwrap_or_default(),
+            workspace_selected,
             worktree,
-            can_manage_workspace: cwd.is_some(),
-            auto_allow_count: policy.map(|policy| policy.0).unwrap_or_default(),
-            projects: Vec::new(),
-        }
+        )
     }
 }
 
@@ -215,50 +218,52 @@ fn push_context_to_page(
     }
 }
 
-impl ComposerContextInput {
-    fn context(&self, info: Option<&RepoInfo>) -> ComposerContext {
+impl From<ComposerContextInput<'_>> for ComposerContext {
+    fn from(input: ComposerContextInput<'_>) -> Self {
+        let info = input.info;
         let is_git_repo =
-            info.is_some() || self.worktree.is_some() || self.cwd.join(".git").exists();
+            info.is_some() || input.worktree.is_some() || input.cwd.join(".git").exists();
         let branch = info
             .map(|info| info.branch.clone())
             .filter(|branch| !branch.is_empty())
             .or_else(|| {
-                self.worktree
+                input
+                    .worktree
                     .as_ref()
                     .map(|worktree| worktree.branch.clone())
             })
             .unwrap_or_default();
         let directory = info
             .map(|info| info.main_worktree_root().to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.cwd.to_string_lossy().into_owned());
-        let project = ProjectRow::for_directory(&self.projects, &directory);
+            .unwrap_or_else(|| input.cwd.to_string_lossy().into_owned());
+        let project = ProjectRow::for_directory(&input.projects, &directory);
         let workspace_name = match (project, info) {
             (Some(project), _) => project.label.clone(),
             (_, Some(info)) => info.main_worktree_name(),
-            (_, None) => self
+            (_, None) => input
                 .cwd
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .filter(|name| !name.is_empty())
-                .unwrap_or_else(|| self.cwd.to_string_lossy().into_owned()),
+                .unwrap_or_else(|| input.cwd.to_string_lossy().into_owned()),
         };
-        ComposerContext {
-            cwd: self.cwd.to_string_lossy().into_owned(),
+        Self {
+            cwd: input.cwd.to_string_lossy().into_owned(),
             workspace_name,
-            workspace_selected: self.workspace_selected,
+            workspace_selected: input.workspace_selected,
             is_git_repo,
-            is_worktree: info.is_some_and(|info| info.is_worktree) || self.worktree.is_some(),
+            is_worktree: info.is_some_and(|info| info.is_worktree) || input.worktree.is_some(),
             branch,
-            base_ref: self
+            base_ref: input
                 .worktree
                 .as_ref()
                 .map(|worktree| worktree.base_ref.clone())
                 .unwrap_or_default(),
             uncommitted: info.map(|info| info.uncommitted).unwrap_or_default(),
             ahead: info.map(|info| info.ahead).unwrap_or_default(),
-            can_manage_workspace: self.can_manage_workspace,
-            auto_allow_count: self.auto_allow_count,
-            projects: self.projects.clone(),
+            can_manage_workspace: input.can_manage_workspace,
+            auto_allow_count: input.auto_allow_count,
+            projects: input.projects,
         }
     }
 }

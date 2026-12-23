@@ -213,7 +213,7 @@ impl KeyCombo {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Shortcut {
     Direct(KeyCombo),
     Chord(KeyCombo, KeyCombo),

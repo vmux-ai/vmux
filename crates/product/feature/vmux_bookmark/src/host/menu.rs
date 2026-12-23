@@ -133,7 +133,7 @@ impl BookmarkMenuBuilder<'_, '_> {
                 ChildOf(menu),
                 BookmarkMenuMessage(MoveRequest {
                     uuid: uuid.to_string(),
-                    folder: Some(folder.uuid),
+                    folder: Some(folder.uuid.to_string()),
                 }),
             ));
         }
@@ -188,26 +188,18 @@ impl BookmarkMenuBuilder<'_, '_> {
                 folder: Some(uuid.to_string()),
             }),
         ));
-        let new_folder_item = Entry::new(locale.translate("layout-new-folder"), true);
-        let new_folder = NewFolderInputRequest {
-            webview,
-            parent: Some(uuid.to_string()),
-        };
+        let mut new_folder = self.commands.spawn((
+            Entry::new(locale.translate("layout-new-folder"), true),
+            ChildOf(menu),
+            BookmarkMenuMessage(NewFolderInputRequest {
+                webview,
+                parent: Some(uuid.to_string()),
+            }),
+        ));
         if collapsed {
-            self.commands.spawn((
-                new_folder_item,
-                ChildOf(menu),
-                BookmarkMenuMessage(new_folder),
-                BookmarkMenuMessage(ToggleFolderRequest {
-                    uuid: uuid.to_string(),
-                }),
-            ));
-        } else {
-            self.commands.spawn((
-                new_folder_item,
-                ChildOf(menu),
-                BookmarkMenuMessage(new_folder),
-            ));
+            new_folder.insert(BookmarkMenuMessage(ToggleFolderRequest {
+                uuid: uuid.to_string(),
+            }));
         }
         self.commands.spawn((
             Entry::new(locale.translate("layout-rename-folder"), true),
@@ -257,7 +249,7 @@ impl BookmarkMenuBuilder<'_, '_> {
                 ChildOf(menu),
                 BookmarkMenuMessage(MoveFolderRequest {
                     uuid: uuid.to_string(),
-                    parent: Some(folder.uuid),
+                    parent: Some(folder.uuid.to_string()),
                 }),
             ));
         }
@@ -292,18 +284,18 @@ impl BookmarkMenuBuilder<'_, '_> {
 }
 
 impl FolderMenuRow {
-    fn choices(folders: &[Self]) -> Vec<FolderChoice> {
+    fn choices(folders: &[Self]) -> Vec<FolderChoice<'_>> {
         let mut choices = Vec::new();
         Self::append_choices(folders, None, "", &mut HashSet::new(), &mut choices);
         choices
     }
 
-    fn append_choices(
-        folders: &[Self],
+    fn append_choices<'a>(
+        folders: &'a [Self],
         parent: Option<Entity>,
         prefix: &str,
         visited: &mut HashSet<Entity>,
-        choices: &mut Vec<FolderChoice>,
+        choices: &mut Vec<FolderChoice<'a>>,
     ) {
         for folder in folders.iter().filter(|folder| folder.parent == parent) {
             if !visited.insert(folder.entity) {
@@ -316,7 +308,7 @@ impl FolderMenuRow {
             };
             choices.push(FolderChoice {
                 entity: folder.entity,
-                uuid: folder.uuid.clone(),
+                uuid: folder.uuid.as_str(),
                 label: label.clone(),
             });
             Self::append_choices(folders, Some(folder.entity), &label, visited, choices);
@@ -472,9 +464,8 @@ fn show(
     }
 }
 
-#[allow(unknown_lints, vmux_ecs_ownership)]
-struct FolderChoice {
+struct FolderChoice<'a> {
     entity: Entity,
-    uuid: String,
+    uuid: &'a str,
     label: String,
 }

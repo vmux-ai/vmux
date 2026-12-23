@@ -5,7 +5,7 @@ pub use graph::{
     RetireKnowledge,
 };
 #[cfg(feature = "host")]
-pub use host::KnowledgePlugin;
+pub use host::{ExpandedKnowledgeDirs, KnowledgePlugin};
 #[cfg(feature = "host")]
 pub use markdown::Frontmatter;
 pub use markdown::MarkdownMetadata;

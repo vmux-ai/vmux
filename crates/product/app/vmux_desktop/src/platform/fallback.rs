@@ -8,9 +8,7 @@ use bevy::winit::WINIT_WINDOWS;
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 use bevy_cef::prelude::early_exit_if_subprocess;
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-use vmux_window::dialog::{
-    DialogButtons, DialogLevel, MessageDialogRequest, show_blocking_message,
-};
+use vmux_window::dialog::{DialogButtons, DialogLevel, MessageDialogRequest, MessageDialogResult};
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 use crate::platform::{DesktopEntry, DesktopPlatform};
@@ -77,7 +75,7 @@ impl DesktopPlatform for Host {
         let request = MessageDialogRequest::new(title, description)
             .level(DialogLevel::Info)
             .buttons(DialogButtons::YesNo);
-        Some(show_blocking_message(request))
+        Some(MessageDialogResult::from(request).0)
     }
 }
 

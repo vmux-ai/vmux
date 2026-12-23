@@ -32,11 +32,11 @@ impl ConformancePlatform for Host {
     }
 
     fn secure_directory(path: &Path) -> Result<(), String> {
-        unix::secure_directory(path)
+        unix::UnixPath(path).secure_directory()
     }
 
     fn secure_file(path: &Path) -> Result<(), String> {
-        unix::secure_file(path)
+        unix::UnixPath(path).secure_file()
     }
 
     fn supports_process_signals() -> bool {
@@ -44,14 +44,14 @@ impl ConformancePlatform for Host {
     }
 
     fn terminate_process(pid: i32) -> Result<(), String> {
-        unix::signal_process(pid, libc::SIGTERM)
+        unix::UnixProcess(pid).signal(libc::SIGTERM)
     }
 
     fn kill_process(pid: i32) -> Result<(), String> {
-        unix::signal_process(pid, libc::SIGKILL)
+        unix::UnixProcess(pid).signal(libc::SIGKILL)
     }
 
     fn process_exists(pid: i32) -> bool {
-        unix::process_exists(pid)
+        unix::UnixProcess(pid).exists()
     }
 }

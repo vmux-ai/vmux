@@ -1,4 +1,4 @@
-use std::{collections::VecDeque, sync::Arc};
+use std::collections::VecDeque;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -19,7 +19,6 @@ use super::client::{ServiceClient, ServiceHandle, ServiceWake};
 use super::retry::{RetryWake, ServiceConnectRetry};
 
 #[derive(Component)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
 struct ServiceWakeCallback(Option<ServiceWake>);
 
 #[derive(Component)]
@@ -184,12 +183,7 @@ fn shutdown(
 }
 
 fn start(mut commands: Commands, wake: Option<Res<JobWake>>) {
-    let wake = wake.map(|wake| {
-        let waker = wake.0.clone();
-        Arc::new(move || {
-            waker.wake_by_ref();
-        }) as ServiceWake
-    });
+    let wake = wake.map(|wake| wake.0.clone());
     let mut service = commands.spawn((
         Name::new("vmux service"),
         ServiceConnectRetry::default(),
@@ -316,7 +310,7 @@ fn start_connection(
                 .spawn(move || {
                     let _ = sender.send(ServiceHandle::connect(wake.clone()));
                     if let Some(wake) = &wake {
-                        wake();
+                        wake.wake_by_ref();
                     }
                 })
                 .is_ok()
@@ -424,7 +418,7 @@ fn receive_messages(
     if drained.capped
         && let Some(wake) = &wake.0
     {
-        wake();
+        wake.wake_by_ref();
     }
 }
 
@@ -605,12 +599,12 @@ mod tests {
     }
 
     impl std::task::Wake for CountingWake {
-        fn wake(self: Arc<Self>) {
+        fn wake(self: std::sync::Arc<Self>) {
             self.count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let _ = self.notify.try_send(());
         }
 
-        fn wake_by_ref(self: &Arc<Self>) {
+        fn wake_by_ref(self: &std::sync::Arc<Self>) {
             self.count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let _ = self.notify.try_send(());
         }
@@ -626,14 +620,11 @@ mod tests {
         std::fs::write(&socket, b"").unwrap();
 
         let (wake_tx, wake_rx) = crossbeam_channel::bounded(4);
-        let counter = Arc::new(CountingWake {
+        let counter = std::sync::Arc::new(CountingWake {
             count: std::sync::atomic::AtomicUsize::new(0),
             notify: wake_tx,
         });
-        let waker = std::task::Waker::from(counter.clone());
-        let service_wake: ServiceWake = Arc::new(move || {
-            waker.wake_by_ref();
-        });
+        let service_wake = std::task::Waker::from(counter.clone());
 
         let mut app = App::new();
         let mut time = Time::<()>::default();

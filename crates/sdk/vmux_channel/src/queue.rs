@@ -46,7 +46,6 @@ impl<T> fmt::Display for ChannelSendError<T> {
 
 impl<T> std::error::Error for ChannelSendError<T> {}
 
-#[allow(unknown_lints, vmux_ecs_ownership)]
 pub(crate) struct Channel<T> {
     state: Mutex<Queue<T>>,
     wake: Mutex<WakeState>,

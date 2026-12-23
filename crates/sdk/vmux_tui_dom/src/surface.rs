@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::task::Waker;
 
 use bevy_app::{App, Plugin, PreUpdate, Update};
+use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
+use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{
     JobWake, KeyboardOwner, PageMetadata, UiEmitEvent, UiIpcEpoch, UiIpcGeneration,
     UiIpcNavigationRevision, UiIpcPlugin, UiIpcSet, UiPageReady, UiReceiveRaw, UiWireFormat,
@@ -15,47 +17,143 @@ use crate::grid::{HitTest, TuiHitMap};
 use crate::input::{TuiMouseKind, TuiTerminalInput};
 use crate::terminal_plugin::{TuiInputSet, TuiSession};
 
-#[derive(Component, Clone, Copy, Debug)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TuiPageRegistration {
     pub url: &'static str,
     pub owns_subtree: bool,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    pub component: TuiPageComponent,
 }
+
+#[derive(Component)]
+#[component(on_add = on_add_registration::<F>)]
+pub struct TuiPageRegistrationMount<F: Into<TuiPageComponent> + Copy + Send + Sync + 'static>(F);
 
 impl TuiPageRegistration {
-    pub const fn page(url: &'static str, component: TuiPageComponent) -> Self {
-        Self {
-            url,
-            owns_subtree: false,
-            component,
-        }
+    pub fn page(url: &'static str, component: TuiPageComponent) -> impl Bundle {
+        (
+            Self {
+                url,
+                owns_subtree: false,
+            },
+            TuiPageRegistrationMount(component),
+        )
     }
 
-    pub const fn subtree(url: &'static str, component: TuiPageComponent) -> Self {
-        Self {
-            url,
-            owns_subtree: true,
-            component,
-        }
+    pub fn subtree(url: &'static str, component: TuiPageComponent) -> impl Bundle {
+        (
+            Self {
+                url,
+                owns_subtree: true,
+            },
+            TuiPageRegistrationMount(component),
+        )
     }
 }
 
-#[derive(Component, Clone, Copy, Debug)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TuiPage {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    pub component: TuiPageComponent,
+    pub mounted: bool,
 }
+
+#[derive(Component)]
+#[component(on_add = on_add_page::<F>)]
+pub struct TuiPageMount<F: Into<TuiPageComponent> + Copy + Send + Sync + 'static>(F);
 
 impl TuiPage {
-    pub fn new(component: TuiPageComponent) -> Self {
-        Self { component }
+    #[allow(clippy::new_ret_no_self)]
+    pub fn new(component: TuiPageComponent) -> impl Bundle {
+        (Self { mounted: false }, TuiPageMount(component))
+    }
+}
+
+fn on_add_registration<F: Into<TuiPageComponent> + Copy + Send + Sync + 'static>(
+    mut world: DeferredWorld,
+    context: HookContext,
+) {
+    let Some(component) = world
+        .get::<TuiPageRegistrationMount<F>>(context.entity)
+        .map(|mount| mount.0.into())
+    else {
+        return;
+    };
+    let entity = context.entity;
+    world
+        .commands()
+        .queue(RegisterTuiPageRegistration { entity, component });
+    world
+        .commands()
+        .entity(entity)
+        .try_remove::<TuiPageRegistrationMount<F>>();
+}
+
+fn on_add_page<F: Into<TuiPageComponent> + Copy + Send + Sync + 'static>(
+    mut world: DeferredWorld,
+    context: HookContext,
+) {
+    let Some(component) = world
+        .get::<TuiPageMount<F>>(context.entity)
+        .map(|mount| mount.0.into())
+    else {
+        return;
+    };
+    let entity = context.entity;
+    world
+        .commands()
+        .queue(RegisterTuiPageMount { entity, component });
+    world
+        .commands()
+        .entity(entity)
+        .try_remove::<TuiPageMount<F>>();
+}
+
+struct RegisterTuiPageRegistration {
+    entity: Entity,
+    component: TuiPageComponent,
+}
+
+impl Command for RegisterTuiPageRegistration {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if !world.contains_non_send::<TuiDomStore>() {
+            world.init_non_send::<TuiDomStore>();
+        }
+        world
+            .non_send_mut::<TuiDomStore>()
+            .registrations
+            .insert(self.entity, self.component);
+    }
+}
+
+struct RegisterTuiPageMount {
+    entity: Entity,
+    component: TuiPageComponent,
+}
+
+impl Command for RegisterTuiPageMount {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if !world.contains_non_send::<TuiDomStore>() {
+            world.init_non_send::<TuiDomStore>();
+        }
+        world
+            .non_send_mut::<TuiDomStore>()
+            .pending_mounts
+            .insert(self.entity, self.component);
     }
 }
 
 #[derive(Default)]
 pub struct TuiDomStore {
     pub(crate) pages: HashMap<Entity, TuiDom>,
+    registrations: HashMap<Entity, TuiPageComponent>,
+    pending_mounts: HashMap<Entity, TuiPageComponent>,
+}
+
+impl TuiDomStore {
+    pub fn registration(&self, entity: Entity) -> Option<TuiPageComponent> {
+        self.registrations.get(&entity).copied()
+    }
 }
 
 pub struct TuiSurfacePlugin;
@@ -66,6 +164,7 @@ impl Plugin for TuiSurfacePlugin {
             .add_plugins(DomInputPlugin)
             .add_observer(deliver_host_emit)
             .add_observer(cleanup_removed_page)
+            .add_observer(cleanup_removed_registration)
             .add_systems(PreUpdate, mount_pages.before(TuiInputSet::Route))
             .add_systems(PreUpdate, route_input.in_set(TuiInputSet::Route))
             .add_systems(Update, flush_outbound.in_set(UiIpcSet::Sync));
@@ -80,7 +179,7 @@ impl Plugin for TuiSurfacePlugin {
 }
 
 fn mount_pages(
-    pages: Query<(Entity, &TuiPage, Option<&UiIpcNavigationRevision>), Added<TuiPage>>,
+    mut pages: Query<(Entity, &mut TuiPage, Option<&UiIpcNavigationRevision>), Added<TuiPage>>,
     mut store: NonSendMut<TuiDomStore>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -89,16 +188,29 @@ fn mount_pages(
         .as_deref()
         .map(|wake| wake.0.clone())
         .unwrap_or_else(|| Waker::noop().clone());
-    for (entity, page, revision) in &pages {
-        let mut dom = TuiDom::mount(page.component, revision.map_or(1, |value| value.0));
+    for (entity, mut page, revision) in &mut pages {
+        let Some(component) = store.pending_mounts.remove(&entity) else {
+            continue;
+        };
+        let mut dom = TuiDom::mount(component, revision.map_or(1, |value| value.0));
         TuiDomMut(&mut dom).rebuild(&waker);
         store.pages.insert(entity, dom);
+        page.mounted = true;
         commands.trigger(UiPageReady { page: entity });
     }
 }
 
 fn cleanup_removed_page(trigger: On<Remove<TuiPage>>, mut store: NonSendMut<TuiDomStore>) {
-    store.pages.remove(&trigger.event_target());
+    let entity = trigger.event_target();
+    store.pages.remove(&entity);
+    store.pending_mounts.remove(&entity);
+}
+
+fn cleanup_removed_registration(
+    trigger: On<Remove<TuiPageRegistration>>,
+    mut store: NonSendMut<TuiDomStore>,
+) {
+    store.registrations.remove(&trigger.event_target());
 }
 
 fn deliver_host_emit(

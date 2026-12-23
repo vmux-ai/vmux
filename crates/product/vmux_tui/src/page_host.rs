@@ -11,7 +11,10 @@ use vmux_feature::manifest::{FeatureManifest, Page as ManifestPage};
 use vmux_git::event::GitRepositoryRequest;
 use vmux_git::state::GitPanel;
 use vmux_git::{GitTuiPlugin, GitUrl};
-use vmux_tui_dom::{TerminalOptions, TuiPage, TuiPageRegistration, TuiPlugin, TuiRunner};
+use vmux_tui_dom::{
+    TerminalOptions, TuiDomStore, TuiPage, TuiPageComponent, TuiPageRegistration, TuiPlugin,
+    TuiRunner,
+};
 
 use crate::service::ServiceBridgePlugin;
 use crate::start_tui::{SESSIONS_PAGE_URL, START_PAGE_URL, StartInitRequest, StartTuiPlugin};
@@ -29,10 +32,13 @@ use crate::workspace_tui::{
 #[cfg(test)]
 mod tests;
 
-type InstalledPagePlugin = (Vec<TuiPageRegistration>, Vec<&'static [&'static str]>);
+type InstalledPagePlugin = (
+    Vec<(TuiPageRegistration, TuiPageComponent)>,
+    Vec<&'static [&'static str]>,
+);
 type ResolvedPage<'a> = (
-    TuiPageRegistration,
-    &'a [TuiPageRegistration],
+    (TuiPageRegistration, TuiPageComponent),
+    &'a [(TuiPageRegistration, TuiPageComponent)],
     &'a [&'static [&'static str]],
 );
 
@@ -187,13 +193,21 @@ impl PageCatalog {
             .get_resource::<RegisteredUiPermissions>()
             .map(|registered| registered.0[perm_start..].to_vec())
             .unwrap_or_default();
-        let registrations: Vec<TuiPageRegistration> = {
+        let registrations: Vec<(TuiPageRegistration, TuiPageComponent)> = {
             let world = app.world_mut();
             let mut query = world.query::<(Entity, &TuiPageRegistration)>();
-            query
+            let items: Vec<(Entity, TuiPageRegistration)> = query
                 .iter(world)
                 .filter(|(entity, _)| !existing.contains(entity))
-                .map(|(_, registration)| *registration)
+                .map(|(entity, registration)| (entity, *registration))
+                .collect();
+            let store = world.get_non_send::<TuiDomStore>();
+            items
+                .into_iter()
+                .filter_map(|(entity, registration)| {
+                    let component = store.and_then(|store| store.registration(entity))?;
+                    Some((registration, component))
+                })
                 .collect()
         };
         self.entries.push((registrations, permissions));
@@ -205,7 +219,7 @@ impl PageCatalog {
             .find_map(|(registrations, permissions)| {
                 registrations
                     .iter()
-                    .find(|entry| {
+                    .find(|(entry, _)| {
                         vmux_api::RoutePattern::new(entry.url, entry.owns_subtree).matches(url)
                     })
                     .copied()
@@ -221,7 +235,7 @@ impl PageCatalog {
                 let supported: Vec<&str> = self
                     .entries
                     .iter()
-                    .flat_map(|(registrations, _)| registrations.iter().map(|entry| entry.url))
+                    .flat_map(|(registrations, _)| registrations.iter().map(|(entry, _)| entry.url))
                     .collect();
                 format!(
                     "unsupported TUI page URL `{url}` (supported: {})",
@@ -230,14 +244,17 @@ impl PageCatalog {
             })
     }
 
-    fn manifest_page(app: &mut App, siblings: &[TuiPageRegistration]) -> Option<ManifestPage> {
+    fn manifest_page(
+        app: &mut App,
+        siblings: &[(TuiPageRegistration, TuiPageComponent)],
+    ) -> Option<ManifestPage> {
         let world = app.world_mut();
         let mut query = world.query::<&FeatureManifest>();
         for manifest in query.iter(world) {
             for page in &manifest.pages {
                 if siblings
                     .iter()
-                    .any(|registration| registration.url == page.url)
+                    .any(|(registration, _)| registration.url == page.url)
                 {
                     return Some(page.clone());
                 }
@@ -259,7 +276,7 @@ impl PageInstaller<'_> {
         start_init: Option<StartInitRequest>,
     ) -> Result<Entity, String> {
         let catalog = PageCatalog::install_all(self.app);
-        let (registration, siblings, registered_permissions) = catalog.resolve(url)?;
+        let ((registration, component), siblings, registered_permissions) = catalog.resolve(url)?;
         let is_start = url.starts_with(START_PAGE_URL) || url.starts_with(SESSIONS_PAGE_URL);
         if is_start && self.with_service {
             self.app.add_plugins(ServiceBridgePlugin::default());
@@ -287,7 +304,7 @@ impl PageInstaller<'_> {
         let page = self
             .app
             .world_mut()
-            .spawn((surface, PagePresented, TuiPage::new(registration.component)))
+            .spawn((surface, PagePresented, TuiPage::new(component)))
             .id();
         for permissions in derived_permissions {
             self.app.world_mut().spawn((
