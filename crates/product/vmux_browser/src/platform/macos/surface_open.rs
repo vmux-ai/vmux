@@ -62,6 +62,19 @@ struct PendingSurfaceBuild {
     blocked: bool,
 }
 
+impl From<&ResolvedSurface> for PendingSurfaceBuild {
+    fn from(item: &ResolvedSurface) -> Self {
+        Self {
+            entity: item.entity,
+            registration: item.registration,
+            window_entity: item.window_entity,
+            replacing: item.current.is_some(),
+            url: item.url.clone(),
+            blocked: item.blocked,
+        }
+    }
+}
+
 pub(super) struct SurfaceOpenPlugin;
 
 impl Plugin for SurfaceOpenPlugin {
@@ -278,36 +291,21 @@ fn reuse_or_queue_wanted(
         let registration = item.registration;
         let page = registration.page;
         let placement = registration.placement;
-        let reusable_current = item
+        let reusable = item
             .current
             .as_ref()
-            .filter(|current| current.window == item.window_entity && item.has_surface);
-        let Some(current) = reusable_current else {
-            pending.write(PendingSurfaceBuild {
-                entity,
-                registration,
-                window_entity: item.window_entity,
-                replacing: item.current.is_some(),
-                url: item.url.clone(),
-                blocked: item.blocked,
+            .filter(|current| current.window == item.window_entity && item.has_surface)
+            .and_then(|current| {
+                let same_page = std::ptr::eq(current.page, page);
+                let same_document = !same_page
+                    && current.page.transparent == page.transparent
+                    && current.page.document_url() == page.document_url();
+                (same_page || same_document).then_some((current, same_page, same_document))
             });
+        let Some((current, same_page, same_document)) = reusable else {
+            pending.write(PendingSurfaceBuild::from(item));
             continue;
         };
-        let same_page = std::ptr::eq(current.page, page);
-        let same_document = !same_page
-            && current.page.transparent == page.transparent
-            && current.page.document_url() == page.document_url();
-        if !same_page && !same_document {
-            pending.write(PendingSurfaceBuild {
-                entity,
-                registration,
-                window_entity: item.window_entity,
-                replacing: item.current.is_some(),
-                url: item.url.clone(),
-                blocked: item.blocked,
-            });
-            continue;
-        }
         let url = item.url.as_str();
         let route_changed = current.url != url;
         let placement_changed = current.placement != placement;
