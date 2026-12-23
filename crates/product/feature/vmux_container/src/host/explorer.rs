@@ -93,6 +93,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::task::{Wake, Waker};
 
+    use bevy_ecs::system::RunSystemOnce;
     use vmux_ecs::{JobWake, OperationBundle};
 
     use super::*;
@@ -188,8 +189,6 @@ mod tests {
 
     #[test]
     fn poll_http_tasks_registers_job_wake_on_pending_task() {
-        use bevy_ecs::system::RunSystemOnce;
-
         struct CountWake(AtomicUsize);
 
         impl Wake for CountWake {
