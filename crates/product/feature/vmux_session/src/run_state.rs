@@ -45,6 +45,7 @@ impl AsRef<str> for RunState {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct RunApproval {
     pub call_id: String,
     pub name: String,
@@ -52,6 +53,7 @@ pub struct RunApproval {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct RunError(pub String);
 
 pub struct Failure<'a>(pub &'a str);

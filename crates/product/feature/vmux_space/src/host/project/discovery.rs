@@ -63,6 +63,7 @@ pub(super) struct ProjectRepositoryFact {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct ProjectRepositoryScan {
     source: PathBuf,
     task: GitTask<Option<(PathBuf, PathBuf)>>,
@@ -203,6 +204,7 @@ pub(super) struct PendingRepoRoot {
 pub(super) struct PendingSpaceRepoRoots(Vec<Entity>);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct RepoRootTask(pub(super) GitTask<Option<String>>);
 
 fn remember(

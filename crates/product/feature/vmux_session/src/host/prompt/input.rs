@@ -66,6 +66,7 @@ pub struct RecoverPrompt {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct RecoveredDraft(pub(super) String);
 
 fn recover(

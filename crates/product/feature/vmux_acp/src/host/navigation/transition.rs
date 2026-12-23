@@ -11,9 +11,11 @@ use vmux_start::{StartInlineTransition, StartInlineTransitionView};
 use super::PreparingAgentChatView;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct AwaitingAgentTransitionPaint;
 
 #[derive(Component, Clone)]
+#[component(storage = "SparseSet")]
 pub(in crate::host) struct InlineTransitionSnapshot {
     pub(super) metadata: Option<PageMetadata>,
     pub(super) session_view: bool,

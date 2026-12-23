@@ -82,15 +82,18 @@ pub(super) struct Inbox(pub mpsc::UnboundedReceiver<Received>);
 struct Reply(Option<oneshot::Sender<SharedResponse>>);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct Waiting(pub Entity);
 
 #[derive(Component)]
 pub(super) struct Response(pub SharedResponse);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Finished;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Stopping;
 
 #[derive(Component)]

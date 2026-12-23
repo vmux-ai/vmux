@@ -71,6 +71,7 @@ impl Command for Warning {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct RestorePending;
 
 fn prune_restored(
@@ -158,6 +159,7 @@ fn restore_children(
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct WorkspaceLoading;
 
 #[derive(EntityEvent)]

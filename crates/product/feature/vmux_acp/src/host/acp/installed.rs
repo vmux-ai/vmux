@@ -100,6 +100,7 @@ struct Probe {
 struct Selected(RegistryAgent);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Reading;
 #[derive(Component)]
 struct Binary;
@@ -110,8 +111,10 @@ struct Uv;
 #[derive(Component)]
 struct File;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Ready(bool);
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Finished;
 
 #[derive(SystemParam)]

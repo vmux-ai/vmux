@@ -53,9 +53,11 @@ fn spawn_tool_provider(mut commands: Commands) {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct AcpLaunchStarted;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct AcpSpawnQueued;
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
@@ -71,12 +73,15 @@ struct AcpInstallJob {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct PackageStarted;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Retiring;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct AgentReady(Result<installer::ResolvedAgent, String>);
 
 #[derive(Component)]

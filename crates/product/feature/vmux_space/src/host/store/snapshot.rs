@@ -129,7 +129,7 @@ fn preserve_pending(mut world: DeferredWorld, context: HookContext) {
 }
 
 #[derive(Component)]
-#[component(on_discard = preserve_pending)]
+#[component(storage = "SparseSet", on_discard = preserve_pending)]
 pub(super) struct PendingWrite {
     pub(super) capture: Uuid,
     pub(super) revision: u64,

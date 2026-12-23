@@ -89,9 +89,11 @@ impl bevy_app::prelude::Plugin for NavigationPlugin {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct PreparingAgentChatView;
 
 #[derive(Component, Clone)]
+#[component(storage = "SparseSet")]
 struct WorkspaceCheckRequest {
     tab: Entity,
     project_dir: String,
@@ -99,6 +101,7 @@ struct WorkspaceCheckRequest {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct WorkspaceCheckTask(vmux_git::GitTask<bool>);
 
 #[derive(SystemParam)]

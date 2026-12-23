@@ -77,6 +77,7 @@ pub(super) struct ProjectFilter(pub(super) String);
 pub(super) struct ManagerDisplayMode(pub(super) bool);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct Selected;
 
 #[derive(EntityEvent)]

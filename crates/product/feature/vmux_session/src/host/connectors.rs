@@ -39,6 +39,7 @@ impl bevy_app::Plugin for SessionConnectorsPlugin {
 pub(super) struct Connectors(pub(super) Vec<String>);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct PendingSelection {
     session: Entity,
     id: String,

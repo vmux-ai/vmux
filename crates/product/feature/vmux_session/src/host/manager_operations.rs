@@ -223,21 +223,26 @@ pub(super) struct CleanupOperation {
 pub(super) struct RestoreOperation;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct Dispatched;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct JournalCommitted;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct NativeAttempt(pub(super) u64);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct NativeCompleted(pub(super) bool);
 
 #[derive(Component)]
 pub(super) struct PresentationUntil(pub(super) Instant);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct PresentationExpired;
 
 fn arm_presentation(

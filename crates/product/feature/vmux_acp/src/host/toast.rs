@@ -30,6 +30,7 @@ pub struct AgentToast {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct ErrorSurfaced;
 
 fn surface_errors(

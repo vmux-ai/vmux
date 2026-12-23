@@ -42,18 +42,22 @@ pub(super) struct Commit {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct CommitFlight {
     revision: u64,
     capture: Uuid,
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct CommitRetired(String);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct CommitOutcome(Result<(), String>);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct CommitFinished;
 
 #[derive(Event)]

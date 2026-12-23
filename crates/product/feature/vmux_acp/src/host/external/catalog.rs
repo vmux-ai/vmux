@@ -107,6 +107,7 @@ pub(super) struct CatalogBatch {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct CatalogQueued(pub(super) vmux_api::protocol::ClientMessage);
 
 #[derive(Component)]
@@ -132,9 +133,11 @@ impl CatalogWitness<'_, '_> {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct RetiringCatalog;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct CatalogPreparing {
     pub(super) preparation: Entity,
     pub(super) agent: String,

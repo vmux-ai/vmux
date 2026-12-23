@@ -281,6 +281,7 @@ fn restore_failed(
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct RestoreFailure {
     pub(super) backup: Option<PathBuf>,
 }

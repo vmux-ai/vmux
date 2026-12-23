@@ -56,20 +56,25 @@ impl Plugin for RemoteBrokerPlugin {
 pub(super) struct Broker<T: Send + Sync + 'static>(pub T);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct NeedsClaim;
 
 #[derive(Component, Clone)]
+#[component(storage = "SparseSet")]
 pub(super) struct ClaimLease {
     id: ClientOpId,
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct ClaimIo;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct BrokerIo;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct ReleaseIo;
 
 fn discard<T: Send + Sync + 'static>(

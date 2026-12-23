@@ -66,6 +66,7 @@ pub(super) enum PageOpenCompletion {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct RetryRequested;
 
 impl PageOpener<'_, '_> {

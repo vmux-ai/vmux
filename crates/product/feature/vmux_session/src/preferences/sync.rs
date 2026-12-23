@@ -36,6 +36,7 @@ impl BevyPlugin for SyncPlugin {
 pub(super) struct SubmitSet;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Unavailable;
 
 #[derive(EntityEvent)]

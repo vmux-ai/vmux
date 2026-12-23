@@ -412,6 +412,7 @@ fn set_effort(
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct AppliedPreference;
 
 #[allow(clippy::too_many_arguments)]

@@ -30,6 +30,7 @@ pub(crate) struct Accepted {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct Joined(pub Result<(), String>);
 
 #[derive(Component)]

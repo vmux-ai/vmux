@@ -39,3 +39,30 @@ mod service;
 mod session;
 #[cfg(any(feature = "app", feature = "service"))]
 pub mod settings;
+
+#[cfg(all(test, any(feature = "app", feature = "service", feature = "approvals")))]
+mod tests {
+    use bevy_ecs::component::StorageType;
+    use bevy_ecs::prelude::*;
+
+    fn assert_sparse_set<T: Component>(world: &mut World) {
+        let id = world.register_component::<T>();
+        assert_eq!(
+            world.components().get_info(id).unwrap().storage_type(),
+            StorageType::SparseSet,
+            "expected {} to use StorageType::SparseSet",
+            std::any::type_name::<T>(),
+        );
+    }
+
+    #[test]
+    fn transient_marker_components_use_sparse_set_storage() {
+        let mut world = World::new();
+
+        #[cfg(feature = "approvals")]
+        assert_sparse_set::<crate::ScopeRequest>(&mut world);
+
+        #[cfg(feature = "service")]
+        assert_sparse_set::<crate::service::task::Joined>(&mut world);
+    }
+}

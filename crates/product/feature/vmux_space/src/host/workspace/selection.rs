@@ -41,6 +41,7 @@ impl Plugin for WorkspaceSelectionPlugin {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub(super) struct InitializeGitAgentChoice {
     pub(crate) tab_entity: Entity,
     pub(crate) workspace: PathBuf,

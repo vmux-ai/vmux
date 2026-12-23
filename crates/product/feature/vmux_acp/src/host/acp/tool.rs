@@ -55,6 +55,7 @@ enum ToolPhase {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Accepted<R: Send + Sync + 'static>(PhantomData<R>);
 
 #[derive(Component)]
@@ -83,6 +84,7 @@ struct Configuration(Entity);
 struct ConfigurationFor(Entity);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Done;
 
 #[derive(SystemParam)]

@@ -41,6 +41,7 @@ pub(super) struct Runtime {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct ScanRequested;
 
 #[derive(SystemParam)]
@@ -73,20 +74,25 @@ impl NativeSources<'_, '_> {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct ScanTask {
     pub(super) task: BlockingTask<Result<Vec<ProviderSession>, String>>,
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct ConversationLoadPending;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct FailedConversationRead;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct FailedConversationReadRequested;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct ConversationRefreshRequested(pub(super) i64);
 
 #[derive(Component)]
@@ -102,12 +108,14 @@ pub(super) struct ConversationFile(pub(super) PathBuf);
 pub(super) struct ConversationSourceScope(pub(super) ProviderSessionKey);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct ConversationLoadTask {
     pub(super) revision: i64,
     pub(super) task: BlockingTask<Result<conversation::ReadResult, String>>,
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct ConversationReadReady {
     pub(super) revision: i64,
     pub(super) path: Option<PathBuf>,

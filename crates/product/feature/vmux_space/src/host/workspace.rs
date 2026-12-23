@@ -32,9 +32,11 @@ impl Plugin for WorkspaceAgentPlugin {
 }
 
 #[derive(Component, Clone, Debug)]
+#[component(storage = "SparseSet")]
 pub struct PendingProject(pub PathBuf);
 
 #[derive(Component, Clone, Copy)]
+#[component(storage = "SparseSet")]
 pub struct RepositoryNeedsWorktree;
 
 #[derive(bevy_ecs::system::SystemParam)]
