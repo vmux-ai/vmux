@@ -188,6 +188,8 @@ mod tests {
 
     #[test]
     fn poll_http_tasks_registers_job_wake_on_pending_task() {
+        use bevy_ecs::system::RunSystemOnce;
+
         struct CountWake(AtomicUsize);
 
         impl Wake for CountWake {
@@ -214,27 +216,43 @@ mod tests {
                 ..Default::default()
             })
             .id();
-        app.world_mut().spawn((
-            OperationBundle::named("explorer.http"),
-            HttpExplorerTask {
-                page,
-                request_id: 1,
-            },
-            PendingHttpExplorer {
-                method: "INVALID".to_string(),
-                url: "http://127.0.0.1".to_string(),
-                headers_text: String::new(),
-                body: String::new(),
-            },
-        ));
+        let gate = Arc::new(std::sync::Barrier::new(2));
+        let gate_for_system = Arc::clone(&gate);
+        let task_entity = app
+            .world_mut()
+            .spawn((
+                OperationBundle::named("explorer.http"),
+                HttpExplorerTask {
+                    page,
+                    request_id: 1,
+                },
+            ))
+            .id();
+        app.world_mut()
+            .run_system_once(move |mut submit: vmux_job::BlockingSubmit| {
+                let gate_worker = Arc::clone(&gate_for_system);
+                assert!(submit.spawn(task_entity, vmux_job::Lane::Process, move || {
+                    gate_worker.wait();
+                    HttpExplorerOutcome(Ok(RawHttpOutput {
+                        raw: "HTTP/1.1 200 OK\r\n\r\nok".into(),
+                        elapsed_ms: 1,
+                    }))
+                },));
+            })
+            .unwrap();
+        app.update();
+        assert!(app.world().get::<HttpExplorerState>(page).unwrap().loading);
+        wakes.0.store(0, Ordering::SeqCst);
+        gate.wait();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while app.world().get::<HttpExplorerState>(page).unwrap().loading
-            && std::time::Instant::now() < deadline
-        {
-            app.update();
+        while wakes.0.load(Ordering::SeqCst) == 0 && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(wakes.0.load(Ordering::SeqCst) > 0);
-        assert!(!app.world().get::<HttpExplorerState>(page).unwrap().loading);
+        app.update();
+        let state = app.world().get::<HttpExplorerState>(page).unwrap();
+        assert!(!state.loading);
+        assert_eq!(state.status_code, Some(200));
+        assert_eq!(state.response_body, "ok");
     }
 }

@@ -99,13 +99,16 @@ fn on_init(
     mut commands: Commands,
 ) {
     let page = trigger.event().page;
-    let request_id = pages
-        .get(page)
-        .map_or(1, |existing| existing.list_request_id.wrapping_add(1));
+    let (list_request_id, logs_request_id) = pages.get(page).map_or((1, 1), |existing| {
+        (
+            existing.list_request_id.wrapping_add(1),
+            existing.logs_request_id.wrapping_add(1),
+        )
+    });
     let next = ContainersPageState {
         data: ContainersTuiUiState::default(),
-        list_request_id: request_id,
-        logs_request_id: 0,
+        list_request_id,
+        logs_request_id,
         dirty_ui: true,
     };
     if let Ok(mut existing) = pages.get_mut(page) {
@@ -115,7 +118,10 @@ fn on_init(
     }
     commands.spawn((
         OperationBundle::named("tui.containers.list"),
-        DockerTaskTarget { page, request_id },
+        DockerTaskTarget {
+            page,
+            request_id: list_request_id,
+        },
         PendingDockerList,
     ));
 }
@@ -144,13 +150,14 @@ fn on_key(
     match req.key.as_str() {
         "j" | "Down" if state.data.selected + 1 < state.data.containers.len() => {
             state.data.selected += 1;
+            state.data.logs.clear();
+            state.logs_request_id = state.logs_request_id.wrapping_add(1);
             if let Some(container_id) = state
                 .data
                 .containers
                 .get(state.data.selected)
                 .map(|row| row.id.clone())
             {
-                state.logs_request_id = state.logs_request_id.wrapping_add(1);
                 commands.spawn((
                     OperationBundle::named("tui.containers.logs"),
                     DockerTaskTarget {
@@ -159,19 +166,21 @@ fn on_key(
                     },
                     PendingDockerLogs { container_id },
                 ));
-            } else {
-                state.data.logs.clear();
             }
         }
         "k" | "Up" => {
+            let previous = state.data.selected;
             state.data.selected = state.data.selected.saturating_sub(1);
+            if state.data.selected != previous {
+                state.data.logs.clear();
+            }
+            state.logs_request_id = state.logs_request_id.wrapping_add(1);
             if let Some(container_id) = state
                 .data
                 .containers
                 .get(state.data.selected)
                 .map(|row| row.id.clone())
             {
-                state.logs_request_id = state.logs_request_id.wrapping_add(1);
                 commands.spawn((
                     OperationBundle::named("tui.containers.logs"),
                     DockerTaskTarget {
@@ -215,6 +224,11 @@ fn apply_docker_list(
         }
         match (outcome, failed) {
             (Some(DockerListOutcome(Ok(rows))), _) => {
+                let previous_id = state
+                    .data
+                    .containers
+                    .get(state.data.selected)
+                    .map(|row| row.id.clone());
                 state.data.containers = rows
                     .iter()
                     .map(|(id, name, image, status)| TuiContainerRow {
@@ -229,13 +243,16 @@ fn apply_docker_list(
                     .selected
                     .min(state.data.containers.len().saturating_sub(1));
                 state.data.status_message = format!("{} containers", state.data.containers.len());
-                if let Some(container_id) = state
+                state.logs_request_id = state.logs_request_id.wrapping_add(1);
+                let next_id = state
                     .data
                     .containers
                     .get(state.data.selected)
-                    .map(|row| row.id.clone())
-                {
-                    state.logs_request_id = state.logs_request_id.wrapping_add(1);
+                    .map(|row| row.id.clone());
+                if next_id != previous_id {
+                    state.data.logs.clear();
+                }
+                if let Some(container_id) = next_id {
                     commands.spawn((
                         OperationBundle::named("tui.containers.logs"),
                         DockerTaskTarget {
@@ -252,12 +269,14 @@ fn apply_docker_list(
             (Some(DockerListOutcome(Err(error))), _) => {
                 state.data.containers.clear();
                 state.data.logs.clear();
+                state.logs_request_id = state.logs_request_id.wrapping_add(1);
                 state.data.status_message = error.clone();
                 state.dirty_ui = true;
             }
             (None, Some(failed)) => {
                 state.data.containers.clear();
                 state.data.logs.clear();
+                state.logs_request_id = state.logs_request_id.wrapping_add(1);
                 state.data.status_message = failed.error.to_string();
                 state.dirty_ui = true;
             }
@@ -380,5 +399,176 @@ pub fn Page() -> Element {
                 KeyHint { shortcut: "q".to_string(), label: "quit".to_string(), key_fg: FG_MUTED, label_fg: FG_MUTED }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
+            vmux_ecs::UiIpcPlugin,
+            ContainersTuiPlugin,
+        ));
+        app
+    }
+
+    fn row(id: &str) -> TuiContainerRow {
+        TuiContainerRow {
+            id: id.to_string(),
+            name: id.to_string(),
+            image: "alpine".to_string(),
+            status: "Up".to_string(),
+        }
+    }
+
+    #[test]
+    fn selection_change_clears_previous_logs_before_publishing() {
+        let mut app = test_app();
+        let page = app
+            .world_mut()
+            .spawn(ContainersPageState {
+                data: ContainersTuiUiState {
+                    containers: vec![row("c1"), row("c2")],
+                    selected: 0,
+                    logs: vec!["c1-log".to_string()],
+                    status_message: "2 containers".to_string(),
+                },
+                list_request_id: 1,
+                logs_request_id: 1,
+                dirty_ui: false,
+            })
+            .id();
+
+        app.world_mut().trigger(UiEvent {
+            page,
+            payload: ContainersTuiKeyRequest {
+                key: "j".to_string(),
+                ctrl: false,
+            },
+        });
+        let state = app.world().get::<ContainersPageState>(page).unwrap();
+        assert_eq!(state.data.selected, 1);
+        assert!(state.data.logs.is_empty());
+        assert_eq!(state.logs_request_id, 2);
+
+        app.world_mut()
+            .get_mut::<ContainersPageState>(page)
+            .unwrap()
+            .data
+            .logs = vec!["c2-log".to_string()];
+        app.world_mut().trigger(UiEvent {
+            page,
+            payload: ContainersTuiKeyRequest {
+                key: "k".to_string(),
+                ctrl: false,
+            },
+        });
+        let state = app.world().get::<ContainersPageState>(page).unwrap();
+        assert_eq!(state.data.selected, 0);
+        assert!(state.data.logs.is_empty());
+        assert_eq!(state.logs_request_id, 3);
+
+        let mut app = test_app();
+        let page = app
+            .world_mut()
+            .spawn(ContainersPageState {
+                data: ContainersTuiUiState {
+                    containers: vec![row("c1")],
+                    selected: 0,
+                    logs: vec!["c1-log".to_string()],
+                    status_message: "1 containers".to_string(),
+                },
+                list_request_id: 1,
+                logs_request_id: 3,
+                dirty_ui: false,
+            })
+            .id();
+        app.world_mut().spawn((
+            DockerTaskTarget {
+                page,
+                request_id: 1,
+            },
+            DockerListOutcome(Ok(vec![(
+                "c2".to_string(),
+                "c2".to_string(),
+                "alpine".to_string(),
+                "Up".to_string(),
+            )])),
+        ));
+        app.update();
+        let state = app.world().get::<ContainersPageState>(page).unwrap();
+        assert_eq!(state.data.containers.len(), 1);
+        assert_eq!(state.data.containers[0].id, "c2");
+        assert!(state.data.logs.is_empty());
+        assert_eq!(state.logs_request_id, 4);
+    }
+
+    #[test]
+    fn empty_list_and_list_error_reject_stale_inflight_logs() {
+        let mut app = test_app();
+        let page = app
+            .world_mut()
+            .spawn(ContainersPageState {
+                data: ContainersTuiUiState {
+                    containers: vec![row("c1")],
+                    selected: 0,
+                    logs: vec!["old-log".to_string()],
+                    status_message: "1 containers".to_string(),
+                },
+                list_request_id: 2,
+                logs_request_id: 5,
+                dirty_ui: false,
+            })
+            .id();
+
+        app.world_mut().spawn((
+            DockerTaskTarget {
+                page,
+                request_id: 2,
+            },
+            DockerListOutcome(Ok(Vec::new())),
+        ));
+        app.update();
+        app.world_mut().spawn((
+            DockerTaskTarget {
+                page,
+                request_id: 5,
+            },
+            DockerLogsOutcome("stale-after-empty".to_string()),
+        ));
+        app.update();
+        let state = app.world().get::<ContainersPageState>(page).unwrap();
+        assert!(state.data.containers.is_empty());
+        assert!(state.data.logs.is_empty());
+        assert_eq!(state.logs_request_id, 6);
+
+        let error_logs_request_id = state.logs_request_id;
+        app.world_mut().spawn((
+            DockerTaskTarget {
+                page,
+                request_id: 2,
+            },
+            DockerListOutcome(Err("daemon down".to_string())),
+        ));
+        app.update();
+        app.world_mut().spawn((
+            DockerTaskTarget {
+                page,
+                request_id: error_logs_request_id,
+            },
+            DockerLogsOutcome("stale-after-error".to_string()),
+        ));
+        app.update();
+        let state = app.world().get::<ContainersPageState>(page).unwrap();
+        assert!(state.data.containers.is_empty());
+        assert!(state.data.logs.is_empty());
+        assert_eq!(state.data.status_message, "daemon down");
+        assert_eq!(state.logs_request_id, error_logs_request_id + 1);
     }
 }
