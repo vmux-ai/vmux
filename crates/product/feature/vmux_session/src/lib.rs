@@ -130,3 +130,47 @@ mod title;
 
 #[cfg(host)]
 mod runtime;
+
+#[cfg(test)]
+mod tests {
+    use bevy_ecs::component::StorageType;
+    use bevy_ecs::prelude::*;
+
+    fn assert_sparse_set<T: Component>(world: &mut World) {
+        let id = world.register_component::<T>();
+        assert_eq!(
+            world.components().get_info(id).unwrap().storage_type(),
+            StorageType::SparseSet,
+            "expected {} to use StorageType::SparseSet",
+            std::any::type_name::<T>(),
+        );
+    }
+
+    #[test]
+    fn transient_marker_components_use_sparse_set_storage() {
+        let mut world = World::new();
+
+        assert_sparse_set::<crate::TranscriptLoading>(&mut world);
+        assert_sparse_set::<crate::TitlePending>(&mut world);
+        assert_sparse_set::<crate::RunApproval>(&mut world);
+        assert_sparse_set::<crate::RunError>(&mut world);
+        assert_sparse_set::<crate::SetupPending>(&mut world);
+        assert_sparse_set::<crate::SessionDuplicate>(&mut world);
+
+        #[cfg(host)]
+        {
+            assert_sparse_set::<crate::conversation::Retired>(&mut world);
+            assert_sparse_set::<crate::history::Applied>(&mut world);
+            assert_sparse_set::<crate::provider::Opened>(&mut world);
+        }
+
+        #[cfg(feature = "preferences")]
+        assert_sparse_set::<crate::preferences::Ready>(&mut world);
+
+        #[cfg(all(host, feature = "app"))]
+        {
+            assert_sparse_set::<crate::host::PendingAgentChoice>(&mut world);
+            assert_sparse_set::<crate::host::ChatSynced>(&mut world);
+        }
+    }
+}

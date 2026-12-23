@@ -36,12 +36,16 @@ impl Plugin for AcpInventoryPlugin {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Listing;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Reading;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct ReadDone;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct ReceiptsPublished;
 #[derive(Component)]
 struct Expected(PackageName);

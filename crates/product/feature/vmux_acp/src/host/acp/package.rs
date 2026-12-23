@@ -109,12 +109,15 @@ pub(super) struct Removed(pub(super) Result<(), String>);
 struct Scopes(Vec<PathBuf>);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Removing;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct RemovalRequested;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct LinksPlanned;
 
 #[derive(Component)]
@@ -124,33 +127,40 @@ struct BinLink {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Unlinking;
 
 #[derive(Component)]
 pub(super) struct Prepared(pub(super) Result<ResolvedAgent, String>);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct Released;
 
 #[derive(Component)]
 pub(super) struct ConfigurationPending;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct OwnerRetired;
 
 #[derive(Component)]
 struct StagingFor(Entity);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct RetiringStaging;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct ClosingStaging;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct CleanupFailure;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct RetriedCleanup;
 
 #[derive(Component)]
@@ -184,26 +194,33 @@ struct NpmConfig(PathBuf);
 pub(super) struct Lease(pub(super) Vec<PathBuf>);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Inspecting;
 #[derive(Component)]
 struct ReceiptProbe;
 #[derive(Component)]
 struct FileProbe;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Observed;
 #[derive(Component)]
 struct ProbeFailure(String);
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Inspected;
 #[derive(Component)]
 struct FileReady(bool);
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Checksumming;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct StagingRequested;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Downloading;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Extracting;
 #[derive(Component)]
 struct Executing;
@@ -212,20 +229,27 @@ struct Executables;
 #[derive(Component)]
 struct ArtifactReceipt;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct ArtifactWritten;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Activating(Entity);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct RetriedRestore;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Ready;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Configuring;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Publishing;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct AgentWriting;
 
 #[derive(Component)]

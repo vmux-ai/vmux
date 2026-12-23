@@ -220,6 +220,7 @@ pub(super) struct AgentCredential {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct CredentialScan(bevy_tasks::Task<AgentCredential>);
 
 fn capture(

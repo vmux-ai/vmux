@@ -84,6 +84,7 @@ impl SessionHistory<'_, '_> {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct NativeBatch {
     pub(super) file: Option<(Option<Entity>, FileHistory)>,
     pub(super) before: Option<crate::history::Boundary>,

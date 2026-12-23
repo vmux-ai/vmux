@@ -27,6 +27,7 @@ impl bevy_app::prelude::Plugin for RefreshPlugin {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct RefreshTask(
     pub(super) Task<Result<Option<HashMap<String, ArchiveState>>, String>>,
 );

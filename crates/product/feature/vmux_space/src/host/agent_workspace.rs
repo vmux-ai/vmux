@@ -95,6 +95,7 @@ impl Plugin for AgentWorkspaceRequestPlugin {
 struct WorkspaceOperation;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct WaitingCheckout {
     checkout: Entity,
     tab: Entity,
@@ -104,6 +105,7 @@ struct WaitingCheckout {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct PendingDirectory {
     agent: Entity,
     tab: Entity,
@@ -113,6 +115,7 @@ struct PendingDirectory {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct WaitingRebind {
     request_id: AgentRequestId,
     session: Entity,
@@ -125,24 +128,30 @@ struct WaitingRebind {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct ObservedRebind {
     directory: PathBuf,
     error: Option<String>,
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct ReturnRebind;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct ReturningRebind;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct PlainReply;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct AppliedCheckout;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct WorkspaceFailure(String);
 
 #[derive(Component)]
@@ -181,6 +190,7 @@ struct BranchIntent {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct WorkspaceResult(AgentCommandResult);
 
 #[derive(bevy_ecs::system::SystemParam)]

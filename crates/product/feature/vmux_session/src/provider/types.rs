@@ -144,6 +144,7 @@ pub struct Import {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct Opened;
 
 #[derive(Message, Event)]

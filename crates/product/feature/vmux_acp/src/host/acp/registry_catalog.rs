@@ -64,15 +64,20 @@ pub(in crate::host::acp) struct Source {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Downloading;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Reading;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Writing;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Received(Option<Vec<u8>>);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Restart;
 
 fn restart(requests: Query<Entity, With<Restart>>, mut commands: Commands) {

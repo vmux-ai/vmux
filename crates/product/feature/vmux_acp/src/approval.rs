@@ -152,9 +152,11 @@ pub(crate) struct Binding {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Pending(Entity);
 
 #[derive(Component, Clone, Copy)]
+#[component(storage = "SparseSet")]
 pub struct ScopeRequest {
     pub file: Entity,
     pub session: Entity,

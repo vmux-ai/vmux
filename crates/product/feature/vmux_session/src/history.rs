@@ -42,6 +42,7 @@ pub struct Read {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct Applied;
 
 #[derive(Component, Clone, Debug)]

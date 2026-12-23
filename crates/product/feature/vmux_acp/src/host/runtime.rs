@@ -339,6 +339,7 @@ fn session(
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct CliContextSent;
 
 fn session_title(
@@ -363,6 +364,7 @@ fn session_title(
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct PreferencesBlocked {
     file: Entity,
     error: String,

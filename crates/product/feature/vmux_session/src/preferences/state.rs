@@ -44,6 +44,7 @@ pub(crate) struct File {
 pub(crate) struct FilePath(pub(crate) PathBuf);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct Ready;
 
 #[derive(Component)]
@@ -62,6 +63,7 @@ pub(super) struct Choice;
 pub(super) struct OptionId(pub(super) String);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct Described;
 
 #[derive(Component)]

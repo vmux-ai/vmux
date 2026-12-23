@@ -235,15 +235,18 @@ struct AcpCancelInput(mpsc::UnboundedSender<()>);
 struct AcpCloseInput(mpsc::UnboundedSender<()>);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct AcpStartupReady;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct AcpStartupFailed;
 
 #[derive(Component)]
 struct AcpSessionAgent(String);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct AcpSessionClosing;
 
 fn retire_stale(

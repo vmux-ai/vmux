@@ -163,6 +163,7 @@ fn retry_rebind(
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct ValidatedRebind;
 
 type FailedRebindRequests<'w, 's> = Query<

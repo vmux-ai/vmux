@@ -128,4 +128,5 @@ pub struct ChatResumeProjection(pub ChatResumeState);
 pub struct ChatBranchesProjection(pub ChatBranchesState);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct ChatSynced;

@@ -79,6 +79,7 @@ impl Plugin for AgentProjectionPlugin {
 pub const USER_CHOICE_REQUESTED: &str = "User choice requested. Stop this turn and wait. vmux will resume this same conversation with the selected option.";
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct PendingAgentChoice {
     pub session_entity: Entity,
     pub question: String,
@@ -86,6 +87,7 @@ pub struct PendingAgentChoice {
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct ResumeAgentChoice;
 
 #[derive(SystemParam)]

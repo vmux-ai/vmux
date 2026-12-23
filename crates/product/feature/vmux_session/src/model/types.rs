@@ -15,11 +15,13 @@ use vmux_ecs::{Cwd, Description};
 pub struct Session;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
+#[component(storage = "SparseSet")]
 #[reflect(Component)]
 #[type_path = "vmux_session"]
 pub struct SetupPending;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct SessionDuplicate(pub Entity);
 
 #[derive(Component, Default, Reflect)]

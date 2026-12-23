@@ -62,6 +62,7 @@ fn read(mut files: Query<(Entity, &mut File)>, mut commands: Commands) {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct ScopeDispatched;
 
 fn scope(

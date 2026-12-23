@@ -32,6 +32,7 @@ impl Plugin for SetupPlugin {
 }
 
 #[derive(bevy_ecs::prelude::Component)]
+#[component(storage = "SparseSet")]
 struct OfflineBlocked;
 
 #[derive(SystemParam)]

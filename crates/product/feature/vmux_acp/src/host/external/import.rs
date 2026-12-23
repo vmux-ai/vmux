@@ -175,9 +175,11 @@ fn open(
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct ProviderResumePending;
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub(super) struct ProviderResumeStatus {
     pub(super) failed: bool,
 }

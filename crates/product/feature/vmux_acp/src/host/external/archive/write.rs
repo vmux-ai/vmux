@@ -33,12 +33,15 @@ impl bevy_app::prelude::Plugin for WritePlugin {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct WriteTask(pub(super) Task<Result<ArchiveState, codex::ArchiveFailure>>);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Retired;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct NativeDrained;
 
 #[derive(Component, Default)]

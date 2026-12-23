@@ -25,6 +25,7 @@ impl bevy_app::prelude::Plugin for ArchivePlugin {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct RefreshRequested;
 
 #[derive(bevy_ecs::system::SystemParam)]

@@ -42,6 +42,7 @@ impl Plugin for WorkspaceCheckoutPlugin {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct ReadyActivation;
 
 fn submit_create(

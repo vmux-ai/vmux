@@ -19,6 +19,7 @@ impl AcpFileTouch {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct AcpFinalizedFileTouch;
 
 #[derive(SystemParam)]

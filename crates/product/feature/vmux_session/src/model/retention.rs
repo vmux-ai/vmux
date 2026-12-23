@@ -43,6 +43,7 @@ impl Plugin for RetentionPlugin {
 struct ArchiveSequence(u64);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct ArchiveWritePending {
     revision: u64,
     in_flight: u64,

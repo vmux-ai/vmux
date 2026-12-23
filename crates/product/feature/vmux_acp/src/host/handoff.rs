@@ -38,6 +38,7 @@ impl Plugin for HandoffPlugin {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct PendingHandoff {
     pub context: String,
     pub sent: bool,
@@ -164,6 +165,7 @@ struct HandoffLoads(Vec<Entity>);
 struct SaveHandoff;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct HandoffSaved;
 
 fn clear_saved_on_session_id_remove(trigger: On<Remove<AcpSessionId>>, mut commands: Commands) {

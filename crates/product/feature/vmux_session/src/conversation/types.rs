@@ -312,6 +312,7 @@ pub(super) struct ImportedEvent;
 pub(super) struct OperationEvent;
 
 #[derive(Component, Clone, Copy, Debug, Default, Eq, PartialEq, Reflect)]
+#[component(storage = "SparseSet")]
 #[reflect(Component)]
 #[type_path = "vmux_session"]
 pub(crate) struct Retired;
@@ -364,6 +365,7 @@ pub(super) struct NativeReceived {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct Reconciliation {
     pub(super) index: EventIndex,
 }

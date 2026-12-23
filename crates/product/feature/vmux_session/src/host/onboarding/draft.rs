@@ -65,6 +65,7 @@ impl Default for Draft {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct Entered;
 
 impl From<StoredOnboarding> for Draft {

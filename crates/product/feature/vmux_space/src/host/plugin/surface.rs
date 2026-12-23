@@ -44,12 +44,15 @@ impl Plugin for SpaceSurfacePlugin {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct SpacesListSent;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct SpaceForm(pub(super) SpaceFormState);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct OpenSpaceForm;
 
 fn reset_sent(

@@ -46,6 +46,7 @@ impl Plugin for TidyPlugin {
 pub struct TidySet;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct PendingTidy {
     closable: Vec<Entity>,
 }

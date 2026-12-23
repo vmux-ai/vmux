@@ -56,6 +56,7 @@ impl Plugin for AttentionPlugin {
 pub(super) struct TurnEndedSet;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct LastAttentionNotified(f64);
 
 impl LastAttentionNotified {
@@ -63,6 +64,7 @@ impl LastAttentionNotified {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct PreviouslyFocusedStack;
 
 fn bell(

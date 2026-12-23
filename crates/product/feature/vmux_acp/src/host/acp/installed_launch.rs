@@ -41,12 +41,16 @@ pub(in crate::host) struct Request {
 pub(in crate::host) struct Completed(pub(in crate::host) Result<AcpLaunch, String>);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Prepared;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Writing;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Written;
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Environment;
 
 #[derive(Clone)]

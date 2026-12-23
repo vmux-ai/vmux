@@ -26,6 +26,7 @@ impl Plugin for ContinuationPlugin {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 struct PendingAgentContinuation(String);
 
 fn queue_continuations(
