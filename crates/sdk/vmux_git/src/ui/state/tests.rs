@@ -72,7 +72,68 @@ impl DiffPreview {
             let _ = std::pin::pin!(self.dom.wait_for_work()).poll(&mut context);
             self.dom.render_immediate_to_vec();
         }
-        dioxus_ssr::render(&self.dom)
+        collect_dom_text(&self.dom)
+    }
+}
+
+fn collect_dom_text(dom: &VirtualDom) -> String {
+    let mut out = String::new();
+    if let Some(scope) = dom.get_scope(ScopeId::ROOT) {
+        visit_dom_vnode(dom, scope.root_node(), &mut out);
+    }
+    out
+}
+
+fn visit_dom_vnode(dom: &VirtualDom, node: &dioxus::core::VNode, out: &mut String) {
+    for root in node.template.roots {
+        visit_template_node(root, out);
+    }
+    for attrs in &node.dynamic_attrs {
+        for attr in attrs.iter() {
+            match &attr.value {
+                dioxus::core::AttributeValue::Text(value) => {
+                    let _ = std::fmt::Write::write_fmt(out, format_args!(" {}={value}", attr.name));
+                }
+                dioxus::core::AttributeValue::Int(value) => {
+                    let _ = std::fmt::Write::write_fmt(out, format_args!(" {}={value}", attr.name));
+                }
+                dioxus::core::AttributeValue::Float(value) => {
+                    let _ = std::fmt::Write::write_fmt(out, format_args!(" {}={value}", attr.name));
+                }
+                dioxus::core::AttributeValue::Bool(value) => {
+                    let _ = std::fmt::Write::write_fmt(out, format_args!(" {}={value}", attr.name));
+                }
+                _ => {}
+            }
+        }
+    }
+    for (index, dynamic) in node.dynamic_nodes.iter().enumerate() {
+        match dynamic {
+            dioxus::core::DynamicNode::Text(text) => out.push_str(&text.value),
+            dioxus::core::DynamicNode::Component(component) => {
+                if let Some(scope) = component.mounted_scope(index, node, dom) {
+                    visit_dom_vnode(dom, scope.root_node(), out);
+                }
+            }
+            dioxus::core::DynamicNode::Fragment(children) => {
+                for child in children {
+                    visit_dom_vnode(dom, child, out);
+                }
+            }
+            dioxus::core::DynamicNode::Placeholder(_) => {}
+        }
+    }
+}
+
+fn visit_template_node(node: &dioxus::core::TemplateNode, out: &mut String) {
+    match node {
+        dioxus::core::TemplateNode::Text { text } => out.push_str(text),
+        dioxus::core::TemplateNode::Element { children, .. } => {
+            for child in *children {
+                visit_template_node(child, out);
+            }
+        }
+        _ => {}
     }
 }
 

@@ -13,25 +13,32 @@ categories = ["development-tools", "gui"]
 default = ["host", "desktop"]
 host = [
     "vmux_ecs/headless-host",
-    "vmux_ecs/ui",
-    "vmux_ui/syntaxes",
     "dep:bevy_app",
     "dep:bevy_tasks",
     "dep:similar",
-    "dep:syntect",
     "dep:tempfile",
     "dep:tracing",
 ]
-tui = [
+syntaxes = [
+    "dep:syntect",
+    "dep:vmux_ui",
+    "vmux_ui/syntaxes",
+]
+ui = [
     "host",
+    "syntaxes",
+    "vmux_ecs/ui",
     "dep:dioxus",
+    "dep:vmux_ui",
+]
+tui = [
+    "ui",
     "dep:vmux_tui_dom",
 ]
 desktop = [
-    "host",
+    "ui",
     "vmux_feature/page-binding",
     "vmux_ecs/host",
-    "dep:dioxus",
     "dep:vmux_page",
     "dep:vmux_window",
 ]
@@ -61,7 +68,7 @@ vmux_job = { version = "=0.0.35", path = "../vmux_job" }
 vmux_page = { version = "=0.0.35", path = "../vmux_page", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 vmux_tui_dom = { version = "=0.0.35", path = "../vmux_tui_dom", optional = true }
-vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false }
+vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, optional = true }
 vmux_window = { version = "=0.0.35", path = "../vmux_window", features = ["dialog"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
@@ -72,5 +79,4 @@ workspace = true
 
 [dev-dependencies]
 bevy_tasks = { workspace = true }
-dioxus-ssr = "0.7.9"
 vmux_test = { version = "=0.0.35", path = "../vmux_test" }

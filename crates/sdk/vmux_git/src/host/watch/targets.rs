@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+#[cfg(any(feature = "ui", test))]
 use bevy_ecs::prelude::Entity;
 use vmux_path::PathIdentity;
 
@@ -200,17 +201,20 @@ pub(super) struct GitWatchRelevanceBatch(HashMap<PathBuf, GitWatchRelevanceRoot>
 #[derive(Clone, Default)]
 struct GitWatchRelevanceRoot {
     changed: HashSet<PathBuf>,
+    #[cfg(any(feature = "ui", test))]
     entities: HashSet<Entity>,
     repo_info: HashSet<PathBuf>,
 }
 
 #[derive(Clone, Default)]
 pub(super) struct GitWatchRelevanceOutput {
+    #[cfg(any(feature = "ui", test))]
     pub(super) entities: HashMap<Entity, HashSet<PathBuf>>,
     pub(super) repo_info: HashSet<PathBuf>,
 }
 
 impl GitWatchRelevanceBatch {
+    #[cfg(any(feature = "ui", test))]
     pub(super) fn add_entity(
         &mut self,
         entity: Entity,
@@ -267,6 +271,7 @@ impl GitWatchRelevanceBatch {
             {
                 continue;
             }
+            #[cfg(any(feature = "ui", test))]
             for entity in candidates.entities {
                 output
                     .entities
@@ -281,6 +286,7 @@ impl GitWatchRelevanceBatch {
 
     pub(super) fn all(&self) -> GitWatchRelevanceOutput {
         let mut output = GitWatchRelevanceOutput::default();
+        #[cfg(any(feature = "ui", test))]
         for (root, candidates) in &self.0 {
             for entity in &candidates.entities {
                 output
@@ -289,6 +295,12 @@ impl GitWatchRelevanceBatch {
                     .or_default()
                     .insert(root.clone());
             }
+            output
+                .repo_info
+                .extend(candidates.repo_info.iter().cloned());
+        }
+        #[cfg(not(any(feature = "ui", test)))]
+        for candidates in self.0.values() {
             output
                 .repo_info
                 .extend(candidates.repo_info.iter().cloned());

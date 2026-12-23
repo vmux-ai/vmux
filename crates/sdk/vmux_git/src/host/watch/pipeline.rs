@@ -1,24 +1,36 @@
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+#[cfg(feature = "ui")]
+use std::path::Path;
+use std::path::PathBuf;
+#[cfg(feature = "ui")]
 use std::time::Instant;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+#[cfg(feature = "ui")]
 use bevy_ecs::system::SystemParam;
+#[cfg(feature = "ui")]
 use vmux_ecs::PagePresented;
 use vmux_ecs::time::Deadline;
 use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchSet, WatchMode};
 
+#[cfg(feature = "ui")]
 use super::super::job::RepositoryJob;
+#[cfg(feature = "ui")]
 use super::super::job_runner::GitJob;
+#[cfg(feature = "ui")]
 use super::super::read::RepositoryRequestIdentity;
 use super::super::runtime::{GitRuntime, GitTask};
+#[cfg(feature = "ui")]
 use super::super::state::{GitRepositoryLoadRevision, GitState, GitStates};
+#[cfg(feature = "ui")]
 use super::super::status::{FileGit, FileGitStates};
+#[cfg(feature = "ui")]
+use super::GitSubscriptionKind;
 use super::deadline::{SubscriptionDeadline, SubscriptionRetryDeadline};
 use super::info::RepoInfoCache;
 use super::targets::{GitWatchKind, GitWatchRelevanceBatch, GitWatchRelevanceOutput};
-use super::{GitSubscriptionKind, GitWatch, GitWatchOwners, WatchPhaseSet};
+use super::{GitWatch, GitWatchOwners, WatchPhaseSet};
 
 pub(super) struct WatchPipelinePlugin;
 
@@ -29,11 +41,25 @@ impl Plugin for WatchPipelinePlugin {
             reconcile_targets
                 .after(FileWatchSet::Receive)
                 .before(FileWatchSet::Reconcile),
-        )
-        .add_systems(
+        );
+        #[cfg(feature = "ui")]
+        app.add_systems(
             Update,
             (
                 sync_page_subscriptions.run_if(page_subscriptions_changed),
+                sync_retry_deadline,
+                forward_events,
+                drain,
+                start_relevance_tasks,
+                poll_relevance_tasks,
+            )
+                .chain()
+                .in_set(WatchPhaseSet::Events),
+        );
+        #[cfg(not(feature = "ui"))]
+        app.add_systems(
+            Update,
+            (
                 sync_retry_deadline,
                 forward_events,
                 drain,
@@ -58,6 +84,7 @@ struct GitWatchRelevanceTask {
     task: GitTask<GitWatchRelevanceOutput>,
 }
 
+#[cfg(feature = "ui")]
 #[derive(SystemParam)]
 struct GitWatchRefreshes<'w, 's> {
     states: GitStates<'w, 's>,
@@ -65,18 +92,18 @@ struct GitWatchRefreshes<'w, 's> {
     presented: Query<'w, 's, (), With<PagePresented>>,
     transitioning: Query<'w, 's, (), With<vmux_ecs::PageTransition>>,
     wake: Option<Res<'w, vmux_ecs::JobWake>>,
-    commands: Commands<'w, 's>,
 }
 
+#[cfg(feature = "ui")]
 impl GitWatchRefreshes<'_, '_> {
     fn active(&self, entity: Entity) -> bool {
         self.presented.contains(entity) || self.transitioning.contains(entity)
     }
 
-    fn request(&mut self, entity: Entity, refresh_catalogs: bool) {
+    fn request(&mut self, entity: Entity, refresh_catalogs: bool, commands: &mut Commands) {
         if self.states.contains(entity) {
             if let Some((path, revision)) = self.states.mark_changed(entity) {
-                self.commands.spawn((
+                commands.spawn((
                     GitJob::new(entity),
                     RepositoryRequestIdentity::capture(Path::new(&path)),
                     RepositoryJob {
@@ -90,16 +117,18 @@ impl GitWatchRefreshes<'_, '_> {
             .files
             .schedule_changed(entity, self.wake.as_deref().map(|wake| wake.0.clone()))
         {
-            self.commands.entity(entity).insert(refresh);
+            commands.entity(entity).insert(refresh);
         }
     }
 }
 
+#[cfg(feature = "ui")]
 #[derive(SystemParam)]
 struct WatchRuntime<'w> {
     watch: Option<NonSendMut<'w, GitWatch>>,
 }
 
+#[cfg(feature = "ui")]
 type SubscriptionPages<'w, 's> = Query<
     'w,
     's,
@@ -112,6 +141,7 @@ type SubscriptionPages<'w, 's> = Query<
     ),
 >;
 
+#[cfg(feature = "ui")]
 fn page_subscriptions_changed(
     presented: Query<(), Added<PagePresented>>,
     transitions: Query<(), Added<vmux_ecs::PageTransition>>,
@@ -128,6 +158,7 @@ fn page_subscriptions_changed(
         || watch.is_some_and(|watch| watch.retry_due(Instant::now()))
 }
 
+#[cfg(feature = "ui")]
 fn sync_page_subscriptions(
     mut repo_info: Option<Single<&mut RepoInfoCache>>,
     runtime: WatchRuntime,
@@ -316,7 +347,8 @@ fn forward_events(mut events: MessageReader<FileWatchEvent>, watch: Option<NonSe
 fn drain(
     watch: Option<NonSendMut<GitWatch>>,
     mut repo_info: Single<&mut RepoInfoCache>,
-    mut refreshes: GitWatchRefreshes,
+    #[cfg(feature = "ui")] mut refreshes: GitWatchRefreshes,
+    mut commands: Commands,
 ) {
     let Some(watch) = watch else {
         return;
@@ -339,6 +371,7 @@ fn drain(
     }
     let owners = if overflow {
         GitWatchOwners {
+            #[cfg(any(feature = "ui", test))]
             entities: watch.subscriptions.keys().copied().collect(),
             repo_info: watch.repo_info_subscriptions.keys().cloned().collect(),
         }
@@ -346,6 +379,7 @@ fn drain(
         watch.matching_owners(&changed)
     };
     let mut relevance = GitWatchRelevanceBatch::default();
+    #[cfg(feature = "ui")]
     for entity in owners.entities {
         if !refreshes.active(entity) {
             continue;
@@ -362,7 +396,7 @@ fn drain(
                     .targets
                     .iter()
                     .any(|target| changed.iter().any(|path| target.branches_changed(path)));
-            refreshes.request(entity, refresh_catalogs);
+            refreshes.request(entity, refresh_catalogs, &mut commands);
         } else {
             relevance.add_entity(entity, &subscription.targets, &changed);
         }
@@ -386,9 +420,7 @@ fn drain(
         }
     }
     if !relevance.is_empty() {
-        refreshes
-            .commands
-            .spawn(PendingGitWatchRelevance(relevance));
+        commands.spawn(PendingGitWatchRelevance(relevance));
     }
 }
 
@@ -417,7 +449,8 @@ fn poll_relevance_tasks(
     mut tasks: Query<(Entity, &mut GitWatchRelevanceTask)>,
     watch: Option<NonSend<GitWatch>>,
     mut repo_info: Single<&mut RepoInfoCache>,
-    mut refreshes: GitWatchRefreshes,
+    #[cfg(feature = "ui")] mut refreshes: GitWatchRefreshes,
+    mut commands: Commands,
 ) {
     let Some(watch) = watch else {
         return;
@@ -426,8 +459,9 @@ fn poll_relevance_tasks(
         let Some(output) = task.task.poll() else {
             continue;
         };
-        refreshes.commands.entity(task_entity).despawn();
+        commands.entity(task_entity).despawn();
         let output = output.unwrap_or_else(|_| task.fallback.clone());
+        #[cfg(feature = "ui")]
         for (entity, roots) in output.entities {
             let current = refreshes.active(entity)
                 && watch
@@ -439,7 +473,7 @@ fn poll_relevance_tasks(
                         })
                     });
             if current {
-                refreshes.request(entity, false);
+                refreshes.request(entity, false, &mut commands);
             }
         }
         let repo_info = repo_info.bypass_change_detection();
@@ -451,5 +485,5 @@ fn poll_relevance_tasks(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "ui"))]
 mod tests;
