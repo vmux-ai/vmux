@@ -82,11 +82,16 @@ fn restore_ownership_rejects_cycles_and_missing_owners_but_allows_runtime_roots(
             },
         ],
     };
-    assert!(RestoreValidatorOps(validator).validate(&snapshot).is_ok());
+    let registry = TypeRegistry::default();
+    assert!(
+        RestoreValidatorOps(validator)
+            .validate(&snapshot, &registry)
+            .is_ok()
+    );
     snapshot.entities[1].components = vec![Box::new(ChildOf(runtime))];
     assert!(
         RestoreValidatorOps(validator)
-            .validate(&snapshot)
+            .validate(&snapshot, &registry)
             .unwrap_err()
             .to_string()
             .contains("missing owner")
@@ -95,11 +100,52 @@ fn restore_ownership_rejects_cycles_and_missing_owners_but_allows_runtime_roots(
     snapshot.entities[0].components = vec![Box::new(Root), Box::new(ChildOf(child))];
     assert!(
         RestoreValidatorOps(validator)
-            .validate(&snapshot)
+            .validate(&snapshot, &registry)
             .unwrap_err()
             .to_string()
             .contains("ownership cycle")
     );
+}
+
+#[derive(Component, Reflect, PartialEq, Eq, Hash)]
+struct UniqueKey(String);
+
+#[test]
+fn restore_unique_validator_rejects_duplicates_and_malformed_dynamic_values() {
+    let mut registry = TypeRegistry::default();
+    registry.register::<UniqueKey>();
+    let validator = RestoreValidator::unique::<UniqueKey>("UniqueKey");
+    let duplicate_snapshot = DynamicWorld {
+        resources: Vec::new(),
+        entities: vec![
+            DynamicEntity {
+                entity: Entity::from_bits(1),
+                components: vec![Box::new(UniqueKey("a".into()))],
+            },
+            DynamicEntity {
+                entity: Entity::from_bits(2),
+                components: vec![Box::new(UniqueKey("a".into()))],
+            },
+        ],
+    };
+    assert!(matches!(
+        RestoreValidatorOps(validator).validate(&duplicate_snapshot, &registry),
+        Err(RestoreValidationError::DuplicateComponent(_))
+    ));
+
+    let mut malformed = bevy_reflect::tuple_struct::DynamicTupleStruct::default();
+    malformed.set_represented_type(Some(<UniqueKey as bevy_reflect::Typed>::type_info()));
+    let malformed_snapshot = DynamicWorld {
+        resources: Vec::new(),
+        entities: vec![DynamicEntity {
+            entity: Entity::from_bits(3),
+            components: vec![Box::new(malformed)],
+        }],
+    };
+    assert!(matches!(
+        RestoreValidatorOps(validator).validate(&malformed_snapshot, &registry),
+        Err(RestoreValidationError::InvalidComponent { .. })
+    ));
 }
 
 #[derive(Resource, Default)]

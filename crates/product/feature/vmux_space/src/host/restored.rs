@@ -223,7 +223,7 @@ mod tests {
             RestoreValidatorOps(WorkspaceRestoreValidator::ownership::<
                 vmux_layout::space::Space,
             >())
-            .validate(&recovered)
+            .validate(&recovered, &vmux_ecs::store::TypeRegistry::default())
             .is_err()
         );
     }
@@ -271,7 +271,7 @@ mod tests {
             RestoreValidatorOps(WorkspaceRestoreValidator::ownership::<
                 vmux_layout::space::Space,
             >())
-            .validate(&recovered)
+            .validate(&recovered, &vmux_ecs::store::TypeRegistry::default())
             .is_ok()
         );
         let saved = recovered
@@ -327,7 +327,7 @@ mod tests {
             RestoreValidatorOps(WorkspaceRestoreValidator::ownership::<
                 vmux_layout::space::Space,
             >())
-            .validate(&recovered)
+            .validate(&recovered, &vmux_ecs::store::TypeRegistry::default())
             .is_err()
         );
     }

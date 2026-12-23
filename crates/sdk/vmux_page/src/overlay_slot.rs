@@ -76,4 +76,8 @@ impl Plugin for LayoutOverlayPlugin {
                 .spawn(RegisteredLayoutOverlay { id: self.id });
         }
     }
+
+    fn is_unique(&self) -> bool {
+        false
+    }
 }

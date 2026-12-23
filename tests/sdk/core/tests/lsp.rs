@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicI64};
 use std::sync::{Arc, Mutex};
 
 use bevy_app::App;
@@ -8,50 +9,18 @@ use vmux_app::VmuxEcsPlugin;
 use vmux_app::lsp::LspPlugin;
 use vmux_app::lsp::{
     ChangeDocument, CloseDocument, Diagnostics, DiagnosticsSender, DocumentBinding, LaunchServer,
-    Lookup, OpenDocument, ReceivedDiagnostics, Response, RestartServer, Root, Server,
-    ServerCompleted, ServerFailure, ServerKey, StartServer, StopServer, Stopped, Transport,
-    TransportIo, WireReply,
+    Lookup, OpenDocument, PendingReplies, ReceivedDiagnostics, Response, RestartServer, Root,
+    Server, ServerCompleted, ServerFailure, ServerKey, StartServer, StopServer, Stopped, Transport,
+    TransportHandle,
 };
 use vmux_ecs::{Cwd, OperationState};
-
-struct MemoryTransport {
-    replies: Arc<Mutex<Option<crossbeam_channel::Sender<Value>>>>,
-    canceled: Arc<Mutex<Vec<i64>>>,
-    capabilities: lsp_types::ServerCapabilities,
-    calls: Arc<Mutex<Vec<(String, Value)>>>,
-}
-
-impl TransportIo for MemoryTransport {
-    fn request(&self, method: &str, params: Value) -> WireReply {
-        assert_eq!(method, "textDocument/definition");
-        assert_eq!(params["textDocument"]["uri"], "file:///shared.rs");
-        let (sender, receiver) = crossbeam_channel::bounded(1);
-        *self.replies.lock().unwrap() = Some(sender);
-        WireReply::new(1, receiver)
-    }
-
-    fn notify(&self, method: &str, params: Value) {
-        self.calls.lock().unwrap().push((method.into(), params));
-    }
-
-    fn cancel(&self, id: i64) {
-        self.canceled.lock().unwrap().push(id);
-    }
-
-    fn capabilities(&self) -> &lsp_types::ServerCapabilities {
-        &self.capabilities
-    }
-
-    fn exited(&self) -> bool {
-        false
-    }
-}
 
 struct LanguageWorkspace {
     root: Entity,
     server: Entity,
     owner: Entity,
-    replies: Arc<Mutex<Option<crossbeam_channel::Sender<Value>>>>,
+    replies: PendingReplies,
+    outgoing: crossbeam_channel::Receiver<Value>,
     canceled: Arc<Mutex<Vec<i64>>>,
     calls: Arc<Mutex<Vec<(String, Value)>>>,
     diagnostics: DiagnosticsSender,
@@ -59,7 +28,8 @@ struct LanguageWorkspace {
 
 impl LanguageWorkspace {
     fn attach(app: &mut App, directory: &str) -> Self {
-        let replies = Arc::new(Mutex::new(None));
+        let replies: PendingReplies = Default::default();
+        let (outgoing_tx, outgoing) = crossbeam_channel::unbounded();
         let canceled = Arc::new(Mutex::new(Vec::new()));
         let calls = Arc::new(Mutex::new(Vec::new()));
         let root = app
@@ -70,15 +40,17 @@ impl LanguageWorkspace {
                 Name::new(directory.to_string()),
             ))
             .id();
-        let transport = MemoryTransport {
-            replies: replies.clone(),
-            canceled: canceled.clone(),
-            calls: calls.clone(),
-            capabilities: lsp_types::ServerCapabilities {
+        let handle = TransportHandle::new(
+            outgoing_tx,
+            replies.clone(),
+            Arc::new(AtomicI64::new(1)),
+            lsp_types::ServerCapabilities {
                 definition_provider: Some(lsp_types::OneOf::Left(true)),
                 ..Default::default()
             },
-        };
+            Arc::new(AtomicBool::new(false)),
+            Some(Arc::new(outgoing.clone())),
+        );
         let server = app
             .world_mut()
             .spawn((
@@ -99,7 +71,7 @@ impl LanguageWorkspace {
         assert_eq!(launch.server, server);
         app.world_mut()
             .entity_mut(launch.operation)
-            .insert(ServerCompleted::new(launch, Ok(Transport::new(transport))));
+            .insert(ServerCompleted::new(launch, Ok(Transport::new(handle))));
         app.update();
         let (diagnostics, inbox) = DiagnosticsSender::channel();
         app.world_mut()
@@ -118,14 +90,38 @@ impl LanguageWorkspace {
             })
             .id();
         app.update();
-        Self {
+        let workspace = Self {
             root,
             server,
             owner,
             replies,
+            outgoing,
             canceled,
             calls,
             diagnostics,
+        };
+        workspace.drain_outgoing();
+        workspace
+    }
+
+    fn drain_outgoing(&self) {
+        while let Ok(message) = self.outgoing.try_recv() {
+            let Some(method) = message.get("method").and_then(Value::as_str) else {
+                continue;
+            };
+            if message.get("id").is_some() {
+                assert_eq!(method, "textDocument/definition");
+                assert_eq!(message["params"]["textDocument"]["uri"], "file:///shared.rs");
+            } else if method == "$/cancelRequest" {
+                if let Some(id) = message["params"]["id"].as_i64() {
+                    self.canceled.lock().unwrap().push(id);
+                }
+            } else {
+                self.calls
+                    .lock()
+                    .unwrap()
+                    .push((method.into(), message["params"].clone()));
+            }
         }
     }
 
@@ -154,17 +150,17 @@ impl LanguageWorkspace {
                 serde_json::json!({ "textDocument": { "uri": "file:///shared.rs" } }),
             )
             .unwrap();
+        self.drain_outgoing();
         app.world_mut().spawn(request.bundle()).id()
     }
 
     fn complete(&self, response: Value) {
-        self.replies
-            .lock()
-            .unwrap()
-            .take()
-            .unwrap()
-            .send(response)
-            .unwrap();
+        let sender = {
+            let mut pending = self.replies.lock().unwrap();
+            let id = *pending.keys().max().unwrap();
+            pending.remove(&id).unwrap()
+        };
+        sender.send(response).unwrap();
     }
 }
 
@@ -179,6 +175,8 @@ fn headless_language_workspaces_use_one_public_request_lifecycle() {
     app.world_mut().entity_mut(first.root).despawn();
     second.complete(serde_json::json!({ "result": { "uri": "file:///target.rs" } }));
     app.update();
+    first.drain_outgoing();
+    second.drain_outgoing();
     assert_eq!(
         app.world().get::<OperationState>(discarded),
         Some(&OperationState::Canceled)
@@ -208,6 +206,7 @@ fn stopped_and_failed_servers_restart_without_disrupting_another_workspace() {
         server: first.server,
     });
     app.update();
+    first.drain_outgoing();
     assert!(app.world().get::<Stopped>(first.server).is_some());
     assert!(app.world().get::<DocumentBinding>(first.owner).is_none());
     assert_eq!(
@@ -242,6 +241,7 @@ fn stopped_and_failed_servers_restart_without_disrupting_another_workspace() {
         ));
     second.complete(serde_json::json!({ "result": "other workspace" }));
     app.update();
+    second.drain_outgoing();
     assert_eq!(
         app.world().get::<ServerFailure>(replacement).unwrap().0,
         "transport refused"
@@ -336,6 +336,7 @@ fn public_document_and_diagnostic_lifetimes_survive_shared_close_and_refuse_reti
         path: "/shared.rs".into(),
     });
     app.update();
+    first.drain_outgoing();
     let calls = first.calls.lock().unwrap();
     assert_eq!(
         calls

@@ -102,6 +102,7 @@ struct DecodedSnapshot {
 fn decoded_snapshot(
     mut request: On<DecodedSnapshot>,
     validators: Query<&WorkspaceRestoreValidator>,
+    registry: Res<AppTypeRegistry>,
     stores: Query<(), With<AutoSave<WorkspaceStore>>>,
     mut commands: Commands,
 ) {
@@ -123,8 +124,9 @@ fn decoded_snapshot(
             return;
         }
     };
+    let registry = registry.read();
     for validator in &validators {
-        if let Err(error) = RestoreValidatorOps(*validator).validate(&snapshot) {
+        if let Err(error) = RestoreValidatorOps(*validator).validate(&snapshot, &registry) {
             commands.trigger(WorkspaceRestoreFailed {
                 store: vmux_ecs::EntityTargetOps(request.target).entity(),
                 path: request.path.clone(),

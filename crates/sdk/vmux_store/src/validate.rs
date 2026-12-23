@@ -1,12 +1,13 @@
 use std::any::TypeId;
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::hash::Hash;
+use std::hash::{Hash, Hasher};
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::AppTypeRegistry;
 use bevy_ecs::system::SystemParam;
-use bevy_reflect::{FromReflect, PartialReflect};
+use bevy_reflect::{FromReflect, PartialReflect, ReflectFromReflect, ReflectRef, TypeRegistry};
 use bevy_world_serialization::{DynamicEntity, DynamicWorld};
 
 #[derive(Clone, Copy)]
@@ -100,10 +101,16 @@ impl RestoreValidator {
 pub struct RestoreValidatorOps(pub RestoreValidator);
 
 impl RestoreValidatorOps {
-    pub fn validate(self, snapshot: &DynamicWorld) -> Result<(), RestoreValidationError> {
+    pub fn validate(
+        self,
+        snapshot: &DynamicWorld,
+        registry: &TypeRegistry,
+    ) -> Result<(), RestoreValidationError> {
         let snapshot = RestoreSnapshot(snapshot);
         match self.0.kind {
-            RestoreValidatorKind::Unique => snapshot.check_unique(self.0.type_id, self.0.type_name),
+            RestoreValidatorKind::Unique => {
+                snapshot.check_unique(self.0.type_id, self.0.type_name, registry)
+            }
             RestoreValidatorKind::Ownership => snapshot.check_ownership(self.0.type_id),
         }
     }
@@ -116,26 +123,46 @@ impl RestoreSnapshot<'_> {
         &self,
         type_id: TypeId,
         type_name: &'static str,
+        registry: &TypeRegistry,
     ) -> Result<(), RestoreValidationError> {
-        let mut seen: Vec<Box<dyn PartialReflect>> = Vec::new();
+        let from_reflect = registry.get_type_data::<ReflectFromReflect>(type_id);
+        let mut seen: HashMap<u64, Vec<Box<dyn PartialReflect>>> = HashMap::new();
         for entity in &self.0.entities {
             let Some(component) = RestoreEntity(entity).raw_component(type_id) else {
                 continue;
             };
+            let validated = match from_reflect {
+                Some(reflect) => reflect
+                    .from_reflect(component)
+                    .ok_or_else(|| RestoreValidationError::InvalidComponent {
+                        entity: entity.entity,
+                        type_name,
+                    })?
+                    .into_partial_reflect(),
+                None => component.to_dynamic().map_err(|_| {
+                    RestoreValidationError::InvalidComponent {
+                        entity: entity.entity,
+                        type_name,
+                    }
+                })?,
+            };
             let dynamic =
-                component
+                validated
                     .to_dynamic()
                     .map_err(|_| RestoreValidationError::InvalidComponent {
                         entity: entity.entity,
                         type_name,
                     })?;
-            if seen
+            let mut hasher = DefaultHasher::new();
+            RestoreEntity::hash_value(dynamic.as_ref(), &mut hasher);
+            let bucket = seen.entry(hasher.finish()).or_default();
+            if bucket
                 .iter()
                 .any(|existing| existing.reflect_partial_eq(dynamic.as_ref()) == Some(true))
             {
                 return Err(RestoreValidationError::DuplicateComponent(type_name));
             }
-            seen.push(dynamic);
+            bucket.push(dynamic);
         }
         Ok(())
     }
@@ -177,6 +204,67 @@ impl RestoreSnapshot<'_> {
 struct RestoreEntity<'a>(&'a DynamicEntity);
 
 impl<'a> RestoreEntity<'a> {
+    fn hash_value(value: &dyn PartialReflect, state: &mut DefaultHasher) {
+        if let Some(hash) = value.reflect_hash() {
+            (0u8, hash).hash(state);
+            return;
+        }
+        match value.reflect_ref() {
+            ReflectRef::Struct(item) => {
+                1u8.hash(state);
+                for (name, field) in item.iter_fields() {
+                    name.hash(state);
+                    Self::hash_value(field, state);
+                }
+            }
+            ReflectRef::TupleStruct(item) => {
+                2u8.hash(state);
+                for field in item.iter_fields() {
+                    Self::hash_value(field, state);
+                }
+            }
+            ReflectRef::Tuple(item) => {
+                3u8.hash(state);
+                for field in item.iter_fields() {
+                    Self::hash_value(field, state);
+                }
+            }
+            ReflectRef::List(item) => {
+                4u8.hash(state);
+                item.iter().for_each(|e| Self::hash_value(e, state));
+            }
+            ReflectRef::Array(item) => {
+                5u8.hash(state);
+                item.iter().for_each(|e| Self::hash_value(e, state));
+            }
+            ReflectRef::Enum(item) => {
+                (6u8, item.variant_name()).hash(state);
+                for field in item.iter_fields() {
+                    Self::hash_value(field.value(), state);
+                }
+            }
+            ReflectRef::Map(item) => {
+                let mut combined = 0u64;
+                for (key, entry) in item.iter() {
+                    let mut h = DefaultHasher::new();
+                    Self::hash_value(key, &mut h);
+                    Self::hash_value(entry, &mut h);
+                    combined ^= h.finish();
+                }
+                (7u8, combined).hash(state);
+            }
+            ReflectRef::Set(item) => {
+                let mut combined = 0u64;
+                for entry in item.iter() {
+                    let mut h = DefaultHasher::new();
+                    Self::hash_value(entry, &mut h);
+                    combined ^= h.finish();
+                }
+                (8u8, combined).hash(state);
+            }
+            ReflectRef::Opaque(item) => (9u8, format!("{item:?}")).hash(state),
+        }
+    }
     fn contains_id(&self, type_id: TypeId) -> bool {
         self.0.components.iter().any(|component| {
             component

@@ -26,7 +26,9 @@ pub enum PageHostMode {
 pub(super) struct BackendMode(pub(super) bool);
 
 #[derive(Resource, Default)]
-pub(super) struct RegisteredPermissions(pub(super) HashSet<usize>);
+pub(super) struct RegisteredPermissions(
+    pub(super) HashSet<(&'static str, &'static str, bool, &'static [&'static str])>,
+);
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 #[require(
@@ -66,14 +68,14 @@ impl Command for AttachHostedPage {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        if !world.contains_non_send::<crate::PageCatalog>() {
-            world.init_non_send::<crate::PageCatalog>();
-        }
-        world
-            .non_send_mut::<crate::PageCatalog>()
-            .register_hosted(self.entity, self.page);
         if let Ok(mut entity) = world.get_entity_mut(self.entity) {
             entity.insert(HostedPage::new(self.page));
+            if !world.contains_non_send::<crate::PageCatalog>() {
+                world.init_non_send::<crate::PageCatalog>();
+            }
+            world
+                .non_send_mut::<crate::PageCatalog>()
+                .register_hosted(self.entity, self.page);
         }
     }
 }

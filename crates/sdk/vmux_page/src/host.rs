@@ -1,10 +1,10 @@
 use bevy_app::{App, Plugin, PostUpdate, PreUpdate, Update};
-use bevy_ecs::prelude::{
-    Changed, ChildOf, Commands, Entity, Has, IntoScheduleConfigs, MessageWriter, Query, Res,
-    ResMut, With, Without,
-};
 #[cfg(native_host)]
-use bevy_ecs::prelude::{NonSend, NonSendMut};
+use bevy_ecs::prelude::NonSend;
+use bevy_ecs::prelude::{
+    Changed, ChildOf, Commands, Entity, EntityEvent, Has, IntoScheduleConfigs, MessageWriter,
+    NonSendMut, On, Query, Remove, Res, ResMut, With, Without,
+};
 use vmux_api::UiEventPermissions;
 #[cfg(native_host)]
 use vmux_ecs::UiPageReady;
@@ -48,6 +48,7 @@ impl Plugin for PageHostPlugin {
         app.insert_resource(BackendMode(native_enabled))
             .init_resource::<RegisteredPermissions>()
             .init_non_send::<crate::PageCatalog>()
+            .add_observer(on_hosted_page_removed)
             .add_plugins(PageHostInteractionPlugin)
             .configure_sets(PreUpdate, PageHostSet::Drain)
             .configure_sets(Update, PageHostSet::Manage)
@@ -109,7 +110,12 @@ fn sync_permissions(
     mut commands: Commands,
 ) {
     for hosted in &pages {
-        let key = hosted.url.as_ptr() as usize;
+        let key = (
+            hosted.url,
+            hosted.document_url,
+            hosted.owns_subtree,
+            hosted.permissions,
+        );
         if !registered.0.insert(key) {
             continue;
         }
@@ -126,6 +132,13 @@ fn sync_permissions(
             });
         }
     }
+}
+
+fn on_hosted_page_removed(
+    trigger: On<Remove<HostedPage>>,
+    mut catalog: NonSendMut<crate::PageCatalog>,
+) {
+    catalog.remove_hosted(trigger.event_target());
 }
 
 type UnmountedPages<'w, 's> = Query<
@@ -258,7 +271,6 @@ fn unmount_retired(
     >,
     windows: TargetWindows,
     mode: Res<BackendMode>,
-    mut catalog: NonSendMut<crate::PageCatalog>,
     mut native_pages: native::NativePages,
     mut commands: Commands,
 ) {
@@ -282,9 +294,6 @@ fn unmount_retired(
             }
         };
         if should_unmount && native_pages.unmount_page(entity) {
-            if live.get(entity).is_err() {
-                catalog.remove_hosted(entity);
-            }
             if let Ok((_, _, Some(mut lifecycle))) = live.get_mut(entity) {
                 lifecycle.mounted = false;
             }

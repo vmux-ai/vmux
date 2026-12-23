@@ -351,7 +351,7 @@ fn spawn_mobile_page(
         page,
     });
     slot.0 = Some(MobilePageHandle {
-        entity: entity_commands.id(),
+        entity: page_id,
         url: page.url.to_string(),
     });
 }
