@@ -31,11 +31,21 @@ impl Plugin for SimulatorMediaToolsPlugin {
             .add_systems(
                 PostUpdate,
                 (
-                    handle_record_tool,
-                    handle_visual_diff_tool,
-                    handle_console_logs_tool,
-                    handle_ui_config_tool,
-                    poll_tasks,
+                    handle_record_tool
+                        .pipe(send_control_responses)
+                        .run_if(on_message::<SimulatorRecordVideoRequest>),
+                    handle_visual_diff_tool
+                        .pipe(send_control_responses)
+                        .run_if(on_message::<SimulatorVisualDiffToolRequest>),
+                    handle_console_logs_tool
+                        .pipe(send_control_responses)
+                        .run_if(on_message::<SimulatorConsoleLogsToolRequest>),
+                    handle_ui_config_tool
+                        .pipe(send_control_responses)
+                        .run_if(on_message::<SimulatorUiConfigToolRequest>),
+                    poll_tasks
+                        .pipe(send_control_responses)
+                        .run_if(any_with_component::<PendingMediaToolTask>),
                 )
                     .in_set(SimulatorToolHandleSet),
             );
@@ -153,19 +163,19 @@ impl PngVisualDiff<'_> {
 
 fn handle_record_tool(
     mut requests: MessageReader<SimulatorRecordVideoRequest>,
-    mut responses: MessageWriter<SimulatorControlResponse>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: Query<(Entity, &SimulatorDevice, Option<&SimulatorRecordingState>)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
-) {
+) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
     let mut started_this_tick = HashMap::new();
     let mut stopped_this_tick: HashSet<Entity> = HashSet::new();
+    let mut responses = Vec::new();
     for request in requests.read() {
         let Some(entity) = ViewSelector(active).select(attachments.iter().map(|(e, _, _)| e))
         else {
-            responses.write(SimulatorControlResponse {
+            responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("no iOS Simulator is attached".to_string()),
             });
@@ -182,7 +192,7 @@ fn handle_record_tool(
                         .flatten()
                 })
             {
-                responses.write(SimulatorControlResponse {
+                responses.push(SimulatorControlResponse {
                     request_id: request.request_id,
                     result: Ok(format!("already recording to {existing_path}")),
                 });
@@ -195,7 +205,7 @@ fn handle_record_tool(
                 Ok(Some(valid)) => valid,
                 Ok(None) => MediaPathGenerator::temp_file("recording", "mp4"),
                 Err(error) => {
-                    responses.write(SimulatorControlResponse {
+                    responses.push(SimulatorControlResponse {
                         request_id: request.request_id,
                         result: Err(error),
                     });
@@ -218,7 +228,7 @@ fn handle_record_tool(
                 });
                 format!("recording started: {saved}")
             });
-            responses.write(SimulatorControlResponse {
+            responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result,
             });
@@ -248,23 +258,24 @@ fn handle_record_tool(
                 }),
             });
         } else {
-            responses.write(SimulatorControlResponse {
+            responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("no simulator recording is active".to_string()),
             });
         }
     }
+    responses
 }
 
 fn handle_visual_diff_tool(
     mut requests: MessageReader<SimulatorVisualDiffToolRequest>,
-    mut responses: MessageWriter<SimulatorControlResponse>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: Query<(Entity, &SimulatorDevice, &Axe)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
-) {
+) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
+    let mut responses = Vec::new();
     for request in requests.read() {
         let capture = if request.current.is_some() {
             None
@@ -274,7 +285,7 @@ fn handle_visual_diff_tool(
             let (_, device, axe) = attachments.get(entity).unwrap();
             Some((device.clone(), axe.clone()))
         } else {
-            responses.write(SimulatorControlResponse {
+            responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err(
                     "no iOS Simulator is attached and no current screenshot path provided"
@@ -299,7 +310,7 @@ fn handle_visual_diff_tool(
         let (baseline_path, current_path, diff_output) = match validated {
             Ok(paths) => paths,
             Err(error) => {
-                responses.write(SimulatorControlResponse {
+                responses.push(SimulatorControlResponse {
                     request_id: request.request_id,
                     result: Err(error),
                 });
@@ -360,20 +371,21 @@ fn handle_visual_diff_tool(
             }),
         });
     }
+    responses
 }
 
 fn handle_console_logs_tool(
     mut requests: MessageReader<SimulatorConsoleLogsToolRequest>,
-    mut responses: MessageWriter<SimulatorControlResponse>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: Query<(Entity, &SimulatorDevice)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
-) {
+) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
+    let mut responses = Vec::new();
     for request in requests.read() {
         let Some(entity) = ViewSelector(active).select(attachments.iter().map(|(e, _)| e)) else {
-            responses.write(SimulatorControlResponse {
+            responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("no iOS Simulator is attached".to_string()),
             });
@@ -403,20 +415,21 @@ fn handle_console_logs_tool(
             }),
         });
     }
+    responses
 }
 
 fn handle_ui_config_tool(
     mut requests: MessageReader<SimulatorUiConfigToolRequest>,
-    mut responses: MessageWriter<SimulatorControlResponse>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: Query<(Entity, &SimulatorDevice)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
-) {
+) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
+    let mut responses = Vec::new();
     for request in requests.read() {
         let Some(entity) = ViewSelector(active).select(attachments.iter().map(|(e, _)| e)) else {
-            responses.write(SimulatorControlResponse {
+            responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("no iOS Simulator is attached".to_string()),
             });
@@ -467,24 +480,35 @@ fn handle_ui_config_tool(
             }),
         });
     }
+    responses
 }
 
 fn poll_tasks(
     mut tasks: Query<(Entity, &mut PendingMediaToolTask)>,
-    mut responses: MessageWriter<SimulatorControlResponse>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
-) {
+) -> Vec<SimulatorControlResponse> {
     let poll = TaskPoll(wake.as_deref());
+    let mut responses = Vec::new();
     for (entity, mut pending) in &mut tasks {
         let Some(result) = poll.poll(&mut pending.task) else {
             continue;
         };
-        responses.write(SimulatorControlResponse {
+        responses.push(SimulatorControlResponse {
             request_id: pending.request_id,
             result,
         });
         commands.entity(entity).despawn();
+    }
+    responses
+}
+
+fn send_control_responses(
+    In(outcomes): In<Vec<SimulatorControlResponse>>,
+    mut responses: MessageWriter<SimulatorControlResponse>,
+) {
+    for response in outcomes {
+        responses.write(response);
     }
 }
 

@@ -11,8 +11,12 @@ pub struct ProfileBindingPlugin;
 
 impl Plugin for ProfileBindingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, configure)
-            .add_systems(Update, bind.in_set(Set::Publish));
+        app.add_systems(Startup, configure).add_systems(
+            Update,
+            bind.in_set(Set::Publish)
+                .run_if(any_with_component::<Root>)
+                .run_if(any_with_component::<Profile>),
+        );
     }
 }
 

@@ -19,7 +19,16 @@ impl bevy_app::Plugin for ApplyPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(on_poll_delay).add_systems(
             Update,
-            (receive_open, (receive, translate).chain(), closed).in_set(JobSet::Apply),
+            (
+                receive_open.run_if(any_with_component::<JobResult<Open>>),
+                (
+                    receive.run_if(any_with_component::<JobResult<RoundTrip>>),
+                    translate.run_if(any_with_component::<Reply>),
+                )
+                    .chain(),
+                closed.run_if(any_with_component::<Transport>),
+            )
+                .in_set(JobSet::Apply),
         );
     }
 }

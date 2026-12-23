@@ -42,13 +42,19 @@ impl Plugin for SimulatorInputPlugin {
         .add_plugins((SimulatorNativeKeyPlugin, SimulatorControlPlugin))
         .add_systems(
             PostUpdate,
-            (handle_button_requests, handle_clipboard_requests)
+            (
+                handle_button_requests.run_if(on_message::<HardwareButtonRequest>),
+                handle_clipboard_requests.run_if(on_message::<SimulatorClipboardRequest>),
+            )
                 .chain()
                 .in_set(DirectInputSet),
         )
         .add_systems(
             PostUpdate,
-            (send_clipboard_requests, send_key_requests)
+            (
+                send_clipboard_requests.run_if(on_message::<SimulatorClipboardInputRequest>),
+                send_key_requests.run_if(on_message::<SimulatorInputRequest>),
+            )
                 .chain()
                 .in_set(DispatchInputSet),
         )

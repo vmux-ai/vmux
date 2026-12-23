@@ -23,7 +23,12 @@ impl Plugin for SimulatorNativeKeyPlugin {
                     .chain()
                     .after(SimulatorFocusSet),
             )
-            .add_systems(Update, handle_native_key.in_set(DomainSet::Domain));
+            .add_systems(
+                Update,
+                handle_native_key
+                    .in_set(DomainSet::Domain)
+                    .run_if(on_message::<NativeKeyInput>),
+            );
     }
 }
 

@@ -34,11 +34,27 @@ impl Plugin for ProjectionPlugin {
             .add_observer(replay)
             .add_systems(
                 Update,
-                (sync_profiles, sync_user_profile_name, project, publish)
+                (
+                    sync_profiles
+                        .run_if(any_with_component::<ActiveProfile>)
+                        .run_if(any_with_component::<Space>),
+                    sync_user_profile_name.run_if(any_with_component::<User>),
+                    project.run_if(
+                        any_with_component::<LayoutCef>
+                            .or_else(any_with_component::<Team>)
+                            .or_else(any_with_component::<Spaces>),
+                    ),
+                    publish.run_if(any_with_component::<TeamPresentation>),
+                )
                     .chain()
                     .after(DomainSet::Reconcile),
             )
-            .add_systems(Update, list.after(AgentRequestRouteSet))
+            .add_systems(
+                Update,
+                list.pipe(send_responses)
+                    .after(AgentRequestRouteSet)
+                    .run_if(on_message::<AgentRequestMessage<AgentListTeam>>),
+            )
             .add_agent_request::<AgentListTeam>();
     }
 }
@@ -188,15 +204,25 @@ impl TeamProjector<'_, '_> {
 fn list(
     mut reader: MessageReader<AgentRequestMessage<AgentListTeam>>,
     projector: TeamProjector,
-    mut responses: MessageWriter<AgentCommandResponse>,
-) {
+) -> Vec<AgentCommandResponse> {
+    let mut responses = Vec::new();
     for request in reader.read() {
         let members = projector.members(projector.current());
         let result = match serde_json::to_string(&members) {
             Ok(json) => AgentCommandResult::Text(json),
             Err(error) => AgentCommandResult::Error(format!("list_team: {error}")),
         };
-        responses.write(request.reply.response(result));
+        responses.push(request.reply.response(result));
+    }
+    responses
+}
+
+fn send_responses(
+    In(outcomes): In<Vec<AgentCommandResponse>>,
+    mut responses: MessageWriter<AgentCommandResponse>,
+) {
+    for response in outcomes {
+        responses.write(response);
     }
 }
 

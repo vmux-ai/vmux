@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::any_with_component;
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_feature::manifest::FeaturePlugin;
@@ -14,7 +15,13 @@ pub struct TeamToolPlugin;
 impl Plugin for TeamToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_systems(Update, rename_profile.in_set(ToolDispatchSet));
+            .add_systems(
+                Update,
+                rename_profile
+                    .pipe(apply_invocations)
+                    .in_set(ToolDispatchSet)
+                    .run_if(any_with_component::<RenameProfileTool>),
+            );
     }
 }
 
@@ -26,9 +33,9 @@ struct RenameProfileTool {
 }
 
 fn rename_profile(
-    mut commands: Commands,
     requests: Query<(Entity, &RenameProfileTool), AddedTool<RenameProfileTool>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let name = args.name.trim();
         let command = if name.is_empty() {
@@ -38,6 +45,16 @@ fn rename_profile(
                 name: name.to_string(),
             }))
         };
+        outcomes.push((entity, command));
+    }
+    outcomes
+}
+
+fn apply_invocations(
+    In(outcomes): In<Vec<(Entity, Result<AgentRequest, String>)>>,
+    mut commands: Commands,
+) {
+    for (entity, command) in outcomes {
         commands.entity(entity).insert(ToolCommand(command));
     }
 }

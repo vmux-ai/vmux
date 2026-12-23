@@ -19,9 +19,29 @@ impl bevy_app::Plugin for FinalizePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (collect, initialize, apply).chain().in_set(Set::Apply),
+            (
+                collect
+                    .run_if(on_message::<WriteCompleted>)
+                    .run_if(any_with_component::<Sent>),
+                initialize
+                    .run_if(any_with_component::<Committed>)
+                    .run_if(any_with_component::<Initializing>),
+                apply.run_if(any_with_component::<Committed>),
+            )
+                .chain()
+                .in_set(Set::Apply),
         )
-        .add_systems(Update, (replayed, reply).chain().in_set(Set::Reply));
+        .add_systems(
+            Update,
+            (
+                replayed.run_if(any_with_component::<AwaitReload>),
+                reply
+                    .pipe(send_mutation_replies)
+                    .run_if(any_with_component::<Accepted>),
+            )
+                .chain()
+                .in_set(Set::Reply),
+        );
     }
 }
 
@@ -302,14 +322,11 @@ fn replayed(
     }
 }
 
-fn reply(
-    pending: AcceptedWrites,
-    mut replies: MessageWriter<MutationCompleted>,
-    mut commands: Commands,
-) {
+fn reply(pending: AcceptedWrites, mut commands: Commands) -> Vec<MutationCompleted> {
+    let mut completed = Vec::new();
     for (operation, parent, accepted, directory, creation, initializing) in &pending {
         if !initializing {
-            replies.write(MutationCompleted {
+            completed.push(MutationCompleted {
                 root: parent.parent(),
                 operation_id: accepted.0.receipt.operation_id,
                 result: Ok(accepted.0.receipt.clone()),
@@ -322,6 +339,16 @@ fn reply(
             result: Ok(()),
         });
         commands.entity(operation).despawn();
+    }
+    completed
+}
+
+fn send_mutation_replies(
+    In(completed): In<Vec<MutationCompleted>>,
+    mut replies: MessageWriter<MutationCompleted>,
+) {
+    for reply in completed {
+        replies.write(reply);
     }
 }
 

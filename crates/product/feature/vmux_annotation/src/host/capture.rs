@@ -6,6 +6,7 @@ use bevy_ecs::prelude::{
     Commands, Component, Entity, Has, IntoScheduleConfigs, Message, MessageReader, MessageWriter,
     Query, Res, ResMut, Resource, Single,
 };
+use bevy_ecs::schedule::common_conditions::{any_with_component, on_message};
 use bevy_window::{PrimaryWindow, Window};
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use vmux_api::annotation::{AnnotationAnchor, VisualRegion};
@@ -62,7 +63,17 @@ impl Plugin for CapturePlugin {
             .add_message::<CaptureScreenshotResponse>()
             .init_resource::<CaptureSequence>()
             .init_resource::<AnnotationViewportInset>()
-            .add_systems(Update, (enqueue, apply).chain().in_set(AnnotationSet::Sync));
+            .add_systems(
+                Update,
+                (
+                    enqueue.run_if(on_message::<AnnotationCaptureRequest>),
+                    apply
+                        .run_if(on_message::<CaptureScreenshotResponse>)
+                        .run_if(any_with_component::<PendingCapture>),
+                )
+                    .chain()
+                    .in_set(AnnotationSet::Sync),
+            );
     }
 }
 

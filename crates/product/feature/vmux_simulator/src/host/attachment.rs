@@ -7,6 +7,7 @@ use crate::url::{IosVersion, SimulatorRoute};
 use bevy_app::prelude::*;
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::not;
 use bevy_tasks::{IoTaskPool, Task};
 use provision::AttachmentProvisionPlugin;
 use session::AttachmentSessionPlugin;
@@ -32,30 +33,48 @@ impl Plugin for AttachmentPlugin {
         app.add_plugins(vmux_ecs::TokioRuntimePlugin::default())
             .configure_sets(
                 Update,
-                (AdmitSet, ProvisionSet, SessionSet, RetireSet)
+                (
+                    AdmitSet,
+                    ProvisionSet.run_if(any_with_component::<Attempt>),
+                    SessionSet.run_if(any_with_component::<Attempt>),
+                    RetireSet.run_if(any_with_component::<Attempt>),
+                )
                     .chain()
                     .in_set(AttachmentSet),
             )
             .add_plugins((AttachmentProvisionPlugin, AttachmentSessionPlugin))
-            .add_systems(Startup, initialize)
+            .add_systems(
+                Startup,
+                initialize.run_if(not(resource_exists::<NativePaths>)),
+            )
             .add_systems(
                 Update,
                 (
-                    poll::<Probe>,
-                    poll::<Booted>,
-                    poll::<Available>,
-                    poll::<Boot>,
-                    poll::<BootReady>,
-                    poll::<Points>,
-                    poll::<Pixels>,
-                    poll::<HidBroker>,
-                    poll::<SimulatorClipboard>,
-                    poll::<SimulatorKeyboard>,
-                    poll::<StreamServer>,
+                    poll::<Probe>.run_if(any_with_component::<NativeTask<Probe>>),
+                    poll::<Booted>.run_if(any_with_component::<NativeTask<Booted>>),
+                    poll::<Available>.run_if(any_with_component::<NativeTask<Available>>),
+                    poll::<Boot>.run_if(any_with_component::<NativeTask<Boot>>),
+                    poll::<BootReady>.run_if(any_with_component::<NativeTask<BootReady>>),
+                    poll::<Points>.run_if(any_with_component::<NativeTask<Points>>),
+                    poll::<Pixels>.run_if(any_with_component::<NativeTask<Pixels>>),
+                    poll::<HidBroker>.run_if(any_with_component::<NativeTask<HidBroker>>),
+                    poll::<SimulatorClipboard>
+                        .run_if(any_with_component::<NativeTask<SimulatorClipboard>>),
+                    poll::<SimulatorKeyboard>
+                        .run_if(any_with_component::<NativeTask<SimulatorKeyboard>>),
+                    poll::<StreamServer>.run_if(any_with_component::<NativeTask<StreamServer>>),
                 )
                     .before(AttachmentSet),
             )
-            .add_systems(Update, (admit, cancel).chain().in_set(AdmitSet))
+            .add_systems(
+                Update,
+                (
+                    admit.run_if(any_with_component::<PageReady>),
+                    cancel.run_if(any_with_component::<Attempt>),
+                )
+                    .chain()
+                    .in_set(AdmitSet),
+            )
             .add_systems(Update, retire.in_set(RetireSet));
     }
 }
@@ -198,10 +217,7 @@ struct NativePaths {
     axe: Option<PathBuf>,
 }
 
-fn initialize(paths: Option<Res<NativePaths>>, mut commands: Commands) {
-    if paths.is_some() {
-        return;
-    }
+fn initialize(mut commands: Commands) {
     commands.insert_resource(NativePaths {
         executable: std::env::current_exe().ok(),
         xcrun: PathBuf::from("xcrun"),

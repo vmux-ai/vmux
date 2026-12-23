@@ -24,10 +24,29 @@ impl bevy_app::Plugin for CredentialsPlugin {
                 JobPlugin::<ReadKey>::default(),
                 JobPlugin::<ReadStoredKey>::default(),
             ))
-            .add_systems(Update, offer.in_set(Set::Publish))
-            .add_systems(Update, (receive, receive_stored).in_set(JobSet::Apply));
+            .add_systems(
+                Update,
+                offer
+                    .in_set(Set::Publish)
+                    .run_if(any_with_component::<Root>),
+            )
+            .add_systems(
+                Update,
+                (
+                    receive.run_if(any_with_component::<JobResult<ReadKey>>),
+                    receive_stored.run_if(any_with_component::<JobResult<ReadStoredKey>>),
+                )
+                    .in_set(JobSet::Apply),
+            );
         }
-        app.add_systems(Update, (read, read_stored).in_set(Set::Dispatch));
+        app.add_systems(
+            Update,
+            (
+                read.run_if(on_message::<KeyRequest>),
+                read_stored.run_if(on_message::<StoredKeyRequest>),
+            )
+                .in_set(Set::Dispatch),
+        );
     }
 }
 

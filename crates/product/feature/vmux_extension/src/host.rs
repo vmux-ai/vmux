@@ -128,7 +128,12 @@ impl Plugin for ExtensionPlugin {
                 windows::ExtensionWindowsPlugin,
                 manager_page::ManagerPagePlugin,
             ))
-            .add_systems(Update, request_install.after(AgentRequestRouteSet));
+            .add_systems(
+                Update,
+                request_install
+                    .after(AgentRequestRouteSet)
+                    .run_if(on_message::<AgentRequestMessage<AgentBrowserInstallExtension>>),
+            );
     }
 }
 

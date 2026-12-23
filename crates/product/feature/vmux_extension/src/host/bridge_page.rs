@@ -1,8 +1,9 @@
 use bevy::ecs::schedule::ApplyDeferred;
+use bevy::ecs::schedule::common_conditions::on_message;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
-    Added, App, AppExit, Commands, Component, DetectChanges, Entity, IntoScheduleConfigs,
-    MessageReader, Plugin, Query, Ref, RemovedComponents, Res, Single, Update, Vec2, With,
+    Added, App, AppExit, Commands, Component, DetectChanges, Entity, IntoScheduleConfigs, Plugin,
+    Query, Ref, RemovedComponents, Res, Single, Update, Vec2, With,
 };
 use bevy::window::PrimaryWindow;
 use bevy_cef::prelude::{
@@ -20,7 +21,11 @@ impl Plugin for ExtensionBridgePagePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (stop_bridge_pages, ApplyDeferred, spawn_bridge_pages)
+            (
+                stop_bridge_pages.run_if(on_message::<AppExit>),
+                ApplyDeferred,
+                spawn_bridge_pages,
+            )
                 .chain()
                 .before(bevy_cef::prelude::CefSystems::CreateAndResize),
         );
@@ -56,14 +61,10 @@ struct BridgePages<'w, 's> {
 }
 
 fn stop_bridge_pages(
-    mut exits: MessageReader<AppExit>,
     pages: Query<Entity, With<ExtensionBridgeWebview>>,
     stopping: Query<(), With<ExtensionBridgeStopping>>,
     mut commands: Commands,
 ) {
-    if exits.read().count() == 0 {
-        return;
-    }
     if stopping.is_empty() {
         commands.spawn(ExtensionBridgeStopping);
     }

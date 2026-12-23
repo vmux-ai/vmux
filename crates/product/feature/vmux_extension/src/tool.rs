@@ -1,5 +1,6 @@
 use bevy_app::prelude::{App, Plugin, Update};
-use bevy_ecs::prelude::{Commands, Component, Entity, IntoScheduleConfigs, Query};
+use bevy_ecs::prelude::{Commands, Component, Entity, In, IntoScheduleConfigs, IntoSystem, Query};
+use bevy_ecs::schedule::common_conditions::any_with_component;
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_feature::manifest::FeaturePlugin;
@@ -10,7 +11,13 @@ pub struct ExtensionToolPlugin;
 impl Plugin for ExtensionToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_systems(Update, encode_install.in_set(ToolDispatchSet));
+            .add_systems(
+                Update,
+                encode_install
+                    .pipe(apply_invocations)
+                    .in_set(ToolDispatchSet)
+                    .run_if(any_with_component::<BrowserInstallExtension>),
+            );
     }
 }
 
@@ -27,9 +34,9 @@ struct BrowserInstallExtension {
 }
 
 fn encode_install(
-    mut commands: Commands,
     requests: Query<(Entity, &BrowserInstallExtension), AddedTool<BrowserInstallExtension>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let command = if args.source.trim().is_empty() {
             Err("browser_install_extension.source is empty".to_string())
@@ -38,6 +45,16 @@ fn encode_install(
                 source: args.source.clone(),
             }))
         };
+        outcomes.push((entity, command));
+    }
+    outcomes
+}
+
+fn apply_invocations(
+    In(outcomes): In<Vec<(Entity, Result<AgentRequest, String>)>>,
+    mut commands: Commands,
+) {
+    for (entity, command) in outcomes {
         commands.entity(entity).insert(ToolCommand(command));
     }
 }

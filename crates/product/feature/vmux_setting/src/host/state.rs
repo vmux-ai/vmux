@@ -47,7 +47,12 @@ impl Plugin for StatePlugin {
             .add_observer(filter)
             .add_observer(reset)
             .add_observer(check_for_updates)
-            .add_systems(Update, clear_external_drafts.after(SettingsSyncSet::Pull));
+            .add_systems(
+                Update,
+                clear_external_drafts
+                    .after(SettingsSyncSet::Pull)
+                    .run_if(resource_exists_and_changed::<SettingsDocument>),
+            );
     }
 }
 
@@ -255,13 +260,9 @@ fn edit(
 }
 
 fn clear_external_drafts(
-    document: Res<SettingsDocument>,
     mut local_edit: ResMut<LocalEditApplied>,
     mut views: Query<&mut SettingsViewState, With<Settings>>,
 ) {
-    if !document.is_changed() {
-        return;
-    }
     if local_edit.0 {
         local_edit.0 = false;
         return;

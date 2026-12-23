@@ -10,7 +10,14 @@ impl Plugin for AppearancePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn)
             .add_message::<ColorSchemeChanged>()
-            .add_systems(Update, (track_window_theme, resolve).chain());
+            .add_systems(
+                Update,
+                (
+                    track_window_theme.run_if(on_message::<WindowThemeChanged>),
+                    resolve,
+                )
+                    .chain(),
+            );
     }
 }
 

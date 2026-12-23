@@ -22,7 +22,11 @@ impl Plugin for QueriesPlugin {
             .add_observer(request)
             .add_systems(
                 Update,
-                (answer_index, start_paths, answer_paths)
+                (
+                    answer_index,
+                    start_paths.run_if(any_with_component::<PathCompletionRequest>),
+                    answer_paths,
+                )
                     .chain()
                     .in_set(CompletionPhase::Queries),
             );

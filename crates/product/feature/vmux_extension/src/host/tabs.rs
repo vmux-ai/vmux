@@ -17,7 +17,20 @@ impl Plugin for ExtensionTabsPlugin {
         app.register_extension_method::<QueryMethod>()
             .register_extension_method::<GetMethod>()
             .register_extension_method::<CreateMethod>()
-            .add_systems(Update, (query, get, create).in_set(ExtensionApiSet::Handle));
+            .add_systems(
+                Update,
+                (
+                    query
+                        .pipe(apply_responses)
+                        .run_if(any_with_component::<QueryMethod>),
+                    get.pipe(apply_responses)
+                        .run_if(any_with_component::<GetMethod>),
+                    create
+                        .pipe(apply_responses)
+                        .run_if(any_with_component::<CreateMethod>),
+                )
+                    .in_set(ExtensionApiSet::Handle),
+            );
     }
 }
 
@@ -52,14 +65,14 @@ struct CreateMethod {
 fn query(
     requests: Query<(Entity, &ExtensionRequest, &QueryMethod), Added<QueryMethod>>,
     model: Single<&ExtensionModel>,
-    mut commands: Commands,
-) {
+) -> Vec<(Entity, Result<Value, ExtensionApiError>)> {
     let focused_window = model
         .windows
         .iter()
         .find(|window| window.focused)
         .or_else(|| model.windows.first())
         .map(|window| window.id);
+    let mut outcomes = Vec::new();
     for (entity, pending, method) in &requests {
         let filter = TabFilter::from(method);
         let mut matched = Vec::new();
@@ -78,17 +91,16 @@ fn query(
                 ));
             }
         }
-        commands
-            .entity(entity)
-            .insert(ExtensionResponse(Ok(Value::Array(matched))));
+        outcomes.push((entity, Ok(Value::Array(matched))));
     }
+    outcomes
 }
 
 fn get(
     requests: Query<(Entity, &ExtensionRequest, &GetMethod), Added<GetMethod>>,
     model: Single<&ExtensionModel>,
-    mut commands: Commands,
-) {
+) -> Vec<(Entity, Result<Value, ExtensionApiError>)> {
+    let mut outcomes = Vec::new();
     for (entity, pending, method) in &requests {
         let response = match model.tabs.iter().find(|tab| tab.id == method.tab_id) {
             Some(tab) => Ok(tab.clone().disclosed_value(
@@ -102,15 +114,16 @@ fn get(
                 format!("No tab with id: {}.", method.tab_id),
             )),
         };
-        commands.entity(entity).insert(ExtensionResponse(response));
+        outcomes.push((entity, response));
     }
+    outcomes
 }
 
 fn create(
     requests: Query<(Entity, &ExtensionRequest, &CreateMethod), Added<CreateMethod>>,
     mut stack: MessageWriter<vmux_layout::stack::OpenRequest>,
-    mut commands: Commands,
-) {
+) -> Vec<(Entity, Result<Value, ExtensionApiError>)> {
+    let mut outcomes = Vec::new();
     for (entity, pending, method) in &requests {
         let raw_url = method
             .url
@@ -160,6 +173,16 @@ fn create(
             }
             Err(error) => Err(error),
         };
+        outcomes.push((entity, response));
+    }
+    outcomes
+}
+
+fn apply_responses(
+    In(outcomes): In<Vec<(Entity, Result<Value, ExtensionApiError>)>>,
+    mut commands: Commands,
+) {
+    for (entity, response) in outcomes {
         commands.entity(entity).insert(ExtensionResponse(response));
     }
 }

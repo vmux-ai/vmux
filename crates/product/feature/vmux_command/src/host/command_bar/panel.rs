@@ -11,7 +11,8 @@ pub(super) struct PanelPlugin;
 
 impl Plugin for PanelPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(active).add_systems(Update, sync_inline);
+        app.add_observer(active)
+            .add_systems(Update, sync_inline.run_if(any_with_component::<CommandBar>));
     }
 }
 

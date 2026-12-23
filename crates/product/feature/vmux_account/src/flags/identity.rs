@@ -79,7 +79,10 @@ impl bevy_app::Plugin for IdentityPlugin {
             .add_systems(Startup, start.after(Configured))
             .add_systems(
                 Update,
-                (read, created)
+                (
+                    read.run_if(any_with_component::<JobResult<Read>>),
+                    created.run_if(any_with_component::<JobResult<Create>>),
+                )
                     .chain()
                     .after(JobSet::Apply)
                     .before(Set::Evaluate),

@@ -53,10 +53,25 @@ impl Plugin for IntentPlugin {
             .add_observer(edit_form)
             .add_observer(close_form)
             .add_observer(retry_profiles)
-            .add_systems(Update, rename_from_agent.after(AgentRequestRouteSet))
             .add_systems(
                 Update,
-                (complete_profile, complete_agent).in_set(DomainSet::Reconcile),
+                rename_from_agent
+                    .pipe(apply_agent_renames)
+                    .after(AgentRequestRouteSet)
+                    .run_if(on_message::<AgentRequestMessage<AgentRenameProfile>>),
+            )
+            .add_systems(
+                Update,
+                (
+                    complete_profile
+                        .run_if(on_message::<MutationCompleted>)
+                        .run_if(any_with_component::<PendingProfile>),
+                    complete_agent
+                        .pipe(apply_agent_completions)
+                        .run_if(on_message::<MutationCompleted>)
+                        .run_if(any_with_component::<PendingAgent>),
+                )
+                    .in_set(DomainSet::Reconcile),
             );
     }
 }
@@ -266,41 +281,57 @@ fn rename_from_agent(
     mut requests: MessageReader<AgentRequestMessage<AgentRenameProfile>>,
     active: Query<&ActiveProfile>,
     binding: AccountBinding,
-    mut renames: MessageWriter<RenameRequest>,
-    mut responses: MessageWriter<AgentCommandResponse>,
-    mut commands: Commands,
-) {
+) -> Vec<Result<(PendingAgent, RenameRequest), AgentCommandResponse>> {
     let active = active.single().ok();
+    let mut outcomes = Vec::new();
     for request in requests.read() {
         let Some(active) = active else {
-            responses.write(request.reply.response(AgentCommandResult::Error(
+            outcomes.push(Err(request.reply.response(AgentCommandResult::Error(
                 "Active profile is unavailable".into(),
-            )));
+            ))));
             continue;
         };
         let Some((root, profile_id)) = binding.profile(active.0.id()) else {
-            responses.write(
-                request
-                    .reply
-                    .response(AgentCommandResult::Error("Profiles are unavailable".into())),
-            );
+            outcomes.push(Err(request.reply.response(AgentCommandResult::Error(
+                "Profiles are unavailable".into(),
+            ))));
             continue;
         };
         let id = Uuid::new_v4();
-        commands.spawn((
+        outcomes.push(Ok((
             PendingAgent {
                 root,
                 id,
                 reply: request.reply,
             },
-            ChildOf(root),
-        ));
-        renames.write(RenameRequest {
-            root,
-            operation_id: id,
-            profile_id,
-            name: request.payload.name.clone(),
-        });
+            RenameRequest {
+                root,
+                operation_id: id,
+                profile_id,
+                name: request.payload.name.clone(),
+            },
+        )));
+    }
+    outcomes
+}
+
+fn apply_agent_renames(
+    In(outcomes): In<Vec<Result<(PendingAgent, RenameRequest), AgentCommandResponse>>>,
+    mut renames: MessageWriter<RenameRequest>,
+    mut responses: MessageWriter<AgentCommandResponse>,
+    mut commands: Commands,
+) {
+    for outcome in outcomes {
+        match outcome {
+            Ok((pending, request)) => {
+                let root = pending.root;
+                commands.spawn((pending, ChildOf(root)));
+                renames.write(request);
+            }
+            Err(response) => {
+                responses.write(response);
+            }
+        }
     }
 }
 
@@ -353,9 +384,8 @@ fn complete_profile(
 fn complete_agent(
     mut events: MessageReader<MutationCompleted>,
     agents: Query<(Entity, &PendingAgent)>,
-    mut responses: MessageWriter<AgentCommandResponse>,
-    mut commands: Commands,
-) {
+) -> Vec<(Entity, AgentCommandResponse)> {
+    let mut outcomes = Vec::new();
     for event in events.read() {
         for (entity, pending) in &agents {
             if pending.id != event.operation_id || pending.root != event.root {
@@ -367,9 +397,20 @@ fn complete_agent(
                     AgentCommandResult::Error(format!("Profile update failed: {error:?}"))
                 }
             };
-            responses.write(pending.reply.response(result));
-            commands.entity(entity).despawn();
+            outcomes.push((entity, pending.reply.response(result)));
         }
+    }
+    outcomes
+}
+
+fn apply_agent_completions(
+    In(outcomes): In<Vec<(Entity, AgentCommandResponse)>>,
+    mut responses: MessageWriter<AgentCommandResponse>,
+    mut commands: Commands,
+) {
+    for (entity, response) in outcomes {
+        responses.write(response);
+        commands.entity(entity).despawn();
     }
 }
 

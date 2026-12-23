@@ -16,7 +16,14 @@ impl Plugin for AttachmentProvisionPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (probe, materialize, select, boot, wait_boot)
+            (
+                probe,
+                materialize
+                    .run_if(any_with_component::<Booted>.or_else(any_with_component::<Available>)),
+                select.run_if(any_with_component::<Selecting>),
+                boot.run_if(any_with_component::<Boot>),
+                wait_boot.run_if(any_with_component::<BootReady>),
+            )
                 .chain()
                 .in_set(ProvisionSet),
         );

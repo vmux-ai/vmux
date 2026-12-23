@@ -24,9 +24,11 @@ impl Plugin for AgentSettingsPlugin {
         app.add_agent_request::<AgentUpdateSettings>().add_systems(
             Update,
             update_settings
+                .pipe(apply_updates)
                 .after(AgentRequestRouteSet)
                 .after(SettingsSyncSet::Pull)
-                .before(SettingsSyncSet::Push),
+                .before(SettingsSyncSet::Push)
+                .run_if(on_message::<AgentRequestMessage<AgentUpdateSettings>>),
         );
     }
 }
@@ -35,13 +37,13 @@ fn update_settings(
     mut requests: MessageReader<AgentRequestMessage<AgentUpdateSettings>>,
     registry: Res<SettingsRegistry>,
     mut document: ResMut<SettingsDocument>,
-    mut save: MessageWriter<SettingsSaveRequest>,
-    mut responses: MessageWriter<AgentCommandResponse>,
-) {
+) -> (bool, Vec<AgentCommandResponse>) {
+    let mut should_save = false;
+    let mut responses = Vec::new();
     for request in requests.read() {
         let path = request.payload.path.trim();
         if path.is_empty() {
-            responses.write(request.reply.response(AgentCommandResult::Error(
+            responses.push(request.reply.response(AgentCommandResult::Error(
                 "update_settings.path is empty".to_string(),
             )));
             continue;
@@ -55,7 +57,7 @@ fn update_settings(
                 };
                 match patch.apply(&registry, &mut document) {
                     Ok(()) => {
-                        save.write(SettingsSaveRequest);
+                        should_save = true;
                         AgentCommandResult::Ok
                     }
                     Err(message) => AgentCommandResult::Error(message),
@@ -65,6 +67,20 @@ fn update_settings(
                 AgentCommandResult::Error(format!("update_settings: invalid JSON value: {error}"))
             }
         };
-        responses.write(request.reply.response(result));
+        responses.push(request.reply.response(result));
+    }
+    (should_save, responses)
+}
+
+fn apply_updates(
+    In((should_save, outcomes)): In<(bool, Vec<AgentCommandResponse>)>,
+    mut save: MessageWriter<SettingsSaveRequest>,
+    mut responses: MessageWriter<AgentCommandResponse>,
+) {
+    if should_save {
+        save.write(SettingsSaveRequest);
+    }
+    for response in outcomes {
+        responses.write(response);
     }
 }

@@ -18,9 +18,25 @@ impl bevy_app::Plugin for IntentPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (cancel, disconnect, connect).chain().in_set(Flow::Intent),
+            (
+                cancel.run_if(on_message::<CancelConnectRequest>),
+                disconnect.run_if(on_message::<DisconnectRequest>),
+                connect.run_if(on_message::<ConnectRequest>),
+            )
+                .chain()
+                .in_set(Flow::Intent),
         )
-        .add_systems(Update, complete.after(Set::Reply).before(Set::Publish));
+        .add_systems(
+            Update,
+            complete
+                .after(Set::Reply)
+                .before(Set::Publish)
+                .run_if(on_message::<MutationCompleted>)
+                .run_if(
+                    any_with_component::<PendingBinding>
+                        .or_else(any_with_component::<PendingDisconnect>),
+                ),
+        );
     }
 }
 

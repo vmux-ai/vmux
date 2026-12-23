@@ -25,11 +25,12 @@ impl bevy_app::Plugin for StagePlugin {
                 validate_scope,
                 validate_name,
                 select,
-                prepare_binding,
-                prepare,
+                prepare_binding.run_if(any_with_component::<Selected>),
+                prepare.run_if(any_with_component::<Selected>),
             )
                 .chain()
-                .in_set(Set::Prepare),
+                .in_set(Set::Prepare)
+                .run_if(any_with_component::<Operation>),
         );
     }
 }

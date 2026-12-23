@@ -33,7 +33,8 @@ impl Plugin for PalettePipelinePlugin {
                 project.in_set(PaletteProjection),
                 publish,
             )
-                .chain(),
+                .chain()
+                .run_if(any_with_component::<PaletteSnapshot>),
         );
     }
 }

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::not;
 use bevy_ecs::system::SystemParam;
 use serde_json::{Map, Value};
 use tracing::warn;
@@ -58,16 +59,31 @@ impl Plugin for SettingsRuntimePlugin {
                 .chain(),
         )
         .add_systems(Startup, spawn_settings_runtime.before(SettingsLoadSet))
-        .add_systems(Startup, sync_appearance_state.after(SettingsLoadSet))
         .add_systems(
-            Update,
-            pull_sections_into_document.in_set(SettingsSyncSet::Pull),
+            Startup,
+            sync_appearance_state
+                .after(SettingsLoadSet)
+                .run_if(resource_exists_and_changed::<AppearanceSettings>),
         )
         .add_systems(
             Update,
-            push_document_to_sections.in_set(SettingsSyncSet::Push),
+            pull_sections_into_document
+                .in_set(SettingsSyncSet::Pull)
+                .run_if(resource_exists::<SettingsRegistry>)
+                .run_if(not(document_pending_push)),
         )
-        .add_systems(Update, sync_appearance_state.after(SettingsPersistenceSet));
+        .add_systems(
+            Update,
+            push_document_to_sections
+                .in_set(SettingsSyncSet::Push)
+                .run_if(document_pending_push),
+        )
+        .add_systems(
+            Update,
+            sync_appearance_state
+                .after(SettingsPersistenceSet)
+                .run_if(resource_exists_and_changed::<AppearanceSettings>),
+        );
     }
 }
 
@@ -257,13 +273,14 @@ fn spawn_settings_runtime(mut commands: Commands) {
     ));
 }
 
+fn document_pending_push(document: Option<Res<SettingsDocument>>) -> bool {
+    document.is_some_and(|doc| doc.pending_push)
+}
+
 fn sync_appearance_state(
-    appearance: Option<Res<AppearanceSettings>>,
+    appearance: Res<AppearanceSettings>,
     mut state: ResMut<vmux_ecs::AppearanceState>,
 ) {
-    let Some(appearance) = appearance else {
-        return;
-    };
     let next = vmux_ecs::AppearanceState {
         mode: appearance.mode,
         preset: appearance.preset.as_str().to_string(),
@@ -276,12 +293,6 @@ fn sync_appearance_state(
 }
 
 fn pull_sections_into_document(world: &mut World) {
-    if world
-        .get_resource::<SettingsDocument>()
-        .is_some_and(|doc| doc.pending_push)
-    {
-        return;
-    }
     let Some(entries) = world
         .get_resource::<SettingsRegistry>()
         .map(|reg| reg.entries.clone())
@@ -313,12 +324,6 @@ fn pull_sections_into_document(world: &mut World) {
 }
 
 fn push_document_to_sections(world: &mut World) {
-    let should_push = world
-        .get_resource::<SettingsDocument>()
-        .is_some_and(|doc| doc.pending_push);
-    if !should_push {
-        return;
-    }
     let values = {
         let mut doc = world.resource_mut::<SettingsDocument>();
         doc.bypass_change_detection().pending_push = false;

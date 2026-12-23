@@ -24,8 +24,12 @@ pub(super) struct CreatePlugin;
 
 impl Plugin for CreatePlugin {
     fn build(&self, app: &mut App) {
-        app.register_extension_method::<CreateMethod>()
-            .add_systems(Update, create.in_set(ExtensionApiSet::Handle));
+        app.register_extension_method::<CreateMethod>().add_systems(
+            Update,
+            create
+                .in_set(ExtensionApiSet::Handle)
+                .run_if(any_with_component::<CreateMethod>),
+        );
     }
 }
 

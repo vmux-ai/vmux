@@ -49,7 +49,11 @@ impl Plugin for CommandRuntimePlugin {
             .add_systems(Startup, (bind, bind_message).in_set(BindCommands))
             .add_systems(
                 Update,
-                (validate, dispatch, ApplyDeferred)
+                (
+                    validate.run_if(any_with_component::<CommandDefinition>),
+                    dispatch.run_if(on_message::<CommandInvocation>),
+                    ApplyDeferred,
+                )
                     .chain()
                     .in_set(DispatchCommandInvocations),
             );

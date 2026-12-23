@@ -33,7 +33,15 @@ impl bevy_app::Plugin for TransferPlugin {
         .add_observer(wake::<Seal>)
         .add_systems(
             Update,
-            (seal, receive_seal, receive_upload, delay, delay_discovery)
+            (
+                seal.run_if(any_with_component::<Outbound>),
+                receive_seal.run_if(any_with_component::<JobResult<Seal>>),
+                receive_upload
+                    .run_if(any_with_component::<Sending>)
+                    .run_if(any_with_component::<Reply>),
+                delay.run_if(any_with_component::<Pause>),
+                delay_discovery.run_if(any_with_component::<DiscoveryPause>),
+            )
                 .chain()
                 .in_set(SyncPhase::Transfer),
         );

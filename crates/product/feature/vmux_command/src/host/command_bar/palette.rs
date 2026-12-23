@@ -69,9 +69,24 @@ impl Plugin for PalettePlugin {
             ))
             .add_observer(attach_launcher)
             .add_observer(attach_panel)
-            .add_systems(PreUpdate, (attach, detach))
-            .add_systems(Update, settle_results)
-            .add_systems(Last, schedule_debounces);
+            .add_systems(
+                PreUpdate,
+                (
+                    attach.run_if(
+                        any_with_component::<RendersLauncherPanel>
+                            .or_else(any_with_component::<HostsLauncher>),
+                    ),
+                    detach.run_if(any_with_component::<PaletteSnapshot>),
+                ),
+            )
+            .add_systems(
+                Update,
+                settle_results.run_if(any_with_component::<PaletteDraftInput>),
+            )
+            .add_systems(
+                Last,
+                schedule_debounces.run_if(any_with_component::<PaletteDraftInput>),
+            );
     }
 }
 

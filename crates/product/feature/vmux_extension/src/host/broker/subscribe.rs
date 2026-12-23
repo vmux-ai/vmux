@@ -25,7 +25,12 @@ impl Plugin for SubscribePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (subscribe, unsubscribe, acknowledge).in_set(ExtensionApiSet::Handle),
+            (
+                subscribe.run_if(any_with_component::<SubscribeRequest>),
+                unsubscribe.run_if(any_with_component::<UnsubscribeRequest>),
+                acknowledge.run_if(any_with_component::<AckRequest>),
+            )
+                .in_set(ExtensionApiSet::Handle),
         );
     }
 }

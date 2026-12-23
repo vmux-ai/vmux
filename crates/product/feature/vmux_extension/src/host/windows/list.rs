@@ -24,7 +24,15 @@ impl Plugin for ListPlugin {
             .register_extension_method::<GetAllMethod>()
             .add_systems(
                 Update,
-                (get_last_focused, get_all).in_set(ExtensionApiSet::Handle),
+                (
+                    get_last_focused
+                        .pipe(apply_responses)
+                        .run_if(any_with_component::<GetLastFocusedMethod>),
+                    get_all
+                        .pipe(apply_responses)
+                        .run_if(any_with_component::<GetAllMethod>),
+                )
+                    .in_set(ExtensionApiSet::Handle),
             );
     }
 }
@@ -47,8 +55,8 @@ fn get_last_focused(
     model: Single<&ExtensionModel>,
     last_focused: Single<&LastFocusedExtensionWindow>,
     mut reader: WindowRead,
-    mut commands: Commands,
-) {
+) -> Vec<(Entity, Result<Value, crate::protocol::ExtensionApiError>)> {
+    let mut outcomes = Vec::new();
     for (entity, pending, method) in &requests {
         let caller_id = pending.request.caller_context.extension_id();
         let own_focused = || {
@@ -76,8 +84,9 @@ fn get_last_focused(
             &pending.request,
             &pending.authorization,
         );
-        commands.entity(entity).insert(ExtensionResponse(result));
+        outcomes.push((entity, result));
     }
+    outcomes
 }
 
 fn get_all(
@@ -96,8 +105,8 @@ fn get_all(
         With<VirtualExtensionWindow>,
     >,
     mut tabs: VirtualWindowTabsAccess,
-    mut commands: Commands,
-) {
+) -> Vec<(Entity, Result<Value, crate::protocol::ExtensionApiError>)> {
+    let mut outcomes = Vec::new();
     for (entity, pending, method) in &requests {
         let options = &method.0;
         let caller_id = pending.request.caller_context.extension_id();
@@ -161,8 +170,16 @@ fn get_all(
             ));
         }
         values.extend(virtual_values);
-        commands
-            .entity(entity)
-            .insert(ExtensionResponse(Ok(Value::Array(values))));
+        outcomes.push((entity, Ok(Value::Array(values))));
+    }
+    outcomes
+}
+
+fn apply_responses(
+    In(outcomes): In<Vec<(Entity, Result<Value, crate::protocol::ExtensionApiError>)>>,
+    mut commands: Commands,
+) {
+    for (entity, response) in outcomes {
+        commands.entity(entity).insert(ExtensionResponse(response));
     }
 }

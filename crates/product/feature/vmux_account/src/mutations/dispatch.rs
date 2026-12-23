@@ -18,7 +18,15 @@ pub(super) struct DispatchPlugin;
 
 impl bevy_app::Plugin for DispatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (propose, write).chain().in_set(Set::Write));
+        app.add_systems(
+            Update,
+            (
+                propose.run_if(any_with_component::<Captured>),
+                write.run_if(any_with_component::<Writable>),
+            )
+                .chain()
+                .in_set(Set::Write),
+        );
     }
 }
 

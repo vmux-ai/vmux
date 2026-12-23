@@ -16,7 +16,11 @@ impl bevy_app::Plugin for AdoptionPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (validate, reconcile, adopt).chain().in_set(Set::Adopt),
+            (validate, reconcile, adopt)
+                .chain()
+                .in_set(Set::Adopt)
+                .run_if(any_with_component::<Load>)
+                .run_if(any_with_component::<Restored>),
         );
     }
 }

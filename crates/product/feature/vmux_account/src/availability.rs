@@ -1,5 +1,6 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::not;
 use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
 use vmux_feature::{Definition, InstallationScope, ReleaseProvider};
 use vmux_flag::{FlagSet, Flags};
@@ -10,14 +11,22 @@ pub(crate) struct AvailabilityPlugin;
 
 impl bevy_app::Plugin for AvailabilityPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, define.before(vmux_feature::Set::Accept))
-            .add_systems(
-                Update,
-                (evaluate, cancel)
-                    .chain()
-                    .after(FlagSet::Evaluate)
-                    .before(crate::connection::Flow::Intent),
-            );
+        app.add_systems(
+            Update,
+            define
+                .before(vmux_feature::Set::Accept)
+                .run_if(not(any_with_component::<AccountCloudFlag>)),
+        )
+        .add_systems(
+            Update,
+            (
+                evaluate.run_if(any_with_component::<Root>),
+                cancel.run_if(any_with_component::<Connection>),
+            )
+                .chain()
+                .after(FlagSet::Evaluate)
+                .before(crate::connection::Flow::Intent),
+        );
     }
 
     fn finish(&self, app: &mut App) {
@@ -38,12 +47,8 @@ fn define(
     providers: Query<Entity, With<ReleaseProvider>>,
     scopes: Query<Entity, With<InstallationScope>>,
     sources: Query<(Entity, &FeatureManifest), With<FeatureManifestOwner<crate::Feature>>>,
-    flags: Query<(), With<AccountCloudFlag>>,
     mut commands: Commands,
 ) {
-    if !flags.is_empty() {
-        return;
-    }
     let Ok(provider) = providers.single() else {
         return;
     };

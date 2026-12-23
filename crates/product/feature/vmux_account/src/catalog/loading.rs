@@ -16,8 +16,22 @@ pub(super) struct LoadingPlugin;
 
 impl bevy_app::Plugin for LoadingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (retry, load, receive).chain().in_set(Set::Receive))
-            .add_systems(Update, seed.in_set(Set::Seed));
+        app.add_systems(
+            Update,
+            (
+                retry.run_if(on_message::<RetryRequest>),
+                load.run_if(any_with_component::<Root>),
+                receive
+                    .run_if(on_message::<ReadCompleted>)
+                    .run_if(any_with_component::<Load>),
+            )
+                .chain()
+                .in_set(Set::Receive),
+        )
+        .add_systems(
+            Update,
+            seed.in_set(Set::Seed).run_if(any_with_component::<Fresh>),
+        );
     }
 }
 

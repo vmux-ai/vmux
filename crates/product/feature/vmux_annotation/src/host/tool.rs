@@ -2,11 +2,15 @@ use std::time::SystemTime;
 
 use bevy_app::prelude::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, Query, Single,
+    Commands, Component, Entity, In, IntoScheduleConfigs, IntoSystem, MessageReader, MessageWriter,
+    Query, Single,
 };
+use bevy_ecs::schedule::common_conditions::{any_with_component, on_message};
 use serde::Deserialize;
 use vmux_api::annotation::{AnnotationAnchor, AnnotationItem, AnnotationStatus, VisualRegion};
-use vmux_api::protocol::{AgentPayload, AgentQueryResult, AgentRequest, ClientMessage};
+use vmux_api::protocol::{
+    AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage,
+};
 use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{AddedTool, ToolDispatchSet, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
@@ -25,9 +29,33 @@ impl Plugin for AnnotationToolPlugin {
             .add_message::<super::enrich::AnnotationDomEnrichRequest>()
             .add_systems(
                 Update,
-                (dispatch_list, dispatch_add, dispatch_resolve).in_set(ToolDispatchSet),
+                (
+                    dispatch_list
+                        .pipe(apply_queries)
+                        .run_if(any_with_component::<AnnotationListTool>),
+                    dispatch_add
+                        .pipe(apply_queries)
+                        .run_if(any_with_component::<AnnotationAddTool>),
+                    dispatch_resolve
+                        .pipe(apply_queries)
+                        .run_if(any_with_component::<AnnotationResolveTool>),
+                )
+                    .in_set(ToolDispatchSet),
             )
-            .add_systems(PostUpdate, (answer_list, answer_add, answer_resolve));
+            .add_systems(
+                PostUpdate,
+                (
+                    answer_list
+                        .pipe(send_query_results)
+                        .run_if(on_message::<ToolQueryMessage<AgentAnnotationList>>),
+                    answer_add
+                        .pipe(send_query_results)
+                        .run_if(on_message::<ToolQueryMessage<AgentAnnotationAdd>>),
+                    answer_resolve
+                        .pipe(send_query_results)
+                        .run_if(on_message::<ToolQueryMessage<AgentAnnotationResolve>>),
+                ),
+            );
     }
 }
 
@@ -77,20 +105,23 @@ struct AgentAnnotationResolve {
     id: String,
 }
 
-fn dispatch_list(mut commands: Commands, calls: Query<Entity, AddedTool<AnnotationListTool>>) {
+fn dispatch_list(
+    calls: Query<Entity, AddedTool<AnnotationListTool>>,
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for entity in &calls {
-        commands
-            .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
-                &AgentAnnotationList,
-            ))));
+        outcomes.push((
+            entity,
+            AgentRequest::try_from(AgentPayload(&AgentAnnotationList)),
+        ));
     }
+    outcomes
 }
 
 fn dispatch_add(
-    mut commands: Commands,
     calls: Query<(Entity, &AnnotationAddTool), AddedTool<AnnotationAddTool>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &calls {
         let payload = AgentAnnotationAdd {
             url: args.url.clone(),
@@ -102,23 +133,30 @@ fn dispatch_add(
             width_bp: args.width_bp.unwrap_or(0).min(10_000),
             height_bp: args.height_bp.unwrap_or(0).min(10_000),
         };
-        commands
-            .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(&payload))));
+        outcomes.push((entity, AgentRequest::try_from(AgentPayload(&payload))));
     }
+    outcomes
 }
 
 fn dispatch_resolve(
-    mut commands: Commands,
     calls: Query<(Entity, &AnnotationResolveTool), AddedTool<AnnotationResolveTool>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &calls {
         let payload = AgentAnnotationResolve {
             id: args.id.clone(),
         };
-        commands
-            .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(&payload))));
+        outcomes.push((entity, AgentRequest::try_from(AgentPayload(&payload))));
+    }
+    outcomes
+}
+
+fn apply_queries(
+    In(outcomes): In<Vec<(Entity, Result<AgentRequest, String>)>>,
+    mut commands: Commands,
+) {
+    for (entity, query) in outcomes {
+        commands.entity(entity).insert(ToolQuery(query));
     }
 }
 
@@ -126,8 +164,8 @@ fn answer_list(
     mut queries: MessageReader<ToolQueryMessage<AgentAnnotationList>>,
     records: Query<&AnnotationRecord>,
     state: Option<Single<&AnnotationState>>,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
+) -> Vec<(AgentRequestId, Result<String, String>)> {
+    let mut replies = Vec::new();
     for query in queries.read() {
         let result = match state.as_deref() {
             Some(state) => {
@@ -145,10 +183,9 @@ fn answer_list(
             }
             None => Err("annotation state is unavailable".to_string()),
         };
-        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(query.request_id, result),
-        )));
+        replies.push((query.request_id, result));
     }
+    replies
 }
 
 fn answer_add(
@@ -157,8 +194,8 @@ fn answer_add(
     mut commands: Commands,
     mut capture_writer: MessageWriter<super::capture::AnnotationCaptureRequest>,
     mut enrich_writer: MessageWriter<super::enrich::AnnotationDomEnrichRequest>,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
+) -> Vec<(AgentRequestId, Result<String, String>)> {
+    let mut replies = Vec::new();
     for query in queries.read() {
         let result = match state.as_mut() {
             Some(state) => {
@@ -190,18 +227,17 @@ fn answer_add(
             }
             None => Err("annotation state is unavailable".to_string()),
         };
-        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(query.request_id, result),
-        )));
+        replies.push((query.request_id, result));
     }
+    replies
 }
 
 fn answer_resolve(
     mut queries: MessageReader<ToolQueryMessage<AgentAnnotationResolve>>,
     mut records: Query<&mut AnnotationRecord>,
     mut state: Option<Single<&mut AnnotationState>>,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
+) -> Vec<(AgentRequestId, Result<String, String>)> {
+    let mut replies = Vec::new();
     for query in queries.read() {
         let result = match state.as_mut() {
             Some(state) => {
@@ -223,8 +259,18 @@ fn answer_resolve(
             }
             None => Err("annotation state is unavailable".to_string()),
         };
+        replies.push((query.request_id, result));
+    }
+    replies
+}
+
+fn send_query_results(
+    In(replies): In<Vec<(AgentRequestId, Result<String, String>)>>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for (request_id, result) in replies {
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(query.request_id, result),
+            AgentQueryResult::text(request_id, result),
         )));
     }
 }

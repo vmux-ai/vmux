@@ -1,5 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::any_with_component;
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::ProcessAnchor;
@@ -18,7 +19,25 @@ impl Plugin for KnowledgeToolPlugin {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default())
             .add_systems(
                 Update,
-                (list, outline, search, read, write, patch).in_set(ToolDispatchSet),
+                (
+                    list.pipe(apply_invocations)
+                        .run_if(any_with_component::<ListKnowledge>),
+                    outline
+                        .pipe(apply_invocations)
+                        .run_if(any_with_component::<OutlineKnowledge>),
+                    search
+                        .pipe(apply_invocations)
+                        .run_if(any_with_component::<SearchKnowledge>),
+                    read.pipe(apply_invocations)
+                        .run_if(any_with_component::<ReadKnowledge>),
+                    write
+                        .pipe(apply_invocations)
+                        .run_if(any_with_component::<WriteKnowledge>),
+                    patch
+                        .pipe(apply_invocations)
+                        .run_if(any_with_component::<PatchKnowledge>),
+                )
+                    .in_set(ToolDispatchSet),
             );
     }
 }
@@ -76,7 +95,10 @@ struct PatchKnowledge {
     mode: Option<String>,
 }
 
-fn list(mut commands: Commands, requests: Query<(Entity, &ListKnowledge), Added<ListKnowledge>>) {
+fn list(
+    requests: Query<(Entity, &ListKnowledge), Added<ListKnowledge>>,
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let limit = args.limit.unwrap_or(50);
         let command = if !(1..=200).contains(&limit) {
@@ -98,14 +120,15 @@ fn list(mut commands: Commands, requests: Query<(Entity, &ListKnowledge), Added<
                 limit: limit as u16,
             }))
         };
-        commands.entity(entity).insert(ToolCommand(command));
+        outcomes.push((entity, command));
     }
+    outcomes
 }
 
 fn outline(
-    mut commands: Commands,
     requests: Query<(Entity, &OutlineKnowledge), Added<OutlineKnowledge>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let path = args.path.trim();
         let command = if path.is_empty() {
@@ -115,14 +138,15 @@ fn outline(
                 path: path.to_owned(),
             }))
         };
-        commands.entity(entity).insert(ToolCommand(command));
+        outcomes.push((entity, command));
     }
+    outcomes
 }
 
 fn search(
-    mut commands: Commands,
     requests: Query<(Entity, Option<&ProcessAnchor>, &SearchKnowledge), Added<SearchKnowledge>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, anchor, args) in &requests {
         let query = args.query.trim();
         let limit = args.limit.unwrap_or(20);
@@ -137,14 +161,15 @@ fn search(
                 limit: limit as u16,
             }))
         };
-        commands.entity(entity).insert(ToolCommand(command));
+        outcomes.push((entity, command));
     }
+    outcomes
 }
 
 fn read(
-    mut commands: Commands,
     requests: Query<(Entity, Option<&ProcessAnchor>, &ReadKnowledge), Added<ReadKnowledge>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, anchor, args) in &requests {
         let path = args.path.trim();
         let line = args.line.unwrap_or(1);
@@ -169,17 +194,18 @@ fn read(
                 limit: limit as u32,
             }))
         };
-        commands.entity(entity).insert(ToolCommand(command));
+        outcomes.push((entity, command));
     }
+    outcomes
 }
 
 fn write(
-    mut commands: Commands,
     requests: Query<
         (Entity, &Name, Option<&ProcessAnchor>, &WriteKnowledge),
         Added<WriteKnowledge>,
     >,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, name, anchor, args) in &requests {
         let command = anchor
             .map(|anchor| anchor.0)
@@ -210,14 +236,15 @@ fn write(
                     content: content.to_string(),
                 }))
             });
-        commands.entity(entity).insert(ToolCommand(command));
+        outcomes.push((entity, command));
     }
+    outcomes
 }
 
 fn patch(
-    mut commands: Commands,
     requests: Query<(Entity, Option<&ProcessAnchor>, &PatchKnowledge), Added<PatchKnowledge>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, anchor, args) in &requests {
         let path = args.path.trim();
         let content = args.content.trim();
@@ -248,6 +275,16 @@ fn patch(
                 replace_section,
             }))
         });
+        outcomes.push((entity, command));
+    }
+    outcomes
+}
+
+fn apply_invocations(
+    In(outcomes): In<Vec<(Entity, Result<AgentRequest, String>)>>,
+    mut commands: Commands,
+) {
+    for (entity, command) in outcomes {
         commands.entity(entity).insert(ToolCommand(command));
     }
 }

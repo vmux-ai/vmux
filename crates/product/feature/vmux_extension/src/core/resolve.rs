@@ -22,7 +22,19 @@ impl Plugin for ResolvePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             ExtensionSchedule,
-            (reset, begin, cancel, restore, finish, reconcile, evidence)
+            (
+                reset,
+                begin.run_if(any_with_component::<InstallRequest>),
+                cancel.run_if(
+                    any_with_component::<Pending>.or_else(any_with_component::<InstallRequest>),
+                ),
+                restore.run_if(on_message::<LoadCompleted>),
+                finish
+                    .run_if(on_message::<WriteCompleted>)
+                    .run_if(any_with_component::<Writing>),
+                reconcile.run_if(on_message::<Reconcile>),
+                evidence.run_if(any_with_component::<PreparedEvidence>),
+            )
                 .chain()
                 .in_set(ExtensionSet::Resolve),
         )
@@ -73,12 +85,7 @@ fn reset(
         };
         let repair = writing.is_some() || repair_required || repair_suspended;
         if repair {
-            let revision = state
-                .loaded
-                .unwrap_or_default()
-                .max(state.dirty.unwrap_or_default())
-                .max(state.saving.unwrap_or_default());
-            state.dirty = Some(revision.saturating_add(1));
+            state.dirty = Some(1);
         }
         commands
             .entity(owner)
@@ -255,28 +262,20 @@ fn restore(
         let snapshot = match &completion.result {
             Ok(snapshot) => snapshot,
             Err(error) => {
-                {
-                    state.phase = vmux_ecs::store::Phase::Failed;
-                    state.error = Some(error.clone());
-                }
+                state.phase = vmux_ecs::store::Phase::Failed;
+                state.error = Some(error.clone());
                 continue;
             }
         };
         if let Err(error) = snapshot.validate() {
-            {
-                state.phase = vmux_ecs::store::Phase::Failed;
-                state.error = Some(error);
-            }
+            state.phase = vmux_ecs::store::Phase::Failed;
+            state.error = Some(error);
             continue;
         }
         state.phase = vmux_ecs::store::Phase::Ready;
         if snapshot.requires_save() {
-            let revision = state
-                .loaded
-                .unwrap_or_default()
-                .max(state.dirty.unwrap_or_default())
-                .max(state.saving.unwrap_or_default());
-            state.dirty = Some(revision.saturating_add(1));
+            let max = state.loaded.max(state.dirty).max(state.saving).unwrap_or(0);
+            state.dirty = Some(max.saturating_add(1));
         }
         commands.entity(ticket.owner).insert(Loaded);
         updates.write(Reconcile {
@@ -498,12 +497,8 @@ fn evidence(
         commands.entity(owner).remove::<PreparedEvidence>();
         if touched {
             *revision = revision.saturating_next();
-            let revision = state
-                .loaded
-                .unwrap_or_default()
-                .max(state.dirty.unwrap_or_default())
-                .max(state.saving.unwrap_or_default());
-            state.dirty = Some(revision.saturating_add(1));
+            let max = state.loaded.max(state.dirty).max(state.saving).unwrap_or(0);
+            state.dirty = Some(max.saturating_add(1));
             changed.write(Changed(owner));
         }
     }

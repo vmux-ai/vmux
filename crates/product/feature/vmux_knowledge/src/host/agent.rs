@@ -64,7 +64,25 @@ impl Plugin for KnowledgeAgentPlugin {
             .add_agent_request::<AgentPatchKnowledge>()
             .add_systems(
                 Update,
-                (list, outline, search, read, write, patch).after(AgentRequestRouteSet),
+                (
+                    list.pipe(send_responses)
+                        .run_if(on_message::<AgentRequestMessage<AgentListKnowledge>>),
+                    outline
+                        .pipe(send_responses)
+                        .run_if(on_message::<AgentRequestMessage<AgentOutlineKnowledge>>),
+                    search
+                        .pipe(send_responses)
+                        .run_if(on_message::<AgentRequestMessage<AgentSearchKnowledge>>),
+                    read.pipe(send_responses)
+                        .run_if(on_message::<AgentRequestMessage<AgentReadKnowledge>>),
+                    write
+                        .pipe(send_responses)
+                        .run_if(on_message::<AgentRequestMessage<AgentWriteKnowledge>>),
+                    patch
+                        .pipe(send_responses)
+                        .run_if(on_message::<AgentRequestMessage<AgentPatchKnowledge>>),
+                )
+                    .after(AgentRequestRouteSet),
             );
     }
 }
@@ -85,9 +103,9 @@ impl AgentPaneQuery<'_, '_> {
 fn list(
     mut requests: MessageReader<AgentRequestMessage<AgentListKnowledge>>,
     graph: KnowledgeGraph,
-    mut responses: MessageWriter<AgentCommandResponse>,
-) {
+) -> Vec<AgentCommandResponse> {
     let index = graph.index();
+    let mut responses = Vec::new();
     for request in requests.read() {
         let command = &request.payload;
         let result = match index {
@@ -158,16 +176,17 @@ fn list(
                 "Knowledge is unavailable in this vmux session.".to_string(),
             ),
         };
-        responses.write(request.reply.response(result));
+        responses.push(request.reply.response(result));
     }
+    responses
 }
 
 fn outline(
     mut requests: MessageReader<AgentRequestMessage<AgentOutlineKnowledge>>,
     graph: KnowledgeGraph,
-    mut responses: MessageWriter<AgentCommandResponse>,
-) {
+) -> Vec<AgentCommandResponse> {
     let index = graph.index();
+    let mut responses = Vec::new();
     for request in requests.read() {
         let command = &request.payload;
         let result = match index {
@@ -219,16 +238,17 @@ fn outline(
                 "Knowledge is unavailable in this vmux session.".to_string(),
             ),
         };
-        responses.write(request.reply.response(result));
+        responses.push(request.reply.response(result));
     }
+    responses
 }
 
 fn search(
     mut requests: MessageReader<AgentRequestMessage<AgentSearchKnowledge>>,
     graph: KnowledgeGraph,
-    mut responses: MessageWriter<AgentCommandResponse>,
-) {
+) -> Vec<AgentCommandResponse> {
     let index = graph.index();
+    let mut responses = Vec::new();
     for request in requests.read() {
         let command = &request.payload;
         let result = match index {
@@ -267,16 +287,17 @@ fn search(
                 "Knowledge is unavailable in this vmux session.".to_string(),
             ),
         };
-        responses.write(request.reply.response(result));
+        responses.push(request.reply.response(result));
     }
+    responses
 }
 
 fn read(
     mut requests: MessageReader<AgentRequestMessage<AgentReadKnowledge>>,
     graph: KnowledgeGraph,
-    mut responses: MessageWriter<AgentCommandResponse>,
-) {
+) -> Vec<AgentCommandResponse> {
     let index = graph.index();
+    let mut responses = Vec::new();
     for request in requests.read() {
         let command = &request.payload;
         let result = match index {
@@ -353,8 +374,9 @@ fn read(
                 "Knowledge is unavailable in this vmux session.".to_string(),
             ),
         };
-        responses.write(request.reply.response(result));
+        responses.push(request.reply.response(result));
     }
+    responses
 }
 
 fn write(
@@ -362,8 +384,8 @@ fn write(
     agents: AgentPaneQuery,
     active_pane: vmux_layout::active_pane::ActivePaneQuery,
     mut open: MessageWriter<vmux_layout::OpenBesideRequest>,
-    mut responses: MessageWriter<AgentCommandResponse>,
-) {
+) -> Vec<AgentCommandResponse> {
+    let mut responses = Vec::new();
     for request in requests.read() {
         let command = &request.payload;
         let target_pane = agents
@@ -390,8 +412,9 @@ fn write(
                 Err(error) => AgentCommandResult::Error(error),
             },
         };
-        responses.write(request.reply.response(result));
+        responses.push(request.reply.response(result));
     }
+    responses
 }
 
 fn patch(
@@ -399,8 +422,8 @@ fn patch(
     agents: AgentPaneQuery,
     active_pane: vmux_layout::active_pane::ActivePaneQuery,
     mut open: MessageWriter<vmux_layout::OpenBesideRequest>,
-    mut responses: MessageWriter<AgentCommandResponse>,
-) {
+) -> Vec<AgentCommandResponse> {
+    let mut responses = Vec::new();
     for request in requests.read() {
         let command = &request.payload;
         let target_pane = command
@@ -428,7 +451,17 @@ fn patch(
             }
             Err(error) => AgentCommandResult::Error(error),
         };
-        responses.write(request.reply.response(result));
+        responses.push(request.reply.response(result));
+    }
+    responses
+}
+
+fn send_responses(
+    In(outcomes): In<Vec<AgentCommandResponse>>,
+    mut responses: MessageWriter<AgentCommandResponse>,
+) {
+    for response in outcomes {
+        responses.write(response);
     }
 }
 

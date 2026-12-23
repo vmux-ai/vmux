@@ -22,8 +22,26 @@ impl bevy_app::Plugin for LocalPlugin {
             JobPlugin::<ReadJob>::default(),
             JobPlugin::<WriteJob>::default(),
         ))
-        .add_systems(Update, (read, write).in_set(Set::Dispatch))
-        .add_systems(Update, (receive_read, receive_write).in_set(JobSet::Apply));
+        .add_systems(
+            Update,
+            (
+                read.run_if(on_message::<ReadRequest>),
+                write.run_if(on_message::<WriteRequest>),
+            )
+                .in_set(Set::Dispatch),
+        )
+        .add_systems(
+            Update,
+            (
+                receive_read
+                    .pipe(emit_read_completed)
+                    .run_if(any_with_component::<JobResult<ReadJob>>),
+                receive_write
+                    .pipe(emit_write_completed)
+                    .run_if(any_with_component::<JobResult<WriteJob>>),
+            )
+                .in_set(JobSet::Apply),
+        );
     }
 }
 
@@ -94,11 +112,8 @@ fn write(
     }
 }
 
-fn receive_read(
-    mut results: Results<ReadJob>,
-    mut replies: MessageWriter<ReadCompleted>,
-    mut commands: Commands,
-) {
+fn receive_read(mut results: Results<ReadJob>, mut commands: Commands) -> Vec<ReadCompleted> {
+    let mut completed = Vec::new();
     for (entity, mut result, owner, parent) in &mut results {
         if !owner.accepts(parent) {
             continue;
@@ -108,7 +123,7 @@ fn receive_read(
             Ok(value) => value,
             Err(error) => Err(error),
         };
-        replies.write(ReadCompleted {
+        completed.push(ReadCompleted {
             entity,
             result: Some(value),
         });
@@ -117,13 +132,20 @@ fn receive_read(
             .remove::<JobResult<ReadJob>>()
             .remove::<JobRequest<ReadJob>>();
     }
+    completed
 }
 
-fn receive_write(
-    mut results: Results<WriteJob>,
-    mut replies: MessageWriter<WriteCompleted>,
-    mut commands: Commands,
+fn emit_read_completed(
+    In(completed): In<Vec<ReadCompleted>>,
+    mut replies: MessageWriter<ReadCompleted>,
 ) {
+    for reply in completed {
+        replies.write(reply);
+    }
+}
+
+fn receive_write(mut results: Results<WriteJob>, mut commands: Commands) -> Vec<WriteCompleted> {
+    let mut completed = Vec::new();
     for (entity, mut result, owner, parent) in &mut results {
         if !owner.accepts(parent) {
             continue;
@@ -133,7 +155,7 @@ fn receive_write(
             Ok(value) => value,
             Err(error) => Err(WriteFailure::Storage(error)),
         };
-        replies.write(WriteCompleted {
+        completed.push(WriteCompleted {
             entity,
             result: Some(value),
         });
@@ -141,6 +163,16 @@ fn receive_write(
             .entity(entity)
             .remove::<JobResult<WriteJob>>()
             .remove::<JobRequest<WriteJob>>();
+    }
+    completed
+}
+
+fn emit_write_completed(
+    In(completed): In<Vec<WriteCompleted>>,
+    mut replies: MessageWriter<WriteCompleted>,
+) {
+    for reply in completed {
+        replies.write(reply);
     }
 }
 

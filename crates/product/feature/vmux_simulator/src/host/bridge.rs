@@ -24,22 +24,35 @@ impl Plugin for SimulatorQueryBridgePlugin {
         app.add_systems(
             PostUpdate,
             (
-                route_screenshot_queries,
-                route_tap_queries,
-                route_swipe_queries,
-                route_text_queries,
-                route_key_queries,
-                route_button_queries,
-                route_record_queries,
-                route_visual_diff_queries,
-                route_console_logs_queries,
-                route_ui_config_queries,
+                route_screenshot_queries
+                    .run_if(on_message::<ToolQueryMessage<AgentSimulatorScreenshot>>),
+                route_tap_queries.run_if(on_message::<ToolQueryMessage<AgentSimulatorTap>>),
+                route_swipe_queries.run_if(on_message::<ToolQueryMessage<AgentSimulatorSwipe>>),
+                route_text_queries.run_if(on_message::<ToolQueryMessage<AgentSimulatorTypeText>>),
+                route_key_queries.run_if(on_message::<ToolQueryMessage<AgentSimulatorKeyPress>>),
+                route_button_queries
+                    .run_if(on_message::<ToolQueryMessage<AgentSimulatorButtonPress>>),
+                route_record_queries
+                    .run_if(on_message::<ToolQueryMessage<AgentSimulatorRecordVideo>>),
+                route_visual_diff_queries
+                    .run_if(on_message::<ToolQueryMessage<AgentSimulatorVisualDiff>>),
+                route_console_logs_queries
+                    .run_if(on_message::<ToolQueryMessage<AgentSimulatorConsoleLogs>>),
+                route_ui_config_queries
+                    .run_if(on_message::<ToolQueryMessage<AgentSimulatorUiConfig>>),
             )
                 .in_set(SimulatorQueryRouteSet),
         )
         .add_systems(
             PostUpdate,
-            (forward_control_responses, forward_screenshot_responses)
+            (
+                forward_control_responses
+                    .pipe(send_query_results)
+                    .run_if(on_message::<SimulatorControlResponse>),
+                forward_screenshot_responses
+                    .pipe(send_query_results)
+                    .run_if(on_message::<SimulatorScreenshotResponse>),
+            )
                 .in_set(SimulatorResponseForwardSet),
         );
     }
@@ -177,28 +190,27 @@ fn route_ui_config_queries(
 
 fn forward_control_responses(
     mut responses: MessageReader<SimulatorControlResponse>,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
+) -> Vec<AgentQueryResult> {
+    let mut results = Vec::new();
     for response in responses.read() {
         let (content, is_error) = match &response.result {
             Ok(content) => (content.clone(), false),
             Err(message) => (message.clone(), true),
         };
-        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult {
-                request_id: AgentRequestId(response.request_id),
-                content,
-                is_error,
-                image: None,
-            },
-        )));
+        results.push(AgentQueryResult {
+            request_id: AgentRequestId(response.request_id),
+            content,
+            is_error,
+            image: None,
+        });
     }
+    results
 }
 
 fn forward_screenshot_responses(
     mut responses: MessageReader<SimulatorScreenshotResponse>,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
+) -> Vec<AgentQueryResult> {
+    let mut results = Vec::new();
     for response in responses.read() {
         let (content, is_error, image) = match &response.result {
             Ok(image) => (
@@ -213,13 +225,21 @@ fn forward_screenshot_responses(
             ),
             Err(message) => (message.clone(), true, None),
         };
-        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult {
-                request_id: AgentRequestId(response.request_id),
-                content,
-                is_error,
-                image,
-            },
-        )));
+        results.push(AgentQueryResult {
+            request_id: AgentRequestId(response.request_id),
+            content,
+            is_error,
+            image,
+        });
+    }
+    results
+}
+
+fn send_query_results(
+    In(results): In<Vec<AgentQueryResult>>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for result in results {
+        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(result)));
     }
 }

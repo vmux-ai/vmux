@@ -39,7 +39,13 @@ impl Plugin for PopupPlugin {
             .add_observer(show)
             .add_systems(
                 Update,
-                (open, close, dispose).chain().after(WindowRequestSet),
+                (
+                    open.run_if(on_message::<OpenRequest>),
+                    close.run_if(on_message::<CloseRequest>),
+                    dispose.run_if(any_with_component::<ExtensionPopup>),
+                )
+                    .chain()
+                    .after(WindowRequestSet),
             );
     }
 

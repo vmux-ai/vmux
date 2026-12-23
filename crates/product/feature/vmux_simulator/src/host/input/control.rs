@@ -19,11 +19,21 @@ impl Plugin for SimulatorControlPlugin {
         app.add_systems(
             PostUpdate,
             (
-                handle_tap_requests,
-                handle_swipe_requests,
-                handle_type_text_requests,
-                handle_key_press_requests,
-                handle_button_press_requests,
+                handle_tap_requests
+                    .pipe(send_responses)
+                    .run_if(on_message::<SimulatorTapRequest>),
+                handle_swipe_requests
+                    .pipe(send_responses)
+                    .run_if(on_message::<SimulatorSwipeRequest>),
+                handle_type_text_requests
+                    .pipe(send_responses)
+                    .run_if(on_message::<SimulatorTypeTextRequest>),
+                handle_key_press_requests
+                    .pipe(send_responses)
+                    .run_if(on_message::<SimulatorKeyPressRequest>),
+                handle_button_press_requests
+                    .pipe(send_responses)
+                    .run_if(on_message::<SimulatorButtonPressRequest>),
             )
                 .chain()
                 .in_set(ControlInputSet),
@@ -83,15 +93,15 @@ impl DeviceCoordinates {
 
 fn handle_tap_requests(
     mut requests: MessageReader<SimulatorTapRequest>,
-    mut responses: MessageWriter<SimulatorControlResponse>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: ControlAttachments,
-) {
+) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
+    let mut responses = Vec::new();
     for request in requests.read() {
         let target = ViewSelector(active).select(attachments.iter().map(|(entity, ..)| entity));
         let Some(target) = target else {
-            responses.write(SimulatorControlResponse {
+            responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("no iOS Simulator is attached".to_string()),
             });
@@ -117,24 +127,25 @@ fn handle_tap_requests(
             (Err(error), _) => Err(error),
             (_, None) => Err("simulator input is unavailable".to_string()),
         };
-        responses.write(SimulatorControlResponse {
+        responses.push(SimulatorControlResponse {
             request_id: request.request_id,
             result,
         });
     }
+    responses
 }
 
 fn handle_swipe_requests(
     mut requests: MessageReader<SimulatorSwipeRequest>,
-    mut responses: MessageWriter<SimulatorControlResponse>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: ControlAttachments,
-) {
+) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
+    let mut responses = Vec::new();
     for request in requests.read() {
         let target = ViewSelector(active).select(attachments.iter().map(|(entity, ..)| entity));
         let Some(target) = target else {
-            responses.write(SimulatorControlResponse {
+            responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("no iOS Simulator is attached".to_string()),
             });
@@ -162,25 +173,26 @@ fn handle_swipe_requests(
             (Err(error), _) => Err(error),
             (_, None) => Err("simulator input is unavailable".to_string()),
         };
-        responses.write(SimulatorControlResponse {
+        responses.push(SimulatorControlResponse {
             request_id: request.request_id,
             result,
         });
     }
+    responses
 }
 
 fn handle_type_text_requests(
     mut requests: MessageReader<SimulatorTypeTextRequest>,
-    mut responses: MessageWriter<SimulatorControlResponse>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: ControlAttachments,
-) {
+) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
+    let mut responses = Vec::new();
     for request in requests.read() {
         let target = ViewSelector(active).select(attachments.iter().map(|(entity, ..)| entity));
         let Some(target) = target else {
-            responses.write(SimulatorControlResponse {
+            responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("no iOS Simulator is attached".to_string()),
             });
@@ -190,7 +202,7 @@ fn handle_type_text_requests(
             continue;
         };
         if keyboard.is_none() {
-            responses.write(SimulatorControlResponse {
+            responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("simulator keyboard is unavailable".to_string()),
             });
@@ -200,25 +212,26 @@ fn handle_type_text_requests(
             view: Some(target),
             input: AxeKeyboardStep::text(request.text.clone()),
         });
-        responses.write(SimulatorControlResponse {
+        responses.push(SimulatorControlResponse {
             request_id: request.request_id,
             result: Ok("typed text into simulator".to_string()),
         });
     }
+    responses
 }
 
 fn handle_key_press_requests(
     mut requests: MessageReader<SimulatorKeyPressRequest>,
-    mut responses: MessageWriter<SimulatorControlResponse>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: ControlAttachments,
-) {
+) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
+    let mut responses = Vec::new();
     for request in requests.read() {
         let target = ViewSelector(active).select(attachments.iter().map(|(entity, ..)| entity));
         let Some(target) = target else {
-            responses.write(SimulatorControlResponse {
+            responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("no iOS Simulator is attached".to_string()),
             });
@@ -228,7 +241,7 @@ fn handle_key_press_requests(
             continue;
         };
         if keyboard.is_none() {
-            responses.write(SimulatorControlResponse {
+            responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("simulator keyboard is unavailable".to_string()),
             });
@@ -238,25 +251,26 @@ fn handle_key_press_requests(
             view: Some(target),
             input: AxeKeyboardStep::key(u16::from(request.keycode)),
         });
-        responses.write(SimulatorControlResponse {
+        responses.push(SimulatorControlResponse {
             request_id: request.request_id,
             result: Ok(format!("pressed simulator keycode {}", request.keycode)),
         });
     }
+    responses
 }
 
 fn handle_button_press_requests(
     mut requests: MessageReader<SimulatorButtonPressRequest>,
-    mut responses: MessageWriter<SimulatorControlResponse>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: ControlAttachments,
-) {
+) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
+    let mut responses = Vec::new();
     for request in requests.read() {
         let target = ViewSelector(active).select(attachments.iter().map(|(entity, ..)| entity));
         let Some(target) = target else {
-            responses.write(SimulatorControlResponse {
+            responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("no iOS Simulator is attached".to_string()),
             });
@@ -266,7 +280,7 @@ fn handle_button_press_requests(
             continue;
         };
         if keyboard.is_none() {
-            responses.write(SimulatorControlResponse {
+            responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("simulator keyboard is unavailable".to_string()),
             });
@@ -281,10 +295,20 @@ fn handle_button_press_requests(
             view: Some(target),
             input: AxeKeyboardStep::hardware_button(button),
         });
-        responses.write(SimulatorControlResponse {
+        responses.push(SimulatorControlResponse {
             request_id: request.request_id,
             result: Ok("pressed simulator hardware button".to_string()),
         });
+    }
+    responses
+}
+
+fn send_responses(
+    In(outcomes): In<Vec<SimulatorControlResponse>>,
+    mut responses: MessageWriter<SimulatorControlResponse>,
+) {
+    for response in outcomes {
+        responses.write(response);
     }
 }
 

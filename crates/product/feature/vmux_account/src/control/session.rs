@@ -20,7 +20,13 @@ impl bevy_app::Plugin for SessionPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (retire, configure, stored, open, handshake)
+            (
+                retire.run_if(any_with_component::<Peer>),
+                configure.run_if(any_with_component::<ControlBroker>),
+                stored.run_if(any_with_component::<StoredKeyPrepared>),
+                open.run_if(any_with_component::<TransportReady>),
+                handshake.run_if(any_with_component::<Reply>),
+            )
                 .chain()
                 .in_set(Phase::Session),
         );

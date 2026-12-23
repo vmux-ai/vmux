@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_api::protocol::{
-    AgentListCommands, AgentNotify, AgentPayload, AgentQueryResult, AgentRequest, ClientMessage,
-    JsonValue,
+    AgentListCommands, AgentNotify, AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId,
+    ClientMessage, JsonValue,
 };
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_ecs::service::ServiceRequest;
@@ -31,34 +31,65 @@ impl Plugin for CommandToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default())
             .add_tool_query::<AgentListCommands>()
-            .add_systems(Update, (open, notify, dispatch).in_set(ToolDispatchSet))
-            .add_systems(PostUpdate, answer)
-            .add_systems(Update, (list_ui, invoke_ui).in_set(CliToolSet::Route))
-            .add_systems(Update, format_ui.in_set(CliToolSet::Format));
+            .add_systems(
+                Update,
+                (
+                    open.pipe(apply_invocations)
+                        .run_if(any_with_component::<OpenCommandBarTool>),
+                    notify
+                        .pipe(apply_invocations)
+                        .run_if(any_with_component::<NotifyTool>),
+                    dispatch
+                        .pipe(apply_invocations)
+                        .run_if(any_with_component::<UnclaimedToolInvocation>),
+                )
+                    .in_set(ToolDispatchSet),
+            )
+            .add_systems(
+                PostUpdate,
+                answer
+                    .pipe(send_query_results)
+                    .run_if(on_message::<ToolQueryMessage<AgentListCommands>>),
+            )
+            .add_systems(
+                Update,
+                (
+                    list_ui.run_if(any_with_component::<AgentUiList>),
+                    invoke_ui.run_if(any_with_component::<AgentUi>),
+                )
+                    .in_set(CliToolSet::Route),
+            )
+            .add_systems(
+                Update,
+                format_ui
+                    .pipe(apply_rendered_outputs)
+                    .in_set(CliToolSet::Format)
+                    .run_if(any_with_component::<CliToolCompleted>),
+            );
     }
 }
 
 fn dispatch(
-    mut commands: Commands,
     calls: Query<(Entity, &Name, &JsonArguments), Added<UnclaimedToolInvocation>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, name, arguments) in &calls {
-        commands
-            .entity(entity)
-            .insert(ToolCommand(AgentRequest::try_from(AgentPayload(
-                &AgentInvokeCommand {
-                    id: name.as_str().to_string(),
-                    args: JsonValue::from(arguments.0.clone()),
-                },
-            ))));
+        outcomes.push((
+            entity,
+            AgentRequest::try_from(AgentPayload(&AgentInvokeCommand {
+                id: name.as_str().to_string(),
+                args: JsonValue::from(arguments.0.clone()),
+            })),
+        ));
     }
+    outcomes
 }
 
 fn answer(
     mut queries: MessageReader<ToolQueryMessage<AgentListCommands>>,
     commands: Query<&crate::CommandDefinition>,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
+) -> Vec<(AgentRequestId, Result<String, String>)> {
+    let mut replies = Vec::new();
     for request in queries.read() {
         let mut tools = commands
             .iter()
@@ -68,8 +99,18 @@ fn answer(
             .collect::<Vec<_>>();
         tools.sort_by(|left, right| left.name.cmp(&right.name));
         let result = serde_json::to_string(&tools).map_err(|error| error.to_string());
+        replies.push((request.request_id, result));
+    }
+    replies
+}
+
+fn send_query_results(
+    In(replies): In<Vec<(AgentRequestId, Result<String, String>)>>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for (request_id, result) in replies {
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(request.request_id, result),
+            AgentQueryResult::text(request_id, result),
         )));
     }
 }
@@ -90,9 +131,9 @@ struct NotifyTool {
 }
 
 fn open(
-    mut commands: Commands,
     requests: Query<(Entity, &OpenCommandBarTool), AddedTool<OpenCommandBarTool>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let result = match args.mode.as_deref().unwrap_or("default") {
             "default" => Ok("command_bar_open"),
@@ -106,20 +147,33 @@ fn open(
                 args: JsonValue::Object(Vec::new()),
             }))
         });
-        commands.entity(entity).insert(ToolCommand(command));
+        outcomes.push((entity, command));
     }
+    outcomes
 }
 
-fn notify(mut commands: Commands, requests: Query<(Entity, &NotifyTool), AddedTool<NotifyTool>>) {
+fn notify(
+    requests: Query<(Entity, &NotifyTool), AddedTool<NotifyTool>>,
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
-        commands
-            .entity(entity)
-            .insert(ToolCommand(AgentRequest::try_from(AgentPayload(
-                &AgentNotify {
-                    title: args.title.clone(),
-                    body: args.body.clone(),
-                },
-            ))));
+        outcomes.push((
+            entity,
+            AgentRequest::try_from(AgentPayload(&AgentNotify {
+                title: args.title.clone(),
+                body: args.body.clone(),
+            })),
+        ));
+    }
+    outcomes
+}
+
+fn apply_invocations(
+    In(outcomes): In<Vec<(Entity, Result<AgentRequest, String>)>>,
+    mut commands: Commands,
+) {
+    for (entity, command) in outcomes {
+        commands.entity(entity).insert(ToolCommand(command));
     }
 }
 
@@ -196,8 +250,8 @@ fn invoke_ui(
 
 fn format_ui(
     requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
-    mut commands: Commands,
-) {
+) -> Vec<(Entity, Result<String, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, request, completed) in &requests {
         if request.command != "agent.ui.list"
             || request.json
@@ -223,9 +277,17 @@ fn format_ui(
             }
             _ => completed.text.clone(),
         };
-        commands
-            .entity(entity)
-            .insert(CliRenderedOutput(Ok(rendered)));
+        outcomes.push((entity, Ok(rendered)));
+    }
+    outcomes
+}
+
+fn apply_rendered_outputs(
+    In(outcomes): In<Vec<(Entity, Result<String, String>)>>,
+    mut commands: Commands,
+) {
+    for (entity, rendered) in outcomes {
+        commands.entity(entity).insert(CliRenderedOutput(rendered));
     }
 }
 

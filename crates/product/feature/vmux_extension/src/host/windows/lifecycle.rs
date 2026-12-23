@@ -25,7 +25,11 @@ impl Plugin for LifecyclePlugin {
             .add_systems(Startup, spawn)
             .add_systems(
                 Update,
-                (open, route_close, host_update)
+                (
+                    open.run_if(on_message::<OpenExtensionWindowRequest>),
+                    route_close.run_if(on_message::<CloseExtensionWindowRequest>),
+                    host_update.run_if(on_message::<UpdateHostWindowRequest>),
+                )
                     .chain()
                     .in_set(WindowRequestSet)
                     .after(DrainBridgeSet),
@@ -34,7 +38,8 @@ impl Plugin for LifecyclePlugin {
                 PostUpdate,
                 sync.in_set(SyncWindowsSet)
                     .in_set(PresentSet::Present)
-                    .after(ExtensionProjectionSet),
+                    .after(ExtensionProjectionSet)
+                    .run_if(any_with_component::<VirtualExtensionWindow>),
             );
     }
 }

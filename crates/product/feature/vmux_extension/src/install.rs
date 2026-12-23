@@ -32,7 +32,18 @@ impl Plugin for InstallPlugin {
         .add_message::<ExtensionInstallCompleted>()
         .add_systems(
             Update,
-            (start, download, unpack, materialize, finish)
+            (
+                start,
+                download
+                    .run_if(any_with_component::<Resolved>)
+                    .run_if(any_with_component::<InstallOwner>),
+                unpack.run_if(any_with_component::<DownloadProgressChannel>),
+                materialize.run_if(
+                    any_with_component::<JobResult<UnpackJob>>
+                        .or_else(on_message::<MaterializeCompleted>),
+                ),
+                finish.run_if(any_with_component::<ExtensionInstallOperation>),
+            )
                 .chain()
                 .after(ExtensionSet::Step)
                 .after(JobSet::Collect),

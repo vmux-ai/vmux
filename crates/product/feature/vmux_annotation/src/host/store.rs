@@ -6,6 +6,8 @@ use bevy_ecs::prelude::{
     Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, Name, Or, Query, Res, Single,
     With,
 };
+use bevy_ecs::schedule::SystemCondition;
+use bevy_ecs::schedule::common_conditions::{any_with_component, resource_changed};
 use bevy_ecs::system::SystemParam;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDraft, AnnotationDragOrigin, AnnotationDragPreview,
@@ -26,19 +28,28 @@ impl Plugin for StorePlugin {
         app.init_resource::<ActiveAnnotationSpace>()
             .add_systems(
                 Update,
-                (sync_active_space, load_space_annotations)
+                (
+                    sync_active_space.run_if(resource_changed::<ActiveAnnotationSpace>),
+                    load_space_annotations.run_if(space_needs_load),
+                )
                     .chain()
                     .in_set(AnnotationSet::Sync),
             )
             .add_systems(
                 Update,
-                save_dirty_annotations.in_set(AnnotationSet::Persist),
+                save_dirty_annotations
+                    .in_set(AnnotationSet::Persist)
+                    .run_if(is_dirty),
             )
             .add_systems(
                 Update,
                 project_ui_state
                     .in_set(AnnotationSet::Project)
-                    .before(UiStateEmitSet),
+                    .before(UiStateEmitSet)
+                    .run_if(
+                        any_with_component::<UiState<AnnotationUiState>>
+                            .or_else(any_with_component::<PageMetadata>),
+                    ),
             );
         if app
             .world_mut()
@@ -224,6 +235,16 @@ impl WallTimestamp {
     }
 }
 
+fn space_needs_load(states: Query<&AnnotationState>) -> bool {
+    states
+        .iter()
+        .any(|state| state.loaded_space_id.as_deref() != Some(state.active_space_id.as_str()))
+}
+
+fn is_dirty(states: Query<&AnnotationState>) -> bool {
+    states.iter().any(|state| state.dirty_store)
+}
+
 fn sync_active_space(active: Res<ActiveAnnotationSpace>, mut state: Single<&mut AnnotationState>) {
     if !active.0.is_empty() && state.active_space_id != active.0 {
         state.active_space_id = active.0.clone();
@@ -241,9 +262,6 @@ fn load_space_annotations(
     mut state: Single<&mut AnnotationState>,
     mut commands: Commands,
 ) {
-    if state.loaded_space_id.as_deref() == Some(state.active_space_id.as_str()) {
-        return;
-    }
     let root = state.store_root.clone().unwrap_or_else(|| {
         vmux_profile::ProfilePaths::current()
             .profile()
@@ -306,9 +324,6 @@ fn save_dirty_annotations(
     records: Query<&AnnotationRecord>,
     mut state: Single<&mut AnnotationState>,
 ) {
-    if !state.dirty_store {
-        return;
-    }
     let root = state.store_root.clone().unwrap_or_else(|| {
         vmux_profile::ProfilePaths::current()
             .profile()

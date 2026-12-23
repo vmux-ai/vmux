@@ -12,12 +12,19 @@ pub(super) struct PalettePromptPlugin;
 impl Plugin for PalettePromptPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(receive_history)
-            .add_systems(PreUpdate, attach)
+            .add_systems(
+                PreUpdate,
+                attach.run_if(
+                    any_with_component::<RendersLauncherPanel>
+                        .or_else(any_with_component::<HostsLauncher>),
+                ),
+            )
             .add_systems(
                 PostUpdate,
                 (update, request_history)
                     .chain()
-                    .before(super::PaletteProjection),
+                    .before(super::PaletteProjection)
+                    .run_if(any_with_component::<PalettePrompt>),
             );
     }
 }

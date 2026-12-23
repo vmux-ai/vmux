@@ -21,7 +21,17 @@ impl Plugin for ReadPlugin {
     fn build(&self, app: &mut App) {
         app.register_extension_method::<GetMethod>()
             .register_extension_method::<GetCurrentMethod>()
-            .add_systems(Update, (get, get_current).in_set(ExtensionApiSet::Handle));
+            .add_systems(
+                Update,
+                (
+                    get.pipe(apply_responses)
+                        .run_if(any_with_component::<GetMethod>),
+                    get_current
+                        .pipe(apply_responses)
+                        .run_if(any_with_component::<GetCurrentMethod>),
+                )
+                    .in_set(ExtensionApiSet::Handle),
+            );
     }
 }
 
@@ -116,8 +126,8 @@ fn get(
     requests: Query<(Entity, &ExtensionRequest, &GetMethod), Added<GetMethod>>,
     model: Single<&ExtensionModel>,
     mut reader: WindowRead,
-    mut commands: Commands,
-) {
+) -> Vec<(Entity, Result<Value, ExtensionApiError>)> {
+    let mut outcomes = Vec::new();
     for (entity, pending, method) in &requests {
         let result = reader
             .lookup
@@ -132,16 +142,17 @@ fn get(
                     &pending.authorization,
                 )
             });
-        commands.entity(entity).insert(ExtensionResponse(result));
+        outcomes.push((entity, result));
     }
+    outcomes
 }
 
 fn get_current(
     requests: Query<(Entity, &ExtensionRequest, &GetCurrentMethod), Added<GetCurrentMethod>>,
     model: Single<&ExtensionModel>,
     mut reader: WindowRead,
-    mut commands: Commands,
-) {
+) -> Vec<(Entity, Result<Value, ExtensionApiError>)> {
+    let mut outcomes = Vec::new();
     for (entity, pending, method) in &requests {
         let result = reader
             .lookup
@@ -158,6 +169,16 @@ fn get_current(
                     &pending.authorization,
                 )
             });
-        commands.entity(entity).insert(ExtensionResponse(result));
+        outcomes.push((entity, result));
+    }
+    outcomes
+}
+
+fn apply_responses(
+    In(outcomes): In<Vec<(Entity, Result<Value, ExtensionApiError>)>>,
+    mut commands: Commands,
+) {
+    for (entity, response) in outcomes {
+        commands.entity(entity).insert(ExtensionResponse(response));
     }
 }

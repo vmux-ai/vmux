@@ -21,8 +21,13 @@ pub(super) struct UpdatePlugin;
 
 impl Plugin for UpdatePlugin {
     fn build(&self, app: &mut App) {
-        app.register_extension_method::<UpdateMethod>()
-            .add_systems(Update, update.in_set(ExtensionApiSet::Handle));
+        app.register_extension_method::<UpdateMethod>().add_systems(
+            Update,
+            update
+                .pipe(apply_responses)
+                .in_set(ExtensionApiSet::Handle)
+                .run_if(any_with_component::<UpdateMethod>),
+        );
     }
 }
 
@@ -162,7 +167,6 @@ impl<'a>
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn update(
     requests: Query<(Entity, &ExtensionRequest, &UpdateMethod), Added<UpdateMethod>>,
     model: Single<&ExtensionModel>,
@@ -183,8 +187,8 @@ fn update(
     mut update_host_window: MessageWriter<UpdateHostWindowRequest>,
     mut events: MessageWriter<ExtensionModelEvent>,
     mut virtual_events: MessageWriter<VirtualWindowModelEvent>,
-    mut commands: Commands,
-) {
+) -> Vec<(Entity, Result<serde_json::Value, ExtensionApiError>)> {
+    let mut outcomes = Vec::new();
     for (entity, pending, method) in &requests {
         let patch = windows
             .p0()
@@ -193,9 +197,7 @@ fn update(
         let patch = match patch {
             Ok(patch) => patch,
             Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(ExtensionResponse(Err(error)));
+                outcomes.push((entity, Err(error)));
                 continue;
             }
         };
@@ -212,12 +214,13 @@ fn update(
             });
         if let Some((target_entity, owned)) = target {
             if !owned {
-                commands
-                    .entity(entity)
-                    .insert(ExtensionResponse(Err(ExtensionApiError::new(
+                outcomes.push((
+                    entity,
+                    Err(ExtensionApiError::new(
                         "window_not_found",
                         "window is unavailable",
-                    ))));
+                    )),
+                ));
                 continue;
             }
             if patch.focused == Some(true) {
@@ -243,9 +246,7 @@ fn update(
                     event,
                 });
             }
-            commands
-                .entity(entity)
-                .insert(ExtensionResponse(Ok(outcome.result)));
+            outcomes.push((entity, Ok(outcome.result)));
             continue;
         }
         let response = match HostUpdateOutcome::try_from((&patch, *model, pending)) {
@@ -261,6 +262,16 @@ fn update(
             }
             Err(error) => Err(error),
         };
+        outcomes.push((entity, response));
+    }
+    outcomes
+}
+
+fn apply_responses(
+    In(outcomes): In<Vec<(Entity, Result<serde_json::Value, ExtensionApiError>)>>,
+    mut commands: Commands,
+) {
+    for (entity, response) in outcomes {
         commands.entity(entity).insert(ExtensionResponse(response));
     }
 }

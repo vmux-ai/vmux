@@ -19,12 +19,23 @@ impl bevy_app::Plugin for IntakePlugin {
         app.add_systems(
             Update,
             (
-                create,
-                rename,
-                import_profile,
-                remote_rename,
-                link,
-                select_sync,
+                create
+                    .pipe(send_mutation_failures)
+                    .run_if(on_message::<CreateRequest>),
+                rename
+                    .pipe(send_mutation_failures)
+                    .run_if(on_message::<RenameRequest>),
+                import_profile
+                    .pipe(send_mutation_failures)
+                    .run_if(on_message::<ImportProfileRequest>),
+                remote_rename
+                    .pipe(send_mutation_failures)
+                    .run_if(on_message::<RemoteRenameRequest>),
+                link.pipe(send_mutation_failures)
+                    .run_if(on_message::<LinkRequest>),
+                select_sync
+                    .pipe(send_mutation_failures)
+                    .run_if(on_message::<SyncRequest>),
             )
                 .chain()
                 .in_set(Set::Receive),
@@ -68,16 +79,16 @@ impl Queue<'_, '_> {
 fn create(
     mut requests: MessageReader<CreateRequest>,
     mut queue: Queue,
-    mut replies: MessageWriter<MutationCompleted>,
     mut commands: Commands,
-) {
+) -> Vec<MutationCompleted> {
+    let mut failures = Vec::new();
     for request in requests.read() {
         let name = crate::profile::ProfileName(&request.name).validate();
         let order = queue.reserve(request.root, request.operation_id);
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
             (Err(error), _) | (_, Err(error)) => {
-                replies.write(MutationCompleted {
+                failures.push(MutationCompleted {
                     root: request.root,
                     operation_id: request.operation_id,
                     result: Err(error),
@@ -97,21 +108,22 @@ fn create(
             ))
             .insert(Id(request.operation_id.to_string()));
     }
+    failures
 }
 
 fn rename(
     mut requests: MessageReader<RenameRequest>,
     mut queue: Queue,
-    mut replies: MessageWriter<MutationCompleted>,
     mut commands: Commands,
-) {
+) -> Vec<MutationCompleted> {
+    let mut failures = Vec::new();
     for request in requests.read() {
         let name = crate::profile::ProfileName(&request.name).validate();
         let order = queue.reserve(request.root, request.operation_id);
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
             (Err(error), _) | (_, Err(error)) => {
-                replies.write(MutationCompleted {
+                failures.push(MutationCompleted {
                     root: request.root,
                     operation_id: request.operation_id,
                     result: Err(error),
@@ -131,21 +143,22 @@ fn rename(
             ))
             .insert(Id(request.operation_id.to_string()));
     }
+    failures
 }
 
 fn import_profile(
     mut requests: MessageReader<ImportProfileRequest>,
     mut queue: Queue,
     catalog: Catalog,
-    mut replies: MessageWriter<MutationCompleted>,
     mut commands: Commands,
-) {
+) -> Vec<MutationCompleted> {
+    let mut failures = Vec::new();
     for request in requests.read() {
         let id = Id(request.operation_id.to_string());
         if request.profile_id.is_nil()
             || catalog.profile(request.root, request.profile_id).is_some()
         {
-            replies.write(MutationCompleted::failed(
+            failures.push(MutationCompleted::failed(
                 request.root,
                 &id,
                 Failure::conflict(),
@@ -158,7 +171,7 @@ fn import_profile(
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
             (Err(error), _) | (_, Err(error)) => {
-                replies.write(MutationCompleted::failed(request.root, &id, error, true));
+                failures.push(MutationCompleted::failed(request.root, &id, error, true));
                 continue;
             }
         };
@@ -178,14 +191,15 @@ fn import_profile(
         #[cfg(not(feature = "profile-sync"))]
         let _ = &mut entity;
     }
+    failures
 }
 
 fn remote_rename(
     mut requests: MessageReader<RemoteRenameRequest>,
     mut queue: Queue,
-    mut replies: MessageWriter<MutationCompleted>,
     mut commands: Commands,
-) {
+) -> Vec<MutationCompleted> {
+    let mut failures = Vec::new();
     for request in requests.read() {
         let id = Id(request.operation_id.to_string());
         let name = crate::profile::ProfileName(&request.name).validate();
@@ -193,7 +207,7 @@ fn remote_rename(
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
             (Err(error), _) | (_, Err(error)) => {
-                replies.write(MutationCompleted::failed(request.root, &id, error, false));
+                failures.push(MutationCompleted::failed(request.root, &id, error, false));
                 continue;
             }
         };
@@ -216,6 +230,7 @@ fn remote_rename(
         #[cfg(not(feature = "profile-sync"))]
         let _ = &mut entity;
     }
+    failures
 }
 
 fn link(
@@ -223,9 +238,9 @@ fn link(
     mut queue: Queue,
     catalog: Catalog,
     bindings: Query<&Binding, With<Account>>,
-    mut replies: MessageWriter<MutationCompleted>,
     mut commands: Commands,
-) {
+) -> Vec<MutationCompleted> {
+    let mut failures = Vec::new();
     for request in requests.read() {
         let result = match catalog.account(request.root) {
             Some((account, id))
@@ -248,7 +263,7 @@ fn link(
         let order = match result {
             Ok(order) => order,
             Err(error) => {
-                replies.write(MutationCompleted {
+                failures.push(MutationCompleted {
                     root: request.root,
                     operation_id: request.operation_id,
                     result: Err(error),
@@ -267,6 +282,7 @@ fn link(
             ))
             .insert(Id(request.operation_id.to_string()));
     }
+    failures
 }
 
 fn select_sync(
@@ -275,9 +291,9 @@ fn select_sync(
     catalog: Catalog,
     available: Query<(), With<crate::CloudAvailable>>,
     states: Query<(&Revision, Option<&Binding>), With<Account>>,
-    mut replies: MessageWriter<MutationCompleted>,
     mut commands: Commands,
-) {
+) -> Vec<MutationCompleted> {
+    let mut failures = Vec::new();
     for request in requests.read() {
         let result = match catalog.account(request.root) {
             Some((account, id))
@@ -303,7 +319,7 @@ fn select_sync(
         let order = match result {
             Ok(order) => order,
             Err(error) => {
-                replies.write(MutationCompleted {
+                failures.push(MutationCompleted {
                     root: request.root,
                     operation_id: request.operation_id,
                     result: Err(error),
@@ -323,6 +339,16 @@ fn select_sync(
                 order,
             ))
             .insert(Id(request.operation_id.to_string()));
+    }
+    failures
+}
+
+fn send_mutation_failures(
+    In(failures): In<Vec<MutationCompleted>>,
+    mut replies: MessageWriter<MutationCompleted>,
+) {
+    for failure in failures {
+        replies.write(failure);
     }
 }
 

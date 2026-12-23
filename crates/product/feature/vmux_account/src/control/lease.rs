@@ -15,7 +15,14 @@ impl bevy_app::Plugin for LeasePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (receive, refresh, fail).chain().in_set(Phase::Lease),
+            (
+                receive.run_if(any_with_component::<Reply>),
+                refresh.run_if(any_with_component::<PollReady>),
+                fail.run_if(any_with_component::<Rejected>),
+            )
+                .chain()
+                .in_set(Phase::Lease)
+                .run_if(any_with_component::<Peer>),
         );
     }
 }

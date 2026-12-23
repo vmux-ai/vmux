@@ -58,12 +58,18 @@ impl Plugin for FlagRegistryPlugin {
                 sync_installation_context
                     .in_set(ContextSync)
                     .after(vmux_feature::Set::Publish)
-                    .before(FlagSet::Register),
+                    .before(FlagSet::Register)
+                    .run_if(any_with_component::<vmux_feature::InstallationScope>),
             );
         #[cfg(feature = "cloud")]
         app.add_systems(
             Update,
-            (bridge_release_flags, clear_failed_bridges)
+            (
+                bridge_release_flags.run_if(any_with_component::<BridgedFlag>),
+                clear_failed_bridges.run_if(
+                    any_with_component::<BridgedCloud>.or_else(any_with_component::<BridgedLocal>),
+                ),
+            )
                 .chain()
                 .after(vmux_feature::Set::Publish)
                 .before(FlagSet::Register),
@@ -72,7 +78,8 @@ impl Plugin for FlagRegistryPlugin {
             Update,
             sync_bridged_current
                 .after(FlagSet::Evaluate)
-                .before(crate::connection::Flow::Intent),
+                .before(crate::connection::Flow::Intent)
+                .run_if(any_with_component::<BridgedFlag>),
         );
     }
 }
