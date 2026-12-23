@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
 use vmux_ecs::{
     Operation, OperationCompleted, OperationState, OperationTarget, TaskApply, TaskPlugin,
-    TaskResult, TaskSet, TaskToken,
+    TaskResult, TaskSet, TaskToken, ToolOperationSet,
 };
 
 use crate::state::{
@@ -44,9 +44,12 @@ impl Plugin for ToolRuntimePlugin {
         .add_systems(Update, cancel.in_set(ToolTaskSet::Cancel))
         .configure_sets(
             Update,
-            ToolOperationCancelSet
-                .in_set(ToolTaskSet::Cancel)
-                .after(cancel),
+            (
+                ToolOperationSet::Cancel
+                    .in_set(ToolTaskSet::Cancel)
+                    .after(cancel),
+                ToolOperationCancelSet.in_set(ToolOperationSet::Cancel),
+            ),
         )
         .configure_sets(
             Update,
@@ -71,7 +74,11 @@ impl Plugin for ToolRuntimePlugin {
         .add_message::<ToolInventoryChanged>()
         .configure_sets(
             Update,
-            (ToolOperationRouteSet, ToolOperationRouteFlush).chain(),
+            (ToolOperationSet::Route, ToolOperationRouteFlush).chain(),
+        )
+        .configure_sets(
+            Update,
+            ToolOperationRouteSet.in_set(ToolOperationSet::Route),
         )
         .add_systems(
             Update,

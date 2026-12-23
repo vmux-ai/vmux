@@ -39,8 +39,8 @@ impl Plugin for AcpToolPlugin {
                         cancel::<ToolUpdateRequest>,
                         cancel::<ToolUninstallRequest>,
                     )
-                        .in_set(vmux_tool::ToolOperationCancelSet),
-                    cancel_configuration.in_set(vmux_tool::ToolOperationCancelSet),
+                        .in_set(vmux_ecs::ToolOperationSet::Cancel),
+                    cancel_configuration.in_set(vmux_ecs::ToolOperationSet::Cancel),
                 )
                     .chain()
                     .in_set(ToolPhase::Cancel),

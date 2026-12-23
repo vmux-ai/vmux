@@ -29,8 +29,8 @@ impl Plugin for LifecyclePlugin {
                     cancel::<ToolUpdateRequest>,
                     cancel::<ToolUninstallRequest>,
                 )
-                    .in_set(vmux_tool::ToolOperationCancelSet),
-                cancel_configuration.in_set(vmux_tool::ToolOperationCancelSet),
+                    .in_set(vmux_ecs::ToolOperationSet::Cancel),
+                cancel_configuration.in_set(vmux_ecs::ToolOperationSet::Cancel),
                 prepared,
                 removed,
                 configured,

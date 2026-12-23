@@ -3,8 +3,9 @@ use bevy_ecs::prelude::{Commands, Component, Entity, In, IntoScheduleConfigs, In
 use bevy_ecs::schedule::common_conditions::any_with_component;
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
+use vmux_ecs::ToolCallSet;
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, ToolCommand, ToolDispatchSet};
+use vmux_tool::{AddedTool, ToolCommand};
 
 pub struct ExtensionToolPlugin;
 
@@ -15,7 +16,7 @@ impl Plugin for ExtensionToolPlugin {
                 Update,
                 encode_install
                     .pipe(apply_invocations)
-                    .in_set(ToolDispatchSet)
+                    .in_set(ToolCallSet::Dispatch)
                     .run_if(any_with_component::<BrowserInstallExtension>),
             );
     }

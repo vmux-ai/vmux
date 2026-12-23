@@ -81,7 +81,10 @@ pub use page_open::{
     PageOpenHandled, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget, PageOpenTask,
     PageTransition,
 };
-pub use pipeline::{DomainSet, FinalizeSet, IngressSet, PipelinePlugin, PresentSet};
+pub use pipeline::{
+    DomainSet, FinalizeSet, IngressSet, PipelinePlugin, PresentSet, ToolCallSet, ToolOperationSet,
+    ToolQuerySet,
+};
 pub use primitives::PrimitivesPlugin;
 #[cfg(feature = "contracts")]
 pub use process_id::ProcessId;

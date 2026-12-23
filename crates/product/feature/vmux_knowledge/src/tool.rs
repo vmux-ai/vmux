@@ -3,9 +3,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::common_conditions::any_with_component;
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
-use vmux_ecs::ProcessAnchor;
+use vmux_ecs::{ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{ToolCommand, ToolDispatchSet};
+use vmux_tool::ToolCommand;
 
 use crate::host::{
     AgentListKnowledge, AgentOutlineKnowledge, AgentPatchKnowledge, AgentReadKnowledge,
@@ -37,7 +37,7 @@ impl Plugin for KnowledgeToolPlugin {
                         .pipe(apply_invocations)
                         .run_if(any_with_component::<PatchKnowledge>),
                 )
-                    .in_set(ToolDispatchSet),
+                    .in_set(ToolCallSet::Dispatch),
             );
     }
 }

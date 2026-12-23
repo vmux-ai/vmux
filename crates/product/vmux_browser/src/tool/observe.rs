@@ -2,8 +2,8 @@ use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs, Query};
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
-use vmux_ecs::ProcessAnchor;
-use vmux_tool::{ToolDispatchSet, ToolQuery};
+use vmux_ecs::{ProcessAnchor, ToolCallSet};
+use vmux_tool::ToolQuery;
 
 pub(super) struct ObserveToolPlugin;
 
@@ -19,7 +19,7 @@ impl Plugin for ObserveToolPlugin {
                 network_requests,
                 evaluate,
             )
-                .in_set(ToolDispatchSet),
+                .in_set(ToolCallSet::Dispatch),
         );
     }
 }

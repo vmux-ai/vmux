@@ -10,11 +10,9 @@ use vmux_api::protocol::{
     ClientMessage,
 };
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::{Bookmark, BookmarkOrder, Collapsed, Folder, PageMetadata, Pin, Uuid};
+use vmux_ecs::{Bookmark, BookmarkOrder, Collapsed, Folder, PageMetadata, Pin, ToolCallSet, Uuid};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{
-    AddedTool, ToolCommand, ToolDispatchSet, ToolQuery, ToolQueryAppExt, ToolQueryMessage,
-};
+use vmux_tool::{AddedTool, ToolCommand, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
 
 pub struct BookmarkToolPlugin;
 
@@ -43,7 +41,7 @@ impl Plugin for BookmarkToolPlugin {
                     .pipe(apply_commands)
                     .run_if(any_with_component::<BookmarkFolderCreateTool>),
             )
-                .in_set(ToolDispatchSet),
+                .in_set(ToolCallSet::Dispatch),
         )
         .add_systems(
             PostUpdate,

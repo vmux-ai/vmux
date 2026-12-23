@@ -19,6 +19,29 @@ impl Plugin for PipelinePlugin {
             (DomainSet::Command, DomainSet::Domain, DomainSet::Reconcile).chain(),
         )
         .configure_sets(
+            Update,
+            (
+                ToolCallSet::Resolve,
+                ToolCallSet::Request,
+                ToolCallSet::Dispatch,
+                ToolCallSet::Flush,
+            )
+                .chain(),
+        )
+        .configure_sets(
+            Update,
+            (ToolQuerySet::Route, ToolQuerySet::Fallback).chain(),
+        )
+        .configure_sets(
+            Update,
+            (
+                ToolOperationSet::Route,
+                ToolOperationSet::Cancel,
+                ToolOperationSet::Observe,
+            )
+                .chain(),
+        )
+        .configure_sets(
             PostUpdate,
             (
                 PresentSet::Layout,
@@ -69,6 +92,27 @@ pub enum FinalizeSet {
     Persist,
     Shutdown,
     Cleanup,
+}
+
+#[crate::system_set]
+pub enum ToolCallSet {
+    Resolve,
+    Request,
+    Dispatch,
+    Flush,
+}
+
+#[crate::system_set]
+pub enum ToolQuerySet {
+    Route,
+    Fallback,
+}
+
+#[crate::system_set]
+pub enum ToolOperationSet {
+    Route,
+    Cancel,
+    Observe,
 }
 
 #[cfg(test)]
@@ -146,5 +190,41 @@ mod tests {
         app.update();
 
         assert_eq!(app.world().resource::<StageTrace>().0, EXPECTED_STAGE_ORDER);
+    }
+
+    #[test]
+    fn pipeline_executes_tool_stage_chains_in_strict_order() {
+        let mut app = App::new();
+        app.add_plugins(PipelinePlugin)
+            .init_resource::<StageTrace>()
+            .add_systems(Update, record("call_flush").in_set(ToolCallSet::Flush))
+            .add_systems(
+                Update,
+                record("call_dispatch").in_set(ToolCallSet::Dispatch),
+            )
+            .add_systems(Update, record("call_request").in_set(ToolCallSet::Request))
+            .add_systems(Update, record("call_resolve").in_set(ToolCallSet::Resolve))
+            .add_systems(
+                Update,
+                record("query_fallback").in_set(ToolQuerySet::Fallback),
+            )
+            .add_systems(Update, record("query_route").in_set(ToolQuerySet::Route))
+            .add_systems(
+                Update,
+                record("op_observe").in_set(ToolOperationSet::Observe),
+            )
+            .add_systems(Update, record("op_cancel").in_set(ToolOperationSet::Cancel))
+            .add_systems(Update, record("op_route").in_set(ToolOperationSet::Route));
+
+        app.update();
+
+        let trace = &app.world().resource::<StageTrace>().0;
+        let position = |label: &str| trace.iter().position(|item| *item == label).unwrap();
+        assert!(position("call_resolve") < position("call_request"));
+        assert!(position("call_request") < position("call_dispatch"));
+        assert!(position("call_dispatch") < position("call_flush"));
+        assert!(position("query_route") < position("query_fallback"));
+        assert!(position("op_route") < position("op_cancel"));
+        assert!(position("op_cancel") < position("op_observe"));
     }
 }

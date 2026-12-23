@@ -9,12 +9,10 @@ use std::time::Duration;
 use url::Url;
 use vmux_api::protocol::{AgentPayload, AgentRequest, ProcessId};
 use vmux_api::target::TargetSpec;
-use vmux_ecs::ProcessAnchor;
-use vmux_ecs::{AgentOpenBeside, AgentPaneDirection};
+use vmux_ecs::{AgentOpenBeside, AgentPaneDirection, ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AgentWorkingDirectory, ToolCommand, ToolCommandOutput, ToolDispatchSet, ToolExecutionContext,
-    ToolExecutor,
+    AgentWorkingDirectory, ToolCommand, ToolCommandOutput, ToolExecutionContext, ToolExecutor,
 };
 use vmux_transport::service::ServiceRpc;
 
@@ -23,7 +21,7 @@ pub struct FileToolPlugin;
 impl Plugin for FileToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_systems(Update, open_file.in_set(ToolDispatchSet));
+            .add_systems(Update, open_file.in_set(ToolCallSet::Dispatch));
     }
 }
 

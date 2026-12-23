@@ -6,6 +6,7 @@ use vmux_api::protocol::{
     AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, ServiceMessage,
 };
 use vmux_api::service::ServiceMessageVariant;
+use vmux_ecs::ToolQuerySet;
 use vmux_ecs::service::{ServiceMessageAppExt, ServiceMessageSet, ServiceRequest};
 
 #[vmux_api::agent(Eq)]
@@ -25,19 +26,17 @@ impl Plugin for ToolQueryPlugin {
             .add_message::<ServiceRequest>()
             .configure_sets(
                 Update,
-                (ToolQueryRouteSet, ToolQueryFallbackSet)
+                (ToolQuerySet::Route, ToolQuerySet::Fallback)
                     .chain()
                     .after(ServiceMessageSet),
             )
-            .add_systems(Update, reject_unhandled.in_set(ToolQueryFallbackSet));
+            .configure_sets(Update, ToolQueryRouteSet.in_set(ToolQuerySet::Route))
+            .add_systems(Update, reject_unhandled.in_set(ToolQuerySet::Fallback));
     }
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ToolQueryRouteSet;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct ToolQueryFallbackSet;
 
 #[derive(Message, Clone)]
 pub struct ToolQueryRequest {

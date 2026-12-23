@@ -2,13 +2,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
-use vmux_ecs::AgentOpenBeside;
-use vmux_ecs::ProcessAnchor;
 use vmux_ecs::service::ServiceRequest;
+use vmux_ecs::{AgentOpenBeside, ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{
-    AddedTool, ToolCommand, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest,
-};
+use vmux_tool::{AddedTool, ToolCommand, ToolQuery, ToolQueryHandled, ToolQueryRequest};
 
 #[vmux_api::agent(Copy, Eq)]
 pub(crate) struct AgentVaultStatus;
@@ -27,7 +24,7 @@ impl Plugin for VaultToolPlugin {
                     status.run_if(any_with_component::<VaultStatusTool>),
                     open.run_if(any_with_component::<OpenVaultTool>),
                 )
-                    .in_set(ToolDispatchSet),
+                    .in_set(ToolCallSet::Dispatch),
             );
     }
 }

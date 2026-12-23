@@ -2,8 +2,8 @@ use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs, Query};
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
-use vmux_ecs::ProcessAnchor;
-use vmux_tool::{ToolDispatchSet, ToolQuery};
+use vmux_ecs::{ProcessAnchor, ToolCallSet};
+use vmux_tool::ToolQuery;
 
 pub(super) struct InteractToolPlugin;
 
@@ -11,7 +11,7 @@ impl Plugin for InteractToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (scroll, click, fill, press_key, hover, select).in_set(ToolDispatchSet),
+            (scroll, click, fill, press_key, hover, select).in_set(ToolCallSet::Dispatch),
         );
     }
 }

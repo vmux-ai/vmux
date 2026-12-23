@@ -6,12 +6,13 @@ use serde_json::Value;
 use vmux_api::protocol::{
     AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, JsonValue,
 };
+use vmux_ecs::ToolCallSet;
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AddedTool, CliRenderedOutput, CliToolCompleted, CliToolRequest, CompletedCliTool, ToolCommand,
-    ToolDispatchSet, ToolQuery, ToolQueryAppExt, ToolQueryMessage,
+    ToolQuery, ToolQueryAppExt, ToolQueryMessage,
 };
 
 use super::agent::{AgentGetSettings, AgentUpdateSettings};
@@ -32,7 +33,7 @@ impl Plugin for SettingToolPlugin {
                         .pipe(apply_invocations)
                         .run_if(any_with_component::<UpdateSettingsTool>),
                 )
-                    .in_set(ToolDispatchSet),
+                    .in_set(ToolCallSet::Dispatch),
             )
             .add_systems(
                 PostUpdate,
