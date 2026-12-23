@@ -92,6 +92,7 @@ impl OwnedProcessGroup {
             child: process_group::ChildHandle {
                 child: Some(child),
                 reaped: false,
+                group_cleaned: false,
                 grace,
             },
         })
@@ -104,6 +105,7 @@ impl From<Child> for OwnedProcessGroup {
             child: process_group::ChildHandle {
                 child: Some(child),
                 reaped: false,
+                group_cleaned: false,
                 grace: Duration::from_millis(50),
             },
         }

@@ -216,3 +216,33 @@ fn terminate_then_kill_handles_duration_max_grace_without_overflow() {
     let status = ProcessGroup::terminate_then_kill(child, Duration::MAX).unwrap();
     assert!(!status.success());
 }
+
+#[test]
+fn timeout_kills_surviving_descendant_after_leader_reaped_without_kill_group_on_exit() {
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("descendant.pid");
+    let mut command = Command::new("/bin/sh");
+    command.args([
+        "-c",
+        "sleep 60 & echo $! > \"$1\"; exit 0",
+        "timeout-descendant",
+        pid_file.to_str().unwrap(),
+    ]);
+    let options = BoundedProcessOptions::new(Duration::from_millis(200), 4096)
+        .with_grace(Duration::ZERO)
+        .with_kill_group_on_exit(false);
+
+    let result = BoundedProcess::run(command, options, || false);
+    assert!(matches!(result, Err(ProcessError::TimedOut)));
+
+    let descendant = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse::<i32>()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while ProcessGroup::alive(descendant) {
+        assert!(Instant::now() < deadline, "descendant survived timeout");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}

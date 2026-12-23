@@ -125,6 +125,7 @@ impl BoundedRunner {
                 if self.options.kill_group_on_exit && drain_deadline.is_none() {
                     if let Some(child) = &self.group.child.child {
                         ProcessGroup::kill_pid(child.id());
+                        self.group.child.group_cleaned = true;
                     }
                     drain_deadline = Some(Deadline::after(self.options.drain_timeout));
                     if !drained {

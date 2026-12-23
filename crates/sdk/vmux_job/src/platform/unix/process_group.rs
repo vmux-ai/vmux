@@ -8,6 +8,7 @@ use super::Deadline;
 pub(super) struct ChildHandle {
     pub(super) child: Option<Child>,
     pub(super) reaped: bool,
+    pub(super) group_cleaned: bool,
     pub(super) grace: Duration,
 }
 
@@ -47,11 +48,20 @@ impl ProcessGroup {
     }
 
     pub(super) fn reap_handle(handle: &mut ChildHandle) {
-        if !handle.reaped
-            && let Some(child) = handle.child.as_mut()
-            && Self::terminate_then_kill(child, handle.grace).is_ok()
-        {
+        if handle.reaped && handle.group_cleaned {
+            return;
+        }
+        let Some(child) = handle.child.as_mut() else {
+            return;
+        };
+        if handle.reaped {
+            Self::kill_pid(child.id());
+            handle.group_cleaned = true;
+            return;
+        }
+        if Self::terminate_then_kill(child, handle.grace).is_ok() {
             handle.reaped = true;
+            handle.group_cleaned = true;
         }
     }
 
