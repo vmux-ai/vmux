@@ -6,7 +6,7 @@ use std::time::Duration;
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
-use vmux_app::VmuxPlugin;
+use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::time::{
     BackoffPolicy, Clock, Deadline, DeadlinePlugin, DeadlineReached, Debounce, RateLimitDecision,
     RateLimitPlugin, RateLimitPolicy, RateLimiter, RateLimiters, RetryBackoff, TimeWake,
@@ -14,6 +14,7 @@ use vmux_app::ecs::time::{
 use vmux_app::ecs::{
     ArchiveRequest, ArchivedAt, CreatedAt, ExpiresAt, JobWake, Touch, UnarchiveRequest, UpdatedAt,
 };
+use vmux_app::job::JobsPlugin;
 
 struct Refresh;
 struct Autosave;
@@ -62,7 +63,8 @@ fn clock_deadlines_debounce_retry_and_timestamps_work_deterministically_through_
     app.insert_resource(clock.clone())
         .init_resource::<Fired>()
         .add_plugins((
-            VmuxPlugin::builder().jobs(true).build(),
+            VmuxEcsPlugin,
+            JobsPlugin,
             DeadlinePlugin::<Refresh>::default(),
             DeadlinePlugin::<Autosave>::default(),
             DeadlinePlugin::<Reconnect>::default(),
@@ -150,7 +152,8 @@ fn clock_deadlines_debounce_retry_and_timestamps_work_deterministically_through_
 fn job_wake_automatically_wires_time_wake_for_coalesced_deadlines() {
     let mut app = App::new();
     app.add_plugins((
-        VmuxPlugin::builder().jobs(true).build(),
+        VmuxEcsPlugin,
+        JobsPlugin,
         DeadlinePlugin::<Refresh>::default(),
     ));
     let count = Arc::new(AtomicUsize::new(0));
@@ -179,7 +182,7 @@ fn rate_limiter_works_deterministically_with_fake_clock_through_vmux_app() {
     let clock = Clock::fake(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone()).add_plugins((
-        VmuxPlugin::builder().build(),
+        VmuxEcsPlugin,
         RateLimitPlugin::<String>::default(),
         RateLimitPlugin::<String>::default(),
     ));

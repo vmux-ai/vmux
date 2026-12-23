@@ -12,7 +12,7 @@ categories = ["data-structures", "encoding"]
 [features]
 default = []
 bevy = ["dep:bevy_ecs", "dep:bevy_reflect"]
-product = ["vmux_macro/product"]
+product = []
 
 [dependencies]
 base64 = "0.22"

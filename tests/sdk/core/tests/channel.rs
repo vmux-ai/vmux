@@ -4,12 +4,13 @@ use std::task::Waker;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_app::VmuxPlugin;
+use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::JobWake;
 use vmux_app::ecs::channel::{
     AsyncChannelPlugin, ChannelClosed, ChannelReceived, ChannelSendErrorKind, MessageSender,
     SpawnSender,
 };
+use vmux_app::job::JobsPlugin;
 
 struct WakeCounter(AtomicUsize);
 
@@ -50,7 +51,8 @@ struct ConsumerChannelPlugin;
 impl Plugin for ConsumerChannelPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            VmuxPlugin::builder().jobs(true).build(),
+            VmuxEcsPlugin,
+            JobsPlugin,
             AsyncChannelPlugin::message::<NoteEvent>().bounded(2),
             AsyncChannelPlugin::spawn::<WorkOrder>(),
             AsyncChannelPlugin::<String>::default(),

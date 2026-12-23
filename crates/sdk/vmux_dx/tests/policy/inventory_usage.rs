@@ -226,10 +226,7 @@ impl Inventory {
         }
         for (key, kind) in contracts {
             let entry = self.entries.get_mut(&key).unwrap();
-            if kind == "app_plugin" {
-                entry.plugin = true;
-                entry.plugin_children.extend(entry.field_paths.clone());
-            } else if kind == "service_message" {
+            if kind == "service_message" {
                 entry.ecs = true;
             } else {
                 entry.contract = true;
@@ -661,7 +658,6 @@ impl Inventory {
             }
             let mut component = None;
             let mut macro_system_set = false;
-            let mut macro_relation_target = None;
             for path in &entry.derive_paths {
                 if self
                     .framework_handle(&entry.namespace, path, &mut BTreeSet::new())
@@ -682,30 +678,18 @@ impl Inventory {
             if component.is_none() && self.vmux_macro_attr(entry, "component") {
                 component = Some("bevy_ecs::component::Component".into());
             }
-            if component.is_none() && self.vmux_macro_attr(entry, "relation") {
-                component = Some("bevy_ecs::component::Component".into());
-                macro_relation_target = self.relation_target_attr(entry);
-            }
             if self.vmux_macro_attr(entry, "system_set") {
                 macro_system_set = true;
             }
-            components.push((
-                entry.key.clone(),
-                component,
-                macro_system_set,
-                macro_relation_target,
-            ));
+            components.push((entry.key.clone(), component, macro_system_set));
         }
-        for (key, path, macro_system_set, macro_relation_target) in components {
+        for (key, path, macro_system_set) in components {
             let entry = self.entries.get_mut(&key).unwrap();
             entry.ecs = entry.syntax_ecs || path.is_some() || macro_system_set;
             if macro_system_set {
                 entry
                     .derive_paths
                     .insert("bevy_ecs::schedule::SystemSet".into());
-            }
-            if entry.relation_target.is_none() {
-                entry.relation_target = macro_relation_target;
             }
             entry.component_path = path;
             entry.component_hooks = if entry.component_path.is_some() {

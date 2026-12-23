@@ -202,8 +202,25 @@ pub enum OperationState {
     Canceled,
 }
 
-#[vmux_ecs::relation(target = TargetedOperations)]
-pub struct OperationTarget(Entity);
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[relationship(relationship_target = TargetedOperations)]
+pub struct OperationTarget(pub Entity);
+
+impl OperationTarget {
+    pub const fn new(entity: Entity) -> Self {
+        Self(entity)
+    }
+}
+
+impl bevy_ecs::entity::ContainsEntity for OperationTarget {
+    fn entity(&self) -> Entity {
+        self.0
+    }
+}
+
+#[derive(Component, Debug)]
+#[relationship_target(relationship = OperationTarget)]
+pub struct TargetedOperations(Vec<Entity>);
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Reflect, Deserialize, Serialize)]
 #[component(immutable)]

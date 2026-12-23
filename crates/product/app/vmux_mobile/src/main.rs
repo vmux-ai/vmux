@@ -44,10 +44,7 @@ const TAILWIND_CSS: Asset = asset!("/assets/tailwind.out.css");
 fn main() {
     Logs::start();
     BevyApp::new()
-        .add_plugins((
-            vmux_app::VmuxPlugin::builder().mobile().build(),
-            MobilePlugin,
-        ))
+        .add_plugins((vmux_app::MobileAppPlugins, MobilePlugin))
         .run();
 }
 

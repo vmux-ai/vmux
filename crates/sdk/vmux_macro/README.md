@@ -1,6 +1,6 @@
 # `vmux_macro`
 
-Attribute macros for Vmux ECS contracts, pages, menus, stores, channels, and app plugins.
+Attribute macros for Vmux ECS contracts, pages, menus, stores, and channels.
 
 Part of the [Vmux Framework](https://vmux.ai/docs/framework) pure-Rust Bevy ECS + Dioxus application SDK.
 For most external applications, depend on the [`vmux_sdk`](https://crates.io/crates/vmux_sdk) facade crate and enable the corresponding feature flag.

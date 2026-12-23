@@ -2,7 +2,7 @@ use bevy_app::App;
 use bevy_ecs::message::MessageCursor;
 use bevy_ecs::prelude::*;
 use sdk_core::counter::{Count, CountRequest, NativePlugin};
-use vmux_app::VmuxPlugin;
+use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::{EffectiveStartupUrl, Ready};
 use vmux_app::manifest::CompositionPlugin;
 use vmux_app::manifest::hosting::{
@@ -26,10 +26,7 @@ struct Consumer {
 impl Consumer {
     fn new(source: &str, contract: Contract, native: bool) -> Self {
         let mut app = App::new();
-        app.add_plugins((
-            VmuxPlugin::builder().ecs(true).build(),
-            CompositionPlugin::default(),
-        ));
+        app.add_plugins((VmuxEcsPlugin, CompositionPlugin::default()));
         if native {
             app.add_plugins(NativePlugin);
         }

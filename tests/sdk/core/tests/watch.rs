@@ -6,11 +6,12 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_app::VmuxPlugin;
+use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::JobWake;
 use vmux_app::ecs::watch::{
     FileWatch, FileWatchEvent, FileWatchPlugin, FileWatchReconciled, FileWatchSet, Watching,
 };
+use vmux_app::job::JobsPlugin;
 
 struct WakeSignal {
     count: AtomicUsize,
@@ -56,7 +57,7 @@ struct ConsumerWatchPlugin;
 
 impl Plugin for ConsumerWatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((VmuxPlugin::builder().jobs(true).build(), FileWatchPlugin))
+        app.add_plugins((VmuxEcsPlugin, JobsPlugin, FileWatchPlugin))
             .init_resource::<ObservedPaths>()
             .init_resource::<ReconciledPaths>()
             .add_systems(

@@ -28,12 +28,20 @@ pub(crate) struct GalleryPage;
 #[component]
 pub fn Page() -> Element {
     use_theme();
+    let catalog = use_hook(|| {
+        Story::ALL
+            .into_iter()
+            .map(|story| (story, story.definition()))
+            .collect::<Vec<_>>()
+    });
     let binding = use_ui_state::<GalleryUiState>();
     let state = binding.state;
     let current = state();
+    let current_def = &catalog[current.story as usize].1;
+    let current_components = current_def.components.join(" · ");
     let query = current.sidebar_filter.to_ascii_lowercase();
     rsx! {
-        document::Title { "{current.story.name()}" }
+        document::Title { "{current_def.title}" }
         ManagerPage {
             PageBreadcrumbs { state: current.address.clone() }
             WorkspaceLayout {
@@ -51,10 +59,12 @@ pub fn Page() -> Element {
                         for &category in Story::CATEGORIES {
                             {
                                 let mut stories = Vec::new();
-                                for story in Story::ALL {
-                                    let label = if story == Story::Icon { translate("gallery-all-icons") } else { story.name().to_string() };
-                                    if story.category() == category && (story.component_names().to_ascii_lowercase().contains(&query) || label.to_ascii_lowercase().contains(&query) || translate(category).to_ascii_lowercase().contains(&query)) {
-                                        stories.push(story);
+                                for (story, def) in &catalog {
+                                    let story = *story;
+                                    let label = if story == Story::Icon { translate("gallery-all-icons") } else { def.title.clone() };
+                                    let components = def.components.join(" · ");
+                                    if def.category == category && (components.to_ascii_lowercase().contains(&query) || label.to_ascii_lowercase().contains(&query) || translate(category).to_ascii_lowercase().contains(&query)) {
+                                        stories.push((story, def.id.clone(), label));
                                     }
                                 }
                                 rsx! {
@@ -66,13 +76,13 @@ pub fn Page() -> Element {
                                                 span { class: "ml-auto font-mono text-[9px] tabular-nums text-muted-foreground/40", "{stories.len()}" }
                                             }
                                             div { class: "flex flex-col gap-0.5",
-                                                for story in stories {
+                                                for (story, slug, label) in stories {
                                                     ManagerSidebarItem {
-                                                        key: "{story.slug()}",
-                                                        label: if story == Story::Icon { translate("gallery-all-icons") } else { story.name().to_string() },
+                                                        key: "{slug}",
+                                                        label,
                                                         count: 0, show_count: false,
                                                         selected: story == current.story,
-                                                        onclick: move |event| PageNavigation::click(story.url(), &event),
+                                                        onclick: move |event| PageNavigation::click(format!("vmux://ui/{slug}"), &event),
                                                     }
                                                 }
                                             }
@@ -85,9 +95,9 @@ pub fn Page() -> Element {
                 },
                 PageContent { content_class: "@container/gallery mx-auto w-full max-w-6xl",
                     header { class: "mb-6 space-y-2",
-                        p { class: "text-[10px] font-medium uppercase tracking-wider text-muted-foreground/60", {translate(current.story.category())} }
-                        h1 { class: "text-xl font-medium tracking-tight", if current.story == Story::Icon { {translate("gallery-all-icons")} } else { "{current.story.name()}" } }
-                        p { class: "font-mono text-[11px] leading-5 text-muted-foreground/60", {current.story.component_names()} }
+                        p { class: "text-[10px] font-medium uppercase tracking-wider text-muted-foreground/60", {translate(&current_def.category)} }
+                        h1 { class: "text-xl font-medium tracking-tight", if current.story == Story::Icon { {translate("gallery-all-icons")} } else { "{current_def.title}" } }
+                        p { class: "font-mono text-[11px] leading-5 text-muted-foreground/60", {current_components} }
                     }
                     div { class: if current.story == Story::Icon { "grid gap-6" } else { "grid items-start gap-6 @3xl/gallery:grid-cols-[minmax(0,1fr)_16rem]" },
                         main { class: "min-w-0 space-y-4",

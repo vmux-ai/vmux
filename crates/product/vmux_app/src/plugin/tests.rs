@@ -1,11 +1,11 @@
-#[cfg(any(feature = "layout", feature = "acp"))]
+#[cfg(any(feature = "layout", feature = "acp", feature = "desktop"))]
 mod core_tests {
     use super::super::*;
-    #[cfg(feature = "layout")]
+    #[cfg(feature = "cli")]
     use bevy_app::PluginGroup;
     #[cfg(feature = "layout-runtime")]
     use bevy_ecs::prelude::{ChildOf, Name};
-    #[cfg(all(feature = "acp", feature = "tool"))]
+    #[cfg(any(all(feature = "acp", feature = "tool"), feature = "desktop"))]
     use bevy_ecs::schedule::ScheduleLabel;
     #[cfg(feature = "layout-runtime")]
     use vmux_layout::{Pane, SelectRequest};
@@ -14,7 +14,7 @@ mod core_tests {
     #[test]
     fn core_selection_remains_headless_when_product_adapters_are_compiled() {
         let mut app = App::new();
-        app.add_plugins(VmuxPlugin::builder().layout(true).build());
+        app.add_plugins((VmuxEcsPlugin, vmux_layout::LayoutPlugin));
         let root = app
             .world_mut()
             .spawn(Name::new("Independent application"))
@@ -26,72 +26,14 @@ mod core_tests {
         assert!(!app.is_plugin_added::<vmux_layout::LayoutRuntimePlugin>());
     }
 
-    #[cfg(feature = "layout")]
+    #[cfg(feature = "cli")]
     #[test]
-    fn vmux_plugin_group_supports_disable() {
+    fn cli_app_plugins_support_disable() {
         let mut app = App::new();
-        app.add_plugins(
-            VmuxPlugin::builder()
-                .layout(true)
-                .build()
-                .build()
-                .disable::<vmux_layout::LayoutPlugin>(),
-        );
+        app.add_plugins(CliAppPlugins.build().disable::<crate::VmuxToolPlugin>());
         app.update();
         assert!(app.is_plugin_added::<VmuxEcsPlugin>());
-        assert!(!app.is_plugin_added::<vmux_layout::LayoutPlugin>());
-    }
-
-    #[cfg(feature = "layout")]
-    #[test]
-    fn enabling_layout_enables_ecs() {
-        let options = VmuxPluginOptions::none().layout(true);
-
-        assert!(options.layout);
-        assert!(options.ecs);
-    }
-
-    #[cfg(feature = "layout")]
-    #[test]
-    fn disabling_ecs_disables_layout() {
-        let options = VmuxPluginOptions::none().layout(true).ecs(false);
-
-        assert!(!options.ecs);
-        assert!(!options.layout);
-    }
-
-    #[cfg(feature = "acp")]
-    #[test]
-    fn enabling_acp_enables_transitive_dependencies() {
-        let options = VmuxPluginOptions::none().acp(true);
-
-        assert!(options.acp);
-        assert!(options.command);
-        assert!(options.ecs);
-        assert!(options.layout);
-        assert!(options.editor);
-        assert!(options.history);
-        assert!(options.knowledge);
-        assert!(options.service);
-        assert!(options.session);
-        assert!(options.space);
-        assert!(options.terminal);
-    }
-
-    #[cfg(feature = "acp")]
-    #[test]
-    fn disabling_layout_disables_transitive_dependents() {
-        let options = VmuxPluginOptions::none().acp(true).layout(false);
-
-        assert!(!options.layout);
-        assert!(!options.editor);
-        assert!(!options.space);
-        assert!(!options.terminal);
-        assert!(!options.acp);
-        assert!(options.ecs);
-        assert!(options.history);
-        assert!(options.knowledge);
-        assert!(options.service);
+        assert!(!app.is_plugin_added::<crate::VmuxToolPlugin>());
     }
 
     #[cfg(all(feature = "acp", feature = "tool"))]
@@ -100,7 +42,27 @@ mod core_tests {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
-            VmuxPlugin::builder().acp(true).tool(true).build(),
+            VmuxEcsPlugin,
+            vmux_job::JobsPlugin,
+            vmux_project::ProjectPlugin,
+            vmux_lsp::LspPlugin,
+            vmux_flex::FlexPlugin,
+            VmuxRuntimePlugin,
+            vmux_command::CommandPlugin,
+            vmux_setting::SettingsPlugin,
+            vmux_session::SessionClientPlugin,
+            vmux_layout::LayoutPlugin,
+        ))
+        .add_plugins((
+            vmux_layout::LayoutRuntimePlugin,
+            vmux_mcp::McpToolsPlugin,
+            vmux_history::HistoryPlugin,
+            vmux_knowledge::KnowledgePlugin,
+            vmux_service::plugin::ServicePlugin,
+            vmux_space::SpacePlugin,
+            vmux_terminal::TerminalPlugin,
+            vmux_editor::EditorPlugin,
+            vmux_acp::AcpPlugin,
         ));
         assert!(app.is_plugin_added::<vmux_acp::AcpPlugin>());
         assert!(app.is_plugin_added::<vmux_mcp::McpToolsPlugin>());
@@ -129,32 +91,16 @@ mod core_tests {
         }
     }
 
-    #[cfg(all(
-        feature = "cli",
-        feature = "acp",
-        feature = "account-local",
-        feature = "jobs"
-    ))]
+    #[cfg(feature = "desktop")]
     #[test]
     fn compiled_feature_suite_composes_without_duplicate_plugin_or_schedule_panics() {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
-            VmuxPlugin::builder()
-                .account_local(true)
-                .jobs(true)
-                .acp(true)
-                .bookmark(true)
-                .input(true)
-                .editor(true)
-                .knowledge(true)
-                .simulator(true)
-                .space(true)
-                .team(true)
-                .terminal(true)
-                .tool(true)
-                .vault(true)
-                .build(),
+            DesktopAppPlugins
+                .build()
+                .disable::<vmux_browser::BrowserPlugin>()
+                .disable::<vmux_extension::ExtensionHostPlugin>(),
         ));
         let mut schedules = app
             .world_mut()
@@ -189,43 +135,40 @@ mod composition_tests {
 
     #[test]
     fn shared_jobs_compose_with_account_local_and_restore_profiles() {
-        for explicit_jobs in [true, false] {
-            let data = tempfile::tempdir().unwrap();
-            let directory = data.path().join("profiles/personal");
-            std::fs::create_dir_all(&directory).unwrap();
-            std::fs::write(directory.join("display_name"), "Restored profile").unwrap();
-            let mut app = App::new();
-            let builder = VmuxPlugin::builder().account_local(true);
-            let plugin = if explicit_jobs {
-                builder.jobs(true).build()
-            } else {
-                builder.build()
-            };
-            app.add_plugins(plugin);
-            let root = app
-                .world_mut()
-                .spawn(vmux_account::Root::at(data.path(), "personal"))
-                .id();
-            let deadline = Instant::now() + Duration::from_secs(5);
-            loop {
-                app.update();
-                if app.world().get::<vmux_ecs::Ready>(root).is_some() {
-                    break;
-                }
-                if let Some(error) = app.world().get::<vmux_account::Error>(root) {
-                    panic!("account load failed: {:?}", error.0);
-                }
-                assert!(Instant::now() < deadline, "account load timed out");
-                std::thread::sleep(Duration::from_millis(2));
+        let data = tempfile::tempdir().unwrap();
+        let directory = data.path().join("profiles/personal");
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("display_name"), "Restored profile").unwrap();
+        let mut app = App::new();
+        app.add_plugins((
+            VmuxEcsPlugin,
+            vmux_job::JobsPlugin,
+            vmux_account::AccountPlugin,
+            vmux_account::local::LocalPlugin,
+        ));
+        let root = app
+            .world_mut()
+            .spawn(vmux_account::Root::at(data.path(), "personal"))
+            .id();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            app.update();
+            if app.world().get::<vmux_ecs::Ready>(root).is_some() {
+                break;
             }
-            let world = app.world_mut();
-            let (id, name) = world
-                .query_filtered::<(&vmux_ecs::ProfileId, &Name), With<vmux_account::Profile>>()
-                .single(world)
-                .unwrap();
-            assert_eq!(id.0, "personal");
-            assert_eq!(name.as_str(), "Restored profile");
+            if let Some(error) = app.world().get::<vmux_account::Error>(root) {
+                panic!("account load failed: {:?}", error.0);
+            }
+            assert!(Instant::now() < deadline, "account load timed out");
+            std::thread::sleep(Duration::from_millis(2));
         }
+        let world = app.world_mut();
+        let (id, name) = world
+            .query_filtered::<(&vmux_ecs::ProfileId, &Name), With<vmux_account::Profile>>()
+            .single(world)
+            .unwrap();
+        assert_eq!(id.0, "personal");
+        assert_eq!(name.as_str(), "Restored profile");
     }
 }
 
@@ -244,15 +187,18 @@ mod profile_tests {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let _entered = runtime.enter();
         let profiles = [
-            (VmuxPluginOptions::daemon(), false),
+            false,
             #[cfg(feature = "cli")]
-            (VmuxPluginOptions::cli(), true),
-            #[cfg(feature = "mcp")]
-            (VmuxPluginOptions::mcp(), true),
+            true,
         ];
-        for (options, tools) in profiles {
+        for tools in profiles {
             let mut app = App::new();
-            app.add_plugins(VmuxPlugin::builder().options(options).build());
+            if tools {
+                #[cfg(feature = "cli")]
+                app.add_plugins(CliAppPlugins);
+            } else {
+                app.add_plugins(DaemonAppPlugins);
+            }
             app.finish();
             app.cleanup();
             if !tools {
@@ -372,14 +318,20 @@ mod account_tests {
     use bevy_app::Update;
     use bevy_ecs::prelude::*;
     use std::collections::BTreeMap;
-    use std::time::{Duration, Instant};
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
     use vmux_feature::snapshot::Document;
 
     #[test]
     fn cloud_composition_revokes_availability_without_an_accepted_release_snapshot() {
         let mut app = App::new();
-        app.add_plugins(VmuxPlugin::builder().jobs(true).account_cloud(true).build());
+        app.add_plugins((
+            VmuxEcsPlugin,
+            vmux_job::JobsPlugin,
+            vmux_account::AccountPlugin,
+            vmux_account::local::LocalPlugin,
+            vmux_account::flags::ReleaseFlagsPlugin,
+            vmux_account::cloud::AccountCloudPlugin,
+        ));
         app.finish();
         app.cleanup();
         app.world_mut()
@@ -399,9 +351,20 @@ mod account_tests {
     #[test]
     fn cloud_gate_keeps_its_release_source_when_administration_adds_another_provider() {
         let mut app = App::new();
-        app.add_plugins(VmuxPlugin::builder().jobs(true).account_cloud(true).build());
+        app.add_plugins((
+            VmuxEcsPlugin,
+            vmux_job::JobsPlugin,
+            vmux_account::AccountPlugin,
+            vmux_account::local::LocalPlugin,
+            vmux_account::flags::ReleaseFlagsPlugin,
+            vmux_account::cloud::AccountCloudPlugin,
+        ));
         #[cfg(feature = "feature-flags")]
-        app.add_plugins(vmux_account::flags::FeatureFlagsPlugin);
+        app.add_plugins((
+            vmux_flex::FlexPlugin,
+            VmuxRuntimePlugin,
+            vmux_account::flags::FeatureFlagsPlugin,
+        ));
         app.finish();
         app.cleanup();
         let deadline = Instant::now() + Duration::from_secs(5);

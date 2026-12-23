@@ -147,8 +147,7 @@ pub(super) struct PreviewMutation<'w, 's> {
 
 impl PreviewMutation<'_, '_> {
     pub(super) fn definition(story: Story) -> StoryDefinition {
-        ron::from_str(story.metadata_source())
-            .expect("compiled story metadata must decode to typed args")
+        story.definition()
     }
 
     pub(super) fn reset(preview: &mut Preview, story: Story) {

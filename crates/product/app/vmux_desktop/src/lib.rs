@@ -76,7 +76,7 @@ impl Plugin for VmuxPlugin {
                     .set(window::DesktopWindow::primary_plugin())
                     .set(bevy::log::LogPlugin::from(&diagnostics)),
                 vmux_window::DiagnosticsPlugin::new(diagnostics.with_log_plugin(false)),
-                vmux_app::VmuxPlugin::builder().desktop().build(),
+                vmux_app::DesktopAppPlugins,
                 DesktopPluginGroup,
             ));
     }
@@ -147,17 +147,17 @@ mod tests {
     fn desktop_feature_update_schedule_is_acyclic() {
         for feature_flags in [false, true] {
             let mut app = App::new();
+            let mut desktop_plugins = vmux_app::DesktopAppPlugins
+                .build()
+                .disable::<vmux_browser::BrowserPlugin>()
+                .disable::<vmux_app::extension::ExtensionHostPlugin>();
+            if !feature_flags {
+                desktop_plugins =
+                    desktop_plugins.disable::<vmux_app::account::flags::FeatureFlagsPlugin>();
+            }
             app.add_plugins(DefaultPlugins.build().disable::<bevy::winit::WinitPlugin>())
                 .add_plugins(bevy_cef::prelude::IpcPlugin)
-                .add_plugins(
-                    vmux_app::VmuxPlugin::builder()
-                        .desktop()
-                        .browser(false)
-                        .extension(false)
-                        .gallery(true)
-                        .feature_flags(feature_flags)
-                        .build(),
-                )
+                .add_plugins(desktop_plugins)
                 .add_message::<HideAllWindowsRequest>()
                 .add_plugins((WindowPlugin, vmux_browser::BrowserSchedulePlugin))
                 .add_systems(
@@ -193,6 +193,14 @@ mod tests {
     fn desktop_profile_composes_without_duplicate_plugin_panics() {
         for feature_flags in [false, true] {
             let mut app = App::new();
+            let mut desktop_plugins = vmux_app::DesktopAppPlugins
+                .build()
+                .disable::<vmux_browser::BrowserPlugin>()
+                .disable::<vmux_app::extension::ExtensionHostPlugin>();
+            if !feature_flags {
+                desktop_plugins =
+                    desktop_plugins.disable::<vmux_app::account::flags::FeatureFlagsPlugin>();
+            }
             app.add_plugins(
                 DefaultPlugins
                     .build()
@@ -200,13 +208,7 @@ mod tests {
                     .disable::<bevy::log::LogPlugin>(),
             )
             .add_plugins(bevy_cef::prelude::IpcPlugin)
-            .add_plugins(
-                vmux_app::VmuxPlugin::builder()
-                    .desktop()
-                    .browser(false)
-                    .feature_flags(feature_flags)
-                    .build(),
-            )
+            .add_plugins(desktop_plugins)
             .add_plugins(DesktopPluginGroup);
             assert!(app.is_plugin_added::<vmux_acp::AcpPlugin>());
             assert!(app.is_plugin_added::<vmux_mcp::McpToolsPlugin>());

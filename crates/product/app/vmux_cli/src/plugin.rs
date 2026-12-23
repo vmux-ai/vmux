@@ -21,10 +21,7 @@ pub struct CliPlugin;
 
 impl Plugin for CliPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            FeaturePlugin::<Feature>::default(),
-            vmux_app::VmuxPlugin::builder().cli().build(),
-        ));
+        app.add_plugins((FeaturePlugin::<Feature>::default(), vmux_app::CliAppPlugins));
         #[cfg(feature = "dx")]
         app.add_plugins((vmux_dx::DxPlugin, crate::ProductDxPlugin));
         app.add_plugins((

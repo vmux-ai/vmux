@@ -369,7 +369,6 @@ impl Inventory {
                 page_inputs: BTreeSet::new(),
                 page_components: BTreeSet::new(),
                 page_input_errors: BTreeSet::new(),
-                story_components: BTreeSet::new(),
                 launch_components: BTreeSet::new(),
                 routable_components: BTreeSet::new(),
                 inventory_inputs: BTreeSet::new(),

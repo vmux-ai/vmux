@@ -4,7 +4,8 @@ use std::task::Waker;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_app::VmuxPlugin;
+use vmux_app::VmuxEcsPlugin;
+use vmux_app::menu::MenuPlugin;
 use vmux_app::menu::{
     About, Entry, EventSender, MenuAction, MenuActionPlugin, MenuSet, MenuWake, Selected, Transient,
 };
@@ -52,7 +53,8 @@ struct CustomAppMenuPlugin;
 impl Plugin for CustomAppMenuPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            VmuxPlugin::builder().menu(true).build(),
+            VmuxEcsPlugin,
+            MenuPlugin,
             MenuActionPlugin::<StudioMenu>::default().with_about(About {
                 name: Some("Studio".into()),
                 version: Some("1.0.0".into()),

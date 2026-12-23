@@ -484,7 +484,6 @@ impl Declarations<'_> {
             page_inputs: references.page_inputs,
             page_components: references.page_components,
             page_input_errors: references.page_input_errors,
-            story_components: references.story_components,
             launch_components: references.launch_components,
             routable_components: {
                 let mut routable = references.routable_components;

@@ -262,21 +262,6 @@ impl Inventory {
                 if catalog.namespace.split("::").next() != parent_crate {
                     continue;
                 }
-                if self.real_story_catalog(catalog) {
-                    for component in &catalog.story_components {
-                        let Some(child) = self.function_reference(
-                            &catalog.namespace,
-                            component,
-                            &mut BTreeSet::new(),
-                        ) else {
-                            continue;
-                        };
-                        if self.real_dioxus_component(child) && renderers.insert(child.key.clone())
-                        {
-                            queue.push(child.key.clone());
-                        }
-                    }
-                }
                 if self.real_routable_enum(catalog) {
                     renderers.insert(catalog.key.clone());
                     for component in &catalog.routable_components {
@@ -296,22 +281,6 @@ impl Inventory {
             }
         }
         renderers
-    }
-
-    pub(super) fn real_story_catalog(&self, entry: &Declaration) -> bool {
-        entry.production
-            && matches!(entry.kind, Kind::Enum)
-            && !entry.local
-            && !entry.dynamic
-            && !entry.opaque
-            && !entry.story_components.is_empty()
-            && entry.contract_paths.iter().any(|path| {
-                self.function_reference(&entry.namespace, path, &mut BTreeSet::new())
-                    .is_some_and(|attr| {
-                        attr.key == "crates/sdk/vmux_macro/src/lib.rs||fn:story_catalog"
-                            && attr.reference_paths.contains("proc_macro_attribute")
-                    })
-            })
     }
 
     pub(super) fn resolve_path_or_prefix(

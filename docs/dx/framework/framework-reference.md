@@ -27,14 +27,13 @@ Enable capabilities on `vmux_sdk` (`MIT OR Apache-2.0`) for standalone external 
 | `#[ui_event]` / `#[vmux_api::ui_event]` | Declares a typed intent sent from pages to ECS. |
 | `#[host_event]` / `#[vmux_api::host_event]` | Declares a one-way host-to-UI binary event. |
 | `#[contract]` / `#[string_id]` | Declares shared `serde` + `rkyv` wire DTOs and transparent string ID newtypes. |
-| `#[component(...)]` / `#[relation(target = ...)]` | Declares Bevy `Component` / `Reflect` types and typed entity relationships (`vmux_sdk::prelude` / `vmux_ecs`). |
+| `#[component(...)]` | Declares Bevy `Component` / `Reflect` types (`vmux_sdk::prelude` / `vmux_ecs`). |
 | `#[plugin(...)]` / `#[system_set]` / `#[phantom_default]` | Declares idempotent plugin wiring (`requires`, `jobs`, `messages`, `resources`, `types`, `ui_states`, `ui_events`, `configure`), system sets, and unconstrained `PhantomData` defaults. |
 | `#[vmux_page::page(...)]` | Binds a Dioxus `#[component]` and declared state/event contracts to a `Page`. |
 | `#[menu(...)]` / `#[vmux_sdk::menu::menu]` | Generates declarative menu bar / submenu / accelerator definitions for `MenuActionPlugin`. |
 | `#[store(track; ...)]` / `#[vmux_ecs::store(track; ...)]` | Declares a persisted store schema and change-tracking observers for `AutoSavePlugin`. |
 | `#[channels]` / `#[vmux_ecs::channels]` | Eliminates boilerplate when draining multiple `AsyncChannelPlugin` streams. |
 | `#[vmux_feature::manifest("vmux.ron")]` | Declares a compiled feature manifest source and registration helpers. |
-| `#[vmux_macro::app_plugin]` | Composes Cargo-feature-gated plugin graphs with transitive dependency resolution. |
 
 ## Platform support matrix
 
