@@ -228,14 +228,13 @@ fn start_readiness_follows_setup_pending_and_pause_instead_of_installation() {
     ));
     setup.app.update();
     assert!(
-        vmux_ecs::UiStateOps(
-            setup
-                .app
-                .world()
-                .get::<vmux_ecs::UiState<vmux_api::session::SetupReadinessUiState>>(start)
-                .unwrap()
-        )
-        .current()
+        (setup
+            .app
+            .world()
+            .get::<vmux_ecs::UiState<vmux_api::session::SetupReadinessUiState>>(start)
+            .unwrap())
+        .retained
+        .as_ref()
         .unwrap()
         .pending
     );
@@ -246,14 +245,13 @@ fn start_readiness_follows_setup_pending_and_pause_instead_of_installation() {
         .remove::<crate::SetupPending>();
     setup.app.update();
     assert!(
-        !vmux_ecs::UiStateOps(
-            setup
-                .app
-                .world()
-                .get::<vmux_ecs::UiState<vmux_api::session::SetupReadinessUiState>>(start)
-                .unwrap()
-        )
-        .current()
+        !(setup
+            .app
+            .world()
+            .get::<vmux_ecs::UiState<vmux_api::session::SetupReadinessUiState>>(start)
+            .unwrap())
+        .retained
+        .as_ref()
         .unwrap()
         .pending
     );
@@ -264,14 +262,13 @@ fn start_readiness_follows_setup_pending_and_pause_instead_of_installation() {
     setup.app.world_mut().flush();
     setup.app.update();
     assert!(
-        vmux_ecs::UiStateOps(
-            setup
-                .app
-                .world()
-                .get::<vmux_ecs::UiState<vmux_api::session::SetupReadinessUiState>>(start)
-                .unwrap()
-        )
-        .current()
+        (setup
+            .app
+            .world()
+            .get::<vmux_ecs::UiState<vmux_api::session::SetupReadinessUiState>>(start)
+            .unwrap())
+        .retained
+        .as_ref()
         .unwrap()
         .pending
     );
@@ -381,15 +378,14 @@ fn stopping_setup_keeps_its_explicit_conversation_and_retry_target() {
             .get::<super::super::SessionView>(setup.view)
             .is_some()
     );
-    let state = vmux_ecs::UiStateOps(
-        setup
-            .app
-            .world()
-            .get::<vmux_ecs::UiState<OnboardingUiState>>(setup.view)
-            .unwrap(),
-    )
-    .current()
-    .unwrap();
+    let state = setup
+        .app
+        .world()
+        .get::<vmux_ecs::UiState<OnboardingUiState>>(setup.view)
+        .unwrap()
+        .retained
+        .as_ref()
+        .unwrap();
     assert_eq!(state.session_id, "setup-session");
 }
 
@@ -417,15 +413,14 @@ fn choosing_another_agent_returns_to_selection_without_rebinding_the_paused_sess
             .is_none()
     );
     setup.app.update();
-    let state = vmux_ecs::UiStateOps(
-        setup
-            .app
-            .world()
-            .get::<vmux_ecs::UiState<OnboardingUiState>>(setup.view)
-            .unwrap(),
-    )
-    .current()
-    .unwrap();
+    let state = setup
+        .app
+        .world()
+        .get::<vmux_ecs::UiState<OnboardingUiState>>(setup.view)
+        .unwrap()
+        .retained
+        .as_ref()
+        .unwrap();
     assert!(state.session_id.is_empty());
     assert!(!state.starting);
     setup.app.update();

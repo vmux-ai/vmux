@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_ecs::profile::{Profile, ProfilePaths};
 use vmux_ecs::store::{AutoSave, StorePath, WorkspaceSaveRequest, WorkspaceStore};
 use vmux_layout::space::Space;
@@ -37,7 +37,7 @@ fn handle_interactive(
         if invocation.command != "dx.tui" {
             continue;
         }
-        let cwd = match CliInvocationOps(invocation).value_os("root") {
+        let cwd = match vmux_ecs::cli::CliArgOsValue::from((invocation, "root")).0 {
             Some(path) => PathBuf::from(path),
             None => match env::current_dir() {
                 Ok(path) => path,
@@ -49,8 +49,8 @@ fn handle_interactive(
                 }
             },
         };
-        let profile = CliInvocationOps(invocation)
-            .value("profile")
+        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "profile"))
+            .0
             .map(Profile::named)
             .unwrap_or_else(Profile::current);
         let config = DesktopConfig::load_for_profile(&cwd, profile);
@@ -58,13 +58,13 @@ fn handle_interactive(
         let mut explicit_theme = saved_theme.is_some();
         let mut theme = saved_theme.unwrap_or_default();
         let color = Host::supports_color();
-        if CliInvocationOps(invocation).flag("list-themes") {
+        if vmux_ecs::cli::CliFlag::from((invocation, "list-themes")).0 {
             let output = Theme::new(theme, color).theme_list(theme);
             Host::write_stdout(&output);
             commands.entity(entity).insert(CliResult::default());
             continue;
         }
-        if let Some(name) = CliInvocationOps(invocation).value("theme") {
+        if let Some(name) = vmux_ecs::cli::CliArgValue::from((invocation, "theme")).0 {
             let Some(preset) = ThemePreset::parse(name) else {
                 commands
                     .entity(entity)
@@ -97,7 +97,7 @@ fn handle_interactive(
                 .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
         if !login_session
             && env::var_os("VMUX_PROCESS_ID").is_some()
-            && !CliInvocationOps(invocation).flag("inline")
+            && !vmux_ecs::cli::CliFlag::from((invocation, "inline")).0
             && (TuiWindowRequest {
                 cwd: cwd.clone(),
                 theme: explicit_theme.then_some(theme),
@@ -140,18 +140,18 @@ fn handle_start(
         let result = match StartInitRequest::try_from(invocation) {
             Err(error) => CliResult(Err(error)),
             Ok(init) => {
-                let ops = CliInvocationOps(invocation);
+                let flag = |id: &str| vmux_ecs::cli::CliFlag::from((invocation, id)).0;
                 if is_tui && !Host::is_tty() {
                     CliResult(Err(
                         "vmux tui start requires a terminal (TTY); use vmux start for non-interactive CLI mode"
                             .into(),
                     ))
-                } else if !is_tui && !Host::is_tty() && !ops.flag("interactive") {
+                } else if !is_tui && !Host::is_tty() && !flag("interactive") {
                     let summary = StartCliSummary(&init).format();
                     Host::write_stdout(&summary);
                     CliResult::default()
                 } else {
-                    PageLaunch::start(init, !ops.flag("no-mouse")).run()
+                    PageLaunch::start(init, !flag("no-mouse")).run()
                 }
             }
         };
@@ -172,7 +172,7 @@ fn handle_pages(
             "dx.tui.edit" => match PageLaunch::resolve_workspace(invocation) {
                 Ok(path) => PageLaunch::open_url(
                     format!("file://{path}"),
-                    !CliInvocationOps(invocation).flag("no-mouse"),
+                    !vmux_ecs::cli::CliFlag::from((invocation, "no-mouse")).0,
                 )
                 .run(),
                 Err(error) => CliResult(Err(error)),
@@ -189,11 +189,11 @@ fn handle_pages(
 
 impl From<&CliInvocation> for TtySessionLaunchOptions {
     fn from(invocation: &CliInvocation) -> Self {
-        let ops = CliInvocationOps(invocation);
+        let flag = |id: &str| vmux_ecs::cli::CliFlag::from((invocation, id)).0;
         Self {
-            login_session_flag: ops.flag("login-session"),
-            no_mouse_flag: ops.flag("no-mouse"),
-            ascii_box_flag: ops.flag("ascii"),
+            login_session_flag: flag("login-session"),
+            no_mouse_flag: flag("no-mouse"),
+            ascii_box_flag: flag("ascii"),
         }
     }
 }
@@ -203,16 +203,16 @@ impl TryFrom<&CliInvocation> for StartInitRequest {
 
     fn try_from(invocation: &CliInvocation) -> Result<Self, Self::Error> {
         let workspace = PageLaunch::resolve_workspace(invocation)?;
-        let ops = CliInvocationOps(invocation);
-        let prompt_parts = ops.values("prompt");
+        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
+        let prompt_parts = vmux_ecs::cli::CliArgValues::from((invocation, "prompt")).0;
         let initial_prompt = (!prompt_parts.is_empty()).then(|| prompt_parts.join(" "));
         Ok(Self {
             workspace,
-            agent: ops.value("agent").map(str::to_string),
-            model: ops.value("model").map(str::to_string),
-            mode: ops.value("mode").map(str::to_string),
-            resume: ops.value("resume").map(str::to_string),
-            resume_latest: ops.flag("continue"),
+            agent: value("agent").map(str::to_string),
+            model: value("model").map(str::to_string),
+            mode: value("mode").map(str::to_string),
+            resume: value("resume").map(str::to_string),
+            resume_latest: vmux_ecs::cli::CliFlag::from((invocation, "continue")).0,
             initial_prompt,
         })
     }

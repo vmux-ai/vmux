@@ -156,11 +156,12 @@ impl ProviderSessionTombstones<'_, '_> {
             && self.changed.is_empty()
             && self.removed.is_empty()
         {
-            return vmux_ecs::ExternalIdentityIndexOps(index)
-                .entity(
-                    &ProviderKind(kind.to_string()),
-                    &ProviderSessionId(id.to_string()),
-                )
+            return index
+                .identities
+                .entity(&vmux_ecs::ExternalIdentity {
+                    provider: ProviderKind(kind.to_string()),
+                    id: ProviderSessionId(id.to_string()),
+                })
                 .is_ok_and(|entity| entity.is_some());
         }
         self.tombstones
@@ -259,14 +260,16 @@ fn archive_provider(
     }
     for request in latest.into_values() {
         let next_archived_at = request.source_updated_at.max(1);
-        let entity =
-            match vmux_ecs::ExternalIdentityIndexOps(&index).entity(&request.kind, &request.id) {
-                Ok(entity) => entity,
-                Err(error) => {
-                    tracing::warn!("provider archive refused: {error}");
-                    continue;
-                }
-            };
+        let entity = match index.identities.entity(&vmux_ecs::ExternalIdentity {
+            provider: request.kind.clone(),
+            id: request.id.clone(),
+        }) {
+            Ok(entity) => entity,
+            Err(error) => {
+                tracing::warn!("provider archive refused: {error}");
+                continue;
+            }
+        };
         if let Some(entity) = entity {
             let Ok((_, mut source_updated_at, current_archived_at, pending)) =
                 overrides.get_mut(entity)

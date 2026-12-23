@@ -9,9 +9,9 @@ use web_time::Instant;
 
 pub use components::{
     Operation, OperationAdmitted, OperationBundle, OperationCompleted, OperationError,
-    OperationErrorOps, OperationKind, OperationPolicy, OperationRetained, OperationRetry,
-    OperationRetryRequested, OperationRetryWaiting, OperationSet, OperationState, OperationTarget,
-    OperationTargetRevision, OperationTargetRevisionOps, OperationTimeout, TargetedOperations,
+    OperationKind, OperationPolicy, OperationRetained, OperationRetry, OperationRetryRequested,
+    OperationRetryWaiting, OperationSet, OperationState, OperationTarget, OperationTargetRevision,
+    OperationTargetRevisionOps, OperationTimeout, TargetedOperations,
 };
 use components::{RetryDeadline, TimeoutDeadline};
 use recovery::OperationRecoveryPlugin;

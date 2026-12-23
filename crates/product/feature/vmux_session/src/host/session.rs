@@ -35,15 +35,14 @@ pub(crate) use agent::{
 };
 pub use agent::{PendingAgentChoice, USER_CHOICE_REQUESTED};
 pub use projections::{
-    ChatAttachmentProjection, ChatBranchesProjection, ChatBranchesProjectionMut,
-    ChatComposerContext, ChatHistoryQuery, ChatHistoryResult, ChatMediaProjection,
-    ChatResumeProjection, ChatResumeQuerying, ChatSnapshotProjection, ChatSynced,
-    ChatTranscriptHistory, ChatTranscriptProjection, SessionView, SessionViews, TranscriptPage,
-    TranscriptTail,
+    ChatAttachmentProjection, ChatBranchesProjection, ChatComposerContext, ChatHistoryQuery,
+    ChatHistoryResult, ChatMediaProjection, ChatResumeProjection, ChatResumeQuerying,
+    ChatSnapshotProjection, ChatSynced, ChatTranscriptHistory, ChatTranscriptProjection,
+    SessionView, SessionViews, TranscriptPage, TranscriptTail,
 };
 #[cfg(host)]
 use start::StartPlugin;
-pub use start::{StartRequest, StartRequestOps};
+pub use start::StartRequest;
 
 mod agent;
 mod projections;

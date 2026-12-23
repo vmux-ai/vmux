@@ -104,8 +104,14 @@ impl WarmPageOpener<'_, '_> {
         }
         if pending {
             if let Ok(mut handoff) = self.hosted_pages.p2().get_mut(existing) {
-                crate::host::hosted_page::SurfaceHandoffMut(&mut handoff)
-                    .retarget(previous, task.id, now);
+                for surface in previous {
+                    if !handoff.previous.contains(&surface) {
+                        handoff.previous.push(surface);
+                    }
+                }
+                handoff.navigation = task.id;
+                handoff.navigation_started = false;
+                handoff.started_at = now;
             }
         } else {
             self.commands
@@ -200,7 +206,7 @@ fn open(
         let Some(page) = pages
             .iter()
             .copied()
-            .find(|page| vmux_ecs::page::PrewarmPageOps(page).answers_for(&task.url))
+            .find(|page| vmux_ecs::page::PrewarmMatch::from((*page, task.url.as_str())).0)
         else {
             continue;
         };
@@ -217,8 +223,8 @@ fn open(
                             .iter()
                             .filter_map(|child| {
                                 let (_, current, pending) = hosted_browsers.get(child).ok()?;
-                                vmux_ecs::page::PrewarmPageOps(page)
-                                    .reuses(&current.url)
+                                vmux_ecs::page::PrewarmMatch::from((page, current.url.as_str()))
+                                    .0
                                     .then_some((child, pending))
                             })
                             .max_by_key(|(_, pending)| *pending)

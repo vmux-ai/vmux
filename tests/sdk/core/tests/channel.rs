@@ -7,8 +7,8 @@ use bevy_ecs::prelude::*;
 use vmux_app::VmuxPlugin;
 use vmux_app::ecs::JobWake;
 use vmux_app::ecs::channel::{
-    AsyncChannel, AsyncChannelPlugin, ChannelClosed, ChannelReceived, ChannelSendErrorKind,
-    MessageSender, SpawnSender,
+    AsyncChannelPlugin, ChannelClosed, ChannelReceived, ChannelSendErrorKind, MessageSender,
+    SpawnSender,
 };
 
 struct WakeCounter(AtomicUsize);

@@ -112,11 +112,17 @@ fn deliver_host_emit(
     let Ok((generation, revision, epoch)) = authority.get(event.target) else {
         return;
     };
-    if !vmux_ecs::UiEmitEventOps(event).matches_authority(generation.0, revision.0, epoch.0) {
+    if !(event.generation == generation.0
+        && event.navigation_revision == revision.0
+        && event.ipc_epoch == epoch.0
+        && generation.0 != 0
+        && revision.0 != 0
+        && epoch.0 != 0)
+    {
         return;
     }
     dom.host().set_navigation_revision(revision.0);
-    if dom.deliver_host_bytes(event.id, vmux_ecs::UiEmitEventOps(event).payload()) {
+    if dom.deliver_host_bytes(event.id, event.payload.bytes()) {
         event.receipt.mark_delivered();
         TuiDomMut(dom).tree_mut().mark_dirty();
         if let Some(wake) = wake.as_deref() {

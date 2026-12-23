@@ -60,7 +60,7 @@ mod tests {
     use super::*;
     use vmux_ecs::KeyboardOwner;
     use vmux_tui_dom::prelude::*;
-    use vmux_tui_dom::{CellGrid, CellGridOps, TuiSession, TuiTerminalInput};
+    use vmux_tui_dom::{CellGrid, GridLayout, TuiSession, TuiTerminalInput};
 
     #[test]
     fn question_mark_on_empty_composer_opens_help_picker_without_leaking_text() {
@@ -87,7 +87,7 @@ mod tests {
             .query_filtered::<&CellGrid, With<TuiSession>>()
             .single(app.world())
             .unwrap();
-        let screen = CellGridOps(grid).plain_text();
+        let screen = GridLayout::for_grid(grid).plain_text(grid);
         assert!(
             screen.contains("Enter") && screen.contains("Esc"),
             "Help picker modal should open on '?' when composer is empty:\n{screen}"

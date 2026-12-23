@@ -75,7 +75,11 @@ fn lock(
             0
         };
         let cutoff = existing_cutoff.map_or(admission, |existing| existing.0.max(admission));
-        vmux_ecs::GenerationMut(&mut generation).advance();
+        {
+            let g = &mut generation;
+            g.value = g.value.saturating_add(1);
+            g.value
+        };
         commands
             .entity(*owner)
             .remove::<UnlockedKey>()
@@ -99,7 +103,11 @@ fn retire_namespaces(
 ) {
     for (_, access, mut generation) in &mut namespaces {
         if access.is_changed() && !access.is_added() {
-            vmux_ecs::GenerationMut(&mut generation).advance();
+            {
+                let g = &mut generation;
+                g.value = g.value.saturating_add(1);
+                g.value
+            };
         }
     }
     for (namespace, manifest) in &manifests {

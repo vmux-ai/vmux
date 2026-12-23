@@ -90,8 +90,9 @@ fn execute_packager(
             let project = crate::project_config::DxProjectConfig::load(&checkout.root)?;
             let product = settings.0.product(&checkout.root)?;
             let mut config = super::PackagerConfig::try_from((manifest, &product))?.0;
-            config["name"] = crate::project_config::DxProjectConfigOps(&project)
-                .desktop_package()
+            config["name"] = project
+                .targets
+                .desktop_package(&project.project.name)
                 .into();
             config["product-name"] = name.as_str().into();
             config["identifier"] = settings
@@ -102,11 +103,12 @@ fn execute_packager(
                 .into();
             config["version"] = version.0.clone().into();
             config["out-dir"] = staging.0.path().to_string_lossy().into_owned().into();
-            config["binaries-dir"] = crate::repository::CheckoutOps(checkout)
-                .directory("release")
-                .to_string_lossy()
-                .into_owned()
-                .into();
+            config["binaries-dir"] =
+                crate::repository::CheckoutDirectory::from((checkout, "release"))
+                    .0
+                    .to_string_lossy()
+                    .into_owned()
+                    .into();
             settings.0.set("VMUX_APP_BUNDLE", bundle.0.as_os_str());
             settings.0.set("APP_BUNDLE", bundle.0.as_os_str());
             if let Some(keychain) = keys.keychain(entity) {
@@ -297,8 +299,9 @@ fn inspect_desktop(
                 continue;
             }
         };
-        let desktop_bin = crate::project_config::DxProjectConfigOps(&project)
-            .desktop_bin()
+        let desktop_bin = project
+            .targets
+            .desktop_bin(&project.project.name)
             .to_owned();
         let cli_bin = project
             .targets
@@ -314,7 +317,7 @@ fn inspect_desktop(
                 Inspect(bundle.0.join(path)),
             );
         }
-        if let Some(cef) = crate::project_config::DxProjectConfigOps(&project).cef() {
+        if let Some(cef) = project.packaging.as_ref().and_then(|pkg| pkg.cef.as_ref()) {
             for path in &cef.forbidden_entries {
                 io.request(
                     entity,

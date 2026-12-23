@@ -10,20 +10,18 @@ fn loads_workspace_root_vmux_toml_with_all_targets_and_publish_catalog() {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let root = manifest_dir.ancestors().nth(3).unwrap();
     let config = DxProjectConfig::load(root).unwrap();
-    assert!(crate::project_config::DxProjectConfigOps(&config).is_workspace());
+    assert!((config.project.kind == crate::project_config::ProjectConfigKind::Workspace));
     assert_eq!(
-        crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle(),
+        config.targets.uses_macos_app_bundle(),
         cfg!(target_os = "macos")
     );
+    assert!(config.targets.uses_macos_app_bundle_for_host(true));
+    assert!(!config.targets.uses_macos_app_bundle_for_host(false));
     assert!(
-        crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle_for_host(true)
-    );
-    assert!(
-        !crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle_for_host(false)
-    );
-    assert!(
-        crate::project_config::DxProjectConfigOps(&config)
-            .cef()
+        config
+            .packaging
+            .as_ref()
+            .and_then(|pkg| pkg.cef.as_ref())
             .is_some()
     );
     assert!(!config.publish.crates.is_empty());
@@ -54,19 +52,21 @@ bin = "sample_app"
     )
     .unwrap();
     let config = DxProjectConfig::load(root).unwrap();
-    assert!(!crate::project_config::DxProjectConfigOps(&config).is_workspace());
-    assert!(!crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle());
+    assert!(!(config.project.kind == crate::project_config::ProjectConfigKind::Workspace));
+    assert!(!config.targets.uses_macos_app_bundle());
     assert!(
-        crate::project_config::DxProjectConfigOps(&config)
-            .cef()
+        config
+            .packaging
+            .as_ref()
+            .and_then(|pkg| pkg.cef.as_ref())
             .is_none()
     );
     assert_eq!(
-        crate::project_config::DxProjectConfigOps(&config).desktop_package(),
+        config.targets.desktop_package(&config.project.name),
         "sample_app"
     );
     assert_eq!(
-        crate::project_config::DxProjectConfigOps(&config).desktop_bin(),
+        config.targets.desktop_bin(&config.project.name),
         "sample_app"
     );
 }
@@ -93,10 +93,7 @@ bin = "meta_bin"
     .unwrap();
     let config = DxProjectConfig::load(root).unwrap();
     assert_eq!(config.project.name, "meta_app");
-    assert_eq!(
-        crate::project_config::DxProjectConfigOps(&config).desktop_bin(),
-        "meta_bin"
-    );
+    assert_eq!(config.targets.desktop_bin(&config.project.name), "meta_bin");
 }
 
 #[test]
@@ -127,8 +124,9 @@ fn rejects_invalid_or_incomplete_vmux_toml_with_actionable_diagnostics() {
 fn test_verify_hook(trigger: On<VerifyBundleHook>, mut outcomes: Query<&mut PackagingHookOutcome>) {
     let event = trigger.event();
     if let Ok(mut outcome) = outcomes.get_mut(event.entity) {
-        super::hooks::PackagingHookOutcomeMut(&mut outcome)
-            .record_error(format!("verified:{}", event.context.platform));
+        outcome
+            .errors
+            .push(format!("verified:{}", event.context.platform));
     }
 }
 

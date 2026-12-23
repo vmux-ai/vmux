@@ -378,7 +378,7 @@ mod tests {
                     .app
                     .world()
                     .get::<vmux_ecs::UiState<ProjectFormUiState>>(self.view)
-                    .and_then(|state| vmux_ecs::UiStateOps(state).current())
+                    .and_then(|state| state.retained.as_ref())
                     && state.request_id == "form"
                     && !state.pending
                 {
@@ -524,13 +524,13 @@ mod tests {
             "keep"
         );
         form.app.update();
-        let state = vmux_ecs::UiStateOps(
-            form.app
-                .world()
-                .get::<vmux_ecs::UiState<ProjectUiState>>(form.view)
-                .unwrap(),
-        )
-        .current()
+        let state = (form
+            .app
+            .world()
+            .get::<vmux_ecs::UiState<ProjectUiState>>(form.view)
+            .unwrap())
+        .retained
+        .as_ref()
         .unwrap();
         let ProjectView::Detail(detail) = &state.view else {
             panic!("project detail must stay open");

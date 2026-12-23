@@ -159,14 +159,16 @@ fn change_provider(
             continue;
         }
         let now = vmux_ecs::UnixMillis::now().0;
-        let entity =
-            match vmux_ecs::ExternalIdentityIndexOps(&index).entity(&request.kind, &request.id) {
-                Ok(entity) => entity,
-                Err(error) => {
-                    tracing::warn!("provider stage refused: {error}");
-                    continue;
-                }
-            };
+        let entity = match index.identities.entity(&vmux_ecs::ExternalIdentity {
+            provider: request.kind.clone(),
+            id: request.id.clone(),
+        }) {
+            Ok(entity) => entity,
+            Err(error) => {
+                tracing::warn!("provider stage refused: {error}");
+                continue;
+            }
+        };
         if let Some(entity) = entity {
             let Ok((mut stage, mut changed_at, mut source_updated_at)) = stages.get_mut(entity)
             else {

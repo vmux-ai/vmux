@@ -33,11 +33,10 @@ pub use prompt::RecoverPrompt;
 pub use prompt::{Attach, Attachments, Browsed, RemoveAttachment};
 #[cfg(host)]
 pub use session::{
-    ChatAttachmentProjection, ChatBranchesProjection, ChatBranchesProjectionMut,
-    ChatComposerContext, ChatHistoryQuery, ChatHistoryResult, ChatMediaProjection,
-    ChatResumeProjection, ChatSnapshotProjection, ChatSynced, ChatTranscriptProjection,
-    PendingAgentChoice, SessionView, SessionViews, StartRequest, StartRequestOps, TranscriptPage,
-    TranscriptTail, USER_CHOICE_REQUESTED,
+    ChatAttachmentProjection, ChatBranchesProjection, ChatComposerContext, ChatHistoryQuery,
+    ChatHistoryResult, ChatMediaProjection, ChatResumeProjection, ChatSnapshotProjection,
+    ChatSynced, ChatTranscriptProjection, PendingAgentChoice, SessionView, SessionViews,
+    StartRequest, TranscriptPage, TranscriptTail, USER_CHOICE_REQUESTED,
 };
 pub use state::{ChatRuntime, PublishComposerEffect, RepublishChatUiState};
 #[cfg(host)]
@@ -111,7 +110,7 @@ impl Plugin for SessionClientPlugin {
         #[cfg(host)]
         app.add_plugins((
             FeaturePlugin::<crate::Feature>::default(),
-            vmux_ecs::page::PageManifestOps(&Self::manifest()).plugin(),
+            vmux_ecs::page::PageManifestPlugin::new(Self::manifest()),
             catalog::CatalogPlugin,
             resume::ResumePlugin,
             session::ChatHostPlugin,

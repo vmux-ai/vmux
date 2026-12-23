@@ -72,7 +72,7 @@ fn connect_github(
     };
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.clone())
         else {
             continue;
@@ -156,7 +156,7 @@ fn generate_recovery_key(
     };
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.clone())
         else {
             continue;
@@ -229,7 +229,7 @@ fn create_recovery_key(
     };
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.clone())
         else {
             continue;

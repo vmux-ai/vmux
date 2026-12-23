@@ -1,8 +1,6 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 #[cfg(feature = "host")]
-use vmux_ecs::page::PageManifestOps;
-
 #[cfg(feature = "host")]
 use appearance::BrowserLocaleExt;
 #[cfg(feature = "host")]
@@ -190,21 +188,19 @@ impl BrowserPlugin {
     fn scheme_routes(embedded_scheme: &str, manifests: &[PageManifest]) -> Vec<CefSchemeRoute> {
         let mut routes = Vec::new();
         for manifest in manifests {
-            let Some((scheme, _)) = manifest.url.split_once("://") else {
+            let Some((scheme, _)) = manifest.url.split_once("://").filter(|(s, _)| {
+                !s.is_empty() && *s != embedded_scheme && !matches!(*s, "http" | "https")
+            }) else {
                 continue;
             };
-            if scheme.is_empty()
-                || scheme == embedded_scheme
-                || matches!(scheme, "http" | "https")
-                || routes.iter().any(|r: &CefSchemeRoute| r.scheme == scheme)
-            {
+            if routes.iter().any(|r: &CefSchemeRoute| r.scheme == scheme) {
                 continue;
             }
             let file_scheme = scheme == "file";
             routes.push(CefSchemeRoute {
                 scheme: scheme.to_string(),
                 host: manifest.asset_host.to_string(),
-                default_document: PageManifestOps(manifest).default_document(),
+                default_document: vmux_ecs::page::PageManifestDocument::from(manifest).0,
                 trusted_ipc: file_scheme,
                 extension_free: file_scheme,
                 register_handler: file_scheme,
@@ -244,7 +240,10 @@ impl bevy::prelude::Plugin for BrowserPlugin {
         let embedded_hosts = CefEmbeddedHosts(
             page_manifests
                 .iter()
-                .map(cef_bridge::CefUiBridgePlugin::embedded_host)
+                .map(|m| bevy_cef::core::prelude::CefEmbeddedHost {
+                    host: m.asset_host.to_string(),
+                    default_document: vmux_ecs::page::PageManifestDocument::from(m).0,
+                })
                 .collect(),
         );
         let scheme_routes = Self::scheme_routes(&embedded_scheme, &page_manifests);
@@ -326,7 +325,10 @@ fn sync_embedded_page_config(
     let embedded_hosts = CefEmbeddedHosts(
         page_manifests
             .iter()
-            .map(cef_bridge::CefUiBridgePlugin::embedded_host)
+            .map(|m| bevy_cef::core::prelude::CefEmbeddedHost {
+                host: m.asset_host.to_string(),
+                default_document: vmux_ecs::page::PageManifestDocument::from(m).0,
+            })
             .collect(),
     );
     let scheme_routes = BrowserPlugin::scheme_routes(&embedded_scheme, &page_manifests);

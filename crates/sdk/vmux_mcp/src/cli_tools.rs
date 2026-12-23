@@ -178,14 +178,14 @@ fn route(
                 entity.insert((ToolApplyRequest, store.clone()));
             }
             "tool.import.homebrew" => {
-                if let Some(path) = vmux_ecs::cli::CliInvocationOps(invocation).value_os("path") {
+                if let Some(path) = vmux_ecs::cli::CliArgOsValue::from((invocation, "path")).0 {
                     entity.insert((HomebrewImportRequest(PathBuf::from(path)), store.clone()));
                 } else {
                     entity.insert(CliResult(Err("Brewfile path is required".into())));
                 }
             }
             "tool.import.npm" => {
-                if let Some(path) = vmux_ecs::cli::CliInvocationOps(invocation).value_os("path") {
+                if let Some(path) = vmux_ecs::cli::CliArgOsValue::from((invocation, "path")).0 {
                     entity.insert((NpmImportRequest(PathBuf::from(path)), store.clone()));
                 } else {
                     entity.insert(CliResult(Err("package.json path is required".into())));
@@ -194,8 +194,8 @@ fn route(
             "tool.import.dotfiles" => {
                 entity.insert((
                     DotfileImportRequest(
-                        vmux_ecs::cli::CliInvocationOps(invocation)
-                            .value_os("path")
+                        vmux_ecs::cli::CliArgOsValue::from((invocation, "path"))
+                            .0
                             .map(PathBuf::from),
                     ),
                     store.clone(),
@@ -203,8 +203,8 @@ fn route(
             }
             "tool.adopt" => {
                 if let (Some(path), Some(package)) = (
-                    vmux_ecs::cli::CliInvocationOps(invocation).value_os("path"),
-                    vmux_ecs::cli::CliInvocationOps(invocation).value("package"),
+                    vmux_ecs::cli::CliArgOsValue::from((invocation, "path")).0,
+                    vmux_ecs::cli::CliArgValue::from((invocation, "package")).0,
                 ) {
                     entity.insert((
                         DotfileAdoptRequest {
@@ -220,8 +220,7 @@ fn route(
                 }
             }
             "tool.unlink" => {
-                if let Some(package) = vmux_ecs::cli::CliInvocationOps(invocation).value("package")
-                {
+                if let Some(package) = vmux_ecs::cli::CliArgValue::from((invocation, "package")).0 {
                     entity.insert((DotfileUnlinkRequest(package.to_string()), store.clone()));
                 } else {
                     entity.insert(CliResult(Err("dotfile package is required".into())));

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use bevy_app::{App, AppExit, Plugin};
 use bevy_ecs::prelude::{ChildOf, Entity, With};
 use vmux_api::{BinEvent, PageReady, UiEventPermissions};
-use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_ecs::{PagePresented, RegisteredUiPermissions, UiReceiveRaw, UiSurface};
 use vmux_feature::manifest::{FeatureManifest, Page as ManifestPage};
 use vmux_git::event::GitRepositoryRequest;
@@ -78,8 +78,8 @@ impl PageLaunch {
 
     pub(crate) fn from_git(invocation: &CliInvocation) -> Result<Self, String> {
         let path = PathBuf::from(Self::resolve_workspace(invocation)?);
-        let commit = CliInvocationOps(invocation).value("commit");
-        let panel = match CliInvocationOps(invocation).value("view") {
+        let commit = vmux_ecs::cli::CliArgValue::from((invocation, "commit")).0;
+        let panel = match vmux_ecs::cli::CliArgValue::from((invocation, "view")).0 {
             Some(route) => {
                 GitPanel::from_route(route).ok_or_else(|| format!("unknown git view `{route}`"))?
             }
@@ -90,22 +90,22 @@ impl PageLaunch {
             .ok_or_else(|| format!("cannot build git page URL for {}", path.display()))?;
         Ok(Self::open_url(
             url,
-            !CliInvocationOps(invocation).flag("no-mouse"),
+            !vmux_ecs::cli::CliFlag::from((invocation, "no-mouse")).0,
         ))
     }
 
     pub(crate) fn from_open(invocation: &CliInvocation) -> Result<Self, String> {
-        let url = CliInvocationOps(invocation)
-            .value("url")
+        let url = vmux_ecs::cli::CliArgValue::from((invocation, "url"))
+            .0
             .ok_or_else(|| "vmux tui open requires a URL".to_string())?;
         Ok(Self::open_url(
             url,
-            !CliInvocationOps(invocation).flag("no-mouse"),
+            !vmux_ecs::cli::CliFlag::from((invocation, "no-mouse")).0,
         ))
     }
 
     pub(crate) fn resolve_workspace(invocation: &CliInvocation) -> Result<String, String> {
-        let raw_path = match CliInvocationOps(invocation).value_os("path") {
+        let raw_path = match vmux_ecs::cli::CliArgOsValue::from((invocation, "path")).0 {
             Some(path) => {
                 let candidate = PathBuf::from(path);
                 if candidate.is_absolute() {

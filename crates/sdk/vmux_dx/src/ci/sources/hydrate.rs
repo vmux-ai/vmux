@@ -81,7 +81,7 @@ struct TimestampSlot;
 struct ReceiptSlot;
 fn restore_start(mut requests: RestoreStartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.cache-restore") {
+        if !(invocation.command == "dx.ci.cache-restore") {
             continue;
         }
         let workspace = settings
@@ -90,7 +90,7 @@ fn restore_start(mut requests: RestoreStartRequests<'_, '_>, mut io: Io) {
             .and_then(OsStr::to_str)
             .filter(|value| !value.is_empty())
             .unwrap_or(".");
-        let scope = match crate::ci::ContextOps(context).scoped(workspace) {
+        let scope = match crate::ci::Context::try_from((context, workspace)) {
             Ok(value) => value,
             Err(error) => {
                 io.fail(entity, error);
@@ -122,14 +122,14 @@ fn restore_start(mut requests: RestoreStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(&scope).git(&settings.0, &["ls-files", "-z"]),
+            crate::ci::io::process::Capture::git(&scope.root, &settings.0, &["ls-files", "-z"]),
             ListedSlot,
         );
         io.request(
             entity,
             &mut sequence,
             OptionalRead {
-                location: crate::ci::ContextOps(&scope).location(&snapshot),
+                location: crate::ci::io::fs::Location::new(&scope.root, &snapshot),
                 limit: 8 * 1024 * 1024,
             },
             SnapshotSlot,
@@ -239,7 +239,7 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
                 entity,
                 &mut sequence,
                 SetTimes {
-                    location: crate::ci::ContextOps(&scope).location(&file.name),
+                    location: crate::ci::io::fs::Location::new(&scope.root, &file.name),
                     accessed: file.accessed,
                     modified: time,
                 },
@@ -259,7 +259,7 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
                 entity,
                 &mut sequence,
                 SetTimes {
-                    location: crate::ci::ContextOps(&scope).location(name),
+                    location: crate::ci::io::fs::Location::new(&scope.root, name),
                     accessed: directory.accessed,
                     modified: time,
                 },
@@ -271,7 +271,7 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
                 entity,
                 &mut sequence,
                 SetTimes {
-                    location: crate::ci::ContextOps(&scope).location(&reference.name),
+                    location: crate::ci::io::fs::Location::new(&scope.root, &reference.name),
                     accessed: reference.accessed,
                     modified: changed,
                 },
@@ -289,7 +289,10 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
                     io.request(
                         entity,
                         &mut sequence,
-                        RemoveDirectory(crate::ci::ContextOps(&scope).location(entry.name.clone())),
+                        RemoveDirectory(crate::ci::io::fs::Location::new(
+                            &scope.root,
+                            entry.name.clone(),
+                        )),
                         TimestampSlot,
                     );
                 }
@@ -328,10 +331,13 @@ fn restore_record(mut requests: RestoreRecordRequests<'_, '_>, mut io: Io, resul
                 entity,
                 &mut sequence,
                 Publish {
-                    location: crate::ci::ContextOps(&Context {
-                        root: restore.scope_root.clone(),
-                    })
-                    .location(&restore.receipt),
+                    location: crate::ci::io::fs::Location::new(
+                        &(Context {
+                            root: restore.scope_root.clone(),
+                        })
+                        .root,
+                        &restore.receipt,
+                    ),
                     bytes,
                     executable: false,
                 },

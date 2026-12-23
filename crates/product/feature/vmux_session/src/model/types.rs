@@ -397,14 +397,6 @@ pub struct SessionMcpScope {
     pub disabled_servers: Vec<String>,
 }
 
-pub struct SessionMcpScopeOps<'a>(pub &'a SessionMcpScope);
-
-impl SessionMcpScopeOps<'_> {
-    pub fn is_enabled(self, id: &str) -> bool {
-        !self.0.disabled_servers.iter().any(|entry| entry == id)
-    }
-}
-
 #[derive(EntityEvent, Clone, Copy, Debug)]
 pub struct Cleanup {
     #[event_target]

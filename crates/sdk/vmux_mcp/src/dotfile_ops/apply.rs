@@ -73,7 +73,10 @@ fn retry_cleanup(
         let delay = delay
             .map(|delay| delay.0)
             .unwrap_or(Duration::from_millis(100));
-        let waker = vmux_ecs::JobWakeOps::waker_or_noop(wake.as_deref());
+        let waker = (wake.as_deref()).map_or_else(
+            || std::task::Waker::noop().clone(),
+            |wake: &vmux_ecs::JobWake| wake.0.clone(),
+        );
         commands
             .entity(entity)
             .insert(RetryAlarm(IoTaskPool::get().spawn(async move {

@@ -128,11 +128,11 @@ fn commit_request(
         }
         root
     } else if let Ok(mut file) = files.get_mut(entity) {
-        let Some(root) = super::super::status::FileGitOps(&file).repo_root() else {
+        if file.state.repo_root.is_empty() {
             file.state.commit_pending.clear();
             return;
-        };
-        root
+        }
+        PathBuf::from(&file.state.repo_root)
     } else {
         return;
     };
@@ -161,11 +161,9 @@ fn fetch_request(
         state.snapshot.fetching = true;
         path
     } else {
-        let Some(path) = files
-            .get(entity)
-            .ok()
-            .and_then(|file| super::super::status::FileGitOps(file).repo_root())
-        else {
+        let Some(path) = files.get(entity).ok().and_then(|file| {
+            (!file.state.repo_root.is_empty()).then(|| PathBuf::from(&file.state.repo_root))
+        }) else {
             return;
         };
         path

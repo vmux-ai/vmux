@@ -36,14 +36,11 @@ impl Plugin for ContainerPlugin {
         app.init_resource::<Source>()
             .add_plugins(FeaturePlugin::<crate::Feature>::default())
             .add_plugins((
-                vmux_ecs::page::PageManifestOps(&Self::manifest())
-                    .plugin()
+                vmux_ecs::page::PageManifestPlugin::new(Self::manifest())
                     .hosted(HostedPage::page(Self::url(), "VM")),
-                vmux_ecs::page::PageManifestOps(&crate::Docker::manifest())
-                    .plugin()
+                vmux_ecs::page::PageManifestPlugin::new(crate::Docker::manifest())
                     .hosted(HostedPage::page(crate::Docker::url(), "Docker")),
-                vmux_ecs::page::PageManifestOps(&crate::Containers::manifest())
-                    .plugin()
+                vmux_ecs::page::PageManifestPlugin::new(crate::Containers::manifest())
                     .hosted(HostedPage::subtree(crate::Containers::url(), "Containers")),
             ))
             .add_plugins(UiStatePlugin::<ContainerUiState>::default())
@@ -302,7 +299,7 @@ fn project(
             snapshot.container_log_error = output.error.clone();
             snapshot.container_logs_ready = output.ready;
         }
-        if published.and_then(|state| vmux_ecs::UiStateOps(state).current()) == Some(&snapshot) {
+        if published.and_then(|state| state.retained.as_ref()) == Some(&snapshot) {
             continue;
         }
         commands.trigger(UiStateWrite::<ContainerUiState>::from_event(

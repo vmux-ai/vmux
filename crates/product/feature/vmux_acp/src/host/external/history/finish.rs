@@ -94,8 +94,8 @@ fn commit_pages(
             .is_some_and(|pending| vmux_ecs::EntityTargetOps(*pending).entity() == operation);
         if let Some(mut window) = window {
             let owns = window.generation == page.generation && window.request_id == page.request_id;
-            if current || pending.is_none() {
-                vmux_session::history::WindowMut(&mut window).finish(*page);
+            if (current || pending.is_none()) && owns {
+                window.loading = false;
             }
             if current
                 && owns

@@ -229,10 +229,8 @@ impl TuiModals<'_, '_> {
     }
 
     pub(crate) fn settings_state(&self) -> SettingsUiState {
-        self.settings_entities
-            .iter()
-            .find_map(|(_, ui)| vmux_ecs::UiStateOps(ui).current().cloned())
-            .unwrap_or_default()
+        let mut it = self.settings_entities.iter();
+        it.find_map(|(_, u)| u.retained.clone()).unwrap_or_default()
     }
 
     pub(crate) fn open_settings(&mut self, display: &mut TuiDisplay) {

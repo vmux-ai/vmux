@@ -393,8 +393,8 @@ fn publish_desktop(
                 path.file_name().is_some_and(|name| {
                     processes.uses(
                         observation.0,
-                        &crate::repository::CheckoutOps(checkout)
-                            .directory("release")
+                        &crate::repository::CheckoutDirectory::from((checkout, "release"))
+                            .0
                             .join(name),
                     )
                 })
@@ -428,8 +428,8 @@ fn publish_desktop(
                     publication::Move,
                     Cwd(path.clone()),
                     publication::Destination(
-                        crate::repository::CheckoutOps(checkout)
-                            .directory("release")
+                        crate::repository::CheckoutDirectory::from((checkout, "release"))
+                            .0
                             .join(name),
                     ),
                     Order(order as u32),

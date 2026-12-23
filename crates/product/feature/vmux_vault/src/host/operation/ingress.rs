@@ -43,7 +43,12 @@ struct VaultOperationQueue<'w, 's> {
 impl VaultOperationQueue<'_, '_> {
     fn next(&mut self) -> Option<u64> {
         let mut sequence = self.sequences.single_mut().ok()?;
-        Some(vmux_ecs::SequenceCounterMut(&mut sequence).next())
+        Some({
+            let c = &mut sequence;
+            let value = c.next;
+            c.next = c.next.saturating_add(1);
+            value
+        })
     }
 
     fn begin(&mut self, target: Entity, operation_id: u64, kind: VaultOperationKind) {

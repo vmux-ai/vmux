@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliInvocationOps};
+use vmux_ecs::cli::CliInvocation;
 
 pub(crate) mod batch;
 pub(crate) mod browser_actions;
@@ -50,21 +50,18 @@ pub struct DemoOptions {
 
 impl From<&CliInvocation> for DemoOptions {
     fn from(invocation: &CliInvocation) -> Self {
-        let ops = CliInvocationOps(invocation);
-        let spec = ops
-            .value("spec")
+        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
+        let flag = |id: &str| vmux_ecs::cli::CliFlag::from((invocation, id)).0;
+        let spec = value("spec")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("website/demo-scenarios.ron"));
-        let demos_ron = ops
-            .value("demos-ron")
+        let demos_ron = value("demos-ron")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("website/demos.ron"));
-        let out_dir = ops
-            .value("out-dir")
+        let out_dir = value("out-dir")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/tmp/vmux-demos-out"));
-        let only = ops
-            .value("only")
+        let only = value("only")
             .map(|raw| {
                 raw.split(',')
                     .map(str::trim)
@@ -73,28 +70,27 @@ impl From<&CliInvocation> for DemoOptions {
                     .collect()
             })
             .unwrap_or_default();
-        let jobs = ops
-            .value("jobs")
+        let jobs = value("jobs")
             .and_then(|raw| raw.parse::<usize>().ok())
             .filter(|count| *count >= 1)
             .unwrap_or(2);
         Self {
             spec,
             demos_ron,
-            app_bundle: ops.value("app-bundle").map(PathBuf::from),
-            web_dist: ops.value("web-dist").map(PathBuf::from),
+            app_bundle: value("app-bundle").map(PathBuf::from),
+            web_dist: value("web-dist").map(PathBuf::from),
             out_dir,
-            wallpaper: ops.value("wallpaper").map(PathBuf::from),
+            wallpaper: value("wallpaper").map(PathBuf::from),
             only,
             jobs,
-            screenshots: ops.flag("screenshots"),
-            validate_only: ops.flag("validate-only"),
-            check_stale: ops.flag("check-stale"),
-            warn_only: ops.flag("warn-only"),
-            only_stale: ops.flag("only-stale"),
-            sync_manifest: ops.value("sync-manifest").map(PathBuf::from),
-            publish_manifest: ops.value("publish").map(PathBuf::from),
-            verify_cdn: ops.flag("verify-cdn"),
+            screenshots: flag("screenshots"),
+            validate_only: flag("validate-only"),
+            check_stale: flag("check-stale"),
+            warn_only: flag("warn-only"),
+            only_stale: flag("only-stale"),
+            sync_manifest: value("sync-manifest").map(PathBuf::from),
+            publish_manifest: value("publish").map(PathBuf::from),
+            verify_cdn: flag("verify-cdn"),
         }
     }
 }

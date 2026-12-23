@@ -49,7 +49,7 @@ fn capture(
     mut sources: Query<&mut AddressSource>,
     mut commands: Commands,
 ) {
-    let patch = vmux_ecs::UiStateWriteOps(&event).update();
+    let patch = &event.update;
     if patch.meta.is_none()
         && patch.directory.is_none()
         && patch.breadcrumb.is_none()
@@ -63,7 +63,7 @@ fn capture(
     {
         return;
     }
-    let entity = vmux_ecs::UiStateWriteOps(&event).webview();
+    let entity = event.webview;
     let mut owned = None;
     let mut existing = sources.get_mut(entity).ok();
     let target = match existing.as_deref_mut() {
@@ -125,14 +125,14 @@ fn capture_projects(
     mut sources: Query<&mut AddressSource>,
     mut commands: Commands,
 ) {
-    let roots = vmux_ecs::UiStateWriteOps(&event)
-        .update()
+    let roots = event
+        .update
         .rows
         .iter()
         .filter(|row| row.depth == 0 && !row.missing)
         .map(|row| row.path.clone())
         .collect::<Vec<_>>();
-    let webview = vmux_ecs::UiStateWriteOps(&event).webview();
+    let webview = event.webview;
     if let Ok(mut source) = sources.get_mut(webview) {
         source.project_roots = roots;
     } else {

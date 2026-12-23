@@ -5,9 +5,7 @@ pub use elements::{NodeKind, NodeSpec, ScrollWheelEvent, TextChangeEvent};
 #[cfg(feature = "dom")]
 pub use encoder::FrameDiffEncoder;
 #[cfg(feature = "dom")]
-pub use grid::{
-    Cell, CellGrid, CellGridOps, CellRect, GridLayout, HitRegion, HitTest, TextCells, TuiHitMap,
-};
+pub use grid::{Cell, CellGrid, CellRect, GridLayout, HitRegion, HitTest, TextCells, TuiHitMap};
 #[cfg(feature = "dom")]
 pub use input::{
     TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiMouseButton, TuiMouseEvent, TuiMouseKind,

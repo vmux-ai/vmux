@@ -32,33 +32,12 @@ pub struct IdentityIndexSet(TypeId, TypeId);
 #[derive(Resource)]
 #[vmux_ecs::phantom_default]
 pub struct IdentityIndex<I: Component, M: Component = I> {
-    identities: IdentityMap<I>,
-    scoped: IdentityMap<(Entity, I)>,
+    pub identities: IdentityMap<I>,
+    pub scoped: IdentityMap<(Entity, I)>,
     marker: PhantomData<fn() -> M>,
 }
 
-pub struct IdentityIndexOps<'a, I: Component, M: Component = I>(pub &'a IdentityIndex<I, M>);
-
-impl<I: Component + Clone + Eq + Hash, M: Component> IdentityIndexOps<'_, I, M> {
-    pub fn entity(&self, id: &I) -> Result<Option<Entity>, IdentityLookupError<I>> {
-        self.0.identities.entity(id)
-    }
-
-    pub fn entity_in(
-        &self,
-        owner: Entity,
-        id: &I,
-    ) -> Result<Option<Entity>, IdentityLookupError<I>> {
-        self.0
-            .scoped
-            .entity(&(owner, id.clone()))
-            .map_err(|error| match error {
-                IdentityLookupError::Duplicate((_, id)) => IdentityLookupError::Duplicate(id),
-            })
-    }
-}
-
-pub(crate) struct IdentityMap<I> {
+pub struct IdentityMap<I> {
     #[allow(unknown_lints, vmux_ecs_ownership)]
     entities: HashMap<I, Entity>,
     #[allow(unknown_lints, vmux_ecs_ownership)]
@@ -75,7 +54,7 @@ impl<I> Default for IdentityMap<I> {
 }
 
 impl<I: Clone + Eq + Hash> IdentityMap<I> {
-    pub(crate) fn entity(&self, id: &I) -> Result<Option<Entity>, IdentityLookupError<I>> {
+    pub fn entity(&self, id: &I) -> Result<Option<Entity>, IdentityLookupError<I>> {
         if self.duplicates.contains(id) {
             return Err(IdentityLookupError::Duplicate(id.clone()));
         }
@@ -190,7 +169,8 @@ mod tests {
         let first = app.world_mut().spawn((Primary, Key("first"))).id();
         app.update();
         assert_eq!(
-            IdentityIndexOps(app.world().resource::<IdentityIndex<Key, Primary>>())
+            (app.world().resource::<IdentityIndex<Key, Primary>>())
+                .identities
                 .entity(&Key("first")),
             Ok(Some(first))
         );
@@ -198,16 +178,14 @@ mod tests {
         app.world_mut().entity_mut(first).insert(Key("renamed"));
         app.update();
         let index = app.world().resource::<IdentityIndex<Key, Primary>>();
-        assert_eq!(IdentityIndexOps(index).entity(&Key("first")), Ok(None));
-        assert_eq!(
-            IdentityIndexOps(index).entity(&Key("renamed")),
-            Ok(Some(first))
-        );
+        assert_eq!(index.identities.entity(&Key("first")), Ok(None));
+        assert_eq!(index.identities.entity(&Key("renamed")), Ok(Some(first)));
 
         let duplicate = app.world_mut().spawn((Primary, Key("renamed"))).id();
         app.update();
         assert_eq!(
-            IdentityIndexOps(app.world().resource::<IdentityIndex<Key, Primary>>())
+            (app.world().resource::<IdentityIndex<Key, Primary>>())
+                .identities
                 .entity(&Key("renamed")),
             Err(IdentityLookupError::Duplicate(Key("renamed")))
         );
@@ -215,7 +193,8 @@ mod tests {
         app.world_mut().entity_mut(duplicate).remove::<Key>();
         app.update();
         assert_eq!(
-            IdentityIndexOps(app.world().resource::<IdentityIndex<Key, Primary>>())
+            (app.world().resource::<IdentityIndex<Key, Primary>>())
+                .identities
                 .entity(&Key("renamed")),
             Ok(Some(first))
         );
@@ -223,7 +202,8 @@ mod tests {
         app.world_mut().entity_mut(first).remove::<Primary>();
         app.update();
         assert_eq!(
-            IdentityIndexOps(app.world().resource::<IdentityIndex<Key, Primary>>())
+            (app.world().resource::<IdentityIndex<Key, Primary>>())
+                .identities
                 .entity(&Key("renamed")),
             Ok(None)
         );
@@ -231,14 +211,16 @@ mod tests {
         app.world_mut().entity_mut(first).insert(Primary);
         app.update();
         assert_eq!(
-            IdentityIndexOps(app.world().resource::<IdentityIndex<Key, Primary>>())
+            (app.world().resource::<IdentityIndex<Key, Primary>>())
+                .identities
                 .entity(&Key("renamed")),
             Ok(Some(first))
         );
         app.world_mut().despawn(first);
         app.update();
         assert_eq!(
-            IdentityIndexOps(app.world().resource::<IdentityIndex<Key, Primary>>())
+            (app.world().resource::<IdentityIndex<Key, Primary>>())
+                .identities
                 .entity(&Key("renamed")),
             Ok(None)
         );
@@ -261,15 +243,25 @@ mod tests {
         app.update();
         let index = app.world().resource::<IdentityIndex<Key, Primary>>();
         assert_eq!(
-            IdentityIndexOps(index).entity_in(first_root, &Key("shared")),
+            index
+                .scoped
+                .entity(&(first_root, Key("shared").clone()))
+                .map_err(|crate::IdentityLookupError::Duplicate((_, id))| {
+                    crate::IdentityLookupError::Duplicate(id)
+                }),
             Ok(Some(first))
         );
         assert_eq!(
-            IdentityIndexOps(index).entity_in(second_root, &Key("shared")),
+            index
+                .scoped
+                .entity(&(second_root, Key("shared").clone()))
+                .map_err(|crate::IdentityLookupError::Duplicate((_, id))| {
+                    crate::IdentityLookupError::Duplicate(id)
+                }),
             Ok(Some(second))
         );
         assert_eq!(
-            IdentityIndexOps(index).entity(&Key("shared")),
+            index.identities.entity(&Key("shared")),
             Err(IdentityLookupError::Duplicate(Key("shared")))
         );
         app.world_mut()
@@ -278,25 +270,44 @@ mod tests {
         app.update();
         let index = app.world().resource::<IdentityIndex<Key, Primary>>();
         assert_eq!(
-            IdentityIndexOps(index).entity_in(first_root, &Key("shared")),
+            index
+                .scoped
+                .entity(&(first_root, Key("shared").clone()))
+                .map_err(|crate::IdentityLookupError::Duplicate((_, id))| {
+                    crate::IdentityLookupError::Duplicate(id)
+                }),
             Ok(None)
         );
         assert_eq!(
-            IdentityIndexOps(index).entity_in(second_root, &Key("shared")),
+            index
+                .scoped
+                .entity(&(second_root, Key("shared").clone()))
+                .map_err(|crate::IdentityLookupError::Duplicate((_, id))| {
+                    crate::IdentityLookupError::Duplicate(id)
+                }),
             Err(IdentityLookupError::Duplicate(Key("shared")))
         );
         app.world_mut().entity_mut(first).remove::<ChildOf>();
         app.update();
         let index = app.world().resource::<IdentityIndex<Key, Primary>>();
         assert_eq!(
-            IdentityIndexOps(index).entity_in(second_root, &Key("shared")),
+            index
+                .scoped
+                .entity(&(second_root, Key("shared").clone()))
+                .map_err(|crate::IdentityLookupError::Duplicate((_, id))| {
+                    crate::IdentityLookupError::Duplicate(id)
+                }),
             Ok(Some(second))
         );
         app.world_mut().entity_mut(second).remove::<Primary>();
         app.update();
         assert_eq!(
-            IdentityIndexOps(app.world().resource::<IdentityIndex<Key, Primary>>())
-                .entity_in(second_root, &Key("shared")),
+            (app.world().resource::<IdentityIndex<Key, Primary>>())
+                .scoped
+                .entity(&(second_root, Key("shared").clone()))
+                .map_err(|crate::IdentityLookupError::Duplicate((_, id))| {
+                    crate::IdentityLookupError::Duplicate(id)
+                }),
             Ok(None)
         );
     }
@@ -312,24 +323,28 @@ mod tests {
         let secondary = app.world_mut().spawn((Secondary, Key("shared"))).id();
         app.update();
         assert_eq!(
-            IdentityIndexOps(app.world().resource::<IdentityIndex<Key, Primary>>())
+            (app.world().resource::<IdentityIndex<Key, Primary>>())
+                .identities
                 .entity(&Key("shared")),
             Ok(Some(primary))
         );
         assert_eq!(
-            IdentityIndexOps(app.world().resource::<IdentityIndex<Key, Secondary>>())
+            (app.world().resource::<IdentityIndex<Key, Secondary>>())
+                .identities
                 .entity(&Key("shared")),
             Ok(Some(secondary))
         );
         app.world_mut().entity_mut(primary).remove::<Primary>();
         app.update();
         assert_eq!(
-            IdentityIndexOps(app.world().resource::<IdentityIndex<Key, Primary>>())
+            (app.world().resource::<IdentityIndex<Key, Primary>>())
+                .identities
                 .entity(&Key("shared")),
             Ok(None)
         );
         assert_eq!(
-            IdentityIndexOps(app.world().resource::<IdentityIndex<Key, Secondary>>())
+            (app.world().resource::<IdentityIndex<Key, Secondary>>())
+                .identities
                 .entity(&Key("shared")),
             Ok(Some(secondary))
         );

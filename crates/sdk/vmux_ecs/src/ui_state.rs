@@ -15,7 +15,7 @@ use vmux_api::{
 pub use bundle::UiPlugin;
 use emit::UiStateEmitPlugin;
 use state::{CacheStore, UiStateCache, UiStateStore};
-pub use state::{UiState, UiStateOps, UiStateWrite, UiStateWriteOps};
+pub use state::{UiState, UiStateWrite};
 
 use crate::ui::{
     RegisteredUiPermissions, UiIpcBlocked, UiIpcPlugin, UiIpcReady, UiPageActivated, UiPageReady,

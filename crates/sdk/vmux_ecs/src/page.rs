@@ -1,7 +1,4 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::{Arc, atomic::AtomicBool};
 
 use bevy_app::{App, Plugin, Startup};
 use bevy_ecs::prelude::{
@@ -18,14 +15,15 @@ pub use crate::component::{
 };
 pub(crate) use history::HostHistoryPlugin;
 pub use history::{
-    HostHistory, HostHistoryDelta, HostHistoryEntry, HostHistoryObserve, HostHistoryOps,
-    HostHistorySet, HostHistoryStep, HostHistoryTraversed,
+    HostHistory, HostHistoryDelta, HostHistoryEntry, HostHistoryObserve, HostHistorySet,
+    HostHistoryStep, HostHistoryTraversed,
 };
 pub use hosted_ui::HostedUiPlugin;
 pub use manifest::{
-    BindsEditingChords, HostedPage, HostedPageOps, HostsPage, PageManifest, PageManifestOps,
-    PageManifestPlugin, PageMetadataCatalog, PagePlacement, PagePlacementCatalog, PageReuse,
-    PageSplitAxis, PageSplitPreference, PrewarmPage, PrewarmPageOps, StartupPage, StartupPageUrl,
+    BindsEditingChords, HostedPage, HostsPage, PageManifest, PageManifestDocument,
+    PageManifestMetadata, PageManifestPlugin, PageMetadataCatalog, PagePlacement,
+    PagePlacementCatalog, PageReuse, PageRouteSpecificity, PageSplitAxis, PageSplitPreference,
+    PrewarmMatch, PrewarmPage, StartupPage, StartupPageUrl,
 };
 pub use route::{PageRoute, PageRoutePlugin};
 
@@ -59,7 +57,7 @@ pub struct AddressIntentRequest {
 pub struct CloseItemRequest {
     #[event_target]
     pub entity: Entity,
-    handled: Arc<AtomicBool>,
+    pub handled: Arc<AtomicBool>,
 }
 
 impl CloseItemRequest {
@@ -71,25 +69,12 @@ impl CloseItemRequest {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct CloseItemRequestOps<'a>(pub &'a CloseItemRequest);
-
-impl CloseItemRequestOps<'_> {
-    pub fn handle(self) {
-        self.0.handled.store(true, Ordering::Release);
-    }
-
-    pub fn handled(self) -> bool {
-        self.0.handled.load(Ordering::Acquire)
-    }
-}
-
 #[derive(EntityEvent, Clone)]
 pub struct ReopenItemRequest {
     #[event_target]
     pub entity: Entity,
     pub closed_after: i64,
-    handled: Arc<AtomicBool>,
+    pub handled: Arc<AtomicBool>,
 }
 
 impl ReopenItemRequest {
@@ -99,19 +84,6 @@ impl ReopenItemRequest {
             closed_after,
             handled: Arc::new(AtomicBool::new(false)),
         }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub struct ReopenItemRequestOps<'a>(pub &'a ReopenItemRequest);
-
-impl ReopenItemRequestOps<'_> {
-    pub fn handle(self) {
-        self.0.handled.store(true, Ordering::Release);
-    }
-
-    pub fn handled(self) -> bool {
-        self.0.handled.load(Ordering::Acquire)
     }
 }
 

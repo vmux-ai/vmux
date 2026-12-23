@@ -87,15 +87,16 @@ impl ActiveSession {
         focused: bool,
     ) {
         let pending_matches = pending.is_some_and(|pending| {
-            let pending = crate::page_context::PendingWorkspaceSelectionOps(pending);
-            self.project
-                .as_ref()
-                .is_some_and(|project| pending.matches_project_dir(&project.project_dir))
-                || self
-                    .boundary
-                    .as_ref()
-                    .is_some_and(|boundary| pending.matches_project_dir(&boundary.project_dir))
-                || selection.is_some_and(|selection| pending.matches_project_dir(&selection.path))
+            self.project.as_ref().is_some_and(|project| {
+                pending.project_dir
+                    == crate::page_context::ProjectDirPath(&project.project_dir).normalize()
+            }) || self.boundary.as_ref().is_some_and(|boundary| {
+                pending.project_dir
+                    == crate::page_context::ProjectDirPath(&boundary.project_dir).normalize()
+            }) || selection.is_some_and(|selection| {
+                pending.project_dir
+                    == crate::page_context::ProjectDirPath(&selection.path).normalize()
+            })
         });
         if let Some(selection) = selection {
             self.project = ActiveWorkspaceProject::viewed(
@@ -117,7 +118,7 @@ impl ActiveSession {
         let Some(pending) = pending else {
             return;
         };
-        let branch = crate::page_context::PendingWorkspaceSelectionOps(pending).branch();
+        let branch = pending.branch.as_str();
         if let Some(project) = self.project.as_mut() {
             project.branch = branch.to_string();
         }

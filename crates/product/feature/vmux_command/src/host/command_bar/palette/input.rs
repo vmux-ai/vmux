@@ -63,12 +63,12 @@ fn open(
 ) {
     let Some(opened) =
         <CommandBarUiStatePatch as vmux_api::UiStatePatch<CommandBarOpenEvent>>::payload(
-            vmux_ecs::UiStateWriteOps(trigger.event()).update(),
+            &trigger.event().update,
         )
     else {
         return;
     };
-    let webview = vmux_ecs::UiStateWriteOps(trigger.event()).webview();
+    let webview = trigger.event().webview;
     let Ok((mut current, mut draft, mut snapshot, start)) = palettes.get_mut(webview) else {
         return;
     };

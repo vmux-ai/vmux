@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
 use vmux_api::protocol::{AgentPayload, AgentQueryResult, AgentRequest, ClientMessage, JsonValue};
-use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliToolSet};
+use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
@@ -101,7 +101,7 @@ fn format_get(
         let Some(path) = invocations
             .get(request.invocation)
             .ok()
-            .and_then(|invocation| CliInvocationOps(invocation).value("path"))
+            .and_then(|invocation| vmux_ecs::cli::CliArgValue::from((invocation, "path")).0)
             .map(str::trim)
             .filter(|value| !value.is_empty())
         else {

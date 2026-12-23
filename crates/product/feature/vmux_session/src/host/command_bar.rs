@@ -104,12 +104,12 @@ fn receive(
 ) {
     let Some(response) =
         <CommandBarUiStatePatch as vmux_api::UiStatePatch<ResumableSessions>>::payload(
-            vmux_ecs::UiStateWriteOps(trigger.event()).update(),
+            &trigger.event().update,
         )
     else {
         return;
     };
-    let target = vmux_ecs::UiStateWriteOps(trigger.event()).webview();
+    let target = trigger.event().webview;
     let Ok(mut state) = states.get_mut(target) else {
         return;
     };

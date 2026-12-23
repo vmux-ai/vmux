@@ -60,7 +60,11 @@ fn completed_work_keeps_its_result_and_late_completion_cannot_revive_cancellatio
         Some(&OperationState::Failed)
     );
     assert_eq!(
-        OperationErrorOps(app.world().get::<OperationError>(failed).unwrap()).message(),
+        app.world()
+            .get::<OperationError>(failed)
+            .unwrap()
+            .0
+            .as_str(),
         "disk full"
     );
     assert_eq!(
@@ -343,7 +347,11 @@ fn timeout_fails_expired_operations_and_cleans_up_early_completions() {
         Some(&OperationState::Failed)
     );
     assert_eq!(
-        OperationErrorOps(app.world().get::<OperationError>(timed_out).unwrap()).message(),
+        app.world()
+            .get::<OperationError>(timed_out)
+            .unwrap()
+            .0
+            .as_str(),
         "Operation timed out"
     );
     assert_eq!(
@@ -469,7 +477,11 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
         Some(&OperationState::Failed)
     );
     assert_eq!(
-        OperationErrorOps(app.world().get::<OperationError>(operation).unwrap()).message(),
+        app.world()
+            .get::<OperationError>(operation)
+            .unwrap()
+            .0
+            .as_str(),
         "final 503"
     );
     assert!(
@@ -638,7 +650,7 @@ fn named_operation_and_completed_helpers_drive_success_and_failure() {
     assert_eq!(
         app.world()
             .get::<OperationError>(err_op)
-            .map(|error| OperationErrorOps(error).message()),
+            .map(|error| error.0.as_str()),
         Some("disk full")
     );
 }

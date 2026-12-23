@@ -116,7 +116,8 @@ fn save(
         None,
         &request.agent_id,
         request.key.clone(),
-        vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
+        wake.as_deref()
+            .map(|wake: &vmux_ecs::JobWake| wake.0.clone()),
     ) else {
         return;
     };
@@ -181,7 +182,8 @@ fn replace(
         Some(session.clone()),
         &agent.0,
         input.event().payload.key.clone(),
-        vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
+        wake.as_deref()
+            .map(|wake: &vmux_ecs::JobWake| wake.0.clone()),
     ) else {
         return;
     };

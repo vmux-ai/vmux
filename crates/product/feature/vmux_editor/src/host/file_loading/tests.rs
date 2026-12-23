@@ -136,13 +136,12 @@ fn loaded_editor_projects_fold_preferences_from_the_same_native_runtime() {
         host.frame();
     }
     assert_eq!(
-        crate::host::edit::buffer::TextBufferOps(
-            crate::host::editor::Edit::read(host.app.world(), host.view)
-                .unwrap()
-                .core
-                .buffer
-        )
-        .text(),
+        (crate::host::editor::Edit::read(host.app.world(), host.view)
+            .unwrap()
+            .core
+            .buffer)
+            .rope
+            .to_string(),
         "fn main() {\n    work();\n}\n"
     );
 }
@@ -153,13 +152,12 @@ fn real_file_publication_finishes_using_only_native_woken_frames() {
     host.app.update();
     host.ready();
     assert_eq!(
-        crate::host::edit::buffer::TextBufferOps(
-            crate::host::editor::Edit::read(host.app.world(), host.view)
-                .unwrap()
-                .core
-                .buffer
-        )
-        .text(),
+        (crate::host::editor::Edit::read(host.app.world(), host.view)
+            .unwrap()
+            .core
+            .buffer)
+            .rope
+            .to_string(),
         "fn main() {}\n"
     );
 }
@@ -181,13 +179,12 @@ fn path_replacement_refuses_a_submitted_read_for_the_previous_file() {
     worker.release();
     host.ready();
     assert_eq!(
-        crate::host::edit::buffer::TextBufferOps(
-            crate::host::editor::Edit::read(host.app.world(), host.view)
-                .unwrap()
-                .core
-                .buffer
-        )
-        .text(),
+        (crate::host::editor::Edit::read(host.app.world(), host.view)
+            .unwrap()
+            .core
+            .buffer)
+            .rope
+            .to_string(),
         "latest\n"
     );
 }

@@ -171,7 +171,7 @@ impl ProjectPage {
                 .app
                 .world()
                 .get::<vmux_ecs::UiState<ProjectUiState>>(self.view)
-                .and_then(|state| vmux_ecs::UiStateOps(state).current())
+                .and_then(|state| state.retained.as_ref())
                 .is_some_and(|state| matches!(state.view, ProjectView::Catalog(_)));
             if ready
                 && self
@@ -195,7 +195,7 @@ impl ProjectPage {
                 .app
                 .world()
                 .get::<vmux_ecs::UiState<ProjectUiState>>(self.view)
-                .and_then(|state| vmux_ecs::UiStateOps(state).current())
+                .and_then(|state| state.retained.as_ref())
                 .is_some_and(|state| match &state.view {
                     ProjectView::Detail(detail) => !detail.choices_pending,
                     _ => false,

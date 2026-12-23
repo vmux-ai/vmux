@@ -10,7 +10,7 @@ use vmux_job::{Job, JobRequest};
 
 use crate::presentation::Retiring;
 use crate::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
-use crate::worktree::{TabWorktreeReady, WorktreeNameOps};
+use crate::worktree::{GeneratedTabName, TabWorktreeReady};
 
 #[derive(Component, Clone)]
 pub(super) struct ResolvedWorkspace {
@@ -242,7 +242,7 @@ impl ProjectActivationContext<'_, '_> {
             .get_mut(tab_entity)
             .map_err(|error| error.to_string())?;
         tab.startup_dir = Some(startup_dir.clone());
-        if WorktreeNameOps::is_generated(&tab.name)
+        if GeneratedTabName::from(tab.name.as_str()).0
             && let Some(name) = Path::new(&project_dir)
                 .file_name()
                 .and_then(|name| name.to_str())

@@ -58,14 +58,10 @@ struct Received(Vec<(Entity, StartProjectBranches)>);
 
 impl Received {
     fn record(event: On<vmux_ecs::UiStateWrite<CommandBarUiState>>, mut received: ResMut<Self>) {
-        if let Some(branches) = &vmux_ecs::UiStateWriteOps(event.event())
-            .update()
-            .project_branches
-        {
-            received.0.push((
-                vmux_ecs::UiStateWriteOps(event.event()).webview(),
-                (**branches).clone(),
-            ));
+        if let Some(branches) = &event.event().update.project_branches {
+            received
+                .0
+                .push((event.event().webview, (**branches).clone()));
         }
     }
 }
@@ -82,11 +78,13 @@ impl BlockedWorkers {
         for _ in 0..2 {
             let (release, resume) = mpsc::channel();
             let (started, ready) = mpsc::channel();
-            let task = vmux_git::GitRuntimeOps(runtime)
-                .spawn_background(None, move || {
+            let task = runtime
+                .background
+                .try_spawn(None, move || {
                     started.send(()).unwrap();
                     resume.recv_timeout(Duration::from_secs(10)).unwrap();
                 })
+                .ok()
                 .unwrap();
             ready.recv_timeout(Duration::from_secs(2)).unwrap();
             tasks.push(task);

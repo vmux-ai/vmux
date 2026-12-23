@@ -1,6 +1,5 @@
 use super::*;
 use crate::edit::register::{RegisterDelete, RegisterLookup};
-use crate::host::edit::buffer::{NextGrapheme, TextBufferOps};
 
 impl EditCoreItem<'_, '_> {
     pub(super) fn apply_put(&mut self, before: bool, count: usize, register: Option<char>) -> bool {
@@ -15,7 +14,7 @@ impl EditCoreItem<'_, '_> {
             let rows = self.block_rows();
             let start = rows.first().map(|r| r.start);
             self.apply_block_operator(Operator::Delete, &rows, None);
-            visual_insert_at = start.map(|pos| pos.min(TextBufferOps(&self.buffer).len_chars()));
+            visual_insert_at = start.map(|pos| pos.min(self.buffer.rope.len_chars()));
             checkpointed = true;
         } else if was_visual {
             let range = self.visual_range();
@@ -60,36 +59,40 @@ impl EditCoreItem<'_, '_> {
             }
             RegisterKind::Blockwise => {
                 let head = visual_insert_at.unwrap_or(self.primary().head);
-                let (line, col) = TextBufferOps(&self.buffer).char_to_coords(head);
+                let BufferCoords(line, col) = (&*self.buffer, head).into();
                 let col = if before || was_visual { col } else { col + 1 };
                 for (offset, row) in value.text.split('\n').enumerate() {
                     let target = line + offset;
-                    if target >= TextBufferOps(&self.buffer).len_lines() {
+                    if target >= self.buffer.rope.len_lines().max(1) {
                         self.buf_insert(self.buffer.rope.len_chars(), "\n");
                     }
-                    let ops = TextBufferOps(&self.buffer);
-                    let (base, len) = (ops.line_to_char(target), ops.line_len_chars(target));
+                    let base = LineStart::from((&*self.buffer, target)).0;
+                    let len = LineLength::from((&*self.buffer, target)).0;
                     let pad = col.saturating_sub(len);
                     if pad > 0 {
                         self.buf_insert(base + len, &" ".repeat(pad));
                     }
                     self.buf_insert(base + col.min(len + pad), &row.repeat(count.max(1)));
                 }
-                self.set_caret(TextBufferOps(&self.buffer).coords_to_char(line, col));
+                self.set_caret(BufferOffset::from((&*self.buffer, BufferCoords(line, col))).0);
             }
             RegisterKind::Linewise => {
-                let (line, _) = TextBufferOps(&self.buffer).char_to_coords(self.primary().head);
-                let text = match text.ends_with('\n') {
-                    true => text,
-                    false => format!("{text}\n"),
+                let BufferCoords(line, _) = (&*self.buffer, self.primary().head).into();
+                let text = if text.ends_with('\n') {
+                    text
+                } else {
+                    format!("{text}\n")
                 };
-                let ops = TextBufferOps(&self.buffer);
-                let mut at = match (before || was_visual_line, line + 1 < ops.len_lines()) {
-                    (true, _) => ops.line_to_char(line),
-                    (false, true) => ops.line_to_char(line + 1),
-                    (false, false) => ops.len_chars(),
+                let (nlines, len) = (
+                    self.buffer.rope.len_lines().max(1),
+                    self.buffer.rope.len_chars(),
+                );
+                let mut at = match (before || was_visual_line, line + 1 < nlines) {
+                    (true, _) => LineStart::from((&*self.buffer, line)).0,
+                    (false, true) => LineStart::from((&*self.buffer, line + 1)).0,
+                    (false, false) => len,
                 };
-                if at == ops.len_chars() && at > 0 && self.buffer.rope.char(at - 1) != '\n' {
+                if at == len && at > 0 && self.buffer.rope.char(at - 1) != '\n' {
                     self.buf_insert(at, "\n");
                     at += 1;
                 }

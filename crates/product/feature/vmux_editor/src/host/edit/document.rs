@@ -31,7 +31,7 @@ impl Document {
         let buffer = TextBuffer::from_text(path, language, text);
         let fold_view = crate::fold::FoldView::from((
             &crate::fold::FoldState::default(),
-            crate::host::edit::buffer::TextBufferOps(&buffer).len_lines() as u32,
+            buffer.rope.len_lines().max(1) as u32,
         ));
         let tree = History::new(buffer.rope.clone(), vec![Selection::caret(0)], 0);
         Self {

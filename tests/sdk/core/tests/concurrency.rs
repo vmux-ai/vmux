@@ -1,10 +1,9 @@
 use bevy_app::{App, PostUpdate};
 use bevy_ecs::prelude::*;
 use vmux_app::ecs::{
-    AtGeneration, Dirty, DirtyPlugin, DirtySet, Generation, GenerationMut, GenerationOps,
-    GenerationPlugin, GlobalSequence, LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest,
-    Operation, OperationState, OperationTarget, SelectRequest, Selected, SelectionPlugin,
-    SequenceCounter, SequenceCounterMut, Stale,
+    AtGeneration, Dirty, DirtyPlugin, DirtySet, Generation, GenerationOps, GenerationPlugin,
+    GlobalSequence, LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest, Operation, OperationState,
+    OperationTarget, SelectRequest, Selected, SelectionPlugin, SequenceCounter, Stale,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -129,13 +128,15 @@ fn sdk_consumer_generation_sequences_and_stale_work_guarding_cancel_outdated_ope
             SequenceCounter::<DocumentEpoch>::starting_at(100),
         ))
         .id();
-    let seq = SequenceCounterMut(
-        &mut app
+    let seq = {
+        let c = &mut app
             .world_mut()
             .get_mut::<SequenceCounter<DocumentEpoch>>(owner)
-            .unwrap(),
-    )
-    .next();
+            .unwrap();
+        let value = c.next;
+        c.next = c.next.saturating_add(1);
+        value
+    };
     assert_eq!(seq, 100);
 
     let snapshot =
@@ -171,13 +172,14 @@ fn sdk_consumer_generation_sequences_and_stale_work_guarding_cancel_outdated_ope
             .is_none()
     );
 
-    GenerationMut(
-        &mut app
+    {
+        let g = &mut app
             .world_mut()
             .get_mut::<Generation<DocumentEpoch>>(owner)
-            .unwrap(),
-    )
-    .advance();
+            .unwrap();
+        g.value = g.value.saturating_add(1);
+        g.value
+    };
     app.update();
 
     assert!(

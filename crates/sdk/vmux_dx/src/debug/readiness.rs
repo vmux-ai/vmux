@@ -48,8 +48,7 @@ impl ReadinessTarget {
     ) -> Result<Self, Failure> {
         let config = DxProjectConfig::load(&checkout.root)
             .map_err(|error| Failure::message(error.to_string()))?;
-        let product = if crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle()
-        {
+        let product = if config.targets.uses_macos_app_bundle() {
             Some(
                 environment
                     .product(&checkout.root)
@@ -66,8 +65,8 @@ impl ReadinessTarget {
         config: &DxProjectConfig,
         product: Option<&ProductMetadata>,
     ) -> Result<Self, Failure> {
-        let debug = crate::repository::CheckoutOps(checkout).directory("debug");
-        let desktop_bin = crate::project_config::DxProjectConfigOps(config).desktop_bin();
+        let debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
+        let desktop_bin = config.targets.desktop_bin(&config.project.name);
         let mut executables = Vec::new();
         let mut directories = vec![debug.clone()];
         if let Some(desktop) = config.targets.desktop.as_ref() {
@@ -79,7 +78,7 @@ impl ReadinessTarget {
             }
         }
         executables.push(debug.join(desktop_bin));
-        let launch = if crate::project_config::DxProjectConfigOps(config).uses_macos_app_bundle() {
+        let launch = if config.targets.uses_macos_app_bundle() {
             let host_name = product
                 .map(|p| p.value("VMUX_HOST_NAME"))
                 .unwrap_or(config.project.name.as_str());
@@ -119,7 +118,7 @@ impl ReadinessTarget {
             executables,
             directories,
             launch,
-            macos_bundle: crate::project_config::DxProjectConfigOps(config).uses_macos_app_bundle(),
+            macos_bundle: config.targets.uses_macos_app_bundle(),
         })
     }
 }
@@ -221,7 +220,7 @@ fn inspect(
                 continue;
             }
         };
-        if crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle()
+        if config.targets.uses_macos_app_bundle()
             && let Err(error) = settings.0.product(&checkout.root)
         {
             io.commands
@@ -243,8 +242,8 @@ fn inspect(
                     entity,
                     &mut previous,
                     ReadFile(
-                        crate::repository::CheckoutOps(checkout)
-                            .directory("debug")
+                        crate::repository::CheckoutDirectory::from((checkout, "debug"))
+                            .0
                             .join(".vmux-dev-ready"),
                     ),
                     StampSlot,

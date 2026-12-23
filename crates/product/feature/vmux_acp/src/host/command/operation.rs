@@ -147,7 +147,7 @@ fn create_session(
                     PageOpenTarget::NewStack,
                     Vec::new(),
                 );
-                let id = vmux_session::host::StartRequestOps(&create).id().clone();
+                let id = create.create.id.clone();
                 session_requests.write(create);
                 commands.spawn((
                     Operation::bundle("acp.command.create-session")

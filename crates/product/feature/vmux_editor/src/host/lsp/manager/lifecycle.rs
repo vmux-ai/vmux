@@ -403,7 +403,7 @@ fn open_documents(
             server: binding.0,
             path: view.path.clone(),
             language: language.0.clone(),
-            text: crate::host::edit::buffer::TextBufferOps(editor.core.buffer).text(),
+            text: editor.core.buffer.rope.to_string(),
             revision: Some(editor.core.content_version()),
         });
     }
@@ -485,7 +485,7 @@ fn sync_ready_buffers(
         requests.write(LspDocumentChangeRequest {
             owner,
             path: view.path.clone(),
-            text: crate::host::edit::buffer::TextBufferOps(editor.core.buffer).text(),
+            text: editor.core.buffer.rope.to_string(),
             revision: Some(editor.core.content_version()),
         });
     }

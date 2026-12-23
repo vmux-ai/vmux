@@ -282,9 +282,7 @@ impl InputsManifests<'_> {
             let relative = path
                 .strip_prefix(&context.root)
                 .map_err(|_| "Cargo manifest escapes source cache workspace")?;
-            crate::ci::ContextOps(context)
-                .location(relative)
-                .resolve()?;
+            crate::ci::io::fs::Location::new(&context.root, relative).resolve()?;
             paths.push(relative.into());
         }
         let workspace = PathBuf::from(
@@ -454,12 +452,14 @@ impl TryFrom<(&Inputs, &Settings, InputsDigest, &Value, &[u8])> for Configuratio
     }
 }
 
-impl super::ContextOps<'_> {
-    pub(super) fn scoped(self, workspace: &str) -> Result<Context, String> {
+impl TryFrom<(&Context, &str)> for Context {
+    type Error = String;
+
+    fn try_from((context, workspace): (&Context, &str)) -> Result<Self, String> {
         if workspace == "." {
-            return Ok(self.0.clone());
+            return Ok(context.clone());
         }
-        let path = self.location(workspace).resolve()?;
+        let path = crate::ci::io::fs::Location::new(&context.root, workspace).resolve()?;
         if !path.is_dir() {
             return Err("CI workspace must be a directory".into());
         }

@@ -20,7 +20,7 @@ fn record_emit(trigger: On<crate::ui::UiEmitEvent>, mut recorded: ResMut<Recorde
     trigger.event().receipt.mark_delivered();
     let frame =
         rkyv::from_bytes::<UiStateFrame<CounterUiState, CounterUiState>, rkyv::rancor::Error>(
-            crate::ui::UiEmitEventOps(trigger.event()).payload(),
+            trigger.event().payload.bytes(),
         )
         .unwrap();
     recorded.frames.push(frame);
@@ -204,7 +204,7 @@ fn record_toggle_emit(trigger: On<crate::ui::UiEmitEvent>, mut state: ResMut<Tog
         let frame = rkyv::from_bytes::<
             UiStateFrame<CounterUiState, CounterUiState>,
             rkyv::rancor::Error,
-        >(crate::ui::UiEmitEventOps(trigger.event()).payload())
+        >(trigger.event().payload.bytes())
         .unwrap();
         state.delivered.push(frame);
     }

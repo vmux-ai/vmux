@@ -39,7 +39,7 @@ use vmux_page::PageAppearance;
 use vmux_profile::driver::logging::PanicHook as ProfilePanicHook;
 
 #[cfg(feature = "diagnostics")]
-use crate::diagnostics::{DiagnosticsConfig, DiagnosticsSetup};
+use crate::diagnostics::DiagnosticsConfig;
 #[cfg(feature = "dialog")]
 use crate::dialog::{MessageDialogRequest, MessageDialogResult};
 #[cfg(feature = "shutdown-signal")]
@@ -220,9 +220,7 @@ pub fn file_log_layer(app: &mut App) -> Option<BoxedLayer> {
         .get_resource::<DiagnosticsConfig>()
         .cloned()
         .unwrap_or_default();
-    let writer = DiagnosticsSetup(&config)
-        .rolling_log()
-        .non_blocking_writer()?;
+    let writer = vmux_profile::driver::logging::RollingLog::from(&config).non_blocking_writer()?;
     Some(
         tracing_subscriber::fmt::layer()
             .with_writer(writer)

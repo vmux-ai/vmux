@@ -3,7 +3,7 @@ use super::super::cef::CefManifest;
 use crate::Result;
 use crate::execution::Execution;
 use crate::platform::{DxPlatform, Host};
-use crate::project_config::{DxProjectConfig, DxProjectConfigOps};
+use crate::project_config::DxProjectConfig;
 
 pub(crate) struct Doctor(pub(crate) Native);
 
@@ -15,7 +15,7 @@ impl Doctor {
             ("RUSTUP_BIN".into(), "rustup".into()),
         ];
         if config.as_ref().is_none_or(|c| {
-            DxProjectConfigOps(c).is_workspace()
+            (c.project.kind == crate::project_config::ProjectConfigKind::Workspace)
                 || c.targets.web.is_some()
                 || c.targets.mobile.is_some()
         }) {
@@ -23,11 +23,14 @@ impl Doctor {
         }
         if config
             .as_ref()
-            .is_some_and(|c| DxProjectConfigOps(c).uses_macos_app_bundle())
+            .is_some_and(|c| c.targets.uses_macos_app_bundle())
         {
             tools.push(("CARGO_PACKAGER_BIN".into(), "cargo-packager".into()));
         }
-        if let Some(cef) = config.as_ref().and_then(|c| DxProjectConfigOps(c).cef()) {
+        if let Some(cef) = config
+            .as_ref()
+            .and_then(|c| c.packaging.as_ref().and_then(|pkg| pkg.cef.as_ref()))
+        {
             tools.push((cef.bundle_tool_env.clone(), cef.bundle_tool.clone()));
         }
         let mut results = Vec::new();
@@ -46,7 +49,7 @@ impl Doctor {
         if Host::is_macos()
             && config
                 .as_ref()
-                .and_then(|c| DxProjectConfigOps(c).cef())
+                .and_then(|c| c.packaging.as_ref().and_then(|pkg| pkg.cef.as_ref()))
                 .is_some()
         {
             let manifest = CefManifest(self.0.clone());

@@ -13,7 +13,7 @@ use bevy::{
 use bevy_cef::prelude::*;
 use vmux_ecs::overlay::Overlay;
 use vmux_flex::prelude::{ComputedNode, Visibility};
-use vmux_input::{PointerCapture, PointerCaptureMut, PointerSet, PointerState, PointerUpdated};
+use vmux_input::{PointerCapture, PointerSet, PointerState, PointerUpdated};
 use vmux_layout::overlay::{LayoutOverlayActive, LayoutOverlayDismissRevision};
 use vmux_layout::{Browser, LayoutCef};
 
@@ -104,7 +104,7 @@ impl ButtonForwarder<'_, '_> {
         inside: bool,
         suppressed: bool,
         dismisses: bool,
-        capture: &mut PointerCaptureMut<'_>,
+        capture: &mut PointerCapture,
         revision: &mut LayoutOverlayDismissRevision,
     ) {
         for (button, native, before, after) in [
@@ -131,19 +131,21 @@ impl ButtonForwarder<'_, '_> {
                 continue;
             }
             if after && !suppressed && dismisses && !in_region {
+                revision.0 = revision.0.wrapping_add(1).max(1);
                 self.commands.trigger(
                     vmux_ecs::UiStateWrite::<vmux_layout::state::LayoutUiState>::from_event(
                         layout,
-                        &vmux_layout::overlay::LayoutOverlayDismissRevisionMut(&mut *revision)
-                            .next_effect(),
+                        &vmux_layout::event::LayoutOverlayDismissEffect {
+                            revision: revision.0,
+                        },
                     ),
                 );
             }
             if after && inside {
-                capture.claim(layout, button);
+                capture.claim.claim(layout, button);
             }
             if inside
-                || capture.owner() == Some(layout)
+                || capture.claim.owner == Some(layout)
                 || (event.cancelled && event.capture_owner == Some(layout))
             {
                 self.effects.write(PointerDispatch(PointerEffect::Move {
@@ -160,7 +162,7 @@ impl ButtonForwarder<'_, '_> {
                 }));
             }
             if !after {
-                capture.release(button);
+                capture.claim.release(button);
             }
         }
     }
@@ -188,8 +190,9 @@ fn forward(
         let Ok((window, mut capture)) = windows.get_mut(event.window) else {
             continue;
         };
-        let mut capture = PointerCaptureMut(&mut capture);
-        if capture.consumes(event.native_token) || capture.suppresses(event.sequence) {
+        if (event.native_token != 0 && capture.consumed.contains(&event.native_token))
+            || capture.suppressed.contains(&event.sequence)
+        {
             continue;
         }
         let Some(position) = event.position_px else {
@@ -209,7 +212,7 @@ fn forward(
         let in_region = regions.contains(event.window, position * scale);
         let inside = !suppress.0
             && !event.cancelled
-            && (capture.owner() == Some(layout) || captures.contains(layout) || in_region);
+            && (capture.claim.owner == Some(layout) || captures.contains(layout) || in_region);
         if (event.motion || (event.cancelled && hover.inside)) && (inside || hover.inside) {
             forwarder
                 .effects
@@ -222,11 +225,14 @@ fn forward(
             hover.position = Some(position);
         }
         hover.inside = inside;
-        if inside || capture.owner() == Some(layout) {
-            capture.route(event.sequence);
+        if inside || capture.claim.owner == Some(layout) {
+            capture.routed.push(event.sequence);
         }
         let dismisses = overlays.get(layout).is_ok_and(|active| {
-            vmux_layout::overlay::LayoutOverlayActiveOps(active).dismisses_background_click()
+            !active
+                .0
+                .values()
+                .any(|kind| *kind == vmux_layout::event::LayoutOverlayKind::Popover)
         });
         forwarder.forward(
             event,
@@ -240,7 +246,7 @@ fn forward(
             &mut revision,
         );
         if suppress.0 || event.cancelled {
-            capture.clear();
+            capture.claim.clear();
         }
     }
 }
@@ -381,7 +387,7 @@ fn track_keyboard_interaction(
 mod tests {
     use super::*;
     use bevy_cef::core::prelude::NativeMouseButtons;
-    use vmux_input::PointerStateMut;
+    use vmux_input::PointerTransition;
     use vmux_layout::event::LayoutOverlayKind;
     use vmux_layout::state::LayoutUiState;
 
@@ -392,11 +398,7 @@ mod tests {
         event: On<vmux_ecs::UiStateWrite<LayoutUiState>>,
         mut dismissals: ResMut<Dismissals>,
     ) {
-        if vmux_ecs::UiStateWriteOps(&event)
-            .update()
-            .overlay_dismiss
-            .is_some()
-        {
+        if event.update.overlay_dismiss.is_some() {
             dismissals.0 += 1;
         }
     }
@@ -423,22 +425,26 @@ mod tests {
         app.update();
         for (suppressed, expected_clicks) in [(false, 2), (true, 0)] {
             for pressed in [true, false] {
-                let event =
-                    PointerStateMut(&mut app.world_mut().get_mut::<PointerState>(window).unwrap())
-                        .update(vmux_input::PointerInput::sample(
-                            window,
-                            Vec2::new(400.0, 300.0),
-                            NativeMouseButtons {
-                                left: pressed,
-                                ..default()
-                            },
-                            false,
-                        ));
+                let transition = PointerTransition::from((
+                    *app.world().get::<PointerState>(window).unwrap(),
+                    vmux_input::PointerInput::sample(
+                        window,
+                        Vec2::new(400.0, 300.0),
+                        NativeMouseButtons {
+                            left: pressed,
+                            ..default()
+                        },
+                        false,
+                    ),
+                ));
+                *app.world_mut().get_mut::<PointerState>(window).unwrap() = transition.state;
+                let event = transition.updated;
                 if suppressed {
-                    PointerCaptureMut(
-                        &mut app.world_mut().get_mut::<PointerCapture>(window).unwrap(),
-                    )
-                    .suppress(event.sequence);
+                    app.world_mut()
+                        .get_mut::<PointerCapture>(window)
+                        .unwrap()
+                        .suppressed
+                        .push(event.sequence);
                 }
                 app.world_mut().write_message(event);
             }
@@ -475,20 +481,26 @@ mod tests {
             .id();
         let layout = app.world_mut().spawn(LayoutCef::bundle(window)).id();
         app.update();
-        PointerCaptureMut(&mut app.world_mut().get_mut::<PointerCapture>(window).unwrap())
+        app.world_mut()
+            .get_mut::<PointerCapture>(window)
+            .unwrap()
+            .claim
             .claim(layout, MouseButton::Left);
         for position in [Vec2::new(400.0, 300.0), Vec2::new(600.0, 500.0)] {
-            let event =
-                PointerStateMut(&mut app.world_mut().get_mut::<PointerState>(window).unwrap())
-                    .update(vmux_input::PointerInput::sample(
-                        window,
-                        position,
-                        NativeMouseButtons {
-                            left: true,
-                            ..default()
-                        },
-                        true,
-                    ));
+            let transition = PointerTransition::from((
+                *app.world().get::<PointerState>(window).unwrap(),
+                vmux_input::PointerInput::sample(
+                    window,
+                    position,
+                    NativeMouseButtons {
+                        left: true,
+                        ..default()
+                    },
+                    true,
+                ),
+            ));
+            *app.world_mut().get_mut::<PointerState>(window).unwrap() = transition.state;
+            let event = transition.updated;
             app.world_mut().write_message(event);
             app.update();
             let effects = app
@@ -507,27 +519,39 @@ mod tests {
             )));
             assert!(app.world().get::<CefHoverPosition>(layout).unwrap().inside);
         }
-        PointerCaptureMut(&mut app.world_mut().get_mut::<PointerCapture>(window).unwrap()).clear();
+        app.world_mut()
+            .get_mut::<PointerCapture>(window)
+            .unwrap()
+            .claim
+            .clear();
         app.world_mut()
             .entity_mut(layout)
             .insert(LayoutOverlayActive::new("test", LayoutOverlayKind::Panel));
-        let event = PointerStateMut(&mut app.world_mut().get_mut::<PointerState>(window).unwrap())
-            .update(vmux_input::PointerInput::sample(
+        let transition = PointerTransition::from((
+            *app.world().get::<PointerState>(window).unwrap(),
+            vmux_input::PointerInput::sample(
                 window,
                 Vec2::new(600.0, 500.0),
                 NativeMouseButtons::default(),
                 true,
-            ));
+            ),
+        ));
+        *app.world_mut().get_mut::<PointerState>(window).unwrap() = transition.state;
+        let event = transition.updated;
         app.world_mut().write_message(event);
         app.update();
         app.world_mut()
             .resource_mut::<Messages<PointerDispatch>>()
             .clear();
-        let event = PointerStateMut(&mut app.world_mut().get_mut::<PointerState>(window).unwrap())
-            .update(vmux_input::PointerInput {
+        let transition = PointerTransition::from((
+            *app.world().get::<PointerState>(window).unwrap(),
+            vmux_input::PointerInput {
                 cancelled: true,
                 ..vmux_input::PointerInput::buttons(window, NativeMouseButtons::default())
-            });
+            },
+        ));
+        *app.world_mut().get_mut::<PointerState>(window).unwrap() = transition.state;
+        let event = transition.updated;
         app.world_mut().write_message(event);
         app.update();
         let effects = app

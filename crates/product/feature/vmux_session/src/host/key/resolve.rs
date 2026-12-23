@@ -77,23 +77,20 @@ impl ChatLists<'_, '_> {
     }
 
     pub(super) fn mcp_entries(&self, webview: Entity, query: &str) -> Vec<McpServerEntry> {
-        let Ok(state) = self.mcp.get(webview) else {
+        let Some(state) = self.mcp.get(webview).ok().and_then(|s| s.retained.as_ref()) else {
             return Vec::new();
         };
-        let Some(state) = vmux_ecs::UiStateOps(state).current() else {
-            return Vec::new();
-        };
-        let query = query.trim().to_ascii_lowercase();
-        let mut matching = Vec::new();
-        for server in &state.servers {
-            if query.is_empty()
-                || server.id.to_ascii_lowercase().contains(&query)
-                || server.name.to_ascii_lowercase().contains(&query)
-                || server.description.to_ascii_lowercase().contains(&query)
-            {
-                matching.push(server.clone());
-            }
-        }
-        matching
+        let q = query.trim().to_ascii_lowercase();
+        state
+            .servers
+            .iter()
+            .filter(|s| {
+                q.is_empty()
+                    || s.id.to_ascii_lowercase().contains(&q)
+                    || s.name.to_ascii_lowercase().contains(&q)
+                    || s.description.to_ascii_lowercase().contains(&q)
+            })
+            .cloned()
+            .collect()
     }
 }

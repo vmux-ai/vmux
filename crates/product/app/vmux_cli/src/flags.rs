@@ -5,7 +5,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use serde::{Deserialize, Serialize};
-use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_feature::ManifestFlagDefinition;
 use vmux_feature::flag::Declaration;
 use vmux_feature::manifest::{FeatureManifest, ManifestLocation};
@@ -236,15 +236,15 @@ fn list(
     mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
-        let ops = CliInvocationOps(invocation);
-        if !ops.is("flags.list") {
+        if invocation.command != "flags.list" {
             continue;
         }
+        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
         let outcome = (|| -> Result<u8, String> {
-            let declarations = catalog.declarations(ops.value("root"))?;
-            let (_, local, env) = FlagCatalog::load_overrides(ops.value("profile"))?;
+            let declarations = catalog.declarations(value("root"))?;
+            let (_, local, env) = FlagCatalog::load_overrides(value("profile"))?;
             let rows = FlagCatalogSnapshot::from((&declarations, &local, &env)).rows;
-            if ops.flag("json") {
+            if vmux_ecs::cli::CliFlag::from((invocation, "json")).0 {
                 let rendered = serde_json::to_string_pretty(&rows)
                     .map_err(|error| format!("cannot serialize flag catalog: {error}"))?;
                 println!("{rendered}");
@@ -284,22 +284,20 @@ fn set(
     mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
-        let ops = CliInvocationOps(invocation);
-        if !ops.is("flags.set") {
+        if invocation.command != "flags.set" {
             continue;
         }
+        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
         let outcome = (|| -> Result<u8, String> {
-            let key = ops
-                .value("key")
-                .ok_or_else(|| "missing feature flag key".to_string())?;
+            let key = value("key").ok_or_else(|| "missing feature flag key".to_string())?;
             if !Declaration::is_valid_key(key) {
                 return Err(format!("invalid feature flag key `{key}`"));
             }
-            let action = ops.value("value").ok_or_else(|| {
+            let action = value("value").ok_or_else(|| {
                 "missing feature flag value (expected on, off, or reset)".to_string()
             })?;
-            let declarations = catalog.declarations(ops.value("root"))?;
-            let (path, mut local, env) = FlagCatalog::load_overrides(ops.value("profile"))?;
+            let declarations = catalog.declarations(value("root"))?;
+            let (path, mut local, env) = FlagCatalog::load_overrides(value("profile"))?;
             if !declarations.is_empty()
                 && !declarations.contains_key(key)
                 && !(action == "reset" && local.0.contains_key(key))
@@ -345,7 +343,7 @@ fn set(
                     description: String::new(),
                     requires: Vec::new(),
                 });
-            if ops.flag("json") {
+            if vmux_ecs::cli::CliFlag::from((invocation, "json")).0 {
                 let output = FlagSetOutput {
                     key: row.key,
                     action: action.to_string(),

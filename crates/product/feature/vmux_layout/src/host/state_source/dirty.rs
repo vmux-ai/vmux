@@ -331,7 +331,7 @@ fn detect_window_changes(
         }
     }
     if focused_window_changed {
-        super::StateRevisionMut(state_revision).advance();
+        state_revision.0 = state_revision.0.wrapping_add(1);
     }
     if focused_window_changed || window_geometry_changed {
         geometry_revision.0 = geometry_revision.0.wrapping_add(1);
@@ -354,7 +354,7 @@ fn detect_state_changes(
         || repo_info.as_ref().is_some_and(|value| value.is_changed());
     let (state_revision, geometry_revision) = &mut *revision;
     if resource_changed || changes.any() || removals.state {
-        super::StateRevisionMut(state_revision).advance();
+        state_revision.0 = state_revision.0.wrapping_add(1);
     }
     if settings_changed || geometry.any() || removals.geometry {
         geometry_revision.0 = geometry_revision.0.wrapping_add(1);

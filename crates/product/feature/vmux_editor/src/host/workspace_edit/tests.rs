@@ -142,13 +142,12 @@ impl ApplyEdit {
     }
 
     fn text(&self, entity: Entity) -> String {
-        crate::host::edit::buffer::TextBufferOps(
-            crate::host::editor::Edit::read(self.app.world(), entity)
-                .unwrap()
-                .core
-                .buffer,
-        )
-        .text()
+        (crate::host::editor::Edit::read(self.app.world(), entity)
+            .unwrap()
+            .core
+            .buffer)
+            .rope
+            .to_string()
     }
 
     fn undo(&mut self, entity: Entity) {

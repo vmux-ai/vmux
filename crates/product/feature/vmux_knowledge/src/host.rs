@@ -16,7 +16,7 @@ pub struct KnowledgePlugin;
 
 impl Plugin for KnowledgePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_ecs::page::PageManifestOps(&Self::manifest()).plugin())
+        app.add_plugins(vmux_ecs::page::PageManifestPlugin::new(Self::manifest()))
             .add_plugins((
                 crate::KnowledgeGraphPlugin,
                 crate::KnowledgeToolPlugin,

@@ -106,7 +106,7 @@ fn receive_bridge(
     }
     opened.write(ExternalUrlOpened(request.url.clone()));
     if let Some(wake) = wake {
-        vmux_ecs::JobWakeOps(&wake).wake();
+        wake.0.wake_by_ref();
     } else if let Some(proxy) = proxy {
         let _ = (**proxy).send_event(WinitUserEvent::WakeUp);
     }
@@ -146,7 +146,7 @@ fn dispatch(
         commands.entity(entity).despawn();
     }
     if let Some(wake) = wake {
-        vmux_ecs::JobWakeOps(&wake).wake();
+        wake.0.wake_by_ref();
     } else if let Some(proxy) = proxy {
         let _ = (**proxy).send_event(WinitUserEvent::WakeUp);
     }

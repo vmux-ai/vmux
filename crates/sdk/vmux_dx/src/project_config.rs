@@ -4,12 +4,8 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::Result;
-use crate::platform::{DxPlatform, Host};
 
-pub use hooks::{
-    BeforeBundleHook, PackagingContext, PackagingHookOutcome, PackagingHookOutcomeMut,
-    VerifyBundleHook,
-};
+pub use hooks::{BeforeBundleHook, PackagingContext, PackagingHookOutcome, VerifyBundleHook};
 pub use loader::ProjectConfigLoader;
 pub use schema::{
     AssetsConfig, BundleMode, CefConfig, CiConfig, CliTargetConfig, ConformanceConfig,
@@ -58,23 +54,18 @@ impl DxProjectConfig {
     pub fn from_toml(source: &str, origin: &Path) -> Result<Self> {
         let config: Self = toml::from_str(source)
             .map_err(|error| format!("Invalid project manifest {}: {error}", origin.display()))?;
-        DxProjectConfigOps(&config).validate(origin)?;
-        Ok(config)
+        config.validated(origin)
     }
-}
 
-pub struct DxProjectConfigOps<'a>(pub &'a DxProjectConfig);
-
-impl<'a> DxProjectConfigOps<'a> {
-    pub fn validate(&self, origin: &Path) -> Result<()> {
-        if self.0.project.name.trim().is_empty() {
+    pub fn validated(self, origin: &Path) -> Result<Self> {
+        if self.project.name.trim().is_empty() {
             return Err(format!(
                 "Invalid project manifest {}: missing required field 'project.name'",
                 origin.display()
             )
             .into());
         }
-        if let Some(desktop) = &self.0.targets.desktop {
+        if let Some(desktop) = &self.targets.desktop {
             if desktop.package.trim().is_empty() {
                 return Err(format!(
                     "Invalid project manifest {}: 'targets.desktop.package' must not be empty",
@@ -82,7 +73,7 @@ impl<'a> DxProjectConfigOps<'a> {
                 )
                 .into());
             }
-            if desktop.bundle_mode == BundleMode::MacosApp && self.0.packaging.is_none() {
+            if desktop.bundle_mode == BundleMode::MacosApp && self.packaging.is_none() {
                 return Err(format!(
                     "Invalid project manifest {}: 'targets.desktop.bundle_mode = \"macos-app\"' requires a [packaging] section",
                     origin.display()
@@ -90,7 +81,7 @@ impl<'a> DxProjectConfigOps<'a> {
                 .into());
             }
         }
-        if let Some(packaging) = &self.0.packaging
+        if let Some(packaging) = &self.packaging
             && let Some(cef) = &packaging.cef
             && (cef.manifest_path.trim().is_empty() || cef.helper_bin.trim().is_empty())
         {
@@ -100,7 +91,7 @@ impl<'a> DxProjectConfigOps<'a> {
             )
             .into());
         }
-        if let Some(frontend) = &self.0.targets.frontend
+        if let Some(frontend) = &self.targets.frontend
             && frontend.dir.trim().is_empty()
         {
             return Err(format!(
@@ -109,45 +100,6 @@ impl<'a> DxProjectConfigOps<'a> {
             )
             .into());
         }
-        Ok(())
-    }
-
-    pub fn is_workspace(&self) -> bool {
-        self.0.project.kind == ProjectConfigKind::Workspace
-    }
-
-    pub fn uses_macos_app_bundle(&self) -> bool {
-        self.uses_macos_app_bundle_for_host(Host::is_macos())
-    }
-
-    pub(crate) fn uses_macos_app_bundle_for_host(&self, is_macos: bool) -> bool {
-        let Some(desktop) = &self.0.targets.desktop else {
-            return false;
-        };
-        is_macos && desktop.bundle_mode == BundleMode::MacosApp
-    }
-
-    pub fn cef(&self) -> Option<&'a CefConfig> {
-        self.0.packaging.as_ref().and_then(|pkg| pkg.cef.as_ref())
-    }
-
-    pub fn desktop_package(&self) -> &'a str {
-        self.0
-            .targets
-            .desktop
-            .as_ref()
-            .map(|target| target.package.as_str())
-            .filter(|name| !name.is_empty())
-            .unwrap_or(self.0.project.name.as_str())
-    }
-
-    pub fn desktop_bin(&self) -> &'a str {
-        self.0
-            .targets
-            .desktop
-            .as_ref()
-            .and_then(|target| target.bin.as_deref())
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| self.desktop_package())
+        Ok(self)
     }
 }

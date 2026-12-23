@@ -174,8 +174,10 @@ fn registered_page_claims_ready_spare() {
     assert!(
         app.world()
             .get::<SurfaceHandoff>(spare)
-            .is_some_and(|handoff| crate::hosted_page::SurfaceHandoffOps(handoff)
-                .timed_out(now + Duration::from_secs(10)))
+            .is_some_and(|handoff| {
+                now + Duration::from_secs(10)
+                    >= handoff.started_at.saturating_add(SurfaceHandoff::TIMEOUT)
+            })
     );
 }
 
@@ -290,7 +292,7 @@ fn registered_page_reuses_an_existing_family_surface_before_a_spare() {
     assert!(
         app.world()
             .get::<SurfaceHandoff>(existing)
-            .is_some_and(|handoff| crate::hosted_page::SurfaceHandoffOps(handoff).retain_visible())
+            .is_some_and(|handoff| handoff.retain_visible)
     );
     assert!(app.world().get::<PageIdentity>(existing).is_none());
     assert_eq!(app.world().resource::<ReadyEvents>().0, [existing]);
@@ -357,7 +359,7 @@ fn registered_page_retargets_a_pending_family_surface() {
         app.world()
             .get::<SurfaceHandoff>(existing)
             .is_some_and(
-                |handoff| crate::hosted_page::SurfaceHandoffOps(handoff).matches(navigation)
+                |handoff| vmux_ecs::PageNavigationOps(*navigation).matches(handoff.navigation)
             )
     );
     assert!(app.world().get::<SurfacePaintReady>(existing).is_none());

@@ -65,14 +65,16 @@ pub struct VmuxPlugin;
 impl Plugin for VmuxPlugin {
     fn build(&self, app: &mut App) {
         let diagnostics = vmux_window::DiagnosticsConfig::default();
-        let winit_settings = vmux_window::WakeSettings(&vmux_window::ReactiveWakePolicy::DEFAULT)
-            .foreground(false, false);
+        let winit_settings = bevy::winit::WinitSettings::from(vmux_window::ReactiveWakeRequest {
+            policy: vmux_window::ReactiveWakePolicy::DEFAULT,
+            mode: vmux_window::ReactiveWakeMode::FOREGROUND,
+        });
         app.insert_resource(winit_settings)
             .insert_resource(diagnostics.clone())
             .add_plugins((
                 DefaultPlugins
                     .set(window::DesktopWindow::primary_plugin())
-                    .set(vmux_window::DiagnosticsSetup(&diagnostics).log_plugin()),
+                    .set(bevy::log::LogPlugin::from(&diagnostics)),
                 vmux_window::DiagnosticsPlugin::new(diagnostics.with_log_plugin(false)),
                 vmux_app::VmuxPlugin::builder().desktop().build(),
                 DesktopPluginGroup,

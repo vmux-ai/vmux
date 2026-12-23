@@ -71,8 +71,8 @@ pub(super) struct RepositoryProbeTask(pub(super) GitTask<bool>);
 struct RepositoryPresence(bool);
 
 fn ui_state_write(trigger: On<UiStateWrite<GitUiState>>, mut commands: Commands) {
-    let webview = vmux_ecs::UiStateWriteOps(trigger.event()).webview();
-    let patch = vmux_ecs::UiStateWriteOps(trigger.event()).update();
+    let webview = trigger.event().webview;
+    let patch = &trigger.event().update;
     if let Some(context) = &patch.context {
         commands.trigger(RepositoryContextReceived {
             webview,
@@ -359,9 +359,13 @@ fn start_repository_probes(
             continue;
         }
         let probe_path = path.clone();
-        let Some(task) = crate::GitRuntimeOps(&runtime).spawn(wake.clone(), move || {
-            GitRepository::has_repository(Path::new(&probe_path))
-        }) else {
+        let Some(task) = runtime
+            .interactive
+            .try_spawn(wake.clone(), move || {
+                GitRepository::has_repository(Path::new(&probe_path))
+            })
+            .ok()
+        else {
             continue;
         };
         commands.entity(owner).remove::<PendingRepositoryProbe>();

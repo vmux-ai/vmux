@@ -259,7 +259,7 @@ impl CommandCodegen<'_> {
             let mut inits = Vec::with_capacity(args.len());
             for arg in args {
                 let field_ident = IdentName(&arg.id).field_ident();
-                let (field_ty, parse_expr) = CliArgMapper(arg).map();
+                let (field_ty, parse_expr) = CliArgMapper(arg).map(&private);
                 fields.push(quote! { pub #field_ident: #field_ty });
                 inits.push(quote! { #field_ident: #parse_expr });
             }
@@ -269,7 +269,6 @@ impl CommandCodegen<'_> {
                     pub struct #ident { #(#fields,)* }
                 },
                 quote! {
-                    let ops = #private::CliInvocationOps(invocation);
                     ::core::result::Result::Ok(Self { #(#inits,)* })
                 },
             )
@@ -304,24 +303,29 @@ impl CommandCodegen<'_> {
 struct CliArgMapper<'a>(&'a CliArgumentEntry);
 
 impl CliArgMapper<'_> {
-    fn map(&self) -> (TokenStream, TokenStream) {
+    fn map(&self, private: &TokenStream) -> (TokenStream, TokenStream) {
         let arg = self.0;
         let id = LitStr::new(&arg.id, Span::call_site());
         if arg.flag || arg.arg_type == CliArgKind::Flag {
-            return (quote! { bool }, quote! { ops.flag(#id) });
+            return (
+                quote! { bool },
+                quote! { #private::CliFlag::from((invocation, #id)).0 },
+            );
         }
         let scalar = self.scalar_type();
         if arg.multiple {
             let expr = if arg.arg_type == CliArgKind::String {
                 quote! {
-                    ops.values(#id)
+                    #private::CliArgValues::from((invocation, #id))
+                        .0
                         .into_iter()
                         .map(::std::string::ToString::to_string)
                         .collect::<::std::vec::Vec<_>>()
                 }
             } else {
                 quote! {
-                    ops.values(#id)
+                    #private::CliArgValues::from((invocation, #id))
+                        .0
                         .into_iter()
                         .map(|raw| {
                             raw.parse::<#scalar>()
@@ -335,15 +339,16 @@ impl CliArgMapper<'_> {
         if arg.required {
             let expr = if arg.arg_type == CliArgKind::String {
                 quote! {
-                    ops.value(#id)
+                    #private::CliArgValue::from((invocation, #id))
+                        .0
                         .map(::std::string::ToString::to_string)
                         .ok_or_else(|| ::std::format!("missing required argument: {}", #id))?
                 }
             } else {
                 quote! {
                     {
-                        let raw = ops
-                            .value(#id)
+                        let raw = #private::CliArgValue::from((invocation, #id))
+                            .0
                             .ok_or_else(|| ::std::format!("missing required argument: {}", #id))?;
                         raw.parse::<#scalar>()
                             .map_err(|_| ::std::format!("invalid {} value: {raw}", #id))?
@@ -354,11 +359,13 @@ impl CliArgMapper<'_> {
         }
         let expr = if arg.arg_type == CliArgKind::String {
             quote! {
-                ops.value(#id).map(::std::string::ToString::to_string)
+                #private::CliArgValue::from((invocation, #id))
+                    .0
+                    .map(::std::string::ToString::to_string)
             }
         } else {
             quote! {
-                match ops.value(#id) {
+                match #private::CliArgValue::from((invocation, #id)).0 {
                     ::core::option::Option::Some(raw) => ::core::option::Option::Some(
                         raw.parse::<#scalar>()
                             .map_err(|_| ::std::format!("invalid {} value: {raw}", #id))?,

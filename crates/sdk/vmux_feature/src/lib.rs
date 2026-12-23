@@ -74,7 +74,7 @@ pub mod __private {
     #[cfg(feature = "ecs")]
     pub use bevy_ecs::component::{Component, Mutable, StorageType};
     #[cfg(feature = "ecs")]
-    pub use vmux_ecs::cli::{CliInvocation, CliInvocationOps};
+    pub use vmux_ecs::cli::{CliArgValue, CliArgValues, CliFlag, CliInvocation};
 }
 #[cfg(feature = "page")]
 pub mod state;

@@ -209,12 +209,16 @@ fn drain_mutations(
             if refresh && mutation.registry == registry_entity && &mutation.store == store {
                 state.dirty = true;
                 state.generation = state.generation.wrapping_add(1);
-                vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+                if let Some(wake) = wake.as_deref() {
+                    wake.0.wake_by_ref();
+                }
             }
         } else if result.0.is_ok() {
             state.dirty = true;
             state.generation = state.generation.wrapping_add(1);
-            vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+            if let Some(wake) = wake.as_deref() {
+                wake.0.wake_by_ref();
+            }
         }
         commands.entity(entity).despawn();
     }

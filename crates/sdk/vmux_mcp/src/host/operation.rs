@@ -249,7 +249,9 @@ fn drain_succeeded(
             state.dirty = true;
             state.generation = state.generation.wrapping_add(1);
             changed.write(ToolInventoryChanged(operation.operation.provider.clone()));
-            vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+            if let Some(wake) = wake.as_deref() {
+                wake.0.wake_by_ref();
+            }
         }
         commands.entity(entity).remove::<ToolOperationContext>();
     }

@@ -38,8 +38,8 @@ impl Plugin for StartPlugin {
 
 #[derive(Component, Message, Clone, Debug)]
 pub struct StartRequest {
-    create: CreateRequest,
-    target: PageOpenTarget,
+    pub create: CreateRequest,
+    pub(crate) target: PageOpenTarget,
     pub(crate) prompt: String,
     attachments: Vec<vmux_api::protocol::AgentAttachment>,
     background: bool,
@@ -115,19 +115,6 @@ impl StartRequest {
             background: false,
             setup: false,
         }
-    }
-}
-
-pub struct StartRequestOps<'a>(pub &'a StartRequest);
-
-impl<'a> StartRequestOps<'a> {
-    pub fn id(&self) -> &'a SessionId {
-        &self.0.create.id
-    }
-
-    #[cfg(test)]
-    pub(crate) fn target(&self) -> &'a PageOpenTarget {
-        &self.0.target
     }
 }
 
@@ -297,7 +284,7 @@ fn track(
             continue;
         }
         for (entity, start, state) in &pending {
-            if StartRequestOps(start).id() == &request.session
+            if start.create.id == request.session
                 && matches!(
                     state,
                     vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
@@ -323,7 +310,7 @@ fn reject(
 ) {
     for rejection in rejected.read() {
         for (entity, start, operation, mut state) in &mut pending {
-            if StartRequestOps(start).id() != &rejection.session
+            if start.create.id != rejection.session
                 || operation.0 != rejection.operation
                 || !matches!(
                     *state,
@@ -353,7 +340,7 @@ fn open(
         return;
     }
     let Some((created, mut state)) = pending.iter_mut().find(|(request, state)| {
-        StartRequestOps(request).id() == id
+        request.create.id == *id
             && matches!(
                 **state,
                 vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
@@ -451,7 +438,9 @@ impl PromptSubmission<'_, '_> {
             {
                 self.inline_transition
                     .write(InlineTransitionRequested { stack, webview });
-                vmux_ecs::JobWakeOps::wake_if(self.wake.as_deref());
+                if let Some(wake) = self.wake.as_deref() {
+                    wake.0.wake_by_ref();
+                }
             }
             if !created {
                 self.commands

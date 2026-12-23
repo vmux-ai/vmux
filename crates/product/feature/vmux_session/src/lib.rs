@@ -33,8 +33,8 @@ pub use model::{
     ProviderArchiveRequest, ProviderArchiveWriteRequest, ProviderKind, ProviderSessionId,
     ProviderSessionKey, ProviderSessionRestoreRequest, ProviderSessionTombstone, ProviderStage,
     ProviderStageChangeRequest, RenameRequest, Session, SessionDuplicate, SessionMcpScope,
-    SessionMcpScopeOps, SetupPending, SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt,
-    StageDefinition, StageId,
+    SetupPending, SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt, StageDefinition,
+    StageId,
 };
 #[cfg(host)]
 pub use plan::{

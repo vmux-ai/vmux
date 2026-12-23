@@ -196,7 +196,9 @@ fn query(
         );
         return;
     };
-    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+    let wake = wake
+        .as_deref()
+        .map(|wake: &vmux_ecs::JobWake| wake.0.clone());
     let task = IoTaskPool::get().spawn(async move {
         let result = ComposerFileQuery::new(request_id, root, query).run();
         if let Some(wake) = wake {
@@ -283,7 +285,9 @@ fn drain_list_tasks(
             .iter()
             .any(|entry| !entry.is_dir && entry.mime_type.starts_with("image/"))
         {
-            let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+            let wake = wake
+                .as_deref()
+                .map(|wake: &vmux_ecs::JobWake| wake.0.clone());
             let task = IoTaskPool::get().spawn(async move {
                 let result = ChatMediaPreviewJob(entries).run();
                 if let Some(wake) = wake {

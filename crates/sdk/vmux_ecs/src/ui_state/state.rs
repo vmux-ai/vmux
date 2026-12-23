@@ -65,8 +65,8 @@ impl<S: UiStateContract> Default for UiStateCache<S> {
 
 #[derive(Component)]
 pub struct UiState<S: UiStateContract> {
-    pub(super) updates: Vec<S::Update>,
-    pub(super) retained: Option<S>,
+    pub updates: Vec<S::Update>,
+    pub retained: Option<S>,
     pub(super) pending: Option<UiEmitEvent>,
     pub(super) pending_json: Option<UiEmitJsonEvent>,
     pub(super) pending_snapshot: bool,
@@ -101,18 +101,6 @@ impl<S: UiStateContract> Default for UiState<S> {
             delivery_attempts: 0,
             state: PhantomData,
         }
-    }
-}
-
-pub struct UiStateOps<'a, S: UiStateContract>(pub &'a UiState<S>);
-
-impl<'a, S: UiStateContract> UiStateOps<'a, S> {
-    pub fn current(self) -> Option<&'a S> {
-        self.0.retained.as_ref()
-    }
-
-    pub fn pending_updates(self) -> &'a [S::Update] {
-        &self.0.updates
     }
 }
 
@@ -257,8 +245,8 @@ impl<S: UiStateContract> Command for UiStateDelivery<S> {
 #[derive(Clone, EntityEvent)]
 pub struct UiStateWrite<S: UiStateContract> {
     #[event_target]
-    pub(super) webview: Entity,
-    pub(super) update: S::Update,
+    pub webview: Entity,
+    pub update: S::Update,
 }
 
 impl<S: UiStateContract> UiStateWrite<S> {
@@ -270,17 +258,5 @@ impl<S: UiStateContract> UiStateWrite<S> {
             webview,
             update: event.clone().into(),
         }
-    }
-}
-
-pub struct UiStateWriteOps<'a, S: UiStateContract>(pub &'a UiStateWrite<S>);
-
-impl<'a, S: UiStateContract> UiStateWriteOps<'a, S> {
-    pub fn webview(self) -> Entity {
-        self.0.webview
-    }
-
-    pub fn update(self) -> &'a S::Update {
-        &self.0.update
     }
 }

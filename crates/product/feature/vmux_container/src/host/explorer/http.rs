@@ -20,12 +20,9 @@ pub(super) struct HttpExplorerPlugin;
 impl Plugin for HttpExplorerPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(
-            vmux_ecs::page::PageManifestOps(&crate::HttpExplorer::manifest())
-                .plugin()
-                .hosted(HostedPage::subtree(
-                    crate::HttpExplorer::url(),
-                    "HTTP Explorer",
-                )),
+            vmux_ecs::page::PageManifestPlugin::new(crate::HttpExplorer::manifest()).hosted(
+                HostedPage::subtree(crate::HttpExplorer::url(), "HTTP Explorer"),
+            ),
         )
         .add_plugins(UiStatePlugin::<HttpExplorerUiState>::default())
         .add_plugins(UiIpcEventPlugin::<(
@@ -171,7 +168,7 @@ fn on_send(
     } else {
         commands.entity(page).insert(next);
     }
-    let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+    let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
     let task = bevy_tasks::IoTaskPool::get().spawn(async move {
         let result = HttpExplorerJob {
             method: payload.method,
@@ -309,9 +306,7 @@ fn project_ui(
             error: state.error.clone(),
             history: state.history.clone(),
         };
-        if current
-            .is_some_and(|existing| vmux_ecs::UiStateOps(existing).current() == Some(&snapshot))
-        {
+        if current.is_some_and(|existing| existing.retained.as_ref() == Some(&snapshot)) {
             continue;
         }
         commands.trigger(UiStateWrite::<HttpExplorerUiState>::from_event(

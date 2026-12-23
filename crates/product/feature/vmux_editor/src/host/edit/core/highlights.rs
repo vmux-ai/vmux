@@ -11,19 +11,16 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
             return Vec::new();
         }
         let first_line = first as usize;
-        let last_line = (first_line + rows as usize)
-            .min(crate::host::edit::buffer::TextBufferOps(self.buffer).len_lines());
+        let last_line = (first_line + rows as usize).min(self.buffer.rope.len_lines().max(1));
         if first_line >= last_line {
             return Vec::new();
         }
-        let band_start =
-            crate::host::edit::buffer::TextBufferOps(self.buffer).line_to_char(first_line);
-        let band_end =
-            if last_line >= crate::host::edit::buffer::TextBufferOps(self.buffer).len_lines() {
-                crate::host::edit::buffer::TextBufferOps(self.buffer).len_chars()
-            } else {
-                crate::host::edit::buffer::TextBufferOps(self.buffer).line_to_char(last_line)
-            };
+        let band_start = LineStart::from((self.buffer, first_line)).0;
+        let band_end = if last_line >= self.buffer.rope.len_lines().max(1) {
+            self.buffer.rope.len_chars()
+        } else {
+            LineStart::from((self.buffer, last_line)).0
+        };
         let needle: Vec<char> = self.buffer.rope.slice(word).chars().collect();
         if needle.iter().any(|&ch| ch == '\n' || ch == '\r') {
             return Vec::new();
@@ -41,10 +38,8 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
             let found = band[at..at + needle.len()] == needle[..];
             let absolute = band_start + at;
             if found {
-                let (line, column) =
-                    crate::host::edit::buffer::TextBufferOps(self.buffer).char_to_coords(absolute);
-                let line_start =
-                    crate::host::edit::buffer::TextBufferOps(self.buffer).line_to_char(line);
+                let BufferCoords(line, column) = (self.buffer, absolute).into();
+                let line_start = LineStart::from((self.buffer, line)).0;
                 out.push(SelSpan {
                     line: line as u32,
                     row: line as u32,
@@ -70,27 +65,25 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         }
         let last_line = first as usize + rows as usize;
         let above = matches.partition_point(|m| {
-            crate::host::edit::buffer::TextBufferOps(self.buffer)
-                .char_to_coords(m.end)
-                .0
-                < first as usize
+            {
+                let BufferCoords(line, col) = (self.buffer, m.end).into();
+                (line, col)
+            }
+            .0 < first as usize
         });
         let mut out = Vec::new();
         for m in matches[above..].iter().cloned() {
-            let (l0, _) =
-                crate::host::edit::buffer::TextBufferOps(self.buffer).char_to_coords(m.start);
+            let BufferCoords(l0, _) = (self.buffer, m.start).into();
             if l0 >= last_line {
                 break;
             }
-            let (l1, _) =
-                crate::host::edit::buffer::TextBufferOps(self.buffer).char_to_coords(m.end);
+            let BufferCoords(l1, _) = (self.buffer, m.end).into();
             for line in l0..=l1 {
                 if line < first as usize || line >= last_line {
                     continue;
                 }
-                let ls = crate::host::edit::buffer::TextBufferOps(self.buffer).line_to_char(line);
-                let llen =
-                    crate::host::edit::buffer::TextBufferOps(self.buffer).line_len_chars(line);
+                let ls = LineStart::from((self.buffer, line)).0;
+                let llen = LineLength::from((self.buffer, line)).0;
                 let sc = if line == l0 { m.start - ls } else { 0 };
                 let ec = if line == l1 { m.end - ls } else { llen };
                 out.push(SelSpan {
@@ -115,7 +108,7 @@ impl EditCoreItem<'_, '_> {
         {
             self.set_active(Selection {
                 anchor: r.start,
-                head: crate::host::edit::buffer::PrevGrapheme::from((&*self.buffer, r.end)).0,
+                head: PrevGrapheme::from((&*self.buffer, r.end)).0,
             });
         }
         (false, None)
@@ -144,7 +137,7 @@ impl EditCoreItem<'_, '_> {
     }
 
     pub fn toggle_caret(&mut self, at: usize) {
-        let at = at.min(crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars());
+        let at = at.min(self.buffer.rope.len_chars());
         if let Some(index) = self.carets.selections.iter().position(|s| s.head == at) {
             if self.carets.selections.len() > 1 {
                 self.carets.selections.remove(index);
@@ -166,15 +159,12 @@ impl EditCoreItem<'_, '_> {
             VerticalDirection::Down => 1,
         };
         let head = self.primary().head;
-        let (line, col) =
-            crate::host::edit::buffer::TextBufferOps(&self.buffer).char_to_coords(head);
+        let BufferCoords(line, col) = (&self.buffer, head).into();
         let row = self.viewport.fold_view.step_rows(line as u32, delta) as usize;
         if row == line {
             return;
         }
-        self.toggle_caret(
-            crate::host::edit::buffer::TextBufferOps(&self.buffer).coords_to_char(row, col),
-        );
+        self.toggle_caret(BufferOffset::from((&self.buffer, BufferCoords(row, col))).0);
     }
 
     pub fn collapse_carets(&mut self) {

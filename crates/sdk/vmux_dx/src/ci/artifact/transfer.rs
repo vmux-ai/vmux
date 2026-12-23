@@ -74,7 +74,7 @@ enum InstallPhase {
 
 fn publish_start(mut requests: PublishStartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.artifact-publish") {
+        if !(invocation.command == "dx.ci.artifact-publish") {
             continue;
         }
         let values = Arguments::values(invocation);
@@ -86,14 +86,18 @@ fn publish_start(mut requests: PublishStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(context).git(&settings.0, &["rev-parse", "HEAD^{tree}"]),
+            crate::ci::io::process::Capture::git(
+                &context.root,
+                &settings.0,
+                &["rev-parse", "HEAD^{tree}"],
+            ),
             TreeSlot,
         );
         io.request(
             entity,
             &mut sequence,
             ReadFile {
-                location: crate::ci::ContextOps(context).location("rust-toolchain.toml"),
+                location: crate::ci::io::fs::Location::new(&context.root, "rust-toolchain.toml"),
                 limit: 4096,
             },
             ToolchainSlot,
@@ -102,7 +106,10 @@ fn publish_start(mut requests: PublishStartRequests<'_, '_>, mut io: Io) {
             entity,
             &mut sequence,
             ReadFile {
-                location: crate::ci::ContextOps(context).location(PathBuf::from(&values[0])),
+                location: crate::ci::io::fs::Location::new(
+                    &context.root,
+                    PathBuf::from(&values[0]),
+                ),
                 limit: 256 * 1024 * 1024,
             },
             BinarySlot,
@@ -114,7 +121,7 @@ fn publish_start(mut requests: PublishStartRequests<'_, '_>, mut io: Io) {
 }
 fn install_start(mut requests: InstallStartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.artifact-install") {
+        if !(invocation.command == "dx.ci.artifact-install") {
             continue;
         }
         let values = Arguments::values(invocation);
@@ -126,14 +133,18 @@ fn install_start(mut requests: InstallStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(context).git(&settings.0, &["rev-parse", "HEAD^{tree}"]),
+            crate::ci::io::process::Capture::git(
+                &context.root,
+                &settings.0,
+                &["rev-parse", "HEAD^{tree}"],
+            ),
             TreeSlot,
         );
         io.request(
             entity,
             &mut sequence,
             ReadFile {
-                location: crate::ci::ContextOps(context).location("rust-toolchain.toml"),
+                location: crate::ci::io::fs::Location::new(&context.root, "rust-toolchain.toml"),
                 limit: 4096,
             },
             ToolchainSlot,
@@ -142,7 +153,10 @@ fn install_start(mut requests: InstallStartRequests<'_, '_>, mut io: Io) {
             entity,
             &mut sequence,
             ReadFile {
-                location: crate::ci::ContextOps(context).location(directory.join("manifest.json")),
+                location: crate::ci::io::fs::Location::new(
+                    &context.root,
+                    directory.join("manifest.json"),
+                ),
                 limit: 32768,
             },
             ManifestSlot,
@@ -151,7 +165,7 @@ fn install_start(mut requests: InstallStartRequests<'_, '_>, mut io: Io) {
             entity,
             &mut sequence,
             ReadFile {
-                location: crate::ci::ContextOps(context).location(directory.join("vmux")),
+                location: crate::ci::io::fs::Location::new(&context.root, directory.join("vmux")),
                 limit: 256 * 1024 * 1024,
             },
             BinarySlot,
@@ -215,7 +229,10 @@ fn publish(mut requests: PublishRequests<'_, '_>, mut io: Io, results: Results) 
             entity,
             &mut sequence,
             Publish {
-                location: crate::ci::ContextOps(context).location(publisher.directory.join("vmux")),
+                location: crate::ci::io::fs::Location::new(
+                    &context.root,
+                    publisher.directory.join("vmux"),
+                ),
                 bytes,
                 executable: true,
             },
@@ -225,8 +242,10 @@ fn publish(mut requests: PublishRequests<'_, '_>, mut io: Io, results: Results) 
             entity,
             &mut sequence,
             Publish {
-                location: crate::ci::ContextOps(context)
-                    .location(publisher.directory.join("manifest.json")),
+                location: crate::ci::io::fs::Location::new(
+                    &context.root,
+                    publisher.directory.join("manifest.json"),
+                ),
                 bytes: encoded,
                 executable: false,
             },
@@ -273,7 +292,7 @@ fn install(mut requests: InstallRequests<'_, '_>, mut io: Io, results: Results) 
             entity,
             &mut sequence,
             Publish {
-                location: crate::ci::ContextOps(context).location(".vmux/bin/vmux"),
+                location: crate::ci::io::fs::Location::new(&context.root, ".vmux/bin/vmux"),
                 bytes,
                 executable: true,
             },
@@ -307,7 +326,7 @@ fn finish(
 }
 fn flags(mut requests: FlagsRequests<'_, '_>, mut io: Io, results: Results) {
     for (entity, invocation, settings, mut sequence) in &mut requests {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.fast-rust") {
+        if !(invocation.command == "dx.ci.fast-rust") {
             continue;
         }
         if results.print_slot_written.get(entity).is_some() {

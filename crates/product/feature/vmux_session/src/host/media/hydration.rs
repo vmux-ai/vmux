@@ -75,7 +75,10 @@ impl AttachmentTasks<'_, '_> {
         } else {
             None
         };
-        let wake = vmux_ecs::JobWakeOps::optional_waker(self.wake.as_deref());
+        let wake = self
+            .wake
+            .as_deref()
+            .map(|wake: &vmux_ecs::JobWake| wake.0.clone());
         let job = ChatAttachmentJob {
             delivery,
             paths,

@@ -315,8 +315,14 @@ fn on_committed_text(trigger: On<CommittedTextRequest>, mut apply: EditApply) {
 fn on_completion_insert(trigger: On<CompletionInsertRequest>, mut apply: EditApply) {
     let event = trigger.event();
     apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
-        let start = crate::host::edit::buffer::TextBufferOps(&core.buffer)
-            .coords_to_char(event.line as usize, event.replace_from_col as usize);
+        let start = crate::host::edit::buffer::BufferOffset::from((
+            &core.buffer,
+            crate::host::edit::buffer::BufferCoords(
+                event.line as usize,
+                event.replace_from_col as usize,
+            ),
+        ))
+        .0;
         let head = core.primary().head;
         core.carets.selections = vec![crate::edit::Selection {
             anchor: start.min(head),

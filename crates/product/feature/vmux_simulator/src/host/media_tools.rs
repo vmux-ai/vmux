@@ -231,7 +231,7 @@ fn handle_record_tool(
             let child = handle.lock().ok().and_then(|mut guard| guard.take());
             let stop_handle = Arc::new(Mutex::new(child));
             commands.entity(entity).remove::<SimulatorRecordingState>();
-            let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+            let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
             commands.spawn(PendingMediaToolTask {
                 request_id: request.request_id,
                 task: IoTaskPool::get().spawn(async move {
@@ -306,7 +306,7 @@ fn handle_visual_diff_tool(
                 continue;
             }
         };
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         commands.spawn(PendingMediaToolTask {
             request_id: request.request_id,
             task: IoTaskPool::get().spawn(async move {
@@ -384,7 +384,7 @@ fn handle_console_logs_tool(
         let seconds = request.seconds;
         let filter = request.filter.clone();
         let limit = request.limit;
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         commands.spawn(PendingMediaToolTask {
             request_id: request.request_id,
             task: IoTaskPool::get().spawn(async move {
@@ -426,7 +426,7 @@ fn handle_ui_config_tool(
         let udid = device.udid.clone();
         let appearance = request.appearance.clone();
         let content_size = request.content_size.clone();
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         commands.spawn(PendingMediaToolTask {
             request_id: request.request_id,
             task: IoTaskPool::get().spawn(async move {

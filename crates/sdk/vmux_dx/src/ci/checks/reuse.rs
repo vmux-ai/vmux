@@ -121,7 +121,8 @@ fn jobs(
             io.request(
                 entity,
                 &mut sequence,
-                ProbeCapture(crate::ci::ContextOps(context).process(
+                ProbeCapture(crate::ci::io::process::Capture::process(
+                    &context.root,
                     &settings.0,
                     "gh",
                     &["api", &endpoint],

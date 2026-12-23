@@ -8,8 +8,8 @@ use vmux_api::BinEvent;
 use vmux_ecs::{UiEvent, UiPageReady, UiPlugin, UiStateWrite, UiSurface};
 use vmux_tui_dom::prelude::*;
 use vmux_tui_dom::{
-    Cell, CellGrid, CellGridOps, FrameDiffEncoder, GridLayout, HitTest, InputParser,
-    TuiAnimationActive, TuiHitMap, TuiSession, TuiTerminalInput,
+    Cell, CellGrid, FrameDiffEncoder, GridLayout, HitTest, InputParser, TuiAnimationActive,
+    TuiHitMap, TuiSession, TuiTerminalInput,
 };
 use vmux_ui::hooks::{send, use_ui_state};
 
@@ -130,7 +130,7 @@ fn render_text(app: &mut App) -> String {
         .query_filtered::<&CellGrid, With<TuiSession>>()
         .single(world)
         .expect("tui session grid");
-    CellGridOps(grid).plain_text()
+    GridLayout::for_grid(grid).plain_text(grid)
 }
 
 #[test]
@@ -563,13 +563,14 @@ fn dim_backdrop_preserves_wide_cjk_cells_and_ansi_cursor_tracking() {
         .query_filtered::<&CellGrid, With<TuiSession>>()
         .single(world)
         .unwrap();
-    let text = CellGridOps(grid).plain_text();
+    let layout = GridLayout::for_grid(grid);
+    let text = layout.plain_text(grid);
     assert!(
         text.contains("日本語テスト"),
         "wide CJK text must survive dim_backdrop:\n{text}"
     );
-    let lead = CellGridOps(grid).cell(0, 0).unwrap();
-    let cont = CellGridOps(grid).cell(1, 0).unwrap();
+    let lead = layout.cell(grid, 0, 0).unwrap();
+    let cont = layout.cell(grid, 1, 0).unwrap();
     assert_eq!(lead.symbol, "日");
     assert_eq!(lead.width, 2);
     assert!(lead.style.modifiers.dim);

@@ -12,7 +12,7 @@ use vmux_flex::{FlexDirection, FlexViewport, LayoutSystems, Node, Val};
 use crate::dom::{TuiDomMut, TuiDomNode, TuiDomTree};
 use crate::elements::NodeKind;
 use crate::encoder::FrameDiffEncoder;
-use crate::grid::{Cell, CellGrid, CellGridOps, TextCells, TuiHitMap};
+use crate::grid::{Cell, CellGrid, CellRect, TextCells, TuiHitMap};
 use crate::style::{CellStyle, TextWrap};
 use crate::surface::{TuiDomStore, TuiPage};
 use crate::terminal::TerminalDriver;
@@ -372,7 +372,7 @@ fn draw(
     grid.back.fill(Cell::default());
     grid.cursor = None;
     hits.regions.clear();
-    let clip = CellGridOps(&grid).bounds();
+    let clip = CellRect::from(&*grid);
     let focused = dom.focused();
     let tick = painter.index.tick;
     painter.paint_subtree(
@@ -426,6 +426,7 @@ fn flush(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::GridLayout;
     use crate::prelude::*;
     use dioxus::prelude::*;
 
@@ -469,8 +470,8 @@ mod tests {
             .query_filtered::<&CellGrid, With<TuiSession>>()
             .single(app.world())
             .unwrap();
-        let rows: Vec<String> = CellGridOps(grid)
-            .plain_text()
+        let rows: Vec<String> = GridLayout::for_grid(grid)
+            .plain_text(grid)
             .lines()
             .map(str::to_string)
             .collect();
@@ -487,8 +488,8 @@ mod tests {
             .query_filtered::<&CellGrid, With<TuiSession>>()
             .single(app.world())
             .unwrap();
-        let rows: Vec<String> = CellGridOps(grid)
-            .plain_text()
+        let rows: Vec<String> = GridLayout::for_grid(grid)
+            .plain_text(grid)
             .lines()
             .map(str::to_string)
             .collect();

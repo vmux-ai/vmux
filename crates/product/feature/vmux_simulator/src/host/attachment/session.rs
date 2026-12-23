@@ -68,7 +68,7 @@ fn read_points(requests: PointRequests, wake: Option<Res<JobWake>>, mut commands
             axe: axe.path.clone(),
             udid: device.udid.clone(),
         };
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = NativeTask::spawn(async move { Ok(Points(job.run())) }, wake);
         commands.entity(entity).insert((Busy, task));
     }
@@ -103,7 +103,7 @@ fn read_pixels(requests: PixelRequests, wake: Option<Res<JobWake>>, mut commands
             axe: axe.path.clone(),
             udid: device.udid.clone(),
         };
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = NativeTask::spawn(async move { Ok(Pixels(job.run())) }, wake);
         commands.entity(entity).insert((Busy, task));
     }
@@ -142,7 +142,7 @@ fn connect_hid(
         let handle = runtime.handle.clone();
         let axe_path = axe.path.clone();
         let udid = device.udid.clone();
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = NativeTask::spawn(
             async move {
                 Host::start_hid_broker(&handle, axe_path, udid)
@@ -186,7 +186,7 @@ fn connect_clipboard(
         }
         let axe = Axe::at(axe.path.clone());
         let device = SimulatorDevice::from(device);
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = NativeTask::spawn(
             async move {
                 SimulatorClipboard::start(&axe, &device)
@@ -229,7 +229,7 @@ fn connect_keyboard(
         }
         let axe = Axe::at(axe.path.clone());
         let device = SimulatorDevice::from(device);
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = NativeTask::spawn(
             async move {
                 SimulatorKeyboard::start(&axe, &device)
@@ -270,7 +270,7 @@ fn start_stream(requests: StreamRequests, wake: Option<Res<JobWake>>, mut comman
         let axe = Axe::at(axe.path.clone());
         let device = SimulatorDevice::from(device);
         let pixels = pixels.0;
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = NativeTask::spawn(
             async move {
                 StreamServer::new(&axe, device, pixels)
@@ -367,6 +367,8 @@ fn finish(
             entity,
             result: Ok(()),
         });
-        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+        if let Some(wake) = wake.as_deref() {
+            wake.0.wake_by_ref();
+        }
     }
 }

@@ -1,5 +1,4 @@
 use crate::edit::buffer::TextBuffer;
-use crate::host::edit::buffer::TextBufferOps;
 use crate::host::editor::EditReadOnly;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -165,6 +164,7 @@ impl Buffers<'_, '_> {
         if let Some(existing) = existing {
             self.commands.entity(existing).despawn();
         }
+        let content = diff.is_none().then(|| edit.core.buffer.rope.to_string());
         self.commands.entity(incoming).insert((
             Name::new("Parked editor"),
             FileId(path),
@@ -173,8 +173,7 @@ impl Buffers<'_, '_> {
             Modified(modified),
             Parked,
         ));
-        if diff.is_none() {
-            let content = TextBufferOps(edit.core.buffer).text();
+        if let Some(content) = content {
             self.commands
                 .entity(incoming)
                 .insert(vmux_git::GitDiffSource { content, dirty });
@@ -183,12 +182,10 @@ impl Buffers<'_, '_> {
         for (order, (entity, _, _)) in entries.iter().enumerate() {
             self.commands.entity(*entity).insert(Order(order as u32));
         }
-        while entries.len() > 8 {
-            let Some(index) = entries.iter().position(|(_, _, dirty)| !dirty) else {
-                break;
-            };
-            let (evicted, _, _) = entries.remove(index);
-            self.commands.entity(evicted).despawn();
+        while entries.len() > 8
+            && let Some(index) = entries.iter().position(|(_, _, dirty)| !dirty)
+        {
+            self.commands.entity(entries.remove(index).0).despawn();
         }
     }
 

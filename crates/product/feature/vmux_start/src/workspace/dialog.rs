@@ -257,11 +257,15 @@ fn initialize_git(
     let path = event.path.clone();
     let init_path = path.clone();
     let wake = wake.as_deref().map(|wake| wake.0.clone());
-    let Some(task) = vmux_git::GitRuntimeOps(&runtime).spawn_operation(wake, move || {
-        vmux_git::worktree::CheckoutInfo::initialize(&init_path)
-            .map(|_| ())
-            .map_err(|error| error.0)
-    }) else {
+    let Some(task) = runtime
+        .operations
+        .try_spawn(wake, move || {
+            vmux_git::worktree::CheckoutInfo::initialize(&init_path)
+                .map(|_| ())
+                .map_err(|error| error.0)
+        })
+        .ok()
+    else {
         commands.entity(event.webview).insert((
             WorkspaceSelectionError("git operation queue is full".to_string()),
             WorkspaceSelectionState::Failed,

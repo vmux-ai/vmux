@@ -14,7 +14,7 @@ use vmux_ecs::{FilePath, ShutdownPlugin, ShutdownRequest};
 use vmux_page::{HostedPage, Page, PageAppearance, PageHostPlugin, PageRoot, PageStylesheet};
 
 #[cfg(feature = "diagnostics")]
-pub use diagnostics::{DiagnosticsConfig, DiagnosticsPlugin, DiagnosticsSetup};
+pub use diagnostics::{DiagnosticsConfig, DiagnosticsPlugin};
 pub use display::DisplayRelocationPlugin;
 pub use file_drop::{
     FileDragCancelled, FileDragDropped, FileDragHovered, FileDragOutCompleted,
@@ -33,7 +33,7 @@ pub use persistence::{
 pub use shutdown_signal::ShutdownSignalPlugin;
 #[cfg(feature = "winit")]
 pub use wake::ReactiveWakePlugin;
-pub use wake::{ReactiveWakePolicy, WakeSettings};
+pub use wake::{ReactiveWakeMode, ReactiveWakePolicy, ReactiveWakeRequest};
 
 #[cfg(all(feature = "native", feature = "menu-native"))]
 use platform::{Host, WindowPlatform};
@@ -667,10 +667,28 @@ mod tests {
     fn window_host_never_uses_continuous_update_mode() {
         let policy = ReactiveWakePolicy::default();
         for settings in [
-            WakeSettings(&policy).foreground(false, false),
-            WakeSettings(&policy).foreground(true, false),
-            WakeSettings(&policy).foreground(false, true),
-            WakeSettings(&policy).hidden(),
+            bevy_winit::WinitSettings::from(ReactiveWakeRequest {
+                policy,
+                mode: ReactiveWakeMode::FOREGROUND,
+            }),
+            bevy_winit::WinitSettings::from(ReactiveWakeRequest {
+                policy,
+                mode: ReactiveWakeMode::Foreground {
+                    live_resize: true,
+                    pointer_inside_windowed_page: false,
+                },
+            }),
+            bevy_winit::WinitSettings::from(ReactiveWakeRequest {
+                policy,
+                mode: ReactiveWakeMode::Foreground {
+                    live_resize: false,
+                    pointer_inside_windowed_page: true,
+                },
+            }),
+            bevy_winit::WinitSettings::from(ReactiveWakeRequest {
+                policy,
+                mode: ReactiveWakeMode::Hidden,
+            }),
         ] {
             assert!(matches!(
                 settings.focused_mode,

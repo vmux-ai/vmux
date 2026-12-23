@@ -41,40 +41,30 @@ pub struct NativeWheelInput {
     pub modifiers: KeyModifiers,
 }
 
-#[derive(Resource, Clone, Default)]
-pub struct WheelInbox {
+#[derive(Clone, Default)]
+pub struct WheelQueue {
     pending: Arc<Mutex<VecDeque<NativeWheelInput>>>,
     lost: Arc<AtomicBool>,
 }
 
-pub struct WheelInboxHandle<'a>(pub &'a WheelInbox);
-
-impl WheelInboxHandle<'_> {
+impl WheelQueue {
     pub fn record(&self, input: NativeWheelInput) {
-        let Ok(mut pending) = self.0.pending.try_lock() else {
-            self.0.lost.store(true, Ordering::SeqCst);
+        let Ok(mut pending) = self.pending.try_lock() else {
+            self.lost.store(true, Ordering::SeqCst);
             return;
         };
         if pending.len() == 256 {
             pending.clear();
-            self.0.lost.store(true, Ordering::SeqCst);
+            self.lost.store(true, Ordering::SeqCst);
             return;
         }
         pending.push_back(input);
     }
+}
 
-    fn drain(&self) -> (bool, VecDeque<NativeWheelInput>) {
-        let mut pending = self
-            .0
-            .pending
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        let lost = self.0.lost.swap(false, Ordering::SeqCst);
-        if lost {
-            pending.clear();
-        }
-        (lost, std::mem::take(&mut pending))
-    }
+#[derive(Resource, Clone, Default)]
+pub struct WheelInbox {
+    pub queue: WheelQueue,
 }
 
 fn receive(
@@ -82,7 +72,18 @@ fn receive(
     windows: Query<(), With<Window>>,
     mut inputs: MessageWriter<NativeWheelInput>,
 ) {
-    let (lost, pending) = WheelInboxHandle(&inbox).drain();
+    let (lost, pending) = {
+        let mut pending = inbox
+            .queue
+            .pending
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let lost = inbox.queue.lost.swap(false, Ordering::SeqCst);
+        if lost {
+            pending.clear();
+        }
+        (lost, std::mem::take(&mut *pending))
+    };
     if lost {
         inputs.write(NativeWheelInput {
             window: None,

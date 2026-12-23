@@ -171,7 +171,7 @@ fn finish_deletes(
                 RemoveProjectRequest,
             )>();
             if let Some(webview) = current {
-                let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+                let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
                 commands.entity(webview).insert(ProjectCatalogTask::spawn(
                     operation.root.clone(),
                     captured.0,
@@ -188,7 +188,7 @@ fn finish_deletes(
         if let Some(webview) = current {
             match &result.0 {
                 Ok(()) => {
-                    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+                    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
                     commands.entity(webview).insert(ProjectCatalogTask::spawn(
                         operation.root.clone(),
                         captured.0,
@@ -259,7 +259,7 @@ fn start_imports(
                 ProjectRoute::is_root(&page.url)
                     && vmux_ecs::OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
             }) {
-                let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+                let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
                 commands
                     .entity(target.entity())
                     .insert(ProjectCatalogTask::spawn(
@@ -272,7 +272,7 @@ fn start_imports(
             commands.entity(entity).remove::<PendingProjectOperation>();
             continue;
         };
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let root = operation.root.clone();
         let task = IoTaskPool::get().spawn(async move {
             let result = ProjectImport(&root).save_selected(&selected).map(Some);
@@ -309,7 +309,7 @@ fn finish_imports(
                 ProjectRoute::is_root(&page.url)
                     && vmux_ecs::OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
             }) {
-                let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+                let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
                 commands
                     .entity(target.entity())
                     .insert(ProjectCatalogTask::spawn(
@@ -347,7 +347,7 @@ fn finish_imports(
         if current {
             match result {
                 Ok(()) => {
-                    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+                    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
                     commands
                         .entity(target.entity())
                         .insert(ProjectCatalogTask::spawn(
@@ -401,7 +401,7 @@ fn finish_repository_operations(
                 ProjectRoute::is_root(&page.url)
                     && vmux_ecs::OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
             }) {
-                let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+                let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
                 commands
                     .entity(target.entity())
                     .insert(ProjectCatalogTask::spawn(
@@ -440,7 +440,7 @@ fn finish_repository_operations(
         if current {
             match &completed.result {
                 Ok(()) => {
-                    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+                    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
                     commands
                         .entity(target.entity())
                         .insert(ProjectCatalogTask::spawn(

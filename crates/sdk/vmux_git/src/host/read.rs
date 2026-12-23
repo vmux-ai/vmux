@@ -111,9 +111,9 @@ fn request(
         return;
     }
     let path = std::path::PathBuf::from(identity.source.path.clone());
-    let Some(task) = crate::GitRuntimeOps(&runtime).spawn(
-        wake.as_deref().map(|wake| wake.0.clone()),
-        move || {
+    let Some(task) = runtime
+        .interactive
+        .try_spawn(wake.as_deref().map(|wake| wake.0.clone()), move || {
             GitRepository::discover_with_worktree(&path)
                 .map(|(repository, is_worktree)| RepositoryDiscovery {
                     source: SourceIdentity::capture(repository.path()),
@@ -121,8 +121,9 @@ fn request(
                     is_worktree,
                 })
                 .map_err(|error| GitOperationError { message: error.0 })
-        },
-    ) else {
+        })
+        .ok()
+    else {
         return;
     };
     commands
@@ -243,9 +244,9 @@ fn join(
         let repository = GitRepository::at(std::path::PathBuf::from(source.path.clone()));
         let started = Instant::now();
         let is_worktree = discovery.is_worktree;
-        let Some(task) = crate::GitRuntimeOps(&runtime).spawn(
-            wake.as_deref().map(|wake| wake.0.clone()),
-            move || {
+        let Some(task) = runtime
+            .interactive
+            .try_spawn(wake.as_deref().map(|wake| wake.0.clone()), move || {
                 RepositoryOutput(
                     GitRepositorySnapshot::load_discovered_summary(
                         repository.path(),
@@ -255,8 +256,9 @@ fn join(
                     .map(Arc::new)
                     .map_err(|error| GitOperationError { message: error.0 }),
                 )
-            },
-        ) else {
+            })
+            .ok()
+        else {
             continue;
         };
         let read = commands

@@ -5,7 +5,7 @@ use bevy_ecs::prelude::With;
 use dioxus::prelude::*;
 use vmux_ecs::{PagePresented, UiSurface};
 use vmux_tui_dom::prelude::*;
-use vmux_tui_dom::{CellGrid, CellGridOps, CellGridSvg, TerminalOptions, TuiSession};
+use vmux_tui_dom::{CellGrid, CellGridSvg, GridLayout, TerminalOptions, TuiSession};
 
 fn main() {
     let headless = std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some();
@@ -39,7 +39,7 @@ fn main() {
                 })
             );
         } else {
-            println!("{}", CellGridOps(grid).plain_text());
+            println!("{}", GridLayout::for_grid(grid).plain_text(grid));
         }
     } else {
         let _ = TuiRunner::new(TerminalOptions::default()).run(app);

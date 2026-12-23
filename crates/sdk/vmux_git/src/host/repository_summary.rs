@@ -159,8 +159,9 @@ fn start(
             }
         }
         let path = root.0.clone();
-        if let Some(task) = crate::GitRuntimeOps(&runtime)
-            .spawn_background(wake.clone(), move || RepositorySummary::read(path))
+        if let Ok(task) = runtime
+            .background
+            .try_spawn(wake.clone(), move || RepositorySummary::read(path))
         {
             commands
                 .entity(entity)
@@ -179,8 +180,9 @@ fn start(
             SummaryRoot(root),
             state,
         ));
-        if let Some(task) = crate::GitRuntimeOps(&runtime)
-            .spawn_background(wake.clone(), move || RepositorySummary::read(path))
+        if let Ok(task) = runtime
+            .background
+            .try_spawn(wake.clone(), move || RepositorySummary::read(path))
         {
             entity.insert(SummaryTask(task));
         }
@@ -316,7 +318,7 @@ mod tests {
                     .0
                     .world()
                     .get::<vmux_ecs::UiState<RepositorySummaryUiState>>(owner)
-                    .and_then(|state| vmux_ecs::UiStateOps(state).current())
+                    .and_then(|state| state.retained.as_ref())
                     && let Some(result) = state.repositories.first()
                     && !result.loading
                 {
@@ -391,7 +393,7 @@ mod tests {
             .0
             .world()
             .get::<vmux_ecs::UiState<RepositorySummaryUiState>>(first)
-            .and_then(|state| vmux_ecs::UiStateOps(state).current())
+            .and_then(|state| state.retained.as_ref())
             .unwrap();
         assert!(!retained.repositories[0].loading);
         assert_eq!(

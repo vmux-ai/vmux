@@ -104,17 +104,21 @@ impl TabWorktreeReady {
     }
 }
 
-pub struct TabWorktreeReadyOps<'a>(pub &'a TabWorktreeReady);
+pub struct TabWorktreeCurrent(pub bool);
 
-impl TabWorktreeReadyOps<'_> {
-    pub fn is_current(&self, tab: &Tab, workspace: &TabWorkspace, metadata: &TabWorktree) -> bool {
-        tab.startup_dir.as_deref() == Some(self.0.startup_dir.as_str())
-            && workspace.project_dir == self.0.project_dir
-            && metadata == &self.0.metadata
-            && CheckoutFingerprint::read(&self.0.checkout).as_ref()
-                == Some(&self.0.checkout_fingerprint)
-            && PathFingerprint::read(Path::new(&self.0.startup_dir)).as_ref()
-                == Some(&self.0.execution_fingerprint)
+impl From<(&TabWorktreeReady, &Tab, &TabWorkspace, &TabWorktree)> for TabWorktreeCurrent {
+    fn from(
+        (ready, tab, workspace, metadata): (&TabWorktreeReady, &Tab, &TabWorkspace, &TabWorktree),
+    ) -> Self {
+        Self(
+            tab.startup_dir.as_deref() == Some(ready.startup_dir.as_str())
+                && workspace.project_dir == ready.project_dir
+                && metadata == &ready.metadata
+                && CheckoutFingerprint::read(&ready.checkout).as_ref()
+                    == Some(&ready.checkout_fingerprint)
+                && PathFingerprint::read(Path::new(&ready.startup_dir)).as_ref()
+                    == Some(&ready.execution_fingerprint),
+        )
     }
 }
 
@@ -130,12 +134,10 @@ pub struct PageOpenWaitForWorktree {
 pub struct TabDirectoryRebindSet;
 
 #[derive(Component)]
-pub struct WorktreeName(pub(crate) String);
+pub struct WorktreeName(pub String);
 
-pub struct WorktreeNameOps<'a>(#[allow(dead_code)] pub &'a WorktreeName);
-
-impl WorktreeNameOps<'_> {
-    pub(crate) fn sanitize(name: &str) -> String {
+impl WorktreeName {
+    pub fn sanitized(name: &str) -> Self {
         let mut slug = String::new();
         let mut previous_dash = false;
         for character in name.trim().chars() {
@@ -148,22 +150,15 @@ impl WorktreeNameOps<'_> {
             }
         }
         let slug = slug.trim_matches('-').to_string();
-        if slug.is_empty() {
+        Self(if slug.is_empty() {
             "task".to_string()
         } else {
             slug
-        }
+        })
     }
 
-    pub fn is_generated(name: &str) -> bool {
-        name.is_empty()
-            || name.strip_prefix("Tab ").is_some_and(|suffix| {
-                !suffix.is_empty() && suffix.chars().all(|character| character.is_ascii_digit())
-            })
-    }
-
-    pub fn hint(tab_name: &str, project_dir: &Path) -> String {
-        if Self::is_generated(tab_name) {
+    pub fn hint(tab_name: &str, project_dir: &Path) -> Self {
+        Self(if GeneratedTabName::from(tab_name).0 {
             project_dir
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -172,6 +167,19 @@ impl WorktreeNameOps<'_> {
                 .to_string()
         } else {
             tab_name.to_string()
-        }
+        })
+    }
+}
+
+pub struct GeneratedTabName(pub bool);
+
+impl From<&str> for GeneratedTabName {
+    fn from(name: &str) -> Self {
+        Self(
+            name.is_empty()
+                || name.strip_prefix("Tab ").is_some_and(|suffix| {
+                    !suffix.is_empty() && suffix.chars().all(|character| character.is_ascii_digit())
+                }),
+        )
     }
 }

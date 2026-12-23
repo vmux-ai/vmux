@@ -42,7 +42,7 @@ fn start_watch(world: &mut World) {
     if world.contains_non_send::<VaultWatch>() {
         return;
     }
-    let wake = vmux_ecs::JobWakeOps::optional_waker(world.get_resource::<JobWake>());
+    let wake = (world.get_resource::<JobWake>()).map(|wake: &JobWake| wake.0.clone());
     world.insert_non_send(VaultWatch::new(wake));
 }
 
@@ -196,7 +196,7 @@ fn start_scan(
             vmux_ecs::OperationTargetRevision(namespace_generation.value),
         ))
         .id();
-    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
     let Some((keys, ingress)) = ports.open(namespace, namespace_generation.value, entity, wake)
     else {
         return;
@@ -254,7 +254,7 @@ fn launch_scan(
         let generation = request.generation;
         let load_repositories = request.load_repositories;
         let previous = request.previous.clone();
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = IoTaskPool::get().spawn(async move {
             let result = VaultSnapshot::scan(&storage, &keys, load_repositories, previous);
             if let Some(wake) = wake {
@@ -289,7 +289,9 @@ fn drain_scan(
             continue;
         };
         commands.entity(entity).despawn();
-        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+        if let Some(wake) = wake.as_deref() {
+            wake.0.wake_by_ref();
+        }
         let Ok((mut state, mut auto_sync, namespace_generation)) =
             registries.get_mut(target.entity())
         else {
@@ -428,7 +430,12 @@ fn queue_auto_sync(
     commands.spawn((
         PendingVaultOperation,
         VaultOperationContext {
-            operation_id: vmux_ecs::SequenceCounterMut(&mut sequence).next(),
+            operation_id: {
+                let c = &mut sequence;
+                let value = c.next;
+                c.next = c.next.saturating_add(1);
+                value
+            },
             webview: None,
             kind: VaultOperationKind::Sync,
         },

@@ -243,8 +243,10 @@ fn start(
         let operation = pending.operation.clone();
         let destination = PathBuf::from(vmux_path::PathIdentity::lexical(operation.destination()));
         let queued_operation = operation.clone();
-        let Some(task) =
-            crate::GitRuntimeOps(&runtime).spawn_operation(wake.clone(), move || operation.run())
+        let Some(task) = runtime
+            .operations
+            .try_spawn(wake.clone(), move || operation.run())
+            .ok()
         else {
             break;
         };

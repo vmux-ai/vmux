@@ -4,7 +4,6 @@ use bevy::ecs::prelude::{
     Query, Remove, Res, SystemSet, With, World,
 };
 use bevy::ecs::schedule::ApplyDeferred;
-use bevy_cef::core::prelude::CefEmbeddedHost;
 use bevy_cef::prelude::{
     BinHostEmitEvent, BinIpcBlocked, BinIpcEpoch, BinIpcEventRawBuffer, BinIpcNavigationRevision,
     BinIpcSurfaceGeneration, Browsers, UiEventSystems,
@@ -14,7 +13,7 @@ use vmux_api::BinEvent;
 use vmux_api::address::PageAddressRequest;
 #[cfg(test)]
 use vmux_ecs::UiIpcPlugin;
-use vmux_ecs::page::{PageActivated, PageManifest};
+use vmux_ecs::page::PageActivated;
 use vmux_ecs::{
     UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin, UiIpcGeneration,
     UiIpcNavigationRevision, UiIpcReady, UiIpcSet, UiPageActivated, UiReceiveRaw, UiStateEmitSet,
@@ -25,15 +24,6 @@ use vmux_ecs::{
 pub(crate) struct CefUiSyncSet;
 
 pub(crate) struct CefUiBridgePlugin;
-
-impl CefUiBridgePlugin {
-    pub fn embedded_host(manifest: &PageManifest) -> CefEmbeddedHost {
-        CefEmbeddedHost {
-            host: manifest.asset_host.to_string(),
-            default_document: vmux_ecs::page::PageManifestOps(manifest).default_document(),
-        }
-    }
-}
 
 impl Plugin for CefUiBridgePlugin {
     fn build(&self, app: &mut App) {
@@ -129,10 +119,7 @@ fn forward_emit(
     if !browsers.can_emit_to(&target) {
         return;
     }
-    let bin_event = match (
-        vmux_ecs::UiEmitEventOps(event).typed_payload(),
-        vmux_ecs::UiEmitEventOps(event).typed_encoder(),
-    ) {
+    let bin_event = match (event.payload.typed(), event.payload.encoder()) {
         (Some(typed), Some(encode)) => BinHostEmitEvent::from_typed(
             target,
             event.id,
@@ -145,7 +132,7 @@ fn forward_emit(
             target,
             event.id,
             event.permission,
-            std::sync::Arc::clone(vmux_ecs::UiEmitEventOps(event).payload()),
+            std::sync::Arc::clone(event.payload.bytes()),
             (event.generation, event.navigation_revision, event.ipc_epoch),
         ),
     };

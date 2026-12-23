@@ -12,8 +12,7 @@ use vmux_api::input::KeyModifiers;
 use vmux_browser::{WindowedPageFrames, WindowedPageFramesQuery};
 use vmux_ecs::time::Clock;
 use vmux_input::{
-    NativeWheelInput, PointerInbox, PointerInboxPort, PointerInput, WheelInbox, WheelInboxHandle,
-    WheelPhase,
+    NativeWheelInput, PointerInbox, PointerInboxPort, PointerInput, WheelInbox, WheelPhase,
 };
 
 use super::window_input::{WindowInputInbox, WindowInputInboxOps};
@@ -375,7 +374,7 @@ impl NativeEventInput for NSEvent {
             -self.scrollingDeltaX() as f32,
             -self.scrollingDeltaY() as f32,
         );
-        WheelInboxHandle(inbox).record(NativeWheelInput {
+        inbox.queue.record(NativeWheelInput {
             window: Some(window),
             position,
             delta,
@@ -399,7 +398,7 @@ pub(super) trait WheelInboxCancel {
 
 impl WheelInboxCancel for WheelInbox {
     fn cancel_history_scroll(&self, window: Option<Entity>) {
-        WheelInboxHandle(self).record(NativeWheelInput {
+        self.queue.record(NativeWheelInput {
             window,
             position: Vec2::ZERO,
             delta: Vec2::ZERO,

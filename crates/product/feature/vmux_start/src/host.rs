@@ -33,8 +33,7 @@ impl Plugin for StartPlugin {
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::StartPage::plugin());
         app.add_plugins(
-            vmux_ecs::page::PageManifestOps(&Self::manifest())
-                .plugin()
+            vmux_ecs::page::PageManifestPlugin::new(Self::manifest())
                 .hosted(vmux_ecs::page::HostedPage::page(Self::url(), "Start")),
         )
         .add_message::<InlineTransitionRequested>()
@@ -317,7 +316,7 @@ fn sync_pages(
             && !tab_context.changed(e, tab)
         {
             if let Some(cache) = repo_info.as_mut() {
-                vmux_git::RepoInfoCacheMut(cache.bypass_change_detection()).release(e);
+                cache.bypass_change_detection().store.release(e);
             }
             continue;
         }
@@ -325,14 +324,14 @@ fn sync_pages(
         let git_info = repo_info.as_mut().and_then(|cache| {
             let cache = cache.bypass_change_detection();
             if cwd.is_empty() {
-                vmux_git::RepoInfoCacheMut(cache).release(e);
+                cache.store.release(e);
                 return None;
             }
             if keyboard_target {
-                vmux_git::RepoInfoCacheMut(cache).observe_active(e, Path::new(&cwd))
+                cache.store.observe_active(e, Path::new(&cwd))
             } else {
-                vmux_git::RepoInfoCacheMut(cache).release(e);
-                vmux_git::RepoInfoCacheMut(cache).snapshot(Path::new(&cwd))
+                cache.store.release(e);
+                cache.store.snapshot(Path::new(&cwd))
             }
         });
         let git_changed = last_git.is_none_or(|projection| projection.0 != git_info);
@@ -499,8 +498,8 @@ fn begin_inline(
             .entity(request.webview)
             .try_insert(crate::StartInlineTransitionView);
     }
-    if changed {
-        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+    if changed && let Some(wake) = wake.as_deref() {
+        wake.0.wake_by_ref();
     }
 }
 
@@ -523,7 +522,7 @@ mod tests {
         trigger: On<UiStateWrite<CommandBarUiState>>,
         mut emitted: ResMut<EmittedIds>,
     ) {
-        let patch = vmux_ecs::UiStateWriteOps(trigger.event()).update();
+        let patch = &trigger.event().update;
         let entry = if patch.snapshot.is_some() {
             ("snapshot", 0)
         } else if let Some(effect) = &patch.focus {

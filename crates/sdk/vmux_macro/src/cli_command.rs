@@ -134,7 +134,6 @@ impl CommandFieldsBuilder<'_> {
                     inits.push(quote! { #ident: #expr });
                 }
                 Ok(quote! {
-                    let ops = ::vmux_ecs::cli::CliInvocationOps(invocation);
                     ::core::result::Result::Ok(Self {
                         #(#inits,)*
                     })
@@ -216,23 +215,21 @@ impl FieldArg {
 
     fn parse_expr(ty: &Type, arg_name: &LitStr) -> TokenStream {
         if Self::is_path_ident(ty, "bool") {
-            return quote! { ops.flag(#arg_name) };
+            return quote! { ::vmux_ecs::cli::CliFlag::from((invocation, #arg_name)).0 };
         }
+        let arg = quote! { ::vmux_ecs::cli::CliArgValue::from((invocation, #arg_name)).0 };
         if Self::is_path_ident(ty, "String") {
             return quote! {
-                ops.value(#arg_name)
-                    .map(::std::string::ToString::to_string)
+                #arg.map(::std::string::ToString::to_string)
                     .ok_or_else(|| ::std::format!("missing required argument: {}", #arg_name))?
             };
         }
         if let Some(inner) = Self::single_type_arg(ty, "Option") {
             if Self::is_path_ident(inner, "String") {
-                return quote! {
-                    ops.value(#arg_name).map(::std::string::ToString::to_string)
-                };
+                return quote! { #arg.map(::std::string::ToString::to_string) };
             }
             return quote! {
-                match ops.value(#arg_name) {
+                match #arg {
                     ::core::option::Option::Some(raw) => ::core::option::Option::Some(
                         raw.parse::<#inner>()
                             .map_err(|_| ::std::format!("invalid {} value: {raw}", #arg_name))?,
@@ -245,7 +242,8 @@ impl FieldArg {
             && Self::is_path_ident(inner, "String")
         {
             return quote! {
-                ops.values(#arg_name)
+                ::vmux_ecs::cli::CliArgValues::from((invocation, #arg_name))
+                    .0
                     .into_iter()
                     .map(::std::string::ToString::to_string)
                     .collect()
@@ -253,8 +251,7 @@ impl FieldArg {
         }
         quote! {
             {
-                let raw = ops
-                    .value(#arg_name)
+                let raw = #arg
                     .ok_or_else(|| ::std::format!("missing required argument: {}", #arg_name))?;
                 raw.parse::<#ty>()
                     .map_err(|_| ::std::format!("invalid {} value: {raw}", #arg_name))?
@@ -361,9 +358,9 @@ mod tests {
             .unwrap()
             .to_string();
         assert!(!named_out.contains("# [cli (arg = \"ref\")]"));
-        assert!(named_out.contains("ops . flag (\"submit\")"));
-        assert!(named_out.contains("ops . values (\"options\")"));
-        assert!(named_out.contains("ops . value (\"ref\")"));
+        assert!(named_out.contains("CliFlag :: from ((invocation , \"submit\")) . 0"));
+        assert!(named_out.contains("CliArgValues :: from ((invocation , \"options\")) . 0"));
+        assert!(named_out.contains("CliArgValue :: from ((invocation , \"ref\")) . 0"));
         assert!(named_out.contains("raw . parse :: < u64 >"));
     }
 

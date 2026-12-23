@@ -296,6 +296,7 @@ mod tests {
                 resume_rx.recv().unwrap();
                 done_tx.send(highlight.line(2)).unwrap();
             })
+            .ok()
             .unwrap();
         ready_rx
             .recv_timeout(std::time::Duration::from_secs(2))

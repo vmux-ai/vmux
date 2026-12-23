@@ -165,9 +165,7 @@ fn navigate(
                     continue;
                 }
             } else if let Some(claim) = browse.claim_browser_pane(*anchor) {
-                profile = vmux_layout::active_pane::ProfileIdOps(&claim.activation.profile)
-                    .agent_id()
-                    .map(str::to_string);
+                profile = claim.activation.profile.agent.clone();
                 pane = Some(claim.pane.to_bits().to_string());
                 new_stack = true;
                 activate.write(claim.activation);

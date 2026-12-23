@@ -195,7 +195,7 @@ fn begin_enable(
             continue;
         }
         let authorizations = authorizations.clone();
-        let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = IoTaskPool::get().spawn(async move {
             let result = PreparedPairing::prepare(&authorizations, Duration::from_secs(5))
                 .map_err(|error| error.to_string())
@@ -294,7 +294,9 @@ fn poll_enable(
                     .entity(operation.target)
                     .insert(registration)
                     .remove::<RemotePairingInfo>();
-                vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+                if let Some(wake) = wake.as_deref() {
+                    wake.0.wake_by_ref();
+                }
             }
             Err(error) => {
                 commands.entity(operation.target).remove::<(

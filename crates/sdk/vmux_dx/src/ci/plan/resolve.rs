@@ -62,7 +62,7 @@ struct HeadVersionSlot;
 
 fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, settings, mut sequence) in &mut requests {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.plan") {
+        if !(invocation.command == "dx.ci.plan") {
             continue;
         }
         let repository = match Arguments::text(&settings.0, "GITHUB_REPOSITORY") {
@@ -174,8 +174,11 @@ fn event(mut plans: Plans, mut io: Io, results: Results) {
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(context)
-                .git(&settings.0, &["show", "-s", "--format=%P", &plan.checkout]),
+            crate::ci::io::process::Capture::git(
+                &context.root,
+                &settings.0,
+                &["show", "-s", "--format=%P", &plan.checkout],
+            ),
             ParentSlot,
         );
         *phase = Phase::Parents;
@@ -220,7 +223,12 @@ fn parents(mut plans: Plans, mut io: Io, results: Results) {
             io.request(
                 entity,
                 &mut sequence,
-                crate::ci::ContextOps(context).process(&settings.0, "gh", &["api", &endpoint]),
+                crate::ci::io::process::Capture::process(
+                    &context.root,
+                    &settings.0,
+                    "gh",
+                    &["api", &endpoint],
+                ),
                 TipSlot,
             );
             *phase = Phase::Tip;
@@ -260,7 +268,8 @@ fn tip(mut plans: Plans, mut io: Io, results: Results) {
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(context).git(
+            crate::ci::io::process::Capture::git(
+                &context.root,
                 &settings.0,
                 &[
                     "fetch",
@@ -294,7 +303,8 @@ fn fetched(mut plans: Plans, mut io: Io, results: Results) {
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(context).git(
+            crate::ci::io::process::Capture::git(
+                &context.root,
                 &settings.0,
                 &[
                     "merge-base",
@@ -308,7 +318,8 @@ fn fetched(mut plans: Plans, mut io: Io, results: Results) {
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(context).git(
+            crate::ci::io::process::Capture::git(
+                &context.root,
                 &settings.0,
                 &["merge-base", "--is-ancestor", &plan.base, &plan.tip],
             ),
@@ -317,7 +328,8 @@ fn fetched(mut plans: Plans, mut io: Io, results: Results) {
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(context).git(
+            crate::ci::io::process::Capture::git(
+                &context.root,
                 &settings.0,
                 &[
                     "rev-parse",
@@ -384,7 +396,8 @@ fn probe(mut plans: Plans, mut io: Io, results: Results) {
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(context).git(
+            crate::ci::io::process::Capture::git(
+                &context.root,
                 &settings.0,
                 &["merge-tree", "--write-tree", &plan.base, &plan.head],
             ),
@@ -393,7 +406,8 @@ fn probe(mut plans: Plans, mut io: Io, results: Results) {
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(context).git(
+            crate::ci::io::process::Capture::git(
+                &context.root,
                 &settings.0,
                 &["rev-parse", &format!("{}^{{tree}}", plan.checkout)],
             ),
@@ -402,15 +416,21 @@ fn probe(mut plans: Plans, mut io: Io, results: Results) {
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(context)
-                .git(&settings.0, &["show", &format!("{}:Cargo.toml", plan.base)]),
+            crate::ci::io::process::Capture::git(
+                &context.root,
+                &settings.0,
+                &["show", &format!("{}:Cargo.toml", plan.base)],
+            ),
             BaseVersionSlot,
         );
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(context)
-                .git(&settings.0, &["show", &format!("{}:Cargo.toml", plan.head)]),
+            crate::ci::io::process::Capture::git(
+                &context.root,
+                &settings.0,
+                &["show", &format!("{}:Cargo.toml", plan.head)],
+            ),
             HeadVersionSlot,
         );
     }

@@ -7,7 +7,7 @@ use bevy_app::{App, Plugin, PreStartup, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use vmux_ecs::ProcessId;
-use vmux_ecs::cli::{CliInvocation, CliResult, CliWake, CliWakeOps};
+use vmux_ecs::cli::{CliInvocation, CliResult, CliWake};
 use vmux_feature::manifest::FeaturePlugin;
 
 use crate::disclosure::ToolDisclosureMode;
@@ -43,8 +43,8 @@ impl McpConfig {
         profile: Option<&str>,
         runtime: vmux_ecs::TokioRuntime,
     ) -> Result<Self, String> {
-        let anchor = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("anchor")
+        let anchor = vmux_ecs::cli::CliArgValue::from((invocation, "anchor"))
+            .0
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(|value| {
@@ -53,19 +53,19 @@ impl McpConfig {
                     .map_err(|error| format!("invalid --anchor process ID: {error}"))
             })
             .transpose()?;
-        let run_timeout_secs = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("run_timeout_secs")
+        let run_timeout_secs = vmux_ecs::cli::CliArgValue::from((invocation, "run_timeout_secs"))
+            .0
             .unwrap_or("50")
             .parse::<u64>()
             .map_err(|error| format!("invalid --run-timeout-secs: {error}"))?;
-        let cwd = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("cwd")
+        let cwd = vmux_ecs::cli::CliArgValue::from((invocation, "cwd"))
+            .0
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(std::path::PathBuf::from)
             .or_else(|| std::env::current_dir().ok());
-        let servers = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("servers")
+        let servers = vmux_ecs::cli::CliArgValue::from((invocation, "servers"))
+            .0
             .map(|raw| {
                 raw.split(',')
                     .map(str::trim)
@@ -73,7 +73,7 @@ impl McpConfig {
                     .map(str::to_string)
                     .collect::<Vec<_>>()
             });
-        let external_only = vmux_ecs::cli::CliInvocationOps(invocation).flag("external_only");
+        let external_only = vmux_ecs::cli::CliFlag::from((invocation, "external_only")).0;
         let gateway = crate::McpGatewayHandle::spawn_with_runtime(
             crate::McpGateway::for_current_profile(profile, cwd, servers),
             runtime,
@@ -81,11 +81,11 @@ impl McpConfig {
         Ok(Self {
             anchor,
             profile: profile.map(str::to_string),
-            acp_session: vmux_ecs::cli::CliInvocationOps(invocation).flag("acp_session"),
-            acp_terminals: vmux_ecs::cli::CliInvocationOps(invocation).flag("acp_terminals"),
+            acp_session: vmux_ecs::cli::CliFlag::from((invocation, "acp_session")).0,
+            acp_terminals: vmux_ecs::cli::CliFlag::from((invocation, "acp_terminals")).0,
             run_block_timeout: Duration::from_secs(run_timeout_secs),
-            shell: vmux_ecs::cli::CliInvocationOps(invocation)
-                .value("shell")
+            shell: vmux_ecs::cli::CliArgValue::from((invocation, "shell"))
+                .0
                 .unwrap_or_default()
                 .to_string(),
             external_only,
@@ -117,16 +117,16 @@ fn start_stdio(
         .map(|runtime| vmux_ecs::TokioRuntime::from_handle(runtime.0.clone()))
         .unwrap_or_else(|_| vmux_ecs::TokioRuntime::new());
     for (entity, invocation) in &invocations {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("mcp") {
+        if !(invocation.command == "mcp") {
             continue;
         }
-        let profile = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("profile")
+        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "profile"))
+            .0
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
         let disclosure_mode = ToolDisclosureMode::from_flag(
-            vmux_ecs::cli::CliInvocationOps(invocation).flag("full_tools"),
+            vmux_ecs::cli::CliFlag::from((invocation, "full_tools")).0,
         );
         let config =
             match McpConfig::from_invocation(invocation, profile.as_deref(), runtime.clone()) {
@@ -150,16 +150,16 @@ fn start_stdio(
                             if sender.send(Ok(Some(value))).is_err() {
                                 return;
                             }
-                            CliWakeOps(&wake).wake();
+                            wake.0.unpark();
                         }
                         Ok(None) => {
                             let _ = sender.send(Ok(None));
-                            CliWakeOps(&wake).wake();
+                            wake.0.unpark();
                             return;
                         }
                         Err(error) => {
                             let _ = sender.send(Err(error.to_string()));
-                            CliWakeOps(&wake).wake();
+                            wake.0.unpark();
                             return;
                         }
                     }
@@ -342,7 +342,7 @@ mod tests {
 
         let config = McpConfig::from_invocation(
             &invocation,
-            vmux_ecs::cli::CliInvocationOps(&invocation).value("profile"),
+            vmux_ecs::cli::CliArgValue::from((&invocation, "profile")).0,
             vmux_ecs::TokioRuntime::from_handle(runtime.handle().clone()),
         )
         .unwrap();

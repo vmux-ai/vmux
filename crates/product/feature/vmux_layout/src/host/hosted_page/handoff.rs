@@ -101,16 +101,14 @@ impl RollbackLookup<'_, '_> {
         handoff: &SurfaceHandoff,
         fallback: Option<&PageMetadata>,
     ) -> Option<(Entity, PageMetadata, Vec<Entity>)> {
-        if super::SurfaceHandoffOps(handoff).retain_visible() {
+        if handoff.retain_visible {
             return fallback
                 .cloned()
                 .map(|fallback| (entity, fallback, handoff.previous.clone()));
         }
         handoff.previous.iter().find_map(|previous| {
             let (_, previous_handoff, previous_parent) = self.handoffs.get(*previous).ok()?;
-            if previous_parent.parent() != stack
-                || !super::SurfaceHandoffOps(previous_handoff).retain_visible()
-            {
+            if previous_parent.parent() != stack || !previous_handoff.retain_visible {
                 return None;
             }
             let fallback = previous_handoff.fallback.clone()?;
@@ -291,7 +289,10 @@ impl HandoffCommit<'_, '_> {
                 )>();
             commands.queue_silenced(command::trigger(PageActivated::new(entity)));
             if self.histories.get(stack).is_ok_and(|history| {
-                !vmux_ecs::page::HostHistoryOps(history).showing(&pending.url, 0)
+                !history
+                    .entries
+                    .get(history.cursor)
+                    .is_some_and(|entry| entry.url == pending.url && entry.top_line == 0)
             }) {
                 self.history_observations.write(HostHistoryObserve {
                     webview: stack,
@@ -453,13 +454,12 @@ fn finish(
             .get(stack)
             .ok()
             .map(|(_, transition)| transition);
-        let handoff_ops = super::SurfaceHandoffOps(handoff);
         let slot_matches = transition.is_some_and(|transition| {
-            transition.incoming == entity && transition.request == handoff_ops.navigation()
+            transition.incoming == entity && transition.request == handoff.navigation
         });
-        let navigation_matches = navigations
-            .get(stack)
-            .is_ok_and(|navigation| handoff_ops.matches(navigation));
+        let navigation_matches = navigations.get(stack).is_ok_and(|navigation| {
+            vmux_ecs::PageNavigationOps(*navigation).matches(handoff.navigation)
+        });
         if slot_matches && !navigation_matches {
             continue;
         }

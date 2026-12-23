@@ -245,10 +245,12 @@ fn toggle_section(
         return;
     };
     let mut state = sections_of.under(target_pane);
-    if !vmux_layout::side_sheet::SideSheetSectionsExpandedMut(&mut state)
-        .set(&request.path, request.expanded)
-    {
-        return;
+    match request.path.as_str() {
+        "projects" => state.projects = request.expanded,
+        "bookmarks" => state.bookmarks = request.expanded,
+        "knowledge" => state.knowledge = request.expanded,
+        "tools" => state.tools = request.expanded,
+        _ => return,
     }
     if state == SideSheetSectionsExpanded::default() {
         commands.entity(space).remove::<SideSheetSectionsExpanded>();

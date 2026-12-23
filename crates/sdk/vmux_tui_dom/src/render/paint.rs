@@ -6,7 +6,7 @@ use vmux_flex::ComputedNode;
 
 use crate::dom::{TuiDomNode, TuiDomTree};
 use crate::elements::NodeKind;
-use crate::grid::{CellGrid, CellGridOps, CellRect, GridLayout, HitRegion, TextCells, TuiHitMap};
+use crate::grid::{CellGrid, CellRect, GridLayout, HitRegion, TextCells, TuiHitMap};
 use crate::style::{BorderStyle, CellStyle, Color, Overflow, TextWrap};
 
 use super::TuiNodeIndex;
@@ -141,11 +141,11 @@ struct BoxPainter(CellRect);
 
 impl BoxPainter {
     fn dim_backdrop(self, grid: &mut CellGrid) {
-        let bounds = CellGridOps(grid).bounds();
+        let bounds = CellRect::from(&*grid);
         let layout = GridLayout::for_grid(grid);
         for row in 0..bounds.height {
             for col in 0..bounds.width {
-                if let Some(cell) = CellGridOps(grid).cell(col, row).cloned()
+                if let Some(cell) = layout.cell(grid, col, row).cloned()
                     && !cell.continuation
                 {
                     let mut dimmed = cell.style;
@@ -157,7 +157,7 @@ impl BoxPainter {
     }
 
     fn fill_rect(self, grid: &mut CellGrid, rect: CellRect, style: CellStyle) {
-        let area = rect.intersect(self.0).intersect(CellGridOps(grid).bounds());
+        let area = rect.intersect(self.0).intersect(CellRect::from(&*grid));
         for row in area.y..area.bottom() {
             for col in area.x..area.right() {
                 GridLayout::for_grid(grid).write_cell(grid, col, row, " ", 1, style);
@@ -185,7 +185,7 @@ impl BoxPainter {
             bg,
             ..CellStyle::default()
         };
-        let clip = self.0.intersect(CellGridOps(grid).bounds());
+        let clip = self.0.intersect(CellRect::from(&*grid));
         if clip.is_empty() {
             return;
         }
@@ -251,7 +251,7 @@ impl TextPainter {
         let (left, top, right, bottom) = bounds;
         let visible = CellRect::from_signed_bounds(left, top, right, bottom)
             .intersect(self.0)
-            .intersect(CellGridOps(grid).bounds());
+            .intersect(CellRect::from(&*grid));
         if visible.is_empty() {
             return;
         }
@@ -304,7 +304,7 @@ impl TextPainter {
 
     fn paint_matrix_rain(self, rect: CellRect, style: CellStyle, tick: u64, grid: &mut CellGrid) {
         const GLYPHS: [&str; 8] = ["⠁", "⠃", "⠇", "⡇", "⣇", "⣧", "⣷", "⣿"];
-        let area = rect.intersect(self.0).intersect(CellGridOps(grid).bounds());
+        let area = rect.intersect(self.0).intersect(CellRect::from(&*grid));
         for row in area.y..area.bottom() {
             for col in area.x..area.right() {
                 let phase = (u64::from(col) * 7 + u64::from(row) * 3 + tick) % 16;

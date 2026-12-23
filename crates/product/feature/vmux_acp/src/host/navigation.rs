@@ -203,7 +203,7 @@ impl TabWorkspacePrep<'_, '_> {
         if let Some(metadata) = metadata {
             tab_commands.remove::<vmux_space::RepositoryNeedsWorktree>();
             if ready.is_some_and(|r| {
-                vmux_layout::worktree::TabWorktreeReadyOps(r).is_current(&tab, &workspace, metadata)
+                vmux_layout::worktree::TabWorktreeCurrent::from((r, &*tab, &workspace, metadata)).0
             }) {
                 tab_commands.remove::<TabWorktreeUnavailable>();
                 return;
@@ -237,20 +237,24 @@ fn start_workspace_checks(
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, request) in &requests {
         let worker_request = request.clone();
-        let Some(task) = vmux_git::GitRuntimeOps(&runtime).spawn(wake.clone(), move || {
-            let linked = worker_request
-                .startup_dir
-                .as_deref()
-                .map(Path::new)
-                .and_then(|path| path.canonicalize().ok())
-                .as_deref()
-                .is_some_and(vmux_git::worktree::CheckoutInfo::is_linked);
-            !linked
-                && vmux_git::worktree::CheckoutInfo::try_from(Path::new(
-                    &worker_request.project_dir,
-                ))
-                .is_ok()
-        }) else {
+        let Some(task) = runtime
+            .interactive
+            .try_spawn(wake.clone(), move || {
+                let linked = worker_request
+                    .startup_dir
+                    .as_deref()
+                    .map(Path::new)
+                    .and_then(|path| path.canonicalize().ok())
+                    .as_deref()
+                    .is_some_and(vmux_git::worktree::CheckoutInfo::is_linked);
+                !linked
+                    && vmux_git::worktree::CheckoutInfo::try_from(Path::new(
+                        &worker_request.project_dir,
+                    ))
+                    .is_ok()
+            })
+            .ok()
+        else {
             break;
         };
         commands.entity(entity).insert(WorkspaceCheckTask(task));

@@ -21,56 +21,59 @@ pub struct PageManifest {
     pub placement: PagePlacement,
 }
 
-#[derive(Clone, Copy)]
-pub struct PageManifestOps<'a>(pub &'a PageManifest);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PageRouteSpecificity(pub Option<(bool, usize)>);
 
-impl PageManifestOps<'_> {
-    pub const fn plugin(self) -> PageManifestPlugin {
-        PageManifestPlugin {
-            manifest: *self.0,
-            hosted: None,
-            route: None,
-            alias: None,
-        }
-    }
-
-    pub fn answers_for(self, url: &str) -> bool {
-        vmux_api::RoutePattern::new(self.0.url, self.0.owns_subtree)
-            .specificity(url)
-            .is_some()
-    }
-
-    pub fn routes(self, url: &str) -> bool {
-        self.route_specificity(url).is_some()
-    }
-
-    pub fn route_specificity(self, url: &str) -> Option<(bool, usize)> {
+impl From<(&PageManifest, &str)> for PageRouteSpecificity {
+    fn from((manifest, url): (&PageManifest, &str)) -> Self {
         let primary =
-            vmux_api::RoutePattern::new(self.0.route, self.0.owns_subtree).specificity(url);
+            vmux_api::RoutePattern::new(manifest.route, manifest.owns_subtree).specificity(url);
         let secondary =
-            vmux_api::RoutePattern::new(self.0.url, self.0.owns_subtree).specificity(url);
-        primary.max(secondary)
+            vmux_api::RoutePattern::new(manifest.url, manifest.owns_subtree).specificity(url);
+        Self(primary.max(secondary))
     }
+}
 
-    pub fn metadata_for(self, url: impl Into<String>) -> crate::PageMetadata {
-        crate::PageMetadata {
-            title: self.0.title.to_string(),
-            url: url.into(),
-            icon: self
-                .0
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageManifestMetadata(pub crate::PageMetadata);
+
+impl From<(&PageManifest, &str)> for PageManifestMetadata {
+    fn from((manifest, url): (&PageManifest, &str)) -> Self {
+        Self(crate::PageMetadata {
+            title: manifest.title.to_string(),
+            url: url.to_string(),
+            icon: manifest
                 .icon
                 .map(vmux_api::PageIcon::Builtin)
                 .unwrap_or_default(),
             bg_color: None,
-        }
+        })
     }
+}
 
-    pub fn default_document(self) -> String {
-        PageAssets::default_document(self.0.asset_host, "index.html")
+impl From<(&PageManifest, String)> for PageManifestMetadata {
+    fn from((manifest, url): (&PageManifest, String)) -> Self {
+        Self(crate::PageMetadata {
+            title: manifest.title.to_string(),
+            url,
+            icon: manifest
+                .icon
+                .map(vmux_api::PageIcon::Builtin)
+                .unwrap_or_default(),
+            bg_color: None,
+        })
     }
+}
 
-    pub fn url(self) -> String {
-        vmux_api::VmuxRoute::canonical(self.0.url).unwrap_or_else(|| self.0.url.to_string())
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageManifestDocument(pub String);
+
+impl From<&PageManifest> for PageManifestDocument {
+    fn from(manifest: &PageManifest) -> Self {
+        Self(PageAssets::default_document(
+            manifest.asset_host,
+            "index.html",
+        ))
     }
 }
 
@@ -154,15 +157,15 @@ impl PagePlacementCatalog<'_, '_> {
     pub fn registered(&self, url: &str) -> bool {
         self.pages
             .iter()
-            .any(|page| crate::page::PageManifestOps(page).routes(url))
+            .any(|page| PageRouteSpecificity::from((page, url)).0.is_some())
     }
 
     pub fn resolve(&self, url: &str) -> PagePlacement {
         self.pages
             .iter()
             .filter_map(|page| {
-                crate::page::PageManifestOps(page)
-                    .route_specificity(url)
+                PageRouteSpecificity::from((page, url))
+                    .0
                     .map(|spec| (spec, page))
             })
             .max_by_key(|(spec, _)| *spec)
@@ -189,8 +192,8 @@ impl PagePlacementCatalog<'_, '_> {
         self.pages
             .iter()
             .filter_map(|page| {
-                crate::page::PageManifestOps(page)
-                    .route_specificity(url)
+                PageRouteSpecificity::from((page, url))
+                    .0
                     .map(|spec| (spec, page))
             })
             .max_by_key(|(spec, _)| *spec)
@@ -209,14 +212,14 @@ impl PageMetadataCatalog<'_, '_> {
             .pages
             .iter()
             .filter_map(|page| {
-                crate::page::PageManifestOps(page)
-                    .route_specificity(url)
+                PageRouteSpecificity::from((page, url))
+                    .0
                     .map(|spec| (spec, page))
             })
             .max_by_key(|(spec, _)| *spec)
             .map(|(_, page)| page);
         match manifest {
-            Some(manifest) => crate::page::PageManifestOps(manifest).metadata_for(url),
+            Some(manifest) => PageManifestMetadata::from((manifest, url)).0,
             None => crate::PageMetadata {
                 title: fallback_title.to_string(),
                 url: url.to_string(),
@@ -308,35 +311,32 @@ impl PrewarmPage {
     }
 }
 
-pub struct PrewarmPageOps<'a>(pub &'a PrewarmPage);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrewarmMatch(pub bool);
 
-impl PrewarmPageOps<'_> {
-    pub fn answers_for(&self, url: &str) -> bool {
-        if self.0.scope == PrewarmScope::Renderer {
-            return false;
+impl From<(&PrewarmPage, &str)> for PrewarmMatch {
+    fn from((page, url): (&PrewarmPage, &str)) -> Self {
+        if page.scope == PrewarmScope::Renderer {
+            return Self(false);
         }
-        if self.0.url == url {
-            return true;
+        if page.url == url {
+            return Self(true);
         }
-        if self.0.scope != PrewarmScope::Host {
-            return false;
+        if page.scope != PrewarmScope::Host {
+            return Self(false);
         }
-        let Some(host) = self.0.host else {
-            return false;
+        let Some(host) = page.host else {
+            return Self(false);
         };
         let Some((scheme, rest)) = url.split_once("://") else {
-            return false;
+            return Self(false);
         };
         let candidate = if scheme.eq_ignore_ascii_case("vmux") {
             rest.split(['/', '?', '#']).next().unwrap_or_default()
         } else {
             scheme
         };
-        candidate.eq_ignore_ascii_case(host)
-    }
-
-    pub fn reuses(&self, url: &str) -> bool {
-        self.answers_for(url)
+        Self(candidate.eq_ignore_ascii_case(host))
     }
 }
 
@@ -365,19 +365,6 @@ impl HostedPage {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct HostedPageOps<'a>(pub &'a HostedPage);
-
-impl HostedPageOps<'_> {
-    pub fn answers_for(self, url: &str) -> bool {
-        vmux_api::RoutePattern::new(self.0.url, self.0.owns_subtree).matches(url)
-    }
-
-    pub fn specificity(self, url: &str) -> Option<(bool, usize)> {
-        vmux_api::RoutePattern::new(self.0.url, self.0.owns_subtree).specificity(url)
-    }
-}
-
 pub struct PageManifestPlugin {
     manifest: PageManifest,
     hosted: Option<HostedPage>,
@@ -386,6 +373,15 @@ pub struct PageManifestPlugin {
 }
 
 impl PageManifestPlugin {
+    pub const fn new(manifest: PageManifest) -> Self {
+        Self {
+            manifest,
+            hosted: None,
+            route: None,
+            alias: None,
+        }
+    }
+
     pub const fn hosted(mut self, hosted: HostedPage) -> Self {
         self.manifest.owns_subtree = self.manifest.owns_subtree || hosted.owns_subtree;
         self.hosted = Some(hosted);

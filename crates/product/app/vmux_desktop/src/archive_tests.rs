@@ -42,10 +42,9 @@ impl ArchiveEditorFixture {
                 vmux_job::BlockingPool::new("archive-long", 0, 0),
                 vmux_job::BlockingPool::new("archive-process", 0, 0),
             ))
-            .add_plugins(
-                vmux_ecs::page::PageManifestOps(&vmux_layout::LayoutRuntimePlugin::manifest())
-                    .plugin(),
-            )
+            .add_plugins(vmux_ecs::page::PageManifestPlugin::new(
+                vmux_layout::LayoutRuntimePlugin::manifest(),
+            ))
             .add_plugins(vmux_layout::tool::LayoutToolPlugin)
             .add_plugins((vmux_ecs::time::TimePlugin, vmux_ecs::OperationPlugin))
             .add_plugins(vmux_app::project::ProjectPlugin)
@@ -214,8 +213,12 @@ impl ArchiveEditorFixture {
     }
 
     fn text(&self, view: Entity) -> Option<String> {
-        let state =
-            vmux_ecs::UiStateOps(self.app.world().get::<UiState<FileUiState>>(view)?).current()?;
+        let state = self
+            .app
+            .world()
+            .get::<UiState<FileUiState>>(view)?
+            .retained
+            .as_ref()?;
         let content = state.viewport.content.as_ref()?;
         let mut text = String::new();
         for line in &content.lines {
@@ -345,14 +348,13 @@ fn archive_reopen_preserves_unsaved_text_selection_and_undo() {
     fixture.edit(view);
     let edited = fixture.text(view).unwrap();
     assert!(edited.starts_with("original\noriginal\n"));
-    let selection = vmux_ecs::UiStateOps(
-        fixture
-            .app
-            .world()
-            .get::<UiState<FileUiState>>(view)
-            .unwrap(),
-    )
-    .current()
+    let selection = (fixture
+        .app
+        .world()
+        .get::<UiState<FileUiState>>(view)
+        .unwrap())
+    .retained
+    .as_ref()
     .unwrap()
     .viewport
     .cursor
@@ -367,14 +369,13 @@ fn archive_reopen_preserves_unsaved_text_selection_and_undo() {
     let reopened = fixture.ready();
     assert!(fixture.app.world().get_entity(archive).is_err());
     assert_eq!(fixture.text(reopened).unwrap(), edited);
-    let restored = vmux_ecs::UiStateOps(
-        fixture
-            .app
-            .world()
-            .get::<UiState<FileUiState>>(reopened)
-            .unwrap(),
-    )
-    .current()
+    let restored = (fixture
+        .app
+        .world()
+        .get::<UiState<FileUiState>>(reopened)
+        .unwrap())
+    .retained
+    .as_ref()
     .unwrap();
     assert_eq!(
         restored.viewport.cursor.as_ref().unwrap().source_selections,

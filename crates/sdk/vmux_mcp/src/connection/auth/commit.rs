@@ -171,7 +171,9 @@ fn rollback(
                 commands
                     .entity(entity)
                     .insert(PhaseState(Phase::CredentialRollback));
-                vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+                if let Some(wake) = wake.as_deref() {
+                    wake.0.wake_by_ref();
+                }
             } else {
                 let prior = original
                     .0

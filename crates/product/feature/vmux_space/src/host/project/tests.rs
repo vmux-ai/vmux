@@ -931,11 +931,16 @@ fn pending_repo_root_links_to_space_and_clears_when_space_despawns() {
         .spawn((Space, SpaceId("other".to_string())))
         .id();
     let (tx, rx) = std::sync::mpsc::channel::<()>();
-    let task = vmux_git::GitRuntimeOps(fixture.app.world().resource::<vmux_git::GitRuntime>())
-        .spawn(None, move || {
+    let task = fixture
+        .app
+        .world()
+        .resource::<vmux_git::GitRuntime>()
+        .interactive
+        .try_spawn(None, move || {
             let _ = rx.recv();
             None
         })
+        .ok()
         .unwrap();
     fixture.app.world_mut().entity_mut(fixture.tab).insert((
         PendingRepoRoot {

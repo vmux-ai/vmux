@@ -1,8 +1,8 @@
 use crate::Settings;
 use crate::ci::io::cache::{RestoreFiles, StageFiles};
 use crate::ci::io::fs::{
-    DirectoryProbe, Location, OptionalRead, Print, ProbeRead, Publish, ReadFile, RemoveDirectory,
-    RemoveFile, RemoveLink, SetTimes, SourceFacts,
+    DirectoryProbe, OptionalRead, Print, ProbeRead, Publish, ReadFile, RemoveDirectory, RemoveFile,
+    RemoveLink, SetTimes, SourceFacts,
 };
 use crate::ci::io::process::{Capture, ProbeCapture};
 use crate::environment::Environment;
@@ -117,39 +117,6 @@ struct Root;
 #[derive(Component, Clone)]
 struct Context {
     root: PathBuf,
-}
-
-#[derive(Clone, Copy)]
-struct ContextOps<'a>(&'a Context);
-
-impl ContextOps<'_> {
-    fn location(self, path: impl Into<PathBuf>) -> Location {
-        Location {
-            root: self.0.root.clone(),
-            relative: path.into(),
-        }
-    }
-    fn git(self, environment: &Environment, arguments: &[&str]) -> Capture {
-        let mut environment = environment.clone();
-        for key in vmux_job::process::GIT_ISOLATED_ENV_VARS {
-            environment.remove(key);
-        }
-        environment.set("GIT_TERMINAL_PROMPT", "0");
-        self.process(&environment, "git", arguments)
-    }
-    fn process(self, environment: &Environment, program: &str, arguments: &[&str]) -> Capture {
-        let mut values = Vec::new();
-        for argument in arguments {
-            values.push(OsString::from(argument));
-        }
-        Capture {
-            root: self.0.root.clone(),
-            environment: environment.clone(),
-            program: program.into(),
-            arguments: values,
-            input: None,
-        }
-    }
 }
 #[derive(Component, Default)]
 struct Sequence(u32);
@@ -307,8 +274,8 @@ fn admit(invocations: AdmitInvocations<'_, '_>, input: Res<Input>, mut commands:
                 .insert(CliResult(Err("Unknown CI operation".into())));
             continue;
         }
-        let root = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value_os("root")
+        let root = vmux_ecs::cli::CliArgOsValue::from((invocation, "root"))
+            .0
             .map(PathBuf::from)
             .unwrap_or_else(|| input.root.clone());
         commands.entity(entity).insert((

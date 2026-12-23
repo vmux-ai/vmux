@@ -12,7 +12,7 @@ use vmux_api::annotation::{
     AnnotationHoverTarget, AnnotationItem, AnnotationStatus, AnnotationTool, AnnotationUiState,
     StoredSpaceAnnotations,
 };
-use vmux_ecs::{PageMetadata, UiState, UiStateEmitSet, UiStateOps, UiStateWrite};
+use vmux_ecs::{PageMetadata, UiState, UiStateEmitSet, UiStateWrite};
 
 use super::AnnotationSet;
 pub use vmux_ecs::overlay::ActiveAnnotationSpace;
@@ -361,8 +361,7 @@ fn project_ui_state(
             continue;
         }
         if existing.is_none_or(|current| {
-            UiStateOps(current).current().is_none()
-                && UiStateOps(current).pending_updates().is_empty()
+            current.retained.as_ref().is_none() && current.updates.as_slice().is_empty()
         }) {
             needs_init = true;
         }
@@ -397,8 +396,8 @@ fn project_ui_state(
     };
     for (entity, existing) in active_targets {
         if existing.is_some_and(|current| {
-            UiStateOps(current).current() == Some(&snapshot)
-                || UiStateOps(current).pending_updates().last() == Some(&snapshot)
+            current.retained.as_ref() == Some(&snapshot)
+                || current.updates.as_slice().last() == Some(&snapshot)
         }) {
             continue;
         }
@@ -608,9 +607,10 @@ mod tests {
             .world()
             .get::<UiState<AnnotationUiState>>(git_page)
             .and_then(|state| {
-                UiStateOps(state)
-                    .current()
-                    .or_else(|| UiStateOps(state).pending_updates().last())
+                state
+                    .retained
+                    .as_ref()
+                    .or_else(|| state.updates.as_slice().last())
             })
             .expect("git:// page should receive AnnotationUiState projection");
         assert_eq!(projected.open_count, 1);

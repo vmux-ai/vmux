@@ -157,7 +157,7 @@ fn run_start_binary(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>,
         let Ok(config) = crate::project_config::DxProjectConfig::load(&checkout.root) else {
             continue;
         };
-        if crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle() {
+        if config.targets.uses_macos_app_bundle() {
             continue;
         }
         let mut previous = None;
@@ -167,8 +167,8 @@ fn run_start_binary(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>,
                 entity,
                 &mut previous,
                 InspectPath(
-                    crate::repository::CheckoutOps(checkout)
-                        .directory("debug")
+                    crate::repository::CheckoutDirectory::from((checkout, "debug"))
+                        .0
                         .join(".vmux-dev-ready"),
                 ),
                 PathSlot,
@@ -190,9 +190,9 @@ fn run_start_binary(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>,
                 true,
             );
         } else {
-            let target = crate::repository::CheckoutOps(checkout)
-                .directory("release")
-                .join(crate::project_config::DxProjectConfigOps(&config).desktop_bin());
+            let target = crate::repository::CheckoutDirectory::from((checkout, "release"))
+                .0
+                .join(config.targets.desktop_bin(&config.project.name));
             io.request(
                 &mut sequence,
                 entity,
@@ -245,7 +245,9 @@ fn run_start(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>, mut io
                     &mut sequence,
                     entity,
                     &mut previous,
-                    InspectPath(crate::repository::CheckoutOps(checkout).directory("release")),
+                    InspectPath(
+                        crate::repository::CheckoutDirectory::from((checkout, "release")).0,
+                    ),
                     DirectorySlot,
                     false,
                 );
@@ -259,8 +261,8 @@ fn run_start(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>, mut io
                 );
             }
             "dev" => {
-                let ready = crate::repository::CheckoutOps(checkout)
-                    .directory("debug")
+                let ready = crate::repository::CheckoutDirectory::from((checkout, "debug"))
+                    .0
                     .join(".vmux-dev-ready");
                 io.request(
                     &mut sequence,
@@ -280,8 +282,8 @@ fn run_start(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>, mut io
                 );
             }
             _ => {
-                let target = crate::repository::CheckoutOps(checkout)
-                    .directory("release")
+                let target = crate::repository::CheckoutDirectory::from((checkout, "release"))
+                    .0
                     .join(format!("{}.app", product.value("VMUX_HOST_NAME")));
                 io.request(
                     &mut sequence,
@@ -328,7 +330,7 @@ fn inspect_local(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>, mu
                 continue;
             }
         };
-        if !crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle() {
+        if !config.targets.uses_macos_app_bundle() {
             match facts.get::<_, PathSlot>(entity) {
                 Some(PathMetadata(Some(metadata))) if metadata.is_file() => {
                     *phase = RunPhase::Execute;
@@ -369,7 +371,7 @@ fn inspect_local(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>, mu
             &mut sequence,
             entity,
             &mut previous,
-            ReadDirectory(crate::repository::CheckoutOps(checkout).directory("release")),
+            ReadDirectory(crate::repository::CheckoutDirectory::from((checkout, "release")).0),
             EntriesSlot,
             false,
         );

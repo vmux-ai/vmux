@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
-use vmux_ecs::page::{CloseItemRequest, CloseItemRequestOps};
+use vmux_ecs::page::CloseItemRequest;
 use vmux_ecs::{LastActivatedAt, LastActivatedAtOps};
 
 use crate::hosted_page::StackSurface;
@@ -305,7 +305,7 @@ fn close(
             commands.queue(move |world: &mut World| {
                 let request = CloseItemRequest::new(page);
                 world.trigger(request.clone());
-                if !CloseItemRequestOps(&request).handled() && !startup {
+                if !request.handled.load(std::sync::atomic::Ordering::Acquire) && !startup {
                     world.write_message(CloseStackRequest::by_user(active_stack));
                 }
             });

@@ -150,7 +150,10 @@ fn close_item(
     if state.open_editors.len() <= 1 {
         return;
     }
-    vmux_ecs::page::CloseItemRequestOps(request.event()).handle();
+    request
+        .event()
+        .handled
+        .store(true, std::sync::atomic::Ordering::Release);
     commands.trigger(UiEvent {
         page: entity,
         payload: ExplorerCloseEditor {
@@ -176,7 +179,10 @@ fn reopen_item(
         if state.open_editors.contains(&path) {
             continue;
         }
-        vmux_ecs::page::ReopenItemRequestOps(request.event()).handle();
+        request
+            .event()
+            .handled
+            .store(true, std::sync::atomic::Ordering::Release);
         commands.trigger(FileNavigateRequest::new(entity, path, 0));
         if let Some((_, closed_at)) = closed.0.last() {
             commands

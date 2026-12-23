@@ -131,8 +131,10 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
             entity,
             &mut sequence,
             ReadFile {
-                location: crate::ci::ContextOps(context)
-                    .location(format!(".vmux/source-cache-{partition}.json.inputs")),
+                location: crate::ci::io::fs::Location::new(
+                    &context.root,
+                    format!(".vmux/source-cache-{partition}.json.inputs"),
+                ),
                 limit: 8 * 1024 * 1024,
             },
             ConfigurationSlot,
@@ -170,9 +172,8 @@ fn load(
             io.fail(entity, "Cache staging identity differs from its partition");
             continue;
         }
-        if let Err(error) = crate::ci::ContextOps(context)
-            .location(&configuration.target)
-            .resolve()
+        if let Err(error) =
+            crate::ci::io::fs::Location::new(&context.root, &configuration.target).resolve()
         {
             io.fail(entity, error);
             continue;
@@ -181,7 +182,10 @@ fn load(
             io.request(
                 entity,
                 &mut sequence,
-                DirectoryProbe(crate::ci::ContextOps(context).location(&configuration.paths)),
+                DirectoryProbe(crate::ci::io::fs::Location::new(
+                    &context.root,
+                    &configuration.paths,
+                )),
                 DirectorySlot,
             );
         } else {
@@ -252,7 +256,7 @@ fn transfer(
             }
         };
         let configuration = transfer.configuration.as_ref().unwrap();
-        let staging = crate::ci::ContextOps(context).location(&configuration.paths);
+        let staging = crate::ci::io::fs::Location::new(&context.root, &configuration.paths);
         if transfer.restore {
             io.request(
                 entity,
@@ -266,7 +270,7 @@ fn transfer(
         } else {
             let mut locations = Vec::new();
             for file in files {
-                locations.push(crate::ci::ContextOps(context).location(file));
+                locations.push(crate::ci::io::fs::Location::new(&context.root, file));
             }
             io.request(
                 entity,

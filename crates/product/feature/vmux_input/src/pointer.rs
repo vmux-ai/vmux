@@ -13,8 +13,8 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use inbox::PointerInboxQuery;
 pub use inbox::{PointerInbox, PointerInboxPort};
 pub use state::{
-    PointerCapture, PointerCaptureMut, PointerCaptureRef, PointerInput, PointerState,
-    PointerStateMut, PointerUpdated, WindowGesture,
+    PointerCapture, PointerClaim, PointerInput, PointerState, PointerTransition, PointerUpdated,
+    WindowGesture,
 };
 
 mod inbox;
@@ -195,22 +195,23 @@ fn apply(
         let Ok((mut pointer, mut capture)) = windows.get_mut(input.window) else {
             continue;
         };
-        let mut capture = PointerCaptureMut(&mut capture);
-        let capture_owner = capture.owner();
+        let capture_owner = capture.claim.owner;
         if input.cancelled {
-            capture.clear();
+            capture.claim.clear();
         }
-        let mut event = PointerStateMut(&mut pointer).update(*input);
+        let transition = PointerTransition::from((*pointer, *input));
+        *pointer = transition.state;
+        let mut event = transition.updated;
         event.capture_owner = capture_owner;
         updated.write(event);
     }
     for (_, mut capture) in &mut windows {
-        let mut capture = PointerCaptureMut(&mut capture);
         if capture
-            .owner()
+            .claim
+            .owner
             .is_some_and(|owner| !entities.contains(owner))
         {
-            capture.clear();
+            capture.claim.clear();
         }
     }
 }

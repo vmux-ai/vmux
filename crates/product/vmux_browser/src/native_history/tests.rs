@@ -594,7 +594,7 @@ fn native_queue_loss_invalidates_already_accumulated_input() {
         .resource::<vmux_input::WheelInbox>()
         .clone();
     for _ in 0..257 {
-        vmux_input::WheelInboxHandle(&inbox).record(NativeWheelInput {
+        inbox.queue.record(NativeWheelInput {
             window: Some(fixture.window),
             position: Vec2::new(50.0, 50.0),
             delta: Vec2::ZERO,

@@ -291,11 +291,11 @@ impl ServePlan {
     }
 
     pub fn is_monorepo_website_serve(invocation: &CliInvocation, root: &Path) -> bool {
-        vmux_ecs::cli::CliInvocationOps(invocation).is("dx.serve")
-            && vmux_ecs::cli::CliInvocationOps(invocation)
-                .value("platform")
+        (invocation.command == "dx.serve")
+            && vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+                .0
                 .is_none()
-            && !vmux_ecs::cli::CliInvocationOps(invocation).flag("release")
+            && !vmux_ecs::cli::CliFlag::from((invocation, "release")).0
             && invocation
                 .arguments
                 .get("forward")

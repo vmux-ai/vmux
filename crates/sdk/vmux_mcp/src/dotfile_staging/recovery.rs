@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use bevy::prelude::*;
-use vmux_ecs::{JobWake, JobWakeOps, OperationRetained, OperationState, OperationTarget, TaskPoll};
+use vmux_ecs::{JobWake, OperationRetained, OperationState, OperationTarget, TaskPoll};
 use vmux_job::{JobRequest, JobResult};
 
 use super::{
@@ -311,7 +311,10 @@ fn retry(
         let delay = delay
             .map(|delay| delay.0)
             .unwrap_or(Duration::from_millis(100));
-        let waker = JobWakeOps::waker_or_noop(wake.as_deref());
+        let waker = (wake.as_deref()).map_or_else(
+            || std::task::Waker::noop().clone(),
+            |wake: &JobWake| wake.0.clone(),
+        );
         commands
             .entity(entity)
             .insert(RetryAlarm(bevy::tasks::IoTaskPool::get().spawn(

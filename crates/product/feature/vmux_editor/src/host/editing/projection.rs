@@ -32,9 +32,15 @@ fn project(
     let mut fold_changed = false;
     let top_before = vp.top_row;
     if text_changed {
-        let line = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
-            .char_to_coords(edit.core.primary().head)
-            .0;
+        let line = {
+            let crate::host::edit::buffer::BufferCoords(line, col) =
+                crate::host::edit::buffer::BufferCoords::from((
+                    &edit.core.buffer,
+                    edit.core.primary().head,
+                ));
+            (line, col)
+        }
+        .0;
         let _ = crate::host::edit::highlight_cache::HighlightInvalidated::from((
             &mut *edit.hl,
             line.saturating_sub(1),
@@ -51,7 +57,7 @@ fn project(
         edit.sync_fold_view();
     }
     {
-        let total = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer).len_lines() as u32;
+        let total = edit.core.buffer.rope.len_lines().max(1) as u32;
         let caret_line = edit.core.cursor_pos().line;
         if crate::host::fold::FoldView::from((&*edit.folds, total)).is_hidden(caret_line) {
             let _ = crate::host::fold::FoldRevealed::from((&mut *edit.folds, caret_line));
@@ -90,7 +96,7 @@ fn project(
         commands.entity(entity).insert(OpenEditorsDirty);
     }
     if text_changed || dirty_changed {
-        diff_source.content = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer).text();
+        diff_source.content = edit.core.buffer.rope.to_string();
         diff_source.dirty = edit.core.revision.dirty;
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
             entity,

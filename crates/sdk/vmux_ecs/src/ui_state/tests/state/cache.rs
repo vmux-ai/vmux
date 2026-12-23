@@ -19,10 +19,7 @@ fn fragment_changes_keep_the_retained_page_snapshot() {
         CacheStore::<SnapshotState>::key(&metadata),
         &mut cache.0,
     );
-    assert_eq!(
-        crate::UiStateOps(&state).current(),
-        Some(&SnapshotState { value: 42 })
-    );
+    assert_eq!(state.retained.as_ref(), Some(&SnapshotState { value: 42 }));
 }
 
 #[test]

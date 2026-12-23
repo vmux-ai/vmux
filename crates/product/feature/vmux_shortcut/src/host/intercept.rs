@@ -164,7 +164,9 @@ fn capture_native_keys(
             *phase = ProbeMatch::Idle;
             pending_at.0 = None;
             close_requests.write(CloseStackRequest::by_user(parent.parent()));
-            vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+            if let Some(wake) = wake.as_deref() {
+                wake.0.wake_by_ref();
+            }
             continue;
         }
         commands.trigger(ShortcutProbePress {

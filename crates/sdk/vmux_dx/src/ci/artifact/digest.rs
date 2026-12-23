@@ -60,20 +60,24 @@ struct KeyWriteSlot;
 
 fn key_start(mut requests: KeyStartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.cli-key") {
+        if !(invocation.command == "dx.ci.cli-key") {
             continue;
         }
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(context).git(&settings.0, &["rev-parse", "HEAD^{tree}"]),
+            crate::ci::io::process::Capture::git(
+                &context.root,
+                &settings.0,
+                &["rev-parse", "HEAD^{tree}"],
+            ),
             TreeSlot,
         );
         io.request(
             entity,
             &mut sequence,
             ReadFile {
-                location: crate::ci::ContextOps(context).location("rust-toolchain.toml"),
+                location: crate::ci::io::fs::Location::new(&context.root, "rust-toolchain.toml"),
                 limit: 4096,
             },
             ToolchainSlot,
@@ -81,13 +85,13 @@ fn key_start(mut requests: KeyStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(context).process(&settings.0, "rustc", &["-vV"]),
+            crate::ci::io::process::Capture::process(&context.root, &settings.0, "rustc", &["-vV"]),
             CompilerSlot,
         );
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(context).git(&settings.0, &["ls-files", "-z"]),
+            crate::ci::io::process::Capture::git(&context.root, &settings.0, &["ls-files", "-z"]),
             FilesSlot,
         );
         io.commands
@@ -122,7 +126,12 @@ fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Re
             io.request(
                 entity,
                 &mut sequence,
-                crate::ci::ContextOps(context).process(&settings.0, "cargo", &["-V"]),
+                crate::ci::io::process::Capture::process(
+                    &context.root,
+                    &settings.0,
+                    "cargo",
+                    &["-V"],
+                ),
                 CargoSlot,
             );
             let args = [
@@ -142,7 +151,12 @@ fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Re
                 "--format",
                 "{p}",
             ];
-            let tree = crate::ci::ContextOps(context).process(&settings.0, "cargo", &args);
+            let tree = crate::ci::io::process::Capture::process(
+                &context.root,
+                &settings.0,
+                "cargo",
+                &args,
+            );
             io.request(entity, &mut sequence, tree, GraphSlot);
             *phase = KeyPhase::Probes;
             continue;
@@ -254,7 +268,7 @@ fn key_encode(mut requests: KeyEncodeRequests<'_, '_>, mut io: Io, results: Resu
             entity,
             &mut sequence,
             Publish {
-                location: crate::ci::ContextOps(context).location(".vmux/cli-inputs.json"),
+                location: crate::ci::io::fs::Location::new(&context.root, ".vmux/cli-inputs.json"),
                 bytes: serde_json::to_vec(identity).unwrap(),
                 executable: false,
             },

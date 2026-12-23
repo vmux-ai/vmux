@@ -82,12 +82,11 @@ mod edit_flow_tests {
             EditRequest::new(entity, commands).emit_world(app.world_mut());
         }
         assert_eq!(
-            crate::host::edit::buffer::TextBufferOps(
-                app.world()
-                    .get::<crate::edit::buffer::TextBuffer>(entity)
-                    .unwrap()
-            )
-            .text(),
+            (app.world()
+                .get::<crate::edit::buffer::TextBuffer>(entity)
+                .unwrap())
+            .rope
+            .to_string(),
             "two\nthree\n"
         );
     }
@@ -108,12 +107,11 @@ mod edit_flow_tests {
         EditRequest::new(entity, vec![EditCommand::InsertText("hello".into())])
             .emit_world(app.world_mut());
         assert_eq!(
-            crate::host::edit::buffer::TextBufferOps(
-                app.world()
-                    .get::<crate::edit::buffer::TextBuffer>(entity)
-                    .unwrap()
-            )
-            .text(),
+            (app.world()
+                .get::<crate::edit::buffer::TextBuffer>(entity)
+                .unwrap())
+            .rope
+            .to_string(),
             "hello"
         );
         assert!(
@@ -281,13 +279,13 @@ mod input_lifecycle_tests {
         }
 
         fn buffer(&self) -> String {
-            crate::host::edit::buffer::TextBufferOps(
-                self.app
-                    .world()
-                    .get::<crate::edit::buffer::TextBuffer>(self.entity)
-                    .unwrap(),
-            )
-            .text()
+            (self
+                .app
+                .world()
+                .get::<crate::edit::buffer::TextBuffer>(self.entity)
+                .unwrap())
+            .rope
+            .to_string()
         }
 
         fn reopen(&mut self) {

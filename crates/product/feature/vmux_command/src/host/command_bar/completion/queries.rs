@@ -81,7 +81,9 @@ fn request(
                 request_id,
                 query: query.to_string(),
             });
-        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+        if let Some(wake) = wake.as_deref() {
+            wake.0.wake_by_ref();
+        }
         return;
     }
     let mut wanted = sources.all();
@@ -151,7 +153,9 @@ fn request(
             request_id,
             query: query.to_string(),
         });
-        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+        if let Some(wake) = wake.as_deref() {
+            wake.0.wake_by_ref();
+        }
         return;
     };
     commands
@@ -230,7 +234,9 @@ fn answer_index(
                     request_id: waiting.request_id,
                     query: waiting.query.clone(),
                 });
-                vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+                if let Some(wake) = wake.as_deref() {
+                    wake.0.wake_by_ref();
+                }
             }
             continue;
         };
@@ -252,7 +258,7 @@ fn start_paths(
     for (webview, request) in &requests {
         let query = request.query.clone();
         let request_id = request.request_id;
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = IoTaskPool::get().spawn(async move {
             let home = std::env::var("HOME").unwrap_or_else(|_| "/".to_string());
             let (parent, prefix) = match query.rfind('/') {

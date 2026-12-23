@@ -33,29 +33,28 @@ pub use archive::{
 pub use component::{
     Active, Bookmark, BookmarkOrder, CheckUpdatesRequest, Collapsed, CollectionView, Cwd,
     Description, EffectiveStartupUrl, EntityTarget, EntityTargetOps, Folder, GlobalStartupUrl,
-    HandlesPaneFontZoom, HandlesPaneRestart, HostShell, JsonArguments, JsonArgumentsOps,
-    KeyboardOwner, PagePresented, PaneFontZoomChange, PaneFontZoomRequest, PaneRestartRequest,
-    PendingPrompt, Pin, RegistrationOrder, Terminal, TransitionType, TuiWindow, Url, Uuid, Visit,
-    VisitCount, VisitedUrl, WindowFullscreen, WindowFullscreenSet,
+    HandlesPaneFontZoom, HandlesPaneRestart, HostShell, JsonArguments, KeyboardOwner,
+    PagePresented, PaneFontZoomChange, PaneFontZoomRequest, PaneRestartRequest, PendingPrompt, Pin,
+    RegistrationOrder, Terminal, TransitionType, TuiWindow, Url, Uuid, Visit, VisitCount,
+    VisitedUrl, WindowFullscreen, WindowFullscreenSet,
 };
 #[cfg(feature = "contracts")]
 pub use component::{PendingPromptAttachments, ProcessAnchor};
 pub use dirty::{Dirty, DirtyPlugin, DirtySet};
 pub use external_identity::{
-    ExternalIdentity, ExternalIdentityIndex, ExternalIdentityIndexOps, ExternalIdentityIndexPlugin,
-    ExternalIdentityIndexSet,
+    ExternalIdentity, ExternalIdentityIndex, ExternalIdentityIndexPlugin, ExternalIdentityIndexSet,
 };
 #[cfg(all(feature = "ui", feature = "headless-host"))]
 pub use file_ui_state::{FileUiStateUpdates, FileUiStateWrite};
 pub use generation::{
-    AtGeneration, AtGenerationOps, Generation, GenerationMut, GenerationOps, GenerationPlugin,
-    GenerationSet, GlobalSequence, SequenceCounter, SequenceCounterMut, Stale,
+    AtGeneration, AtGenerationOps, Generation, GenerationOps, GenerationPlugin, GenerationSet,
+    GlobalSequence, SequenceCounter, Stale,
 };
 pub use identity::{
-    IdentityIndex, IdentityIndexOps, IdentityIndexPlugin, IdentityIndexSet, IdentityIndexWriter,
-    IdentityLookupError,
+    IdentityIndex, IdentityIndexPlugin, IdentityIndexSet, IdentityIndexWriter, IdentityLookupError,
+    IdentityMap,
 };
-pub use job_wake::{JobWake, JobWakeOps, TaskPoll};
+pub use job_wake::{JobWake, TaskPoll};
 #[cfg(all(host, feature = "headless-host"))]
 pub use launcher::{
     CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged,
@@ -67,10 +66,9 @@ pub use lease::{LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest, LeaseSet};
 pub use notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify, TerminalAlertUnseen};
 pub use operation::{
     Operation, OperationAdmitted, OperationBundle, OperationCompleted, OperationError,
-    OperationErrorOps, OperationKind, OperationPlugin, OperationPolicy, OperationRetained,
-    OperationRetry, OperationRetryRequested, OperationRetryWaiting, OperationSet, OperationState,
-    OperationTarget, OperationTargetRevision, OperationTargetRevisionOps, OperationTimeout,
-    TargetedOperations,
+    OperationKind, OperationPlugin, OperationPolicy, OperationRetained, OperationRetry,
+    OperationRetryRequested, OperationRetryWaiting, OperationSet, OperationState, OperationTarget,
+    OperationTargetRevision, OperationTargetRevisionOps, OperationTimeout, TargetedOperations,
 };
 pub use order::{Order, OrderPlugin, OrderPosition, OrderSet, ReorderRequest, Reordered};
 #[cfg(all(host, feature = "host"))]
@@ -114,15 +112,14 @@ pub use timestamp::{
 pub use toggle::{Disabled, Toggle, TogglePlugin, Toggled, TogglesPlugin};
 #[cfg(feature = "ui")]
 pub use ui::{
-    RegisteredUiPermissions, UiEmitEvent, UiEmitEventOps, UiEmitJsonEvent, UiEmitReceipt, UiEvent,
+    RegisteredUiPermissions, UiEmitEvent, UiEmitJsonEvent, UiEmitPayload, UiEmitReceipt, UiEvent,
     UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin, UiIpcGeneration, UiIpcNavigationRevision,
     UiIpcPlugin, UiIpcReady, UiIpcSet, UiPageActivated, UiPageReady, UiReceiveRaw, UiSurface,
     UiWireFormat,
 };
 #[cfg(feature = "ui")]
 pub use ui_state::{
-    UiPlugin, UiState, UiStateEmitSet, UiStateFlushSet, UiStateOps, UiStatePlugin, UiStateWrite,
-    UiStateWriteOps, UiStateWriter,
+    UiPlugin, UiState, UiStateEmitSet, UiStateFlushSet, UiStatePlugin, UiStateWrite, UiStateWriter,
 };
 pub use update::{UpdateStage, UpdateState};
 #[cfg(feature = "contracts")]

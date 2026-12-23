@@ -95,7 +95,7 @@ fn init_http_from_url(
             },
         ));
         if is_safe_auto {
-            let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+            let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
             let task = bevy_tasks::IoTaskPool::get().spawn(async move {
                 let result = HttpExplorerJob {
                     method,
@@ -164,7 +164,7 @@ fn init_sql_from_url(pages: SqlExplorerPages, wake: Option<Res<JobWake>>, mut co
             },
         ));
         if is_safe_auto {
-            let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+            let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
             let task = bevy_tasks::IoTaskPool::get().spawn(async move {
                 let result = SqlExplorerJob {
                     connection,

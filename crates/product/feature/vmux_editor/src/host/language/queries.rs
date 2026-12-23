@@ -257,8 +257,7 @@ fn wiki_completion(
         return;
     }
     let Some((line, replace_from_col, prefix)) =
-        crate::host::edit::buffer::TextBufferOps(edit.core.buffer)
-            .wiki_prefix(edit.core.primary().head)
+        crate::host::edit::buffer::WikiPrefix::from((edit.core.buffer, edit.core.primary().head)).0
     else {
         return;
     };

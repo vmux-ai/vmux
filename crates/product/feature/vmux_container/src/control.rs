@@ -298,7 +298,7 @@ impl Admission<'_, '_> {
             operation,
             helper,
             owner,
-            vmux_ecs::JobWakeOps::optional_waker(self.wake.as_deref()),
+            self.wake.as_deref().map(|wake: &JobWake| wake.0.clone()),
         ))
     }
 }

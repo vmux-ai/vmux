@@ -26,19 +26,11 @@ pub enum CliToolSet {
 }
 
 #[derive(Clone, Resource)]
-pub struct CliWake(thread::Thread);
+pub struct CliWake(pub thread::Thread);
 
 impl CliWake {
     pub fn current() -> Self {
         Self(thread::current())
-    }
-}
-
-pub struct CliWakeOps<'a>(pub &'a CliWake);
-
-impl CliWakeOps<'_> {
-    pub fn wake(self) {
-        self.0.0.unpark();
     }
 }
 
@@ -54,40 +46,57 @@ pub struct CliInvocation {
     pub arguments: BTreeMap<String, Vec<OsString>>,
 }
 
-#[derive(Clone, Copy)]
-pub struct CliInvocationOps<'a>(pub &'a CliInvocation);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CliArgValue<'a>(pub Option<&'a str>);
 
-impl<'a> CliInvocationOps<'a> {
-    pub fn is(self, command: &str) -> bool {
-        self.0.command == command
+impl<'a> From<(&'a CliInvocation, &str)> for CliArgValue<'a> {
+    fn from((invocation, id): (&'a CliInvocation, &str)) -> Self {
+        Self(
+            invocation
+                .arguments
+                .get(id)
+                .and_then(|values| values.first())
+                .and_then(|value| value.to_str()),
+        )
     }
+}
 
-    pub fn value(self, id: &str) -> Option<&'a str> {
-        self.0
-            .arguments
-            .get(id)
-            .and_then(|values| values.first())
-            .and_then(|value| value.to_str())
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CliArgValues<'a>(pub Vec<&'a str>);
+
+impl<'a> From<(&'a CliInvocation, &str)> for CliArgValues<'a> {
+    fn from((invocation, id): (&'a CliInvocation, &str)) -> Self {
+        Self(
+            invocation
+                .arguments
+                .get(id)
+                .map(|values| values.iter().filter_map(|value| value.to_str()).collect())
+                .unwrap_or_default(),
+        )
     }
+}
 
-    pub fn values(self, id: &str) -> Vec<&'a str> {
-        self.0
-            .arguments
-            .get(id)
-            .map(|values| values.iter().filter_map(|value| value.to_str()).collect())
-            .unwrap_or_default()
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CliArgOsValue<'a>(pub Option<&'a std::ffi::OsStr>);
+
+impl<'a> From<(&'a CliInvocation, &str)> for CliArgOsValue<'a> {
+    fn from((invocation, id): (&'a CliInvocation, &str)) -> Self {
+        Self(
+            invocation
+                .arguments
+                .get(id)
+                .and_then(|values| values.first())
+                .map(OsString::as_os_str),
+        )
     }
+}
 
-    pub fn value_os(self, id: &str) -> Option<&'a std::ffi::OsStr> {
-        self.0
-            .arguments
-            .get(id)
-            .and_then(|values| values.first())
-            .map(OsString::as_os_str)
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CliFlag(pub bool);
 
-    pub fn flag(self, id: &str) -> bool {
-        self.value(id) == Some("true")
+impl From<(&CliInvocation, &str)> for CliFlag {
+    fn from((invocation, id): (&CliInvocation, &str)) -> Self {
+        Self(CliArgValue::from((invocation, id)).0 == Some("true"))
     }
 }
 

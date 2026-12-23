@@ -63,7 +63,8 @@ fn spawn_start_app(workspace: &std::path::Path) -> (App, Entity) {
 fn frame_text(app: &mut App) -> String {
     let world = app.world_mut();
     let mut query = world.query_filtered::<&CellGrid, With<TuiSession>>();
-    vmux_tui_dom::CellGridOps(query.iter(world).next().expect("CellGrid missing")).plain_text()
+    let grid = query.iter(world).next().expect("CellGrid missing");
+    vmux_tui_dom::GridLayout::for_grid(grid).plain_text(grid)
 }
 
 fn type_text(app: &mut App, text: &str) {

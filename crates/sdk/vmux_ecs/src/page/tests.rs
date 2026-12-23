@@ -33,7 +33,7 @@ fn page_manifest_canonicalizes_its_url() {
         placement: PagePlacement::DEFAULT,
     };
     assert_eq!(
-        crate::page::PageManifestOps(&manifest).url(),
+        vmux_api::VmuxRoute::canonical(manifest.url).unwrap_or_else(|| manifest.url.to_string()),
         "vmux://settings/"
     );
 }
@@ -56,16 +56,29 @@ fn page_manifest_answers_for_its_url_subtree() {
         placement: PagePlacement::DEFAULT,
     };
 
-    assert!(crate::page::PageManifestOps(&manifest).answers_for("vmux://simulator/"));
     assert!(
-        crate::page::PageManifestOps(&manifest)
-            .answers_for("vmux://simulator/ios/27.0/iPhone%2017%20Pro")
+        vmux_api::RoutePattern::new(manifest.url, manifest.owns_subtree)
+            .specificity("vmux://simulator/")
+            .is_some()
     );
-    assert!(!crate::page::PageManifestOps(&manifest).answers_for("vmux://simulators/"));
-    assert!(!crate::page::PageManifestOps(&manifest).answers_for("https://simulator/"));
+    assert!(
+        vmux_api::RoutePattern::new(manifest.url, manifest.owns_subtree)
+            .specificity("vmux://simulator/ios/27.0/iPhone%2017%20Pro")
+            .is_some()
+    );
+    assert!(
+        !vmux_api::RoutePattern::new(manifest.url, manifest.owns_subtree)
+            .specificity("vmux://simulators/")
+            .is_some()
+    );
+    assert!(
+        !vmux_api::RoutePattern::new(manifest.url, manifest.owns_subtree)
+            .specificity("https://simulator/")
+            .is_some()
+    );
     assert_eq!(
-        crate::page::PageManifestOps(&manifest)
-            .metadata_for("vmux://simulator/ios/27.0")
+        crate::page::PageManifestMetadata::from((&manifest, "vmux://simulator/ios/27.0"))
+            .0
             .icon,
         vmux_api::PageIcon::Builtin(vmux_api::BuiltinIcon::Smartphone)
     );
@@ -90,8 +103,7 @@ fn hosted_subtree_registration_exposes_the_same_routes_to_page_metadata() {
         placement: PagePlacement::DEFAULT,
     };
     app.add_plugins(
-        crate::page::PageManifestOps(&manifest)
-            .plugin()
+        crate::page::PageManifestPlugin::new(manifest)
             .hosted(HostedPage::subtree("vmux://tools/", "Tools")),
     );
     let mut pages = app.world_mut().query::<(&PageManifest, &HostedPage)>();
@@ -102,8 +114,12 @@ fn hosted_subtree_registration_exposes_the_same_routes_to_page_metadata() {
         "vmux://tools/lsp",
         "vmux://tools/mcp",
     ] {
-        assert!(crate::page::HostedPageOps(hosted).answers_for(url));
-        assert!(crate::page::PageManifestOps(metadata).answers_for(url));
+        assert!(vmux_api::RoutePattern::new(hosted.url, hosted.owns_subtree).matches(url));
+        assert!(
+            vmux_api::RoutePattern::new(metadata.url, metadata.owns_subtree)
+                .specificity(url)
+                .is_some()
+        );
     }
 }
 
@@ -175,10 +191,20 @@ fn metadata_catalog_resolves_a_route_with_a_different_manifest_url() {
 fn scheme_page_answers_for_every_path_in_that_scheme() {
     let hosted = HostedPage::subtree("git://", "Git");
 
-    assert!(crate::page::HostedPageOps(&hosted).answers_for("git://Users/me/repo"));
-    assert!(crate::page::HostedPageOps(&hosted).answers_for("git:///Users/me/repo"));
-    assert!(crate::page::HostedPageOps(&hosted).answers_for("GIT://Users/me/repo"));
-    assert!(!crate::page::HostedPageOps(&hosted).answers_for("https://example.com"));
+    assert!(
+        vmux_api::RoutePattern::new(hosted.url, hosted.owns_subtree).matches("git://Users/me/repo")
+    );
+    assert!(
+        vmux_api::RoutePattern::new(hosted.url, hosted.owns_subtree)
+            .matches("git:///Users/me/repo")
+    );
+    assert!(
+        vmux_api::RoutePattern::new(hosted.url, hosted.owns_subtree).matches("GIT://Users/me/repo")
+    );
+    assert!(
+        !vmux_api::RoutePattern::new(hosted.url, hosted.owns_subtree)
+            .matches("https://example.com")
+    );
 }
 
 #[test]
@@ -198,18 +224,20 @@ fn a_prewarmed_host_answers_for_a_specific_route() {
     let git = PrewarmPage::host("git", "git://", "Git", 1);
     let projects = PrewarmPage::host("projects", "vmux://projects/", "Projects", 1);
 
-    assert!(PrewarmPageOps(&git).answers_for("git://Users/me/repository"));
-    assert!(PrewarmPageOps(&projects).answers_for("vmux://projects/github.com/vmux-ai/vmux"));
-    assert!(!PrewarmPageOps(&projects).answers_for("vmux://sessions/"));
+    assert!(crate::page::PrewarmMatch::from((&git, "git://Users/me/repository")).0);
+    assert!(
+        crate::page::PrewarmMatch::from((&projects, "vmux://projects/github.com/vmux-ai/vmux")).0
+    );
+    assert!(!crate::page::PrewarmMatch::from((&projects, "vmux://sessions/")).0);
 }
 
 #[test]
 fn an_exact_prewarm_does_not_claim_descendant_routes() {
     let sessions = PrewarmPage::exact("vmux://sessions/", "Sessions", 1);
 
-    assert!(PrewarmPageOps(&sessions).answers_for("vmux://sessions/"));
-    assert!(!PrewarmPageOps(&sessions).answers_for("vmux://sessions/session-1"));
-    assert!(!PrewarmPageOps(&sessions).reuses("vmux://sessions/session-1"));
+    assert!(crate::page::PrewarmMatch::from((&sessions, "vmux://sessions/")).0);
+    assert!(!crate::page::PrewarmMatch::from((&sessions, "vmux://sessions/session-1")).0);
+    assert!(!crate::page::PrewarmMatch::from((&sessions, "vmux://sessions/session-1")).0);
 }
 
 #[test]
@@ -257,8 +285,7 @@ fn page_manifest_registers_host() {
         placement: PagePlacement::DEFAULT,
     };
     app.add_plugins(
-        crate::page::PageManifestOps(&manifest)
-            .plugin()
+        crate::page::PageManifestPlugin::new(manifest)
             .hosted(HostedPage::page(manifest.url, manifest.title)),
     );
     let mut query = app.world_mut().query::<&PageManifest>();
@@ -267,7 +294,7 @@ fn page_manifest_registers_host() {
         .map(|entry| {
             (
                 entry.asset_host,
-                crate::page::PageManifestOps(entry).default_document(),
+                crate::page::PageManifestDocument::from(entry).0,
             )
         })
         .collect();

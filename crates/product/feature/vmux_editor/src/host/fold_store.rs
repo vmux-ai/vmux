@@ -59,7 +59,7 @@ fn bind(
     if wake.is_none()
         && let Some(job_wake) = job_wake
     {
-        commands.insert_resource(FileWake(vmux_ecs::JobWakeOps(&job_wake).waker()));
+        commands.insert_resource(FileWake(job_wake.0.clone()));
     }
 }
 

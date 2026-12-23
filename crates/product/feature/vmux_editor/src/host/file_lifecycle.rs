@@ -326,13 +326,12 @@ mod tests {
         FileLoadTask::settle(&mut app, entity);
 
         assert_eq!(
-            crate::host::edit::buffer::TextBufferOps(
-                crate::host::editor::Edit::read(app.world(), entity)
-                    .unwrap()
-                    .core
-                    .buffer
-            )
-            .text(),
+            (crate::host::editor::Edit::read(app.world(), entity)
+                .unwrap()
+                .core
+                .buffer)
+                .rope
+                .to_string(),
             "created\n"
         );
     }

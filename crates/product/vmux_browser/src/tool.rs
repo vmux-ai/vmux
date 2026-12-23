@@ -4,7 +4,7 @@ use serde::Deserialize;
 use vmux_api::browser::AgentOpenBrowser;
 use vmux_api::protocol::{AgentPayload, AgentRequest, ProcessId};
 use vmux_ecs::ProcessAnchor;
-use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult, CliToolSet};
+use vmux_ecs::cli::{CliInvocation, CliResult, CliToolSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AddedTool, CliRenderedOutput, CliToolRequest, CompletedCliTool, ToolCommand, ToolDispatchSet,
@@ -221,8 +221,8 @@ fn route_open(
     mut commands: Commands,
 ) {
     for (entity, invocation, command) in &invocations {
-        let anchor = match CliInvocationOps(invocation)
-            .value("anchor")
+        let anchor = match vmux_ecs::cli::CliArgValue::from((invocation, "anchor"))
+            .0
             .map(str::parse::<ProcessId>)
             .transpose()
         {

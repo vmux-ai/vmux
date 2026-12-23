@@ -85,7 +85,7 @@ fn write(
 ) {
     let paths = storage.paths();
     let mut source = storage.source(SourceKind::Codex);
-    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
     let mut running = !tasks.is_empty();
     if !running {
         let mut next = None;
@@ -249,11 +249,12 @@ fn retire_contexts(
         }
         if sources.contains(vmux_ecs::EntityTargetOps(*source).entity())
             && context.is_none_or(|context| {
-                vmux_session::provider::NativeContextOps(context).matches(
-                    profile.entity(),
-                    profile.profile(),
-                    profile.paths(),
-                )
+                *context
+                    == vmux_session::provider::NativeContext::capture(
+                        profile.entity(),
+                        profile.profile(),
+                        profile.paths(),
+                    )
             })
         {
             continue;

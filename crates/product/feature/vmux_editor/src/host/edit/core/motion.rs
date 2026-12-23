@@ -68,8 +68,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         if rows == 0 {
             return None;
         }
-        let (line, _) = crate::host::edit::buffer::TextBufferOps(self.buffer)
-            .char_to_coords(self.primary().head);
+        let BufferCoords(line, _) = (self.buffer, self.primary().head).into();
         let line = line as u32;
         if line < top {
             Some(line)
@@ -89,9 +88,8 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         if rows == 0 {
             return None;
         }
-        let total = crate::host::edit::buffer::TextBufferOps(self.buffer).len_lines() as u32;
-        let (line, _) = crate::host::edit::buffer::TextBufferOps(self.buffer)
-            .char_to_coords(self.primary().head);
+        let total = self.buffer.rope.len_lines().max(1) as u32;
+        let BufferCoords(line, _) = (self.buffer, self.primary().head).into();
         let row = crate::host::fold::FoldView::from((folds, total)).buffer_to_row(line as u32);
         if row < top {
             Some(row)
@@ -153,15 +151,14 @@ impl EditCoreItem<'_, '_> {
             self.memory().preferred_vertical_col = None;
             return self.resolve_motion(from, motion);
         };
-        let (_, current_col) =
-            crate::host::edit::buffer::TextBufferOps(&self.buffer).char_to_coords(from);
+        let BufferCoords(_, current_col) = (&self.buffer, from).into();
         let preferred_col = *self
             .memory()
             .preferred_vertical_col
             .get_or_insert(current_col);
-        let (line, _) = crate::host::edit::buffer::TextBufferOps(&self.buffer).char_to_coords(from);
+        let BufferCoords(line, _) = (&self.buffer, from).into();
         let target = self.viewport.fold_view.step_rows(line as u32, delta) as usize;
-        crate::host::edit::buffer::TextBufferOps(&self.buffer).coords_to_char(target, preferred_col)
+        BufferOffset::from((&self.buffer, BufferCoords(target, preferred_col))).0
     }
 
     pub(crate) fn set_mode(&mut self, m: EditMode) -> (bool, Option<RegisterValue>) {

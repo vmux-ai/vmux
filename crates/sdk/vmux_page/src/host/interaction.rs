@@ -55,7 +55,13 @@ fn deliver(
     let Ok((generation, revision, epoch, metadata, mut lifecycle)) = pages.get_mut(entity) else {
         return;
     };
-    if !vmux_ecs::UiEmitEventOps(event).matches_authority(generation.0, revision.0, epoch.0) {
+    if !(event.generation == generation.0
+        && event.navigation_revision == revision.0
+        && event.ipc_epoch == epoch.0
+        && generation.0 != 0
+        && revision.0 != 0
+        && epoch.0 != 0)
+    {
         return;
     }
     if !vmux_api::page::UiPagePermissions::allows_page(
@@ -71,9 +77,9 @@ fn deliver(
             let Some(view) = views.active.get(&entity) else {
                 return;
             };
-            let ok = match vmux_ecs::UiEmitEventOps(event).typed_payload() {
+            let ok = match event.payload.typed() {
                 Some(typed) if view.deliver_typed(event.id, typed.as_ref()) => true,
-                _ => view.deliver(event.id, vmux_ecs::UiEmitEventOps(event).payload()),
+                _ => view.deliver(event.id, event.payload.bytes()),
             };
             if ok {
                 view.flush_dom();

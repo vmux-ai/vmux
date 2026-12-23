@@ -20,12 +20,9 @@ pub(super) struct SqlExplorerPlugin;
 impl Plugin for SqlExplorerPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(
-            vmux_ecs::page::PageManifestOps(&crate::SqlExplorer::manifest())
-                .plugin()
-                .hosted(HostedPage::subtree(
-                    crate::SqlExplorer::url(),
-                    "SQL Explorer",
-                )),
+            vmux_ecs::page::PageManifestPlugin::new(crate::SqlExplorer::manifest()).hosted(
+                HostedPage::subtree(crate::SqlExplorer::url(), "SQL Explorer"),
+            ),
         )
         .add_plugins(UiStatePlugin::<SqlExplorerUiState>::default())
         .add_plugins(UiIpcEventPlugin::<(
@@ -126,7 +123,7 @@ fn on_run(
     } else {
         commands.entity(page).insert(next);
     }
-    let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+    let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
     let task = bevy_tasks::IoTaskPool::get().spawn(async move {
         let result = SqlExplorerJob {
             connection: payload.connection,
@@ -219,9 +216,7 @@ fn project_ui(
             history: state.history.clone(),
             tables: state.tables.clone(),
         };
-        if current
-            .is_some_and(|existing| vmux_ecs::UiStateOps(existing).current() == Some(&snapshot))
-        {
+        if current.is_some_and(|existing| existing.retained.as_ref() == Some(&snapshot)) {
             continue;
         }
         commands.trigger(UiStateWrite::<SqlExplorerUiState>::from_event(

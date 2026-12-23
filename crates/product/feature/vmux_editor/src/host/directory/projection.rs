@@ -164,7 +164,10 @@ fn breadcrumb(
     });
     commands.entity(entity).insert((
         AsyncTask::new(task),
-        TaskWaker::new(vmux_ecs::JobWakeOps::waker_or_noop(wake.as_deref())),
+        TaskWaker::new((wake.as_deref()).map_or_else(
+            || std::task::Waker::noop().clone(),
+            |wake: &vmux_ecs::JobWake| wake.0.clone(),
+        )),
         BreadcrumbPath(request_path),
     ));
 }

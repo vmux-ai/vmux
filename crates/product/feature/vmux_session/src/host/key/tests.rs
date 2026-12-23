@@ -10,17 +10,12 @@ struct ListSelections(Vec<(Entity, ChatListKind, u32)>);
 
 impl ListSelections {
     fn record(trigger: On<UiStateWrite<ChatUiState>>, mut selections: ResMut<Self>) {
-        let Some(state) = vmux_ecs::UiStateWriteOps(trigger.event())
-            .update()
-            .list_selection
-        else {
+        let Some(state) = &trigger.event().update.list_selection else {
             return;
         };
-        selections.0.push((
-            vmux_ecs::UiStateWriteOps(trigger.event()).webview(),
-            state.kind,
-            state.index,
-        ));
+        selections
+            .0
+            .push((trigger.event().webview, state.kind, state.index));
     }
 }
 
@@ -40,16 +35,10 @@ struct ComposerEffects(Vec<(Entity, ChatComposerEffect)>);
 
 impl ComposerEffects {
     fn record(trigger: On<UiStateWrite<ChatUiState>>, mut effects: ResMut<Self>) {
-        let Some(effect) = vmux_ecs::UiStateWriteOps(trigger.event())
-            .update()
-            .composer_effect
-            .clone()
-        else {
+        let Some(effect) = trigger.event().update.composer_effect.clone() else {
             return;
         };
-        effects
-            .0
-            .push((vmux_ecs::UiStateWriteOps(trigger.event()).webview(), effect));
+        effects.0.push((trigger.event().webview, effect));
     }
 }
 
@@ -58,16 +47,10 @@ struct ComposerMenus(Vec<(Entity, ChatComposerMenuState)>);
 
 impl ComposerMenus {
     fn record(trigger: On<UiStateWrite<ChatUiState>>, mut menus: ResMut<Self>) {
-        let Some(menu) = vmux_ecs::UiStateWriteOps(trigger.event())
-            .update()
-            .composer_menu
-            .clone()
-        else {
+        let Some(menu) = trigger.event().update.composer_menu.clone() else {
             return;
         };
-        menus
-            .0
-            .push((vmux_ecs::UiStateWriteOps(trigger.event()).webview(), menu));
+        menus.0.push((trigger.event().webview, menu));
     }
 }
 

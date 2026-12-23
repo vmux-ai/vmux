@@ -58,7 +58,7 @@ struct Finishing;
 
 fn start(requests: StartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation) in &requests {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.sdk-test") {
+        if !(invocation.command == "dx.ci.sdk-test") {
             continue;
         }
         let arguments = Arguments::values(invocation);
@@ -129,7 +129,8 @@ fn configure_core(mut requests: ConfigureRequests<'_, '_>, mut io: Io) {
             if lib {
                 arguments.push("--lib");
             }
-            sdk.commands.push(crate::ci::ContextOps(context).process(
+            sdk.commands.push(Capture::process(
+                &context.root,
                 &settings.0,
                 cargo,
                 &arguments,
@@ -198,7 +199,8 @@ fn configure_consumer(mut requests: ConfigureRequests<'_, '_>, mut io: Io) {
                         environment.set(key, value);
                     }
                 }
-                sdk.commands.push(crate::ci::ContextOps(context).process(
+                sdk.commands.push(Capture::process(
+                    &context.root,
                     &environment,
                     cargo,
                     &[
@@ -211,7 +213,8 @@ fn configure_consumer(mut requests: ConfigureRequests<'_, '_>, mut io: Io) {
                     ],
                 ));
             }
-            sdk.commands.push(crate::ci::ContextOps(context).process(
+            sdk.commands.push(Capture::process(
+                &context.root,
                 &settings.0,
                 cargo,
                 &[

@@ -40,84 +40,144 @@ impl TextBuffer {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct TextBufferOps<'a>(pub &'a TextBuffer);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BufferCoords(pub usize, pub usize);
 
-impl TextBufferOps<'_> {
-    pub(crate) fn wiki_prefix(self, caret: usize) -> Option<(u32, u32, String)> {
-        let (line, col) = self.char_to_coords(caret);
-        let text = self.0.rope.line(line).chars().collect::<Vec<_>>();
-        let open = (0..col.saturating_sub(1))
-            .rev()
-            .find(|offset| text[*offset] == '[' && text[*offset + 1] == '[')?;
-        let prefix = text[open + 2..col].iter().collect::<String>();
-        if prefix.contains("]]") || prefix.contains('|') || prefix.contains('#') {
-            return None;
-        }
-        Some((line as u32, open as u32 + 2, prefix))
+impl From<(&TextBuffer, usize)> for BufferCoords {
+    fn from((buffer, char_idx): (&TextBuffer, usize)) -> Self {
+        let char_idx = char_idx.min(buffer.rope.len_chars());
+        let line = buffer.rope.char_to_line(char_idx);
+        let col = char_idx - buffer.rope.line_to_char(line);
+        Self(line, col)
     }
+}
 
-    pub fn len_chars(self) -> usize {
-        self.0.rope.len_chars()
+impl From<(&bevy_ecs::prelude::Mut<'_, TextBuffer>, usize)> for BufferCoords {
+    fn from((buffer, char_idx): (&bevy_ecs::prelude::Mut<'_, TextBuffer>, usize)) -> Self {
+        Self::from((&**buffer, char_idx))
     }
+}
 
-    pub fn len_lines(self) -> usize {
-        self.0.rope.len_lines().max(1)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BufferOffset(pub usize);
+
+impl From<(&TextBuffer, BufferCoords)> for BufferOffset {
+    fn from((buffer, BufferCoords(line, col)): (&TextBuffer, BufferCoords)) -> Self {
+        let total = buffer.rope.len_lines().max(1);
+        let line = line.min(total.saturating_sub(1));
+        let base = buffer.rope.line_to_char(line);
+        Self(base + col.min(LineLength::from((buffer, line)).0))
     }
+}
 
-    pub fn char_to_line(self, char_idx: usize) -> usize {
-        self.0.rope.char_to_line(char_idx.min(self.len_chars()))
-    }
-
-    pub fn line_to_char(self, line: usize) -> usize {
-        let line = line.min(self.len_lines().saturating_sub(1));
-        self.0.rope.line_to_char(line)
-    }
-
-    pub fn line_len_chars(self, line: usize) -> usize {
-        if line >= self.len_lines() {
-            return 0;
-        }
-        let slice = self.0.rope.line(line);
-        let mut n = slice.len_chars();
-        n -= usize::from(n > 0 && slice.char(n - 1) == '\n');
-        n -= usize::from(n > 0 && slice.char(n - 1) == '\r');
-        n
-    }
-
-    pub fn char_to_coords(self, char_idx: usize) -> (usize, usize) {
-        let char_idx = char_idx.min(self.len_chars());
-        let line = self.char_to_line(char_idx);
-        let col = char_idx - self.0.rope.line_to_char(line);
-        (line, col)
-    }
-
-    pub fn coords_to_char(self, line: usize, col: usize) -> usize {
-        let line = line.min(self.len_lines().saturating_sub(1));
-        let base = self.0.rope.line_to_char(line);
-        base + col.min(self.line_len_chars(line))
-    }
-
-    pub fn lsp_position_to_char(self, position: lsp_types::Position) -> usize {
+impl From<(&TextBuffer, lsp_types::Position)> for BufferOffset {
+    fn from((buffer, position): (&TextBuffer, lsp_types::Position)) -> Self {
         let line = position.line as usize;
-        if line >= self.len_lines() {
-            return self.len_chars();
+        if line >= buffer.rope.len_lines().max(1) {
+            return Self(buffer.rope.len_chars());
         }
-        let base = self.0.rope.line_to_char(line);
-        let len = self.line_len_chars(line);
+        let base = buffer.rope.line_to_char(line);
+        let len = LineLength::from((buffer, line)).0;
         let (mut utf16, mut chars) = (0u32, 0usize);
-        for ch in self.0.rope.line(line).chars().take(len) {
+        for ch in buffer.rope.line(line).chars().take(len) {
             if utf16 >= position.character {
                 break;
             }
             utf16 += ch.len_utf16() as u32;
             chars += 1;
         }
-        base + chars.min(len)
+        Self(base + chars.min(len))
     }
+}
 
-    pub fn text(self) -> String {
-        self.0.rope.to_string()
+impl From<(&bevy_ecs::prelude::Mut<'_, TextBuffer>, BufferCoords)> for BufferOffset {
+    fn from((buffer, coords): (&bevy_ecs::prelude::Mut<'_, TextBuffer>, BufferCoords)) -> Self {
+        Self::from((&**buffer, coords))
+    }
+}
+
+impl From<(&bevy_ecs::prelude::Mut<'_, TextBuffer>, lsp_types::Position)> for BufferOffset {
+    fn from(
+        (buffer, position): (&bevy_ecs::prelude::Mut<'_, TextBuffer>, lsp_types::Position),
+    ) -> Self {
+        Self::from((&**buffer, position))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineStart(pub usize);
+
+impl From<(&TextBuffer, usize)> for LineStart {
+    fn from((buffer, line): (&TextBuffer, usize)) -> Self {
+        let line = line.min(buffer.rope.len_lines().max(1).saturating_sub(1));
+        Self(buffer.rope.line_to_char(line))
+    }
+}
+
+impl From<(&bevy_ecs::prelude::Mut<'_, TextBuffer>, usize)> for LineStart {
+    fn from((buffer, line): (&bevy_ecs::prelude::Mut<'_, TextBuffer>, usize)) -> Self {
+        Self::from((&**buffer, line))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineLength(pub usize);
+
+impl From<(&TextBuffer, usize)> for LineLength {
+    fn from((buffer, line): (&TextBuffer, usize)) -> Self {
+        if line >= buffer.rope.len_lines().max(1) {
+            return Self(0);
+        }
+        let slice = buffer.rope.line(line);
+        let mut n = slice.len_chars();
+        n -= usize::from(n > 0 && slice.char(n - 1) == '\n');
+        n -= usize::from(n > 0 && slice.char(n - 1) == '\r');
+        Self(n)
+    }
+}
+
+impl From<(&bevy_ecs::prelude::Mut<'_, TextBuffer>, usize)> for LineLength {
+    fn from((buffer, line): (&bevy_ecs::prelude::Mut<'_, TextBuffer>, usize)) -> Self {
+        Self::from((&**buffer, line))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CharLine(pub usize);
+
+impl From<(&TextBuffer, usize)> for CharLine {
+    fn from((buffer, char_idx): (&TextBuffer, usize)) -> Self {
+        Self(
+            buffer
+                .rope
+                .char_to_line(char_idx.min(buffer.rope.len_chars())),
+        )
+    }
+}
+
+impl From<(&bevy_ecs::prelude::Mut<'_, TextBuffer>, usize)> for CharLine {
+    fn from((buffer, char_idx): (&bevy_ecs::prelude::Mut<'_, TextBuffer>, usize)) -> Self {
+        Self::from((&**buffer, char_idx))
+    }
+}
+
+pub(crate) struct WikiPrefix(pub Option<(u32, u32, String)>);
+
+impl From<(&TextBuffer, usize)> for WikiPrefix {
+    fn from((buffer, caret): (&TextBuffer, usize)) -> Self {
+        let BufferCoords(line, col) = BufferCoords::from((buffer, caret));
+        let text = buffer.rope.line(line).chars().collect::<Vec<_>>();
+        let Some(open) = (0..col.saturating_sub(1))
+            .rev()
+            .find(|offset| text[*offset] == '[' && text[*offset + 1] == '[')
+        else {
+            return Self(None);
+        };
+        let prefix = text[open + 2..col].iter().collect::<String>();
+        if prefix.contains("]]") || prefix.contains('|') || prefix.contains('#') {
+            return Self(None);
+        }
+        Self(Some((line as u32, open as u32 + 2, prefix)))
     }
 }
 
@@ -147,12 +207,11 @@ impl TryFrom<(&TextBuffer, &[lsp_types::TextEdit])> for LspEditedText {
     fn try_from(
         (buffer, edits): (&TextBuffer, &[lsp_types::TextEdit]),
     ) -> Result<Self, Self::Error> {
-        let ops = TextBufferOps(buffer);
         let preserve_crlf = BufferShape::detect(&buffer.rope).line_ending == FileLineEnding::Crlf;
         let mut ranges = Vec::with_capacity(edits.len());
         for edit in edits {
-            let start = ops.lsp_position_to_char(edit.range.start);
-            let end = ops.lsp_position_to_char(edit.range.end);
+            let start = BufferOffset::from((buffer, edit.range.start)).0;
+            let end = BufferOffset::from((buffer, edit.range.end)).0;
             if end < start {
                 return Err(LspEditError::Inverted);
             }
@@ -181,12 +240,11 @@ pub struct NextGrapheme(pub usize);
 
 impl From<(&TextBuffer, usize)> for NextGrapheme {
     fn from((buffer, char_idx): (&TextBuffer, usize)) -> Self {
-        let ops = TextBufferOps(buffer);
-        let len = ops.len_chars();
+        let len = buffer.rope.len_chars();
         if char_idx >= len {
             return Self(len);
         }
-        let line = ops.char_to_line(char_idx);
+        let line = CharLine::from((buffer, char_idx)).0;
         let line_start = buffer.rope.line_to_char(line);
         let line_str: String = buffer.rope.line(line).chars().collect();
         let off = char_idx - line_start;
@@ -209,9 +267,8 @@ impl From<(&TextBuffer, usize)> for PrevGrapheme {
         if char_idx == 0 {
             return Self(0);
         }
-        let ops = TextBufferOps(buffer);
-        let char_idx = char_idx.min(ops.len_chars());
-        let line = ops.char_to_line(char_idx);
+        let char_idx = char_idx.min(buffer.rope.len_chars());
+        let line = CharLine::from((buffer, char_idx)).0;
         let line_start = buffer.rope.line_to_char(line);
         if char_idx == line_start {
             return Self(
@@ -288,30 +345,51 @@ mod tests {
     #[test]
     fn line_len_excludes_newline() {
         let b = TextBuffer::sample("ab\ncde\n");
-        assert_eq!(TextBufferOps(&b).line_len_chars(0), 2);
-        assert_eq!(TextBufferOps(&b).line_len_chars(1), 3);
+        assert_eq!(crate::host::edit::buffer::LineLength::from((&b, 0)).0, 2);
+        assert_eq!(crate::host::edit::buffer::LineLength::from((&b, 1)).0, 3);
     }
 
     #[test]
     fn coords_roundtrip() {
         let b = TextBuffer::sample("ab\ncde\n");
-        assert_eq!(TextBufferOps(&b).char_to_coords(4), (1, 1));
-        assert_eq!(TextBufferOps(&b).coords_to_char(1, 1), 4);
+        assert_eq!(
+            {
+                let crate::host::edit::buffer::BufferCoords(line, col) =
+                    crate::host::edit::buffer::BufferCoords::from((&b, 4));
+                (line, col)
+            },
+            (1, 1)
+        );
+        assert_eq!(
+            crate::host::edit::buffer::BufferOffset::from((
+                &b,
+                crate::host::edit::buffer::BufferCoords(1, 1)
+            ))
+            .0,
+            4
+        );
     }
 
     #[test]
     fn coords_to_char_clamps_col() {
         let b = TextBuffer::sample("ab\ncde\n");
-        assert_eq!(TextBufferOps(&b).coords_to_char(0, 99), 2);
+        assert_eq!(
+            crate::host::edit::buffer::BufferOffset::from((
+                &b,
+                crate::host::edit::buffer::BufferCoords(0, 99)
+            ))
+            .0,
+            2
+        );
     }
 
     #[test]
     fn insert_remove() {
         let mut b = TextBuffer::sample("ac");
         b.rope.insert(1, "b");
-        assert_eq!(TextBufferOps(&b).text(), "abc");
+        assert_eq!(b.rope.to_string(), "abc");
         b.rope.remove(1..2);
-        assert_eq!(TextBufferOps(&b).text(), "ac");
+        assert_eq!(b.rope.to_string(), "ac");
     }
 
     #[test]
@@ -337,7 +415,7 @@ mod tests {
         .0;
         assert_eq!(out, "1 2 3\n");
         assert_eq!(
-            TextBufferOps(&b).text(),
+            b.rope.to_string(),
             "one two three\n",
             "source buffer is untouched"
         );
@@ -418,11 +496,15 @@ mod tests {
     fn position_past_eof_without_trailing_newline_maps_to_len_chars() {
         let b = TextBuffer::sample("a\nb");
         assert_eq!(
-            TextBufferOps(&b).lsp_position_to_char(lsp_types::Position {
-                line: 2,
-                character: 0,
-            }),
-            TextBufferOps(&b).len_chars()
+            crate::host::edit::buffer::BufferOffset::from((
+                &b,
+                lsp_types::Position {
+                    line: 2,
+                    character: 0,
+                }
+            ))
+            .0,
+            b.rope.len_chars()
         );
         let out = LspEditedText::try_from((&b, &[TextBuffer::edit((0, 0), (2, 0), "A\nB\n")][..]))
             .unwrap()
@@ -433,21 +515,28 @@ mod tests {
     #[test]
     fn crlf_positions_clamping_utf16_and_multiline_edits_preserve_crlf() {
         let b = TextBuffer::sample("let 😀 = old;\r\nlet 🦀 = val;\r\n");
-        let ops = TextBufferOps(&b);
-        assert_eq!(ops.line_len_chars(0), 12);
-        assert_eq!(ops.line_len_chars(1), 12);
+        assert_eq!(LineLength::from((&b, 0)).0, 12);
+        assert_eq!(LineLength::from((&b, 1)).0, 12);
         assert_eq!(
-            ops.lsp_position_to_char(lsp_types::Position {
-                line: 0,
-                character: 99,
-            }),
+            BufferOffset::from((
+                &b,
+                lsp_types::Position {
+                    line: 0,
+                    character: 99,
+                },
+            ))
+            .0,
             12
         );
         assert_eq!(
-            ops.lsp_position_to_char(lsp_types::Position {
-                line: 1,
-                character: 0,
-            }),
+            BufferOffset::from((
+                &b,
+                lsp_types::Position {
+                    line: 1,
+                    character: 0,
+                },
+            ))
+            .0,
             14
         );
 
@@ -474,7 +563,13 @@ mod tests {
         assert_eq!(multiline_lf, "a\r\nb\r\nc\r\n");
 
         let lone_cr = TextBuffer::sample("ab\rcd");
-        assert_eq!(TextBufferOps(&lone_cr).line_len_chars(0), 2);
-        assert_eq!(TextBufferOps(&lone_cr).line_len_chars(1), 2);
+        assert_eq!(
+            crate::host::edit::buffer::LineLength::from((&lone_cr, 0)).0,
+            2
+        );
+        assert_eq!(
+            crate::host::edit::buffer::LineLength::from((&lone_cr, 1)).0,
+            2
+        );
     }
 }

@@ -173,7 +173,7 @@ fn sync_page_subscriptions(
     mut commands: Commands,
 ) {
     if let Some(repo_info) = repo_info.as_mut() {
-        repo_info.bypass_change_detection().maintenance_dirty = true;
+        repo_info.bypass_change_detection().store.maintenance_dirty = true;
     }
     let Some(mut watch_handle) = runtime.watch else {
         return;
@@ -367,7 +367,7 @@ fn drain(
             continue;
         }
         for path in batch.paths {
-            changed.insert(crate::host::watch::RepoInfoCacheMut(repo_info).canonical_path(&path));
+            changed.insert(repo_info.store.index.canonical_path(&path));
         }
     }
     if changed.is_empty() && !overflow {
@@ -418,7 +418,13 @@ fn drain(
                 || targets
                     .iter()
                     .any(|target| changed.iter().any(|path| target.branches_changed(path)));
-            crate::host::watch::RepoInfoCacheMut(repo_info).invalidate(&path, branches_dirty);
+            if let Some(entry) = repo_info.store.entries.get_mut(&path) {
+                entry.dirty = true;
+                entry.branches_dirty |= branches_dirty;
+                if entry.pending.is_none() {
+                    repo_info.store.dirty.insert(path.clone());
+                }
+            }
         } else {
             relevance.add_repo_info(&path, targets, &changed);
         }
@@ -438,7 +444,9 @@ fn start_relevance_tasks(
     for (entity, pending) in &pending {
         let batch = pending.0.clone();
         let fallback = batch.all();
-        let Some(task) = crate::GitRuntimeOps(&runtime).spawn(wake.clone(), move || batch.read())
+        let Ok(task) = runtime
+            .interactive
+            .try_spawn(wake.clone(), move || batch.read())
         else {
             break;
         };
@@ -482,8 +490,13 @@ fn poll_relevance_tasks(
         }
         let repo_info = repo_info.bypass_change_detection();
         for path in output.repo_info {
-            if watch.repo_info_subscriptions.contains_key(&path) {
-                crate::host::watch::RepoInfoCacheMut(repo_info).invalidate(&path, false);
+            if watch.repo_info_subscriptions.contains_key(&path)
+                && let Some(entry) = repo_info.store.entries.get_mut(&path)
+            {
+                entry.dirty = true;
+                if entry.pending.is_none() {
+                    repo_info.store.dirty.insert(path.clone());
+                }
             }
         }
     }

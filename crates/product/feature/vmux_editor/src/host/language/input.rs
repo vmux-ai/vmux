@@ -308,9 +308,10 @@ fn request_completion(
         && index.loaded
         && edit.core.buffer.path.starts_with(&index.root)
         && ParsedNote::supports(&edit.core.buffer.path)
-        && let Some((line, replace_from_col, prefix)) =
-            crate::host::edit::buffer::TextBufferOps(edit.core.buffer)
-                .wiki_prefix(edit.core.primary().head)
+        && let Some((line, replace_from_col, prefix)) = crate::host::edit::buffer::WikiPrefix::from(
+            (edit.core.buffer, edit.core.primary().head),
+        )
+        .0
     {
         let entries = graph.completions(owner, &prefix, 32);
         commands.trigger(crate::host::panel::CompletionResult::from_knowledge(
@@ -387,7 +388,7 @@ fn flush_lsp_changes(
             lsp_changes.write(vmux_lsp::ChangeDocument {
                 owner: entity,
                 path: view.path.clone(),
-                text: crate::host::edit::buffer::TextBufferOps(edit.core.buffer).text(),
+                text: edit.core.buffer.rope.to_string(),
                 revision: Some(edit.core.content_version()),
             });
         }

@@ -39,8 +39,7 @@ impl Plugin for HistoryPlugin {
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::HistoryPage::plugin());
         app.add_plugins(
-            vmux_ecs::page::PageManifestOps(&Self::manifest())
-                .plugin()
+            vmux_ecs::page::PageManifestPlugin::new(Self::manifest())
                 .hosted(HostedPage::page(Self::url(), "History")),
         )
         .add_plugins((

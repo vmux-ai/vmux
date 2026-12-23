@@ -162,7 +162,7 @@ impl PaneMetadataReader<'_, '_> {
                 .map(|c| c.0.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let preview = ui
-                .and_then(|state| vmux_ecs::UiStateOps(state).current())
+                .and_then(|state| state.retained.as_ref())
                 .map(|state| {
                     state
                         .viewport

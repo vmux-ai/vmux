@@ -114,6 +114,10 @@ fn ref_wrapper_baseline_is_sorted_valid_and_never_grows() {
     let current_text = std::fs::read_to_string(&baseline_path)
         .expect("crates/sdk/vmux_dx/lints/ref_wrapper.baseline must exist");
     let current = parse_baseline_entries(&current_text).expect("valid ref_wrapper.baseline");
+    assert!(
+        current.is_empty(),
+        "{REF_WRAPPER_BASELINE_REL_PATH} is drained and locked at 0; do not re-add entries"
+    );
     let base_ref = resolve_base_ref(&root);
     let blobs = read_git_blobs(
         &root,

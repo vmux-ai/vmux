@@ -47,19 +47,6 @@ impl<Tag: Send + Sync + 'static> SequenceCounter<Tag> {
     }
 }
 
-pub struct SequenceCounterMut<'a, Tag: Send + Sync + 'static = ()>(
-    pub &'a mut SequenceCounter<Tag>,
-);
-
-impl<Tag: Send + Sync + 'static> SequenceCounterMut<'_, Tag> {
-    #[allow(clippy::should_implement_trait)]
-    pub fn next(self) -> u64 {
-        let value = self.0.next;
-        self.0.next = self.0.next.saturating_add(1);
-        value
-    }
-}
-
 impl<Tag: Send + Sync + 'static> fmt::Debug for SequenceCounter<Tag> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -123,15 +110,6 @@ impl<Tag: Send + Sync + 'static> GenerationOps<Tag> {
 
     pub const fn snapshot(self) -> AtGeneration<Tag> {
         AtGeneration::new(self.0.value)
-    }
-}
-
-pub struct GenerationMut<'a, Tag: Send + Sync + 'static = ()>(pub &'a mut Generation<Tag>);
-
-impl<Tag: Send + Sync + 'static> GenerationMut<'_, Tag> {
-    pub fn advance(self) -> u64 {
-        self.0.value = self.0.value.saturating_add(1);
-        self.0.value
     }
 }
 
@@ -379,13 +357,45 @@ mod tests {
     fn sequence_counters_advance_monotonically_without_wrapping_backward() {
         let mut counter = SequenceCounter::<DocumentTag>::default();
         assert_eq!(counter.next, 0);
-        assert_eq!(SequenceCounterMut(&mut counter).next(), 0);
-        assert_eq!(SequenceCounterMut(&mut counter).next(), 1);
+        assert_eq!(
+            {
+                let c = &mut counter;
+                let value = c.next;
+                c.next = c.next.saturating_add(1);
+                value
+            },
+            0
+        );
+        assert_eq!(
+            {
+                let c = &mut counter;
+                let value = c.next;
+                c.next = c.next.saturating_add(1);
+                value
+            },
+            1
+        );
         assert_eq!(counter.next, 2);
 
         let mut custom = SequenceCounter::<DocumentTag>::starting_at(10);
-        assert_eq!(SequenceCounterMut(&mut custom).next(), 10);
-        assert_eq!(SequenceCounterMut(&mut custom).next(), 11);
+        assert_eq!(
+            {
+                let c = &mut custom;
+                let value = c.next;
+                c.next = c.next.saturating_add(1);
+                value
+            },
+            10
+        );
+        assert_eq!(
+            {
+                let c = &mut custom;
+                let value = c.next;
+                c.next = c.next.saturating_add(1);
+                value
+            },
+            11
+        );
 
         let mut global = GlobalSequence::<DocumentTag>::starting_at(u64::MAX);
         let first = global.next;
@@ -461,13 +471,14 @@ mod tests {
             Some(&OperationState::Pending)
         );
 
-        let next = GenerationMut(
-            &mut app
+        let next = {
+            let mut g = app
                 .world_mut()
                 .get_mut::<Generation<DocumentTag>>(owner)
-                .unwrap(),
-        )
-        .advance();
+                .unwrap();
+            g.value = g.value.saturating_add(1);
+            g.value
+        };
         assert_eq!(next, 2);
 
         app.update();

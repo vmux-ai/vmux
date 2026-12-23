@@ -29,11 +29,3 @@ pub struct VerifyBundleHook {
 pub struct PackagingHookOutcome {
     pub errors: Vec<String>,
 }
-
-pub struct PackagingHookOutcomeMut<'a>(pub &'a mut PackagingHookOutcome);
-
-impl PackagingHookOutcomeMut<'_> {
-    pub fn record_error(&mut self, message: impl Into<String>) {
-        self.0.errors.push(message.into());
-    }
-}

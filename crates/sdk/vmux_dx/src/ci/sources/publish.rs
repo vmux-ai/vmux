@@ -75,7 +75,7 @@ struct CheckpointWriteSlot;
 struct CheckpointRemoveSlot;
 fn checkpoint_start(mut requests: CheckpointStartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.cache-checkpoint") {
+        if !(invocation.command == "dx.ci.cache-checkpoint") {
             continue;
         }
         let workspace = if settings.0.present("INPUT_SNAPSHOT") {
@@ -88,7 +88,7 @@ fn checkpoint_start(mut requests: CheckpointStartRequests<'_, '_>, mut io: Io) {
         } else {
             "."
         };
-        let scope = match crate::ci::ContextOps(context).scoped(workspace) {
+        let scope = match crate::ci::Context::try_from((context, workspace)) {
             Ok(value) => value,
             Err(error) => {
                 io.fail(entity, error);
@@ -116,14 +116,14 @@ fn checkpoint_start(mut requests: CheckpointStartRequests<'_, '_>, mut io: Io) {
             io.request(
                 entity,
                 &mut sequence,
-                crate::ci::ContextOps(&scope).git(&settings.0, &["ls-files", "-z"]),
+                crate::ci::io::process::Capture::git(&scope.root, &settings.0, &["ls-files", "-z"]),
                 ListedSlot,
             );
             io.request(
                 entity,
                 &mut sequence,
                 OptionalRead {
-                    location: crate::ci::ContextOps(&scope).location(&configuration.receipt),
+                    location: crate::ci::io::fs::Location::new(&scope.root, &configuration.receipt),
                     limit: 8 * 1024 * 1024,
                 },
                 CheckpointReceiptSlot,
@@ -154,8 +154,10 @@ fn checkpoint_start(mut requests: CheckpointStartRequests<'_, '_>, mut io: Io) {
                 entity,
                 &mut sequence,
                 ReadFile {
-                    location: crate::ci::ContextOps(&scope)
-                        .location(format!(".vmux/source-cache-{partition}.json.inputs")),
+                    location: crate::ci::io::fs::Location::new(
+                        &scope.root,
+                        format!(".vmux/source-cache-{partition}.json.inputs"),
+                    ),
                     limit: 1024 * 1024,
                 },
                 CheckpointConfigurationSlot,
@@ -204,14 +206,14 @@ fn checkpoint_capture(
             io.request(
                 entity,
                 &mut sequence,
-                crate::ci::ContextOps(&scope).git(&settings.0, &["ls-files", "-z"]),
+                crate::ci::io::process::Capture::git(&scope.root, &settings.0, &["ls-files", "-z"]),
                 ListedSlot,
             );
             io.request(
                 entity,
                 &mut sequence,
                 OptionalRead {
-                    location: crate::ci::ContextOps(&scope).location(&configuration.receipt),
+                    location: crate::ci::io::fs::Location::new(&scope.root, &configuration.receipt),
                     limit: 8 * 1024 * 1024,
                 },
                 CheckpointReceiptSlot,
@@ -292,7 +294,7 @@ fn checkpoint_write(mut requests: CheckpointWriteRequests<'_, '_>, mut io: Io, r
             entity,
             &mut sequence,
             Publish {
-                location: crate::ci::ContextOps(&scope).location(&configuration.snapshot),
+                location: crate::ci::io::fs::Location::new(&scope.root, &configuration.snapshot),
                 bytes,
                 executable: false,
             },
@@ -320,7 +322,10 @@ fn checkpoint_finish(mut requests: CheckpointFinishRequests<'_, '_>, mut io: Io,
             io.request(
                 entity,
                 &mut sequence,
-                RemoveFile(crate::ci::ContextOps(&scope).location(&configuration.receipt)),
+                RemoveFile(crate::ci::io::fs::Location::new(
+                    &scope.root,
+                    &configuration.receipt,
+                )),
                 CheckpointRemoveSlot,
             );
             *phase = CheckpointPhase::Remove;
@@ -339,7 +344,7 @@ struct Validating;
 struct ValidationSlot;
 fn validate(mut requests: ValidateRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.cache-validate") {
+        if !(invocation.command == "dx.ci.cache-validate") {
             continue;
         }
         let mut paths = BTreeSet::from([
@@ -357,7 +362,7 @@ fn validate(mut requests: ValidateRequests<'_, '_>, mut io: Io) {
             io.request(
                 entity,
                 &mut sequence,
-                DirectoryProbe(crate::ci::ContextOps(context).location(path)),
+                DirectoryProbe(crate::ci::io::fs::Location::new(&context.root, path)),
                 ValidationSlot,
             );
         }

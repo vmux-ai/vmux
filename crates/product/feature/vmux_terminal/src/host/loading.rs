@@ -272,7 +272,7 @@ mod tests {
         let captured = std::sync::Arc::clone(&events);
         app.add_observer(
             move |trigger: On<vmux_ecs::UiStateWrite<vmux_ecs::event::TerminalUiState>>| {
-                if let Some(event) = &vmux_ecs::UiStateWriteOps(trigger.event()).update().loading {
+                if let Some(event) = &trigger.event().update.loading {
                     captured.lock().unwrap().push(event.loading);
                 }
             },

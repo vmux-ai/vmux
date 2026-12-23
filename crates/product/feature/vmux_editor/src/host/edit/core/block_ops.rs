@@ -39,11 +39,9 @@ impl EditCoreItem<'_, '_> {
                         self.buf_remove(row.clone());
                     }
                 }
-                let caret_pos =
-                    caret.min(crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars());
+                let caret_pos = caret.min(self.buffer.rope.len_chars());
                 if operator == Operator::Change && !rows.is_empty() {
-                    let (first_line, col) = crate::host::edit::buffer::TextBufferOps(&self.buffer)
-                        .char_to_coords(caret_pos);
+                    let BufferCoords(first_line, col) = (&self.buffer, caret_pos).into();
                     self.carets.block_insert =
                         Some(((0..rows.len()).map(|i| first_line + i).collect(), col));
                 }

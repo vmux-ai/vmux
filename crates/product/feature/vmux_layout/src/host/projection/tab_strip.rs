@@ -65,11 +65,11 @@ impl TabStripProjection {
 }
 
 fn capture_tab_list(trigger: On<vmux_ecs::UiStateWrite<LayoutUiState>>, mut commands: Commands) {
-    let Some(tabs) = &vmux_ecs::UiStateWriteOps(trigger.event()).update().tabs else {
+    let Some(tabs) = &trigger.event().update.tabs else {
         return;
     };
     commands
-        .entity(vmux_ecs::UiStateWriteOps(trigger.event()).webview())
+        .entity(trigger.event().webview)
         .insert(TabListProjection(tabs.clone()));
 }
 

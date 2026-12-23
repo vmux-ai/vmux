@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
-use vmux_ecs::cli::{CliInvocation, CliInvocationOps};
+use vmux_ecs::cli::CliInvocation;
 use vmux_job::Job;
 
 use crate::Result;
@@ -88,16 +88,15 @@ impl FrontendInitPlan {
     }
 
     pub(crate) fn execute_invocation(invocation: &CliInvocation) -> Result<()> {
-        let ops = CliInvocationOps(invocation);
-        if !ops.flag("js") {
+        if !vmux_ecs::cli::CliFlag::from((invocation, "js")).0 {
             return Err("Specify --js to initialize [targets.frontend] in vmux.toml".into());
         }
-        let root = ops
-            .value_os("path")
+        let root = vmux_ecs::cli::CliArgOsValue::from((invocation, "path"))
+            .0
             .map(PathBuf::from)
             .map_or_else(std::env::current_dir, Ok)?;
-        let dir = ops.value("dir");
-        let force = ops.flag("force");
+        let dir = vmux_ecs::cli::CliArgValue::from((invocation, "dir")).0;
+        let force = vmux_ecs::cli::CliFlag::from((invocation, "force")).0;
         let plan = Self::build(&root, dir, force)?;
         plan.write()?;
         println!(

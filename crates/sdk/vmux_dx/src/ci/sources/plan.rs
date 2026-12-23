@@ -60,7 +60,7 @@ struct ConfigurationSlot;
 
 fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.cache-inputs") {
+        if !(invocation.command == "dx.ci.cache-inputs") {
             continue;
         }
         let partition = match Arguments::text(&settings.0, "VMUX_CACHE_PARTITION") {
@@ -84,7 +84,7 @@ fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
             .filter(|value| !value.is_empty())
             .unwrap_or(".")
             .to_owned();
-        let manifest_scope = match crate::ci::ContextOps(context).scoped(&workspace) {
+        let manifest_scope = match crate::ci::Context::try_from((context, workspace.as_str())) {
             Ok(value) => value,
             Err(error) => {
                 io.fail(entity, error);
@@ -97,9 +97,7 @@ fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
             .get("VMUX_CACHE_TARGET")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("target"));
-        if let Err(error) = crate::ci::ContextOps(&scope)
-            .location(target.clone())
-            .resolve()
+        if let Err(error) = crate::ci::io::fs::Location::new(&scope.root, target.clone()).resolve()
         {
             io.fail(entity, error);
             continue;
@@ -108,7 +106,7 @@ fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
             entity,
             &mut sequence,
             ReadFile {
-                location: crate::ci::ContextOps(&manifest_scope).location("Cargo.toml"),
+                location: crate::ci::io::fs::Location::new(&manifest_scope.root, "Cargo.toml"),
                 limit: 1024 * 1024,
             },
             WorkspaceManifestSlot,
@@ -116,13 +114,14 @@ fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(&scope).git(&settings.0, &["ls-files", "-z"]),
+            crate::ci::io::process::Capture::git(&scope.root, &settings.0, &["ls-files", "-z"]),
             ListedSlot,
         );
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(&scope).process(
+            crate::ci::io::process::Capture::process(
+                &scope.root,
                 &settings.0,
                 "cargo",
                 &[
@@ -139,7 +138,7 @@ fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(&scope).process(&settings.0, "rustc", &["-vV"]),
+            crate::ci::io::process::Capture::process(&scope.root, &settings.0, "rustc", &["-vV"]),
             CompilerSlot,
         );
         io.commands.entity(entity).insert((
@@ -279,10 +278,13 @@ fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results
             entity,
             &mut sequence,
             Publish {
-                location: crate::ci::ContextOps(&Context {
-                    root: inputs.scope_root.clone(),
-                })
-                .location(format!("{}.inputs", configuration.snapshot)),
+                location: crate::ci::io::fs::Location::new(
+                    &(Context {
+                        root: inputs.scope_root.clone(),
+                    })
+                    .root,
+                    format!("{}.inputs", configuration.snapshot),
+                ),
                 bytes,
                 executable: false,
             },

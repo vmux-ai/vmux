@@ -160,7 +160,9 @@ fn connected(
                     .entity(parent.parent())
                     .remove::<Pending>()
                     .insert(RetryAt::new(Duration::from_secs(3)));
-                vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+                if let Some(wake) = wake.as_deref() {
+                    wake.0.wake_by_ref();
+                }
                 continue;
             }
         };
@@ -224,13 +226,17 @@ fn ready(
                 .entity(parent.parent())
                 .remove::<(Pending, Connected, HelloPending)>()
                 .insert(RetryAt::new(Duration::from_secs(5)));
-            vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+            if let Some(wake) = wake.as_deref() {
+                wake.0.wake_by_ref();
+            }
             continue;
         };
         commands
             .entity(parent.parent())
             .remove::<(Pending, HelloPending, RetryAt)>()
             .insert(Nonce(nonce));
-        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+        if let Some(wake) = wake.as_deref() {
+            wake.0.wake_by_ref();
+        }
     }
 }

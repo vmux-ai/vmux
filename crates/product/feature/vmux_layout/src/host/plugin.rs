@@ -81,8 +81,8 @@ impl Plugin for LayoutRuntimePlugin {
                 WorktreePlugin,
             ))
             .add_plugins((
-                vmux_ecs::page::PageManifestOps(&Self::manifest()).plugin(),
-                vmux_ecs::page::PageManifestOps(&ErrorPage::manifest()).plugin(),
+                vmux_ecs::page::PageManifestPlugin::new(Self::manifest()),
+                vmux_ecs::page::PageManifestPlugin::new(ErrorPage::manifest()),
                 LayoutStorePlugin,
                 PageContextPlugin,
                 TogglePlugin,

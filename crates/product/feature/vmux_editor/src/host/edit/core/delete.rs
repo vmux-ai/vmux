@@ -21,8 +21,7 @@ impl EditCoreItem<'_, '_> {
                 let head = self.primary().head;
                 if head > 0 {
                     self.checkpoint(Group::Delete);
-                    let prev =
-                        crate::host::edit::buffer::PrevGrapheme::from((&*self.buffer, head)).0;
+                    let prev = PrevGrapheme::from((&*self.buffer, head)).0;
                     self.buf_remove(prev..head);
                     self.set_caret(prev);
                     text_changed = true;
@@ -40,9 +39,9 @@ impl EditCoreItem<'_, '_> {
             text_changed = self.delete_selection();
         } else {
             let head = self.primary().head;
-            if head < crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars() {
+            if head < self.buffer.rope.len_chars() {
                 self.checkpoint(Group::Delete);
-                let next = crate::host::edit::buffer::NextGrapheme::from((&*self.buffer, head)).0;
+                let next = NextGrapheme::from((&*self.buffer, head)).0;
                 self.buf_remove(head..next);
                 text_changed = true;
             }
@@ -81,7 +80,7 @@ impl EditCoreItem<'_, '_> {
         let mut end = head;
         let mut graphemes = 0usize;
         for _ in 0..count.max(1) {
-            let next = crate::host::edit::buffer::NextGrapheme::from((&*self.buffer, end)).0;
+            let next = NextGrapheme::from((&*self.buffer, end)).0;
             if next == end || next > line_end {
                 return (false, None);
             }

@@ -105,7 +105,7 @@ fn prepare(
         let root = draft.root.clone();
         let request = draft.request.clone();
         let chosen = draft.selected.clone();
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = IoTaskPool::get().spawn(async move {
             let result = SavePlan::prepare(root, request, chosen, current);
             if let Some(wake) = wake {
@@ -191,7 +191,7 @@ fn finish_preparations(
                         webview: task.webview,
                     });
                 } else {
-                    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+                    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
                     let work = IoTaskPool::get().spawn(async move {
                         let result = plan.validate();
                         if let Some(wake) = wake {
@@ -242,7 +242,7 @@ fn finish_provisions(
             continue;
         }
         let plan = prepared.plan.clone();
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = IoTaskPool::get().spawn(async move {
             let result = plan.validate();
             if let Some(wake) = wake {

@@ -51,7 +51,7 @@ pub struct Window {
     pub request_id: u64,
     pub has_older: bool,
     pub loading: bool,
-    pub(super) before: Option<Boundary>,
+    pub before: Option<Boundary>,
 }
 
 impl Window {
@@ -78,29 +78,6 @@ impl Window {
             has_older: before.is_some(),
             loading: false,
             before,
-        }
-    }
-}
-
-pub struct WindowMut<'a>(pub &'a mut Window);
-
-impl WindowMut<'_> {
-    pub fn begin(&mut self, generation: u64) -> Option<Page> {
-        if self.0.generation != generation || self.0.loading || !self.0.has_older {
-            return None;
-        }
-        let (before, request_id) = (self.0.before?, self.0.request_id.checked_add(1)?);
-        (self.0.request_id, self.0.loading) = (request_id, true);
-        Some(Page {
-            generation,
-            request_id,
-            before,
-        })
-    }
-
-    pub fn finish(&mut self, page: Page) {
-        if (self.0.generation, self.0.request_id) == (page.generation, page.request_id) {
-            self.0.loading = false;
         }
     }
 }

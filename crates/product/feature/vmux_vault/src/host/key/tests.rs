@@ -418,14 +418,15 @@ fn namespace_replacement_serializes_the_physical_key_path_until_drain() {
     let port = scenario.caller();
     let first = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
     scenario.entered(&reads);
-    vmux_ecs::GenerationMut(
-        &mut scenario
+    {
+        let g = &mut scenario
             .app
             .world_mut()
             .get_mut::<Generation<VaultNamespace>>(scenario.namespace)
-            .unwrap(),
-    )
-    .advance();
+            .unwrap();
+        g.value = g.value.saturating_add(1);
+        g.value
+    };
     let port = scenario.caller();
     let replacement = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
     assert!(scenario.result(&first).is_err());

@@ -7,9 +7,9 @@ use super::super::composer::{ComposerSelectors, ComposerState};
 use super::super::key::{ChatListSelection, ChatSelectorProjection};
 use super::super::projection::ChatTurnProjection;
 use crate::event::{
-    CHAT_HISTORY_MAX_PAGE_SIZE, CHAT_HISTORY_PAGE_SIZE, ChatAttachment, ChatBranch,
-    ChatBranchesState, ChatItem, ChatMediaState, ChatResumeState, ChatSnapshot,
-    ChatTranscriptState, ComposerContext, ResumableSessions,
+    CHAT_HISTORY_MAX_PAGE_SIZE, CHAT_HISTORY_PAGE_SIZE, ChatAttachment, ChatBranchesState,
+    ChatItem, ChatMediaState, ChatResumeState, ChatSnapshot, ChatTranscriptState, ComposerContext,
+    ResumableSessions,
 };
 use crate::state::ChatUiState;
 
@@ -243,27 +243,6 @@ impl ChatResumeQuerying for ChatResumeProjection {
 
 #[derive(Component, Default)]
 pub struct ChatBranchesProjection(pub ChatBranchesState);
-
-pub struct ChatBranchesProjectionMut<'a>(pub &'a mut ChatBranchesProjection);
-
-impl ChatBranchesProjectionMut<'_> {
-    pub fn start(&mut self, project: String) -> u64 {
-        self.0.0.request_id = self.0.0.request_id.wrapping_add(1).max(1);
-        self.0.0.project = project;
-        self.0.0.branches.clear();
-        self.0.0.loading = true;
-        self.0.0.request_id
-    }
-
-    pub fn finish(&mut self, request_id: u64, project: &str, branches: Vec<ChatBranch>) -> bool {
-        if self.0.0.request_id != request_id || self.0.0.project != project {
-            return false;
-        }
-        self.0.0.branches = branches;
-        self.0.0.loading = false;
-        true
-    }
-}
 
 #[derive(Component)]
 pub struct ChatSynced;

@@ -19,7 +19,10 @@ struct InnerCloses {
 fn claim_inner(event: On<vmux_ecs::page::CloseItemRequest>, mut closed: ResMut<InnerCloses>) {
     closed.pages.push(event.entity);
     if closed.accept {
-        vmux_ecs::page::CloseItemRequestOps(event.event()).handle();
+        event
+            .event()
+            .handled
+            .store(true, std::sync::atomic::Ordering::Release);
     }
 }
 

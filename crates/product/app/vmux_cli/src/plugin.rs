@@ -42,7 +42,7 @@ fn open(
     mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
-        if vmux_ecs::cli::CliInvocationOps(invocation).is("app.open") {
+        if invocation.command == "app.open" {
             let result = Platform::open_app();
             commands.entity(entity).insert(CliResult::from(result));
         }

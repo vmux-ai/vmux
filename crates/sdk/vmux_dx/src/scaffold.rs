@@ -397,16 +397,16 @@ impl ScaffoldPlan {
     }
 
     pub fn execute_invocation(invocation: &CliInvocation) -> Result<()> {
-        let name = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("name")
+        let name = vmux_ecs::cli::CliArgValue::from((invocation, "name"))
+            .0
             .ok_or("Missing project name; usage: vmux new <name>")?;
         let template = ScaffoldTemplate::parse(
-            vmux_ecs::cli::CliInvocationOps(invocation)
-                .value("template")
+            vmux_ecs::cli::CliArgValue::from((invocation, "template"))
+                .0
                 .unwrap_or("desktop"),
         )?;
-        let parent = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value_os("path")
+        let parent = vmux_ecs::cli::CliArgOsValue::from((invocation, "path"))
+            .0
             .map(PathBuf::from)
             .map_or_else(std::env::current_dir, Ok)?;
         let plan = Self::build(&parent, name, template)?;
@@ -528,10 +528,15 @@ mod tests {
             assert!(plan.root.join("vmux.toml").is_file());
             let parsed_config = crate::project_config::DxProjectConfig::load(&plan.root).unwrap();
             assert_eq!(parsed_config.project.name, name);
-            assert!(!crate::project_config::DxProjectConfigOps(&parsed_config).is_workspace());
             assert!(
-                crate::project_config::DxProjectConfigOps(&parsed_config)
-                    .cef()
+                !(parsed_config.project.kind
+                    == crate::project_config::ProjectConfigKind::Workspace)
+            );
+            assert!(
+                parsed_config
+                    .packaging
+                    .as_ref()
+                    .and_then(|pkg| pkg.cef.as_ref())
                     .is_none()
             );
             assert!(plan.root.join(".gitignore").is_file());

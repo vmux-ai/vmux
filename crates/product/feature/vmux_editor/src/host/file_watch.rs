@@ -221,9 +221,9 @@ mod tests {
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
                 .unwrap();
             fixture.app.update();
-            if crate::host::editor::Edit::read(fixture.app.world(), view).is_some_and(|editor| {
-                crate::host::edit::buffer::TextBufferOps(editor.core.buffer).text() == "later\n"
-            }) {
+            if crate::host::editor::Edit::read(fixture.app.world(), view)
+                .is_some_and(|editor| editor.core.buffer.rope == "later\n")
+            {
                 break;
             }
         }
@@ -258,9 +258,9 @@ mod tests {
             let remaining = deadline.saturating_duration_since(Instant::now());
             fixture.wake.recv_timeout(remaining).unwrap();
             fixture.app.update();
-            if crate::host::editor::Edit::read(fixture.app.world(), view).is_some_and(|editor| {
-                crate::host::edit::buffer::TextBufferOps(editor.core.buffer).text() == "changed\n"
-            }) {
+            if crate::host::editor::Edit::read(fixture.app.world(), view)
+                .is_some_and(|editor| editor.core.buffer.rope == "changed\n")
+            {
                 break;
             }
         }
@@ -280,13 +280,12 @@ mod tests {
             ));
         fixture.app.update();
         assert_eq!(
-            crate::host::edit::buffer::TextBufferOps(
-                crate::host::editor::Edit::read(fixture.app.world(), view)
-                    .unwrap()
-                    .core
-                    .buffer
-            )
-            .text(),
+            (crate::host::editor::Edit::read(fixture.app.world(), view)
+                .unwrap()
+                .core
+                .buffer)
+                .rope
+                .to_string(),
             "original\n"
         );
     }
@@ -319,13 +318,12 @@ mod tests {
         }
         assert_eq!(fixture.registrations(), [parent.canonicalize().unwrap()]);
         assert_eq!(
-            crate::host::edit::buffer::TextBufferOps(
-                crate::host::editor::Edit::read(fixture.app.world(), view)
-                    .unwrap()
-                    .core
-                    .buffer
-            )
-            .text(),
+            (crate::host::editor::Edit::read(fixture.app.world(), view)
+                .unwrap()
+                .core
+                .buffer)
+                .rope
+                .to_string(),
             "created\n"
         );
     }

@@ -145,9 +145,13 @@ fn start_loads(
     for (entity, pending) in &pending {
         let request = pending.clone();
         let revision = request.revision;
-        let Some(task) = crate::GitRuntimeOps(&runtime).spawn(wake.clone(), move || {
-            DirectoryLoadOutput::read(&request.path, &request.came_from, request.show_hidden)
-        }) else {
+        let Some(task) = runtime
+            .interactive
+            .try_spawn(wake.clone(), move || {
+                DirectoryLoadOutput::read(&request.path, &request.came_from, request.show_hidden)
+            })
+            .ok()
+        else {
             continue;
         };
         commands
@@ -217,8 +221,10 @@ fn start_previews(
     for (entity, pending) in &pending {
         let path = pending.path.clone();
         let revision = pending.revision;
-        let Some(task) = crate::GitRuntimeOps(&runtime)
-            .spawn(wake.clone(), move || DirectoryListing::read(&path))
+        let Some(task) = runtime
+            .interactive
+            .try_spawn(wake.clone(), move || DirectoryListing::read(&path))
+            .ok()
         else {
             continue;
         };

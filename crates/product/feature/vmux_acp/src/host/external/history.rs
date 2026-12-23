@@ -132,8 +132,10 @@ fn cancel_pages(
         if visible.contains(&session) {
             continue;
         }
-        if let Ok(mut window) = windows.get_mut(session) {
-            vmux_session::history::WindowMut(&mut window).finish(*page);
+        if let Ok(mut window) = windows.get_mut(session)
+            && (window.generation, window.request_id) == (page.generation, page.request_id)
+        {
+            window.loading = false;
         }
         if targets
             .get(session)
@@ -203,13 +205,22 @@ fn start_reads(
         let Some(read) = versions.capture(session, false) else {
             continue;
         };
-        let Some(page) = vmux_session::history::WindowMut(&mut window).begin(request.generation)
+        if window.generation != request.generation || window.loading || !window.has_older {
+            continue;
+        }
+        let (Some(before), Some(request_id)) = (window.before, window.request_id.checked_add(1))
         else {
             continue;
         };
+        (window.request_id, window.loading) = (request_id, true);
+        let page = vmux_session::history::Page {
+            generation: request.generation,
+            request_id,
+            before,
+        };
         let path = file.0.clone();
         let Some(task) = workers.spawn_long(
-            vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
+            wake.as_deref().map(|wake: &JobWake| wake.0.clone()),
             move || {
                 ConversationBeforeJob {
                     source,
@@ -220,7 +231,9 @@ fn start_reads(
                 .run()
             },
         ) else {
-            vmux_session::history::WindowMut(&mut window).finish(page);
+            if (window.generation, window.request_id) == (page.generation, page.request_id) {
+                window.loading = false;
+            }
             continue;
         };
         let operation = commands

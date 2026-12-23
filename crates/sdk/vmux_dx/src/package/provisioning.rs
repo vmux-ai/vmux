@@ -89,7 +89,7 @@ fn create_staging(
                 entity,
                 Purpose::new(PurposeKind::Staging),
                 CreateTemporary {
-                    parent: crate::repository::CheckoutOps(checkout).directory("release"),
+                    parent: crate::repository::CheckoutDirectory::from((checkout, "release")).0,
                     prefix: ".vmux-package".into(),
                 },
             );

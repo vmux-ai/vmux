@@ -73,9 +73,7 @@ fn project_log_filter_ui(
         let snapshot = ContainerLogFilterUiState {
             pattern: state.pattern.clone(),
         };
-        if current
-            .is_some_and(|existing| vmux_ecs::UiStateOps(existing).current() == Some(&snapshot))
-        {
+        if current.is_some_and(|existing| existing.retained.as_ref() == Some(&snapshot)) {
             continue;
         }
         commands.trigger(UiStateWrite::<ContainerLogFilterUiState>::from_event(
