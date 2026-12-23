@@ -26,6 +26,7 @@ impl<Scope: Send + Sync + 'static> Plugin for SelectionPlugin<Scope> {
 pub struct SelectionSet(TypeId);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 #[vmux_ecs::phantom_default(clone, copy)]
 pub struct Selected<Scope: Send + Sync + 'static = ()>(PhantomData<fn() -> Scope>);
 
@@ -105,6 +106,7 @@ impl<Scope: Send + Sync + 'static> fmt::Debug for SelectRequest<Scope> {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct SelectionParent<Scope: Send + Sync + 'static> {
     parent: Option<Entity>,
     marker: PhantomData<fn() -> Scope>,
@@ -328,5 +330,19 @@ mod tests {
             .write_message(SelectRequest::<TabScope>::select(a1));
         app.update();
         assert!(app.world().get_entity(a1).is_err());
+    }
+
+    #[test]
+    fn selection_components_use_sparse_set_storage() {
+        let mut world = World::new();
+        for id in [
+            world.register_component::<Selected<TabScope>>(),
+            world.register_component::<SelectionParent<TabScope>>(),
+        ] {
+            assert_eq!(
+                world.components().get_info(id).unwrap().storage_type(),
+                bevy_ecs::component::StorageType::SparseSet
+            );
+        }
     }
 }

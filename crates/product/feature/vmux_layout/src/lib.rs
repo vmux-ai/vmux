@@ -89,3 +89,55 @@ pub(crate) mod fingerprint;
 pub mod host;
 #[cfg(any(feature = "host", all(ui, feature = "ui")))]
 mod platform;
+
+#[cfg(test)]
+mod tests {
+    use bevy_ecs::component::StorageType;
+    use bevy_ecs::prelude::*;
+
+    fn assert_sparse_set<T: Component>(world: &mut World) {
+        let id = world.register_component::<T>();
+        assert_eq!(
+            world.components().get_info(id).unwrap().storage_type(),
+            StorageType::SparseSet,
+            "expected {} to use StorageType::SparseSet",
+            std::any::type_name::<T>(),
+        );
+    }
+
+    #[test]
+    fn transient_marker_components_use_sparse_set_storage() {
+        let mut world = World::new();
+
+        assert_sparse_set::<crate::OverlayPreviousFocus>(&mut world);
+
+        #[cfg(feature = "host")]
+        {
+            assert_sparse_set::<crate::Open>(&mut world);
+            assert_sparse_set::<crate::CloseRequiresConfirmation>(&mut world);
+            assert_sparse_set::<crate::Loading>(&mut world);
+            assert_sparse_set::<crate::hosted_page::SurfacePaintReady>(&mut world);
+            assert_sparse_set::<crate::hosted_page::SurfacePresentationReady>(&mut world);
+            assert_sparse_set::<crate::hosted_page::SurfaceTransitionReady>(&mut world);
+            assert_sparse_set::<crate::hosted_page::SurfaceHandoffFailed>(&mut world);
+            assert_sparse_set::<crate::hosted_page::SurfaceBlocked>(&mut world);
+            assert_sparse_set::<crate::hosted_page::SurfaceInteractionRestore>(&mut world);
+            assert_sparse_set::<crate::hosted_page::RetiredSurface>(&mut world);
+            assert_sparse_set::<crate::pane::PaneHoverCooldown>(&mut world);
+            assert_sparse_set::<crate::pane::PendingCursorWarp>(&mut world);
+            assert_sparse_set::<crate::pane::PendingPaneClose>(&mut world);
+            assert_sparse_set::<crate::pane::ForcePaneClose>(&mut world);
+            assert_sparse_set::<crate::pane::SynchronizePanes>(&mut world);
+            assert_sparse_set::<crate::pane::PaneDrag>(&mut world);
+            assert_sparse_set::<crate::pane::SideSheetCardCollapsed>(&mut world);
+            assert_sparse_set::<crate::side_sheet::SideSheetPaneExpanded>(&mut world);
+            assert_sparse_set::<crate::space::CurrentSpace>(&mut world);
+            assert_sparse_set::<crate::toggle::UrlBarHidden>(&mut world);
+            assert_sparse_set::<crate::toggle::LayoutHidden>(&mut world);
+            assert_sparse_set::<crate::presentation::Retiring>(&mut world);
+            assert_sparse_set::<crate::worktree::TabWorktreePending>(&mut world);
+            assert_sparse_set::<crate::PendingWebviewReveal>(&mut world);
+            assert_sparse_set::<crate::pane::Zoomed>(&mut world);
+        }
+    }
+}

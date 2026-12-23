@@ -16,6 +16,7 @@ pub type WorkspaceStored = StoreDomain<WorkspaceStore>;
 pub struct StoreDirty;
 
 #[derive(Component, Clone, Copy, Debug, Default)]
+#[component(storage = "SparseSet")]
 pub struct PageRestore;
 
 #[derive(Component, Clone, Copy, Debug, Default)]

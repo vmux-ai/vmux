@@ -62,6 +62,7 @@ struct PromptTarget {
 struct PromptDraft(String);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct PromptDirty;
 
 #[derive(EntityEvent)]
@@ -156,7 +157,9 @@ struct RenameRootFacts {
 struct VaultRenameRoot(PathBuf);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct VaultRenameActive;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct CapturePending;

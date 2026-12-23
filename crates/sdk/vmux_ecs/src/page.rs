@@ -113,6 +113,7 @@ pub struct PageActivated {
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct PrewarmedPage;
 
 impl PageActivated {

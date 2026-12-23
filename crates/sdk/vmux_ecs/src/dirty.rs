@@ -23,6 +23,7 @@ impl<Tag: Send + Sync + 'static> Plugin for DirtyPlugin<Tag> {
 pub struct DirtySet(TypeId);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 #[vmux_ecs::phantom_default(clone, copy)]
 pub struct Dirty<Tag: Send + Sync + 'static = ()>(PhantomData<fn() -> Tag>);
 

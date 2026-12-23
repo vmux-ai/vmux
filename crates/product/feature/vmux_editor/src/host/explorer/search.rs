@@ -81,6 +81,7 @@ struct ExplorerSearchResults {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct GlobalSearchDirty;
 
 #[derive(Component)]
@@ -385,5 +386,15 @@ mod tests {
         assert!(query.case_sensitive);
         assert_eq!(query.generation, 2);
         assert!(app.world().get::<ExplorerSearchResults>(view).is_some());
+    }
+
+    #[test]
+    fn global_search_dirty_uses_sparse_set_storage() {
+        let mut world = World::new();
+        let id = world.register_component::<GlobalSearchDirty>();
+        assert_eq!(
+            world.components().get_info(id).unwrap().storage_type(),
+            bevy_ecs::component::StorageType::SparseSet
+        );
     }
 }

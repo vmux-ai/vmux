@@ -17,6 +17,7 @@ impl Plugin for WebviewRevealPlugin {
 pub struct WebviewRevealPlugin;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct PendingWebviewReveal(u8);
 
 impl PendingWebviewReveal {

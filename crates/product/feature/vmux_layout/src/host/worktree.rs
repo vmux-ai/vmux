@@ -123,6 +123,7 @@ impl From<(&TabWorktreeReady, &Tab, &TabWorkspace, &TabWorktree)> for TabWorktre
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct TabWorktreePending;
 
 #[derive(Component, Clone, Copy)]

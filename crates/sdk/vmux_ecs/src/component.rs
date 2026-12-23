@@ -10,9 +10,11 @@ pub struct PendingPrompt(pub String);
 pub struct PendingPromptAttachments(pub Vec<vmux_api::protocol::AgentAttachment>);
 
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct KeyboardOwner;
 
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct PagePresented;
 
 #[derive(Component, Reflect)]
@@ -139,6 +141,7 @@ pub struct Url;
 pub struct VisitCount(pub u32);
 
 #[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
+#[component(storage = "SparseSet")]
 pub struct Active;
 
 #[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
@@ -154,6 +157,7 @@ pub struct Bookmark;
 pub struct Folder;
 
 #[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
+#[component(storage = "SparseSet")]
 pub struct Collapsed;
 
 #[vmux_ecs::component(reflect = "vmux_ecs", default)]

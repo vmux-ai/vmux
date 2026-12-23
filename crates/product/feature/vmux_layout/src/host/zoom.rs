@@ -41,7 +41,7 @@ impl Plugin for PaneZoomPlugin {
 #[reflect(Component, MapEntities)]
 #[type_path = "vmux_desktop::layout::pane"]
 #[require(Save)]
-#[component(on_remove = on_zoomed_remove)]
+#[component(storage = "SparseSet", on_remove = on_zoomed_remove)]
 pub struct Zoomed {
     #[entities]
     pub leaf: Entity,
@@ -120,6 +120,7 @@ struct PaneZoomGap {
 }
 
 #[derive(Component, Debug)]
+#[component(storage = "SparseSet")]
 pub(super) struct PaneZoomTransition {
     leaf: Entity,
     hidden: Vec<Entity>,

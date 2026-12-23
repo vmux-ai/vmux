@@ -109,25 +109,32 @@ impl SurfaceHandoff {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct SurfacePaintReady;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct SurfacePresentationReady;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct SurfaceTransitionReady;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct SurfaceHandoffFailed;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 #[require(BinIpcBlocked)]
 pub struct SurfaceBlocked;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct SurfaceInteractionRestore;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct RetiredSurface;
 
 #[derive(SystemParam)]

@@ -16,6 +16,7 @@ impl Plugin for SynchronizePanesPlugin {
 }
 
 #[derive(Component, Reflect, Default, Clone, Copy, Debug, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 #[reflect(Component)]
 #[type_path = "vmux_desktop::layout::pane"]
 #[require(Save)]

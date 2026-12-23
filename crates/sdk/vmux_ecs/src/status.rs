@@ -15,14 +15,15 @@ use crate::{Operation, OperationState, TargetedOperations};
 pub struct StatusPlugin;
 
 #[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
-#[component(on_insert = on_loading)]
+#[component(storage = "SparseSet", on_insert = on_loading)]
 pub struct Loading;
 
 #[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
-#[component(on_insert = on_ready)]
+#[component(storage = "SparseSet", on_insert = on_ready)]
 pub struct Ready;
 
 #[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
+#[component(storage = "SparseSet")]
 pub struct Busy;
 
 #[vmux_ecs::component(reflect = "vmux_ecs", default)]
@@ -78,7 +79,7 @@ impl Progress {
 }
 
 #[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
-#[component(on_insert = on_retired)]
+#[component(storage = "SparseSet", on_insert = on_retired)]
 pub struct Retired;
 
 fn on_loading(mut world: DeferredWorld, context: HookContext) {

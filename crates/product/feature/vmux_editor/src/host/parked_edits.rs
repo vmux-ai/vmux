@@ -11,6 +11,7 @@ use super::fold_preferences::FileId;
 use crate::platform::{EditorPlatform, Host};
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct Parked;
 
 struct RestoreParkedBuffer {

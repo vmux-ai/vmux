@@ -56,6 +56,7 @@ impl LayoutCef {
 pub struct ReloadRevision(pub u64);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct Loading;
 
 #[derive(Component, Clone, Debug, Reflect, Default)]

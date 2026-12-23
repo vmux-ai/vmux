@@ -81,9 +81,11 @@ impl ExplorerPanelViewport {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct ExplorerPanelReflow;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct ExplorerPanelAutoShow;
 
 impl Default for StackExplorerView {
@@ -510,4 +512,24 @@ fn width(
         mutation.commands.entity(entity).insert(ExplorerPanelReflow);
     }
     mutation.mark_unsent();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy_ecs::component::StorageType;
+
+    #[test]
+    fn panel_markers_use_sparse_set_storage() {
+        let mut world = World::new();
+        for id in [
+            world.register_component::<ExplorerPanelReflow>(),
+            world.register_component::<ExplorerPanelAutoShow>(),
+        ] {
+            assert_eq!(
+                world.components().get_info(id).unwrap().storage_type(),
+                StorageType::SparseSet
+            );
+        }
+    }
 }

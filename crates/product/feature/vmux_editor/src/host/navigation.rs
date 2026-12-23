@@ -105,6 +105,7 @@ impl CheckoutContext<'_, '_> {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct PendingGoto {
     line: u32,
     utf16_col: u32,

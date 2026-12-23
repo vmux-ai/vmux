@@ -22,10 +22,12 @@ pub struct UiIpcNavigationRevision(pub u64);
 pub struct UiIpcEpoch(pub u64);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
+#[component(storage = "SparseSet")]
 #[reflect(Component)]
 pub struct UiIpcBlocked;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
+#[component(storage = "SparseSet")]
 #[reflect(Component)]
 pub struct UiIpcReady;
 

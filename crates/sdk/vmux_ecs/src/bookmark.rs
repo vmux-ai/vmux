@@ -20,9 +20,11 @@ pub struct PinUrlRequest {
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct BookmarkTextInputActive;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct BookmarkContextMenuActive;
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
