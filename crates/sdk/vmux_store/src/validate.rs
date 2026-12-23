@@ -134,7 +134,7 @@ impl RestoreSnapshot<'_> {
             let validated = match from_reflect {
                 Some(reflect) => reflect
                     .from_reflect(component)
-                    .ok_or_else(|| RestoreValidationError::InvalidComponent {
+                    .ok_or(RestoreValidationError::InvalidComponent {
                         entity: entity.entity,
                         type_name,
                     })?
