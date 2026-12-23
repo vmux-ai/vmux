@@ -130,14 +130,6 @@ pub struct StateRevision(pub u64);
 #[derive(Component, Default)]
 pub struct LayoutGeometryRevision(pub u64);
 
-pub struct StateRevisionMut<'a>(pub &'a mut StateRevision);
-
-impl StateRevisionMut<'_> {
-    pub fn advance(&mut self) {
-        self.0.0 = self.0.0.wrapping_add(1);
-    }
-}
-
 #[derive(Component)]
 pub struct ProjectionReceipt<T: Send + Sync + 'static> {
     revision: u64,
@@ -275,7 +267,7 @@ mod tests {
             .init_resource::<Seen>()
             .add_observer(
                 |write: On<UiStateWrite<LayoutUiState>>, mut seen: ResMut<Seen>| {
-                    let patch = vmux_ecs::UiStateWriteOps(&write).update();
+                    let patch = &write.update;
                     seen.tabs |= patch.tabs.is_some();
                     seen.panes |= patch.pane_tree.is_some();
                     seen.layout |= patch.layout.is_some();

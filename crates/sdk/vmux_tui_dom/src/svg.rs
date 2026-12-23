@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use crate::grid::{CellGrid, CellGridOps};
+use crate::grid::{CellGrid, GridLayout};
 use crate::style::Color;
 
 const CELL_W: u32 = 9;
@@ -76,11 +76,11 @@ impl From<CellGridSvg<'_>> for String {
         );
         write_escaped(&mut out, svg.title);
         out.push_str("</text>\n<g font-family=\"ui-monospace,SFMono-Regular,Menlo,monospace\" font-size=\"13\">\n");
+        let layout = GridLayout::for_grid(svg.grid);
         for y in 0..svg.grid.rows {
             let py = TITLEBAR_H + PAD_Y + u32::from(y) * CELL_H;
             for x in 0..svg.grid.cols {
-                let Some(cell) = CellGridOps(svg.grid).cell(x, y).filter(|c| !c.continuation)
-                else {
+                let Some(cell) = layout.cell(svg.grid, x, y).filter(|c| !c.continuation) else {
                     continue;
                 };
                 let (px, w) = (

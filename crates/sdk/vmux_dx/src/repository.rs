@@ -18,19 +18,21 @@ pub struct Checkout {
     pub build_target: Option<OsString>,
 }
 
-pub struct CheckoutOps<'a>(pub &'a Checkout);
+pub struct CheckoutTitle(pub String);
 
-impl CheckoutOps<'_> {
-    pub fn title(&self, profile: &str, product: &str) -> Result<String> {
+impl TryFrom<(&Checkout, &str, &str)> for CheckoutTitle {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn try_from((checkout, profile, product): (&Checkout, &str, &str)) -> Result<Self> {
         if profile == "release" {
-            return Ok(product.into());
+            return Ok(Self(product.into()));
         }
         let mut source = String::new();
         for arguments in [
             ["symbolic-ref", "--quiet", "--short", "HEAD"].as_slice(),
             ["rev-parse", "--short=7", "HEAD"].as_slice(),
         ] {
-            let mut command = Environment::current().command("git", &self.0.root);
+            let mut command = Environment::current().command("git", &checkout.root);
             command.args(arguments);
             let output = command.output()?;
             if output.status.success() {
@@ -43,31 +45,41 @@ impl CheckoutOps<'_> {
         if source.is_empty() {
             source = "unknown".into();
         }
-        Ok(match profile {
+        Ok(Self(match profile {
             "dev" => format!("{product} Dev ({source})"),
             "local" => format!("{product} ({source})"),
             other => format!("{product} ({other})"),
-        })
+        }))
     }
+}
 
-    pub fn directory(&self, profile: &str) -> PathBuf {
-        let mut path = self.0.target.clone();
-        if let Some(target) = &self.0.build_target {
+pub struct CheckoutDirectory(pub PathBuf);
+
+impl From<(&Checkout, &str)> for CheckoutDirectory {
+    fn from((checkout, profile): (&Checkout, &str)) -> Self {
+        let mut path = checkout.target.clone();
+        if let Some(target) = &checkout.build_target {
             path.push(target);
         }
-        path.join(profile)
+        Self(path.join(profile))
     }
+}
 
-    pub fn tools_root(&self, environment: &Environment) -> PathBuf {
+pub struct CheckoutToolsRoot(pub PathBuf);
+
+impl From<(&Checkout, &Environment)> for CheckoutToolsRoot {
+    fn from((checkout, environment): (&Checkout, &Environment)) -> Self {
         if environment.get("CI") == Some(OsStr::new("true")) {
-            return self.0.root.clone();
+            return Self(checkout.root.clone());
         }
-        let primary = vmux_path::GitCheckoutRoot::primary_for_checkout(&self.0.root);
-        if primary.join("Cargo.toml").is_file() || primary.join("vmux.toml").is_file() {
-            primary
-        } else {
-            self.0.root.clone()
-        }
+        let primary = vmux_path::GitCheckoutRoot::primary_for_checkout(&checkout.root);
+        Self(
+            if primary.join("Cargo.toml").is_file() || primary.join("vmux.toml").is_file() {
+                primary
+            } else {
+                checkout.root.clone()
+            },
+        )
     }
 }
 

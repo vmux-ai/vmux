@@ -166,11 +166,11 @@ fn clear_start(mut requests: ClearRequests, facts: Facts, mut io: IoWriter) {
         else {
             continue;
         };
-        let alias = if crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle() {
+        let alias = if config.targets.uses_macos_app_bundle() {
             match settings.0.product(&checkout.root) {
                 Ok(product) => Some(
-                    crate::repository::CheckoutOps(checkout)
-                        .directory("release")
+                    crate::repository::CheckoutDirectory::from((checkout, "release"))
+                        .0
                         .join(format!("{} Dev.app", product.value("VMUX_HOST_NAME"))),
                 ),
                 Err(error) => {
@@ -183,7 +183,7 @@ fn clear_start(mut requests: ClearRequests, facts: Facts, mut io: IoWriter) {
         } else {
             None
         };
-        let debug = crate::repository::CheckoutOps(checkout).directory("debug");
+        let debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
         io.request(
             &mut sequence,
             entity,
@@ -241,11 +241,11 @@ fn clear_finish(mut requests: ClearRequests, facts: Facts, mut io: IoWriter) {
         else {
             continue;
         };
-        let alias = if crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle() {
+        let alias = if config.targets.uses_macos_app_bundle() {
             match settings.0.product(&checkout.root) {
                 Ok(product) => Some(
-                    crate::repository::CheckoutOps(checkout)
-                        .directory("release")
+                    crate::repository::CheckoutDirectory::from((checkout, "release"))
+                        .0
                         .join(format!("{} Dev.app", product.value("VMUX_HOST_NAME"))),
                 ),
                 Err(error) => {
@@ -264,8 +264,8 @@ fn clear_finish(mut requests: ClearRequests, facts: Facts, mut io: IoWriter) {
                 entity,
                 &mut previous,
                 RemoveFile(
-                    crate::repository::CheckoutOps(checkout)
-                        .directory("debug")
+                    crate::repository::CheckoutDirectory::from((checkout, "debug"))
+                        .0
                         .join(".vmux-dev-ready"),
                 ),
                 (),

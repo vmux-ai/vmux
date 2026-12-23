@@ -56,7 +56,11 @@ impl AddressRoots<'_, '_> {
             true => path,
             false => path.parent()?,
         };
-        vmux_git::RepoInfoCacheMut(self.repos.as_mut()?.bypass_change_detection()).snapshot(dir)
+        self.repos
+            .as_mut()?
+            .bypass_change_detection()
+            .store
+            .snapshot(dir)
     }
 
     fn row(
@@ -132,11 +136,11 @@ impl NavigationRows<'_, '_> {
                     if let Ok((metadata, Some(history))) = self.stacks.get(stack)
                         && VmuxRoute::parse(&metadata.url).is_some()
                     {
-                        can_go_back = vmux_ecs::page::HostHistoryOps(history).can_go_back();
-                        can_go_forward = vmux_ecs::page::HostHistoryOps(history).can_go_forward();
+                        can_go_back = history.cursor > 0;
+                        can_go_forward = history.cursor + 1 < history.entries.len();
                     } else if let Some(history) = history {
-                        can_go_back = vmux_ecs::page::HostHistoryOps(history).can_go_back();
-                        can_go_forward = vmux_ecs::page::HostHistoryOps(history).can_go_forward();
+                        can_go_back = history.cursor > 0;
+                        can_go_forward = history.cursor + 1 < history.entries.len();
                     } else if let Some(navigation) = navigation {
                         can_go_back = navigation.can_go_back;
                         can_go_forward = navigation.can_go_forward;
@@ -159,8 +163,8 @@ impl NavigationRows<'_, '_> {
                 if let Some(history) = history
                     && VmuxRoute::parse(&metadata.url).is_some()
                 {
-                    can_go_back = vmux_ecs::page::HostHistoryOps(history).can_go_back();
-                    can_go_forward = vmux_ecs::page::HostHistoryOps(history).can_go_forward();
+                    can_go_back = history.cursor > 0;
+                    can_go_forward = history.cursor + 1 < history.entries.len();
                 }
                 rows.push(self.roots.row(metadata, None, true));
             }

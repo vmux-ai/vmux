@@ -117,9 +117,7 @@ impl From<(Phase, &crate::project_config::DxProjectConfig)> for CompileArguments
             Phase::Desktop => Some(vec![
                 "build".into(),
                 "-p".into(),
-                crate::project_config::DxProjectConfigOps(config)
-                    .desktop_package()
-                    .into(),
+                config.targets.desktop_package(&config.project.name).into(),
                 "--release".into(),
             ]),
             Phase::ServiceBuild => desktop
@@ -138,8 +136,10 @@ impl From<(Phase, &crate::project_config::DxProjectConfig)> for CompileArguments
                     }
                     args
                 }),
-            Phase::Helper => crate::project_config::DxProjectConfigOps(config)
-                .cef()
+            Phase::Helper => config
+                .packaging
+                .as_ref()
+                .and_then(|pkg| pkg.cef.as_ref())
                 .map(|cef| {
                     let mut args = vec!["build".into(), "-p".into(), cef.helper_package.clone()];
                     if let Some(profile) = &cef.helper_release_profile {

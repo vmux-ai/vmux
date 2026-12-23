@@ -113,7 +113,7 @@ fn initial(
             continue;
         };
         let Some(task) = workers.spawn_long(
-            vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
+            wake.as_deref().map(|wake: &JobWake| wake.0.clone()),
             move || {
                 ConversationReadJob {
                     source,
@@ -204,7 +204,7 @@ fn failed(
             continue;
         };
         let Some(task) = workers.spawn_long(
-            vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
+            wake.as_deref().map(|wake: &JobWake| wake.0.clone()),
             move || {
                 ConversationReadJob {
                     source,
@@ -288,7 +288,7 @@ fn refreshes(
             continue;
         };
         let Some(task) = workers.spawn_long(
-            vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
+            wake.as_deref().map(|wake: &JobWake| wake.0.clone()),
             move || {
                 ConversationReadJob {
                     source,

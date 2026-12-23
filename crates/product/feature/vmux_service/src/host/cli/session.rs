@@ -7,7 +7,7 @@ use bevy_ecs::system::SystemParam;
 use serde_json::json;
 use tokio::sync::oneshot;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult, CliWake, CliWakeOps};
+use vmux_ecs::cli::{CliInvocation, CliResult, CliWake};
 
 use super::attach::AttachSession;
 use super::daemon_client::{DaemonProcessMatcher, DaemonSessionClient, SessionListFormatter};
@@ -68,8 +68,8 @@ impl SessionCliSpawner<'_, '_> {
         }
     }
 
-    fn resolve_dir(&self, ops: &CliInvocationOps<'_>) -> Result<String, String> {
-        let Some(raw) = ops.value("dir") else {
+    fn resolve_dir(&self, invocation: &CliInvocation) -> Result<String, String> {
+        let Some(raw) = vmux_ecs::cli::CliArgValue::from((invocation, "dir")).0 else {
             return Ok(std::env::current_dir()
                 .ok()
                 .map(|path| path.to_string_lossy().into_owned())
@@ -97,7 +97,7 @@ impl SessionCliSpawner<'_, '_> {
         drop(runtime.0.spawn(async move {
             let _ = sender.send(future.await);
             if let Some(wake) = wake {
-                CliWakeOps(&wake).wake();
+                wake.0.unpark();
             }
         }));
         self.commands.spawn(SessionCliTask {
@@ -116,10 +116,9 @@ fn list(
         if invocation.command != "agent.session.ls" {
             continue;
         }
-        let ops = CliInvocationOps(invocation);
-        let json_out = ops.flag("json");
-        let profile = ops
-            .value("profile")
+        let json_out = vmux_ecs::cli::CliFlag::from((invocation, "json")).0;
+        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "profile"))
+            .0
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .map(str::to_string);
@@ -142,22 +141,21 @@ fn create(
         if invocation.command != "agent.session.new" {
             continue;
         }
-        let ops = CliInvocationOps(invocation);
-        let json_out = ops.flag("json");
-        let profile = ops
-            .value("profile")
+        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
+        let json_out = vmux_ecs::cli::CliFlag::from((invocation, "json")).0;
+        let profile = value("profile")
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .map(str::to_string);
-        let cwd = match spawner.resolve_dir(&ops) {
+        let cwd = match spawner.resolve_dir(invocation) {
             Ok(cwd) => cwd,
             Err(error) => {
                 spawner.fail(entity, json_out, error);
                 continue;
             }
         };
-        let command_args: Vec<String> = ops
-            .values("command")
+        let command_args: Vec<String> = vmux_ecs::cli::CliArgValues::from((invocation, "command"))
+            .0
             .into_iter()
             .map(str::to_string)
             .collect();
@@ -172,17 +170,15 @@ fn create(
                 Vec::new(),
             ),
         };
-        let cols = ops
-            .value("cols")
+        let cols = value("cols")
             .and_then(|v| v.parse::<u16>().ok())
             .unwrap_or(80)
             .clamp(1, 1000);
-        let rows = ops
-            .value("rows")
+        let rows = value("rows")
             .and_then(|v| v.parse::<u16>().ok())
             .unwrap_or(24)
             .clamp(1, 500);
-        let name = ops.value("name").map(str::to_string);
+        let name = value("name").map(str::to_string);
         let client = DaemonSessionClient { profile };
         spawner.spawn_task(entity, json_out, async move {
             let process_id = ProcessId::new();
@@ -234,16 +230,14 @@ fn attach(
         if invocation.command != "agent.session.attach" {
             continue;
         }
-        let ops = CliInvocationOps(invocation);
-        let json_out = ops.flag("json");
-        let profile = ops
-            .value("profile")
+        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
+        let json_out = vmux_ecs::cli::CliFlag::from((invocation, "json")).0;
+        let profile = value("profile")
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .map(str::to_string);
-        let target = ops
-            .value("target")
-            .or_else(|| ops.value("target_pos"))
+        let target = value("target")
+            .or_else(|| value("target_pos"))
             .map(str::to_string);
         let client = DaemonSessionClient {
             profile: profile.clone(),
@@ -284,17 +278,16 @@ fn kill(
         if invocation.command != "agent.session.kill" {
             continue;
         }
-        let ops = CliInvocationOps(invocation);
-        let json_out = ops.flag("json");
-        let profile = ops
-            .value("profile")
+        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
+        let flag = |id: &str| vmux_ecs::cli::CliFlag::from((invocation, id)).0;
+        let json_out = flag("json");
+        let profile = value("profile")
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .map(str::to_string);
-        let all = ops.flag("all");
-        let target = ops
-            .value("target")
-            .or_else(|| ops.value("target_pos"))
+        let all = flag("all");
+        let target = value("target")
+            .or_else(|| value("target_pos"))
             .map(str::to_string);
         if !all && target.is_none() {
             spawner.fail(
@@ -340,16 +333,14 @@ fn check_exists(
         if invocation.command != "agent.session.has" {
             continue;
         }
-        let ops = CliInvocationOps(invocation);
-        let json_out = ops.flag("json");
-        let profile = ops
-            .value("profile")
+        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
+        let json_out = vmux_ecs::cli::CliFlag::from((invocation, "json")).0;
+        let profile = value("profile")
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .map(str::to_string);
-        let target = ops
-            .value("target")
-            .or_else(|| ops.value("target_pos"))
+        let target = value("target")
+            .or_else(|| value("target_pos"))
             .map(str::to_string);
         let client = DaemonSessionClient { profile };
         spawner.spawn_task(entity, json_out, async move {

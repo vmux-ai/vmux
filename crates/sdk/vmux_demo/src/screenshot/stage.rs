@@ -14,7 +14,7 @@ pub struct StagedLayout {
 
 impl StagedLayout {
     pub fn parse_explicit_pages(invocation: &CliInvocation) -> Result<Option<Vec<StagePage>>> {
-        let Some(raw) = vmux_ecs::cli::CliInvocationOps(invocation).value("page") else {
+        let Some(raw) = vmux_ecs::cli::CliArgValue::from((invocation, "page")).0 else {
             return Ok(None);
         };
         let mut pages = Vec::new();

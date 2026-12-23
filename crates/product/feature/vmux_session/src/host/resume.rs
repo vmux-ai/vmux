@@ -138,10 +138,7 @@ impl ResumeCatalog<'_, '_> {
         sessions: &mut Vec<(i64, ResumableSessionEntry)>,
     ) {
         for (id, name, description, cwd, activated, agent, profile) in &self.sessions {
-            let info = self
-                .cache
-                .as_mut()
-                .and_then(|c| vmux_git::RepoInfoCacheMut(c).cached(cwd.0.as_path()));
+            let info = self.cache.as_mut().and_then(|c| c.store.cached(&cwd.0));
             let subtitle = cwd
                 .0
                 .file_name()
@@ -433,17 +430,15 @@ mod tests {
             trigger: On<UiStateWrite<CommandBarUiState>>,
             mut responses: ResMut<Responses>,
         ) {
-            if let Some(resume) =
-                <CommandBarUiStatePatch as vmux_api::UiStatePatch<ResumableSessions>>::payload(
-                    vmux_ecs::UiStateWriteOps(trigger.event()).update(),
-                )
+            if let Some(resume) = <CommandBarUiStatePatch as vmux_api::UiStatePatch<
+                ResumableSessions,
+            >>::payload(&trigger.event().update)
             {
                 responses.resumes.push(resume.clone());
             }
-            if let Some(history) =
-                <CommandBarUiStatePatch as vmux_api::UiStatePatch<PromptHistory>>::payload(
-                    vmux_ecs::UiStateWriteOps(trigger.event()).update(),
-                )
+            if let Some(history) = <CommandBarUiStatePatch as vmux_api::UiStatePatch<
+                PromptHistory,
+            >>::payload(&trigger.event().update)
             {
                 responses.prompt_histories.push(history.clone());
             }
@@ -452,9 +447,8 @@ mod tests {
         fn chat(trigger: On<UiStateWrite<ChatUiState>>, mut responses: ResMut<Responses>) {
             if let Some(resume) = <crate::state::ChatUiStatePatch as vmux_api::UiStatePatch<
                 ChatResumeState,
-            >>::payload(
-                vmux_ecs::UiStateWriteOps(trigger.event()).update()
-            ) {
+            >>::payload(&trigger.event().update)
+            {
                 responses.chat_resumes.push(resume.clone());
             }
         }

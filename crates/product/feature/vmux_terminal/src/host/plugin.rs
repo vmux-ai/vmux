@@ -46,11 +46,9 @@ impl Plugin for TerminalPlugin {
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::TerminalPage::plugin());
         app.add_plugins(
-            vmux_ecs::page::PageManifestOps(&Self::manifest())
-                .plugin()
-                .route(vmux_ecs::host_spawn::HostSpawnRoute::page(
-                    "vmux://terminal/",
-                )),
+            vmux_ecs::page::PageManifestPlugin::new(Self::manifest()).route(
+                vmux_ecs::host_spawn::HostSpawnRoute::page("vmux://terminal/"),
+            ),
         )
         .add_message::<ServiceRequest>()
         .add_message::<super::command::TerminalCloseRequest>()

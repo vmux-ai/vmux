@@ -16,7 +16,6 @@ use super::{Native, NativeCommand};
 use crate::Result;
 use crate::execution::Execution;
 use crate::fs_jobs::CreateDirAll;
-use crate::repository::CheckoutOps;
 
 pub(crate) struct IntegrationDispatcher(pub(crate) Native);
 
@@ -88,9 +87,10 @@ pub(crate) struct GitHooks(pub(crate) Native);
 
 impl GitHooks {
     pub(crate) fn install(&self) -> Result<()> {
-        let binary = CheckoutOps(&self.0.checkout)
-            .tools_root(&self.0.env_snapshot())
-            .join(".vmux/bin/vmux");
+        let binary =
+            crate::repository::CheckoutToolsRoot::from((&self.0.checkout, &self.0.env_snapshot()))
+                .0
+                .join(".vmux/bin/vmux");
         let command = NativeCommand(self.0.clone());
         command.copy(&std::env::current_exe()?, &binary)?;
         let path = command.text(
@@ -127,9 +127,10 @@ impl GitHooks {
     }
 
     fn pre_push(&self) -> Result<()> {
-        let target = CheckoutOps(&self.0.checkout)
-            .tools_root(&self.0.env_snapshot())
-            .join(".vmux/cargo");
+        let target =
+            crate::repository::CheckoutToolsRoot::from((&self.0.checkout, &self.0.env_snapshot()))
+                .0
+                .join(".vmux/cargo");
         self.0.env_set("CARGO_TARGET_DIR", target.as_os_str());
         for args in [
             vec!["test", "-p", "vmux_dx", "--features", "ci-syntax", "--lib"],

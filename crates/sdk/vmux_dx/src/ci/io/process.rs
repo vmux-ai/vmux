@@ -19,6 +19,40 @@ pub(crate) struct Capture {
     pub(crate) input: Option<Vec<u8>>,
 }
 
+impl Capture {
+    pub(crate) fn git(
+        root: impl Into<PathBuf>,
+        environment: &Environment,
+        arguments: &[&str],
+    ) -> Self {
+        let mut environment = environment.clone();
+        for key in vmux_job::process::GIT_ISOLATED_ENV_VARS {
+            environment.remove(key);
+        }
+        environment.set("GIT_TERMINAL_PROMPT", "0");
+        Self::process(root, &environment, "git", arguments)
+    }
+
+    pub(crate) fn process(
+        root: impl Into<PathBuf>,
+        environment: &Environment,
+        program: &str,
+        arguments: &[&str],
+    ) -> Self {
+        let mut values = Vec::new();
+        for argument in arguments {
+            values.push(OsString::from(argument));
+        }
+        Self {
+            root: root.into(),
+            environment: environment.clone(),
+            program: program.into(),
+            arguments: values,
+            input: None,
+        }
+    }
+}
+
 impl IoJob for Capture {
     type Data = Captured;
 }

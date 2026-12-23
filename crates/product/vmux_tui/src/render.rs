@@ -227,7 +227,7 @@ impl RenderOverlays<'_, '_> {
             let ui = self
                 .settings_states
                 .iter()
-                .find_map(|s| vmux_ecs::UiStateOps(s).current().cloned())?;
+                .find_map(|s| s.retained.as_ref().cloned())?;
             Some((modal, ui))
         });
         let buffer_picker = self.buffer_pickers.iter().next().map(|picker| {

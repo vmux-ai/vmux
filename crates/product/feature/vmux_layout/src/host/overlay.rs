@@ -24,7 +24,7 @@ impl Plugin for LayoutOverlayPlugin {
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct LayoutOverlayActive(BTreeMap<String, LayoutOverlayKind>);
+pub struct LayoutOverlayActive(pub BTreeMap<String, LayoutOverlayKind>);
 
 impl LayoutOverlayActive {
     pub fn new(id: impl Into<String>, kind: LayoutOverlayKind) -> Self {
@@ -32,33 +32,12 @@ impl LayoutOverlayActive {
     }
 }
 
-pub struct LayoutOverlayActiveOps<'a>(pub &'a LayoutOverlayActive);
-
-impl LayoutOverlayActiveOps<'_> {
-    pub fn dismisses_background_click(&self) -> bool {
-        !self
-            .0
-            .0
-            .values()
-            .any(|kind| *kind == LayoutOverlayKind::Popover)
-    }
-}
-
 #[derive(Component, Default)]
-pub struct LayoutOverlayDismissRevision(u64);
+pub struct LayoutOverlayDismissRevision(pub u64);
 
 #[derive(Message, Clone, Copy)]
 pub struct LayoutOverlayOpened {
     pub layout: Entity,
-}
-
-pub struct LayoutOverlayDismissRevisionMut<'a>(pub &'a mut LayoutOverlayDismissRevision);
-
-impl LayoutOverlayDismissRevisionMut<'_> {
-    pub fn next_effect(&mut self) -> crate::event::LayoutOverlayDismissEffect {
-        self.0.0 = self.0.0.wrapping_add(1).max(1);
-        crate::event::LayoutOverlayDismissEffect { revision: self.0.0 }
-    }
 }
 
 fn emit(

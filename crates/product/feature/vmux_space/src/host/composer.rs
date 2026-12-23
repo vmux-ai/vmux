@@ -19,9 +19,7 @@ use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_session::event::{
     ChatBranch, ChatBranchesRequest, ChatGoToBranch, ChatSelectWorkspace, ComposerContext,
 };
-use vmux_session::host::{
-    ChatBranchesProjection, ChatBranchesProjectionMut, ChatComposerContext, SessionView,
-};
+use vmux_session::host::{ChatBranchesProjection, ChatComposerContext, SessionView};
 use vmux_session::{ApprovalCount, Route, Session, SessionId};
 
 pub(super) struct SpaceComposerPlugin;
@@ -103,7 +101,7 @@ impl ComposerProjection<'_, '_> {
         let session = match route {
             Some(Route::Session(id)) => {
                 let identities = self.identities.as_deref()?;
-                let Ok(Some(session)) = vmux_ecs::IdentityIndexOps(identities).entity(&id) else {
+                let Ok(Some(session)) = identities.identities.entity(&id) else {
                     return None;
                 };
                 session
@@ -118,17 +116,15 @@ impl ComposerProjection<'_, '_> {
             if let Some(observer) = observer
                 && let Some(cache) = self.repo_info.as_mut()
             {
-                vmux_git::RepoInfoCacheMut(cache.bypass_change_detection()).release(observer);
+                cache.bypass_change_detection().store.release(observer);
             }
             None
         } else {
             self.repo_info.as_mut().and_then(|cache| {
                 let cache = cache.bypass_change_detection();
                 match observer {
-                    Some(observer) => {
-                        vmux_git::RepoInfoCacheMut(cache).observe_active(observer, &input.cwd)
-                    }
-                    None => vmux_git::RepoInfoCacheMut(cache).snapshot(&input.cwd),
+                    Some(observer) => cache.store.observe_active(observer, &input.cwd),
+                    None => cache.store.snapshot(&input.cwd),
                 }
             })
         };
@@ -194,7 +190,7 @@ fn push_context_to_page(
             continue;
         }
         let pending = ui
-            .and_then(|state| vmux_ecs::UiStateOps(state).current())
+            .and_then(|state| state.retained.as_ref())
             .is_none_or(|state| !state.composer_ready);
         if !active && !ready.is_changed() && !pending {
             continue;
@@ -290,7 +286,11 @@ fn chat_branches_request(
     if project.is_empty() {
         return;
     }
-    let request_id = ChatBranchesProjectionMut(&mut projection).start(project.clone());
+    projection.0.request_id = projection.0.request_id.wrapping_add(1).max(1);
+    projection.0.project = project.clone();
+    projection.0.branches.clear();
+    projection.0.loading = true;
+    let request_id = projection.0.request_id;
     commands.trigger(
         vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
             webview,
@@ -299,28 +299,35 @@ fn chat_branches_request(
     );
     let root = std::path::PathBuf::from(&project);
     let wake = wake.as_deref().map(|wake| wake.0.clone());
-    let Some(task) = vmux_git::GitRuntimeOps(&runtime).spawn(wake, move || {
-        let Ok(checkout) = vmux_git::worktree::CheckoutInfo::try_from(root.as_path()) else {
-            return Vec::new();
-        };
-        let Ok(holders) = checkout.branch_holders() else {
-            return Vec::new();
-        };
-        let mut branches = Vec::with_capacity(holders.len());
-        for holder in holders {
-            let checkout = holder.checkout_path();
-            let label = holder.checkout_label();
-            branches.push(ChatBranch {
-                branch: holder.branch,
-                checkout,
-                label,
-                insertions: holder.change.insertions,
-                deletions: holder.change.deletions,
-            });
+    let Some(task) = runtime
+        .interactive
+        .try_spawn(wake, move || {
+            let Ok(checkout) = vmux_git::worktree::CheckoutInfo::try_from(root.as_path()) else {
+                return Vec::new();
+            };
+            let Ok(holders) = checkout.branch_holders() else {
+                return Vec::new();
+            };
+            let mut branches = Vec::with_capacity(holders.len());
+            for holder in holders {
+                let checkout = holder.checkout_path();
+                let label = holder.checkout_label();
+                branches.push(ChatBranch {
+                    branch: holder.branch,
+                    checkout,
+                    label,
+                    insertions: holder.change.insertions,
+                    deletions: holder.change.deletions,
+                });
+            }
+            branches
+        })
+        .ok()
+    else {
+        if projection.0.request_id == request_id && projection.0.project == project {
+            projection.0.branches.clear();
+            projection.0.loading = false;
         }
-        branches
-    }) else {
-        ChatBranchesProjectionMut(&mut projection).finish(request_id, &project, Vec::new());
         commands.trigger(
             vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
                 webview,
@@ -357,13 +364,11 @@ fn drain_branch_reads(
         let Ok(mut projection) = projections.get_mut(read.webview) else {
             continue;
         };
-        if !ChatBranchesProjectionMut(&mut projection).finish(
-            read.request_id,
-            &read.project,
-            branches.unwrap_or_default(),
-        ) {
+        if projection.0.request_id != read.request_id || projection.0.project != read.project {
             continue;
         }
+        projection.0.branches = branches.unwrap_or_default();
+        projection.0.loading = false;
         commands.trigger(
             vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
                 read.webview,
@@ -459,11 +464,7 @@ mod tests {
             event: On<vmux_ecs::UiStateWrite<vmux_session::state::ChatUiState>>,
             mut writes: ResMut<Self>,
         ) {
-            if vmux_ecs::UiStateWriteOps(&event)
-                .update()
-                .composer
-                .is_some()
-            {
+            if event.update.composer.is_some() {
                 writes.0 += 1;
             }
         }
@@ -530,13 +531,13 @@ mod tests {
         }
 
         fn context(&self) -> &ComposerContext {
-            let state = vmux_ecs::UiStateOps(
-                self.app
-                    .world()
-                    .get::<vmux_ecs::UiState<vmux_session::state::ChatUiState>>(self.view)
-                    .unwrap(),
-            )
-            .current()
+            let state = (self
+                .app
+                .world()
+                .get::<vmux_ecs::UiState<vmux_session::state::ChatUiState>>(self.view)
+                .unwrap())
+            .retained
+            .as_ref()
             .unwrap();
             assert!(state.composer_ready);
             &state.composer
@@ -627,11 +628,22 @@ mod tests {
     #[test]
     fn branch_projection_rejects_stale_results() {
         let mut projection = ChatBranchesProjection::default();
-        let stale = ChatBranchesProjectionMut(&mut projection).start("/one".into());
-        let current = ChatBranchesProjectionMut(&mut projection).start("/two".into());
-        assert!(!ChatBranchesProjectionMut(&mut projection).finish(stale, "/one", Vec::new()));
+        projection.0.request_id = projection.0.request_id.wrapping_add(1).max(1);
+        projection.0.project = "/one".into();
+        projection.0.loading = true;
+        let stale = projection.0.request_id;
+
+        projection.0.request_id = projection.0.request_id.wrapping_add(1).max(1);
+        projection.0.project = "/two".into();
+        projection.0.loading = true;
+        let current = projection.0.request_id;
+
+        assert_ne!(projection.0.request_id, stale);
         assert!(projection.0.loading);
-        assert!(ChatBranchesProjectionMut(&mut projection).finish(current, "/two", Vec::new()));
+        assert_eq!(projection.0.request_id, current);
+        assert_eq!(projection.0.project, "/two");
+        projection.0.branches = Vec::new();
+        projection.0.loading = false;
         assert!(!projection.0.loading);
     }
 

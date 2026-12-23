@@ -267,9 +267,7 @@ impl WorkspaceEdits<'_, '_> {
             let mut texts = targets
                 .iter()
                 .filter_map(|entity| self.views.get(*entity).ok())
-                .map(|(_, _, editor)| {
-                    crate::host::edit::buffer::TextBufferOps(editor.core.buffer).text()
-                });
+                .map(|(_, _, editor)| editor.core.buffer.rope.to_string());
             let first = texts.next().unwrap_or_default();
             if texts.any(|text| text != first) {
                 return Err(format!(

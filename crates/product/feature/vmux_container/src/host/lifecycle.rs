@@ -76,7 +76,7 @@ fn inspect(
         }
         let settings = settings.clone();
         let requested = settings.clone();
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         commands.entity(entity).insert(InspectTask {
             settings: requested,
             revision: *revision,

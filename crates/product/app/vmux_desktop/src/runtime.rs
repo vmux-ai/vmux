@@ -19,7 +19,7 @@ use vmux_window::dialog::{
     NativeDialogSet,
 };
 pub use vmux_window::{HideAllWindowsRequest, ShowAllWindowsRequest};
-use vmux_window::{ReactiveWakePolicy, WakeSettings};
+use vmux_window::{ReactiveWakeMode, ReactiveWakePolicy, ReactiveWakeRequest};
 
 use crate::platform::{DesktopPlatform, Host, RuntimePlatformPlugin};
 
@@ -156,11 +156,20 @@ impl WakePolicyState<'_> {
         live_resize: bool,
         pointer_inside_windowed_page: bool,
     ) -> WinitSettings {
-        WakeSettings(&self.policy.reactive).foreground(live_resize, pointer_inside_windowed_page)
+        WinitSettings::from(ReactiveWakeRequest {
+            policy: self.policy.reactive,
+            mode: ReactiveWakeMode::Foreground {
+                live_resize,
+                pointer_inside_windowed_page,
+            },
+        })
     }
 
     fn hidden(&self) -> WinitSettings {
-        WakeSettings(&self.policy.reactive).hidden()
+        WinitSettings::from(ReactiveWakeRequest {
+            policy: self.policy.reactive,
+            mode: ReactiveWakeMode::Hidden,
+        })
     }
 
     fn foreground_cef(&self, refresh_rates: impl IntoIterator<Item = Option<u32>>) -> Duration {

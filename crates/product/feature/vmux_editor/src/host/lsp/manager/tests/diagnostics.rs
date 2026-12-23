@@ -27,13 +27,12 @@ fn replacing_a_transport_clears_only_its_retained_diagnostics() {
         .unwrap()
         .path
         .clone();
-    let text = crate::host::edit::buffer::TextBufferOps(
-        crate::host::editor::Edit::read(fixture.app.world(), owner)
-            .unwrap()
-            .core
-            .buffer,
-    )
-    .text();
+    let text = (crate::host::editor::Edit::read(fixture.app.world(), owner)
+        .unwrap()
+        .core
+        .buffer)
+        .rope
+        .to_string();
     fixture
         .app
         .world()

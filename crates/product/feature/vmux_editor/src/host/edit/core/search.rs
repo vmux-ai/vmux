@@ -4,7 +4,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub fn word_occurrences(
         &self,
     ) -> Option<(std::ops::Range<usize>, Vec<std::ops::Range<usize>>)> {
-        let text = crate::host::edit::buffer::TextBufferOps(self.buffer).text();
+        let text = self.buffer.rope.to_string();
         let chars: Vec<char> = text.chars().collect();
         let caret = self.primary().head.min(chars.len());
         let word = |i: usize| chars[i].is_alphanumeric() || chars[i] == '_';
@@ -45,7 +45,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         let Some(search) = self.search.query.as_ref() else {
             return Vec::new();
         };
-        let text = crate::host::edit::buffer::TextBufferOps(self.buffer).text();
+        let text = self.buffer.rope.to_string();
         let mut out = Vec::new();
         let mut byte = 0usize;
         let mut chars = 0usize;
@@ -79,7 +79,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     }
 
     pub(super) fn word_under_cursor(&self) -> Option<String> {
-        let len = crate::host::edit::buffer::TextBufferOps(self.buffer).len_chars();
+        let len = self.buffer.rope.len_chars();
         if len == 0 {
             return None;
         }
@@ -89,8 +89,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
             start += 1;
         }
         if start >= len
-            || crate::host::edit::buffer::TextBufferOps(self.buffer).char_to_line(start)
-                != crate::host::edit::buffer::TextBufferOps(self.buffer).char_to_line(head)
+            || CharLine::from((self.buffer, start)).0 != CharLine::from((self.buffer, head)).0
         {
             return None;
         }
@@ -206,8 +205,7 @@ impl EditCoreItem<'_, '_> {
         self.checkpoint(Group::Other);
         self.buf_remove(span.clone());
         self.buf_insert(span.start, &out);
-        let at = (span.start + out.chars().count())
-            .min(crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars());
+        let at = (span.start + out.chars().count()).min(self.buffer.rope.len_chars());
         self.set_caret(self.first_non_blank(at.saturating_sub(1)));
         true
     }

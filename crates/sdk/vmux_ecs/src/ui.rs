@@ -8,7 +8,7 @@ use vmux_api::{BinEvent, PageReady, UiEventPermissions};
 
 pub use registry::UiIpcEventPlugin;
 pub use surface::{
-    UiEmitEvent, UiEmitEventOps, UiEmitJsonEvent, UiEmitReceipt, UiEvent, UiIpcBlocked, UiIpcEpoch,
+    UiEmitEvent, UiEmitJsonEvent, UiEmitPayload, UiEmitReceipt, UiEvent, UiIpcBlocked, UiIpcEpoch,
     UiIpcGeneration, UiIpcNavigationRevision, UiIpcReady, UiPageActivated, UiPageReady,
     UiReceiveRaw, UiSurface, UiWireFormat,
 };
@@ -172,15 +172,34 @@ mod tests {
         assert!(!receipt.delivered());
         assert_eq!(event.id, HostSample::id());
         assert_eq!(event.permission, HostSample::PERMISSION);
-        assert!(crate::ui::UiEmitEventOps(&event).matches_authority(3, 5, 7));
-        assert!(!crate::ui::UiEmitEventOps(&event).matches_authority(3, 6, 7));
-        assert!(!crate::ui::UiEmitEventOps(&event).matches_authority(0, 5, 7));
+        assert!(
+            (event.generation == 3
+                && event.navigation_revision == 5
+                && event.ipc_epoch == 7
+                && 3 != 0
+                && 5 != 0
+                && 7 != 0)
+        );
+        assert!(
+            !(event.generation == 3
+                && event.navigation_revision == 6
+                && event.ipc_epoch == 7
+                && 3 != 0
+                && 6 != 0
+                && 7 != 0)
+        );
+        assert!(
+            !(event.generation == 0
+                && event.navigation_revision == 5
+                && event.ipc_epoch == 7
+                && 0 != 0
+                && 5 != 0
+                && 7 != 0)
+        );
         event.receipt.mark_delivered();
         assert!(receipt.delivered());
-        let decoded = rkyv::from_bytes::<HostSample, rkyv::rancor::Error>(
-            crate::ui::UiEmitEventOps(&event).payload(),
-        )
-        .expect("decode");
+        let decoded = rkyv::from_bytes::<HostSample, rkyv::rancor::Error>(event.payload.bytes())
+            .expect("decode");
         assert_eq!(decoded, original);
     }
 
@@ -192,15 +211,14 @@ mod tests {
             (1, 2, 3),
             original.clone(),
         );
-        let typed = crate::ui::UiEmitEventOps(&event)
-            .typed_payload()
+        let typed = event
+            .payload
+            .typed()
             .and_then(|value| value.downcast_ref::<HostSample>())
             .expect("typed payload");
         assert_eq!(*typed, original);
-        let decoded = rkyv::from_bytes::<HostSample, rkyv::rancor::Error>(
-            crate::ui::UiEmitEventOps(&event).payload(),
-        )
-        .expect("decode");
+        let decoded = rkyv::from_bytes::<HostSample, rkyv::rancor::Error>(event.payload.bytes())
+            .expect("decode");
         assert_eq!(decoded, original);
     }
 

@@ -53,24 +53,36 @@ impl Fixture {
     }
 
     fn page(&mut self) -> (Entity, Page) {
-        let generation = self
+        let mut window = self
             .app
-            .world()
-            .get::<Window>(self.session)
-            .unwrap()
-            .generation;
-        let page = crate::history::WindowMut(
-            &mut self
-                .app
-                .world_mut()
-                .get_mut::<Window>(self.session)
-                .unwrap(),
-        )
-        .begin(generation)
-        .unwrap();
+            .world_mut()
+            .get_mut::<Window>(self.session)
+            .unwrap();
+        let generation = window.generation;
+        assert!(!window.loading && window.has_older);
+        let before = window.before.unwrap();
+        let request_id = window.request_id.checked_add(1).unwrap();
+        window.request_id = request_id;
+        window.loading = true;
+        let page = Page {
+            generation,
+            request_id,
+            before,
+        };
         let operation = self.operation(false);
         self.app.world_mut().entity_mut(operation).insert(page);
         (operation, page)
+    }
+
+    fn finish_page(&mut self, page: Page) {
+        let mut window = self
+            .app
+            .world_mut()
+            .get_mut::<Window>(self.session)
+            .unwrap();
+        if (window.generation, window.request_id) == (page.generation, page.request_id) {
+            window.loading = false;
+        }
     }
 
     fn transcript(&mut self) -> crate::Transcript {

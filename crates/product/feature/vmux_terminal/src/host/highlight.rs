@@ -60,9 +60,7 @@ fn project_ui(
             open: state.open,
             query: state.query.clone(),
         };
-        if current
-            .is_some_and(|existing| vmux_ecs::UiStateOps(existing).current() == Some(&snapshot))
-        {
+        if current.is_some_and(|existing| existing.retained.as_ref() == Some(&snapshot)) {
             continue;
         }
         commands.trigger(UiStateWrite::<TerminalHighlightUiState>::from_event(

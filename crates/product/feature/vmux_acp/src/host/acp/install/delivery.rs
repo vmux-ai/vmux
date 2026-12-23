@@ -312,7 +312,10 @@ impl ManagedMcpList {
                 .iter()
                 .filter(|server| {
                     mcp_scope.is_none_or(|scope| {
-                        vmux_session::SessionMcpScopeOps(scope).is_enabled(&server.name)
+                        !scope
+                            .disabled_servers
+                            .iter()
+                            .any(|entry| entry == &server.name)
                     })
                 })
                 .cloned()

@@ -232,7 +232,7 @@ impl NavArrow {
         self.app
             .world()
             .get::<HostHistory>(self.view)
-            .is_some_and(|history| vmux_ecs::page::HostHistoryOps(history).can_go_forward())
+            .is_some_and(|history| history.cursor + 1 < history.entries.len())
     }
 
     fn cef_navigations(&self) -> Vec<Entity> {
@@ -318,8 +318,14 @@ fn history_gesture_cooldowns_do_not_cross_stack_owners() {
     arrow.app.update();
     assert!(arrow.walked_back());
     assert!(
-        vmux_ecs::page::HostHistoryOps(arrow.app.world().get::<HostHistory>(other).unwrap())
-            .can_go_forward()
+        (arrow.app.world().get::<HostHistory>(other).unwrap().cursor + 1
+            < arrow
+                .app
+                .world()
+                .get::<HostHistory>(other)
+                .unwrap()
+                .entries
+                .len())
     );
     assert!(arrow.cef_navigations().is_empty());
 }
@@ -339,8 +345,13 @@ fn toolbar_navigation_bypasses_the_gesture_cooldown() {
     arrow.app.update();
     assert!(!arrow.walked_back());
     assert!(
-        vmux_ecs::page::HostHistoryOps(arrow.app.world().get::<HostHistory>(arrow.view).unwrap())
-            .can_go_back()
+        (arrow
+            .app
+            .world()
+            .get::<HostHistory>(arrow.view)
+            .unwrap()
+            .cursor
+            > 0)
     );
 }
 
@@ -371,8 +382,13 @@ fn expired_history_gesture_cooldown_allows_the_next_direction() {
     arrow.app.update();
     assert!(!arrow.walked_back());
     assert!(
-        vmux_ecs::page::HostHistoryOps(arrow.app.world().get::<HostHistory>(arrow.view).unwrap())
-            .can_go_back()
+        (arrow
+            .app
+            .world()
+            .get::<HostHistory>(arrow.view)
+            .unwrap()
+            .cursor
+            > 0)
     );
 }
 
@@ -383,8 +399,14 @@ fn a_swipe_moves_the_source_panes_host_history_without_changing_the_focused_pane
     arrow.swiped_back(source);
     assert!(!arrow.walked_back());
     assert!(
-        vmux_ecs::page::HostHistoryOps(arrow.app.world().get::<HostHistory>(source).unwrap())
-            .can_go_forward()
+        (arrow.app.world().get::<HostHistory>(source).unwrap().cursor + 1
+            < arrow
+                .app
+                .world()
+                .get::<HostHistory>(source)
+                .unwrap()
+                .entries
+                .len())
     );
     assert!(arrow.cef_navigations().is_empty());
 }

@@ -167,13 +167,12 @@ fn queued_completion_guards_recheck_buffer_and_transport_before_delivery() {
             _ => {}
         }
         fixture.app.world_mut().flush();
-        let text = crate::host::edit::buffer::TextBufferOps(
-            crate::host::editor::Edit::read(fixture.app.world(), fixture.view)
-                .unwrap()
-                .core
-                .buffer,
-        )
-        .text();
+        let text = (crate::host::editor::Edit::read(fixture.app.world(), fixture.view)
+            .unwrap()
+            .core
+            .buffer)
+            .rope
+            .to_string();
         assert_eq!(
             text,
             if changed == 0 {

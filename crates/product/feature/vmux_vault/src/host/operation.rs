@@ -256,7 +256,9 @@ fn start(
         .entity(entity)
         .remove::<PendingVaultOperation>()
         .insert(ReadyVaultOperation);
-    vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+    if let Some(wake) = wake.as_deref() {
+        wake.0.wake_by_ref();
+    }
 }
 
 fn drain(
@@ -311,7 +313,9 @@ fn drain(
             continue;
         };
         commands.entity(entity).despawn();
-        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+        if let Some(wake) = wake.as_deref() {
+            wake.0.wake_by_ref();
+        }
         if !valid {
             subscribers.complete_canceled(context);
             continue;
@@ -370,7 +374,9 @@ fn drain_outcomes(
 ) {
     for (entity, context, target, accepted, outcome, canceled, is_sync) in &operations {
         commands.entity(entity).despawn();
-        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+        if let Some(wake) = wake.as_deref() {
+            wake.0.wake_by_ref();
+        }
         if canceled.is_some_and(|flag| flag.0.load(Ordering::Acquire)) {
             subscribers.complete_canceled(context);
             continue;

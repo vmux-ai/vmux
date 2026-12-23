@@ -328,19 +328,19 @@ impl ProjectPageQueries<'_, '_> {
             .unwrap_or_default();
         let (state, cwd) = match registrations.resolve(url, root) {
             Some(Ok(path)) => {
-                let mut name = path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| path.to_string_lossy().into_owned());
                 let id = registrations
                     .canonical_id(root, url)
                     .unwrap_or_else(|| ProjectId(url.to_string()));
                 commands.entity(entity).insert(id.clone());
                 let registration = registrations.get(root, &id.0);
-                if let Some((registration, _, _, _)) = registration {
-                    name = registration.as_str().to_string();
-                }
-                page.title.clone_from(&name);
+                let name = match registration {
+                    Some((r, _, _, _)) => r.as_str().to_string(),
+                    None => path
+                        .file_name()
+                        .unwrap_or(path.as_os_str())
+                        .to_string_lossy()
+                        .into_owned(),
+                };
                 (
                     ProjectUiState {
                         view: ProjectView::Detail(ProjectDetailView {
@@ -373,7 +373,7 @@ impl ProjectPageQueries<'_, '_> {
         let state = state.identified();
         commands
             .entity(entity)
-            .remove::<ProjectPageCatalog>()
+            .remove::<(ProjectPageCatalog, ProjectCatalogTask)>()
             .insert(Choices(state.choices()));
         if let ProjectView::Detail(detail) = &state.view {
             page.title.clone_from(&detail.name);
@@ -389,7 +389,6 @@ impl ProjectPageQueries<'_, '_> {
             seed,
             settings.project_icon,
         ));
-        commands.entity(entity).remove::<ProjectCatalogTask>();
         commands.trigger(ScopeProjectionRequest {
             webview: entity,
             cwd,
@@ -401,7 +400,7 @@ impl ProjectPageQueries<'_, '_> {
             commands.entity(entity).insert(ProjectCatalogTask::spawn(
                 root.to_path_buf(),
                 revision,
-                vmux_ecs::JobWakeOps::optional_waker(wake),
+                wake.map(|w| w.0.clone()),
                 registrations.snapshot(root),
             ));
         }
@@ -439,7 +438,7 @@ impl ProjectPageQueries<'_, '_> {
         commands.entity(entity).insert(ProjectCatalogTask::spawn(
             root.to_path_buf(),
             revision,
-            vmux_ecs::JobWakeOps::optional_waker(wake),
+            wake.map(|w| w.0.clone()),
             registrations.snapshot(root),
         ));
     }

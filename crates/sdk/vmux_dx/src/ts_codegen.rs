@@ -5,7 +5,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_job::Job;
 
 use crate::fs_jobs::CreateDirAll;
@@ -22,11 +22,11 @@ impl Plugin for TsCodegenPlugin {
 
 fn generate(requests: Query<(Entity, &CliInvocation), Without<CliResult>>, mut commands: Commands) {
     for (entity, invocation) in &requests {
-        if !CliInvocationOps(invocation).is("dx.checks.codegen") {
+        if !(invocation.command == "dx.checks.codegen") {
             continue;
         }
-        let root = CliInvocationOps(invocation)
-            .value_os("root")
+        let root = vmux_ecs::cli::CliArgOsValue::from((invocation, "root"))
+            .0
             .map(PathBuf::from)
             .map_or_else(std::env::current_dir, Ok);
         let result = match root {
@@ -138,7 +138,8 @@ struct TsCodegenPlan {
 
 impl From<(&CliInvocation, &Path)> for TsCodegenPlan {
     fn from((invocation, root): (&CliInvocation, &Path)) -> Self {
-        let ops = CliInvocationOps(invocation);
+        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
+        let flag = |id: &str| vmux_ecs::cli::CliFlag::from((invocation, id)).0;
         let resolve = |value: &str| {
             let full = PathBuf::from(value);
             if full.is_absolute() {
@@ -148,11 +149,11 @@ impl From<(&CliInvocation, &Path)> for TsCodegenPlan {
             }
         };
         Self {
-            from_rust: ops.value("from-rust").map(resolve),
-            input: ops.value("input").map(resolve),
-            out: ops.value("out").map(resolve),
-            check: ops.flag("check"),
-            watch: ops.flag("watch"),
+            from_rust: value("from-rust").map(resolve),
+            input: value("input").map(resolve),
+            out: value("out").map(resolve),
+            check: flag("check"),
+            watch: flag("watch"),
         }
     }
 }

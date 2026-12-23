@@ -43,7 +43,6 @@ impl SlotMetadataResolver<'_, '_> {
         handoff: &SurfaceHandoff,
         previous_stack: Option<Entity>,
     ) -> (Option<Entity>, PageMetadata, PageMetadata) {
-        let handoff_ops = crate::hosted_page::SurfaceHandoffOps(handoff);
         let current = self
             .currents
             .get(stack)
@@ -54,10 +53,10 @@ impl SlotMetadataResolver<'_, '_> {
                     .get(*surface)
                     .is_ok_and(|parent| parent.parent() == stack)
             })
-            .or_else(|| handoff_ops.retain_visible().then_some(incoming))
+            .or_else(|| handoff.retain_visible.then_some(incoming))
             .or_else(|| {
-                handoff_ops
-                    .previous()
+                handoff
+                    .previous
                     .iter()
                     .copied()
                     .find(|surface| self.surfaces.contains(*surface))
@@ -69,9 +68,9 @@ impl SlotMetadataResolver<'_, '_> {
             .cloned()
             .or_else(|| self.metadata.get(stack).ok().cloned())
             .unwrap_or_default();
-        let committed = handoff_ops
-            .fallback()
-            .cloned()
+        let committed = handoff
+            .fallback
+            .clone()
             .or_else(|| {
                 current
                     .filter(|surface| *surface != incoming)
@@ -135,20 +134,17 @@ fn prepare(
         &handoffs
     {
         let stack = parent.parent();
-        let handoff_ops = crate::hosted_page::SurfaceHandoffOps(handoff);
-        if !navigations
-            .get(stack)
-            .is_ok_and(|navigation| handoff_ops.matches(navigation))
-        {
+        if !navigations.get(stack).is_ok_and(|navigation| {
+            vmux_ecs::PageNavigationOps(*navigation).matches(handoff.navigation)
+        }) {
             continue;
         }
         let previous_stack = presentation.retained(stack);
         let (current, pending, committed) =
             resolver.resolve(stack, incoming, handoff, previous_stack);
-        let mut transition =
-            Transition::new(handoff_ops.navigation(), incoming, Duration::from_secs(10));
+        let mut transition = Transition::new(handoff.navigation, incoming, Duration::from_secs(10));
         transition.deadline = now.checked_add(Duration::from_secs(10));
-        transition.previous = handoff_ops.previous().to_vec();
+        transition.previous = handoff.previous.clone();
         if let Some(current) = current
             && current != incoming
             && !transition.previous.contains(&current)

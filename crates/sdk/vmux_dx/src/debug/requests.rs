@@ -331,7 +331,7 @@ impl TryFrom<(&Checkout, &crate::environment::Environment)> for DevSignatureTarg
         let product = environment.product(&checkout.root)?;
         let config = crate::project_config::DxProjectConfig::load(&checkout.root)?;
         let mut items = Vec::new();
-        if let Some(cef) = crate::project_config::DxProjectConfigOps(&config).cef() {
+        if let Some(cef) = config.packaging.as_ref().and_then(|pkg| pkg.cef.as_ref()) {
             let framework = match environment.get("CEF_FRAMEWORK_DIR") {
                 Some(path) => PathBuf::from(path),
                 None => match environment.get("HOME") {
@@ -348,9 +348,9 @@ impl TryFrom<(&Checkout, &crate::environment::Environment)> for DevSignatureTarg
             ));
         }
         items.push((
-            crate::repository::CheckoutOps(checkout)
-                .directory("debug")
-                .join(crate::project_config::DxProjectConfigOps(&config).desktop_bin()),
+            crate::repository::CheckoutDirectory::from((checkout, "debug"))
+                .0
+                .join(config.targets.desktop_bin(&config.project.name)),
             format!("{}.dev", product.value("VMUX_HOST_BUNDLE_ID")),
             None,
         ));
@@ -358,8 +358,8 @@ impl TryFrom<(&Checkout, &crate::environment::Environment)> for DevSignatureTarg
             for helper in &desktop.helpers {
                 if let Some(suffix) = &helper.bundle_id_suffix {
                     items.push((
-                        crate::repository::CheckoutOps(checkout)
-                            .directory("debug")
+                        crate::repository::CheckoutDirectory::from((checkout, "debug"))
+                            .0
                             .join(&helper.bin),
                         format!("{}.dev.{suffix}", product.value("VMUX_HOST_NAMESPACE")),
                         helper

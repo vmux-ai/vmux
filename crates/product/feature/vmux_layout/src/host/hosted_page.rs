@@ -36,18 +36,20 @@ impl Surface {
 #[derive(Component)]
 #[require(PageTransition)]
 pub struct SurfaceHandoff {
-    previous: Vec<Entity>,
-    navigation: PageOpenId,
-    baseline_navigation_revision: u64,
-    navigation_started: bool,
-    retain_visible: bool,
-    fallback: Option<PageMetadata>,
-    started_at: Duration,
-    rollback: bool,
-    error_fallback: bool,
+    pub previous: Vec<Entity>,
+    pub navigation: PageOpenId,
+    pub baseline_navigation_revision: u64,
+    pub navigation_started: bool,
+    pub retain_visible: bool,
+    pub fallback: Option<PageMetadata>,
+    pub started_at: Duration,
+    pub(crate) rollback: bool,
+    pub(crate) error_fallback: bool,
 }
 
 impl SurfaceHandoff {
+    pub const TIMEOUT: Duration = Duration::from_secs(10);
+
     pub fn new(
         previous: Vec<Entity>,
         navigation: PageOpenId,
@@ -103,91 +105,6 @@ impl SurfaceHandoff {
     fn with_error_fallback(mut self) -> Self {
         self.error_fallback = true;
         self
-    }
-}
-
-#[derive(Clone, Copy)]
-pub struct SurfaceHandoffOps<'a>(pub &'a SurfaceHandoff);
-
-impl<'a> SurfaceHandoffOps<'a> {
-    pub fn baseline_navigation_revision(self) -> u64 {
-        self.0.baseline_navigation_revision
-    }
-
-    pub fn navigation_started(self) -> bool {
-        self.0.navigation_started
-    }
-
-    pub fn retain_visible(self) -> bool {
-        self.0.retain_visible
-    }
-
-    pub fn requires_paint(self, paint_ready: bool) -> bool {
-        !paint_ready && !self.0.retain_visible
-    }
-
-    pub fn previous(self) -> &'a [Entity] {
-        &self.0.previous
-    }
-
-    pub fn navigation(self) -> PageOpenId {
-        self.0.navigation
-    }
-
-    pub fn fallback(self) -> Option<&'a PageMetadata> {
-        self.0.fallback.as_ref()
-    }
-
-    pub fn timed_out(self, now: Duration) -> bool {
-        now >= self.deadline()
-    }
-
-    pub fn deadline(self) -> Duration {
-        self.0.started_at.saturating_add(Duration::from_secs(10))
-    }
-
-    pub fn can_finish(self, navigation: &PageNavigation, painted_after: bool) -> bool {
-        self.0.navigation_started && self.matches(navigation) && painted_after
-    }
-
-    pub fn matches(self, navigation: &PageNavigation) -> bool {
-        vmux_ecs::PageNavigationOps(*navigation).matches(self.0.navigation)
-    }
-}
-
-pub struct SurfaceHandoffMut<'a>(pub &'a mut SurfaceHandoff);
-
-impl SurfaceHandoffMut<'_> {
-    pub fn defer(&mut self, now: Duration) {
-        if !self.0.navigation_started {
-            self.0.started_at = now;
-        }
-    }
-
-    pub fn begin_navigation(&mut self, baseline_navigation_revision: u64, now: Duration) {
-        self.0.baseline_navigation_revision = baseline_navigation_revision;
-        self.0.navigation_started = true;
-        self.0.started_at = now;
-    }
-
-    pub fn retarget_navigation(&mut self, navigation: PageOpenId, now: Duration) {
-        self.0.navigation = navigation;
-        self.0.navigation_started = false;
-        self.0.started_at = now;
-    }
-
-    pub(crate) fn retarget(
-        &mut self,
-        previous: Vec<Entity>,
-        navigation: PageOpenId,
-        now: Duration,
-    ) {
-        for surface in previous {
-            if !self.0.previous.contains(&surface) {
-                self.0.previous.push(surface);
-            }
-        }
-        self.retarget_navigation(navigation, now);
     }
 }
 
@@ -247,7 +164,7 @@ impl StackSurface<'_, '_> {
                 && self
                     .handoffs
                     .get(*child)
-                    .is_ok_and(|handoff| SurfaceHandoffOps(handoff).navigation() == request)
+                    .is_ok_and(|handoff| handoff.navigation == request)
         })
     }
 

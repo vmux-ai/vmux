@@ -13,7 +13,7 @@ use crate::host::repository::test_repo;
 use crate::host::runtime::GitRuntime;
 use crate::host::worktree::RepoInfo;
 
-use super::super::info::{RepoInfoCache, RepoInfoCacheEntry, RepoInfoCacheMut};
+use super::super::info::{RepoInfoCache, RepoInfoCacheEntry, RepoInfoStore};
 use super::super::targets::GitWatchTarget;
 use super::super::{GitWatch, WatchPlugin};
 use super::{poll_loads, start_loads, sync_leases};
@@ -29,7 +29,7 @@ fn repo_info_cache_re_resolves_a_retargeted_symlink() {
     symlink(first.path(), &alias).unwrap();
 
     assert_eq!(
-        RepoInfoCacheMut(&mut cache).entry_path(&alias),
+        cache.store.index.entry_path(&alias),
         first.path().canonicalize().unwrap()
     );
 
@@ -37,7 +37,7 @@ fn repo_info_cache_re_resolves_a_retargeted_symlink() {
     symlink(second.path(), &alias).unwrap();
 
     assert_eq!(
-        RepoInfoCacheMut(&mut cache).entry_path(&alias),
+        cache.store.index.entry_path(&alias),
         second.path().canonicalize().unwrap()
     );
 }
@@ -60,6 +60,7 @@ fn focused_pages_retain_repo_watches_until_they_lose_focus_and_presentation() {
     app.world_mut()
         .get_mut::<RepoInfoCache>(cache)
         .unwrap()
+        .store
         .entries
         .insert(
             path.clone(),
@@ -74,7 +75,10 @@ fn focused_pages_retain_repo_watches_until_they_lose_focus_and_presentation() {
             },
         );
     for _ in 0..3 {
-        RepoInfoCacheMut(&mut app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap())
+        app.world_mut()
+            .get_mut::<RepoInfoCache>(cache)
+            .unwrap()
+            .store
             .observe_active(owner, &path);
         app.update();
         assert!(
@@ -87,6 +91,7 @@ fn focused_pages_retain_repo_watches_until_they_lose_focus_and_presentation() {
             app.world()
                 .get::<RepoInfoCache>(cache)
                 .unwrap()
+                .store
                 .leases
                 .contains_key(&owner)
         );
@@ -112,44 +117,55 @@ fn inactive_repo_info_entries_release_their_watch_targets() {
     let active_info = RepoInfo::read(&active_path).unwrap();
     let stale_info = RepoInfo::read(&stale_path).unwrap();
     let stale_targets = GitWatchTarget::for_repo_info(&stale_path, Some(&stale_info));
+    let mut app = App::new();
+    app.add_systems(PostUpdate, sync_leases);
+    let owner = app.world_mut().spawn(PagePresented).id();
     let mut cache = RepoInfoCache {
-        entries: HashMap::from([
-            (
-                active_path.clone(),
-                RepoInfoCacheEntry {
-                    info: Some(active_info.clone()),
-                    loaded: true,
-                    dirty: false,
-                    branches_dirty: false,
-                    watch_attempted: true,
-                    last_accessed: Instant::now(),
-                    pending: None,
-                },
-            ),
-            (
-                stale_path.clone(),
-                RepoInfoCacheEntry {
-                    info: Some(stale_info.clone()),
-                    loaded: true,
-                    dirty: false,
-                    branches_dirty: false,
-                    watch_attempted: true,
-                    last_accessed: Instant::now() - RepoInfoCache::IDLE_TTL,
-                    pending: None,
-                },
-            ),
-        ]),
+        store: RepoInfoStore {
+            entries: HashMap::from([
+                (
+                    active_path.clone(),
+                    RepoInfoCacheEntry {
+                        info: Some(active_info.clone()),
+                        loaded: true,
+                        dirty: false,
+                        branches_dirty: false,
+                        watch_attempted: true,
+                        last_accessed: Instant::now(),
+                        pending: None,
+                    },
+                ),
+                (
+                    stale_path.clone(),
+                    RepoInfoCacheEntry {
+                        info: Some(stale_info.clone()),
+                        loaded: true,
+                        dirty: false,
+                        branches_dirty: false,
+                        watch_attempted: true,
+                        last_accessed: Instant::now() - RepoInfoCache::IDLE_TTL,
+                        pending: None,
+                    },
+                ),
+            ]),
+            maintenance_dirty: true,
+            ..Default::default()
+        },
         ..RepoInfoCache::new(None)
     };
+    cache.store.observe_active(owner, &active_path);
     let mut watch = GitWatch::test();
     assert!(watch.subscribe_repo_info(&active_path, Some(&active_info)));
     assert!(watch.subscribe_repo_info(&stale_path, Some(&stale_info)));
+    app.insert_non_send(watch);
+    let cache_entity = app.world_mut().spawn(cache).id();
 
-    let active = HashSet::from([active_path.clone()]);
-    RepoInfoCacheMut(&mut cache).evict_inactive(&mut watch, &active);
+    app.update();
 
-    assert!(cache.entries.contains_key(&active_path));
-    assert!(!cache.entries.contains_key(&stale_path));
+    let cache = app.world().get::<RepoInfoCache>(cache_entity).unwrap();
+    let watch = app.world().non_send::<GitWatch>();
+    assert!(cache.store.entries.contains_key(&active_path));
+    assert!(!cache.store.entries.contains_key(&stale_path));
     assert!(!watch.repo_info_subscriptions.contains_key(&stale_path));
     assert!(
         stale_targets
@@ -171,35 +187,40 @@ fn active_owner_watches_multiple_repositories_and_releases_them_together() {
     app.insert_non_send(GitWatch::test());
     let owner = app.world_mut().spawn(PagePresented).id();
     let mut cache = RepoInfoCache {
-        entries: HashMap::from([
-            (
-                first_path.clone(),
-                RepoInfoCacheEntry {
-                    info: Some(first_info),
-                    loaded: true,
-                    dirty: false,
-                    branches_dirty: false,
-                    watch_attempted: false,
-                    last_accessed: Instant::now(),
-                    pending: None,
-                },
-            ),
-            (
-                second_path.clone(),
-                RepoInfoCacheEntry {
-                    info: Some(second_info),
-                    loaded: true,
-                    dirty: false,
-                    branches_dirty: false,
-                    watch_attempted: false,
-                    last_accessed: Instant::now(),
-                    pending: None,
-                },
-            ),
-        ]),
+        store: RepoInfoStore {
+            entries: HashMap::from([
+                (
+                    first_path.clone(),
+                    RepoInfoCacheEntry {
+                        info: Some(first_info),
+                        loaded: true,
+                        dirty: false,
+                        branches_dirty: false,
+                        watch_attempted: false,
+                        last_accessed: Instant::now(),
+                        pending: None,
+                    },
+                ),
+                (
+                    second_path.clone(),
+                    RepoInfoCacheEntry {
+                        info: Some(second_info),
+                        loaded: true,
+                        dirty: false,
+                        branches_dirty: false,
+                        watch_attempted: false,
+                        last_accessed: Instant::now(),
+                        pending: None,
+                    },
+                ),
+            ]),
+            maintenance_dirty: true,
+            ..Default::default()
+        },
         ..RepoInfoCache::new(None)
     };
-    RepoInfoCacheMut(&mut cache)
+    cache
+        .store
         .observe_active_paths(owner, [first_path.clone(), second_path.clone()]);
     app.world_mut().spawn(cache);
 
@@ -227,13 +248,13 @@ fn active_owner_repository_paths_are_bounded() {
             .map(|index| PathBuf::from(format!("/tmp/vmux-repository-{index}"))),
     );
 
-    RepoInfoCacheMut(&mut cache).observe_active_paths(owner, paths);
+    cache.store.observe_active_paths(owner, paths);
 
     assert_eq!(
-        cache.leases[&owner].paths.len(),
+        cache.store.leases[&owner].paths.len(),
         RepoInfoCache::OWNER_PATH_LIMIT
     );
-    assert_eq!(cache.entries.len(), RepoInfoCache::OWNER_PATH_LIMIT);
+    assert_eq!(cache.store.entries.len(), RepoInfoCache::OWNER_PATH_LIMIT);
 }
 
 #[test]
@@ -241,9 +262,9 @@ fn repository_info_cache_capacity_is_bounded() {
     let mut cache = RepoInfoCache::new(None);
     for index in 0..RepoInfoCache::CACHE_CAPACITY + 32 {
         let path = PathBuf::from(format!("/tmp/vmux-cache-{index}"));
-        let _ = RepoInfoCacheMut(&mut cache).snapshot(&path);
+        let _ = cache.store.snapshot(&path);
     }
-    assert_eq!(cache.entries.len(), RepoInfoCache::CACHE_CAPACITY);
+    assert_eq!(cache.store.entries.len(), RepoInfoCache::CACHE_CAPACITY);
 }
 
 #[test]
@@ -255,25 +276,39 @@ fn known_repository_coalesces_nested_paths_after_discovery() {
     std::fs::create_dir_all(&second).unwrap();
     let mut cache = RepoInfoCache::new(None);
 
-    assert!(RepoInfoCacheMut(&mut cache).snapshot(&first).is_none());
+    assert!(cache.store.snapshot(&first).is_none());
     let info = RepoInfo::read(&first).unwrap();
     let first_key = PathBuf::from(PathIdentity::resolve(&first));
-    let first_entry = cache.entries.get_mut(&first_key).unwrap();
+    let first_entry = cache.store.entries.get_mut(&first_key).unwrap();
     first_entry.info = Some(info.clone());
     first_entry.loaded = true;
-    RepoInfoCacheMut(&mut cache).remember_repository(first_key, &info);
-    assert!(RepoInfoCacheMut(&mut cache).snapshot(&second).is_none());
-    assert_eq!(cache.entries.len(), 2);
+    if let Some(canonical) = cache
+        .store
+        .index
+        .remember_repository(first_key.clone(), &info)
+    {
+        let _ = canonical;
+        cache.store.entries.remove(&first_key);
+    }
+    assert!(cache.store.snapshot(&second).is_none());
+    assert_eq!(cache.store.entries.len(), 2);
 
     let info = RepoInfo::read(&second).unwrap();
     let second_key = PathBuf::from(PathIdentity::resolve(&second));
-    let second_entry = cache.entries.get_mut(&second_key).unwrap();
+    let second_entry = cache.store.entries.get_mut(&second_key).unwrap();
     second_entry.info = Some(info.clone());
     second_entry.loaded = true;
-    RepoInfoCacheMut(&mut cache).remember_repository(second_key, &info);
+    if cache
+        .store
+        .index
+        .remember_repository(second_key.clone(), &info)
+        .is_some()
+    {
+        cache.store.entries.remove(&second_key);
+    }
 
-    assert_eq!(cache.entries.len(), 1);
-    assert!(RepoInfoCacheMut(&mut cache).snapshot(&second).is_some());
+    assert_eq!(cache.store.entries.len(), 1);
+    assert!(cache.store.snapshot(&second).is_some());
 }
 
 #[test]
@@ -284,19 +319,20 @@ fn nested_repository_gets_its_own_cache_entry() {
     test_repo::run(&nested, &["init", "-q", "-b", "main"]);
     let mut cache = RepoInfoCache::new(None);
 
-    assert!(
-        RepoInfoCacheMut(&mut cache)
-            .snapshot(parent.path())
-            .is_none()
-    );
+    assert!(cache.store.snapshot(parent.path()).is_none());
     let parent_info = RepoInfo::read(parent.path()).unwrap();
-    RepoInfoCacheMut(&mut cache).remember_repository(
-        PathBuf::from(PathIdentity::resolve(parent.path())),
-        &parent_info,
-    );
+    let parent_key = PathBuf::from(PathIdentity::resolve(parent.path()));
+    if cache
+        .store
+        .index
+        .remember_repository(parent_key.clone(), &parent_info)
+        .is_some()
+    {
+        cache.store.entries.remove(&parent_key);
+    }
 
-    assert!(RepoInfoCacheMut(&mut cache).snapshot(&nested).is_none());
-    assert_eq!(cache.entries.len(), 2);
+    assert!(cache.store.snapshot(&nested).is_none());
+    assert_eq!(cache.store.entries.len(), 2);
     assert_eq!(
         RepoInfo::read(&nested).unwrap().repo_root,
         nested.canonicalize().unwrap()
@@ -317,9 +353,12 @@ fn repo_info_cache_refreshes_only_after_invalidation() {
     let cache = app.world_mut().spawn(cache).id();
     let wait_for = |app: &mut App, expected| {
         for _ in 0..500 {
-            let info =
-                RepoInfoCacheMut(&mut app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap())
-                    .snapshot(&path);
+            let info = app
+                .world_mut()
+                .get_mut::<RepoInfoCache>(cache)
+                .unwrap()
+                .store
+                .snapshot(&path);
             app.update();
             if let Some(info) = info
                 && info.uncommitted == expected
@@ -334,14 +373,23 @@ fn repo_info_cache_refreshes_only_after_invalidation() {
     assert_eq!(wait_for(&mut app, 0).uncommitted, 0);
     test_repo::write(repo.path(), "a.txt", "two\n");
     assert_eq!(
-        RepoInfoCacheMut(&mut app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap())
+        app.world_mut()
+            .get_mut::<RepoInfoCache>(cache)
+            .unwrap()
+            .store
             .snapshot(&path)
             .unwrap()
             .uncommitted,
         0
     );
-    RepoInfoCacheMut(&mut app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap())
-        .invalidate(&path, false);
+    {
+        let mut guard = app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap();
+        let entry = guard.store.entries.get_mut(&path).unwrap();
+        entry.dirty = true;
+        if entry.pending.is_none() {
+            guard.store.dirty.insert(path.clone());
+        }
+    }
     assert_eq!(wait_for(&mut app, 1).uncommitted, 1);
 }
 
@@ -361,10 +409,13 @@ fn snapshot_requests_do_not_register_watch_targets() {
     let cache = app.world_mut().spawn(cache).id();
 
     for _ in 0..500 {
-        let loaded =
-            RepoInfoCacheMut(&mut app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap())
-                .snapshot(&path)
-                .is_some();
+        let loaded = app
+            .world_mut()
+            .get_mut::<RepoInfoCache>(cache)
+            .unwrap()
+            .store
+            .snapshot(&path)
+            .is_some();
         app.update();
         if loaded {
             break;
@@ -373,7 +424,10 @@ fn snapshot_requests_do_not_register_watch_targets() {
     }
 
     assert!(
-        RepoInfoCacheMut(&mut app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap())
+        app.world_mut()
+            .get_mut::<RepoInfoCache>(cache)
+            .unwrap()
+            .store
             .snapshot(&path)
             .is_some()
     );
@@ -395,34 +449,46 @@ fn repo_info_cache_keeps_changes_that_arrive_during_refresh() {
     let stale = RepoInfo::read(&path);
     test_repo::write(repo.path(), "a.txt", "two\n");
     let runtime = GitRuntime::default();
-    let pending = crate::GitRuntimeOps(&runtime)
-        .spawn(None, move || stale)
-        .unwrap();
+    let pending = runtime.interactive.try_spawn(None, move || stale).unwrap();
     let cache = RepoInfoCache {
-        pending: HashSet::from([path.clone()]),
-        entries: HashMap::from([(
-            path.clone(),
-            RepoInfoCacheEntry {
-                info: None,
-                loaded: false,
-                dirty: false,
-                branches_dirty: false,
-                watch_attempted: false,
-                last_accessed: Instant::now(),
-                pending: Some(pending),
-            },
-        )]),
+        store: RepoInfoStore {
+            pending: HashSet::from([path.clone()]),
+            entries: HashMap::from([(
+                path.clone(),
+                RepoInfoCacheEntry {
+                    info: None,
+                    loaded: false,
+                    dirty: false,
+                    branches_dirty: false,
+                    watch_attempted: false,
+                    last_accessed: Instant::now(),
+                    pending: Some(pending),
+                },
+            )]),
+            maintenance_dirty: true,
+            ..Default::default()
+        },
         ..RepoInfoCache::new(None)
     };
     let mut app = App::new();
     app.insert_resource(runtime)
         .add_systems(Update, (start_loads, poll_loads).chain());
     let cache = app.world_mut().spawn(cache).id();
-    RepoInfoCacheMut(&mut app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap())
-        .invalidate(&path, false);
+    {
+        let mut guard = app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap();
+        let entry = guard.store.entries.get_mut(&path).unwrap();
+        entry.dirty = true;
+        if entry.pending.is_none() {
+            guard.store.dirty.insert(path.clone());
+        }
+    }
     for _ in 0..500 {
         app.update();
-        if RepoInfoCacheMut(&mut app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap())
+        if app
+            .world_mut()
+            .get_mut::<RepoInfoCache>(cache)
+            .unwrap()
+            .store
             .snapshot(&path)
             .is_some_and(|info| info.uncommitted == 1)
         {

@@ -53,7 +53,7 @@ fn mark_dirty(
 ) {
     let dirty = !changed.is_empty() || removed.read().count() > 0;
     if dirty && let Some(revision) = revision.as_mut() {
-        vmux_layout::state_source::StateRevisionMut(revision).advance();
+        revision.0 = revision.0.wrapping_add(1);
     }
 }
 
@@ -72,7 +72,7 @@ impl ProjectRows<'_, '_> {
         let pending = self.pending.get(tab).ok()?;
         Some(ProjectProjectionSelection {
             tab,
-            revision: vmux_layout::page_context::PendingWorkspaceSelectionOps(pending).revision(),
+            revision: pending.revision,
         })
     }
 
@@ -99,14 +99,12 @@ impl ProjectRows<'_, '_> {
         let mut branches = Vec::new();
         if let Some(cache) = self.repos.as_mut() {
             let cache = cache.bypass_change_detection();
-            vmux_git::RepoInfoCacheMut(cache).release(layout);
+            cache.store.release(layout);
             for row in projects
                 .iter_mut()
                 .filter(|r| !r.missing && r.kind == ProjectRowKind::Project && r.is_active)
             {
-                if let Some(info) =
-                    vmux_git::RepoInfoCacheMut(cache).observe_active(layout, Path::new(&row.path))
-                {
+                if let Some(info) = cache.store.observe_active(layout, Path::new(&row.path)) {
                     row.branch.clone_from(&info.branch);
                     boundary = Self::git_boundary(&info, row, &mut branches).or(boundary);
                 }
@@ -164,15 +162,14 @@ impl ProjectRows<'_, '_> {
             return;
         };
         let mut next_branch = self.worktrees.get(tab).ok().map(|w| w.branch.as_str());
-        if let Ok(pending) = self.pending.get(tab) {
-            let ops = vmux_layout::page_context::PendingWorkspaceSelectionOps(pending);
-            if !ops.branch().is_empty()
-                && boundary
-                    .as_ref()
-                    .is_some_and(|b| ops.matches_project_dir(&b.project_dir))
-            {
-                next_branch = Some(ops.branch());
-            }
+        if let Ok(pending) = self.pending.get(tab)
+            && !pending.branch.is_empty()
+            && boundary.as_ref().is_some_and(|b| {
+                pending.project_dir
+                    == vmux_layout::page_context::ProjectDirPath(&b.project_dir).normalize()
+            })
+        {
+            next_branch = Some(pending.branch.as_str());
         }
         if let Some(branch) = next_branch {
             if let Some(p) = projects.iter_mut().find(|p| p.is_active) {

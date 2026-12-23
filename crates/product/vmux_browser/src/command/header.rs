@@ -123,7 +123,10 @@ fn notify_reload(
     }) else {
         return;
     };
-    let effect = vmux_layout::cef::ReloadRevisionMut(&mut revision).next_effect();
+    revision.0 = revision.0.wrapping_add(1).max(1);
+    let effect = vmux_layout::event::ReloadEffect {
+        revision: revision.0,
+    };
     commands.trigger(UiStateWrite::<LayoutUiState>::from_event(cef_e, &effect));
 }
 
@@ -143,6 +146,9 @@ fn notify_hard_reload(
     }) else {
         return;
     };
-    let effect = vmux_layout::cef::ReloadRevisionMut(&mut revision).next_effect();
+    revision.0 = revision.0.wrapping_add(1).max(1);
+    let effect = vmux_layout::event::ReloadEffect {
+        revision: revision.0,
+    };
     commands.trigger(UiStateWrite::<LayoutUiState>::from_event(cef_e, &effect));
 }

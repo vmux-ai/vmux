@@ -134,7 +134,7 @@ fn on_record_toggle(
         let saved = active.output_path.clone();
         let udid = device.udid.clone();
         commands.entity(entity).remove::<SimulatorRecordingState>();
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         commands.spawn(PendingMediaUiTask {
             target: entity,
             udid,
@@ -199,7 +199,7 @@ fn on_save_baseline(
     let axe = axe.clone();
     let udid = device.udid.clone();
     let path = MediaPathGenerator::temp_file("baseline", "png");
-    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
     commands.spawn(PendingMediaUiTask {
         target: entity,
         udid,
@@ -239,7 +239,7 @@ fn on_visual_diff_ui(
     let device = device.clone();
     let axe = axe.clone();
     let udid = device.udid.clone();
-    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
     commands.spawn(PendingMediaUiTask {
         target: entity,
         udid,

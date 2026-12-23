@@ -307,19 +307,19 @@ mod tests {
         let invocation = parsed.invocation();
         assert_eq!(invocation.command, "dx.desktop");
         assert_eq!(
-            vmux_ecs::cli::CliInvocationOps(invocation).value("branch"),
+            vmux_ecs::cli::CliArgValue::from((invocation, "branch")).0,
             Some("onboarding")
         );
         assert_eq!(
-            vmux_ecs::cli::CliInvocationOps(invocation).value("build-profile"),
+            vmux_ecs::cli::CliArgValue::from((invocation, "build-profile")).0,
             Some("local")
         );
         assert_eq!(
-            vmux_ecs::cli::CliInvocationOps(invocation).value("profile"),
+            vmux_ecs::cli::CliArgValue::from((invocation, "profile")).0,
             Some("fresh")
         );
         assert_eq!(
-            vmux_ecs::cli::CliInvocationOps(invocation).value("platform"),
+            vmux_ecs::cli::CliArgValue::from((invocation, "platform")).0,
             None
         );
     }
@@ -329,11 +329,11 @@ mod tests {
         let current = Parsed::new(&["vmux", "desktop"]);
         let explicit = Parsed::new(&["vmux", "desktop", "main"]);
         assert_eq!(
-            vmux_ecs::cli::CliInvocationOps(current.invocation()).value("branch"),
+            vmux_ecs::cli::CliArgValue::from((current.invocation(), "branch")).0,
             None
         );
         assert_eq!(
-            vmux_ecs::cli::CliInvocationOps(explicit.invocation()).value("branch"),
+            vmux_ecs::cli::CliArgValue::from((explicit.invocation(), "branch")).0,
             Some("main")
         );
         assert_eq!(current.invocation().command, explicit.invocation().command);
@@ -351,7 +351,7 @@ mod tests {
         );
         let existing = Parsed::new(&["vmux", "run", "--platform", "ios"]);
         assert_eq!(
-            vmux_ecs::cli::CliInvocationOps(existing.invocation()).value("platform"),
+            vmux_ecs::cli::CliArgValue::from((existing.invocation(), "platform")).0,
             Some("ios")
         );
     }
@@ -360,9 +360,9 @@ mod tests {
     fn desktop_and_run_accept_the_no_build_flag() {
         for command in ["desktop", "run"] {
             let default = Parsed::new(&["vmux", command, "main", "-p", "local"]);
-            assert!(!vmux_ecs::cli::CliInvocationOps(default.invocation()).flag("no-build"));
+            assert!(!vmux_ecs::cli::CliFlag::from((default.invocation(), "no-build")).0);
             let strict = Parsed::new(&["vmux", command, "main", "-p", "local", "--no-build"]);
-            assert!(vmux_ecs::cli::CliInvocationOps(strict.invocation()).flag("no-build"));
+            assert!(vmux_ecs::cli::CliFlag::from((strict.invocation(), "no-build")).0);
         }
     }
 
@@ -377,14 +377,14 @@ mod tests {
         ]);
         assert_eq!(before.invocation().command, "dx.desktop");
         assert_eq!(
-            vmux_ecs::cli::CliInvocationOps(before.invocation()).value("branch"),
+            vmux_ecs::cli::CliArgValue::from((before.invocation(), "branch")).0,
             Some("main")
         );
 
         let equals = Parsed::new(&["vmux", "--inspect-snapshot=/tmp/s.bin", "desktop", "main"]);
         assert_eq!(equals.invocation().command, "dx.desktop");
         assert_eq!(
-            vmux_ecs::cli::CliInvocationOps(equals.invocation()).value("branch"),
+            vmux_ecs::cli::CliArgValue::from((equals.invocation(), "branch")).0,
             Some("main")
         );
 
@@ -397,7 +397,7 @@ mod tests {
         ]);
         assert_eq!(after.invocation().command, "dx.desktop");
         assert_eq!(
-            vmux_ecs::cli::CliInvocationOps(after.invocation()).value("branch"),
+            vmux_ecs::cli::CliArgValue::from((after.invocation(), "branch")).0,
             Some("main")
         );
     }
@@ -461,7 +461,7 @@ mod tests {
             .expect("interactive selector populates missing --platform");
         assert_eq!(release_inv.command, "dx.release");
         assert_eq!(
-            vmux_ecs::cli::CliInvocationOps(&release_inv).value("platform"),
+            vmux_ecs::cli::CliArgValue::from((&release_inv, "platform")).0,
             Some("macos")
         );
         assert_eq!(prompted_ids.len(), 1);
@@ -481,7 +481,7 @@ mod tests {
             .expect("interactive text prompt populates missing NAME");
         assert_eq!(new_inv.command, "dx.new");
         assert_eq!(
-            vmux_ecs::cli::CliInvocationOps(&new_inv).value("name"),
+            vmux_ecs::cli::CliArgValue::from((&new_inv, "name")).0,
             Some("hello_vmux")
         );
     }
@@ -511,10 +511,15 @@ mod tests {
             )
             .ok()
             .expect("terminal send parses");
-        let ops = vmux_ecs::cli::CliInvocationOps(&inv);
-        assert_eq!(ops.values("text"), vec!["echo"]);
-        assert_eq!(ops.value("terminal"), Some("term-1"));
-        assert!(ops.flag("enter"));
+        assert_eq!(
+            vmux_ecs::cli::CliArgValues::from((&inv, "text")).0,
+            vec!["echo"]
+        );
+        assert_eq!(
+            vmux_ecs::cli::CliArgValue::from((&inv, "terminal")).0,
+            Some("term-1")
+        );
+        assert!(vmux_ecs::cli::CliFlag::from((&inv, "enter")).0);
 
         let dash_inv = parser
             .parse_with_prompter(
@@ -530,8 +535,10 @@ mod tests {
             )
             .ok()
             .expect("terminal send parses");
-        let dash_ops = vmux_ecs::cli::CliInvocationOps(&dash_inv);
-        assert_eq!(dash_ops.values("text"), vec!["-l", "C-c"]);
-        assert!(!dash_ops.flag("literal"));
+        assert_eq!(
+            vmux_ecs::cli::CliArgValues::from((&dash_inv, "text")).0,
+            vec!["-l", "C-c"]
+        );
+        assert!(!vmux_ecs::cli::CliFlag::from((&dash_inv, "literal")).0);
     }
 }

@@ -73,12 +73,16 @@ fn retiring_a_repository_presence_probe_retains_its_native_drain() {
     let (started_tx, started_rx) = std::sync::mpsc::sync_channel(0);
     let (release_tx, release_rx) = std::sync::mpsc::channel();
     let input = path.clone();
-    let task = crate::GitRuntimeOps(app.world().resource::<GitRuntime>())
-        .spawn(None, move || {
+    let task = app
+        .world()
+        .resource::<GitRuntime>()
+        .interactive
+        .try_spawn(None, move || {
             started_tx.send(()).unwrap();
             release_rx.recv().unwrap();
             GitRepository::has_repository(Path::new(&input))
         })
+        .ok()
         .unwrap();
     started_rx
         .recv_timeout(std::time::Duration::from_secs(2))

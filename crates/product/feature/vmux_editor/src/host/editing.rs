@@ -395,7 +395,7 @@ fn file_property_edit(
     if !ParsedNote::supports(&edit.core.buffer.path) {
         return;
     }
-    let text = crate::host::edit::buffer::TextBufferOps(edit.core.buffer).text();
+    let text = edit.core.buffer.rope.to_string();
     let updated = match vmux_knowledge::Frontmatter::from(text.as_str())
         .apply(&trigger.event().payload.edit)
     {
@@ -521,8 +521,11 @@ fn file_pointer(
         return;
     }
     let col = edit.core.char_at_cell(p.line as usize, p.col);
-    let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
-        .coords_to_char(p.line as usize, col);
+    let at = crate::host::edit::buffer::BufferOffset::from((
+        &edit.core.buffer,
+        crate::host::edit::buffer::BufferCoords(p.line as usize, col),
+    ))
+    .0;
     if p.add {
         edit.core.toggle_caret(at);
     } else if p.extend {

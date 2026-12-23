@@ -178,7 +178,7 @@ fn update_hardware_keyboard(
         let Some(enabled) = state.requested.pop_front() else {
             continue;
         };
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let udid = device.udid.clone();
         let task = IoTaskPool::get().spawn(async move {
             let result = CoreSimulatorPlugin::request_hardware_keyboard(&udid, enabled);

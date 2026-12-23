@@ -315,7 +315,7 @@ impl
         let mut required = vec![
             format!(
                 "Contents/MacOS/{}",
-                crate::project_config::DxProjectConfigOps(project).desktop_bin()
+                project.targets.desktop_bin(&project.project.name)
             ),
             "Contents/Info.plist".into(),
             format!("Contents/Resources/{app_icon}"),
@@ -326,7 +326,7 @@ impl
                 required.push(format!("Contents/MacOS/{}", helper.bin));
             }
         }
-        if let Some(cef) = crate::project_config::DxProjectConfigOps(project).cef() {
+        if let Some(cef) = project.packaging.as_ref().and_then(|pkg| pkg.cef.as_ref()) {
             required.extend(cef.required_helpers.iter().cloned());
         }
         required.extend([

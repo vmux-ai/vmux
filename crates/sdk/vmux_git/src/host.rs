@@ -35,14 +35,14 @@ pub use repository::GitError;
 pub use repository_provision::{
     RepositoryProvisionCompleted, RepositoryProvisionOperation, RepositoryProvisionRequest,
 };
-pub use runtime::{GitRuntime, GitRuntimeOps, GitTask};
+pub use runtime::{GitRuntime, GitTask};
 #[cfg(feature = "ui")]
-pub use status::{FileGit, FileGitOps};
+pub use status::FileGit;
 use vmux_ecs::{CheckUpdatesRequest, PageOpenRequest};
 #[cfg(feature = "ui")]
 use vmux_ecs::{JobWake, PageOpenTarget, UiEvent, UiPlugin};
 use vmux_feature::manifest::FeaturePlugin;
-pub use watch::{RepoInfoCache, RepoInfoCacheMut, RepoInfoLookup};
+pub use watch::{RepoInfoCache, RepoInfoLookup};
 
 #[cfg(feature = "ui")]
 mod catalog;
@@ -171,7 +171,7 @@ fn config_edit_request(
         .unwrap_or(PageOpenTarget::ActiveStack);
     let repo_root = std::path::PathBuf::from(trigger.event().payload.repo_root.clone());
     let wake = wake.as_deref().map(|wake| wake.0.clone());
-    let Some(task) = GitRuntimeOps(&runtime).spawn(wake, move || {
+    let Ok(task) = runtime.interactive.try_spawn(wake, move || {
         let (stdout, stderr, ok) = GitCommand::read(
             &repo_root,
             &[
@@ -287,7 +287,7 @@ mod tests {
         }
         event.receipt.mark_delivered();
         let mut aligned = rkyv::util::AlignedVec::<16>::new();
-        aligned.extend_from_slice(vmux_ecs::UiEmitEventOps(event).payload());
+        aligned.extend_from_slice(event.payload.bytes());
         let frame = rkyv::from_bytes::<
             UiStateFrame<GitUiState, <GitUiState as vmux_api::UiState>::Update>,
             rkyv::rancor::Error,

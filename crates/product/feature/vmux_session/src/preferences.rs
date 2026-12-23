@@ -184,12 +184,8 @@ impl AgentPreferences<'_, '_> {
     }
 
     pub fn load_error(&self, kind: Kind) -> Option<(Entity, &str)> {
-        if self.ready(kind) {
-            return None;
-        }
-        let file = self.file(kind)?;
-        let error = self.failures.get(file).ok()?;
-        Some((file, vmux_ecs::OperationErrorOps(error).message()))
+        let file = (!self.ready(kind)).then(|| self.file(kind)).flatten()?;
+        Some((file, self.failures.get(file).ok()?.0.as_str()))
     }
 
     pub fn changed(&self, kind: Kind) -> bool {

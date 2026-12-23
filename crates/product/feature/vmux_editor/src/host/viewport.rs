@@ -15,7 +15,6 @@ use vmux_ecs::scroll::{
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use crate::host::edit::Selection;
-use crate::host::edit::buffer::TextBufferOps;
 use crate::host::edit::highlight_cache::{HighlightSchemeUpdated, HighlightedLines};
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::EditorFileLoadedSet;
@@ -129,7 +128,11 @@ impl From<(&FileViewport, &mut EditItem<'_, '_>)> for ScrolledCursorMoved {
             return Self(false);
         }
         let col = edit.core.char_at_cell(line as usize, cursor.col);
-        let at = TextBufferOps(&edit.core.buffer).coords_to_char(line as usize, col);
+        let at = crate::host::edit::buffer::BufferOffset::from((
+            &edit.core.buffer,
+            crate::host::edit::buffer::BufferCoords(line as usize, col),
+        ))
+        .0;
         if edit.core.mode.value.is_visual() {
             let anchor = edit.core.primary().anchor;
             edit.core.carets.selections = vec![Selection { anchor, head: at }];
@@ -147,7 +150,7 @@ pub(crate) struct ViewportPatch(pub(crate) FileViewportPatch);
 
 impl From<(&FileViewport, &mut EditItem<'_, '_>)> for ViewportPatch {
     fn from((viewport, edit): (&FileViewport, &mut EditItem<'_, '_>)) -> Self {
-        let total = TextBufferOps(&edit.core.buffer).len_lines() as u32;
+        let total = edit.core.buffer.rope.len_lines().max(1) as u32;
         let wrap = edit.wrapped_view(viewport);
         let (visible, wrap_columns) = (wrap.total_rows(), wrap.columns());
         let (visible_first, visible_end) =
@@ -275,7 +278,7 @@ fn render_cursor(
     let Ok((mut edit, keymap, viewport)) = views.get_mut(entity) else {
         return;
     };
-    let total = TextBufferOps(&edit.core.buffer).len_lines() as u32;
+    let total = edit.core.buffer.rope.len_lines().max(1) as u32;
     let view = FoldView::from((&*edit.folds, total));
     let source_primary = edit.core.cursor_pos();
     let mut primary = source_primary;
@@ -480,7 +483,7 @@ fn file_fold_toggle(
     let _ = FoldHeaderToggled::from((&mut *edit.folds, line));
     edit.sync_fold_view();
     if let Some(header) = HidingFoldHeader::from((&*edit.folds, caret_line)).0 {
-        let at = TextBufferOps(&edit.core.buffer).line_to_char(header as usize);
+        let at = crate::host::edit::buffer::LineStart::from((&edit.core.buffer, header as usize)).0;
         edit.core.set_caret(at);
     }
     commands.trigger(ViewportRenderRequest::new(entity));
@@ -556,7 +559,11 @@ mod tests {
                 crate::host::edit::EditMode::Normal,
             );
             core.carets = crate::host::edit::document::Carets::at(
-                TextBufferOps(&core.buffer).coords_to_char(cursor_line, 3),
+                crate::host::edit::buffer::BufferOffset::from((
+                    &core.buffer,
+                    crate::host::edit::buffer::BufferCoords(cursor_line, 3),
+                ))
+                .0,
             );
             Self::new(
                 crate::host::editor::EditorBundle::new(
@@ -802,7 +809,11 @@ mod tests {
         let mut fixture = Fixture::nested_file(400);
         fixture.scrolled(300, 100);
         let mut edit = fixture.edit();
-        let at = TextBufferOps(&edit.core.buffer).coords_to_char(316, 0);
+        let at = crate::host::edit::buffer::BufferOffset::from((
+            &edit.core.buffer,
+            crate::host::edit::buffer::BufferCoords(316, 0),
+        ))
+        .0;
         edit.core.set_caret(at);
 
         for command in [
@@ -811,8 +822,14 @@ mod tests {
         ] {
             let mut edit = fixture.edit();
             edit.core.apply(command);
-            let (line, _) =
-                TextBufferOps(&edit.core.buffer).char_to_coords(edit.core.primary().head);
+            let (line, _) = {
+                let crate::host::edit::buffer::BufferCoords(line, col) =
+                    crate::host::edit::buffer::BufferCoords::from((
+                        &edit.core.buffer,
+                        edit.core.primary().head,
+                    ));
+                (line, col)
+            };
             let _ = crate::host::edit::highlight_cache::HighlightInvalidated::from((
                 &mut *edit.hl,
                 line.saturating_sub(1),

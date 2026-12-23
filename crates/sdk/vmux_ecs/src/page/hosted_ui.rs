@@ -5,7 +5,7 @@ use bevy_ecs::prelude::{
     Changed, Commands, Component, Entity, Has, IntoScheduleConfigs, Query, Res, Resource, With,
 };
 
-use super::{HostedPage, HostsPage, PageManifest, PageManifestOps};
+use super::{HostedPage, HostsPage, PageManifest};
 use crate::{PageMetadata, PageOpenSet};
 
 pub struct HostedUiPlugin<M: Component + Default> {
@@ -33,7 +33,7 @@ impl<M: Component + Default> Plugin for HostedUiPlugin<M> {
             page: self.manifest,
             marker: PhantomData,
         })
-        .add_plugins(PageManifestOps(&self.manifest).plugin().hosted(hosted))
+        .add_plugins(crate::page::PageManifestPlugin::new(self.manifest).hosted(hosted))
         .add_systems(
             Update,
             sync_hosted_view::<M>.after(PageOpenSet::HandleKnownPages),
@@ -61,7 +61,9 @@ fn sync_hosted_view<M: Component + Default>(
 ) {
     for (entity, page, marked) in &views {
         match (
-            PageManifestOps(&manifest.page).answers_for(&page.url),
+            vmux_api::RoutePattern::new(manifest.page.url, manifest.page.owns_subtree)
+                .specificity(&page.url)
+                .is_some(),
             marked,
         ) {
             (true, false) => {
@@ -78,7 +80,7 @@ fn sync_hosted_view<M: Component + Default>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::page::{HostedPageOps, PagePlacement};
+    use crate::page::PagePlacement;
 
     #[derive(Component, Default)]
     struct HostedView;
@@ -104,22 +106,22 @@ mod tests {
             let mut app = App::new();
             app.add_plugins(HostedUiPlugin::<HostedView>::new(page));
             let mut hosts = app.world_mut().query::<&HostedPage>();
-            assert!(
-                hosts
-                    .iter(app.world())
-                    .any(|host| HostedPageOps(host).answers_for("vmux://debug/"))
-            );
+            assert!(hosts.iter(app.world()).any(|host| {
+                vmux_api::RoutePattern::new(host.url, host.owns_subtree).matches("vmux://debug/")
+            }));
             assert_eq!(
                 hosts
                     .iter(app.world())
-                    .any(|host| HostedPageOps(host).answers_for("vmux://debug/panel")),
+                    .any(
+                        |host| vmux_api::RoutePattern::new(host.url, host.owns_subtree)
+                            .matches("vmux://debug/panel")
+                    ),
                 subtree,
             );
-            assert!(
-                !hosts
-                    .iter(app.world())
-                    .any(|host| HostedPageOps(host).answers_for("vmux://debugger/panel"))
-            );
+            assert!(!hosts.iter(app.world()).any(|host| {
+                vmux_api::RoutePattern::new(host.url, host.owns_subtree)
+                    .matches("vmux://debugger/panel")
+            }));
         }
     }
 

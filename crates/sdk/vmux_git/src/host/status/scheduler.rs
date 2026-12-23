@@ -372,7 +372,7 @@ fn cancel_stale_tasks(
     for (entity, task) in &tasks {
         let current = task.requests.iter().any(|identity| {
             files.get(identity.webview).is_ok_and(|file| {
-                super::FileGitOps(file).accepts(identity.document, identity.revision)
+                file.document == identity.document && file.generation == identity.revision
             })
         });
         if !current {
@@ -418,8 +418,10 @@ fn dispatch_requests(
             .iter()
             .map(|identity| identity.webview)
             .collect::<Vec<_>>();
-        let Some(task) = crate::GitRuntimeOps(&runtime)
-            .spawn(wake.clone(), move || GitStatusResults::read(requests))
+        let Some(task) = runtime
+            .interactive
+            .try_spawn(wake.clone(), move || GitStatusResults::read(requests))
+            .ok()
         else {
             continue;
         };

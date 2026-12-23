@@ -47,38 +47,12 @@ pub struct HostHistoryEntry {
 
 #[derive(Component, Clone, Debug, Default)]
 pub struct HostHistory {
-    entries: Vec<HostHistoryEntry>,
-    cursor: usize,
+    pub entries: Vec<HostHistoryEntry>,
+    pub cursor: usize,
 }
 
 impl HostHistory {
     pub const CAPACITY: usize = 50;
-}
-
-pub struct HostHistoryOps<'a>(pub &'a HostHistory);
-
-impl HostHistoryOps<'_> {
-    pub fn can_go_back(&self) -> bool {
-        self.0.cursor > 0
-    }
-
-    pub fn can_go_forward(&self) -> bool {
-        self.0.cursor + 1 < self.0.entries.len()
-    }
-
-    pub fn can_step(&self, delta: HostHistoryDelta) -> bool {
-        match delta {
-            HostHistoryDelta::Back => self.can_go_back(),
-            HostHistoryDelta::Forward => self.can_go_forward(),
-        }
-    }
-
-    pub fn showing(&self, url: &str, top_line: u32) -> bool {
-        let Some(current) = self.0.entries.get(self.0.cursor) else {
-            return false;
-        };
-        current.url == url && current.top_line == top_line
-    }
 }
 
 #[derive(Message, Clone, Debug)]
@@ -141,13 +115,13 @@ fn step(
         };
         match step.delta {
             HostHistoryDelta::Back => {
-                if !HostHistoryOps(&history).can_go_back() {
+                if !(history.cursor > 0) {
                     continue;
                 }
                 history.cursor -= 1;
             }
             HostHistoryDelta::Forward => {
-                if !HostHistoryOps(&history).can_go_forward() {
+                if !(history.cursor + 1 < history.entries.len()) {
                     continue;
                 }
                 history.cursor += 1;
@@ -225,11 +199,11 @@ mod host_history_tests {
         let mut harness = HistoryHarness::new(&["a", "b"]);
         harness.observe("b", 42);
 
-        assert!(!HostHistoryOps(harness.history()).can_go_forward());
+        assert!(!(harness.history().cursor + 1 < harness.history().entries.len()));
         assert_eq!(harness.history().url(), "b");
         harness.step(HostHistoryDelta::Back).expect("a is behind b");
         assert_eq!(harness.history().url(), "a");
-        assert!(!HostHistoryOps(harness.history()).can_go_back());
+        assert!(!(harness.history().cursor > 0));
     }
 
     #[test]
@@ -252,7 +226,7 @@ mod host_history_tests {
 
         harness.observe("d", 0);
 
-        assert!(!HostHistoryOps(harness.history()).can_go_forward());
+        assert!(!(harness.history().cursor + 1 < harness.history().entries.len()));
         assert_eq!(harness.history().url(), "d");
         harness.step(HostHistoryDelta::Back);
         assert_eq!(harness.history().url(), "a");

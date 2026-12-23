@@ -24,7 +24,7 @@ impl PublishedStates {
         let Ok(frame) = rkyv::from_bytes::<
             UiStateFrame<ShortcutUiState, ShortcutUiState>,
             rkyv::rancor::Error,
-        >(vmux_ecs::UiEmitEventOps(trigger.event()).payload()) else {
+        >(trigger.event().payload.bytes()) else {
             return;
         };
         let previous = published

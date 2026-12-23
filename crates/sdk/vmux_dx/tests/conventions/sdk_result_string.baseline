@@ -9,7 +9,7 @@ crates/sdk/vmux_artifact/src/storage/download.rs|3
 crates/sdk/vmux_capture/src/demo.rs|1
 crates/sdk/vmux_capture/src/studio.rs|5
 crates/sdk/vmux_dx/src/product.rs|2
-crates/sdk/vmux_ecs/src/component.rs|2
+crates/sdk/vmux_ecs/src/component.rs|1
 crates/sdk/vmux_ecs/src/operation/components.rs|3
 crates/sdk/vmux_ecs/src/profile.rs|1
 crates/sdk/vmux_ecs/src/record.rs|1

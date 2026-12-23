@@ -104,8 +104,7 @@ impl Plugin for SimulatorPlugin {
     fn build(&self, app: &mut App) {
         Host::register_ui(app);
         app.add_plugins(
-            vmux_ecs::page::PageManifestOps(&Self::manifest())
-                .plugin()
+            vmux_ecs::page::PageManifestPlugin::new(Self::manifest())
                 .hosted(HostedPage::subtree(Self::url(), Self::manifest().title)),
         )
         .add_plugins(PipelinePlugin)
@@ -414,9 +413,7 @@ fn announce(
                 commands.entity(child_of.parent()).insert(canonical);
             }
         }
-        if announced
-            .is_some_and(|announced| vmux_ecs::UiStateOps(announced).current() == Some(&payload))
-        {
+        if announced.is_some_and(|announced| announced.retained.as_ref() == Some(&payload)) {
             continue;
         }
         commands.trigger(UiStateWrite::<SimulatorUiState>::from_event(

@@ -204,8 +204,9 @@ fn publish(
         }
     });
     for (window, capture, regions, masks) in &windows {
-        if vmux_input::PointerCaptureRef(capture)
-            .owner()
+        if capture
+            .claim
+            .owner
             .is_some_and(|owner| owner == window || drags.contains(owner))
         {
             mailbox.captured.push(window);

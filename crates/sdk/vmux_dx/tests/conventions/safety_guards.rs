@@ -680,7 +680,7 @@ fn safety_guard_detectors_flag_unsafe_patterns_and_accept_safe_alternatives() {
     let good_poll = syn::parse_file(
         r#"
         fn poll(task: &mut Task<()>, wake: &JobWake) {
-            let _ = JobWakeOps(wake).poll_once(task);
+            let _ = std::pin::Pin::new(task).poll(&mut std::task::Context::from_waker(&wake.0));
         }
         "#,
     )

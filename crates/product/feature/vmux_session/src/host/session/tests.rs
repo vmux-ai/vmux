@@ -31,15 +31,13 @@ impl StartFixture {
             PageOpenTarget::Stack(stack),
             Vec::new(),
         );
-        let id = crate::host::session::start::StartRequestOps(&request)
-            .id()
-            .clone();
+        let id = request.create.id.clone();
         self.0.world_mut().write_message(request);
         self.0.update();
         let mut requests = self.0.world_mut().query::<(Entity, &StartRequest)>();
         let entity = requests
             .iter(self.0.world())
-            .find(|(_, r)| crate::host::session::start::StartRequestOps(r).id() == &id)
+            .find(|(_, r)| r.create.id == id)
             .unwrap()
             .0;
         (entity, id)
@@ -388,10 +386,7 @@ fn canonical_prepend_preserves_the_visible_items_and_generation() {
 
 impl Published {
     fn record(trigger: On<vmux_ecs::UiStateWrite<ChatUiState>>, mut published: ResMut<Self>) {
-        vmux_api::UiStateProjection::apply(
-            &mut published.0,
-            vmux_ecs::UiStateWriteOps(trigger.event()).update().clone(),
-        );
+        vmux_api::UiStateProjection::apply(&mut published.0, trigger.event().update.clone());
     }
 }
 

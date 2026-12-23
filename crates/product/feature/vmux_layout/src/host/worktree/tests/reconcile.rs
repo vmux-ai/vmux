@@ -12,10 +12,10 @@ use crate::tab::{Tab, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
 
 #[test]
 fn sanitize_slug_normalizes() {
-    assert_eq!(WorktreeNameOps::sanitize("Auth Refactor!"), "auth-refactor");
-    assert_eq!(WorktreeNameOps::sanitize("  a//b  "), "a-b");
-    assert_eq!(WorktreeNameOps::sanitize("***"), "task");
-    assert_eq!(WorktreeNameOps::sanitize(""), "task");
+    assert_eq!(WorktreeName::sanitized("Auth Refactor!").0, "auth-refactor");
+    assert_eq!(WorktreeName::sanitized("  a//b  ").0, "a-b");
+    assert_eq!(WorktreeName::sanitized("***").0, "task");
+    assert_eq!(WorktreeName::sanitized("").0, "task");
 }
 
 #[test]
@@ -135,11 +135,11 @@ fn create_worktree_for_branch_rejects_existing_or_invalid_branch() {
 #[test]
 fn generated_tab_names_use_project_name_as_slug_hint() {
     assert_eq!(
-        WorktreeNameOps::hint("Tab 2", Path::new("/repo/dashboard")),
+        WorktreeName::hint("Tab 2", Path::new("/repo/dashboard")).0,
         "dashboard"
     );
     assert_eq!(
-        WorktreeNameOps::hint("Auth Refactor", Path::new("/repo/dashboard")),
+        WorktreeName::hint("Auth Refactor", Path::new("/repo/dashboard")).0,
         "Auth Refactor"
     );
 }

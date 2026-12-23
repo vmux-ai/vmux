@@ -22,28 +22,21 @@ impl LayoutProjection<'_, '_> {
     }
 
     pub(super) fn terminal_title(&self, terminal: Option<Entity>, stack: Option<Entity>) -> String {
-        if let Some(entity) = terminal
-            && let Ok((_, ui, id, meta, _, _)) = self.terminals.get(entity)
-        {
-            if let Some(title) = id.and_then(|id| id.title.as_deref())
-                && !title.is_empty()
-            {
-                return title.to_owned();
-            }
-            if let Some(ui) = ui.and_then(|state| vmux_ecs::UiStateOps(state).current())
-                && !ui.title.is_empty()
-            {
-                return ui.title.clone();
-            }
-            if let Some(meta) = meta
-                && !meta.title.is_empty()
-            {
-                return meta.title.clone();
+        if let Some((_, ui, id, meta, _, _)) = terminal.and_then(|e| self.terminals.get(e).ok()) {
+            for candidate in [
+                id.and_then(|i| i.title.as_deref()),
+                ui.and_then(|s| s.retained.as_ref())
+                    .map(|u| u.title.as_str()),
+                meta.map(|m| m.title.as_str()),
+            ] {
+                if let Some(title) = candidate.filter(|t| !t.is_empty()) {
+                    return title.to_owned();
+                }
             }
         }
-        if let Some(entity) = stack
-            && let Ok(meta) = self.metadata.get(entity)
-            && !meta.title.is_empty()
+        if let Some(meta) = stack
+            .and_then(|e| self.metadata.get(e).ok())
+            .filter(|m| !m.title.is_empty())
         {
             return meta.title.clone();
         }

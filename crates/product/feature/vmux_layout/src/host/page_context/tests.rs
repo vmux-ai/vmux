@@ -25,19 +25,14 @@ struct ContextWrites(Vec<GitPageContext>);
 struct WorkspaceWrites(Vec<Entity>, Vec<String>);
 
 fn capture_context(trigger: On<UiStateWrite<GitUiState>>, mut writes: ResMut<ContextWrites>) {
-    if let Some(context) = &vmux_ecs::UiStateWriteOps(trigger.event()).update().context {
+    if let Some(context) = &trigger.event().update.context {
         writes.0.push(context.clone());
     }
 }
 
 fn capture_workspace(trigger: On<UiStateWrite<GitUiState>>, mut writes: ResMut<WorkspaceWrites>) {
-    if let Some(workspace) = &vmux_ecs::UiStateWriteOps(trigger.event())
-        .update()
-        .workspace
-    {
-        writes
-            .0
-            .push(vmux_ecs::UiStateWriteOps(trigger.event()).webview());
+    if let Some(workspace) = &trigger.event().update.workspace {
+        writes.0.push(trigger.event().webview);
         writes.1.push(workspace.error.clone());
     }
 }
@@ -277,7 +272,7 @@ fn branch_activation_switches_the_tab_to_the_selected_checkout() {
     assert_eq!(
         app.world()
             .get::<PendingWorkspaceSelection>(tab)
-            .map(|pending| PendingWorkspaceSelectionOps(pending).branch()),
+            .map(|pending| pending.branch.as_str()),
         Some("feature")
     );
 
@@ -341,7 +336,7 @@ fn same_frame_branch_activations_keep_only_the_latest_selection() {
     assert_eq!(
         app.world()
             .get::<PendingWorkspaceSelection>(tab)
-            .map(|pending| PendingWorkspaceSelectionOps(pending).branch()),
+            .map(|pending| pending.branch.as_str()),
         Some("second")
     );
 }
@@ -355,9 +350,9 @@ fn pending_selection_matches_equivalent_project_paths() {
     let pending =
         PendingWorkspaceSelection::new(nested.to_string_lossy().into_owned(), "feature".into(), 1);
 
-    assert!(
-        PendingWorkspaceSelectionOps(&pending)
-            .matches_project_dir(equivalent.to_string_lossy().as_ref())
+    assert_eq!(
+        pending.project_dir,
+        ProjectDirPath(equivalent.to_string_lossy().as_ref()).normalize()
     );
 }
 
@@ -395,7 +390,7 @@ fn failed_branch_activation_rolls_back_the_pending_selection() {
     assert_eq!(
         app.world()
             .get::<PendingWorkspaceSelection>(tab)
-            .map(|pending| PendingWorkspaceSelectionOps(pending).branch()),
+            .map(|pending| pending.branch.as_str()),
         Some("feature")
     );
 
@@ -629,7 +624,6 @@ fn branch_checkout_rejects_stale_checkout_ownership() {
     probe.request(repository.path(), "other", checkout.to_str().unwrap());
     probe.settle();
     let mut errors = probe.app.world_mut().query::<&OperationError>();
-    let error =
-        vmux_ecs::OperationErrorOps(errors.iter(probe.app.world()).next().unwrap()).message();
+    let error = errors.iter(probe.app.world()).next().unwrap().0.as_str();
     assert!(error.contains("no longer checked out"));
 }

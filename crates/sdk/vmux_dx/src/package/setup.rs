@@ -256,7 +256,7 @@ impl TryFrom<(&Checkout, &Desktop, bool, &str, Option<String>, &Settings)>
         } else {
             (host.to_owned(), bundle_id.to_owned(), host.to_owned())
         };
-        let release_dir = crate::repository::CheckoutOps(checkout).directory("release");
+        let release_dir = crate::repository::CheckoutDirectory::from((checkout, "release")).0;
         let mut env: Vec<(&'static str, std::ffi::OsString)> = product
             .values()
             .iter()

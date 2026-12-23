@@ -13,7 +13,7 @@ use crate::Result;
 use crate::execution::Execution;
 use crate::fs_jobs::{CreateDirAll, OpenAppend, Rename};
 use crate::platform::{DxPlatform, Host};
-use crate::project_config::{DxProjectConfig, DxProjectConfigOps};
+use crate::project_config::DxProjectConfig;
 use crate::temporary::Temporary;
 
 mod doctor;
@@ -166,7 +166,13 @@ impl NativeDependencies {
         )?;
         let has_cef = DxProjectConfig::load(&self.0.checkout.root)
             .ok()
-            .is_some_and(|config| DxProjectConfigOps(&config).cef().is_some());
+            .is_some_and(|config| {
+                config
+                    .packaging
+                    .as_ref()
+                    .and_then(|pkg| pkg.cef.as_ref())
+                    .is_some()
+            });
         if !has_cef {
             return Ok(());
         }
@@ -198,7 +204,13 @@ impl NativeDependencies {
         }
         if let Some(cef) = DxProjectConfig::load(&self.0.checkout.root)
             .ok()
-            .and_then(|config| DxProjectConfigOps(&config).cef().cloned())
+            .and_then(|config| {
+                config
+                    .packaging
+                    .as_ref()
+                    .and_then(|pkg| pkg.cef.as_ref())
+                    .cloned()
+            })
         {
             let bundle = self.0.get(&cef.bundle_tool_env, &cef.bundle_tool);
             let version = probe.version(&cef.bundle_tool_version_key)?;

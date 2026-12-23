@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use serde_json::{Map, Value, json};
 use vmux_ecs::HostShell;
-use vmux_ecs::cli::{CliInvocation, CliInvocationOps};
+use vmux_ecs::cli::CliInvocation;
 use vmux_feature::CliCommandRegistration;
 use vmux_feature::cli::{CliArgTransform, CliArgType, CliArgumentManifest, CliCommandManifest};
 use vmux_feature::manifest::{FeatureManifest, FeaturePlugin};
@@ -71,17 +71,17 @@ struct DeclarativeRouter<'w, 's> {
 impl DeclarativeRouter<'_, '_> {
     fn read_file_or_stdin(
         route: &DeclarativeToolRoute,
-        ops: CliInvocationOps<'_>,
+        invocation: &CliInvocation,
         arg_id: &str,
     ) -> Result<String, String> {
         let input_file = route
             .arguments
             .iter()
             .find(|item| item.transform == CliArgTransform::InputFile)
-            .and_then(|item| ops.value(&item.id));
+            .and_then(|item| vmux_ecs::cli::CliArgValue::from((invocation, item.id.as_str())).0);
         if let Some(file) = input_file {
             Platform::read_file(file)
-        } else if let Some(value) = ops.value(arg_id)
+        } else if let Some(value) = vmux_ecs::cli::CliArgValue::from((invocation, arg_id)).0
             && value != "-"
         {
             Ok(value.to_string())
@@ -102,7 +102,7 @@ impl DeclarativeRouter<'_, '_> {
     }
 
     fn insert_typed(
-        ops: CliInvocationOps<'_>,
+        invocation: &CliInvocation,
         argument: &CliArgumentManifest,
         key: &str,
         label: &str,
@@ -114,13 +114,13 @@ impl DeclarativeRouter<'_, '_> {
             argument.arg_type
         };
         if effective == CliArgType::Flag {
-            if ops.flag(&argument.id) {
+            if vmux_ecs::cli::CliFlag::from((invocation, argument.id.as_str())).0 {
                 args.insert(key.to_string(), json!(true));
             }
             return Ok(());
         }
         if argument.multiple {
-            let values = ops.values(&argument.id);
+            let values = vmux_ecs::cli::CliArgValues::from((invocation, argument.id.as_str())).0;
             if values.is_empty() {
                 if argument.required {
                     return Err(format!("missing required argument: {}", argument.id));
@@ -134,7 +134,7 @@ impl DeclarativeRouter<'_, '_> {
             args.insert(key.to_string(), Value::Array(parsed));
             return Ok(());
         }
-        if let Some(raw) = ops.value(&argument.id) {
+        if let Some(raw) = vmux_ecs::cli::CliArgValue::from((invocation, argument.id.as_str())).0 {
             args.insert(key.to_string(), Self::parse_scalar(effective, raw, label)?);
         } else if argument.required {
             return Err(format!("missing required argument: {}", argument.id));
@@ -144,12 +144,13 @@ impl DeclarativeRouter<'_, '_> {
 
     fn insert_json_or_string(
         route: &DeclarativeToolRoute,
-        ops: CliInvocationOps<'_>,
+        invocation: &CliInvocation,
         argument: &CliArgumentManifest,
         key: &str,
         args: &mut Map<String, Value>,
     ) -> Result<(), String> {
-        let Some(raw) = ops.value(&argument.id) else {
+        let Some(raw) = vmux_ecs::cli::CliArgValue::from((invocation, argument.id.as_str())).0
+        else {
             return if argument.required {
                 Err(format!("missing required argument: {}", argument.id))
             } else {
@@ -160,7 +161,7 @@ impl DeclarativeRouter<'_, '_> {
             .arguments
             .iter()
             .find(|item| item.transform == CliArgTransform::RawStringFlag)
-            .is_some_and(|flag| ops.flag(&flag.id));
+            .is_some_and(|flag| vmux_ecs::cli::CliFlag::from((invocation, flag.id.as_str())).0);
         let value = if raw_flag {
             Value::String(raw.to_string())
         } else {
@@ -211,7 +212,7 @@ fn decode(
             continue;
         };
         if let Err(error) = (registration.insert)(entity, invocation, &mut responder.commands) {
-            let json = CliInvocationOps(invocation).flag("json");
+            let json = vmux_ecs::cli::CliFlag::from((invocation, "json")).0;
             responder.fail(entity, json, error);
         }
     }
@@ -232,7 +233,6 @@ fn forward(
         let Some((json, anchor, profile)) = router.responder.prepare(entity, invocation) else {
             continue;
         };
-        let ops = CliInvocationOps(invocation);
         let mut args = Map::new();
         let mut root_payload = None;
         let mut failed = None;
@@ -253,36 +253,40 @@ fn forward(
                 | CliArgTransform::Omit
                 | CliArgTransform::OutFilePath
                 | CliArgTransform::TimeoutSecs => Ok(()),
-                CliArgTransform::AbsPath => match ops.value(&argument.id) {
-                    Some(raw) if argument.required || !raw.trim().is_empty() => {
-                        let target = if argument.required { raw } else { raw.trim() };
-                        Platform::absolute_path(target).map(|resolved| {
-                            args.insert(key.to_string(), resolved.into());
-                        })
+                CliArgTransform::AbsPath => {
+                    match vmux_ecs::cli::CliArgValue::from((invocation, argument.id.as_str())).0 {
+                        Some(raw) if argument.required || !raw.trim().is_empty() => {
+                            let target = if argument.required { raw } else { raw.trim() };
+                            Platform::absolute_path(target).map(|resolved| {
+                                args.insert(key.to_string(), resolved.into());
+                            })
+                        }
+                        None if argument.required => {
+                            Err(format!("missing required argument: {}", argument.id))
+                        }
+                        _ => Ok(()),
                     }
-                    None if argument.required => {
-                        Err(format!("missing required argument: {}", argument.id))
-                    }
-                    _ => Ok(()),
-                },
+                }
                 CliArgTransform::FileOrStdin => {
-                    DeclarativeRouter::read_file_or_stdin(route, ops, &argument.id).map(|content| {
-                        args.insert(key.to_string(), content.into());
-                    })
+                    DeclarativeRouter::read_file_or_stdin(route, invocation, &argument.id).map(
+                        |content| {
+                            args.insert(key.to_string(), content.into());
+                        },
+                    )
                 }
                 CliArgTransform::JsonPayload => {
-                    DeclarativeRouter::read_file_or_stdin(route, ops, &argument.id)
+                    DeclarativeRouter::read_file_or_stdin(route, invocation, &argument.id)
                         .and_then(|text| {
                             serde_json::from_str::<Value>(&text)
                                 .map_err(|error| format!("invalid JSON payload: {error}"))
                         })
                         .map(|value| root_payload = Some(value))
                 }
-                CliArgTransform::JsonOrString => {
-                    DeclarativeRouter::insert_json_or_string(route, ops, argument, key, &mut args)
-                }
+                CliArgTransform::JsonOrString => DeclarativeRouter::insert_json_or_string(
+                    route, invocation, argument, key, &mut args,
+                ),
                 CliArgTransform::None => {
-                    DeclarativeRouter::insert_typed(ops, argument, key, &label, &mut args)
+                    DeclarativeRouter::insert_typed(invocation, argument, key, &label, &mut args)
                 }
             };
             if let Err(error) = step {
@@ -323,16 +327,20 @@ fn configure_request(
         let Ok(invocation) = invocations.get(request.invocation) else {
             continue;
         };
-        let ops = CliInvocationOps(invocation);
         let mut timeout_secs = route.default_timeout_secs;
         let mut failed = None;
         for argument in &route.arguments {
             match argument.transform {
                 CliArgTransform::OutFilePath => {
-                    request.out_path = ops.value(&argument.id).map(PathBuf::from);
+                    request.out_path =
+                        vmux_ecs::cli::CliArgValue::from((invocation, argument.id.as_str()))
+                            .0
+                            .map(PathBuf::from);
                 }
                 CliArgTransform::TimeoutSecs => {
-                    if let Some(raw) = ops.value(&argument.id) {
+                    if let Some(raw) =
+                        vmux_ecs::cli::CliArgValue::from((invocation, argument.id.as_str())).0
+                    {
                         let label = argument
                             .long
                             .as_deref()

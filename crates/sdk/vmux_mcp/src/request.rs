@@ -209,6 +209,6 @@ pub(crate) struct WakeGuard(pub(crate) vmux_ecs::cli::CliWake);
 
 impl Drop for WakeGuard {
     fn drop(&mut self) {
-        vmux_ecs::cli::CliWakeOps(&self.0).wake();
+        self.0.0.unpark();
     }
 }

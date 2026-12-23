@@ -89,7 +89,9 @@ impl HostedSurfaces<'_, '_> {
         let mut selected = None;
         let mut score = (false, 0);
         for page in &self.pages {
-            let Some(specificity) = vmux_ecs::page::HostedPageOps(page).specificity(url) else {
+            let Some(specificity) =
+                vmux_api::RoutePattern::new(page.url, page.owns_subtree).specificity(url)
+            else {
                 continue;
             };
             if selected.is_none() || specificity >= score {
@@ -164,7 +166,14 @@ impl HostedPageWriter<'_, '_> {
         }
         if pending {
             if let Ok(mut handoff) = self.hosted_pages.p2().get_mut(browser) {
-                super::SurfaceHandoffMut(&mut handoff).retarget(previous, task.id, now);
+                for surface in previous {
+                    if !handoff.previous.contains(&surface) {
+                        handoff.previous.push(surface);
+                    }
+                }
+                handoff.navigation = task.id;
+                handoff.navigation_started = false;
+                handoff.started_at = now;
             }
         } else {
             self.commands
@@ -224,7 +233,8 @@ fn open(
                     .iter()
                     .filter_map(|child| {
                         let (surface, pending) = hosted_browsers.get(child).ok()?;
-                        (vmux_ecs::page::HostedPageOps(page).answers_for(&surface.0)
+                        (vmux_api::RoutePattern::new(page.url, page.owns_subtree)
+                            .matches(&surface.0)
                             || placements.reuses(&task.url, &surface.0))
                         .then_some((child, pending))
                     })
@@ -288,7 +298,10 @@ fn record_history(
             continue;
         }
         if VmuxRoute::parse(&metadata.url).is_none()
-            || vmux_ecs::page::HostHistoryOps(history).showing(&metadata.url, 0)
+            || history
+                .entries
+                .get(history.cursor)
+                .is_some_and(|entry| entry.url == metadata.url && entry.top_line == 0)
         {
             continue;
         }

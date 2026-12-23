@@ -451,7 +451,7 @@ fn project(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_ecs::{PageMetadata, UiState, UiStateOps};
+    use vmux_ecs::{PageMetadata, UiState};
 
     #[test]
     fn cancel_turn_during_starting_closes_session_and_resets_phase() {
@@ -535,8 +535,11 @@ mod tests {
 
         app.update();
         assert!(
-            UiStateOps(app.world().get::<UiState<StartTuiUiState>>(page).unwrap())
-                .current()
+            app.world()
+                .get::<UiState<StartTuiUiState>>(page)
+                .unwrap()
+                .retained
+                .as_ref()
                 .unwrap()
                 .service_connected
         );
@@ -544,8 +547,11 @@ mod tests {
         app.world_mut().entity_mut(conn).despawn();
         app.update();
         assert!(
-            !UiStateOps(app.world().get::<UiState<StartTuiUiState>>(page).unwrap())
-                .current()
+            !app.world()
+                .get::<UiState<StartTuiUiState>>(page)
+                .unwrap()
+                .retained
+                .as_ref()
                 .unwrap()
                 .service_connected
         );

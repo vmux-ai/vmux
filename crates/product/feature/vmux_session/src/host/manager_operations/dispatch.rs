@@ -39,11 +39,12 @@ impl Accepted<'_, '_> {
         id: &ProfileId,
     ) -> bool {
         self.contexts.get(entity).is_ok_and(|context| {
-            crate::provider::NativeContextOps(context).matches(
-                self.profile.entity(),
-                self.profile.profile(),
-                self.profile.paths(),
-            )
+            *context
+                == crate::provider::NativeContext::capture(
+                    self.profile.entity(),
+                    self.profile.profile(),
+                    self.profile.paths(),
+                )
         }) && self.profile.entity() == Some(vmux_ecs::EntityTargetOps(*target).entity())
             && self
                 .profile

@@ -199,7 +199,7 @@ fn route_request(
     if pending_count > 1
         && let Some(wake) = wake
     {
-        vmux_ecs::cli::CliWakeOps(&wake).wake();
+        wake.0.unpark();
     }
     router.commands.entity(entity).insert(McpRouted);
 

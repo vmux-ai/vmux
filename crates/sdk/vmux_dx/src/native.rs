@@ -281,9 +281,10 @@ impl NativeWeb {
         for key in ["CARGO_BUILD_TARGET", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"] {
             environment.remove(key);
         }
-        let target_dir = crate::repository::CheckoutOps(&self.0.checkout)
-            .tools_root(&environment)
-            .join(".vmux/demo");
+        let target_dir =
+            crate::repository::CheckoutToolsRoot::from((&self.0.checkout, &environment))
+                .0
+                .join(".vmux/demo");
         let program = environment
             .get("CARGO_BIN")
             .unwrap_or(OsStr::new("cargo"))

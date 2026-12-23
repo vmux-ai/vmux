@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
-use vmux_ecs::cli::{CliInvocation, CliInvocationOps};
+use vmux_ecs::cli::CliInvocation;
 
 use crate::Result;
 use crate::platform::{DemoPlatform, Host};
@@ -113,9 +113,10 @@ impl TryFrom<&CliInvocation> for ScreenshotOptions {
     type Error = Box<dyn std::error::Error + Send + Sync>;
 
     fn try_from(invocation: &CliInvocation) -> Result<Self> {
-        let ops = CliInvocationOps(invocation);
+        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
+        let flag = |id: &str| vmux_ecs::cli::CliFlag::from((invocation, id)).0;
         let non_empty = |key: &str, label: &str| -> Result<Option<String>> {
-            match ops.value(key) {
+            match value(key) {
                 Some(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
                 Some(_) => Err(format!("{label} must not be empty").into()),
                 None => Ok(None),
@@ -130,9 +131,9 @@ impl TryFrom<&CliInvocation> for ScreenshotOptions {
             .transpose()?;
         let preset = non_empty("preset", "Preset name")?;
         let presets_file = non_empty("presets", "Presets catalog path")?.map(PathBuf::from);
-        let theme = ops.value("theme").map(BackdropTheme::parse).transpose()?;
-        let (backdrop, wallpaper) = BackdropKind::parse(ops.value("wallpaper"))?;
-        let padding = match ops.value("padding") {
+        let theme = value("theme").map(BackdropTheme::parse).transpose()?;
+        let (backdrop, wallpaper) = BackdropKind::parse(value("wallpaper"))?;
+        let padding = match value("padding") {
             Some(value) => value
                 .trim()
                 .parse::<u32>()
@@ -143,7 +144,7 @@ impl TryFrom<&CliInvocation> for ScreenshotOptions {
             None => DEFAULT_PADDING,
         };
         let app = non_empty("app", "App filter")?.unwrap_or_else(|| DEFAULT_APP.to_owned());
-        let pid = match ops.value("pid") {
+        let pid = match value("pid") {
             Some(value) => {
                 let parsed = value
                     .trim()
@@ -162,22 +163,20 @@ impl TryFrom<&CliInvocation> for ScreenshotOptions {
         };
         let profile = non_empty("profile", "Profile name")?;
         let agent = non_empty("agent", "ACP agent id")?;
-        let seed = ops
-            .value("seed")
+        let seed = value("seed")
             .map(|raw| {
                 raw.trim().parse::<u64>().map_err(|_| {
                     format!("Invalid --seed value '{raw}'; expected non-negative integer")
                 })
             })
             .transpose()?;
-        let no_stage = ops.flag("no-stage");
+        let no_stage = flag("no-stage");
         let stage_pages = if no_stage {
             None
         } else {
             StagedLayout::parse_explicit_pages(invocation)?
         };
-        let settle_ms = ops
-            .value("settle-ms")
+        let settle_ms = value("settle-ms")
             .map(|raw| {
                 raw.trim()
                     .parse::<u64>()
@@ -284,19 +283,19 @@ impl TryFrom<&CliInvocation> for StudioScreenshotPlan {
     type Error = Box<dyn std::error::Error + Send + Sync>;
 
     fn try_from(invocation: &CliInvocation) -> Result<Self> {
-        let ops = CliInvocationOps(invocation);
-        let list_presets = ops.flag("list-presets");
-        let all = ops.flag("all");
-        if all && ops.value("out").is_some() {
+        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
+        let flag = |id: &str| vmux_ecs::cli::CliFlag::from((invocation, id)).0;
+        let list_presets = flag("list-presets");
+        let all = flag("all");
+        if all && value("out").is_some() {
             return Err("Cannot combine --all with --out".into());
         }
-        if all && ops.value("page").is_some() {
+        if all && value("page").is_some() {
             return Err("Cannot combine --all with --page".into());
         }
         let options = if list_presets {
             ScreenshotOptions {
-                presets_file: ops
-                    .value("presets")
+                presets_file: value("presets")
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
                     .map(PathBuf::from),

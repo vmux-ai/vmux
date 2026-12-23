@@ -251,9 +251,7 @@ fn run(
             StartRequest::from_prompt(prompt, cwd, agent, PageOpenTarget::NewStack, Vec::new())
         }
     };
-    let session_id = crate::host::session::start::StartRequestOps(&request)
-        .id()
-        .clone();
+    let session_id = request.create.id.clone();
     let run_id = session_id.0.clone();
     let session_url = Route::Session(session_id.clone()).url();
     starts.write(request);
@@ -373,7 +371,7 @@ fn sync_active_runs(
         let has_queued =
             session.is_some_and(|(session_entity, _, _)| !queues.empty(session_entity));
         let creation_ended = starts.iter().any(|(start, op_state)| {
-            crate::host::session::start::StartRequestOps(start).id().0 == run.run_id
+            start.create.id.0 == run.run_id
                 && matches!(
                     op_state,
                     OperationState::Failed | OperationState::Canceled | OperationState::Succeeded

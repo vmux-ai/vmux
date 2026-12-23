@@ -118,7 +118,7 @@ fn save(
         return;
     }
     let path = edit.core.buffer.path.clone();
-    let body = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer).text();
+    let body = edit.core.buffer.rope.to_string();
     let encoding = event.encoding.unwrap_or(edit.core.buffer.encoding);
     let bytes = match (crate::encoding::Reencode { encoding }).applied(&body) {
         Ok(bytes) => bytes,
@@ -289,8 +289,7 @@ fn toggle(trigger: On<FoldToggleRequest>, mut views: Query<Edit>, mut commands: 
     let _ = crate::host::fold::FoldToggled::from((&mut *edit.folds, line));
     edit.sync_fold_view();
     if let Some(header) = crate::host::fold::HidingFoldHeader::from((&*edit.folds, line)).0 {
-        let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
-            .line_to_char(header as usize);
+        let at = crate::host::edit::buffer::LineStart::from((&edit.core.buffer, header as usize)).0;
         edit.core.set_caret(at);
     }
     commands.entity(entity).insert(FoldsDirty);
@@ -314,8 +313,7 @@ fn open(trigger: On<FoldOpenRequest>, mut views: Query<Edit>, mut commands: Comm
     let _ = crate::host::fold::FoldOpened::from((&mut *edit.folds, line));
     edit.sync_fold_view();
     if let Some(header) = crate::host::fold::HidingFoldHeader::from((&*edit.folds, line)).0 {
-        let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
-            .line_to_char(header as usize);
+        let at = crate::host::edit::buffer::LineStart::from((&edit.core.buffer, header as usize)).0;
         edit.core.set_caret(at);
     }
     commands.entity(entity).insert(FoldsDirty);
@@ -339,8 +337,7 @@ fn close(trigger: On<FoldCloseRequest>, mut views: Query<Edit>, mut commands: Co
     let _ = crate::host::fold::FoldClosed::from((&mut *edit.folds, line));
     edit.sync_fold_view();
     if let Some(header) = crate::host::fold::HidingFoldHeader::from((&*edit.folds, line)).0 {
-        let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
-            .line_to_char(header as usize);
+        let at = crate::host::edit::buffer::LineStart::from((&edit.core.buffer, header as usize)).0;
         edit.core.set_caret(at);
     }
     commands.entity(entity).insert(FoldsDirty);
@@ -368,8 +365,7 @@ fn toggle_recursive(
     let _ = crate::host::fold::FoldRecursiveToggled::from((&mut *edit.folds, line));
     edit.sync_fold_view();
     if let Some(header) = crate::host::fold::HidingFoldHeader::from((&*edit.folds, line)).0 {
-        let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
-            .line_to_char(header as usize);
+        let at = crate::host::edit::buffer::LineStart::from((&edit.core.buffer, header as usize)).0;
         edit.core.set_caret(at);
     }
     commands.entity(entity).insert(FoldsDirty);
@@ -393,8 +389,7 @@ fn fold_all(trigger: On<FoldAllRequest>, mut views: Query<Edit>, mut commands: C
     edit.folds.collapsed = edit.folds.regions.iter().map(|r| r.start).collect();
     edit.sync_fold_view();
     if let Some(header) = crate::host::fold::HidingFoldHeader::from((&*edit.folds, line)).0 {
-        let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
-            .line_to_char(header as usize);
+        let at = crate::host::edit::buffer::LineStart::from((&edit.core.buffer, header as usize)).0;
         edit.core.set_caret(at);
     }
     commands.entity(entity).insert(FoldsDirty);
@@ -418,8 +413,7 @@ fn unfold_all(trigger: On<UnfoldAllRequest>, mut views: Query<Edit>, mut command
     edit.folds.collapsed.clear();
     edit.sync_fold_view();
     if let Some(header) = crate::host::fold::HidingFoldHeader::from((&*edit.folds, line)).0 {
-        let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
-            .line_to_char(header as usize);
+        let at = crate::host::edit::buffer::LineStart::from((&edit.core.buffer, header as usize)).0;
         edit.core.set_caret(at);
     }
     commands.entity(entity).insert(FoldsDirty);

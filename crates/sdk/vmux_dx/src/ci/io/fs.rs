@@ -23,6 +23,13 @@ pub(crate) struct Location {
 }
 
 impl Location {
+    pub(crate) fn new(root: impl Into<PathBuf>, relative: impl Into<PathBuf>) -> Self {
+        Self {
+            root: root.into(),
+            relative: relative.into(),
+        }
+    }
+
     pub(crate) fn resolve(&self) -> Result<PathBuf, String> {
         let root = self
             .root

@@ -425,20 +425,20 @@ fn build_titles_follow_the_selected_branch_and_detached_revision() {
     let worktree = fixture.worktree("fixture/topic", "different-directory");
     let checkout = fixture.resolve(&worktree, None).unwrap();
     assert_eq!(
-        crate::repository::CheckoutOps(&checkout)
-            .title("dev", "Vmux")
+        crate::repository::CheckoutTitle::try_from((&checkout, "dev", "Vmux"))
+            .map(|title| title.0)
             .unwrap(),
         "Vmux Dev (fixture/topic)"
     );
     assert_eq!(
-        crate::repository::CheckoutOps(&checkout)
-            .title("local", "Vmux")
+        crate::repository::CheckoutTitle::try_from((&checkout, "local", "Vmux"))
+            .map(|title| title.0)
             .unwrap(),
         "Vmux (fixture/topic)"
     );
     assert_eq!(
-        crate::repository::CheckoutOps(&checkout)
-            .title("release", "Vmux")
+        crate::repository::CheckoutTitle::try_from((&checkout, "release", "Vmux"))
+            .map(|title| title.0)
             .unwrap(),
         "Vmux"
     );
@@ -450,8 +450,8 @@ fn build_titles_follow_the_selected_branch_and_detached_revision() {
         .unwrap();
     assert!(status.success());
     assert_eq!(
-        crate::repository::CheckoutOps(&checkout)
-            .title("dev", "Vmux")
+        crate::repository::CheckoutTitle::try_from((&checkout, "dev", "Vmux"))
+            .map(|title| title.0)
             .unwrap(),
         "Vmux Dev (fixture/renamed)"
     );
@@ -471,8 +471,8 @@ fn build_titles_follow_the_selected_branch_and_detached_revision() {
         .unwrap();
     assert!(revision.status.success());
     assert_eq!(
-        crate::repository::CheckoutOps(&checkout)
-            .title("local", "Vmux")
+        crate::repository::CheckoutTitle::try_from((&checkout, "local", "Vmux"))
+            .map(|title| title.0)
             .unwrap(),
         format!(
             "Vmux ({})",
@@ -562,12 +562,12 @@ fn linked_worktree_shares_primary_tools_root_except_in_ci() {
     let mut local = crate::environment::Environment::current();
     local.remove("CI");
     assert_eq!(
-        crate::repository::CheckoutOps(&checkout).tools_root(&local),
+        crate::repository::CheckoutToolsRoot::from((&checkout, &local)).0,
         primary
     );
     local.set("CI", "true");
     assert_eq!(
-        crate::repository::CheckoutOps(&checkout).tools_root(&local),
+        crate::repository::CheckoutToolsRoot::from((&checkout, &local)).0,
         worktree
     );
 }

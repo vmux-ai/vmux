@@ -166,10 +166,11 @@ impl ResizeScene<'_, '_> {
                 control.feedback.publish(window, grip, icon.into());
                 if pressed {
                     if let Ok(mut capture) = control.captures.get_mut(window) {
-                        let mut capture = vmux_input::PointerCaptureMut(&mut capture);
-                        capture.claim(entity, MouseButton::Left);
-                        capture.consume(event.native_token);
-                        capture.suppress(event.sequence);
+                        capture.claim.claim(entity, MouseButton::Left);
+                        if event.native_token != 0 {
+                            capture.consumed.push(event.native_token);
+                        }
+                        capture.suppressed.push(event.sequence);
                     }
                     control.commands.entity(entity).insert(PaneDrag {
                         previous: previous_entity,
@@ -201,11 +202,9 @@ impl ResizeControl<'_, '_> {
         self.commands.entity(split).remove::<PaneDrag>();
         if let Some(window) = window
             && let Ok(mut capture) = self.captures.get_mut(window)
+            && capture.claim.owner == Some(split)
         {
-            let mut capture = vmux_input::PointerCaptureMut(&mut capture);
-            if capture.owner() == Some(split) {
-                capture.release(MouseButton::Left);
-            }
+            capture.claim.release(MouseButton::Left);
         }
     }
 
@@ -221,8 +220,9 @@ impl ResizeControl<'_, '_> {
             }
             cursor.0 = event.sequence;
             let captured_elsewhere = self.captures.get(event.window).is_ok_and(|capture| {
-                vmux_input::PointerCaptureRef(capture)
-                    .owner()
+                capture
+                    .claim
+                    .owner
                     .is_some_and(|owner| self.drags.get(owner).is_err())
             });
             return (scene.focused.entity() == Some(event.window) && !captured_elsewhere)
@@ -274,9 +274,10 @@ impl ResizeControl<'_, '_> {
                 && scene.windows_for.get(split) == Some(event.window)
                 && let Ok(mut capture) = self.captures.get_mut(event.window)
             {
-                let mut capture = vmux_input::PointerCaptureMut(&mut capture);
-                capture.consume(event.native_token);
-                capture.suppress(event.sequence);
+                if event.native_token != 0 {
+                    capture.consumed.push(event.native_token);
+                }
+                capture.suppressed.push(event.sequence);
             }
             let current = focused
                 && !blocked
@@ -323,11 +324,10 @@ impl ResizeSizes<'_, '_> {
                 .filter(|(p, n)| !p.is_empty() && !n.is_empty())
             else {
                 control.commands.entity(entity).remove::<PaneDrag>();
-                if let Ok(mut capture) = control.captures.get_mut(window) {
-                    let mut capture = vmux_input::PointerCaptureMut(&mut capture);
-                    if capture.owner() == Some(entity) {
-                        capture.release(MouseButton::Left);
-                    }
+                if let Ok(mut capture) = control.captures.get_mut(window)
+                    && capture.claim.owner == Some(entity)
+                {
+                    capture.claim.release(MouseButton::Left);
                 }
                 control.feedback.release(window);
                 continue;

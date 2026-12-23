@@ -297,7 +297,7 @@ fn compile(
                     "--features".into(),
                     format!(
                         "{}/{release_feature}",
-                        crate::project_config::DxProjectConfigOps(&config).desktop_package()
+                        config.targets.desktop_package(&config.project.name)
                     )
                     .into(),
                 ]);

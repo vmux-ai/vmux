@@ -89,7 +89,12 @@ fn reply(
         {
             commands.entity(old_entity).despawn();
         }
-        let order = vmux_ecs::SequenceCounterMut(&mut order_sequence).next();
+        let order = {
+            let c = &mut order_sequence;
+            let value = c.next;
+            c.next = c.next.saturating_add(1);
+            value
+        };
         if let Ok(frame_json) = serde_json::to_string(&response) {
             commands.spawn((
                 Name::new("Extension bridge cached response"),

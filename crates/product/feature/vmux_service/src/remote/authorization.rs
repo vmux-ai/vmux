@@ -190,7 +190,11 @@ impl AuthorizedDevices<'_, '_> {
         };
         self.reconcile(authority_entity, stored.devices);
         authority.disk_fingerprint = Some(fingerprint);
-        vmux_ecs::GenerationMut(generation).advance();
+        {
+            let g = generation;
+            g.value = g.value.saturating_add(1);
+            g.value
+        };
         Ok(true)
     }
 
@@ -212,7 +216,11 @@ impl AuthorizedDevices<'_, '_> {
         pairing.0.clear();
         authority.disk_fingerprint = None;
         authority.initialized = false;
-        vmux_ecs::GenerationMut(generation).advance();
+        {
+            let g = generation;
+            g.value = g.value.saturating_add(1);
+            g.value
+        };
         Ok(())
     }
 }
@@ -277,7 +285,11 @@ fn sync_authority(
         devices.reconcile(authority_entity, stored.devices);
         authority.disk_fingerprint = Some(fingerprint);
         authority.initialized = true;
-        vmux_ecs::GenerationMut(&mut generation).advance();
+        {
+            let g = &mut generation;
+            g.value = g.value.saturating_add(1);
+            g.value
+        };
     }
 }
 
@@ -326,13 +338,21 @@ impl DevicePairing<'_, '_> {
             self.devices.reconcile(authority_entity, Vec::new());
             pairing.0.clear();
             authority.disk_fingerprint = None;
-            vmux_ecs::GenerationMut(generation).advance();
+            {
+                let g = generation;
+                g.value = g.value.saturating_add(1);
+                g.value
+            };
             return Ok(None);
         };
         self.devices.reconcile(authority_entity, stored.devices);
         pairing.0 = stored.pairing_token;
         authority.disk_fingerprint = Some(fingerprint);
-        vmux_ecs::GenerationMut(generation).advance();
+        {
+            let g = generation;
+            g.value = g.value.saturating_add(1);
+            g.value
+        };
         if !paired {
             return Ok(None);
         }

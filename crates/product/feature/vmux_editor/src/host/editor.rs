@@ -161,12 +161,8 @@ impl EditorBundle {
         hl: HighlightCache,
         folds: crate::fold::FoldState,
     ) -> Self {
-        let parsed_note = ParsedNote::supports(&core.buffer.path).then(|| {
-            ParsedNote::parse_with_scheme(
-                &crate::host::edit::buffer::TextBufferOps(&core.buffer).text(),
-                hl.dark,
-            )
-        });
+        let parsed_note = ParsedNote::supports(&core.buffer.path)
+            .then(|| ParsedNote::parse_with_scheme(&core.buffer.rope.to_string(), hl.dark));
         let indent_width = crate::shape::BufferShape::detect(&core.buffer.rope)
             .indent
             .width;
@@ -236,8 +232,7 @@ impl EditItem<'_, '_> {
                 || cache.word_wrap_column != viewport.word_wrap_column
         });
         if stale {
-            let total =
-                crate::host::edit::buffer::TextBufferOps(&self.core.buffer).len_lines() as u32;
+            let total = self.core.buffer.rope.len_lines().max(1) as u32;
             let folds = crate::host::fold::FoldView::from((&*self.folds, total));
             self.cache.wrap_cache = Some(CachedWrapView {
                 generation: self.cache.wrap_generation,
@@ -257,7 +252,7 @@ impl EditItem<'_, '_> {
     }
 
     pub(crate) fn sync_fold_view(&mut self) {
-        let total = crate::host::edit::buffer::TextBufferOps(&self.core.buffer).len_lines() as u32;
+        let total = self.core.buffer.rope.len_lines().max(1) as u32;
         self.core.viewport.fold_view = crate::host::fold::FoldView::from((&*self.folds, total));
         self.cache.wrap_generation = self.cache.wrap_generation.wrapping_add(1);
     }
@@ -268,10 +263,7 @@ impl EditItem<'_, '_> {
 
     pub(super) fn refresh_parsed_note(&mut self) {
         self.cache.parsed_note = ParsedNote::supports(&self.core.buffer.path).then(|| {
-            ParsedNote::parse_with_scheme(
-                &crate::host::edit::buffer::TextBufferOps(&self.core.buffer).text(),
-                self.hl.dark,
-            )
+            ParsedNote::parse_with_scheme(&self.core.buffer.rope.to_string(), self.hl.dark)
         });
     }
 }

@@ -9,7 +9,6 @@ use bevy_cef::core::prelude::{
 use vmux_ecs::page::PageReady;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{PageMetadata, ResolvedColorScheme};
-use vmux_layout::hosted_page::{SurfaceHandoffMut, SurfaceHandoffOps};
 use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_page::{
     Appearance, PageInteractiveState, PageNavigationCommitted, PagePlacement, PageRegistration,
@@ -157,7 +156,7 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
         let candidate = entities.get(entity).ok()?;
         let reactivating = candidate
             .get::<vmux_layout::hosted_page::SurfaceHandoff>()
-            .is_some_and(|h| !SurfaceHandoffOps(h).navigation_started());
+            .is_some_and(|h| !h.navigation_started);
         let baseline_navigation_revision = candidate
             .get::<HostedPageLifecycle>()
             .map(|lifecycle| lifecycle.navigation_revision)
@@ -260,8 +259,9 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
             if inspected.reactivating
                 && let Ok(mut handoff) = self.state.p3().get_mut(entity)
             {
-                SurfaceHandoffMut(&mut handoff)
-                    .begin_navigation(inspected.baseline_navigation_revision, now);
+                handoff.baseline_navigation_revision = inspected.baseline_navigation_revision;
+                handoff.navigation_started = true;
+                handoff.started_at = now;
             }
         }
         if same_document || route_changed || placement_changed || inspected.instance_changed {
@@ -359,7 +359,9 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
                     BinIpcNavigationRevision(navigation_revision),
                 ));
                 if let Ok(mut handoff) = self.state.p3().get_mut(entity) {
-                    SurfaceHandoffMut(&mut handoff).begin_navigation(0, elapsed);
+                    handoff.baseline_navigation_revision = 0;
+                    handoff.navigation_started = true;
+                    handoff.started_at = elapsed;
                 }
             }
             Some(Err(error)) => {

@@ -7,7 +7,6 @@ use super::{Native, NativeCargo, NativeCommand};
 use crate::Result;
 use crate::fs_jobs::CreateDirAll;
 use crate::project_config::DxProjectConfig;
-use crate::repository::CheckoutOps;
 
 const CHROME_REPORT: &str = "chrome.json";
 const VMUX_REPORT: &str = "vmux.json";
@@ -21,8 +20,8 @@ impl ConformanceRunner {
             .conformance
             .ok_or("Missing [conformance] section in vmux.toml")?;
         let chrome = self.0.env_required("CHROME_BIN")?;
-        let default = CheckoutOps(&self.0.checkout)
-            .directory("debug")
+        let default = crate::repository::CheckoutDirectory::from((&self.0.checkout, "debug"))
+            .0
             .join(&conformance.desktop_bin);
         let binary = PathBuf::from(self.0.get("VMUX_BIN", &default));
         let cargo = NativeCargo(self.0.clone());
@@ -53,8 +52,8 @@ impl ConformanceRunner {
         }
         let output = self.0.checkout.target.join("extension-conformance");
         CreateDirAll(output.clone()).run()?;
-        let harness = CheckoutOps(&self.0.checkout)
-            .directory("debug")
+        let harness = crate::repository::CheckoutDirectory::from((&self.0.checkout, "debug"))
+            .0
             .join(&conformance.harness_bin);
         let chrome_report = output.join(CHROME_REPORT);
         let vmux_report = output.join(VMUX_REPORT);

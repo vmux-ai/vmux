@@ -13,7 +13,7 @@ use crate::{
 };
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_ecs::{CreatedAt, Cwd, Operation, OperationState};
 
 pub(crate) struct IntakePlugin;
@@ -61,7 +61,7 @@ impl bevy_app::Plugin for IntakePlugin {
 
 fn normalize(mut requests: Query<&mut CliInvocation, Without<CliResult>>) {
     for mut invocation in &mut requests {
-        if CliInvocationOps(&invocation).is("dx.desktop") {
+        if invocation.command == "dx.desktop" {
             invocation.command = "dx.run".into();
         }
     }
@@ -190,15 +190,14 @@ fn resolve(requests: Incoming, providers: Query<&workspace::Provider>, mut comma
         {
             continue;
         }
-        if CliInvocationOps(invocation).is("dx.update") || CliInvocationOps(invocation).is("dx.tui")
-        {
+        if (invocation.command == "dx.update") || (invocation.command == "dx.tui") {
             continue;
         }
         let provider = dispatch.and_then(|dispatch| providers.get(dispatch.provider).ok());
         if !invocation.command.starts_with("dx.") && provider.is_none() {
             continue;
         }
-        if CliInvocationOps(invocation).is("dx.help") {
+        if invocation.command == "dx.help" {
             println!(
                 "Vmux development commands: tui, setup, new, init, desktop, build, run, serve, bundle, example, stop, test, lint, doctor, cache\nUse vmux <command> --help."
             );
@@ -298,9 +297,8 @@ fn load_settings(
                 continue;
             }
         };
-        if (CliInvocationOps(invocation).is("dx.build")
-            || CliInvocationOps(invocation).is("dx.run"))
-            && crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle()
+        if ((invocation.command == "dx.build") || (invocation.command == "dx.run"))
+            && config.targets.uses_macos_app_bundle()
             && let Err(error) = environment.product(&checkout.root)
         {
             commands
@@ -322,26 +320,26 @@ fn configure_target(
         let platform = if website_serve {
             Some("web")
         } else {
-            CliInvocationOps(invocation).value("platform")
+            vmux_ecs::cli::CliArgValue::from((invocation, "platform")).0
         };
-        if CliInvocationOps(invocation).is("dx.internal")
-            && CliInvocationOps(invocation).value("task") == Some("cli-release")
+        if (invocation.command == "dx.internal")
+            && vmux_ecs::cli::CliArgValue::from((invocation, "task")).0 == Some("cli-release")
         {
             environment.remove("CARGO_BUILD_TARGET");
             environment.set(
                 "CARGO_TARGET_DIR",
-                crate::repository::CheckoutOps(&checkout)
-                    .tools_root(environment)
+                crate::repository::CheckoutToolsRoot::from((&*checkout, &*environment))
+                    .0
                     .join(".vmux/standalone")
                     .as_os_str(),
             );
         }
         if (website_serve
             || (platform == Some("web")
-                && !CliInvocationOps(invocation).is("dx.serve")
-                && !CliInvocationOps(invocation).is("dx.bundle")
-                && !CliInvocationOps(invocation).is("dx.release")
-                && !CliInvocationOps(invocation).is("dx.checks.release")))
+                && !(invocation.command == "dx.serve")
+                && !(invocation.command == "dx.bundle")
+                && !(invocation.command == "dx.release")
+                && !(invocation.command == "dx.checks.release")))
             && !environment.present("CARGO_TARGET_DIR")
         {
             environment.set(
@@ -378,10 +376,10 @@ fn ensure_tooling(
     mut commands: Commands,
 ) {
     for (entity, invocation, dispatch, checkout, mut settings) in &mut requests {
-        let bypass_bootstrap = CliInvocationOps(invocation).is("dx.cache.clean")
-            || CliInvocationOps(invocation).is("dx.cache.status")
-            || CliInvocationOps(invocation).is("dx.stop")
-            || CliInvocationOps(invocation).is("dx.reset-layout");
+        let bypass_bootstrap = (invocation.command == "dx.cache.clean")
+            || (invocation.command == "dx.cache.status")
+            || (invocation.command == "dx.stop")
+            || (invocation.command == "dx.reset-layout");
         if dispatch.is_none() && !bypass_bootstrap && !prepared.contains(entity) {
             commands.trigger(tooling::Requested {
                 entity,
@@ -408,29 +406,29 @@ fn configure_settings(
         let website_serve = ServePlan::is_monorepo_website_serve(invocation, &checkout.root);
         let profile = if website_serve {
             Some("dev")
-        } else if CliInvocationOps(invocation).is("dx.serve") {
-            Some(if CliInvocationOps(invocation).flag("release") {
+        } else if invocation.command == "dx.serve" {
+            Some(if vmux_ecs::cli::CliFlag::from((invocation, "release")).0 {
                 "release"
             } else {
                 "dev"
             })
-        } else if CliInvocationOps(invocation).is("dx.bundle") {
-            Some(if CliInvocationOps(invocation).flag("debug") {
+        } else if invocation.command == "dx.bundle" {
+            Some(if vmux_ecs::cli::CliFlag::from((invocation, "debug")).0 {
                 "dev"
             } else {
                 "release"
             })
-        } else if CliInvocationOps(invocation).is("dx.release")
-            || CliInvocationOps(invocation).is("dx.checks.release")
+        } else if (invocation.command == "dx.release")
+            || (invocation.command == "dx.checks.release")
         {
             Some("release")
         } else {
-            CliInvocationOps(invocation).value("build-profile")
+            vmux_ecs::cli::CliArgValue::from((invocation, "build-profile")).0
         };
         let platform = if website_serve {
             Some("web")
         } else {
-            CliInvocationOps(invocation).value("platform")
+            vmux_ecs::cli::CliArgValue::from((invocation, "platform")).0
         };
         if let Some(profile) = profile {
             environment.set("VMUX_BUILD_PROFILE", profile);
@@ -440,10 +438,10 @@ fn configure_settings(
         if let Some(platform) = platform {
             environment.set("VMUX_DX_PLATFORM", platform);
         }
-        if let Some(features) = CliInvocationOps(invocation).value_os("features") {
+        if let Some(features) = vmux_ecs::cli::CliArgOsValue::from((invocation, "features")).0 {
             environment.set("VMUX_DESKTOP_FEATURE_SET", features.to_owned());
         }
-        if let Some(profile) = CliInvocationOps(invocation).value_os("profile") {
+        if let Some(profile) = vmux_ecs::cli::CliArgOsValue::from((invocation, "profile")).0 {
             environment.set("VMUX_PROFILE", profile);
         } else if !environment.present("VMUX_PROFILE") {
             environment.set("VMUX_PROFILE", "personal");

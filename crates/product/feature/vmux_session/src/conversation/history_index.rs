@@ -18,8 +18,7 @@ impl SessionHistory<'_, '_> {
         index: &mut EventIndex,
     ) {
         for (session, id, children, kind, provider) in &self.sessions {
-            if !requested.contains(id)
-                || vmux_ecs::IdentityIndexOps(&self.identities).entity(id) != Ok(Some(session))
+            if !requested.contains(id) || self.identities.identities.entity(id) != Ok(Some(session))
             {
                 continue;
             }
@@ -182,7 +181,7 @@ impl AcceptedReads<'_, '_> {
         }
         let entity = parent.parent();
         let (id, kind, provider, pending, state) = self.sessions.get(entity).ok()?;
-        if vmux_ecs::IdentityIndexOps(&self.identities).entity(id) != Ok(Some(entity))
+        if self.identities.identities.entity(id) != Ok(Some(entity))
             || id != &read.session
             || kind != &read.source.kind
             || provider != &read.source.id

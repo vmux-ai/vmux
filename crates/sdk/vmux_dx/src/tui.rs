@@ -259,12 +259,12 @@ pub(crate) struct HudSession {
 impl HudSession {
     pub(super) fn from_invocation(invocation: &CliInvocation, has_dispatch: bool) -> Self {
         let meta = HudCommandMeta::from((invocation, has_dispatch));
-        let branch = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("branch")
-            .or_else(|| vmux_ecs::cli::CliInvocationOps(invocation).value("name"))
+        let branch = vmux_ecs::cli::CliArgValue::from((invocation, "branch"))
+            .0
+            .or_else(|| vmux_ecs::cli::CliArgValue::from((invocation, "name")).0)
             .map(str::to_owned);
-        let profile = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("build-profile")
+        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+            .0
             .map(str::to_owned);
         let header_shown = std::env::var_os("VMUX_DX_HUD_HEADER").is_some_and(|v| v == "1");
         Self {
@@ -293,21 +293,23 @@ pub(super) struct HudCommandMeta {
 
 impl From<(&CliInvocation, bool)> for HudCommandMeta {
     fn from((invocation, has_dispatch): (&CliInvocation, bool)) -> Self {
-        let ops = vmux_ecs::cli::CliInvocationOps(invocation);
         let silent = has_dispatch
-            || ops.is("dx.internal")
-            || ops.is("dx.ci-scope")
-            || ops.is("dx.ci-native")
-            || ops.is("dx.example")
-            || ops.is("dx.new")
-            || ops.is("dx.init")
-            || ops.is("dx.bundle")
-            || ops.is("dx.release")
-            || ops.is("dx.checks.release")
-            || ops.is("dx.help")
-            || ops.is("dx.update")
-            || ops.is("dx.tui")
-            || ops.is("dx.workflow.list")
+            || matches!(
+                invocation.command.as_str(),
+                "dx.internal"
+                    | "dx.ci-scope"
+                    | "dx.ci-native"
+                    | "dx.example"
+                    | "dx.new"
+                    | "dx.init"
+                    | "dx.bundle"
+                    | "dx.release"
+                    | "dx.checks.release"
+                    | "dx.help"
+                    | "dx.update"
+                    | "dx.tui"
+                    | "dx.workflow.list"
+            )
             || invocation.command.starts_with("dx.ci.");
         let display = match invocation.command.as_str() {
             "dx.desktop" => "desktop".into(),

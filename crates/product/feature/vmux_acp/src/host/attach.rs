@@ -551,8 +551,10 @@ mod tests {
             app.world()
                 .get::<vmux_layout::hosted_page::SurfaceHandoff>(incoming)
                 .is_some_and(|handoff| {
-                    vmux_layout::hosted_page::SurfaceHandoffOps(handoff)
-                        .timed_out(now + std::time::Duration::from_secs(10))
+                    now + std::time::Duration::from_secs(10)
+                        >= handoff
+                            .started_at
+                            .saturating_add(vmux_layout::hosted_page::SurfaceHandoff::TIMEOUT)
                 })
         );
         assert_eq!(

@@ -108,7 +108,7 @@ fn begin(
         let socket = vmux_vm::SettingsPaths::from(settings).socket;
         let id = selection.id.clone();
         let request_id = id.clone();
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         commands.entity(page).insert(LogTask {
             id,
             task: IoTaskPool::get().spawn(async move {
@@ -140,7 +140,9 @@ fn poll(
         if selection.id != task.id {
             selection.next = now;
             commands.entity(page).remove::<Deadline<LogPollDeadline>>();
-            vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+            if let Some(wake) = wake.as_deref() {
+                wake.0.wake_by_ref();
+            }
             continue;
         }
         let due = now + Duration::from_secs(2);

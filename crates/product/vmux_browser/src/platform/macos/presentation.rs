@@ -5,7 +5,6 @@ use bevy_cef::prelude::HostWindow;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_layout::LayoutCef;
-use vmux_layout::hosted_page::SurfaceHandoffOps;
 use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_layout::settings::LayoutSettings;
 use vmux_page::{PagePlacement, PlatformWebView, SiblingOrder, WryWebViews};
@@ -118,8 +117,8 @@ impl Placement<'_, '_> {
         let all_corners = self.corners.get(entity).is_ok_and(|corners| corners.0);
         let ring = self.rings.get(entity).copied().unwrap_or_default();
         let capturing = self.capturing.iter().any(|host| host.0 == page.window);
-        let pending = handoff.is_some_and(|h| !SurfaceHandoffOps(h).retain_visible());
-        let opacity = if handoff.is_some_and(|h| SurfaceHandoffOps(h).requires_paint(paint_ready)) {
+        let pending = handoff.is_some_and(|h| !h.retain_visible);
+        let opacity = if handoff.is_some_and(|h| !paint_ready && !h.retain_visible) {
             0.0
         } else {
             match opacity {
@@ -280,7 +279,7 @@ fn place(
             continue;
         };
         let native = PlatformWebView(&surface.raw);
-        let pending = handoff.is_some_and(|h| !SurfaceHandoffOps(h).retain_visible());
+        let pending = handoff.is_some_and(|h| !h.retain_visible);
         let next = lookup.presentation(entity, &page, handoff, opacity, paint_ready);
         let reusable = ready
             && presented

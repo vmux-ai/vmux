@@ -10,12 +10,12 @@ pub use core::{
 #[cfg(feature = "desktop")]
 pub use host::GitPlugin;
 #[cfg(feature = "ui")]
-pub use host::{FileGit, FileGitOps, GitDiffSource};
+pub use host::{FileGit, GitDiffSource};
 #[cfg(feature = "host")]
 pub use host::{
-    GitHostPlugin, GitRuntime, GitRuntimeOps, GitTask, RepoInfoCache, RepoInfoCacheMut,
-    RepoInfoLookup, RepositoryProvisionCompleted, RepositoryProvisionOperation,
-    RepositoryProvisionRequest, RepositorySource,
+    GitHostPlugin, GitRuntime, GitTask, RepoInfoCache, RepoInfoLookup,
+    RepositoryProvisionCompleted, RepositoryProvisionOperation, RepositoryProvisionRequest,
+    RepositorySource,
 };
 #[cfg(feature = "tui")]
 pub use tui::GitTuiPlugin;

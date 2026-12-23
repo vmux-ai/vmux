@@ -16,11 +16,11 @@ fn capture(
     values: Query<&Captured>,
     mut commands: Commands,
 ) {
-    let page = vmux_ecs::UiStateWriteOps(trigger.event()).webview();
+    let page = trigger.event().webview;
     let previous = values.get(page).ok().map(|captured| captured.0.clone());
     let value = <ToolsUiState as vmux_api::UiState>::from_updates(
         previous,
-        vec![vmux_ecs::UiStateWriteOps(trigger.event()).update().clone()],
+        vec![trigger.event().update.clone()],
     );
     commands.entity(page).insert(Captured(value));
 }

@@ -1,6 +1,5 @@
 use super::*;
 use crate::edit::register::{RegisterDelete, RegisterYank};
-use crate::host::edit::buffer::{NextGrapheme, TextBufferOps};
 
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub(super) fn operator_span(
@@ -63,14 +62,14 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
                     MotionKind::Inclusive => {
                         end = NextGrapheme::from((self.buffer, end))
                             .0
-                            .min(TextBufferOps(self.buffer).len_chars());
+                            .min(self.buffer.rope.len_chars());
                     }
                     MotionKind::Exclusive => {
-                        let ops = TextBufferOps(self.buffer);
-                        let (end_line, end_col) = ops.char_to_coords(end);
+                        let BufferCoords(end_line, end_col) = (self.buffer, end).into();
                         if end_col == 0 && end > start && end_line > 0 {
                             let prev = end_line - 1;
-                            let prev_end = ops.line_to_char(prev) + ops.line_len_chars(prev);
+                            let prev_end = LineStart::from((self.buffer, prev)).0
+                                + LineLength::from((self.buffer, prev)).0;
                             if prev_end >= start {
                                 end = prev_end;
                                 if start <= self.first_non_blank(start) {
@@ -149,7 +148,7 @@ impl EditCoreItem<'_, '_> {
                 let _ = RegisterDelete::from((&mut *self.registers, register, value.clone()));
                 self.checkpoint(Group::Other);
                 if operator == Operator::Change && kind == RegisterKind::Linewise {
-                    let (line, _) = TextBufferOps(&self.buffer).char_to_coords(range.start);
+                    let BufferCoords(line, _) = (&self.buffer, range.start).into();
                     let indent = self.line_indent(line);
                     self.buf_remove(range.clone());
                     self.mode.value = EditMode::Insert;
@@ -163,7 +162,7 @@ impl EditCoreItem<'_, '_> {
                     } else if was_visual {
                         self.mode.value = EditMode::Normal;
                     }
-                    let at = range.start.min(TextBufferOps(&self.buffer).len_chars());
+                    let at = range.start.min(self.buffer.rope.len_chars());
                     let caret = if kind == RegisterKind::Linewise {
                         self.first_non_blank(at)
                     } else {

@@ -88,9 +88,11 @@ pub(crate) struct VaultTasks<'w> {
 
 impl VaultTasks<'_> {
     pub(crate) fn wake(&self) -> VaultWake {
-        VaultWake(vmux_ecs::JobWakeOps::optional_waker(
-            self.job_wake.as_deref(),
-        ))
+        VaultWake(
+            self.job_wake
+                .as_deref()
+                .map(|wake: &JobWake| wake.0.clone()),
+        )
     }
 
     pub(crate) fn notify(&self, wake: &VaultWake) {

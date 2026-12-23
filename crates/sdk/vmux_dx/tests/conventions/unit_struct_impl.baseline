@@ -102,7 +102,6 @@ crates/product/feature/vmux_vault/src/storage/files.rs|VaultFileIo|4
 crates/product/feature/vmux_vault/src/storage/snapshot.rs|Hex|4
 crates/product/feature/vmux_vault/src/storage/sync.rs|VaultLocalState|4
 crates/product/feature/vmux_vault/src/storage/sync.rs|VaultSync|4
-crates/product/vmux_browser/src/cef_bridge.rs|CefUiBridgePlugin|1
 crates/product/vmux_browser/src/host.rs|CefStartup|2
 crates/product/vmux_browser/src/host.rs|PageOpenResponse|1
 crates/product/vmux_browser/src/lib.rs|BrowserPlugin|1

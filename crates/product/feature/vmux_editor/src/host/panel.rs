@@ -35,8 +35,11 @@ struct CompletionSource {
 impl CompletionSource {
     fn content(&self, edit: &EditReadOnlyItem<'_, '_>) -> Option<FilePanelContent> {
         let head = edit.core.primary().head;
-        let (line, caret) =
-            crate::host::edit::buffer::TextBufferOps(edit.core.buffer).char_to_coords(head);
+        let (line, caret) = {
+            let crate::host::edit::buffer::BufferCoords(line, col) =
+                crate::host::edit::buffer::BufferCoords::from((edit.core.buffer, head));
+            (line, col)
+        };
         if line as u32 != self.line {
             return None;
         }

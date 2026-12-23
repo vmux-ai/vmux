@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use serde_json::{Value, json};
 use vmux_api::protocol::{AgentImage, ProcessId};
-use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_ecs::{JsonArguments, ProcessAnchor};
 
 use crate::ToolInvocation;
@@ -59,15 +59,14 @@ impl CliResponder<'_, '_> {
         invocation_entity: Entity,
         invocation: &CliInvocation,
     ) -> Option<(bool, Option<ProcessId>, Option<String>)> {
-        let ops = CliInvocationOps(invocation);
-        let json = ops.flag("json");
-        let profile = ops
-            .value("profile")
+        let json = vmux_ecs::cli::CliFlag::from((invocation, "json")).0;
+        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "profile"))
+            .0
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
-        let raw_anchor = ops
-            .value("anchor")
+        let raw_anchor = vmux_ecs::cli::CliArgValue::from((invocation, "anchor"))
+            .0
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string)

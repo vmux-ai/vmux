@@ -160,7 +160,7 @@ fn render_document(
         abs_path: file.path.to_string_lossy().into_owned(),
         kind: crate::host::editor::FileViewPath(&file.path).document_kind(),
         language: edit.core.buffer.language.clone(),
-        total_lines: crate::host::edit::buffer::TextBufferOps(&edit.core.buffer).len_lines() as u32,
+        total_lines: edit.core.buffer.rope.len_lines().max(1) as u32,
         indent: shape.indent,
         line_ending: shape.line_ending,
         encoding: edit.core.buffer.encoding,
@@ -423,7 +423,7 @@ mod tests {
             crate::host::edit::EditMode::Normal,
         );
         core.carets = crate::host::edit::document::Carets::at(
-            crate::host::edit::buffer::TextBufferOps(&core.buffer).line_to_char(2),
+            crate::host::edit::buffer::LineStart::from((&core.buffer, 2)).0,
         );
         let entity = app
             .world_mut()

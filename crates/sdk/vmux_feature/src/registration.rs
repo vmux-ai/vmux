@@ -12,12 +12,12 @@ impl Plugin for FeaturePagePlugin {
         app.add_plugins(crate::ui::FeaturesPage::plugin());
         #[cfg(target_os = "macos")]
         app.add_plugins(
-            vmux_ecs::page::PageManifestOps(&Self::manifest())
-                .plugin()
-                .hosted(vmux_ecs::page::HostedPage::subtree(
+            vmux_ecs::page::PageManifestPlugin::new(Self::manifest()).hosted(
+                vmux_ecs::page::HostedPage::subtree(
                     Self::url(),
                     crate::ui::FeaturesPage::page().title,
-                )),
+                ),
+            ),
         )
         .add_plugins(crate::host::FeatureHostPlugin);
     }

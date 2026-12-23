@@ -126,12 +126,9 @@ impl Plugin for McpToolsPlugin {
 
         #[cfg(feature = "host")]
         app.add_plugins(
-            vmux_ecs::page::PageManifestOps(&Self::manifest())
-                .plugin()
-                .hosted(vmux_ecs::page::HostedPage::subtree(
-                    Self::url(),
-                    ui::ToolsPage::page().title,
-                )),
+            vmux_ecs::page::PageManifestPlugin::new(Self::manifest()).hosted(
+                vmux_ecs::page::HostedPage::subtree(Self::url(), ui::ToolsPage::page().title),
+            ),
         );
 
         app.add_plugins((

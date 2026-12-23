@@ -100,22 +100,6 @@ impl NativeContext {
     }
 }
 
-#[cfg(feature = "app")]
-#[derive(Clone, Copy)]
-pub struct NativeContextOps<'a>(pub &'a NativeContext);
-
-#[cfg(feature = "app")]
-impl NativeContextOps<'_> {
-    pub fn matches(
-        self,
-        entity: Option<Entity>,
-        profile: Option<&vmux_ecs::profile::Profile>,
-        paths: Option<&vmux_ecs::profile::ProfilePaths>,
-    ) -> bool {
-        *self.0 == NativeContext::capture(entity, profile, paths)
-    }
-}
-
 #[derive(Message, Event)]
 pub struct ArchivesReceived {
     pub operation: Entity,

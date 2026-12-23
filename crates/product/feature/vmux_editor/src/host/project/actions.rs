@@ -54,7 +54,7 @@ fn open_context(
     if project.is_none()
         && let Some(directory) = directory.as_ref()
         && let Ok(mut repository_info) = source.info.single_mut()
-        && let Some(repository) = vmux_git::RepoInfoCacheMut(&mut repository_info).cached(directory)
+        && let Some(repository) = repository_info.store.cached(directory)
     {
         project = Some(repository.main_worktree_root().to_path_buf());
     }
@@ -308,7 +308,7 @@ fn delete(
     commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
         webview, &state,
     ));
-    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
     let task = IoTaskPool::get().spawn(async move {
         let result = deletion.remove();
         if let Some(wake) = wake {

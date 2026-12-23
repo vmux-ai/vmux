@@ -161,38 +161,14 @@ impl CellGrid {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct CellGridOps<'a>(pub &'a CellGrid);
-
-impl<'a> CellGridOps<'a> {
-    pub fn bounds(self) -> CellRect {
-        CellRect {
+impl From<&CellGrid> for CellRect {
+    fn from(grid: &CellGrid) -> Self {
+        Self {
             x: 0,
             y: 0,
-            width: self.0.cols,
-            height: self.0.rows,
+            width: grid.cols,
+            height: grid.rows,
         }
-    }
-
-    pub fn cell(self, col: u16, row: u16) -> Option<&'a Cell> {
-        self.0.back.get(
-            GridLayout {
-                cols: self.0.cols,
-                rows: self.0.rows,
-            }
-            .index(col, row)?,
-        )
-    }
-
-    pub fn plain_text(self) -> String {
-        let layout = GridLayout {
-            cols: self.0.cols,
-            rows: self.0.rows,
-        };
-        (0..self.0.rows)
-            .map(|row| layout.format_row(self.0, row))
-            .collect::<Vec<_>>()
-            .join("\n")
     }
 }
 
@@ -275,6 +251,17 @@ impl GridLayout {
             style,
             continuation: false,
         };
+    }
+
+    pub fn cell(self, grid: &CellGrid, col: u16, row: u16) -> Option<&Cell> {
+        grid.back.get(self.index(col, row)?)
+    }
+
+    pub fn plain_text(self, grid: &CellGrid) -> String {
+        (0..self.rows)
+            .map(|row| self.format_row(grid, row))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     fn format_row(self, grid: &CellGrid, row: u16) -> String {

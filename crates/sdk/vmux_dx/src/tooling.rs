@@ -210,8 +210,8 @@ fn accept(event: On<Requested>, existing: Query<(), With<Waiting>>, mut commands
         return;
     };
     let mut checkout = event.checkout.clone();
-    checkout.target = crate::repository::CheckoutOps(&checkout)
-        .tools_root(&event.environment)
+    checkout.target = crate::repository::CheckoutToolsRoot::from((&checkout, &event.environment))
+        .0
         .join(".vmux/cargo");
     checkout.build_target = None;
     let root = commands

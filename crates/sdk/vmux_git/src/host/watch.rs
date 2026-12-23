@@ -17,7 +17,7 @@ use deadline::{
     GitWatchBatch, GitWatchEvents, GitWatchSender, RepoInfoMaintenanceDeadline, SharedWake,
     SubscriptionDeadline, SubscriptionRetryDeadline,
 };
-pub use info::{RepoInfoCache, RepoInfoCacheMut, RepoInfoLookup};
+pub use info::{RepoInfoCache, RepoInfoLookup};
 use info_maintenance::RepoInfoPlugin;
 use pipeline::WatchPipelinePlugin;
 pub(crate) use targets::GitWatchSubscription;
@@ -25,7 +25,6 @@ use targets::GitWatchTarget;
 
 mod deadline;
 mod info;
-mod info_index;
 mod info_maintenance;
 mod pipeline;
 mod targets;
@@ -441,18 +440,14 @@ impl GitWatch {
         repo_info: &mut RepoInfoCache,
         active: &HashSet<PathBuf>,
     ) {
-        let paths = self
-            .repo_info_subscriptions
-            .keys()
-            .filter(|path| !active.contains(*path))
-            .cloned()
-            .collect::<Vec<_>>();
+        let keys = self.repo_info_subscriptions.keys();
+        let paths: Vec<_> = keys.filter(|p| !active.contains(*p)).cloned().collect();
         for path in paths {
             if let Some(targets) = self.repo_info_subscriptions.remove(&path) {
                 self.remove_repo_info_owner(&path, &targets);
                 self.release_targets(&targets);
             }
-            if let Some(entry) = repo_info.entries.get_mut(&path) {
+            if let Some(entry) = repo_info.store.entries.get_mut(&path) {
                 entry.watch_attempted = false;
             }
         }

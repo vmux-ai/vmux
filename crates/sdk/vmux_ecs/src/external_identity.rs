@@ -5,7 +5,6 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 
-use crate::IdentityLookupError;
 use crate::identity::IdentityMap;
 
 #[allow(clippy::type_complexity)]
@@ -44,28 +43,8 @@ pub struct ExternalIdentity<P, I> {
 #[derive(Resource)]
 #[vmux_ecs::phantom_default]
 pub struct ExternalIdentityIndex<P: Component, I: Component, M: Component> {
-    identities: IdentityMap<ExternalIdentity<P, I>>,
+    pub identities: IdentityMap<ExternalIdentity<P, I>>,
     marker: PhantomData<fn() -> M>,
-}
-
-pub struct ExternalIdentityIndexOps<'a, P: Component, I: Component, M: Component>(
-    pub &'a ExternalIdentityIndex<P, I, M>,
-);
-
-impl<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: Component>
-    ExternalIdentityIndexOps<'_, P, I, M>
-{
-    pub fn entity(
-        &self,
-        provider: &P,
-        id: &I,
-    ) -> Result<Option<Entity>, IdentityLookupError<ExternalIdentity<P, I>>> {
-        let key = ExternalIdentity {
-            provider: provider.clone(),
-            id: id.clone(),
-        };
-        self.0.identities.entity(&key)
-    }
 }
 
 #[derive(Resource)]
@@ -171,18 +150,27 @@ mod tests {
             .world()
             .resource::<ExternalIdentityIndex<Provider, Key, Primary>>();
         assert_eq!(
-            ExternalIdentityIndexOps(primary).entity(&Provider("one"), &Key("shared")),
+            primary.identities.entity(&crate::ExternalIdentity {
+                provider: Provider("one").clone(),
+                id: Key("shared").clone()
+            }),
             Ok(Some(first))
         );
         assert_eq!(
-            ExternalIdentityIndexOps(primary).entity(&Provider("two"), &Key("shared")),
+            primary.identities.entity(&crate::ExternalIdentity {
+                provider: Provider("two").clone(),
+                id: Key("shared").clone()
+            }),
             Ok(Some(other))
         );
         let secondary_index = app
             .world()
             .resource::<ExternalIdentityIndex<Provider, Key, Secondary>>();
         assert_eq!(
-            ExternalIdentityIndexOps(secondary_index).entity(&Provider("one"), &Key("shared")),
+            secondary_index.identities.entity(&crate::ExternalIdentity {
+                provider: Provider("one").clone(),
+                id: Key("shared").clone()
+            }),
             Ok(Some(secondary))
         );
 
@@ -192,11 +180,13 @@ mod tests {
             .id();
         app.update();
         assert!(
-            ExternalIdentityIndexOps(
-                app.world()
-                    .resource::<ExternalIdentityIndex<Provider, Key, Primary>>()
-            )
-            .entity(&Provider("one"), &Key("shared"))
+            (app.world()
+                .resource::<ExternalIdentityIndex<Provider, Key, Primary>>())
+            .identities
+            .entity(&crate::ExternalIdentity {
+                provider: Provider("one").clone(),
+                id: Key("shared").clone()
+            })
             .is_err()
         );
         app.world_mut().entity_mut(duplicate).despawn();
@@ -206,11 +196,17 @@ mod tests {
             .world()
             .resource::<ExternalIdentityIndex<Provider, Key, Primary>>();
         assert_eq!(
-            ExternalIdentityIndexOps(primary).entity(&Provider("one"), &Key("shared")),
+            primary.identities.entity(&crate::ExternalIdentity {
+                provider: Provider("one").clone(),
+                id: Key("shared").clone()
+            }),
             Ok(None)
         );
         assert_eq!(
-            ExternalIdentityIndexOps(primary).entity(&Provider("three"), &Key("shared")),
+            primary.identities.entity(&crate::ExternalIdentity {
+                provider: Provider("three").clone(),
+                id: Key("shared").clone()
+            }),
             Ok(Some(first))
         );
         app.world_mut().entity_mut(first).remove::<Key>();
@@ -220,11 +216,17 @@ mod tests {
             .world()
             .resource::<ExternalIdentityIndex<Provider, Key, Primary>>();
         assert_eq!(
-            ExternalIdentityIndexOps(primary).entity(&Provider("three"), &Key("shared")),
+            primary.identities.entity(&crate::ExternalIdentity {
+                provider: Provider("three").clone(),
+                id: Key("shared").clone()
+            }),
             Ok(None)
         );
         assert_eq!(
-            ExternalIdentityIndexOps(primary).entity(&Provider("two"), &Key("shared")),
+            primary.identities.entity(&crate::ExternalIdentity {
+                provider: Provider("two").clone(),
+                id: Key("shared").clone()
+            }),
             Ok(None)
         );
     }

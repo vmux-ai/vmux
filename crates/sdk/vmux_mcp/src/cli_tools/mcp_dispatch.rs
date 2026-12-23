@@ -31,8 +31,8 @@ fn route_read(
         let mut target = commands.entity(entity);
         match invocation.command.as_str() {
             "tool.mcp.list" => {
-                let cwd = vmux_ecs::cli::CliInvocationOps(invocation)
-                    .value_os("cwd")
+                let cwd = vmux_ecs::cli::CliArgOsValue::from((invocation, "cwd"))
+                    .0
                     .map(PathBuf::from)
                     .or_else(|| std::env::current_dir().ok());
                 target.insert((
@@ -47,12 +47,12 @@ fn route_read(
                 ));
             }
             "tool.mcp.trust" => {
-                let Some(id) = vmux_ecs::cli::CliInvocationOps(invocation).value("id") else {
+                let Some(id) = vmux_ecs::cli::CliArgValue::from((invocation, "id")).0 else {
                     target.insert(CliResult(Err("MCP server ID is required".into())));
                     continue;
                 };
-                let cwd = vmux_ecs::cli::CliInvocationOps(invocation)
-                    .value_os("cwd")
+                let cwd = vmux_ecs::cli::CliArgOsValue::from((invocation, "cwd"))
+                    .0
                     .map(PathBuf::from)
                     .or_else(|| std::env::current_dir().ok());
                 target.insert((
@@ -78,13 +78,13 @@ impl TryFrom<&CliInvocation> for crate::McpServerSpec {
     type Error = String;
 
     fn try_from(invocation: &CliInvocation) -> Result<Self, Self::Error> {
-        let ops = vmux_ecs::cli::CliInvocationOps(invocation);
-        if let Some(command) = ops.value("command") {
-            let args = ops
-                .value("args")
+        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
+        let flag = |id: &str| vmux_ecs::cli::CliFlag::from((invocation, id)).0;
+        if let Some(command) = value("command") {
+            let args = value("args")
                 .map(|raw| raw.split_whitespace().map(str::to_string).collect())
                 .unwrap_or_default();
-            let cwd = ops.value("cwd").map(str::to_string);
+            let cwd = value("cwd").map(str::to_string);
             return Ok(Self::Stdio {
                 command: command.to_string(),
                 args,
@@ -95,21 +95,17 @@ impl TryFrom<&CliInvocation> for crate::McpServerSpec {
                 disclosure: crate::McpDisclosure::Compact,
             });
         }
-        if let Some(url) = ops.value("url") {
-            let bearer = ops.value("bearer_env").map(str::to_string);
-            let auth = if ops.flag("oauth") {
-                let scopes = ops
-                    .value("scopes")
+        if let Some(url) = value("url") {
+            let bearer = value("bearer_env").map(str::to_string);
+            let auth = if flag("oauth") {
+                let scopes = value("scopes")
                     .map(|raw| raw.split_whitespace().map(str::to_string).collect())
                     .unwrap_or_default();
                 crate::McpAuthSpec::OAuth { scopes }
             } else {
                 crate::McpAuthSpec::None
             };
-            let transport = ops
-                .value("transport")
-                .unwrap_or("http")
-                .to_ascii_lowercase();
+            let transport = value("transport").unwrap_or("http").to_ascii_lowercase();
             return match transport.as_str() {
                 "sse" => Ok(Self::Sse {
                     url: url.to_string(),
@@ -144,14 +140,15 @@ fn route_write(
 ) {
     for (entity, invocation, store) in &invocations {
         let store = store.cloned().unwrap_or_else(ToolStore::current);
-        let ops = vmux_ecs::cli::CliInvocationOps(invocation);
-        let target_path = if let Some(dir) = ops.value_os("local") {
+        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
+        let value_os = |id: &str| vmux_ecs::cli::CliArgOsValue::from((invocation, id)).0;
+        let target_path = if let Some(dir) = value_os("local") {
             crate::McpWorkspaceRoot::resolve(&PathBuf::from(dir))
                 .map(|workspace| workspace.primary_root)
                 .unwrap_or_else(|| PathBuf::from(dir))
                 .join(".vmux")
                 .join("mcp.local.ron")
-        } else if let Some(dir) = ops.value_os("project") {
+        } else if let Some(dir) = value_os("project") {
             crate::McpWorkspaceRoot::resolve(&PathBuf::from(dir))
                 .map(|workspace| workspace.checkout_root)
                 .unwrap_or_else(|| PathBuf::from(dir))
@@ -163,7 +160,7 @@ fn route_write(
         let mut target = commands.entity(entity);
         match invocation.command.as_str() {
             "tool.mcp.add" => {
-                let Some(id) = ops.value("id") else {
+                let Some(id) = value("id") else {
                     target.insert(CliResult(Err("MCP server ID is required".into())));
                     continue;
                 };
@@ -186,7 +183,7 @@ fn route_write(
                 }
             }
             "tool.mcp.remove" => {
-                let Some(id) = ops.value("id") else {
+                let Some(id) = value("id") else {
                     target.insert(CliResult(Err("MCP server ID is required".into())));
                     continue;
                 };
@@ -202,7 +199,7 @@ fn route_write(
                 ));
             }
             "tool.mcp.enable" | "tool.mcp.disable" => {
-                let Some(id) = ops.value("id") else {
+                let Some(id) = value("id") else {
                     target.insert(CliResult(Err("MCP server ID is required".into())));
                     continue;
                 };
@@ -241,12 +238,12 @@ fn route_auth(
         let mut target = commands.entity(entity);
         match invocation.command.as_str() {
             "tool.mcp.auth" => {
-                let Some(id) = vmux_ecs::cli::CliInvocationOps(invocation).value("id") else {
+                let Some(id) = vmux_ecs::cli::CliArgValue::from((invocation, "id")).0 else {
                     target.insert(CliResult(Err("MCP server ID is required".into())));
                     continue;
                 };
-                let cwd = vmux_ecs::cli::CliInvocationOps(invocation)
-                    .value_os("cwd")
+                let cwd = vmux_ecs::cli::CliArgOsValue::from((invocation, "cwd"))
+                    .0
                     .map(PathBuf::from)
                     .or_else(|| std::env::current_dir().ok());
                 target.insert((
@@ -265,7 +262,7 @@ fn route_auth(
                 ));
             }
             "tool.mcp.logout" => {
-                let Some(id) = vmux_ecs::cli::CliInvocationOps(invocation).value("id") else {
+                let Some(id) = vmux_ecs::cli::CliArgValue::from((invocation, "id")).0 else {
                     target.insert(CliResult(Err("MCP server ID is required".into())));
                     continue;
                 };
@@ -295,8 +292,8 @@ fn route_ops(
         let mut target = commands.entity(entity);
         match invocation.command.as_str() {
             "tool.mcp.doctor" => {
-                let cwd = vmux_ecs::cli::CliInvocationOps(invocation)
-                    .value_os("cwd")
+                let cwd = vmux_ecs::cli::CliArgOsValue::from((invocation, "cwd"))
+                    .0
                     .map(PathBuf::from)
                     .or_else(|| std::env::current_dir().ok());
                 target.insert((
@@ -315,7 +312,7 @@ fn route_ops(
                 ));
             }
             "tool.mcp.sync" => {
-                let Some(agent_raw) = vmux_ecs::cli::CliInvocationOps(invocation).value("agent")
+                let Some(agent_raw) = vmux_ecs::cli::CliArgValue::from((invocation, "agent")).0
                 else {
                     target.insert(CliResult(Err("--agent is required".into())));
                     continue;
@@ -327,8 +324,8 @@ fn route_ops(
                         continue;
                     }
                 };
-                let cwd = vmux_ecs::cli::CliInvocationOps(invocation)
-                    .value_os("cwd")
+                let cwd = vmux_ecs::cli::CliArgOsValue::from((invocation, "cwd"))
+                    .0
                     .map(PathBuf::from);
                 target.insert((
                     WaitingMcpSync {
@@ -336,7 +333,7 @@ fn route_ops(
                         home: store.paths.home().to_path_buf(),
                         profile_name,
                         cwd: cwd.clone(),
-                        dry_run: vmux_ecs::cli::CliInvocationOps(invocation).flag("dry_run"),
+                        dry_run: vmux_ecs::cli::CliFlag::from((invocation, "dry_run")).0,
                     },
                     crate::McpResolveRequest {
                         config_dir: store.paths.config_dir().to_path_buf(),
@@ -360,14 +357,14 @@ fn route_proxy(
         if invocation.command != "mcp.proxy" {
             continue;
         }
-        let Some(server_id) = vmux_ecs::cli::CliInvocationOps(invocation).value("server") else {
+        let Some(server_id) = vmux_ecs::cli::CliArgValue::from((invocation, "server")).0 else {
             commands
                 .entity(entity)
                 .insert(CliResult(Err("--server is required".into())));
             continue;
         };
-        let active_profile = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("profile")
+        let active_profile = vmux_ecs::cli::CliArgValue::from((invocation, "profile"))
+            .0
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(vmux_profile::Profile::named)
@@ -375,8 +372,8 @@ fn route_proxy(
         let base_paths = vmux_profile::ProfilePaths::current();
         let active_paths =
             vmux_profile::ProfilePaths::at(active_profile.clone(), base_paths.shared_data());
-        let cwd = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value_os("cwd")
+        let cwd = vmux_ecs::cli::CliArgOsValue::from((invocation, "cwd"))
+            .0
             .map(PathBuf::from);
         let result = crate::McpProxy::resolve_server(
             &active_paths.config(),

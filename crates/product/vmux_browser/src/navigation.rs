@@ -245,16 +245,18 @@ impl NavigationHistory<'_, '_> {
         webview: Entity,
         delta: HostHistoryDelta,
     ) -> Option<Entity> {
-        if self
-            .histories
-            .get(stack)
-            .is_ok_and(|history| vmux_ecs::page::HostHistoryOps(history).can_step(delta))
-        {
+        if self.histories.get(stack).is_ok_and(|history| match delta {
+            HostHistoryDelta::Back => history.cursor > 0,
+            HostHistoryDelta::Forward => history.cursor + 1 < history.entries.len(),
+        }) {
             return Some(stack);
         }
         self.histories
             .get(webview)
-            .is_ok_and(|history| vmux_ecs::page::HostHistoryOps(history).can_step(delta))
+            .is_ok_and(|history| match delta {
+                HostHistoryDelta::Back => history.cursor > 0,
+                HostHistoryDelta::Forward => history.cursor + 1 < history.entries.len(),
+            })
             .then_some(webview)
     }
 }

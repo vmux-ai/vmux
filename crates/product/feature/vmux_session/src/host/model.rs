@@ -210,9 +210,7 @@ mod tests {
             trigger: On<UiStateWrite<crate::state::ChatUiState>>,
             mut published: ResMut<Self>,
         ) {
-            published
-                .0
-                .push(vmux_ecs::UiStateWriteOps(trigger.event()).update().clone());
+            published.0.push(trigger.event().update.clone());
         }
     }
 

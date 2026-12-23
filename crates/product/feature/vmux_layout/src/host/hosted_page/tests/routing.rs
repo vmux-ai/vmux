@@ -20,24 +20,26 @@ use super::super::{HostedPagePlugin, SurfaceHandoff, SurfacePaintReady, SurfaceP
 fn a_trailing_slash_does_not_decide_which_page_was_asked_for() {
     let page = HostedPage::page("vmux://debug/", "Debug");
 
-    assert!(vmux_ecs::page::HostedPageOps(&page).answers_for("vmux://debug/"));
-    assert!(vmux_ecs::page::HostedPageOps(&page).answers_for("vmux://debug"));
+    assert!(vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches("vmux://debug/"));
+    assert!(vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches("vmux://debug"));
 }
 
 #[test]
 fn a_longer_url_is_a_different_page() {
     let page = HostedPage::page("vmux://debug/", "Debug");
 
-    assert!(!vmux_ecs::page::HostedPageOps(&page).answers_for("vmux://debugger/"));
-    assert!(!vmux_ecs::page::HostedPageOps(&page).answers_for("vmux://debug/panel"));
+    assert!(!vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches("vmux://debugger/"));
+    assert!(
+        !vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches("vmux://debug/panel")
+    );
 }
 
 #[test]
 fn a_subtree_page_claims_descendants_without_claiming_a_sibling() {
     let page = HostedPage::subtree("vmux://debug/", "Debug");
 
-    assert!(vmux_ecs::page::HostedPageOps(&page).answers_for("vmux://debug/panel"));
-    assert!(!vmux_ecs::page::HostedPageOps(&page).answers_for("vmux://debugger/"));
+    assert!(vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches("vmux://debug/panel"));
+    assert!(!vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches("vmux://debugger/"));
 }
 
 #[test]
@@ -45,13 +47,17 @@ fn matching_ignores_query_and_fragment_without_widening_the_subtree() {
     let page = HostedPage::subtree("vmux://debug/", "Debug");
 
     assert!(
-        vmux_ecs::page::HostedPageOps(&page).answers_for("vmux://debug/?section=input#keyboard")
+        vmux_api::RoutePattern::new(page.url, page.owns_subtree)
+            .matches("vmux://debug/?section=input#keyboard")
     );
     assert!(
-        vmux_ecs::page::HostedPageOps(&page)
-            .answers_for("vmux://debug/panel?section=input#keyboard")
+        vmux_api::RoutePattern::new(page.url, page.owns_subtree)
+            .matches("vmux://debug/panel?section=input#keyboard")
     );
-    assert!(!vmux_ecs::page::HostedPageOps(&page).answers_for("vmux://debugger/?section=input"));
+    assert!(
+        !vmux_api::RoutePattern::new(page.url, page.owns_subtree)
+            .matches("vmux://debugger/?section=input")
+    );
 }
 
 #[test]
@@ -157,7 +163,7 @@ fn hosted_pages_keep_back_forward_history_on_the_stack() {
     }
 
     let history = app.world().get::<HostHistory>(stack).unwrap();
-    assert!(vmux_ecs::page::HostHistoryOps(history).can_go_back());
+    assert!((history.cursor > 0));
     app.world_mut().write_message(HostHistoryStep {
         webview: stack,
         delta: HostHistoryDelta::Back,
@@ -362,7 +368,9 @@ fn hosted_navigation_retargets_a_pending_rendering_surface() {
     assert!(
         app.world()
             .get::<SurfaceHandoff>(browser)
-            .is_some_and(|handoff| super::super::SurfaceHandoffOps(handoff).matches(navigation))
+            .is_some_and(
+                |handoff| vmux_ecs::PageNavigationOps(*navigation).matches(handoff.navigation)
+            )
     );
 }
 

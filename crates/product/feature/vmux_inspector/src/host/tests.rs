@@ -105,7 +105,7 @@ fn watcher_refcount_tracks_page_lifetime_and_projects_state() {
     let state = app
         .world()
         .get::<UiState<InspectorUiState>>(page)
-        .and_then(|state| vmux_ecs::UiStateOps(state).current())
+        .and_then(|state| state.retained.as_ref())
         .cloned()
         .expect("inspector state should project when page is open");
     assert_eq!(state.view, InspectorView::Ecs);
@@ -404,7 +404,7 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
     let projected = app
         .world()
         .get::<UiState<InspectorUiState>>(page)
-        .and_then(|state| vmux_ecs::UiStateOps(state).current())
+        .and_then(|state| state.retained.as_ref())
         .expect("projected ui state");
     assert!(!projected.mutation_unlocked);
 

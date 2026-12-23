@@ -12,7 +12,7 @@ use dioxus::mobile::tao::event::Event;
 #[cfg(feature = "mobile-native")]
 use dioxus::prelude::*;
 use vmux_ecs::{
-    PageMetadata, ShutdownPlugin, UiEmitEvent, UiEmitEventOps, UiIpcEpoch, UiIpcGeneration,
+    PageMetadata, ShutdownPlugin, UiEmitEvent, UiIpcEpoch, UiIpcGeneration,
     UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiReceiveRaw, UiWireFormat,
 };
 use vmux_page::{HostedPage, Page, PageAppearance, PageRoot, PageStylesheet, StaticPage};
@@ -362,9 +362,8 @@ fn collect_ui_emits(
     {
         return;
     }
-    let ops = UiEmitEventOps(event);
-    let bytes = Arc::clone(ops.payload());
-    let typed = ops.typed_payload().cloned();
+    let bytes = Arc::clone(event.payload.bytes());
+    let typed = event.payload.typed().cloned();
     event.receipt.mark_delivered();
     queue.0.push(MobileUiEmit {
         id: event.id,

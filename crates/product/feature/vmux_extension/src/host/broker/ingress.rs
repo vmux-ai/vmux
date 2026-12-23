@@ -174,7 +174,9 @@ fn drain(
                 });
             }
         }
-        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+        if let Some(wake) = wake.as_deref() {
+            wake.0.wake_by_ref();
+        }
         break;
     }
 }
@@ -260,7 +262,12 @@ fn accept(
         {
             commands.entity(old_entity).despawn();
         }
-        let order = vmux_ecs::SequenceCounterMut(&mut order_sequence).next();
+        let order = {
+            let c = &mut order_sequence;
+            let value = c.next;
+            c.next = c.next.saturating_add(1);
+            value
+        };
         commands.spawn((
             Name::new("Extension bridge seen request"),
             crate::Id(extension_id.into()),

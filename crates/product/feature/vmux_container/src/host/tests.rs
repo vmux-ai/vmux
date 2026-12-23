@@ -50,12 +50,12 @@ fn unreadable_configuration_is_visible_and_cannot_start_or_overwrite_an_engine()
         app.world_mut().run_schedule(Update);
         app.world_mut().run_schedule(Last);
     }
-    let state = vmux_ecs::UiStateOps(
-        app.world()
-            .get::<vmux_ecs::UiState<ContainerUiState>>(page)
-            .unwrap(),
-    )
-    .current()
+    let state = (app
+        .world()
+        .get::<vmux_ecs::UiState<ContainerUiState>>(page)
+        .unwrap())
+    .retained
+    .as_ref()
     .unwrap();
     assert!(state.error.contains("load VM configuration"));
     assert!(state.data_directory.is_empty());
@@ -227,7 +227,7 @@ fn record_frame(event: On<vmux_ecs::UiEmitEvent>, mut delivery: ResMut<Delivery>
     let frame = rkyv::from_bytes::<
         vmux_api::UiStateFrame<ContainerUiState, ContainerUiState>,
         rkyv::rancor::Error,
-    >(vmux_ecs::UiEmitEventOps(event.event()).payload())
+    >(event.event().payload.bytes())
     .unwrap();
     let state = match frame {
         vmux_api::UiStateFrame::Snapshot(state) => state,

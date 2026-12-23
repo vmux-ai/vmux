@@ -296,15 +296,14 @@ fn empty_endpoint_cancels_drag_without_resizing_or_retaining_capture() {
         fixture.pointer(true, Some(Vec2::new(600.0, 250.0)));
         assert!(fixture.app.world().get::<PaneDrag>(fixture.split).is_none());
         assert!(
-            vmux_input::PointerCaptureRef(
-                fixture
-                    .app
-                    .world()
-                    .get::<vmux_input::PointerCapture>(fixture.window.unwrap())
-                    .unwrap()
-            )
-            .owner()
-            .is_none()
+            fixture
+                .app
+                .world()
+                .get::<vmux_input::PointerCapture>(fixture.window.unwrap())
+                .unwrap()
+                .claim
+                .owner
+                .is_none()
         );
         assert!(
             fixture
@@ -353,15 +352,13 @@ fn native_pointer_resizes_each_axis_and_releases_without_a_winit_mouse_event() {
             .get::<vmux_input::PointerState>(window)
             .unwrap()
             .sequence;
-        let capture = vmux_input::PointerCaptureRef(
-            fixture
-                .app
-                .world()
-                .get::<vmux_input::PointerCapture>(window)
-                .unwrap(),
-        );
-        assert_eq!(capture.owner(), None);
-        assert!(capture.suppresses(sequence));
+        let capture = fixture
+            .app
+            .world()
+            .get::<vmux_input::PointerCapture>(window)
+            .unwrap();
+        assert_eq!(capture.claim.owner, None);
+        assert!(capture.suppressed.contains(&sequence));
         fixture.pointer(false, Some(moved));
         let sequence = fixture
             .app
@@ -370,14 +367,13 @@ fn native_pointer_resizes_each_axis_and_releases_without_a_winit_mouse_event() {
             .unwrap()
             .sequence;
         assert!(
-            !vmux_input::PointerCaptureRef(
-                fixture
-                    .app
-                    .world()
-                    .get::<vmux_input::PointerCapture>(window)
-                    .unwrap()
-            )
-            .suppresses(sequence)
+            !fixture
+                .app
+                .world()
+                .get::<vmux_input::PointerCapture>(window)
+                .unwrap()
+                .suppressed
+                .contains(&sequence)
         );
     }
 }

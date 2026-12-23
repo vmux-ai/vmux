@@ -6,8 +6,8 @@ use std::time::Duration;
 use async_channel::{Receiver, Sender};
 use bevy::prelude::*;
 use bevy_cef::core::prelude::{CefResponse, Responser};
+use vmux_ecs::JobWake;
 use vmux_ecs::profile::{ProfilePaths, SessionEnvironment};
-use vmux_ecs::{JobWake, JobWakeOps};
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
 use vmux_job::blocking::{BlockingPool, BlockingTask};
 use vmux_path::{AtomicFile, BoundedFile};
@@ -297,7 +297,7 @@ fn drain(
     }
     for (cache_key, (request, waiters)) in queued {
         let client = runtime.client.clone();
-        let waker = JobWakeOps::optional_waker(wake.as_deref());
+        let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         if let Some(task) = runtime
             .pool
             .spawn(waker, move || request.load_or_fetch(client.as_ref()))

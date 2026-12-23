@@ -397,7 +397,7 @@ fn start(
         };
         let patch = patch.clone();
         let source = source.0.clone();
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = IoTaskPool::get().spawn(async move {
             let replacements: Vec<(usize, usize, &str, &str)> = patch
                 .replacements

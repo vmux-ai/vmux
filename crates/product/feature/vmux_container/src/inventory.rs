@@ -203,7 +203,7 @@ fn begin(
     for (entity, settings, observed, revision, inventory, next, task) in &mut engines {
         let (Some(mut inventory), Some(next)) = (inventory, next) else {
             let settings = settings.clone();
-            let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+            let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
             commands.entity(entity).insert((
                 Inventory::default(),
                 NextPoll(now),
@@ -236,7 +236,7 @@ fn begin(
             continue;
         }
         let socket = vmux_vm::SettingsPaths::from(settings).socket;
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         commands.entity(entity).insert(SnapshotTask {
             revision: *revision,
             origin: Origin::Daemon,
@@ -281,7 +281,9 @@ fn poll(
             commands
                 .entity(entity)
                 .remove::<Deadline<InventoryPollDeadline>>();
-            vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+            if let Some(wake) = wake.as_deref() {
+                wake.0.wake_by_ref();
+            }
             continue;
         }
         if task.origin == Origin::Cache {
@@ -289,7 +291,9 @@ fn poll(
             commands
                 .entity(entity)
                 .remove::<Deadline<InventoryPollDeadline>>();
-            vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
+            if let Some(wake) = wake.as_deref() {
+                wake.0.wake_by_ref();
+            }
         } else {
             let due = now + Duration::from_secs(2);
             next.0 = due;
@@ -366,7 +370,7 @@ fn begin_save(engines: PendingSaves, wake: Option<Res<JobWake>>, mut commands: C
     for (entity, settings, pending) in &engines {
         let settings = settings.clone();
         let containers = pending.0.clone();
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         commands
             .entity(entity)
             .remove::<PendingSave>()

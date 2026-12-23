@@ -101,6 +101,32 @@ impl UiEmitReceipt {
 pub type TypedPayloadEncoder = fn(&dyn std::any::Any) -> Arc<[u8]>;
 type TypedPayload = (Arc<dyn std::any::Any + Send + Sync>, TypedPayloadEncoder);
 
+#[derive(Clone, Default)]
+pub struct UiEmitPayload {
+    bytes: Arc<std::sync::OnceLock<Arc<[u8]>>>,
+    #[allow(unknown_lints, vmux_ecs_ownership)]
+    typed: Option<TypedPayload>,
+}
+
+impl UiEmitPayload {
+    pub fn bytes(&self) -> &Arc<[u8]> {
+        self.bytes.get_or_init(|| {
+            let Some((value, encode)) = &self.typed else {
+                return Arc::from([]);
+            };
+            encode(value.as_ref())
+        })
+    }
+
+    pub fn typed(&self) -> Option<&Arc<dyn std::any::Any + Send + Sync>> {
+        self.typed.as_ref().map(|(value, _)| value)
+    }
+
+    pub fn encoder(&self) -> Option<TypedPayloadEncoder> {
+        self.typed.as_ref().map(|(_, encode)| *encode)
+    }
+}
+
 #[derive(Reflect, Clone, EntityEvent)]
 #[reflect(opaque)]
 pub struct UiEmitEvent {
@@ -109,10 +135,7 @@ pub struct UiEmitEvent {
     pub id: &'static str,
     pub permission: &'static str,
     #[reflect(ignore)]
-    payload: Arc<std::sync::OnceLock<Arc<[u8]>>>,
-    #[reflect(ignore)]
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    typed: Option<TypedPayload>,
+    pub payload: UiEmitPayload,
     pub generation: u64,
     pub navigation_revision: u64,
     pub ipc_epoch: u64,
@@ -152,8 +175,10 @@ impl UiEmitEvent {
             target,
             id: C::id(),
             permission: C::PERMISSION,
-            payload: Arc::new(cached),
-            typed: None,
+            payload: UiEmitPayload {
+                bytes: Arc::new(cached),
+                typed: None,
+            },
             generation,
             navigation_revision,
             ipc_epoch,
@@ -187,49 +212,15 @@ impl UiEmitEvent {
             target,
             id: C::id(),
             permission: C::PERMISSION,
-            payload: Arc::new(std::sync::OnceLock::new()),
-            typed: Some((Arc::new(value), serialize)),
+            payload: UiEmitPayload {
+                bytes: Arc::new(std::sync::OnceLock::new()),
+                typed: Some((Arc::new(value), serialize)),
+            },
             generation,
             navigation_revision,
             ipc_epoch,
             receipt: UiEmitReceipt::default(),
         }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub struct UiEmitEventOps<'a>(pub &'a UiEmitEvent);
-
-impl<'a> UiEmitEventOps<'a> {
-    pub fn payload(self) -> &'a Arc<[u8]> {
-        self.0.payload.get_or_init(|| {
-            let Some((value, encode)) = &self.0.typed else {
-                return Arc::from([]);
-            };
-            encode(value.as_ref())
-        })
-    }
-
-    pub fn typed_payload(self) -> Option<&'a Arc<dyn std::any::Any + Send + Sync>> {
-        self.0.typed.as_ref().map(|(value, _)| value)
-    }
-
-    pub fn typed_encoder(self) -> Option<TypedPayloadEncoder> {
-        self.0.typed.as_ref().map(|(_, encode)| *encode)
-    }
-
-    pub const fn matches_authority(
-        self,
-        generation: u64,
-        navigation_revision: u64,
-        ipc_epoch: u64,
-    ) -> bool {
-        self.0.generation == generation
-            && self.0.navigation_revision == navigation_revision
-            && self.0.ipc_epoch == ipc_epoch
-            && generation != 0
-            && navigation_revision != 0
-            && ipc_epoch != 0
     }
 }
 

@@ -13,7 +13,7 @@ use super::super::job::{DiffJob, DiffScope, GitForegroundRead};
 use super::super::job_runner::GitJob;
 use super::super::repository::{DiffSource, GitRepository};
 use super::super::state::{GitDiffRevealRanges, GitState};
-use super::super::status::{FileGit, FileGitOps, FileGitStates};
+use super::super::status::{FileGit, FileGitStates};
 use super::{BranchDiffCursor, BranchDiffs, GitDiffSource};
 
 pub(super) struct DiffRequestsPlugin;
@@ -80,10 +80,11 @@ impl GitDiffTarget {
     }
 
     pub(super) fn for_file(file: &FileGit) -> Option<Self> {
-        let repo_root = FileGitOps(file).repo_root()?;
+        let repo_root =
+            (!file.state.repo_root.is_empty()).then(|| PathBuf::from(&file.state.repo_root))?;
         Some(Self {
             repo_root,
-            path: FileGitOps(file).path().into(),
+            path: PathBuf::from(&file.state.path),
             path_bytes: Vec::new(),
             scope: DiffScope::file(),
         })
@@ -352,10 +353,12 @@ fn file_refresh(trigger: On<FileDiffRefresh>, files: Query<&FileGit>, mut comman
     let Some(target) = GitDiffTarget::for_file(file) else {
         return;
     };
-    let (document, refresh) = FileGitOps(file).identity();
     commands.entity(trigger.entity).insert(PendingGitDiff {
         target,
-        file: Some(FileDiffIdentity { document, refresh }),
+        file: Some(FileDiffIdentity {
+            document: file.document,
+            refresh: file.generation,
+        }),
         page_revision: None,
     });
 }

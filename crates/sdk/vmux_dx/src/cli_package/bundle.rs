@@ -344,8 +344,8 @@ fn publish(
                 publication::Move,
                 Cwd(directory.0.path().join(&name)),
                 publication::Destination(
-                    crate::repository::CheckoutOps(checkout)
-                        .directory("release")
+                    crate::repository::CheckoutDirectory::from((checkout, "release"))
+                        .0
                         .join(name),
                 ),
                 Order(order as u32),

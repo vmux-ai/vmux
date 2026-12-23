@@ -227,10 +227,13 @@ fn apply_semantic(
         else {
             continue;
         };
+        revision.0 = revision.0.wrapping_add(1).max(1);
         commands.trigger(
             vmux_ecs::UiStateWrite::<vmux_layout::state::LayoutUiState>::from_event(
                 layout,
-                &vmux_layout::overlay::LayoutOverlayDismissRevisionMut(&mut revision).next_effect(),
+                &vmux_layout::event::LayoutOverlayDismissEffect {
+                    revision: revision.0,
+                },
             ),
         );
     }
@@ -409,17 +412,15 @@ fn mark_handoff_painted(
         let Ok(navigation) = navigations.get(parent.parent()) else {
             continue;
         };
-        let handoff_ops = vmux_layout::hosted_page::SurfaceHandoffOps(handoff);
-        if !handoff_ops.matches(navigation) {
+        if !vmux_ecs::PageNavigationOps(*navigation).matches(handoff.navigation) {
             continue;
         }
-        if !handoff_ops.can_finish(
-            navigation,
-            crate::HostedPageLifecycleState::painted_after(
+        if !handoff.navigation_started
+            || !crate::HostedPageLifecycleState::painted_after(
                 lifecycle,
-                handoff_ops.baseline_navigation_revision(),
-            ),
-        ) {
+                handoff.baseline_navigation_revision,
+            )
+        {
             continue;
         }
         commands

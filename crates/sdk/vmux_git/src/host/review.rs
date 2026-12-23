@@ -470,9 +470,7 @@ fn project_ui(
             status: state.status.clone(),
             error: state.error.clone(),
         };
-        if current
-            .is_some_and(|existing| vmux_ecs::UiStateOps(existing).current() == Some(&snapshot))
-        {
+        if current.is_some_and(|existing| existing.retained.as_ref() == Some(&snapshot)) {
             continue;
         }
         commands.trigger(UiStateWrite::<GitReviewUiState>::from_event(

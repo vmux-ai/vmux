@@ -162,11 +162,7 @@ impl GotoActions<'_, '_> {
         if !self.browsers.available() {
             return;
         }
-        let line = (line as usize).min(
-            crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
-                .len_lines()
-                .saturating_sub(1),
-        );
+        let line = (line as usize).min(edit.core.buffer.rope.len_lines().max(1).saturating_sub(1));
         let line_text = edit
             .core
             .buffer
@@ -176,8 +172,11 @@ impl GotoActions<'_, '_> {
             .filter(|character| *character != '\n' && *character != '\r')
             .collect::<String>();
         let character_column = LspLine::new(line_text).char_col(utf16_col);
-        let caret = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
-            .coords_to_char(line, character_column as usize);
+        let caret = crate::host::edit::buffer::BufferOffset::from((
+            &edit.core.buffer,
+            crate::host::edit::buffer::BufferCoords(line, character_column as usize),
+        ))
+        .0;
         edit.core.set_caret(caret);
         if let Some(top) = super::viewport::AutoscrollTarget::from((&*viewport, &mut *edit)).0
             && let Some(scroll) =
@@ -285,9 +284,7 @@ mod tests {
                             <FileUiState as vmux_api::UiState>::Update,
                         >,
                         rkyv::rancor::Error,
-                    >(
-                        vmux_ecs::UiEmitEventOps(trigger.event()).payload()
-                    )
+                    >(trigger.event().payload.bytes())
                     .unwrap();
                     let mut list = sink.lock().unwrap();
                     let event = match frame {

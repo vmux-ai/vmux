@@ -16,16 +16,13 @@ pub use native_key::{
 pub use platform_codec::{InputDisplayBackend, InputKeyboardLayout};
 #[cfg(feature = "host")]
 pub use pointer::{
-    PointerCapture, PointerCaptureMut, PointerCaptureRef, PointerInbox, PointerInboxPort,
-    PointerInput, PointerPlugin, PointerSet, PointerState, PointerStateMut, PointerUpdated,
-    WindowGesture,
+    PointerCapture, PointerClaim, PointerInbox, PointerInboxPort, PointerInput, PointerPlugin,
+    PointerSet, PointerState, PointerTransition, PointerUpdated, WindowGesture,
 };
 #[cfg(feature = "host")]
 pub use settings::RecordingSettings;
 #[cfg(feature = "host")]
-pub use wheel::{
-    NativeWheelInput, WheelInbox, WheelInboxHandle, WheelInputSet, WheelPhase, WheelPlugin,
-};
+pub use wheel::{NativeWheelInput, WheelInbox, WheelInputSet, WheelPhase, WheelPlugin, WheelQueue};
 
 #[cfg(feature = "host")]
 #[vmux_feature::manifest]

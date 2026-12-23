@@ -44,7 +44,9 @@ fn create(
     let parent = trigger.event().parent.clone();
     let name = trigger.event().name.clone();
     let is_dir = trigger.event().is_dir;
-    let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+    let waker = wake
+        .as_deref()
+        .map(|wake: &vmux_ecs::JobWake| wake.0.clone());
     let task = IoTaskPool::get().spawn(async move {
         let outcome = ExplorerFs::new(&root)
             .and_then(|fs| fs.create(&parent, &name, is_dir))
@@ -82,7 +84,9 @@ fn delete(
     };
     let root = tree.root.clone();
     let path = trigger.event().path.clone();
-    let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+    let waker = wake
+        .as_deref()
+        .map(|wake: &vmux_ecs::JobWake| wake.0.clone());
     let task = IoTaskPool::get().spawn(async move {
         let outcome =
             ExplorerFs::new(&root)

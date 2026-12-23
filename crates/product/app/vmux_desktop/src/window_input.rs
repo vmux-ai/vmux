@@ -131,7 +131,7 @@ fn cancel(
         }
         resize.active = false;
         clicks.0 = None;
-        vmux_input::PointerCaptureMut(&mut capture).clear();
+        capture.claim.clear();
         gesture.live_resize = false;
         drag.0 = None;
     }
@@ -250,14 +250,13 @@ mod tests {
                 .active
         );
         assert_eq!(
-            vmux_input::PointerCaptureRef(
-                fixture
-                    .app
-                    .world()
-                    .get::<PointerCapture>(fixture.first)
-                    .unwrap()
-            )
-            .owner(),
+            fixture
+                .app
+                .world()
+                .get::<PointerCapture>(fixture.first)
+                .unwrap()
+                .claim
+                .owner,
             None
         );
         assert!(
@@ -299,14 +298,13 @@ mod tests {
                 .active
         );
         assert_eq!(
-            vmux_input::PointerCaptureRef(
-                fixture
-                    .app
-                    .world()
-                    .get::<PointerCapture>(fixture.first)
-                    .unwrap()
-            )
-            .owner(),
+            fixture
+                .app
+                .world()
+                .get::<PointerCapture>(fixture.first)
+                .unwrap()
+                .claim
+                .owner,
             None
         );
     }

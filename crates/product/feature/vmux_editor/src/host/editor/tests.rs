@@ -160,7 +160,7 @@ impl Session {
             .add_observer(move |request: On<vmux_ecs::FileUiStateWrite>| {
                 let state = <vmux_ecs::event::FileUiState as vmux_api::UiState>::from_updates(
                     None,
-                    vec![vmux_ecs::UiStateWriteOps(&request).update().clone()],
+                    vec![request.update.clone()],
                 );
                 if state.document.meta.is_some() {
                     rendered.lock().unwrap().push(state);
@@ -195,13 +195,12 @@ impl Session {
     }
 
     fn text(&self) -> String {
-        crate::host::edit::buffer::TextBufferOps(
-            crate::host::editor::Edit::read(self.app.world(), self.entity)
-                .unwrap()
-                .core
-                .buffer,
-        )
-        .text()
+        (crate::host::editor::Edit::read(self.app.world(), self.entity)
+            .unwrap()
+            .core
+            .buffer)
+            .rope
+            .to_string()
     }
 
     fn undo(&mut self) {

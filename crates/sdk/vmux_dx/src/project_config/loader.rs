@@ -40,7 +40,7 @@ impl<'a> ProjectConfigLoader<'a> {
         vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
             .ok()
             .and_then(|source| DxProjectConfig::from_toml(&source, &path).ok())
-            .is_some_and(|config| crate::project_config::DxProjectConfigOps(&config).is_workspace())
+            .is_some_and(|config| config.project.kind == ProjectConfigKind::Workspace)
     }
 
     pub fn find_root(dir: &Path) -> Option<PathBuf> {
@@ -125,8 +125,7 @@ impl CargoFallback<'_> {
         {
             config.project.name = name;
         }
-        crate::project_config::DxProjectConfigOps(&config).validate(cargo_toml)?;
-        Ok(config)
+        config.validated(cargo_toml)
     }
 }
 

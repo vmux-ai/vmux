@@ -92,9 +92,12 @@ fn routes(
         }
         let url = format!("{}{route}", crate::McpToolsPlugin::url());
         if filter.is_empty()
-            && pages
-                .iter()
-                .any(|page| page.command_bar && vmux_ecs::page::PageManifestOps(page).url() == url)
+            && pages.iter().any(|page| {
+                page.command_bar
+                    && vmux_api::VmuxRoute::canonical(page.url)
+                        .unwrap_or_else(|| page.url.to_string())
+                        == url
+            })
         {
             continue;
         }

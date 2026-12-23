@@ -51,7 +51,7 @@ pub(crate) struct WorkflowStep {
 
 fn handle_list(requests: Incoming, mut commands: Commands) {
     for (entity, invocation, _, _) in &requests {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.workflow.list") {
+        if !(invocation.command == "dx.workflow.list") {
             continue;
         }
         let root = match WorkflowRoot::try_from(invocation) {
@@ -84,7 +84,7 @@ fn handle_list(requests: Incoming, mut commands: Commands) {
 
 fn prepare_run(requests: Incoming, mut commands: Commands) {
     for (entity, invocation, _, _) in &requests {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.workflow.run") {
+        if !(invocation.command == "dx.workflow.run") {
             continue;
         }
         let root = match WorkflowRoot::try_from(invocation) {
@@ -94,7 +94,7 @@ fn prepare_run(requests: Incoming, mut commands: Commands) {
                 continue;
             }
         };
-        let Some(selector) = vmux_ecs::cli::CliInvocationOps(invocation).value("name") else {
+        let Some(selector) = vmux_ecs::cli::CliArgValue::from((invocation, "name")).0 else {
             commands
                 .entity(entity)
                 .insert(CliResult(Err("Missing workflow name".into())));
@@ -102,7 +102,7 @@ fn prepare_run(requests: Incoming, mut commands: Commands) {
         };
         let (wf_name, jobs) = match WorkflowDagLoader(&root).load(
             selector,
-            vmux_ecs::cli::CliInvocationOps(invocation).value("job"),
+            vmux_ecs::cli::CliArgValue::from((invocation, "job")).0,
         ) {
             Ok(plan) => plan,
             Err(error) => {
@@ -312,7 +312,7 @@ impl TryFrom<&CliInvocation> for WorkflowRoot {
     type Error = String;
 
     fn try_from(invocation: &CliInvocation) -> std::result::Result<Self, Self::Error> {
-        match vmux_ecs::cli::CliInvocationOps(invocation).value_os("root") {
+        match vmux_ecs::cli::CliArgOsValue::from((invocation, "root")).0 {
             Some(path) => Ok(Self(PathBuf::from(path))),
             None => std::env::current_dir()
                 .map(Self)

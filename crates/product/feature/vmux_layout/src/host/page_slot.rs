@@ -198,7 +198,7 @@ fn collect(
         let painted = painted.is_some_and(|painted| painted.is_added());
         let native_presented = native_presented.is_some_and(|presented| presented.is_added());
         let presented = presented.is_some_and(|presented| presented.is_added());
-        let navigation = crate::hosted_page::SurfaceHandoffOps(handoff).navigation();
+        let navigation = handoff.navigation;
         if failed {
             acknowledgements.write(Ack::new(surface, navigation, AckKind::Failed));
             continue;
@@ -265,9 +265,9 @@ fn expire(
             continue;
         }
         let unstarted_hidden = layer == Some(&Layer::Hidden)
-            && handoffs.get(transition.incoming).is_ok_and(|handoff| {
-                !crate::hosted_page::SurfaceHandoffOps(handoff).navigation_started()
-            });
+            && handoffs
+                .get(transition.incoming)
+                .is_ok_and(|handoff| !handoff.navigation_started);
         if current.surface.is_none() || unstarted_hidden {
             transition.deadline = None;
             continue;

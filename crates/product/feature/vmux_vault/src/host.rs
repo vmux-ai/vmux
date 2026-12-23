@@ -38,12 +38,9 @@ impl Plugin for VaultPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::VaultPage::plugin()).add_plugins(
-            vmux_ecs::page::PageManifestOps(&Self::manifest())
-                .plugin()
-                .hosted(vmux_ecs::page::HostedPage::page(
-                    Self::url(),
-                    crate::ui::VaultPage::page().title,
-                )),
+            vmux_ecs::page::PageManifestPlugin::new(Self::manifest()).hosted(
+                vmux_ecs::page::HostedPage::page(Self::url(), crate::ui::VaultPage::page().title),
+            ),
         );
 
         app.add_plugins((

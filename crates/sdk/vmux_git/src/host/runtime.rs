@@ -1,5 +1,3 @@
-use std::task::Waker;
-
 use bevy_ecs::prelude::Resource;
 use vmux_job::blocking::BlockingPool;
 
@@ -7,9 +5,9 @@ pub use vmux_job::blocking::BlockingTask as GitTask;
 
 #[derive(Resource)]
 pub struct GitRuntime {
-    pub(crate) interactive: BlockingPool,
-    background: BlockingPool,
-    operations: BlockingPool,
+    pub interactive: BlockingPool,
+    pub background: BlockingPool,
+    pub operations: BlockingPool,
 }
 
 impl Default for GitRuntime {
@@ -43,35 +41,6 @@ impl GitRuntime {
     const OPERATION_QUEUE_CAPACITY: usize = 8;
 }
 
-#[derive(Clone, Copy)]
-pub struct GitRuntimeOps<'a>(pub &'a GitRuntime);
-
-impl GitRuntimeOps<'_> {
-    pub fn spawn<T: Send + 'static>(
-        self,
-        wake: Option<Waker>,
-        run: impl FnOnce() -> T + Send + 'static,
-    ) -> Option<GitTask<T>> {
-        self.0.interactive.try_spawn(wake, run).ok()
-    }
-
-    pub fn spawn_operation<T: Send + 'static>(
-        self,
-        wake: Option<Waker>,
-        run: impl FnOnce() -> T + Send + 'static,
-    ) -> Option<GitTask<T>> {
-        self.0.operations.try_spawn(wake, run).ok()
-    }
-
-    pub fn spawn_background<T: Send + 'static>(
-        self,
-        wake: Option<Waker>,
-        run: impl FnOnce() -> T + Send + 'static,
-    ) -> Option<GitTask<T>> {
-        self.0.background.try_spawn(wake, run).ok()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -92,7 +61,7 @@ mod tests {
             let task = loop {
                 let active = Arc::clone(&active);
                 let maximum = Arc::clone(&maximum);
-                if let Some(task) = GitRuntimeOps(&runtime).spawn(None, move || {
+                if let Ok(task) = runtime.interactive.try_spawn(None, move || {
                     let current = active.fetch_add(1, Ordering::SeqCst) + 1;
                     maximum.fetch_max(current, Ordering::SeqCst);
                     std::thread::sleep(Duration::from_millis(5));
@@ -139,6 +108,7 @@ mod tests {
                 );
                 done_tx.send((started.elapsed(), result)).unwrap();
             })
+            .ok()
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(2);
         while !marker.exists() {
@@ -156,14 +126,16 @@ mod tests {
         let runtime = GitRuntime::default();
         let (release_tx, release_rx) = mpsc::sync_channel(0);
         let (started_tx, started_rx) = mpsc::sync_channel(0);
-        let operation = GitRuntimeOps(&runtime)
-            .spawn_operation(None, move || {
+        let operation = runtime
+            .operations
+            .try_spawn(None, move || {
                 started_tx.send(()).unwrap();
                 release_rx.recv().unwrap();
             })
+            .ok()
             .unwrap();
         started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
-        let mut interactive = GitRuntimeOps(&runtime).spawn(None, || 7).unwrap();
+        let mut interactive = runtime.interactive.try_spawn(None, || 7).ok().unwrap();
         let deadline = Instant::now() + Duration::from_secs(1);
         let value = loop {
             if let Some(value) = interactive.poll() {
@@ -182,14 +154,16 @@ mod tests {
         let runtime = GitRuntime::default();
         let (release_tx, release_rx) = mpsc::sync_channel(0);
         let (started_tx, started_rx) = mpsc::sync_channel(0);
-        let background = GitRuntimeOps(&runtime)
-            .spawn_background(None, move || {
+        let background = runtime
+            .background
+            .try_spawn(None, move || {
                 started_tx.send(()).unwrap();
                 release_rx.recv().unwrap();
             })
+            .ok()
             .unwrap();
         started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
-        let mut interactive = GitRuntimeOps(&runtime).spawn(None, || 7).unwrap();
+        let mut interactive = runtime.interactive.try_spawn(None, || 7).ok().unwrap();
         let deadline = Instant::now() + Duration::from_secs(1);
         let value = loop {
             if let Some(value) = interactive.poll() {

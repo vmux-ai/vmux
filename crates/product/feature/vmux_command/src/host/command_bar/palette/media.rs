@@ -328,14 +328,12 @@ fn receive_attachments(
 ) {
     let Some(response) =
         <CommandBarUiStatePatch as vmux_api::UiStatePatch<ChatAttachments>>::payload(
-            vmux_ecs::UiStateWriteOps(trigger.event()).update(),
+            &trigger.event().update,
         )
     else {
         return;
     };
-    let Ok((media, mut snapshot)) =
-        palettes.get_mut(vmux_ecs::UiStateWriteOps(trigger.event()).webview())
-    else {
+    let Ok((media, mut snapshot)) = palettes.get_mut(trigger.event().webview) else {
         return;
     };
     if !media.start {
@@ -354,12 +352,12 @@ fn receive_entries(
 ) {
     let Some(response) =
         <CommandBarUiStatePatch as vmux_api::UiStatePatch<ChatMediaEntries>>::payload(
-            vmux_ecs::UiStateWriteOps(trigger.event()).update(),
+            &trigger.event().update,
         )
     else {
         return;
     };
-    let target = vmux_ecs::UiStateWriteOps(trigger.event()).webview();
+    let target = trigger.event().webview;
     for (entity, request) in &pending {
         if request.target == target
             && request.generation == response.request_id

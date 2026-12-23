@@ -308,8 +308,7 @@ fn replayed_write_completion_commits_one_identity_and_one_result() {
         .world()
         .resource::<vmux_app::ecs::IdentityIndex<ProjectId>>();
     assert!(
-        vmux_app::ecs::IdentityIndexOps(index)
-            .entity(&ProjectId("shared-id".into()))
+        vmux_app::ecs::index.identities.entity(&ProjectId("shared-id".into()))
             .unwrap()
             .is_some()
     );

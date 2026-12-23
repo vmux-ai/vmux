@@ -145,10 +145,11 @@ fn sync_metadata(
         {
             continue;
         }
-        let Some(manifest) = manifests
-            .iter()
-            .find(|manifest| vmux_ecs::page::PageManifestOps(manifest).answers_for(&metadata.url))
-        else {
+        let Some(manifest) = manifests.iter().find(|manifest| {
+            vmux_api::RoutePattern::new(manifest.url, manifest.owns_subtree)
+                .specificity(&metadata.url)
+                .is_some()
+        }) else {
             if metadata != *bookmark {
                 commands.entity(entity).insert(metadata);
             }

@@ -2,7 +2,7 @@ use bevy_app::App;
 use bevy_ecs::prelude::With;
 use vmux_ecs::UiReceiveRaw;
 use vmux_tui_dom::{
-    CellGrid, CellGridOps, TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiPlugin, TuiSession,
+    CellGrid, GridLayout, TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiPlugin, TuiSession,
     TuiTerminalInput,
 };
 
@@ -15,13 +15,11 @@ use crate::workspace_tui::{
 
 fn rendered_text(app: &mut App) -> String {
     let world = app.world_mut();
-    CellGridOps(
-        world
-            .query_filtered::<&CellGrid, With<TuiSession>>()
-            .single(world)
-            .expect("tui session grid"),
-    )
-    .plain_text()
+    let grid = world
+        .query_filtered::<&CellGrid, With<TuiSession>>()
+        .single(world)
+        .expect("tui session grid");
+    GridLayout::for_grid(grid).plain_text(grid)
 }
 
 fn send_key(app: &mut App, code: TuiKeyCode, ctrl: bool) {

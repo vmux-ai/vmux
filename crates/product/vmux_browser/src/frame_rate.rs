@@ -72,7 +72,7 @@ fn refresh_layout_hover(
         let Ok((window, pointer, capture)) = pointers.get(host.0) else {
             continue;
         };
-        let owner = vmux_input::PointerCaptureRef(capture).owner();
+        let owner = capture.claim.owner;
         let enabled =
             !suppress.0 && !pointer.cancelled && owner.is_none_or(|owner| owner == layout);
         let position = pointer
@@ -136,9 +136,7 @@ fn refresh_active_windowed_hover(
             continue;
         };
         if overlay.owns_input()
-            || vmux_input::PointerCaptureRef(capture)
-                .owner()
-                .is_some_and(|owner| owner != entity)
+            || capture.claim.owner.is_some_and(|owner| owner != entity)
             || transform.scale.x <= 1.0e-3
             || frame.is_empty()
         {

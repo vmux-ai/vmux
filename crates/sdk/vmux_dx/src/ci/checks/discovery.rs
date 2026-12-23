@@ -39,7 +39,7 @@ struct RunsSlot;
 
 fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.checks-plan") {
+        if !(invocation.command == "dx.ci.checks-plan") {
             continue;
         }
         let checks = match Checks::settings(settings) {
@@ -71,8 +71,11 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
             io.request(
                 entity,
                 &mut sequence,
-                crate::ci::ContextOps(context)
-                    .git(&settings.0, &["ls-tree", "-r", "-z", &checks.tree]),
+                crate::ci::io::process::Capture::git(
+                    &context.root,
+                    &settings.0,
+                    &["ls-tree", "-r", "-z", &checks.tree],
+                ),
                 TreeSlot,
             );
             io.commands.entity(entity).insert((checks, Phase::Tree));
@@ -185,7 +188,8 @@ fn list_runs(mut roots: ListRunsRoots<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            ProbeCapture(crate::ci::ContextOps(context).process(
+            ProbeCapture(crate::ci::io::process::Capture::process(
+                &context.root,
                 &settings.0,
                 "gh",
                 &["api", &endpoint],
@@ -279,7 +283,8 @@ fn next_run(
         io.request(
             entity,
             &mut sequence,
-            ProbeCapture(crate::ci::ContextOps(context).process(
+            ProbeCapture(crate::ci::io::process::Capture::process(
+                &context.root,
                 &settings.0,
                 "gh",
                 &["api", &endpoint],

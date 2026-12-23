@@ -90,12 +90,10 @@ impl PageOpener<'_, '_> {
         webview: Option<Entity>,
         navigation: vmux_ecs::PageOpenId,
     ) {
-        let Some(webview) = webview else {
-            return;
-        };
-        if let Ok(mut handoff) = self.handoffs.get_mut(webview) {
-            vmux_layout::hosted_page::SurfaceHandoffMut(&mut handoff)
-                .retarget_navigation(navigation, self.time.elapsed());
+        if let Some(Ok(mut handoff)) = webview.map(|w| self.handoffs.get_mut(w)) {
+            handoff.navigation = navigation;
+            handoff.navigation_started = false;
+            handoff.started_at = self.time.elapsed();
         }
     }
 }

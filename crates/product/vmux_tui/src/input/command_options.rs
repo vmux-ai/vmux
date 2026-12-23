@@ -115,7 +115,7 @@ impl PromptOptionsExec<'_, '_> {
             .get(terminal)
             .map_err(|_| "Active terminal unavailable".to_string())?;
         let mut lines: Vec<(u32, String)> = ui
-            .and_then(|state| vmux_ecs::UiStateOps(state).current())
+            .and_then(|state| state.retained.as_ref())
             .map(|state| {
                 state
                     .viewport

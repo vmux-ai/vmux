@@ -139,25 +139,23 @@ fn pointer_focus_loss_preserves_release_position_and_clears_capture() {
         true,
     ));
     fixture.app.update();
-    PointerCaptureMut(
-        &mut fixture
-            .app
-            .world_mut()
-            .get_mut::<PointerCapture>(fixture.first)
-            .unwrap(),
-    )
-    .claim(owner, MouseButton::Left);
+    fixture
+        .app
+        .world_mut()
+        .get_mut::<PointerCapture>(fixture.first)
+        .unwrap()
+        .claim
+        .claim(owner, MouseButton::Left);
     fixture.send(PointerInput::cancel(fixture.first));
     fixture.app.update();
     assert_eq!(
-        PointerCaptureRef(
-            fixture
-                .app
-                .world()
-                .get::<PointerCapture>(fixture.first)
-                .unwrap()
-        )
-        .owner(),
+        fixture
+            .app
+            .world()
+            .get::<PointerCapture>(fixture.first)
+            .unwrap()
+            .claim
+            .owner,
         None
     );
     assert_eq!(
@@ -185,25 +183,23 @@ fn pointer_focus_loss_preserves_release_position_and_clears_capture() {
 fn pointer_owner_despawn_releases_capture_without_an_input_event() {
     let mut fixture = PointerFixture::new();
     let owner = fixture.app.world_mut().spawn_empty().id();
-    PointerCaptureMut(
-        &mut fixture
-            .app
-            .world_mut()
-            .get_mut::<PointerCapture>(fixture.second)
-            .unwrap(),
-    )
-    .claim(owner, MouseButton::Left);
+    fixture
+        .app
+        .world_mut()
+        .get_mut::<PointerCapture>(fixture.second)
+        .unwrap()
+        .claim
+        .claim(owner, MouseButton::Left);
     fixture.app.world_mut().despawn(owner);
     fixture.app.update();
     assert_eq!(
-        PointerCaptureRef(
-            fixture
-                .app
-                .world()
-                .get::<PointerCapture>(fixture.second)
-                .unwrap()
-        )
-        .owner(),
+        fixture
+            .app
+            .world()
+            .get::<PointerCapture>(fixture.second)
+            .unwrap()
+            .claim
+            .owner,
         None
     );
 }

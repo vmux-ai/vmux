@@ -268,11 +268,7 @@ fn connect(
         crate::AgentId(agent_id.clone()),
         PageOpenTarget::Stack(parent.parent()),
     );
-    draft.session_id.clone_from(
-        &crate::host::session::start::StartRequestOps(&request)
-            .id()
-            .0,
-    );
+    draft.session_id.clone_from(&request.create.id.0);
     draft.starting = true;
     requests.starts.write(request);
 }

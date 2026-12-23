@@ -63,9 +63,7 @@ impl bevy_app::Plugin for OperationsPlugin {
 
 fn plan_cache_status(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        if !(dispatch.is_none()
-            && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.cache.status"))
-        {
+        if !(dispatch.is_none() && (invocation.command == "dx.cache.status")) {
             continue;
         }
         plans.step(entity, &mut tail, "Report build storage", StorageStatusStep);
@@ -75,8 +73,7 @@ fn plan_cache_status(mut operations: Planning, mut plans: Plans) {
 
 fn plan_cache_clean(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        if !(dispatch.is_none() && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.cache.clean"))
-        {
+        if !(dispatch.is_none() && (invocation.command == "dx.cache.clean")) {
             continue;
         }
 
@@ -91,7 +88,7 @@ fn plan_cache_clean(mut operations: Planning, mut plans: Plans) {
             &mut tail,
             "Clean build cache",
             StorageCleanStep {
-                apply: vmux_ecs::cli::CliInvocationOps(invocation).flag("apply"),
+                apply: vmux_ecs::cli::CliFlag::from((invocation, "apply")).0,
                 allowed_targets: None,
             },
         );
@@ -107,7 +104,7 @@ fn plan_ci_scope(mut operations: Planning, mut plans: Plans) {
             .get("forward")
             .cloned()
             .unwrap_or_default();
-        if !(dispatch.is_none() && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci-scope")) {
+        if !(dispatch.is_none() && (invocation.command == "dx.ci-scope")) {
             continue;
         }
         plans.step(entity, &mut tail, "Select CI scope", ScopeStep(forwarded));
@@ -122,7 +119,7 @@ fn plan_ci_native(mut operations: Planning, mut plans: Plans) {
             .get("forward")
             .cloned()
             .unwrap_or_default();
-        if !(dispatch.is_none() && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci-native")) {
+        if !(dispatch.is_none() && (invocation.command == "dx.ci-native")) {
             continue;
         }
         plans.step(
@@ -137,14 +134,14 @@ fn plan_ci_native(mut operations: Planning, mut plans: Plans) {
 
 fn plan_example(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        if !(dispatch.is_none() && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.example")) {
+        if !(dispatch.is_none() && (invocation.command == "dx.example")) {
             continue;
         }
-        let name = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("name")
+        let name = vmux_ecs::cli::CliArgValue::from((invocation, "name"))
+            .0
             .map(str::to_owned);
-        let list = vmux_ecs::cli::CliInvocationOps(invocation).flag("list");
-        let headless = vmux_ecs::cli::CliInvocationOps(invocation).flag("headless");
+        let list = vmux_ecs::cli::CliFlag::from((invocation, "list")).0;
+        let headless = vmux_ecs::cli::CliFlag::from((invocation, "headless")).0;
         let forward = invocation
             .arguments
             .get("forward")
@@ -167,7 +164,7 @@ fn plan_example(mut operations: Planning, mut plans: Plans) {
 
 fn plan_serve(mut operations: Planning, checkouts: Query<&Checkout>, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        if !(dispatch.is_none() && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.serve")) {
+        if !(dispatch.is_none() && (invocation.command == "dx.serve")) {
             continue;
         }
         if checkouts
@@ -176,10 +173,10 @@ fn plan_serve(mut operations: Planning, checkouts: Query<&Checkout>, mut plans: 
         {
             continue;
         }
-        let platform = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("platform")
+        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+            .0
             .map(str::to_owned);
-        let release = vmux_ecs::cli::CliInvocationOps(invocation).flag("release");
+        let release = vmux_ecs::cli::CliFlag::from((invocation, "release")).0;
         let forward = invocation
             .arguments
             .get("forward")
@@ -201,13 +198,13 @@ fn plan_serve(mut operations: Planning, checkouts: Query<&Checkout>, mut plans: 
 
 fn plan_bundle(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        if !(dispatch.is_none() && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.bundle")) {
+        if !(dispatch.is_none() && (invocation.command == "dx.bundle")) {
             continue;
         }
-        let platform = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("platform")
+        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+            .0
             .map(str::to_owned);
-        let debug = vmux_ecs::cli::CliInvocationOps(invocation).flag("debug");
+        let debug = vmux_ecs::cli::CliFlag::from((invocation, "debug")).0;
         plans.passthrough_step(
             entity,
             &mut tail,
@@ -220,8 +217,7 @@ fn plan_bundle(mut operations: Planning, mut plans: Plans) {
 
 fn plan_checks(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        if !(dispatch.is_none() && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.checks.test"))
-        {
+        if !(dispatch.is_none() && (invocation.command == "dx.checks.test")) {
             continue;
         }
         plans.step(
@@ -248,13 +244,12 @@ fn plan_checks(mut operations: Planning, mut plans: Plans) {
 
 fn plan_sdk(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        if !(dispatch.is_none() && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.checks.sdk"))
-        {
+        if !(dispatch.is_none() && (invocation.command == "dx.checks.sdk")) {
             continue;
         }
         let mut arguments = Vec::new();
         for flag in ["host", "git", "publish"] {
-            if vmux_ecs::cli::CliInvocationOps(invocation).flag(flag) {
+            if vmux_ecs::cli::CliFlag::from((invocation, flag)).0 {
                 arguments.push(format!("--{flag}").into());
             }
         }
@@ -276,9 +271,7 @@ fn plan_sdk(mut operations: Planning, mut plans: Plans) {
 
 fn plan_screenshot(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        if !(dispatch.is_none()
-            && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.checks.screenshot"))
-        {
+        if !(dispatch.is_none() && (invocation.command == "dx.checks.screenshot")) {
             continue;
         }
         #[cfg(feature = "demo")]
@@ -315,8 +308,7 @@ fn plan_screenshot(mut operations: Planning, mut plans: Plans) {
 
 fn plan_demo(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        if !(dispatch.is_none() && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.checks.demo"))
-        {
+        if !(dispatch.is_none() && (invocation.command == "dx.checks.demo")) {
             continue;
         }
         #[cfg(feature = "demo")]
@@ -345,8 +337,8 @@ fn plan_demo(mut operations: Planning, mut plans: Plans) {
 fn plan_cli_release(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
         if !(dispatch.is_none()
-            && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.internal")
-            && vmux_ecs::cli::CliInvocationOps(invocation).value("task") == Some("cli-release"))
+            && (invocation.command == "dx.internal")
+            && vmux_ecs::cli::CliArgValue::from((invocation, "task")).0 == Some("cli-release"))
         {
             continue;
         }
@@ -410,10 +402,10 @@ fn plan_internal(mut operations: Planning, mut plans: Plans) {
             .get("forward")
             .cloned()
             .unwrap_or_default();
-        if !(dispatch.is_none() && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.internal")) {
+        if !(dispatch.is_none() && (invocation.command == "dx.internal")) {
             continue;
         }
-        let Some(task) = vmux_ecs::cli::CliInvocationOps(invocation).value("task") else {
+        let Some(task) = vmux_ecs::cli::CliArgValue::from((invocation, "task")).0 else {
             plans.commands.entity(entity).insert((
                 OperationState::Failed,
                 CliResult(Err("Missing integration task".into())),

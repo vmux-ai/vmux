@@ -263,7 +263,7 @@ fn route(
                     continue;
                 }
                 if argument.flag
-                    && vmux_ecs::cli::CliInvocationOps(invocation).value(&argument.id)
+                    && vmux_ecs::cli::CliArgValue::from((invocation, argument.id.as_str())).0
                         != Some("true")
                 {
                     continue;

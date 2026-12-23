@@ -160,9 +160,7 @@ fn on_agent(
                         },
                         Vec::new(),
                     );
-                    let id = crate::host::session::start::StartRequestOps(&start)
-                        .id()
-                        .clone();
+                    let id = start.create.id.clone();
                     let url = Route::Session(id.clone()).url();
                     starts.write(start);
                     launched.push(json!({
@@ -249,7 +247,7 @@ mod tests {
         assert_eq!(starts.len(), 3);
         let mut group = None;
         for (expected_idx, req) in starts.iter().enumerate() {
-            match *crate::host::session::start::StartRequestOps(req).target() {
+            match req.target {
                 PageOpenTarget::SplitColumn {
                     group: g,
                     index,

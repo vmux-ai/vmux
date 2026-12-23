@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliResult};
 use vmux_ecs::{CreatedAt, Operation, OperationState, Order};
 use vmux_job::{JobRequest, JobWake};
 use vmux_tui_dom::{ThemePreset, ThemeStore};
@@ -60,10 +60,10 @@ fn start(
         return;
     }
     for (entity, invocation) in &requests {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.tui") {
+        if invocation.command != "dx.tui" {
             continue;
         }
-        if vmux_ecs::cli::CliInvocationOps(invocation).flag("list-themes") {
+        if CliFlag::from((invocation, "list-themes")).0 {
             let text = crate::tui_render::TerminalModeOps(*mode)
                 .theme()
                 .theme_list(mode.theme);
@@ -71,7 +71,7 @@ fn start(
             commands.entity(entity).insert(CliResult::default());
             continue;
         }
-        if let Some(name) = vmux_ecs::cli::CliInvocationOps(invocation).value("theme") {
+        if let Some(name) = CliArgValue::from((invocation, "theme")).0 {
             let Some(preset) = ThemePreset::parse(name) else {
                 commands
                     .entity(entity)
@@ -98,7 +98,7 @@ fn start(
             )));
             continue;
         }
-        let root = match vmux_ecs::cli::CliInvocationOps(invocation).value_os("root") {
+        let root = match CliArgOsValue::from((invocation, "root")).0 {
             Some(path) => PathBuf::from(path),
             None => match std::env::current_dir() {
                 Ok(path) => path,
@@ -463,11 +463,13 @@ fn finish(
             invocation.command = "dx.run".into();
         }
         if let Some(mut s) = hud_session {
-            let meta = super::HudCommandMeta::from((&*invocation, false));
-            let ops = vmux_ecs::cli::CliInvocationOps(&invocation);
+            let inv = &*invocation;
+            let meta = super::HudCommandMeta::from((inv, false));
             (s.command, s.silent, s.started) = (meta.display, meta.silent, meta.started);
-            s.branch = ops.value("branch").map(str::to_owned);
-            s.profile = ops.value("build-profile").map(str::to_owned);
+            s.branch = CliArgValue::from((inv, "branch")).0.map(str::to_owned);
+            s.profile = CliArgValue::from((inv, "build-profile"))
+                .0
+                .map(str::to_owned);
         }
     }
 }

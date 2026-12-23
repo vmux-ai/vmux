@@ -2,7 +2,9 @@ use super::document::{Carets, Mode, Navigation, Revision, SearchState, Transacti
 use super::undo::History;
 use std::ops::Range;
 
-use crate::host::edit::buffer::{NextGrapheme, TextBufferOps};
+use crate::host::edit::buffer::{
+    BufferCoords, BufferOffset, CharLine, LineLength, LineStart, NextGrapheme, PrevGrapheme,
+};
 use bevy_ecs::query::QueryData;
 
 use crate::edit::buffer::TextBuffer;
@@ -99,8 +101,8 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
 
     pub fn selected_lines(&self) -> (u32, u32) {
         let sel = self.primary();
-        let (from, _) = TextBufferOps(self.buffer).char_to_coords(sel.anchor.min(sel.head));
-        let (to, _) = TextBufferOps(self.buffer).char_to_coords(sel.anchor.max(sel.head));
+        let BufferCoords(from, _) = (self.buffer, sel.anchor.min(sel.head)).into();
+        let BufferCoords(to, _) = (self.buffer, sel.anchor.max(sel.head)).into();
         (from as u32, to as u32)
     }
 
@@ -109,23 +111,22 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     }
 
     fn vis_col(&self, line_start: usize, col: usize) -> u32 {
-        let s: String = self
+        let s = self
             .buffer
             .rope
             .slice(line_start..line_start + col)
-            .chars()
-            .collect();
+            .to_string();
         DisplayCells::from(s.as_str()).width()
     }
 
     pub fn char_at_cell(&self, line: usize, cell: u32) -> usize {
-        let line = line.min(TextBufferOps(self.buffer).len_lines().saturating_sub(1));
+        let line = line.min(self.buffer.rope.len_lines().max(1).saturating_sub(1));
         let text: String = self
             .buffer
             .rope
             .line(line)
             .chars()
-            .filter(|ch| *ch != '\n' && *ch != '\r')
+            .filter(|c| !matches!(c, '\n' | '\r'))
             .collect();
         DisplayCells::from(text.as_str()).char_at(cell)
     }
@@ -141,8 +142,8 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     }
 
     fn cursor_pos_of(&self, sel: Selection) -> CursorPos {
-        let (line, col) = TextBufferOps(self.buffer).char_to_coords(sel.head);
-        let line_start = TextBufferOps(self.buffer).line_to_char(line);
+        let BufferCoords(line, col) = (self.buffer, sel.head).into();
+        let line_start = LineStart::from((self.buffer, line)).0;
         CursorPos {
             line: line as u32,
             row: line as u32,
@@ -190,11 +191,11 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
                 .block_rows()
                 .into_iter()
                 .filter_map(|row| {
-                    let (line, _) = TextBufferOps(self.buffer).char_to_coords(row.start);
+                    let BufferCoords(line, _) = (self.buffer, row.start).into();
                     if line < first as usize || line >= first as usize + rows as usize {
                         return None;
                     }
-                    let ls = TextBufferOps(self.buffer).line_to_char(line);
+                    let ls = LineStart::from((self.buffer, line)).0;
                     Some(SelSpan {
                         line: line as u32,
                         row: line as u32,
@@ -209,13 +210,13 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         if r.start >= r.end {
             return Vec::new();
         }
-        let (l0, _) = TextBufferOps(self.buffer).char_to_coords(r.start);
-        let (l1, _) = TextBufferOps(self.buffer).char_to_coords(r.end);
+        let BufferCoords(l0, _) = (self.buffer, r.start).into();
+        let BufferCoords(l1, _) = (self.buffer, r.end).into();
         let mut out = Vec::new();
-        let end_line = (first as usize + rows as usize).min(TextBufferOps(self.buffer).len_lines());
+        let end_line = (first as usize + rows as usize).min(self.buffer.rope.len_lines().max(1));
         for line in (first as usize).max(l0)..end_line.min(l1 + 1) {
-            let ls = TextBufferOps(self.buffer).line_to_char(line);
-            let llen = TextBufferOps(self.buffer).line_len_chars(line);
+            let ls = LineStart::from((self.buffer, line)).0;
+            let llen = LineLength::from((self.buffer, line)).0;
             let sc = if line == l0 { r.start - ls } else { 0 };
             let ec = if line == l1 { r.end - ls } else { llen };
             let end = if line < l1 {
@@ -403,11 +404,9 @@ impl EditCoreItem<'_, '_> {
         }
         let active = self.carets.active;
         for (index, sel) in self.carets.selections.iter_mut().enumerate() {
-            if index == active {
-                continue;
+            if index != active {
+                (sel.anchor, sel.head) = (shift(sel.anchor), shift(sel.head));
             }
-            sel.anchor = shift(sel.anchor);
-            sel.head = shift(sel.head);
         }
     }
 
@@ -442,7 +441,7 @@ impl EditCoreItem<'_, '_> {
         let at = if self.mode.value == EditMode::Normal {
             self.normal_cursor_target(at)
         } else {
-            at.min(TextBufferOps(&self.buffer).len_chars())
+            at.min(self.buffer.rope.len_chars())
         };
         self.set_active(Selection::caret(at));
     }

@@ -296,7 +296,7 @@ fn publish_provider_status(
         if published
             .get(view)
             .ok()
-            .and_then(|state| vmux_ecs::UiStateOps(state).current())
+            .and_then(|state| state.retained.as_ref())
             .is_some_and(|state| state.pending_provider.as_ref() == Some(&pending))
         {
             continue;

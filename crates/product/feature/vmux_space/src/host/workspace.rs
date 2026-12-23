@@ -8,7 +8,7 @@ use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{Cwd, EntityTarget};
 use vmux_git::worktree::CheckoutInfo;
 use vmux_layout::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
-use vmux_layout::worktree::{TabWorktreeActivation, TabWorktreeReady, WorktreeNameOps};
+use vmux_layout::worktree::{GeneratedTabName, TabWorktreeActivation, TabWorktreeReady};
 use vmux_session::{Session, SessionId};
 
 pub(super) use candidates::ExistingWorktreeCandidates;
@@ -150,11 +150,12 @@ impl AgentWorkspaceState<'_, '_> {
         project_dir: &Path,
         execution_dir: &Path,
     ) -> Result<(), String> {
-        let Ok(mut tab) = self.tabs.get_mut(tab_entity) else {
-            return Err("tab not found".to_string());
-        };
+        let mut tab = self
+            .tabs
+            .get_mut(tab_entity)
+            .map_err(|_| String::from("tab not found"))?;
         tab.startup_dir = Some(execution_dir.to_string_lossy().into_owned());
-        if WorktreeNameOps::is_generated(&tab.name)
+        if GeneratedTabName::from(tab.name.as_str()).0
             && let Some(name) = project_dir.file_name().and_then(|name| name.to_str())
             && !name.is_empty()
         {
@@ -164,10 +165,8 @@ impl AgentWorkspaceState<'_, '_> {
     }
 
     fn rebind_acp_workspace(&mut self, agent_entity: Entity, cwd: &Path) -> Option<ClientMessage> {
-        let (session_id, mut session_cwd) = self
-            .sessions
-            .get_mut(self.ancestor_session(agent_entity)?)
-            .ok()?;
+        let ancestor = self.ancestor_session(agent_entity)?;
+        let (session_id, mut session_cwd) = self.sessions.get_mut(ancestor).ok()?;
         session_cwd.0 = cwd.to_path_buf();
         Some(ClientMessage::RebindAcpWorkspace {
             sid: session_id.0.clone(),

@@ -183,10 +183,12 @@ fn prepare_keeps_a_deadline_before_navigation_starts() {
             .is_some_and(|transition| transition.deadline.is_some())
     );
 
-    crate::hosted_page::SurfaceHandoffMut(
-        &mut app.world_mut().get_mut::<SurfaceHandoff>(incoming).unwrap(),
-    )
-    .begin_navigation(1, Duration::ZERO);
+    {
+        let mut handoff = app.world_mut().get_mut::<SurfaceHandoff>(incoming).unwrap();
+        handoff.baseline_navigation_revision = 1;
+        handoff.navigation_started = true;
+        handoff.started_at = Duration::ZERO;
+    }
     app.update();
 
     assert!(

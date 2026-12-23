@@ -193,14 +193,15 @@ mod tests {
         let mut scenario = StatusScenario::new();
         scenario.query(2);
         assert!(scenario.replies().is_empty());
-        vmux_ecs::GenerationMut(
-            &mut scenario
+        {
+            let g = &mut scenario
                 .app
                 .world_mut()
                 .get_mut::<Generation<VaultNamespace>>(scenario.namespace)
-                .unwrap(),
-        )
-        .advance();
+                .unwrap();
+            g.value = g.value.saturating_add(1);
+            g.value
+        };
         scenario.publish();
         scenario.app.update();
         let replies = scenario.replies();

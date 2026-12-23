@@ -167,7 +167,7 @@ impl From<(&StorageRoot, &CheckoutInfo)> for StorageDirectory {
         let hash = format!("{digest:x}");
         Self(storage.0.join(format!(
             "{}-{}",
-            crate::worktree::WorktreeNameOps::sanitize(name),
+            crate::worktree::WorktreeName::sanitized(name).0,
             hash.get(..12).unwrap_or(&hash)
         )))
     }

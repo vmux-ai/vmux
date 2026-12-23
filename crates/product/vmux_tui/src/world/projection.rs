@@ -67,7 +67,7 @@ impl LayoutProjection<'_, '_> {
     pub(crate) fn layout_ui(&self) -> Option<LayoutUiState> {
         self.layouts
             .iter()
-            .find_map(|(_, state)| vmux_ecs::UiStateOps(state).current().cloned())
+            .find_map(|(_, state)| state.retained.as_ref().cloned())
     }
 
     pub(crate) fn layout_entity(&self) -> Option<Entity> {
@@ -117,7 +117,7 @@ impl LayoutProjection<'_, '_> {
 
     pub(crate) fn terminal_total_rows(&self, terminal: Entity) -> Option<u32> {
         let (_, ui, _, _, _, _) = self.terminals.get(terminal).ok()?;
-        Some(vmux_ecs::UiStateOps(ui?).current()?.viewport.total_rows)
+        Some(ui?.retained.as_ref()?.viewport.total_rows)
     }
 
     pub(crate) fn terminal_scroll_top(&self, terminal: Entity) -> Option<u32> {
@@ -133,14 +133,14 @@ impl LayoutProjection<'_, '_> {
             .get(terminal)
             .ok()
             .and_then(|(_, ui, _, _, _, _)| ui)
-            .and_then(|ui| vmux_ecs::UiStateOps(ui).current())
+            .and_then(|ui| ui.retained.as_ref())
             .is_some_and(|ui| ui.viewport.copy_mode)
     }
 
     pub(crate) fn terminal_palette(&self) -> Option<Palette> {
         let (terminal, _) = self.focused_terminal()?;
         let (_, ui, _, _, _, _) = self.terminals.get(terminal).ok()?;
-        let theme = vmux_ecs::UiStateOps(ui?).current()?.theme.as_ref()?;
+        let theme = ui?.retained.as_ref()?.theme.as_ref()?;
         let [bg, fg] = [theme.background, theme.foreground].map(|c| {
             let [r, g, b] = c.components();
             Rgb(r, g, b)
@@ -187,7 +187,7 @@ impl TerminalProcessLookup<'_, '_, '_> {
             .get(terminal)
             .ok()
             .and_then(|(_, ui, _, _, _, _)| ui)
-            .and_then(|ui| vmux_ecs::UiStateOps(ui).current())
+            .and_then(|ui| ui.retained.as_ref())
             .is_some_and(|ui| ui.viewport.copy_mode || ui.viewport.alt || ui.viewport.mouse)
     }
 }

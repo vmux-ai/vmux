@@ -480,10 +480,8 @@ fn loaded(
         if !heavy {
             let _ = crate::host::fold::FoldRegionsUpdated::from((&mut folds, &core.buffer.rope));
         }
-        core.viewport.fold_view = crate::host::fold::FoldView::from((
-            &folds,
-            crate::host::edit::buffer::TextBufferOps(&core.buffer).len_lines() as u32,
-        ));
+        core.viewport.fold_view =
+            crate::host::fold::FoldView::from((&folds, core.buffer.rope.len_lines().max(1) as u32));
         let editor_keymap: EditorKeymap = keymap.keymap();
         commands
             .entity(view)

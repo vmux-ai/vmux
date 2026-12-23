@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use semver::Version;
-use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_job::Job;
 
 use crate::fs_jobs::{ReadDir, ReadSymlinkMetadata};
@@ -22,11 +22,11 @@ fn handle_bump_version(
     mut commands: Commands,
 ) {
     for (entity, invocation) in &requests {
-        if !CliInvocationOps(invocation).is("dx.checks.bump-version") {
+        if !(invocation.command == "dx.checks.bump-version") {
             continue;
         }
-        let root = CliInvocationOps(invocation)
-            .value_os("root")
+        let root = vmux_ecs::cli::CliArgOsValue::from((invocation, "root"))
+            .0
             .map(PathBuf::from)
             .map_or_else(std::env::current_dir, Ok);
         let result = match root {
@@ -128,11 +128,10 @@ impl VersionBumpPlan {
     }
 
     pub fn execute_invocation(invocation: &CliInvocation, root: &Path) -> Result<()> {
-        let ops = CliInvocationOps(invocation);
-        let version = ops
-            .value("version")
+        let version = vmux_ecs::cli::CliArgValue::from((invocation, "version"))
+            .0
             .ok_or("Missing version; usage: vmux dx bump-version <semver> [--dry-run]")?;
-        let dry_run = ops.flag("dry-run");
+        let dry_run = vmux_ecs::cli::CliFlag::from((invocation, "dry-run")).0;
         let plan = Self::build(root, version)?;
         if plan.edits.is_empty() {
             println!("Workspace already at version {}.", plan.to);

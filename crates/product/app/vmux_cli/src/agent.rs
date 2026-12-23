@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use tokio::sync::oneshot;
 use vmux_api::protocol::{AgentCommandResult, AgentImage, AgentQueryResult};
 use vmux_ecs::ProcessAnchor;
-use vmux_ecs::cli::{CliResult, CliWake, CliWakeOps};
+use vmux_ecs::cli::{CliResult, CliWake};
 use vmux_mcp::protocol::McpExecution;
 use vmux_tool::{
     CliEnvAnchor, CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CliToolSet,
@@ -197,7 +197,7 @@ fn start_commands(
             .map_err(|_| "vmux_service timed out waiting for command response".to_string())
             .and_then(|result| result.and_then(CliOutcome::try_from));
             let _ = sender.send(outcome);
-            CliWakeOps(&wake).wake();
+            wake.0.unpark();
         }));
         responder
             .commands
@@ -242,7 +242,7 @@ fn start_queries(
                         result.and_then(|response| CliOutcome::try_from((response, out_path)))
                     });
             let _ = sender.send(outcome);
-            CliWakeOps(&wake).wake();
+            wake.0.unpark();
         }));
         responder
             .commands
@@ -305,7 +305,7 @@ fn start_executions(
                 Err(error) => Err(error),
             };
             let _ = sender.send(outcome);
-            CliWakeOps(&wake).wake();
+            wake.0.unpark();
         }));
         responder
             .commands

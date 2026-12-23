@@ -4,7 +4,7 @@ use std::marker::PhantomData;
 use bevy_app::{App, Last, Plugin, PostUpdate};
 use bevy_ecs::prelude::{Changed, Entity, IntoScheduleConfigs, On, Query, ResMut, Resource};
 use vmux_api::UiState as UiStateContract;
-use vmux_ecs::{UiState, UiStateEmitSet, UiStateFlushSet, UiStateOps, UiStateWrite};
+use vmux_ecs::{UiState, UiStateEmitSet, UiStateFlushSet, UiStateWrite};
 
 #[vmux_ecs::phantom_default]
 pub struct UiStateRecorderPlugin<S: UiStateContract>(PhantomData<fn() -> S>);
@@ -55,10 +55,8 @@ fn record<S: UiStateContract>(
     mut recorded: ResMut<RecordedUiState<S>>,
 ) {
     let event = trigger.event();
-    let page = vmux_ecs::UiStateWriteOps(event).webview();
-    recorded
-        .writes
-        .push((page, vmux_ecs::UiStateWriteOps(event).update().clone()));
+    let page = event.webview;
+    recorded.writes.push((page, event.update.clone()));
     *recorded.recorded_from_write.entry(page).or_default() += 1;
 }
 
@@ -67,7 +65,7 @@ fn capture_state_updates<S: UiStateContract>(
     mut recorded: ResMut<RecordedUiState<S>>,
 ) {
     for (page, state) in &states {
-        let pending = UiStateOps(state).pending_updates();
+        let pending = state.updates.as_slice();
         if pending.is_empty() {
             continue;
         }

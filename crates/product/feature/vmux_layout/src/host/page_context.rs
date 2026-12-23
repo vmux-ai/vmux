@@ -138,9 +138,9 @@ impl Context<'_, '_> {
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct PendingWorkspaceSelection {
-    project_dir: String,
-    branch: String,
-    revision: u64,
+    pub project_dir: String,
+    pub branch: String,
+    pub revision: u64,
 }
 
 impl PendingWorkspaceSelection {
@@ -153,31 +153,11 @@ impl PendingWorkspaceSelection {
     }
 }
 
-pub struct PendingWorkspaceSelectionOps<'a>(pub &'a PendingWorkspaceSelection);
-
-impl<'a> PendingWorkspaceSelectionOps<'a> {
-    pub fn branch(&self) -> &'a str {
-        &self.0.branch
-    }
-
-    pub fn project_dir(&self) -> &'a str {
-        &self.0.project_dir
-    }
-
-    pub fn matches_project_dir(&self, project_dir: &str) -> bool {
-        self.0.project_dir == ProjectDirPath(project_dir).normalize()
-    }
-
-    pub fn revision(&self) -> u64 {
-        self.0.revision
-    }
-}
-
 #[derive(Clone, Copy)]
-struct ProjectDirPath<'a>(&'a str);
+pub struct ProjectDirPath<'a>(pub &'a str);
 
 impl ProjectDirPath<'_> {
-    fn normalize(self) -> String {
+    pub fn normalize(self) -> String {
         let project_dir = self.0.trim();
         if project_dir.is_empty() {
             return String::new();
@@ -296,9 +276,7 @@ fn selection_changed(
         return;
     };
     for (operation, target, revision, io, checkout) in &operations {
-        if target.entity() != changed.entity
-            || revision.0 == PendingWorkspaceSelectionOps(current).revision()
-        {
+        if target.entity() != changed.entity || revision.0 == current.revision {
             continue;
         }
         if let Some(checkout) = checkout {

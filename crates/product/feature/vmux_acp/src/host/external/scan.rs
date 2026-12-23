@@ -135,7 +135,7 @@ fn scan(
         };
         let started_at = Instant::now();
         let Some(task) = workers.spawn(
-            vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
+            wake.as_deref().map(|wake: &JobWake| wake.0.clone()),
             move || reader.read(),
         ) else {
             continue;

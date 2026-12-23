@@ -89,7 +89,7 @@ impl RuntimeActivation<'_, '_> {
         let Some(paths) = SourcePaths::current() else {
             return;
         };
-        let wake = vmux_ecs::JobWakeOps::optional_waker(self.wake.as_deref());
+        let wake = self.wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let events = SourceWatchEvents::start(wake);
         let mut conversation_watch = ConversationWatch::start(events.sender.clone());
         conversation_watch.set_paths(conversation_paths);

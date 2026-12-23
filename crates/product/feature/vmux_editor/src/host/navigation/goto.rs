@@ -314,11 +314,8 @@ fn apply_pending(
             &mut viewport,
         );
         if let Some(end) = pending.select_end_col {
-            let line = (pending.line as usize).min(
-                crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
-                    .len_lines()
-                    .saturating_sub(1),
-            );
+            let line = (pending.line as usize)
+                .min(edit.core.buffer.rope.len_lines().max(1).saturating_sub(1));
             let line_text = edit
                 .core
                 .buffer
@@ -330,10 +327,16 @@ fn apply_pending(
             let line_text = LspLine::new(line_text);
             let start = line_text.char_col(pending.utf16_col) as usize;
             let end = line_text.char_col(end) as usize;
-            let anchor = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
-                .coords_to_char(line, start);
-            let head = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
-                .coords_to_char(line, end);
+            let anchor = crate::host::edit::buffer::BufferOffset::from((
+                &edit.core.buffer,
+                crate::host::edit::buffer::BufferCoords(line, start),
+            ))
+            .0;
+            let head = crate::host::edit::buffer::BufferOffset::from((
+                &edit.core.buffer,
+                crate::host::edit::buffer::BufferCoords(line, end),
+            ))
+            .0;
             edit.core.carets.selections = vec![Selection { anchor, head }];
         }
         actions.commands.trigger(ViewportRenderRequest::new(entity));

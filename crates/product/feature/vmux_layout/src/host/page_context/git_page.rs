@@ -90,7 +90,7 @@ fn bootstrap(
             continue;
         };
         let current = state
-            .and_then(|state| vmux_ecs::UiStateOps(state).current())
+            .and_then(|state| state.retained.as_ref())
             .and_then(|state| state.context.as_ref());
         if current.is_some_and(|current| {
             current.working_directory == expected.working_directory

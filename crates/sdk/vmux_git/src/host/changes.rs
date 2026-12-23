@@ -43,7 +43,8 @@ impl MutationAuthority<'_, '_> {
                 .as_ref()
                 .map(|repository| PathBuf::from(&repository.repo_root));
         }
-        super::status::FileGitOps(self.files.get(entity).ok()?).repo_root()
+        let file = self.files.get(entity).ok()?;
+        (!file.state.repo_root.is_empty()).then(|| PathBuf::from(&file.state.repo_root))
     }
 
     fn page(&self, entity: Entity) -> Option<(&super::state::GitState, &GitPageControllerState)> {
@@ -93,7 +94,7 @@ impl MutationAuthority<'_, '_> {
         let requested = RequestPath::new(display, bytes).resolve(&root);
         let path = RepoEntryPath(&root).resolve(&requested)?;
         if let Ok(file) = self.files.get(entity) {
-            let file_path = RepoEntryPath(&root).resolve(super::status::FileGitOps(file).path())?;
+            let file_path = RepoEntryPath(&root).resolve(Path::new(&file.state.path))?;
             return (file_path == path).then_some((root, path));
         }
         let (state, controller) = self.pages.get(entity).ok()?;

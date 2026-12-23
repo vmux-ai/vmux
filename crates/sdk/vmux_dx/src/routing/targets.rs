@@ -106,8 +106,7 @@ fn plan_provider(
 
 fn prepare_build(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
-        let fresh_build =
-            vmux_ecs::cli::CliInvocationOps(invocation).is("dx.build") && tail.0.is_none();
+        let fresh_build = (invocation.command == "dx.build") && tail.0.is_none();
         if !(dispatch.is_none() && (fresh_build || auto_build)) {
             continue;
         }
@@ -136,11 +135,11 @@ fn plan_desktop_dev(
     mut plans: DesktopBundlePlans,
 ) {
     for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
-        let profile = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("build-profile")
+        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+            .0
             .unwrap_or("dev");
-        let platform = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("platform")
+        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+            .0
             .unwrap_or("desktop");
         let mut forwarded = invocation
             .arguments
@@ -148,13 +147,13 @@ fn plan_desktop_dev(
             .cloned()
             .unwrap_or_default();
         if !(dispatch.is_none()
-            && (vmux_ecs::cli::CliInvocationOps(invocation).is("dx.build") || auto_build)
+            && ((invocation.command == "dx.build") || auto_build)
             && (platform == "desktop" && profile == "dev"))
         {
             continue;
         }
         let config = configs.get(entity).cloned().unwrap_or_default();
-        if !crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle() {
+        if !config.targets.uses_macos_app_bundle() {
             plans.plans.step(
                 entity,
                 &mut tail,
@@ -170,9 +169,7 @@ fn plan_desktop_dev(
             let mut args = vec![
                 "build".into(),
                 "-p".into(),
-                crate::project_config::DxProjectConfigOps(&config)
-                    .desktop_package()
-                    .into(),
+                config.targets.desktop_package(&config.project.name).into(),
             ];
             if let Some(bin) = config
                 .targets
@@ -182,8 +179,7 @@ fn plan_desktop_dev(
             {
                 args.extend(["--bin".into(), bin.into()]);
             }
-            if let Some(features) = vmux_ecs::cli::CliInvocationOps(invocation).value_os("features")
-            {
+            if let Some(features) = vmux_ecs::cli::CliArgOsValue::from((invocation, "features")).0 {
                 args.extend(["--features".into(), features.to_owned()]);
             }
             args.append(&mut forwarded);
@@ -211,20 +207,20 @@ fn plan_desktop_package(
     mut plans: Plans,
 ) {
     for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
-        let profile = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("build-profile")
+        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+            .0
             .unwrap_or("dev");
-        let platform = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("platform")
+        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+            .0
             .unwrap_or("desktop");
         if !(dispatch.is_none()
-            && (vmux_ecs::cli::CliInvocationOps(invocation).is("dx.build") || auto_build)
+            && ((invocation.command == "dx.build") || auto_build)
             && (platform == "desktop" && profile != "dev"))
         {
             continue;
         }
         let config = configs.get(entity).cloned().unwrap_or_default();
-        if !crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle() {
+        if !config.targets.uses_macos_app_bundle() {
             plans.step(
                 entity,
                 &mut tail,
@@ -238,12 +234,9 @@ fn plan_desktop_package(
                 OsString::from("build"),
                 "--release".into(),
                 "-p".into(),
-                crate::project_config::DxProjectConfigOps(&config)
-                    .desktop_package()
-                    .into(),
+                config.targets.desktop_package(&config.project.name).into(),
             ];
-            if let Some(features) = vmux_ecs::cli::CliInvocationOps(invocation).value_os("features")
-            {
+            if let Some(features) = vmux_ecs::cli::CliArgOsValue::from((invocation, "features")).0 {
                 args.extend(["--features".into(), features.to_owned()]);
             }
             plans.request(
@@ -288,14 +281,14 @@ fn plan_desktop_package(
 
 fn plan_mobile_release(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
-        let profile = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("build-profile")
+        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+            .0
             .unwrap_or("dev");
-        let platform = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("platform")
+        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+            .0
             .unwrap_or("desktop");
         if !(dispatch.is_none()
-            && (vmux_ecs::cli::CliInvocationOps(invocation).is("dx.build") || auto_build)
+            && ((invocation.command == "dx.build") || auto_build)
             && (platform == "ios" && profile == "release"))
         {
             continue;
@@ -322,11 +315,11 @@ fn plan_mobile_release(mut operations: Planning, mut plans: Plans) {
 
 fn plan_mobile(mut operations: Planning, configs: Query<&DxProjectConfig>, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
-        let profile = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("build-profile")
+        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+            .0
             .unwrap_or("dev");
-        let platform = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("platform")
+        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+            .0
             .unwrap_or("desktop");
         let mut forwarded = invocation
             .arguments
@@ -334,7 +327,7 @@ fn plan_mobile(mut operations: Planning, configs: Query<&DxProjectConfig>, mut p
             .cloned()
             .unwrap_or_default();
         if !(dispatch.is_none()
-            && (vmux_ecs::cli::CliInvocationOps(invocation).is("dx.build") || auto_build)
+            && ((invocation.command == "dx.build") || auto_build)
             && ((platform == "ios" && profile != "release") || platform == "android"))
         {
             continue;
@@ -394,11 +387,11 @@ fn plan_mobile(mut operations: Planning, configs: Query<&DxProjectConfig>, mut p
 
 fn plan_web(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
-        let profile = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("build-profile")
+        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+            .0
             .unwrap_or("dev");
-        let platform = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("platform")
+        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+            .0
             .unwrap_or("desktop");
         let mut forwarded = invocation
             .arguments
@@ -406,7 +399,7 @@ fn plan_web(mut operations: Planning, mut plans: Plans) {
             .cloned()
             .unwrap_or_default();
         if !(dispatch.is_none()
-            && (vmux_ecs::cli::CliInvocationOps(invocation).is("dx.build") || auto_build)
+            && ((invocation.command == "dx.build") || auto_build)
             && (platform == "web"))
         {
             continue;
@@ -448,11 +441,11 @@ fn plan_web(mut operations: Planning, mut plans: Plans) {
 
 fn refuse_build(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, auto_build, _tail) in &mut operations {
-        let platform = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("platform")
+        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+            .0
             .unwrap_or("desktop");
         if !(dispatch.is_none()
-            && (vmux_ecs::cli::CliInvocationOps(invocation).is("dx.build") || auto_build)
+            && ((invocation.command == "dx.build") || auto_build)
             && (!matches!(platform, "desktop" | "ios" | "android" | "web")))
         {
             continue;
@@ -468,15 +461,13 @@ fn refuse_build(mut operations: Planning, mut plans: Plans) {
 
 fn finish_build_plan(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
-        let profile = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("build-profile")
+        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+            .0
             .unwrap_or("dev");
-        let platform = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("platform")
+        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+            .0
             .unwrap_or("desktop");
-        if !(dispatch.is_none()
-            && (vmux_ecs::cli::CliInvocationOps(invocation).is("dx.build") || auto_build))
-        {
+        if !(dispatch.is_none() && ((invocation.command == "dx.build") || auto_build)) {
             continue;
         }
         plans.step(

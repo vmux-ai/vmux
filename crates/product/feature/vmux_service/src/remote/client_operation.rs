@@ -155,7 +155,12 @@ fn claim_client_operations(
                 let (entity, _, _) = claimed.swap_remove(oldest);
                 commands.entity(entity).despawn();
             }
-            let order = vmux_ecs::SequenceCounterMut(&mut counter).next();
+            let order = {
+                let c = &mut counter;
+                let value = c.next;
+                c.next = c.next.saturating_add(1);
+                value
+            };
             let entity = commands
                 .spawn((
                     Name::new(format!("client operation {}", request.id.as_str())),

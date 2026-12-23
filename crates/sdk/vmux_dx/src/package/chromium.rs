@@ -414,8 +414,10 @@ impl TryFrom<(&Framework, &Checkout, &Settings, &Bundle)> for FrameworkBundleCal
         (framework, checkout, settings, bundle): (&Framework, &Checkout, &Settings, &Bundle),
     ) -> crate::Result<Self> {
         let project = crate::project_config::DxProjectConfig::load(&checkout.root)?;
-        let cef = crate::project_config::DxProjectConfigOps(&project)
-            .cef()
+        let cef = project
+            .packaging
+            .as_ref()
+            .and_then(|pkg| pkg.cef.as_ref())
             .ok_or("Missing [packaging.cef] in vmux.toml")?;
         let tool = settings
             .0
@@ -433,14 +435,12 @@ impl TryFrom<(&Framework, &Checkout, &Settings, &Bundle)> for FrameworkBundleCal
             "--bundle-id-base".into(),
             bundle_id,
             "--bin-name".into(),
-            crate::project_config::DxProjectConfigOps(&project)
-                .desktop_bin()
-                .into(),
+            project.targets.desktop_bin(&project.project.name).into(),
             "--cef-framework".into(),
             framework.0.clone().into_os_string(),
             "--helper-bin".into(),
-            crate::repository::CheckoutOps(checkout)
-                .directory("release")
+            crate::repository::CheckoutDirectory::from((checkout, "release"))
+                .0
                 .join(&cef.helper_bin)
                 .into_os_string(),
             "--no-sign".into(),

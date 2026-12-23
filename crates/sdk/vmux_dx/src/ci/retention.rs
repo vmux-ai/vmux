@@ -94,7 +94,7 @@ struct PrintSlot;
 
 fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.cache-prune") {
+        if !(invocation.command == "dx.ci.cache-prune") {
             continue;
         }
         let apply = match Arguments::values(invocation) {
@@ -143,7 +143,8 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
             io.request(
                 entity,
                 &mut sequence,
-                crate::ci::ContextOps(context).process(
+                crate::ci::io::process::Capture::process(
+                    &context.root,
                     &settings.0,
                     "gh",
                     &["api", &format!("repos/{repository}/pulls/{number}")],
@@ -275,7 +276,12 @@ fn collect(
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(context).process(&settings.0, "gh", &["api", &endpoint]),
+            crate::ci::io::process::Capture::process(
+                &context.root,
+                &settings.0,
+                "gh",
+                &["api", &endpoint],
+            ),
             ListSlot,
         );
     }
@@ -356,7 +362,8 @@ fn delete(
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(context).process(
+            crate::ci::io::process::Capture::process(
+                &context.root,
                 &settings.0,
                 "gh",
                 &[

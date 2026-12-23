@@ -9,9 +9,8 @@ use bevy_ecs::prelude::*;
 use vmux_git::event::DiffKind;
 use vmux_git::worktree::CheckoutInfo;
 use vmux_git::{
-    GitHostPlugin, GitRepository, RepoInfoCache, RepoInfoCacheMut, RepositoryDiffExt,
-    RepositoryExt, RepositoryProvisionCompleted, RepositoryProvisionOperation,
-    RepositoryProvisionRequest,
+    GitHostPlugin, GitRepository, RepoInfoCache, RepositoryDiffExt, RepositoryExt,
+    RepositoryProvisionCompleted, RepositoryProvisionOperation, RepositoryProvisionRequest,
 };
 
 #[derive(Resource, Default)]
@@ -110,7 +109,7 @@ fn headless_git_host_provisions_watches_and_diffs_without_ui() {
         app.update();
         let mut query = app.world_mut().query::<&mut RepoInfoCache>();
         let mut cache = query.single_mut(app.world_mut()).expect("repo info cache");
-        if let Some(info) = RepoInfoCacheMut(&mut cache).observe(observer, &repo_dir) {
+        if let Some(info) = cache.store.observe(observer, &repo_dir) {
             assert_eq!(info.branch, "main");
             break;
         }

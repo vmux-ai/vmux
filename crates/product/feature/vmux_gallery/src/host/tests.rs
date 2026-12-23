@@ -166,15 +166,13 @@ fn every_gallery_link_is_claimed_by_the_registered_host() {
         assert!(
             registered
                 .iter(app.world())
-                .any(|page| vmux_ecs::page::HostedPageOps(page).answers_for(&url)),
+                .any(|page| vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches(&url)),
             "unregistered gallery link: {url}",
         );
     }
-    assert!(
-        !registered
-            .iter(app.world())
-            .any(|page| vmux_ecs::page::HostedPageOps(page).answers_for("vmux://uis/favicon")),
-    );
+    assert!(!registered.iter(app.world()).any(|page| {
+        vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches("vmux://uis/favicon")
+    }),);
 }
 
 #[test]

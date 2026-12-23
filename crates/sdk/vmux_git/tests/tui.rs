@@ -51,13 +51,11 @@ fn init_repo() -> tempfile::TempDir {
 
 fn grid_text(app: &mut App) -> String {
     let world = app.world_mut();
-    vmux_tui_dom::CellGridOps(
-        world
-            .query_filtered::<&CellGrid, With<TuiSession>>()
-            .single(world)
-            .expect("tui session grid"),
-    )
-    .plain_text()
+    let grid = world
+        .query_filtered::<&CellGrid, With<TuiSession>>()
+        .single(world)
+        .expect("tui session grid");
+    vmux_tui_dom::GridLayout::for_grid(grid).plain_text(grid)
 }
 
 fn wait_for_text(app: &mut App, needle: &str) -> String {

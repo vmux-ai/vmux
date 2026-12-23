@@ -44,22 +44,6 @@ impl Default for SideSheetSectionsExpanded {
     }
 }
 
-pub struct SideSheetSectionsExpandedMut<'a>(pub &'a mut SideSheetSectionsExpanded);
-
-impl SideSheetSectionsExpandedMut<'_> {
-    pub fn set(&mut self, section: &str, expanded: bool) -> bool {
-        let value = match section {
-            "projects" => &mut self.0.projects,
-            "bookmarks" => &mut self.0.bookmarks,
-            "knowledge" => &mut self.0.knowledge,
-            "tools" => &mut self.0.tools,
-            _ => return false,
-        };
-        *value = expanded;
-        true
-    }
-}
-
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct SideSheetSections<'w, 's> {
     hierarchy: super::space::SpaceHierarchy<'w, 's>,

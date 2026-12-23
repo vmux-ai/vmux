@@ -89,13 +89,13 @@ fn update(
 fn receive_branches(trigger: On<UiStateWrite<CommandBarUiState>>, mut commands: Commands) {
     let Some(response) =
         <CommandBarUiStatePatch as vmux_api::UiStatePatch<StartProjectBranches>>::payload(
-            vmux_ecs::UiStateWriteOps(trigger.event()).update(),
+            &trigger.event().update,
         )
     else {
         return;
     };
     commands.trigger(BranchesReceived {
-        page: vmux_ecs::UiStateWriteOps(trigger.event()).webview(),
+        page: trigger.event().webview,
         response: response.clone(),
     });
 }

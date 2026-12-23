@@ -47,7 +47,9 @@ fn record_file_view_visit(
 ) {
     for (entity, metadata, viewport, history) in &views {
         if metadata.url.is_empty()
-            || vmux_ecs::page::HostHistoryOps(history).showing(&metadata.url, viewport.top_row)
+            || history.entries.get(history.cursor).is_some_and(|entry| {
+                entry.url == metadata.url && entry.top_line == viewport.top_row
+            })
         {
             continue;
         }
@@ -167,16 +169,16 @@ mod tests {
         let mut editor = Editor::opened("a.rs");
         editor.open("b.rs");
         editor.open("c.rs");
-        assert!(vmux_ecs::page::HostHistoryOps(editor.history()).can_go_back());
-        assert!(!vmux_ecs::page::HostHistoryOps(editor.history()).can_go_forward());
+        assert!((editor.history().cursor > 0));
+        assert!(!(editor.history().cursor + 1 < editor.history().entries.len()));
 
         editor.step(HostHistoryDelta::Back);
         assert_eq!(editor.showing(), "b.rs");
-        assert!(vmux_ecs::page::HostHistoryOps(editor.history()).can_go_forward());
+        assert!((editor.history().cursor + 1 < editor.history().entries.len()));
 
         editor.step(HostHistoryDelta::Back);
         assert_eq!(editor.showing(), "a.rs");
-        assert!(!vmux_ecs::page::HostHistoryOps(editor.history()).can_go_back());
+        assert!(!(editor.history().cursor > 0));
 
         editor.step(HostHistoryDelta::Forward);
         assert_eq!(editor.showing(), "b.rs");
@@ -192,7 +194,7 @@ mod tests {
 
         editor.open("d.rs");
 
-        assert!(!vmux_ecs::page::HostHistoryOps(editor.history()).can_go_forward());
+        assert!(!(editor.history().cursor + 1 < editor.history().entries.len()));
         editor.step(HostHistoryDelta::Back);
         assert_eq!(editor.showing(), "a.rs");
         editor.step(HostHistoryDelta::Forward);

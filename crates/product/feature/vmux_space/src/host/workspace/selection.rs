@@ -194,7 +194,7 @@ impl AgentWorkspacePicker<'_, '_> {
             FolderPickResult(Some(path)),
         ));
         if let Some(wake) = self.wake.as_deref() {
-            vmux_ecs::JobWakeOps(wake).wake();
+            wake.0.wake_by_ref();
         }
     }
 

@@ -80,7 +80,7 @@ struct RecordTreeSlot;
 struct RecordWriteSlot;
 fn record_start(mut requests: RecordStartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.checks-record") {
+        if !(invocation.command == "dx.ci.checks-record") {
             continue;
         }
         let name = match Arguments::text(&settings.0, "VMUX_CHECK_NAME") {
@@ -126,7 +126,11 @@ fn record_start(mut requests: RecordStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            crate::ci::ContextOps(context).git(&settings.0, &["rev-parse", "HEAD^{tree}"]),
+            crate::ci::io::process::Capture::git(
+                &context.root,
+                &settings.0,
+                &["rev-parse", "HEAD^{tree}"],
+            ),
             RecordTreeSlot,
         );
         io.commands.entity(entity).insert(Record {
@@ -162,7 +166,7 @@ fn record_write(mut requests: RecordWriteRequests<'_, '_>, mut io: Io, results: 
             entity,
             &mut sequence,
             Publish {
-                location: crate::ci::ContextOps(context).location("ci-check-inputs.json"),
+                location: crate::ci::io::fs::Location::new(&context.root, "ci-check-inputs.json"),
                 bytes: serde_json::to_vec(&value).unwrap(),
                 executable: false,
             },
@@ -180,7 +184,7 @@ fn record_finish(requests: RecordFinishRequests<'_, '_>, mut io: Io, results: Re
 }
 fn gate(requests: GateRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, settings) in &requests {
-        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.checks-gate") {
+        if !(invocation.command == "dx.ci.checks-gate") {
             continue;
         }
         let results = match Arguments::text(&settings.0, "VMUX_CI_RESULTS").and_then(|value| {

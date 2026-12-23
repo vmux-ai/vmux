@@ -1,6 +1,5 @@
 use std::io;
 use std::path::PathBuf;
-use vmux_ecs::cli::CliInvocationOps;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -37,8 +36,8 @@ fn request(
         ) {
             continue;
         }
-        let ops = CliInvocationOps(invocation);
-        let directory = ops.value("data").map_or_else(
+        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
+        let directory = value("data").map_or_else(
             || {
                 vmux_profile::ProfilePaths::current()
                     .shared_data()
@@ -54,13 +53,13 @@ fn request(
             } else {
                 Settings::new(directory, std::env::current_dir()?)
             };
-            if let Some(shared) = ops.value("shared") {
+            if let Some(shared) = value("shared") {
                 settings.shared_directory = PathBuf::from(shared);
             }
-            if let Some(cpus) = ops.value("cpus") {
+            if let Some(cpus) = value("cpus") {
                 settings.cpus = cpus.parse().map_err(io::Error::other)?;
             }
-            if let Some(memory) = ops.value("memory") {
+            if let Some(memory) = value("memory") {
                 settings.memory_mib = memory.parse().map_err(io::Error::other)?;
             }
             Ok(settings)

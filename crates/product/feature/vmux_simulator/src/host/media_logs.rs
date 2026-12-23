@@ -117,7 +117,7 @@ fn on_toggle_logs(
     };
     let udid = device.udid.clone();
     let task_udid = udid.clone();
-    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
     commands.entity(entity).insert(PendingLogsUiTask {
         udid,
         task: IoTaskPool::get().spawn(async move {
@@ -168,7 +168,7 @@ fn on_logs_refresh(
     let udid = device.udid.clone();
     let task_udid = udid.clone();
     let filter = state.filter.clone();
-    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
     commands.entity(entity).insert(PendingLogsUiTask {
         udid,
         task: IoTaskPool::get().spawn(async move {

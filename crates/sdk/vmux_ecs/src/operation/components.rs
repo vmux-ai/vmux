@@ -221,7 +221,7 @@ impl OperationTargetRevisionOps {
 #[derive(Component, Clone, Debug, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 #[type_path = "vmux_ecs"]
-pub struct OperationError(String);
+pub struct OperationError(pub String);
 
 impl OperationError {
     pub fn new(value: impl Into<String>) -> Result<Self, String> {
@@ -239,15 +239,6 @@ impl OperationError {
             error
         };
         Self(message.to_string())
-    }
-}
-
-#[derive(Clone, Copy)]
-pub struct OperationErrorOps<'a>(pub &'a OperationError);
-
-impl<'a> OperationErrorOps<'a> {
-    pub fn message(self) -> &'a str {
-        &self.0.0
     }
 }
 

@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use vmux_input::{PointerCapture, PointerCaptureMut, PointerStateMut, WindowGesture};
+use vmux_input::{PointerCapture, PointerTransition, WindowGesture};
 
 use super::{
     WindowEffect, WindowGestureFinished, WindowInput, WindowInputKind, WindowInputPhase,
@@ -40,12 +40,12 @@ fn gestures(
         if pointer.cancelled && !matches!(input.kind, WindowInputKind::Cancel) {
             continue;
         }
-        let mut capture = PointerCaptureMut(&mut capture);
+        let token = (input.token != 0).then_some(input.token);
         match input.kind {
             WindowInputKind::Cancel => {
                 window_gestures.cancel(input.window);
                 native_drag.0 = None;
-                capture.clear();
+                capture.claim.clear();
                 gesture.live_resize = false;
             }
             WindowInputKind::LiveResizeStart => gesture.live_resize = true,
@@ -59,8 +59,8 @@ fn gestures(
                     input.minimum,
                     input.fullscreen,
                 ) {
-                    capture.claim(input.window, MouseButton::Left);
-                    capture.consume(input.token);
+                    capture.claim.claim(input.window, MouseButton::Left);
+                    capture.consumed.extend(token);
                     gesture.live_resize = true;
                     continue;
                 }
@@ -81,8 +81,8 @@ fn gestures(
                 let kind = WindowTitlebarGesture::resolve(count, input.preference.as_deref());
                 let frame = (kind == WindowTitlebarGesture::Zoom)
                     .then(|| window_gestures.toggle_zoom(input.window, input.frame, input.screen));
-                capture.claim(input.window, MouseButton::Left);
-                capture.consume(input.token);
+                capture.claim.claim(input.window, MouseButton::Left);
+                capture.consumed.extend(token);
                 if kind == WindowTitlebarGesture::Drag {
                     native_drag.0 = Some(input.token);
                 }
@@ -104,7 +104,7 @@ fn gestures(
                     input.cursor.y as f64,
                     up,
                 ) {
-                    capture.consume(input.token);
+                    capture.consumed.extend(token);
                     effects.write(WindowEffect {
                         window: input.window,
                         token: input.token,
@@ -112,13 +112,13 @@ fn gestures(
                         frame: Some(frame),
                     });
                     if up {
-                        capture.release(MouseButton::Left);
+                        capture.claim.release(MouseButton::Left);
                         gesture.live_resize = false;
                     }
-                } else if capture.owner() == Some(input.window) {
-                    capture.consume(input.token);
+                } else if capture.claim.owner == Some(input.window) {
+                    capture.consumed.extend(token);
                     if up {
-                        capture.release(MouseButton::Left);
+                        capture.claim.release(MouseButton::Left);
                     }
                 }
             }
@@ -142,10 +142,12 @@ fn finish(
         if native_drag.0 != Some(event.token) {
             continue;
         }
-        PointerCaptureMut(&mut capture).release(MouseButton::Left);
+        capture.claim.release(MouseButton::Left);
         native_drag.0 = None;
         let mut input = vmux_input::PointerInput::buttons(event.window, event.buttons);
         input.native_token = event.token;
-        updated.write(PointerStateMut(&mut pointer).update(input));
+        let transition = PointerTransition::from((*pointer, input));
+        *pointer = transition.state;
+        updated.write(transition.updated);
     }
 }

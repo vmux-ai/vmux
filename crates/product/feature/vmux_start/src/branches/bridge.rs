@@ -122,19 +122,22 @@ impl<T: Component> GitBridge<T> {
             waker: None,
         }));
         let signal = BridgeSignal(Arc::clone(&state));
-        let task = vmux_git::GitRuntimeOps(runtime).spawn_background(None, move || {
-            let outcome = run();
-            let waker = if let Ok(mut state) = signal.0.lock() {
-                state.result = Some(outcome);
-                state.finished = true;
-                state.waker.take()
-            } else {
-                None
-            };
-            if let Some(waker) = waker {
-                waker.wake();
-            }
-        })?;
+        let task = runtime
+            .background
+            .try_spawn(None, move || {
+                let outcome = run();
+                let waker = if let Ok(mut state) = signal.0.lock() {
+                    state.result = Some(outcome);
+                    state.finished = true;
+                    state.waker.take()
+                } else {
+                    None
+                };
+                if let Some(waker) = waker {
+                    waker.wake();
+                }
+            })
+            .ok()?;
         let handle = Arc::new(Mutex::new(task));
         let bridge = Self {
             state,

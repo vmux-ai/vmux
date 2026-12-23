@@ -132,7 +132,12 @@ impl PendingEventDispatch<'_, '_> {
             }
             return;
         }
-        let sequence = vmux_ecs::SequenceCounterMut(&mut self.sequence).next();
+        let sequence = {
+            let c = &mut self.sequence;
+            let value = c.next;
+            c.next = c.next.saturating_add(1);
+            value
+        };
         let event = ApiEvent {
             sequence,
             namespace: namespace.into(),

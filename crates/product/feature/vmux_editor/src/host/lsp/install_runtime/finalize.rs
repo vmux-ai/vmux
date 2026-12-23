@@ -166,8 +166,8 @@ fn activated(
         if failed {
             if let Some(error) = error {
                 commands.entity(entity).insert((
-                    Outcome(Err(vmux_ecs::OperationErrorOps(error).message().into())),
-                    Completed(Err(vmux_ecs::OperationErrorOps(error).message().into())),
+                    Outcome(Err(error.0.as_str().into())),
+                    Completed(Err(error.0.as_str().into())),
                     OperationState::Failed,
                 ));
             }

@@ -5,7 +5,6 @@ use vmux_ecs::event::{FileConfigEvent, FileErrorEvent, FileViewMode, FileViewMod
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use crate::event::DocumentConfigInput;
-use crate::host::edit::buffer::TextBufferOps;
 use crate::host::editor::{EditReadOnly, Editor, FileDocumentRevision, FileView};
 use crate::host::status::{FileInitialMetaSent, SharedFileViewMode};
 
@@ -55,7 +54,7 @@ fn on_edit(
     let Some(format) = ConfigPath(&edit.core.buffer.path).format() else {
         return;
     };
-    let text = TextBufferOps(edit.core.buffer).text();
+    let text = edit.core.buffer.rope.to_string();
     let (header, mut node) = match ConfigFormatCodec(format).parse(&text) {
         Ok(parsed) => parsed,
         Err(message) => {
@@ -132,7 +131,7 @@ fn invalidate_on_buffer_change(
         if ConfigPath(&file.path).format().is_none() {
             continue;
         }
-        let text = TextBufferOps(edit.core.buffer).text();
+        let text = edit.core.buffer.rope.to_string();
         let hash = TextDigest(&text).hash();
         match fp {
             Some(mut current) => {
@@ -166,7 +165,7 @@ fn send(
         if !browsers.can_emit_to(&entity) {
             continue;
         }
-        let text = TextBufferOps(edit.core.buffer).text();
+        let text = edit.core.buffer.rope.to_string();
         let hash = TextDigest(&text).hash();
         let event = match ConfigFormatCodec(format).parse(&text) {
             Ok((_, root)) => ConfigFormatCodec(format).project(revision.0, &root),

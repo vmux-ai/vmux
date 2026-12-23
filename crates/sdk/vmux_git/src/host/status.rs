@@ -46,10 +46,10 @@ impl Plugin for StatusPlugin {
 #[derive(Component, Clone, Debug)]
 pub struct FileGit {
     pub(super) document: u64,
-    generation: u64,
-    status_applied: bool,
+    pub(super) generation: u64,
+    pub status_applied: bool,
     revealed_diff: super::state::GitDiffRevealRanges,
-    pub(super) state: FileGitState,
+    pub state: FileGitState,
 }
 
 impl FileGit {
@@ -66,30 +66,6 @@ impl FileGit {
                 ..Default::default()
             },
         }
-    }
-}
-
-pub struct FileGitOps<'a>(pub &'a FileGit);
-
-impl<'a> FileGitOps<'a> {
-    pub(super) fn path(&self) -> &'a Path {
-        Path::new(&self.0.state.path)
-    }
-
-    pub fn has_changes(&self) -> Option<bool> {
-        self.0.status_applied.then_some(self.0.state.has_diff)
-    }
-
-    pub(super) fn repo_root(&self) -> Option<PathBuf> {
-        (!self.0.state.repo_root.is_empty()).then(|| PathBuf::from(&self.0.state.repo_root))
-    }
-
-    pub(super) fn identity(&self) -> (u64, u64) {
-        (self.0.document, self.0.generation)
-    }
-
-    pub(super) fn accepts(&self, document: u64, revision: u64) -> bool {
-        self.0.document == document && self.0.generation == revision
     }
 }
 
@@ -116,7 +92,7 @@ impl FileGitStates<'_, '_> {
     pub(super) fn accepts(&self, entity: Entity, document: u64, revision: u64) -> bool {
         self.files
             .get(entity)
-            .is_ok_and(|file| FileGitOps(file).accepts(document, revision))
+            .is_ok_and(|file| file.document == document && file.generation == revision)
     }
 
     pub(super) fn accepts_diff(
@@ -129,7 +105,7 @@ impl FileGitStates<'_, '_> {
             && self.files.get(entity).is_ok_and(|file| {
                 query
                     .file
-                    .is_some_and(|id| FileGitOps(file).accepts(id.document, id.refresh))
+                    .is_some_and(|id| file.document == id.document && file.generation == id.refresh)
             })
     }
 
@@ -292,9 +268,8 @@ impl FileGitStates<'_, '_> {
             return None;
         }
         file.state.refresh_revision = file.state.refresh_revision.wrapping_add(1).max(1);
-        let root = (!discover_repository)
-            .then(|| FileGitOps(&file).repo_root())
-            .flatten();
+        let root = (!discover_repository && !file.state.repo_root.is_empty())
+            .then(|| PathBuf::from(&file.state.repo_root));
         Some((PathBuf::from(&file.state.path), file.document, root))
     }
 
@@ -390,6 +365,7 @@ mod tests {
     use super::*;
     use crate::host::GitDiffSource;
     use crate::host::repository::test_repo;
+    use bevy_ecs::system::RunSystemOnce;
     use vmux_api::{BinEvent, UiStateFrame};
     use vmux_api::{UiEventPermissions, UiState as _};
     use vmux_ecs::FileUiStateUpdates;
@@ -417,7 +393,7 @@ mod tests {
             let frame = rkyv::from_bytes::<
                 UiStateFrame<FileUiState, <FileUiState as vmux_api::UiState>::Update>,
                 rkyv::rancor::Error,
-            >(vmux_ecs::UiEmitEventOps(trigger.event()).payload())
+            >(trigger.event().payload.bytes())
             .unwrap();
             let previous = emitted.0.pop();
             let state = match frame {
@@ -499,12 +475,21 @@ mod tests {
 
     #[test]
     fn status_result_is_bound_to_document_and_refresh_revision() {
+        let mut app = App::new();
         let mut file = FileGit::new("/repo/a.rs", 7);
         file.generation = 9;
+        let entity = app.world_mut().spawn(file).id();
 
-        assert!(FileGitOps(&file).accepts(7, 9));
-        assert!(!FileGitOps(&file).accepts(8, 9));
-        assert!(!FileGitOps(&file).accepts(7, 10));
+        let matches = app
+            .world_mut()
+            .run_system_once(move |states: FileGitStates| {
+                (
+                    states.accepts(entity, 7, 9),
+                    states.accepts(entity, 8, 9),
+                    states.accepts(entity, 7, 10),
+                )
+            });
+        assert_eq!(matches.unwrap(), (true, false, false));
     }
 
     #[test]

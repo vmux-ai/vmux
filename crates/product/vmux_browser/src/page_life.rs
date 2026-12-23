@@ -75,12 +75,10 @@ fn drain_loading_state(
         }
         if ev.is_loading
             && let Ok(mut handoff) = handoffs.get_mut(ev.webview)
-            && !vmux_layout::hosted_page::SurfaceHandoffOps(&handoff).navigation_started()
+            && !handoff.navigation_started
         {
-            let baseline = vmux_layout::hosted_page::SurfaceHandoffOps(&handoff)
-                .baseline_navigation_revision();
-            vmux_layout::hosted_page::SurfaceHandoffMut(&mut handoff)
-                .begin_navigation(baseline, time.elapsed());
+            handoff.navigation_started = true;
+            handoff.started_at = time.elapsed();
         }
         let Ok(mut ecmds) = commands.get_entity(ev.webview) else {
             continue;
@@ -195,7 +193,11 @@ fn apply_fallback_page_icons(
             meta.icon = vmux_api::PageIcon::Builtin(vmux_api::BuiltinIcon::Puzzle);
         } else if let Some(icon) = manifests
             .iter()
-            .find(|manifest| vmux_ecs::page::PageManifestOps(manifest).answers_for(&meta.url))
+            .find(|manifest| {
+                vmux_api::RoutePattern::new(manifest.url, manifest.owns_subtree)
+                    .specificity(&meta.url)
+                    .is_some()
+            })
             .and_then(|manifest| manifest.icon)
             && matches!(
                 meta.icon,

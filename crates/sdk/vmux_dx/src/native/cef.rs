@@ -13,8 +13,7 @@ use super::{Native, NativeCargo, NativeCommand};
 use crate::Result;
 use crate::fs_jobs::{CreateDir, CreateDirAll, ReadMetadata, ReadSymlinkMetadata, Rename};
 use crate::platform::{DxPlatform, Host};
-use crate::project_config::{DxProjectConfig, DxProjectConfigOps};
-use crate::repository::CheckoutOps;
+use crate::project_config::DxProjectConfig;
 use crate::target_lock::TargetLock;
 use crate::temporary::Temporary;
 
@@ -27,8 +26,10 @@ impl CefManifest {
         let manifest_path = DxProjectConfig::load(&self.0.checkout.root)
             .ok()
             .and_then(|config| {
-                DxProjectConfigOps(&config)
-                    .cef()
+                config
+                    .packaging
+                    .as_ref()
+                    .and_then(|pkg| pkg.cef.as_ref())
                     .map(|cef| cef.manifest_path.clone())
             })
             .unwrap_or_else(|| "cef/manifest.toml".into());
@@ -219,7 +220,12 @@ pub(crate) struct CefHelper(pub(crate) Native);
 impl CefHelper {
     pub(crate) fn install(&self) -> Result<()> {
         let config = DxProjectConfig::load(&self.0.checkout.root)?;
-        let Some(cef) = DxProjectConfigOps(&config).cef().cloned() else {
+        let Some(cef) = config
+            .packaging
+            .as_ref()
+            .and_then(|pkg| pkg.cef.as_ref())
+            .cloned()
+        else {
             return Ok(());
         };
         CargoEnvironment(self.0.clone()).configure()?;
@@ -255,8 +261,8 @@ impl CefHelper {
                 build_args.extend(["--features".into(), features.clone().into()]);
             }
             NativeCargo(self.0.clone()).cargo(&build_args)?;
-            let built = CheckoutOps(&self.0.checkout)
-                .directory("debug")
+            let built = crate::repository::CheckoutDirectory::from((&self.0.checkout, "debug"))
+                .0
                 .join(&cef.helper_bin);
             if !Host::is_executable(&ReadMetadata(built.clone()).run()?) {
                 return Err("CEF helper build produced no executable".into());

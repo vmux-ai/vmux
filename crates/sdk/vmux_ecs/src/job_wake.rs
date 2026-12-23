@@ -13,38 +13,6 @@ use crate::channel::ChannelWake;
 #[component(on_insert = sync_wake, on_remove = clear_task_wake)]
 pub struct JobWake(pub Waker);
 
-#[derive(Clone, Copy)]
-pub struct JobWakeOps<'a>(pub &'a JobWake);
-
-impl JobWakeOps<'_> {
-    pub fn wake(self) {
-        self.0.0.wake_by_ref();
-    }
-
-    pub fn waker(self) -> Waker {
-        self.0.0.clone()
-    }
-
-    pub fn wake_if(wake: Option<&JobWake>) {
-        if let Some(wake) = wake {
-            wake.0.wake_by_ref();
-        }
-    }
-
-    pub fn optional_waker(wake: Option<&JobWake>) -> Option<Waker> {
-        wake.map(|wake| JobWakeOps(wake).waker())
-    }
-
-    pub fn waker_or_noop(wake: Option<&JobWake>) -> Waker {
-        wake.map_or_else(|| Waker::noop().clone(), |wake| JobWakeOps(wake).waker())
-    }
-
-    pub fn poll_once<F: Future + Unpin>(self, future: &mut F) -> Poll<F::Output> {
-        let mut context = Context::from_waker(&self.0.0);
-        Pin::new(future).poll(&mut context)
-    }
-}
-
 pub struct TaskPoll<'a>(pub Option<&'a JobWake>);
 
 impl TaskPoll<'_> {
@@ -144,26 +112,38 @@ mod tests {
             source: JobWake(Waker::noop().clone()),
         })));
 
-        JobWakeOps::wake_if(None);
+        if let Some(wake) = None::<&JobWake> {
+            wake.0.wake_by_ref();
+        }
         assert!(wake_rx.try_recv().is_err());
 
-        JobWakeOps::wake_if(Some(&wake));
+        if let Some(wake) = Some(&wake) {
+            wake.0.wake_by_ref();
+        }
         assert!(wake_rx.try_recv().is_ok());
 
-        let cloned = JobWakeOps(&wake).waker();
+        let cloned = wake.0.clone();
         cloned.wake_by_ref();
         assert!(wake_rx.try_recv().is_ok());
 
-        assert!(JobWakeOps::optional_waker(None).is_none());
-        let optional = JobWakeOps::optional_waker(Some(&wake)).expect("waker present");
+        assert!((None).map(|wake: &crate::JobWake| wake.0.clone()).is_none());
+        let optional = (Some(&wake))
+            .map(|wake: &crate::JobWake| wake.0.clone())
+            .expect("waker present");
         optional.wake();
         assert!(wake_rx.try_recv().is_ok());
 
-        let fallback = JobWakeOps::waker_or_noop(None);
+        let fallback = (None).map_or_else(
+            || std::task::Waker::noop().clone(),
+            |wake: &crate::JobWake| wake.0.clone(),
+        );
         fallback.wake_by_ref();
         assert!(wake_rx.try_recv().is_err());
 
-        let forwarded = JobWakeOps::waker_or_noop(Some(&wake));
+        let forwarded = (Some(&wake)).map_or_else(
+            || std::task::Waker::noop().clone(),
+            |wake: &crate::JobWake| wake.0.clone(),
+        );
         forwarded.wake();
         assert!(wake_rx.try_recv().is_ok());
     }

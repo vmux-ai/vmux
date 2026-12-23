@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::Resource;
-use bevy_log::BoxedLayer;
 use vmux_profile::ServicePaths;
 use vmux_profile::driver::logging::RollingLog;
 
@@ -54,25 +53,20 @@ impl DiagnosticsConfig {
     }
 }
 
-pub struct DiagnosticsSetup<'a>(pub &'a DiagnosticsConfig);
-
-impl DiagnosticsSetup<'_> {
-    pub fn rolling_log(&self) -> RollingLog {
-        RollingLog::new(self.0.log_dir.clone(), self.0.log_prefix.clone())
-            .max_files(self.0.max_files)
+impl From<&DiagnosticsConfig> for RollingLog {
+    fn from(config: &DiagnosticsConfig) -> Self {
+        Self::new(config.log_dir.clone(), config.log_prefix.clone()).max_files(config.max_files)
     }
+}
 
-    pub fn log_plugin(&self) -> bevy_log::LogPlugin {
-        bevy_log::LogPlugin {
-            filter: self.0.log_filter.clone(),
-            custom_layer: Self::file_layer,
+impl From<&DiagnosticsConfig> for bevy_log::LogPlugin {
+    fn from(config: &DiagnosticsConfig) -> Self {
+        Self {
+            filter: config.log_filter.clone(),
+            custom_layer: file_log_layer,
             fmt_layer: stderr_log_layer,
-            ..bevy_log::LogPlugin::default()
+            ..Self::default()
         }
-    }
-
-    pub fn file_layer(app: &mut App) -> Option<BoxedLayer> {
-        file_log_layer(app)
     }
 }
 
@@ -94,7 +88,7 @@ impl Plugin for DiagnosticsPlugin {
             install_panic_hook();
         }
         if self.config.install_log_plugin {
-            app.add_plugins(DiagnosticsSetup(&self.config).log_plugin());
+            app.add_plugins(bevy_log::LogPlugin::from(&self.config));
         }
     }
 }
@@ -142,7 +136,7 @@ mod tests {
         let mut existing_log_app = App::new();
         let without_log_plugin = config.clone().with_log_plugin(false);
         existing_log_app
-            .add_plugins(DiagnosticsSetup(&config).log_plugin())
+            .add_plugins(bevy_log::LogPlugin::from(&config))
             .add_plugins(DiagnosticsPlugin::new(without_log_plugin.clone()));
         existing_log_app.update();
         assert!(existing_log_app.is_plugin_added::<bevy_log::LogPlugin>());
@@ -154,11 +148,11 @@ mod tests {
 
     #[test]
     fn log_plugin_builder_uses_configured_filter() {
-        let default_plugin = DiagnosticsSetup(&DiagnosticsConfig::default()).log_plugin();
+        let default_plugin = bevy_log::LogPlugin::from(&DiagnosticsConfig::default());
         assert_eq!(default_plugin.filter, DiagnosticsConfig::DEFAULT_LOG_FILTER);
 
         let custom = DiagnosticsConfig::default().with_log_filter("my_app=trace");
-        let custom_plugin = DiagnosticsSetup(&custom).log_plugin();
+        let custom_plugin = bevy_log::LogPlugin::from(&custom);
         assert_eq!(custom_plugin.filter, "my_app=trace");
     }
 }

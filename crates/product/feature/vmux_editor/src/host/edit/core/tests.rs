@@ -63,9 +63,16 @@ impl Fixture {
         let mut c = c_fixture.core();
         c.mode.value = EditMode::VisualBlock;
         c.carets.selections = vec![Selection {
-            anchor: crate::host::edit::buffer::TextBufferOps(&c.buffer)
-                .coords_to_char(from.0, from.1),
-            head: crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(to.0, to.1),
+            anchor: crate::host::edit::buffer::BufferOffset::from((
+                &c.buffer,
+                crate::host::edit::buffer::BufferCoords(from.0, from.1),
+            ))
+            .0,
+            head: crate::host::edit::buffer::BufferOffset::from((
+                &c.buffer,
+                crate::host::edit::buffer::BufferCoords(to.0, to.1),
+            ))
+            .0,
         }];
         c_fixture
     }
@@ -91,7 +98,7 @@ impl Fixture {
     }
 
     fn text_of(c: &EditCoreItem<'_, '_>) -> String {
-        crate::host::edit::buffer::TextBufferOps(&c.buffer).text()
+        c.buffer.rope.to_string()
     }
 
     fn heads(c: &EditCoreItem<'_, '_>) -> Vec<usize> {
@@ -207,11 +214,8 @@ impl EditCoreItem<'_, '_> {
             }
             EditCommand::ReplaceText(t) => {
                 let caret = self.primary().head;
-                let next_caret = Self::translated_caret_after_replace(
-                    &crate::host::edit::buffer::TextBufferOps(&self.buffer).text(),
-                    &t,
-                    caret,
-                );
+                let next_caret =
+                    Self::translated_caret_after_replace(&self.buffer.rope.to_string(), &t, caret);
                 self.checkpoint(Group::Other);
                 self.buffer.rope = ropey::Rope::from_str(&t);
                 self.navigation.marks.clear();
@@ -254,7 +258,7 @@ impl EditCoreItem<'_, '_> {
                     text_changed = self.delete_selection();
                 } else {
                     let head = self.primary().head;
-                    if head < crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars() {
+                    if head < self.buffer.rope.len_chars() {
                         self.checkpoint(Group::Delete);
                         let next =
                             crate::host::edit::buffer::NextGrapheme::from((&*self.buffer, head)).0;
@@ -292,22 +296,24 @@ impl EditCoreItem<'_, '_> {
             }
             EditCommand::JoinLines { count, spaces } => {
                 for _ in 0..count.max(2) - 1 {
-                    let (line, _) = crate::host::edit::buffer::TextBufferOps(&self.buffer)
-                        .char_to_coords(self.primary().head);
-                    if line + 1
-                        >= crate::host::edit::buffer::TextBufferOps(&self.buffer).len_lines()
-                    {
+                    let (line, _) = {
+                        let crate::host::edit::buffer::BufferCoords(line, col) =
+                            crate::host::edit::buffer::BufferCoords::from((
+                                &self.buffer,
+                                self.primary().head,
+                            ));
+                        (line, col)
+                    };
+                    if line + 1 >= self.buffer.rope.len_lines().max(1) {
                         break;
                     }
-                    let start =
-                        crate::host::edit::buffer::TextBufferOps(&self.buffer).line_to_char(line);
-                    let end = start
-                        + crate::host::edit::buffer::TextBufferOps(&self.buffer)
-                            .line_len_chars(line);
-                    let next = crate::host::edit::buffer::TextBufferOps(&self.buffer)
-                        .line_to_char(line + 1);
-                    let next_len = crate::host::edit::buffer::TextBufferOps(&self.buffer)
-                        .line_len_chars(line + 1);
+                    let start = crate::host::edit::buffer::LineStart::from((&self.buffer, line)).0;
+                    let end =
+                        start + crate::host::edit::buffer::LineLength::from((&self.buffer, line)).0;
+                    let next =
+                        crate::host::edit::buffer::LineStart::from((&self.buffer, line + 1)).0;
+                    let next_len =
+                        crate::host::edit::buffer::LineLength::from((&self.buffer, line + 1)).0;
                     let mut skip = 0;
                     while skip < next_len {
                         let c = self.buffer.rope.char(next + skip);
@@ -323,7 +329,7 @@ impl EditCoreItem<'_, '_> {
                     self.buf_remove(end..next + skip);
                     if spaces
                         && end > start
-                        && end < crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars()
+                        && end < self.buffer.rope.len_chars()
                         && self.buffer.rope.char(end) != '\n'
                         && self.buffer.rope.char(end) != ')'
                         && self.buffer.rope.char(end - 1) != ' '
@@ -336,21 +342,21 @@ impl EditCoreItem<'_, '_> {
             }
             EditCommand::OpenLine { above } => {
                 let head = self.primary().head;
-                let (line, _) =
-                    crate::host::edit::buffer::TextBufferOps(&self.buffer).char_to_coords(head);
+                let (line, _) = {
+                    let crate::host::edit::buffer::BufferCoords(line, col) =
+                        crate::host::edit::buffer::BufferCoords::from((&self.buffer, head));
+                    (line, col)
+                };
                 let indent = self.line_indent(line);
                 self.checkpoint(Group::Other);
                 self.mode.value = EditMode::Insert;
                 if above {
-                    let at =
-                        crate::host::edit::buffer::TextBufferOps(&self.buffer).line_to_char(line);
+                    let at = crate::host::edit::buffer::LineStart::from((&self.buffer, line)).0;
                     self.buf_insert(at, &format!("{indent}\n"));
                     self.set_caret(at + indent.chars().count());
                 } else {
-                    let at = crate::host::edit::buffer::TextBufferOps(&self.buffer)
-                        .line_to_char(line)
-                        + crate::host::edit::buffer::TextBufferOps(&self.buffer)
-                            .line_len_chars(line);
+                    let at = crate::host::edit::buffer::LineStart::from((&self.buffer, line)).0
+                        + crate::host::edit::buffer::LineLength::from((&self.buffer, line)).0;
                     self.buf_insert(at, &format!("\n{indent}"));
                     self.set_caret(at + 1 + indent.chars().count());
                 }
@@ -448,9 +454,7 @@ impl EditCoreItem<'_, '_> {
                     ));
                     self.checkpoint(Group::Other);
                     self.buf_remove(span.clone());
-                    let at = span
-                        .start
-                        .min(crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars());
+                    let at = span.start.min(self.buffer.rope.len_chars());
                     self.set_caret(self.first_non_blank(at));
                     text_changed = true;
                 }
@@ -477,8 +481,7 @@ impl EditCoreItem<'_, '_> {
             }
             EditCommand::GotoMark { name, linewise } => {
                 if let Some(&at) = self.navigation.marks.get(&name) {
-                    let at =
-                        at.min(crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars());
+                    let at = at.min(self.buffer.rope.len_chars());
                     self.push_jump();
                     let target = if linewise {
                         self.first_non_blank(at)
@@ -502,9 +505,7 @@ impl EditCoreItem<'_, '_> {
                         (self.navigation.change_index + count.max(1)).min(last)
                     };
                     let at = self.navigation.changes[self.navigation.change_index.min(last)];
-                    self.set_caret(
-                        at.min(crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars()),
-                    );
+                    self.set_caret(at.min(self.buffer.rope.len_chars()));
                 }
             }
             EditCommand::BeginBlockInsert { after } => {
@@ -512,23 +513,41 @@ impl EditCoreItem<'_, '_> {
                 let Some(first) = rows.first().cloned() else {
                     return EditOutcome::default();
                 };
-                let (line, _) = crate::host::edit::buffer::TextBufferOps(&self.buffer)
-                    .char_to_coords(first.start);
+                let (line, _) = {
+                    let crate::host::edit::buffer::BufferCoords(line, col) =
+                        crate::host::edit::buffer::BufferCoords::from((&self.buffer, first.start));
+                    (line, col)
+                };
                 let col = if after {
-                    crate::host::edit::buffer::TextBufferOps(&self.buffer)
-                        .char_to_coords(first.end)
-                        .1
+                    {
+                        let crate::host::edit::buffer::BufferCoords(line, col) =
+                            crate::host::edit::buffer::BufferCoords::from((
+                                &self.buffer,
+                                first.end,
+                            ));
+                        (line, col)
+                    }
+                    .1
                 } else {
-                    crate::host::edit::buffer::TextBufferOps(&self.buffer)
-                        .char_to_coords(first.start)
-                        .1
+                    {
+                        let crate::host::edit::buffer::BufferCoords(line, col) =
+                            crate::host::edit::buffer::BufferCoords::from((
+                                &self.buffer,
+                                first.start,
+                            ));
+                        (line, col)
+                    }
+                    .1
                 };
                 let lines = (0..rows.len()).map(|i| line + i).collect();
                 self.carets.block_insert = Some((lines, col));
                 self.mode.value = EditMode::Insert;
                 self.set_caret(
-                    crate::host::edit::buffer::TextBufferOps(&self.buffer)
-                        .coords_to_char(line, col),
+                    crate::host::edit::buffer::BufferOffset::from((
+                        &self.buffer,
+                        crate::host::edit::buffer::BufferCoords(line, col),
+                    ))
+                    .0,
                 );
             }
             EditCommand::FinishBlockInsert { text } => {
@@ -537,15 +556,13 @@ impl EditCoreItem<'_, '_> {
                 {
                     self.checkpoint(Group::Other);
                     for line in lines.into_iter().skip(1).rev() {
-                        if line
-                            >= crate::host::edit::buffer::TextBufferOps(&self.buffer).len_lines()
-                        {
+                        if line >= self.buffer.rope.len_lines().max(1) {
                             continue;
                         }
-                        let base = crate::host::edit::buffer::TextBufferOps(&self.buffer)
-                            .line_to_char(line);
-                        let len = crate::host::edit::buffer::TextBufferOps(&self.buffer)
-                            .line_len_chars(line);
+                        let base =
+                            crate::host::edit::buffer::LineStart::from((&self.buffer, line)).0;
+                        let len =
+                            crate::host::edit::buffer::LineLength::from((&self.buffer, line)).0;
                         if col > len {
                             continue;
                         }

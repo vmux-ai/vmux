@@ -590,10 +590,9 @@ mod tests {
             fn record(event: On<vmux_ecs::UiEmitEvent>, mut emitted: ResMut<Self>) {
                 if event.id == CommandBarUiState::id() {
                     event.receipt.mark_delivered();
-                    emitted.0.push((
-                        event.target,
-                        vmux_ecs::UiEmitEventOps(&event).payload().to_vec(),
-                    ));
+                    emitted
+                        .0
+                        .push((event.target, event.payload.bytes().to_vec()));
                 }
             }
 
