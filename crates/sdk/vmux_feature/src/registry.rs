@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ScheduleLabel;
+use bevy_ecs::system::SystemParam;
 
 use crate::cli::CliCommandManifest;
 use crate::manifest::{FeatureId, FeatureManifest};
@@ -25,11 +26,90 @@ impl Plugin for RegistryPlugin {
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 struct Freeze;
 
+#[derive(SystemParam)]
+struct RegisteredBindings<'w, 's> {
+    pages: Query<'w, 's, &'static crate::RegisteredPageBinding>,
+    commands: Query<'w, 's, &'static crate::RegisteredCommandBinding>,
+}
+
+impl RegisteredBindings<'_, '_> {
+    fn validate_owner(&self, owner: FeatureId, manifest: &FeatureManifest) -> Result<(), String> {
+        for binding in &self.pages {
+            if binding.owner != owner {
+                continue;
+            }
+            if manifest.pages != binding.manifest.pages {
+                return Err("accepted page declarations differ from cached Rust bindings".into());
+            }
+            let page = match binding.selector {
+                None => binding
+                    .manifest
+                    .pages
+                    .first()
+                    .ok_or_else(|| format!("feature {} has no pages", binding.type_name))?,
+                Some(selector) => {
+                    let mut selected = None;
+                    for page in &binding.manifest.pages {
+                        if page.name != selector {
+                            continue;
+                        }
+                        if selected.is_some() {
+                            return Err(format!(
+                                "feature {} contains duplicate page {selector}",
+                                binding.type_name
+                            ));
+                        }
+                        selected = Some(page);
+                    }
+                    selected.ok_or_else(|| {
+                        format!("feature {} has no page named {selector}", binding.type_name)
+                    })?
+                }
+            };
+            for state in binding.states {
+                if !page
+                    .permissions
+                    .iter()
+                    .any(|permission| permission == state)
+                {
+                    return Err(format!(
+                        "page {} does not permit subscribed UI state {state}",
+                        page.url
+                    ));
+                }
+            }
+        }
+        for binding in &self.commands {
+            if binding.owner != owner {
+                continue;
+            }
+            if manifest.commands != binding.manifest.commands {
+                return Err(
+                    "accepted command declarations differ from cached Rust bindings".into(),
+                );
+            }
+            if let Some(selector) = binding.selector {
+                let matches = binding
+                    .manifest
+                    .commands
+                    .iter()
+                    .filter(|command| command.id == selector)
+                    .count();
+                if matches != 1 {
+                    return Err(format!(
+                        "feature must declare command {selector} exactly once"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 fn freeze(
     registry: Option<Res<Registry>>,
     sources: Query<(&FeatureId, &Name, &FeatureManifest)>,
-    page_bindings: Query<&crate::RegisteredPageBinding>,
-    command_bindings: Query<&crate::RegisteredCommandBinding>,
+    bindings: RegisteredBindings,
     mut commands: Commands,
 ) {
     if registry.is_some() {
@@ -45,7 +125,8 @@ fn freeze(
             },
         );
     }
-    let mut claims = Claims::default();
+    let mut claim_entries = HashMap::new();
+    let mut claims = Claims(&mut claim_entries);
     let mut ordered = entries.values().collect::<Vec<_>>();
     ordered.sort_by(|first, second| first.owner.cmp(&second.owner));
     for entry in ordered {
@@ -54,18 +135,9 @@ fn freeze(
             .unwrap_or_else(|error| panic!("invalid feature registry: {error}"));
     }
     for (owner, entry) in &entries {
-        for binding in &page_bindings {
-            binding
-                .0
-                .validate_owner(*owner, &entry.manifest)
-                .unwrap_or_else(|error| panic!("invalid feature registry: {error}"));
-        }
-        for binding in &command_bindings {
-            binding
-                .0
-                .validate_owner(*owner, &entry.manifest)
-                .unwrap_or_else(|error| panic!("invalid feature registry: {error}"));
-        }
+        bindings
+            .validate_owner(*owner, &entry.manifest)
+            .unwrap_or_else(|error| panic!("invalid feature registry: {error}"));
     }
     commands.insert_resource(Registry(entries));
 }
@@ -79,11 +151,9 @@ pub(crate) struct Entry {
 #[derive(Resource)]
 pub struct Registry(pub(crate) HashMap<FeatureId, Entry>);
 
-#[derive(Default)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-struct Claims(HashMap<(&'static str, String), String>);
+struct Claims<'a>(&'a mut HashMap<(&'static str, String), String>);
 
-impl Claims {
+impl Claims<'_> {
     fn include(&mut self, owner: &str, manifest: &FeatureManifest) -> Result<(), String> {
         for flag in &manifest.flags {
             self.claim("flag", &flag.key, owner)?;
@@ -305,7 +375,8 @@ mod tests {
             .ancestors()
             .nth(2)
             .unwrap();
-        let mut claims = Claims::default();
+        let mut claim_entries = HashMap::new();
+        let mut claims = Claims(&mut claim_entries);
         let mut count = 0;
         for group in ["product/feature", "product", "sdk", "product/app"] {
             for entry in std::fs::read_dir(crates.join(group)).unwrap() {

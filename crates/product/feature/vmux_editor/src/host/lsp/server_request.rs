@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
@@ -92,11 +91,11 @@ pub struct ServerLogInput {
 #[derive(Clone)]
 pub struct ReplyHandle {
     id: RequestId,
-    outgoing: mpsc::Sender<Value>,
+    outgoing: crossbeam_channel::Sender<Value>,
 }
 
 impl ReplyHandle {
-    pub fn new(id: RequestId, outgoing: mpsc::Sender<Value>) -> Self {
+    pub fn new(id: RequestId, outgoing: crossbeam_channel::Sender<Value>) -> Self {
         Self { id, outgoing }
     }
 
@@ -235,7 +234,7 @@ mod tests {
 
     struct Harness {
         app: App,
-        outgoing: mpsc::Receiver<Value>,
+        outgoing: crossbeam_channel::Receiver<Value>,
         inputs: ServerInputSender,
     }
 
@@ -256,7 +255,7 @@ mod tests {
                 let mut senders = world.query::<&ServerInputSender>();
                 senders.single(world).unwrap().clone()
             };
-            let (tx, outgoing) = mpsc::channel();
+            let (tx, outgoing) = crossbeam_channel::unbounded();
             let reply = ReplyHandle::new(RequestId::Number(1000), tx);
             inputs
                 .apply_edits

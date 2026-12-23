@@ -11,9 +11,9 @@ use vmux_ecs::time::Clock;
 use vmux_ecs::{PageMetadata, ResolvedColorScheme};
 use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_page::{
-    PageInteractiveState, PageNavigationCommitted, PagePlacement, PageRegistration,
-    PageRegistrationOps, PageRouteState, PageSurfaceAppearance, PlatformWebView, WryWebViewBuilder,
-    WryWebViews,
+    LayoutOverlayRenderers, PageCatalog, PageInteractiveState, PageNavigationCommitted,
+    PagePlacement, PageRegistration, PageRegistrationOps, PageRouteState, PageSurfaceAppearance,
+    PlatformWebView, WryWebViewBuilder, WryWebViews,
 };
 
 use super::MacosUpdateSet;
@@ -80,6 +80,7 @@ pub(super) struct SurfaceOpenPlugin;
 impl Plugin for SurfaceOpenPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Clock>()
+            .init_non_send::<PageCatalog>()
             .add_message::<ResolvedSurface>()
             .add_message::<PendingSurfaceBuild>()
             .add_systems(
@@ -124,6 +125,9 @@ struct SurfaceOpenContext<'w, 's> {
         ),
     >,
     proxy: Option<Res<'w, EventLoopProxyWrapper>>,
+    catalog: NonSend<'w, PageCatalog>,
+    overlays: Option<NonSend<'w, LayoutOverlayRenderers>>,
+    ticks: bevy::ecs::system::SystemChangeTick,
     time: Res<'w, Time>,
     clock: Res<'w, Clock>,
     scratch: ResMut<'w, OpenScratch>,
@@ -149,7 +153,7 @@ impl SurfaceOpenContext<'_, '_> {
         elapsed: Duration,
     ) {
         let entity = build.entity;
-        let page = build.registration.page;
+        let page = self.catalog.page(build.registration.id);
         let placement = build.registration.placement;
         if build.replacing {
             self.commands
@@ -204,7 +208,7 @@ fn resolve_wanted(
     let primary_window = primary_windows.iter().next();
     let mut wanted = std::mem::take(&mut open.scratch.discovery.wanted);
     for (entity, registration, _, claim_changed) in wanted.drain(..) {
-        let page = registration.page;
+        let page = open.catalog.page(registration.id);
         let inspected = {
             let entities = open.state.p0();
             let Some(window_entity) = entities.host_window(entity).or(primary_window) else {
@@ -222,8 +226,12 @@ fn resolve_wanted(
                 .get::<HostedPageLifecycle>()
                 .map(|lifecycle| lifecycle.navigation_revision)
                 .unwrap_or_default();
-            let instance_changed =
-                claim_changed || PageRegistrationOps(registration).instance_changed(candidate);
+            let instance_changed = claim_changed
+                || PageRegistrationOps(registration).instance_changed(
+                    candidate,
+                    open.ticks.last_run(),
+                    open.ticks.this_run(),
+                );
             let url = candidate
                 .get::<PageMetadata>()
                 .map(|metadata| metadata.url.clone())
@@ -289,7 +297,7 @@ fn reuse_or_queue_wanted(
     for item in resolved.read() {
         let entity = item.entity;
         let registration = item.registration;
-        let page = registration.page;
+        let page = open.catalog.page(registration.id);
         let placement = registration.placement;
         let reusable = item
             .current
@@ -325,7 +333,11 @@ fn reuse_or_queue_wanted(
                 let Ok(candidate) = entities.get(entity) else {
                     continue;
                 };
-                PageRegistrationOps(registration).instance(candidate)
+                let mut instance = open.catalog.instance(registration.id, candidate);
+                if let Some(overlays) = &open.overlays {
+                    instance = instance.with_context((*overlays).clone());
+                }
+                instance
             };
             let remounted = {
                 let (views, _, mut webview_states) = open.state.p1();
@@ -400,13 +412,17 @@ fn build_wanted(
         let entity = build.entity;
         let registration = build.registration;
         let window_entity = build.window_entity;
-        let page = registration.page;
+        let page = open.catalog.page(registration.id);
         let instance = {
             let entities = open.state.p0();
             let Ok(candidate) = entities.get(entity) else {
                 continue;
             };
-            PageRegistrationOps(registration).instance(candidate)
+            let mut instance = open.catalog.instance(registration.id, candidate);
+            if let Some(overlays) = &open.overlays {
+                instance = instance.with_context((*overlays).clone());
+            }
+            instance
         };
         open.scratch.generations = open.scratch.generations.wrapping_add(1).max(1);
         let generation = open.scratch.generations;

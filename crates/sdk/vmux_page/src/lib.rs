@@ -2,21 +2,22 @@ pub use event_request::{EventOutcome, EventRequest, EventRequestError};
 pub use history_swipe::{HistoryDirection, HistorySwipe};
 #[cfg(feature = "host")]
 pub use host::{
-    HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostMode, PageHostPlugin,
-    PageHostSet, PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
+    AttachHostedPage, HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostMode,
+    PageHostPlugin, PageHostSet, PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
 };
 #[cfg(feature = "hot-reload")]
 pub use host_hot_reload::{HotReloadPlugin, HotReloadStylesheet, StylesheetReloaded};
 pub use instance::{Instance, PageScope};
 pub use lifecycle::LifecycleUpdate;
 pub use overlay_slot::{
-    LayoutOverlayActivation, LayoutOverlayFrame, LayoutOverlayRenderer, LayoutOverlaySlots,
-    RegisteredLayoutOverlay,
+    LayoutOverlayActivation, LayoutOverlayFrame, LayoutOverlayPlugin, LayoutOverlayRenderer,
+    LayoutOverlayRenderers, LayoutOverlaySlots, RegisteredLayoutOverlay,
 };
 pub use page::{Page, StaticPage};
 pub use page_dom::{PageComponent, PageDom};
 pub use registration::{
-    PageClaimDirty, PagePlacement, PagePlugin, PageRegistration, PageRegistrationOps,
+    PageCatalog, PageClaimDirty, PagePlacement, PagePlugin, PageRegistration, PageRegistrationId,
+    PageRegistrationOps,
 };
 pub use shell::InterpreterShell;
 pub use vmux_macro::page;

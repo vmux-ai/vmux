@@ -20,7 +20,7 @@ pub use document::{ChangeDocument, CloseDocument, DocumentApplied, DocumentFailu
 pub use server::{
     LaunchServer, RestartServer, ServerCompleted, ServerFailure, StartServer, StopServer, Stopped,
 };
-pub use transport::{Capabilities, Transport, TransportIo, WireReply};
+pub use transport::{Capabilities, PendingReplies, Transport, TransportHandle, WireReply};
 
 mod diagnostics;
 mod document;

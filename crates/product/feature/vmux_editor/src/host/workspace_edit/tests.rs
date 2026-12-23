@@ -12,7 +12,7 @@ use crate::host::viewport::FileViewport;
 struct ApplyEdit {
     app: App,
     views: Vec<Entity>,
-    sent: std::sync::mpsc::Receiver<serde_json::Value>,
+    sent: crossbeam_channel::Receiver<serde_json::Value>,
 }
 
 impl ApplyEdit {
@@ -27,7 +27,7 @@ impl ApplyEdit {
                 result: Ok(Self::renaming(path)),
                 origin: None,
             });
-        let (_outgoing, sent) = std::sync::mpsc::channel();
+        let (_outgoing, sent) = crossbeam_channel::unbounded();
         Self { app, views, sent }
     }
 
@@ -37,7 +37,7 @@ impl ApplyEdit {
 
     fn with_workspace_edit(path: &Path, panes: usize, edit: lsp_types::WorkspaceEdit) -> Self {
         let (mut app, views) = Self::bare(path, panes);
-        let (outgoing, sent) = std::sync::mpsc::channel();
+        let (outgoing, sent) = crossbeam_channel::unbounded();
         let inputs = {
             let world = app.world_mut();
             let mut senders = world.query::<&crate::lsp::server_request::ServerInputSender>();
@@ -244,7 +244,7 @@ fn unversioned_multi_document_edits_preserve_changes_to_affected_buffers() {
         std::fs::write(&source, ApplyEdit::BEFORE).unwrap();
         std::fs::write(&target, "abc\n").unwrap();
         let (app, views) = ApplyEdit::bare(&source, 2);
-        let (_outgoing, sent) = std::sync::mpsc::channel();
+        let (_outgoing, sent) = crossbeam_channel::unbounded();
         let mut fixture = ApplyEdit { app, views, sent };
         let owner = fixture.views[0];
         let affected = fixture.views[1];
@@ -358,7 +358,7 @@ fn server_edits_and_replies_refuse_replaced_transports_on_the_same_entity() {
         let fixture =
             crate::lsp::manager::DocumentFixture::open(app.world_mut(), views[0], &path, 1);
         let identity = fixture.replace_transport(app.world_mut());
-        let (outgoing, sent) = std::sync::mpsc::channel();
+        let (outgoing, sent) = crossbeam_channel::unbounded();
         let inputs = {
             let world = app.world_mut();
             let mut senders = world.query::<&crate::lsp::server_request::ServerInputSender>();
@@ -410,7 +410,7 @@ fn queued_edits_refuse_changed_buffers_rebindings_and_server_replacement() {
         let path = temp.path().join("main.rs");
         std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
         let (app, views) = ApplyEdit::bare(&path, 1);
-        let (_outgoing, sent) = std::sync::mpsc::channel();
+        let (_outgoing, sent) = crossbeam_channel::unbounded();
         let mut edit = ApplyEdit { app, views, sent };
         let view = edit.views[0];
         let fixture =

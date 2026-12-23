@@ -4,8 +4,8 @@ use bevy_ecs::system::SystemParam;
 
 use crate::cache::{AssignmentCapacity, Binding, SaveAssignment, StoreFailure};
 use crate::flag::{Assignment, Class, Configuration, Decision, Details, Lifecycle, Reason, Value};
-use crate::runtime::{Bindings, Evaluated};
-use crate::{Definition, EvaluationFailure, Set};
+use crate::runtime::{Bindings, EvaluatedDecision, EvaluatedFailure};
+use crate::{Definition, Set};
 
 pub struct ExperimentPlugin;
 
@@ -14,7 +14,7 @@ impl bevy_app::Plugin for ExperimentPlugin {
         app.add_message::<Activate>()
             .add_systems(
                 Update,
-                (restore, select)
+                (restore, ApplyDeferred, select)
                     .chain()
                     .after(Set::Evaluate)
                     .before(Set::Publish),
@@ -76,14 +76,14 @@ impl Catalog<'_, '_> {
         None
     }
 
-    fn is_experiment_candidate(&self, decision: &Decision<Value>) -> bool {
-        decision.details.snapshot.as_ref().is_some_and(|snapshot| {
+    fn is_experiment_candidate(&self, details: &Details) -> bool {
+        details.snapshot.as_ref().is_some_and(|snapshot| {
             matches!(
                 snapshot.source,
                 crate::flag::Source::Cloud | crate::flag::Source::Cache
             )
         }) && !matches!(
-            decision.details.reason,
+            details.reason,
             Reason::ProviderUnavailable
                 | Reason::MissingContext
                 | Reason::TypeError
@@ -93,13 +93,13 @@ impl Catalog<'_, '_> {
 }
 
 fn restore(
-    mut evaluations: Query<(Entity, &Definition, &ChildOf, &mut Evaluated)>,
+    mut evaluations: Query<(Entity, &Definition, &ChildOf, &mut EvaluatedDecision)>,
     bindings: Bindings,
     providers: Query<(&Name, &Binding)>,
     catalog: Catalog,
     mut commands: Commands,
 ) {
-    for (entity, definition, parent, mut evaluated) in &mut evaluations {
+    for (entity, definition, parent, mut decision) in &mut evaluations {
         let Ok((declaration, context)) = bindings.resolve(definition) else {
             continue;
         };
@@ -121,16 +121,16 @@ fn restore(
         ) else {
             continue;
         };
-        let Ok(decision) = &mut evaluated.0 else {
-            continue;
-        };
-        if !catalog.is_experiment_candidate(decision) {
+        if !catalog.is_experiment_candidate(&decision.details) {
             continue;
         }
         if assignment.value.value_type() != declaration.value_type {
-            evaluated.0 = Err(EvaluationFailure(
-                "stored experiment assignment has an incompatible type".into(),
-            ));
+            commands
+                .entity(entity)
+                .remove::<EvaluatedDecision>()
+                .insert(EvaluatedFailure(
+                    "stored experiment assignment has an incompatible type".into(),
+                ));
             continue;
         }
         decision.value = assignment.value.clone();
@@ -147,11 +147,11 @@ type AssignmentFailures<'w, 's> =
     Query<'w, 's, (), Or<(With<StoreFailure>, With<AssignmentCapacity>)>>;
 
 fn select(
-    mut evaluations: Query<(
+    evaluations: Query<(
         Entity,
         &Definition,
         &ChildOf,
-        &mut Evaluated,
+        &EvaluatedDecision,
         Option<&Selecting>,
     )>,
     bindings: Bindings,
@@ -161,7 +161,7 @@ fn select(
     mut requests: MessageWriter<SaveAssignment>,
     mut commands: Commands,
 ) {
-    for (entity, definition, owner, mut evaluated, pending) in &mut evaluations {
+    for (entity, definition, owner, decision, pending) in &evaluations {
         let Ok((declaration, context)) = bindings.resolve(definition) else {
             continue;
         };
@@ -174,10 +174,7 @@ fn select(
         let Some(generation) = catalog.generation(owner.parent(), &declaration.key) else {
             continue;
         };
-        let Ok(decision) = &mut evaluated.0 else {
-            continue;
-        };
-        if !catalog.is_experiment_candidate(decision)
+        if !catalog.is_experiment_candidate(&decision.details)
             || decision.details.reason == Reason::StickyAssignment
         {
             continue;
@@ -192,10 +189,12 @@ fn select(
                 )
         };
         if failures.contains(binding.store) {
-            commands.entity(entity).remove::<Selecting>();
-            evaluated.0 = Err(EvaluationFailure(
-                "experiment assignment storage is unavailable".into(),
-            ));
+            commands
+                .entity(entity)
+                .remove::<(Selecting, EvaluatedDecision)>()
+                .insert(EvaluatedFailure(
+                    "experiment assignment storage is unavailable".into(),
+                ));
             continue;
         }
         if pending.is_none_or(|pending| !matches(&pending.0)) {
@@ -213,9 +212,12 @@ fn select(
             });
             commands.entity(entity).insert(Selecting(assignment));
         }
-        evaluated.0 = Err(EvaluationFailure(
-            "experiment assignment awaits durable acknowledgement".into(),
-        ));
+        commands
+            .entity(entity)
+            .remove::<EvaluatedDecision>()
+            .insert(EvaluatedFailure(
+                "experiment assignment awaits durable acknowledgement".into(),
+            ));
     }
 }
 

@@ -1,7 +1,6 @@
 use std::io::BufReader;
 use std::path::PathBuf;
 use std::process::ChildStdout;
-use std::sync::mpsc;
 use std::task::Waker;
 
 use serde_json::Value;
@@ -16,7 +15,7 @@ use crate::lsp::{LspDiagnosticsSender, PathDiagnostics, PendingMap};
 pub struct Reader {
     pending: PendingMap,
     diagnostics: LspDiagnosticsSender,
-    outgoing: mpsc::Sender<Value>,
+    outgoing: crossbeam_channel::Sender<Value>,
     inputs: ServerInputSender,
     root_uri: String,
     root_name: String,
@@ -28,7 +27,7 @@ impl Reader {
     pub fn new(
         pending: PendingMap,
         diagnostics: LspDiagnosticsSender,
-        outgoing: mpsc::Sender<Value>,
+        outgoing: crossbeam_channel::Sender<Value>,
         inputs: ServerInputSender,
         root: &std::path::Path,
     ) -> Self {
@@ -64,20 +63,22 @@ impl Reader {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .clear();
-        self.wake();
+        if let Some(wake) = &self.wake {
+            wake.wake_by_ref();
+        }
     }
 
     fn dispatch(&self, msg: Value) {
         match Incoming::parse(msg) {
             Incoming::Response { id, body } => self.resolve(id, body),
             Incoming::Request { id, method, params } => self.answer(id, &method, params),
-            Incoming::Notification { method, params } => self.observe(&method, params),
+            Incoming::Notification { method, params } => match method.as_str() {
+                "textDocument/publishDiagnostics" => self.publish_diagnostics(params),
+                "window/showMessage" | "window/logMessage" => self.log(params),
+                _ => {}
+            },
             Incoming::Invalid => {}
         }
-        self.wake();
-    }
-
-    fn wake(&self) {
         if let Some(wake) = &self.wake {
             wake.wake_by_ref();
         }
@@ -103,26 +104,33 @@ impl Reader {
             | "workspace/semanticTokens/refresh"
             | "workspace/codeLens/refresh"
             | "workspace/inlayHint/refresh"
-            | "workspace/diagnostic/refresh" => self.send(id.ok(Value::Null)),
-            "workspace/workspaceFolders" => self.send(id.ok(self.workspace_folders())),
-            "workspace/configuration" => self.send(id.ok(Self::no_configuration(&params))),
+            | "workspace/diagnostic/refresh" => {
+                let _ = self.outgoing.send(id.ok(Value::Null));
+            }
+            "workspace/workspaceFolders" => {
+                let folders = serde_json::json!([{ "uri": self.root_uri, "name": self.root_name }]);
+                let _ = self.outgoing.send(id.ok(folders));
+            }
+            "workspace/configuration" => {
+                let sections = params
+                    .get("items")
+                    .and_then(|v| v.as_array())
+                    .map_or(0, |items| items.len());
+                let _ = self
+                    .outgoing
+                    .send(id.ok(Value::Array(vec![Value::Null; sections])));
+            }
             "workspace/applyEdit" => self.forward_apply_edit(id, params),
-            _ => self.send(id.err(ErrorCode::MethodNotFound)),
-        }
-    }
-
-    fn observe(&self, method: &str, params: Value) {
-        match method {
-            "textDocument/publishDiagnostics" => self.publish_diagnostics(params),
-            "window/showMessage" | "window/logMessage" => self.log(params),
-            _ => {}
+            _ => {
+                let _ = self.outgoing.send(id.err(ErrorCode::MethodNotFound));
+            }
         }
     }
 
     fn forward_apply_edit(&self, id: RequestId, params: Value) {
         let Ok(params) = serde_json::from_value::<lsp_types::ApplyWorkspaceEditParams>(params)
         else {
-            self.send(id.err(ErrorCode::InvalidParams));
+            let _ = self.outgoing.send(id.err(ErrorCode::InvalidParams));
             return;
         };
         let reply = ReplyHandle::new(id, self.outgoing.clone());
@@ -164,26 +172,12 @@ impl Reader {
             text: parsed.message,
         });
     }
-
-    fn workspace_folders(&self) -> Value {
-        serde_json::json!([{ "uri": self.root_uri, "name": self.root_name }])
-    }
-
-    fn no_configuration(params: &Value) -> Value {
-        let sections = params
-            .get("items")
-            .and_then(|v| v.as_array())
-            .map_or(0, |items| items.len());
-        Value::Array(vec![Value::Null; sections])
-    }
-
-    fn send(&self, msg: Value) {
-        let _ = self.outgoing.send(msg);
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+
     use super::*;
     use serde_json::json;
     use std::path::PathBuf;
@@ -191,14 +185,14 @@ mod tests {
     struct Harness {
         reader: Reader,
         diagnostics: crate::lsp::LspDiagnosticsInbox,
-        sent: mpsc::Receiver<Value>,
+        sent: crossbeam_channel::Receiver<Value>,
         apply_edits: vmux_ecs::channel::AsyncChannel<ApplyEditInput>,
         logs: vmux_ecs::channel::AsyncChannel<ServerLogInput>,
     }
 
     impl Harness {
         fn start() -> Self {
-            let (outgoing, sent) = mpsc::channel();
+            let (outgoing, sent) = crossbeam_channel::unbounded();
             let (apply_edit_tx, apply_edits) =
                 vmux_ecs::channel::ChannelSender::<ApplyEditInput>::unbounded();
             let (log_tx, logs) = vmux_ecs::channel::ChannelSender::<ServerLogInput>::unbounded();

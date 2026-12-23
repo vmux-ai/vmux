@@ -7,23 +7,19 @@ use bevy_ecs::prelude::*;
 use crossbeam_channel::{Receiver, Sender};
 
 use crate::CropRect;
-use crate::platform::{CapturePlatform, Host};
 
 #[derive(Component)]
 pub(crate) struct CapturePorts {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    pub(crate) backend: Arc<dyn OpenCapture>,
     pub(crate) opened: Receiver<Opened>,
     pub(crate) encoded: Receiver<Encoded>,
     pub(crate) completion: Completion,
 }
 
-impl CapturePorts {
-    pub(crate) fn new(wake: Option<Waker>) -> Self {
+impl From<Option<Waker>> for CapturePorts {
+    fn from(wake: Option<Waker>) -> Self {
         let (opened_tx, opened) = crossbeam_channel::unbounded();
         let (encoded_tx, encoded) = crossbeam_channel::unbounded();
         Self {
-            backend: Host::recording_backend(),
             opened,
             encoded,
             completion: Completion {
@@ -69,7 +65,6 @@ pub(crate) struct Completion {
     opened: Sender<Opened>,
     #[allow(dead_code)]
     encoded: Sender<Encoded>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     wake: Arc<Mutex<Option<Waker>>>,
 }
 
@@ -115,23 +110,46 @@ impl Completion {
     }
 }
 
+#[cfg(test)]
 pub(crate) trait OpenCapture: Send + Sync {
     fn open(&self, request: OpenRequest, completion: Completion) -> Result<(), String>;
 }
 
+#[cfg(test)]
+#[derive(Resource)]
+pub(crate) struct TestOpenBackend(pub(crate) Arc<dyn OpenCapture>);
+
 pub(crate) trait CaptureControl: Send + Sync {
     fn pause(&self);
     fn resume(&self);
-    fn finish(self: Arc<Self>);
+    fn finish(&self);
 }
 
+#[cfg(not(test))]
 #[derive(Component, Clone)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
+pub(crate) struct CaptureHandle(pub(crate) crate::platform::RecordingHandle);
+
+#[cfg(not(test))]
+impl From<crate::platform::RecordingHandle> for CaptureHandle {
+    fn from(handle: crate::platform::RecordingHandle) -> Self {
+        Self(handle)
+    }
+}
+
+#[cfg(test)]
+#[derive(Component, Clone)]
 pub(crate) struct CaptureHandle(pub(crate) Arc<dyn CaptureControl>);
 
-impl CaptureHandle {
-    #[allow(dead_code)]
-    pub(crate) fn new(handle: Arc<dyn CaptureControl>) -> Self {
+#[cfg(test)]
+impl From<crate::platform::RecordingHandle> for CaptureHandle {
+    fn from(handle: crate::platform::RecordingHandle) -> Self {
+        Self(Arc::new(handle))
+    }
+}
+
+#[cfg(test)]
+impl From<Arc<dyn CaptureControl>> for CaptureHandle {
+    fn from(handle: Arc<dyn CaptureControl>) -> Self {
         Self(handle)
     }
 }

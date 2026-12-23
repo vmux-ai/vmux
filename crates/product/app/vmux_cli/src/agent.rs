@@ -59,15 +59,12 @@ impl Plugin for AgentCliPlugin {
         )
         .add_systems(
             Update,
-            (
-                finish_errors,
-                start_commands,
-                start_queries,
-                start_executions,
-            )
-                .in_set(CliToolSet::Start),
+            (finish_errors, start_commands, start_queries).in_set(CliToolSet::Start),
         )
-        .add_systems(Update, poll_tasks.in_set(CliToolSet::Poll))
+        .add_systems(
+            Update,
+            (poll_tasks, poll_executions).in_set(CliToolSet::Poll),
+        )
         .add_systems(
             Update,
             bevy_ecs::schedule::ApplyDeferred.in_set(CliToolSet::PollFlush),
@@ -139,6 +136,7 @@ struct CliToolTask(oneshot::Receiver<Result<CliOutcome, String>>);
 fn spawn_runtime(world: &mut World) {
     world.insert_resource(CliEnvAnchor(Platform::env_var("VMUX_ANCHOR")));
     if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        world.insert_resource(vmux_ecs::TokioRuntime::from_handle(handle.clone()));
         world.spawn((Name::new("CLI tool runtime"), CliToolRuntime(handle)));
     }
 }
@@ -257,66 +255,59 @@ fn start_queries(
     }
 }
 
-fn start_executions(
-    runtimes: Query<&CliToolRuntime>,
-    wake: Res<CliWake>,
-    mut requests: Query<(Entity, &CliToolRequest, &mut McpExecution), Added<McpExecution>>,
+fn poll_executions(
     mut responder: CliResponder,
+    requests: Query<(Entity, &CliToolRequest, &McpExecution)>,
 ) {
-    let Ok(runtime) = runtimes.single() else {
-        return;
-    };
-    for (entity, request, mut execution) in &mut requests {
+    for (entity, request, execution) in &requests {
+        let outcome = match execution.receiver.try_recv() {
+            Some(Ok(value)) => {
+                let text = value
+                    .get("content")
+                    .and_then(|content| content.as_array())
+                    .and_then(|items| items.first())
+                    .and_then(|item| item.get("text"))
+                    .and_then(|text| text.as_str())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| value.to_string());
+                if value
+                    .get("isError")
+                    .and_then(|flag| flag.as_bool())
+                    .unwrap_or(false)
+                {
+                    Err(text)
+                } else {
+                    let command_ok = text == "ok";
+                    Ok(CliOutcome {
+                        text,
+                        image: None,
+                        command_ok,
+                    })
+                }
+            }
+            Some(Err(error)) => Err(error),
+            None if execution.receiver.is_disconnected() => {
+                Err("CLI tool task stopped before producing a response".to_string())
+            }
+            None => continue,
+        };
         responder
             .commands
             .entity(entity)
             .remove::<(ToolInvocation, ToolCall, McpExecution)>();
-        let Some(future) = execution.0.get_mut().unwrap().take() else {
-            responder.fail(
-                request.invocation,
-                request.json,
-                "CLI tool execution missing future".to_string(),
-            );
-            responder.commands.entity(entity).despawn();
-            continue;
-        };
-        let (sender, receiver) = oneshot::channel();
-        let wake = wake.as_ref().clone();
-        drop(runtime.0.spawn(async move {
-            let outcome = match future.await {
-                Ok(value) => {
-                    let text = value
-                        .get("content")
-                        .and_then(|content| content.as_array())
-                        .and_then(|items| items.first())
-                        .and_then(|item| item.get("text"))
-                        .and_then(|text| text.as_str())
-                        .map(str::to_string)
-                        .unwrap_or_else(|| value.to_string());
-                    if value
-                        .get("isError")
-                        .and_then(|flag| flag.as_bool())
-                        .unwrap_or(false)
-                    {
-                        Err(text)
-                    } else {
-                        let command_ok = text == "ok";
-                        Ok(CliOutcome {
-                            text,
-                            image: None,
-                            command_ok,
-                        })
-                    }
-                }
-                Err(error) => Err(error),
-            };
-            let _ = sender.send(outcome);
-            wake.0.unpark();
-        }));
-        responder
-            .commands
-            .entity(entity)
-            .insert(CliToolTask(receiver));
+        match outcome {
+            Ok(outcome) => {
+                responder.commands.entity(entity).insert(CliToolCompleted {
+                    text: outcome.text,
+                    image: outcome.image,
+                    command_ok: outcome.command_ok,
+                });
+            }
+            Err(error) => {
+                responder.fail(request.invocation, request.json, error);
+                responder.commands.entity(entity).despawn();
+            }
+        }
     }
 }
 

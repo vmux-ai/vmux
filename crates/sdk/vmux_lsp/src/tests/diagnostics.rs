@@ -44,7 +44,7 @@ fn closing_an_unbound_document_cancels_its_open_without_canceling_other_waiting_
         .app
         .world_mut()
         .entity_mut(harness.servers[0])
-        .insert(Transport::new(replacement.clone()));
+        .insert(replacement.transport());
     harness.app.update();
     assert!(harness.app.world().get::<OpenDocument>(owners[0]).is_none());
     assert!(
@@ -61,7 +61,7 @@ fn closing_an_unbound_document_cancels_its_open_without_canceling_other_waiting_
             .get::<DocumentBinding>(owners[1])
             .is_some()
     );
-    let calls = replacement.calls.lock().unwrap();
+    let calls = replacement.calls();
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].0, "textDocument/didOpen");
     assert_eq!(calls[0].1["textDocument"]["uri"], "file:///waiting.rs");
@@ -135,7 +135,7 @@ fn public_document_requests_share_owners_close_once_and_reopen_with_a_new_versio
             revision: None,
         });
     harness.app.update();
-    let calls = harness.probes[0].calls.lock().unwrap();
+    let calls = harness.probes[0].calls();
     assert_eq!(
         calls
             .iter()
@@ -157,7 +157,7 @@ fn public_document_requests_share_owners_close_once_and_reopen_with_a_new_versio
         document
     );
     assert!(harness.app.world().get::<DocumentBinding>(second).is_none());
-    assert!(harness.probes[1].calls.lock().unwrap().is_empty());
+    assert!(harness.probes[1].calls().is_empty());
 }
 
 #[test]
@@ -202,12 +202,12 @@ fn closing_a_pending_replacement_preserves_the_existing_binding_and_other_pendin
             .app
             .world_mut()
             .entity_mut(waiting)
-            .insert(Transport::new(probe.clone()));
+            .insert(probe.transport());
         harness.app.update();
         let binding = harness.app.world().get::<DocumentBinding>(owner).unwrap();
         if cancel_replacement {
             assert_eq!(binding.0, original);
-            assert!(probe.calls.lock().unwrap().is_empty());
+            assert!(probe.calls().is_empty());
         } else {
             assert_eq!(
                 harness
@@ -218,7 +218,7 @@ fn closing_a_pending_replacement_preserves_the_existing_binding_and_other_pendin
                     .0,
                 PathBuf::from("/replacement.rs")
             );
-            let calls = probe.calls.lock().unwrap();
+            let calls = probe.calls();
             assert_eq!(calls.len(), 1);
             assert_eq!(calls[0].0, "textDocument/didOpen");
             assert_eq!(calls[0].1["textDocument"]["uri"], "file:///replacement.rs");
@@ -472,7 +472,7 @@ fn shared_diagnostics_reject_closed_versions_and_replaced_connections_without_cl
         .app
         .world_mut()
         .entity_mut(harness.servers[0])
-        .insert(Transport::new(Probe::default()));
+        .insert(Probe::default().transport());
     first.publish_fixture(Some(2), "old connection");
     second.publish_fixture(Some(1), "still current");
     harness.app.update();

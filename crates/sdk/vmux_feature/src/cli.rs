@@ -182,16 +182,28 @@ pub trait CliCommandInput: bevy_ecs::prelude::Component + Sized {
 }
 
 #[cfg(feature = "ecs")]
-#[derive(bevy_ecs::prelude::Component, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct CliCommandRegistration {
     pub command: &'static str,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub insert: fn(
         bevy_ecs::prelude::Entity,
         &vmux_ecs::cli::CliInvocation,
         &mut bevy_ecs::prelude::Commands,
     ) -> Result<(), String>,
 }
+
+#[cfg(feature = "ecs")]
+#[derive(bevy_ecs::prelude::Component, Clone, Copy)]
+pub struct RegisteredCliCommand {
+    pub command: &'static str,
+    pub decode: bevy_ecs::system::SystemId<
+        bevy_ecs::prelude::In<(bevy_ecs::prelude::Entity, vmux_ecs::cli::CliInvocation)>,
+    >,
+}
+
+#[cfg(feature = "ecs")]
+#[derive(bevy_ecs::prelude::Component, Clone, Debug, PartialEq, Eq)]
+pub struct CliCommandDecodeError(pub String);
 
 #[cfg(feature = "ecs")]
 pub trait CliCommandAppExt {
@@ -208,13 +220,28 @@ impl CliCommandAppExt for bevy_app::App {
     fn register_cli_command_entry(&mut self, registration: CliCommandRegistration) -> &mut Self {
         let already_registered = self
             .world_mut()
-            .query::<&CliCommandRegistration>()
+            .query::<&RegisteredCliCommand>()
             .iter(self.world())
             .any(|entry| entry.command == registration.command);
         if !already_registered {
+            let insert = registration.insert;
+            let decode = self.world_mut().register_system(
+                move |bevy_ecs::prelude::In((entity, invocation)): bevy_ecs::prelude::In<(
+                    bevy_ecs::prelude::Entity,
+                    vmux_ecs::cli::CliInvocation,
+                )>,
+                      mut commands: bevy_ecs::prelude::Commands| {
+                    if let Err(error) = insert(entity, &invocation, &mut commands) {
+                        commands.entity(entity).insert(CliCommandDecodeError(error));
+                    }
+                },
+            );
             self.world_mut().spawn((
                 bevy_ecs::prelude::Name::new(registration.command),
-                registration,
+                RegisteredCliCommand {
+                    command: registration.command,
+                    decode,
+                },
             ));
         }
         self

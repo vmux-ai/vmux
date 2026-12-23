@@ -15,7 +15,9 @@ use vmux_ecs::{
     PageMetadata, ShutdownPlugin, UiEmitEvent, UiIpcEpoch, UiIpcGeneration,
     UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiReceiveRaw, UiWireFormat,
 };
-use vmux_page::{HostedPage, Page, PageAppearance, PageRoot, PageStylesheet, StaticPage};
+use vmux_page::{
+    AttachHostedPage, HostedPage, Page, PageAppearance, PageRoot, PageStylesheet, StaticPage,
+};
 use vmux_ui::hooks::EventListenerError;
 #[cfg(feature = "mobile-native")]
 use vmux_ui::transport::HostBinding;
@@ -343,6 +345,11 @@ fn spawn_mobile_page(
     if let Some(css) = &config.0.stylesheet {
         entity_commands.insert(PageStylesheet(css.clone()));
     }
+    let page_id = entity_commands.id();
+    commands.queue(AttachHostedPage {
+        entity: page_id,
+        page,
+    });
     slot.0 = Some(MobilePageHandle {
         entity: entity_commands.id(),
         url: page.url.to_string(),

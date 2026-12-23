@@ -361,7 +361,7 @@ fn typed_cli_command_macro_inserts_component_and_reports_parse_errors() {
     );
     assert_eq!(
         app.world_mut()
-            .query::<&CliCommandRegistration>()
+            .query::<&RegisteredCliCommand>()
             .iter(app.world())
             .filter(|entry| entry.command == "test.typed.sample")
             .count(),

@@ -1,5 +1,5 @@
-use bevy_app::prelude::{App, Plugin, PreStartup, Update};
-use bevy_ecs::prelude::{Commands, IntoScheduleConfigs, SystemSet};
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{IntoScheduleConfigs, SystemSet};
 use vmux_api::annotation::{
     AnnotationClearResolvedRequest, AnnotationCreateRequest, AnnotationDeleteRequest,
     AnnotationDispatchSessionRequest, AnnotationDraftBodyRequest, AnnotationDraftCancelRequest,
@@ -11,6 +11,7 @@ use vmux_api::annotation::{
 };
 use vmux_ecs::{UiIpcEventPlugin, UiStatePlugin};
 use vmux_feature::manifest::FeaturePlugin;
+use vmux_page::LayoutOverlayPlugin;
 
 pub use capture::AnnotationViewportInset;
 pub use store::ActiveAnnotationSpace;
@@ -44,7 +45,10 @@ impl Plugin for AnnotationPlugin {
             )
                 .chain(),
         )
-        .add_systems(PreStartup, register_overlay)
+        .add_plugins(LayoutOverlayPlugin::new(
+            "annotation",
+            crate::ui::AnnotationOverlaySlot,
+        ))
         .add_systems(
             Update,
             bevy_ecs::schedule::ApplyDeferred
@@ -86,11 +90,4 @@ impl Plugin for AnnotationPlugin {
             AnnotationToolPlugin,
         ));
     }
-}
-
-fn register_overlay(mut commands: Commands) {
-    commands.spawn(vmux_page::RegisteredLayoutOverlay {
-        id: "annotation",
-        render: crate::ui::AnnotationOverlaySlot,
-    });
 }

@@ -94,6 +94,10 @@ fn setup_workspace(windows: Query<Entity, With<HostWindow>>, mut commands: Comma
             ChildOf(flex_root),
         ))
         .id();
+    commands.queue(vmux_page::AttachHostedPage {
+        entity: left_page,
+        page: &LEFT_PANE_PAGE,
+    });
     let right_page = commands
         .spawn((
             HostedPage::new(&RIGHT_PANE_PAGE),
@@ -105,6 +109,10 @@ fn setup_workspace(windows: Query<Entity, With<HostWindow>>, mut commands: Comma
             ChildOf(flex_root),
         ))
         .id();
+    commands.queue(vmux_page::AttachHostedPage {
+        entity: right_page,
+        page: &RIGHT_PANE_PAGE,
+    });
     let left = commands
         .spawn((Pane, LeftPane, PanePage(left_page), ChildOf(root)))
         .id();

@@ -437,10 +437,11 @@ mod tests {
             .query::<&vmux_page::PageRegistration>()
             .single(app.world())
             .unwrap();
-        let mut page = vmux_page::PageDom::mount(
-            ReadyTools,
-            vmux_page::PageRegistrationOps(registration).instance(app.world().entity(entity)),
-        );
+        let instance = app
+            .world()
+            .non_send::<vmux_page::PageCatalog>()
+            .instance(registration.id, app.world().entity(entity));
+        let mut page = vmux_page::PageDom::mount(ReadyTools, instance);
         let rendered = page.rebuild();
         let intro = translate_with(
             "connectors-setup-intro",

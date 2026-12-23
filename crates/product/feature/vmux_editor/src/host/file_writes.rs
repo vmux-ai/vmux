@@ -171,7 +171,7 @@ mod tests {
             .single(app.world())
             .unwrap()
             .clone();
-        let (outgoing, reply) = std::sync::mpsc::channel();
+        let (outgoing, reply) = crossbeam_channel::unbounded();
         sender
             .apply_edits
             .send(crate::lsp::server_request::ApplyEditInput {

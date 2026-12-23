@@ -7,8 +7,10 @@ use bevy_ecs::system::SystemParam;
 use serde_json::{Map, Value, json};
 use vmux_ecs::HostShell;
 use vmux_ecs::cli::CliInvocation;
-use vmux_feature::CliCommandRegistration;
-use vmux_feature::cli::{CliArgTransform, CliArgType, CliArgumentManifest, CliCommandManifest};
+use vmux_feature::cli::{
+    CliArgTransform, CliArgType, CliArgumentManifest, CliCommandDecodeError, CliCommandManifest,
+    RegisteredCliCommand,
+};
 use vmux_feature::manifest::{FeatureManifest, FeaturePlugin};
 use vmux_mcp::protocol::McpRequest;
 use vmux_tool::{CliResponder, CliToolRequest, CliToolSet, ToolCommandFallback};
@@ -32,6 +34,7 @@ impl Plugin for RoutePlugin {
                 .chain(),
         )
         .add_plugins(FeaturePlugin::<crate::plugin::Feature>::default())
+        .add_observer(on_decode_error)
         .add_systems(
             Update,
             (sync_declarative, decode).in_set(CliToolSet::Decode),
@@ -201,8 +204,8 @@ fn sync_declarative(
 
 fn decode(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
-    registrations: Query<&CliCommandRegistration>,
-    mut responder: CliResponder,
+    registrations: Query<&RegisteredCliCommand>,
+    mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
         let Some(registration) = registrations
@@ -211,11 +214,25 @@ fn decode(
         else {
             continue;
         };
-        if let Err(error) = (registration.insert)(entity, invocation, &mut responder.commands) {
-            let json = vmux_ecs::cli::CliFlag::from((invocation, "json")).0;
-            responder.fail(entity, json, error);
-        }
+        commands.run_system_with(registration.decode, (entity, invocation.clone()));
     }
+}
+
+fn on_decode_error(
+    trigger: On<Add<CliCommandDecodeError>>,
+    invocations: Query<(&CliInvocation, &CliCommandDecodeError)>,
+    mut responder: CliResponder,
+) {
+    let entity = trigger.event_target();
+    let Ok((invocation, error)) = invocations.get(entity) else {
+        return;
+    };
+    let json = vmux_ecs::cli::CliFlag::from((invocation, "json")).0;
+    responder.fail(entity, json, error.0.clone());
+    responder
+        .commands
+        .entity(entity)
+        .remove::<CliCommandDecodeError>();
 }
 
 fn forward(

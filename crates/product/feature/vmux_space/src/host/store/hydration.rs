@@ -14,7 +14,8 @@ use moonshine_save::prelude::*;
 use serde::de::DeserializeSeed;
 use vmux_ecs::EntityTarget;
 use vmux_ecs::store::{
-    AutoSave, State, WorkspaceRestore, WorkspaceRestoreValidator, WorkspaceStore,
+    AutoSave, RestoreValidatorOps, State, WorkspaceRestore, WorkspaceRestoreValidator,
+    WorkspaceStore,
 };
 use vmux_path::AtomicFile;
 
@@ -123,7 +124,7 @@ fn decoded_snapshot(
         }
     };
     for validator in &validators {
-        if let Err(error) = (validator.validate)(&snapshot) {
+        if let Err(error) = RestoreValidatorOps(*validator).validate(&snapshot) {
             commands.trigger(WorkspaceRestoreFailed {
                 store: vmux_ecs::EntityTargetOps(request.target).entity(),
                 path: request.path.clone(),

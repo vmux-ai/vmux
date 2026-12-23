@@ -59,9 +59,23 @@ pub enum WebViewLoadEvent {
     DocumentFinished,
 }
 
-#[derive(Component, Clone, Copy)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PageRouteState {
-    pub page: &'static Page,
+    pub url: &'static str,
+    pub document_url: &'static str,
+    pub dom_group: Option<&'static str>,
+    pub transparent: bool,
+}
+
+impl From<&'static Page> for PageRouteState {
+    fn from(page: &'static Page) -> Self {
+        Self {
+            url: page.url,
+            document_url: page.document_url(),
+            dom_group: page.dom_group,
+            transparent: page.transparent,
+        }
+    }
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,9 +156,10 @@ impl WryWebView {
         url: &str,
         instance: crate::Instance,
     ) -> bool {
-        let document_changed = route.page.document_url() != page.document_url();
-        let remounted = !route.page.preserves_dom_for(page);
-        route.page = page;
+        let previous = self.mirror.page.get();
+        let document_changed = previous.document_url() != page.document_url();
+        let remounted = !previous.preserves_dom_for(page);
+        *route = PageRouteState::from(page);
         self.mirror.page.set(page);
         if remounted {
             self.dom.remount(page.component, instance);

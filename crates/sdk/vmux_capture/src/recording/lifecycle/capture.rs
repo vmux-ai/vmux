@@ -14,6 +14,9 @@ use super::{
     ReservedTemporaryDirectory, Scope, Source, StartResponded, StopIntent, StopReceipt,
     TemporaryOutputs, TerminalResult, TimedOut,
 };
+use crate::platform::{CapturePlatform, Host};
+#[cfg(not(test))]
+use crate::recording::ports::CaptureControl;
 use crate::recording::ports::{CaptureHandle, CapturePorts, OpenRequest};
 use crate::recording::{
     CaptureRecordingStartRequest, CaptureRecordingStartResponse, CaptureRecordingStopRequest,
@@ -119,6 +122,7 @@ fn start(
 fn open(
     _non_send: NonSendMarker,
     ports: Query<&CapturePorts>,
+    #[cfg(test)] test_backend: Option<Res<crate::recording::ports::TestOpenBackend>>,
     requests: Query<
         (Entity, &Source, &TemporaryOutputs),
         (
@@ -189,7 +193,14 @@ fn open(
             temp_mp4: paths.mp4.clone(),
             temp_gif: paths.gif.clone(),
         };
-        match ports.backend.open(request, ports.completion.clone()) {
+        #[cfg(test)]
+        let opened = match &test_backend {
+            Some(backend) => backend.0.open(request, ports.completion.clone()),
+            None => Host::open_recording(request, ports.completion.clone()),
+        };
+        #[cfg(not(test))]
+        let opened = Host::open_recording(request, ports.completion.clone());
+        match opened {
             Ok(()) => {
                 commands.entity(entity).insert(OpenSubmitted);
             }
@@ -397,7 +408,7 @@ fn finish(
         if *phase == Phase::Canceled
             || intent.is_some() && matches!(*phase, Phase::Capturing | Phase::Paused)
         {
-            handle.0.clone().finish();
+            handle.0.finish();
             if *phase != Phase::Canceled {
                 *phase = Phase::Finalizing;
             }

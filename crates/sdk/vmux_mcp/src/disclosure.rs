@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_api::JsonSchema;
 use vmux_feature::manifest::ToolDisclosure;
-use vmux_tool::{AsyncToolExecution, ToolCatalog, ToolCatalogRequest, ToolDefinition};
+use vmux_tool::{ToolCatalog, ToolCatalogRequest, ToolDefinition, ToolExecutor};
 
 use crate::bridge::AgentBridge;
 use crate::protocol::{McpConfig, McpRequestId, McpSet};
@@ -389,6 +389,7 @@ impl ExternalCatalog<'_> {
 
 fn start_discovery_list(
     mut commands: Commands,
+    executor: ToolExecutor,
     catalog_ctx: DisclosureCatalog,
     requests: Query<
         (Entity, &ToolCatalog, &ListToolsQuery),
@@ -408,7 +409,7 @@ fn start_discovery_list(
             .remove::<ToolCatalogRequest>()
             .remove::<ToolCatalog>()
             .remove::<ListToolsQuery>()
-            .insert(AsyncToolExecution::new(async move {
+            .insert(executor.spawn(async move {
                 let mut definitions = if external_only {
                     Vec::new()
                 } else {
@@ -437,6 +438,7 @@ fn start_discovery_list(
 
 fn start_discovery_describe(
     mut commands: Commands,
+    executor: ToolExecutor,
     configs: Query<&McpConfig>,
     requests: Query<
         (Entity, &ToolCatalog, &DescribeToolsQuery),
@@ -465,7 +467,7 @@ fn start_discovery_describe(
             .remove::<ToolCatalogRequest>()
             .remove::<ToolCatalog>()
             .remove::<DescribeToolsQuery>()
-            .insert(AsyncToolExecution::new(async move {
+            .insert(executor.spawn(async move {
                 let definitions = if external_only || !needs_builtin {
                     Vec::new()
                 } else {

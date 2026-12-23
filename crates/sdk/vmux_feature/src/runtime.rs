@@ -6,8 +6,8 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::Revision;
 
 use crate::flag::{
-    Configuration, Context, ContextFailure, Decision, Declaration, OfflinePolicy, Retention,
-    Snapshot, Source, Value,
+    Configuration, Context, ContextFailure, Decision, Declaration, Details, OfflinePolicy,
+    Retention, Snapshot, Source, Value,
 };
 use crate::manifest::FeatureManifest;
 use crate::snapshot::Document;
@@ -165,10 +165,13 @@ impl OverridePolicy {
 pub struct EvaluationFailure(pub String);
 
 #[derive(Component)]
-pub(crate) struct Evaluated(
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    pub(crate)  Result<Decision<Value>, EvaluationFailure>,
-);
+pub(crate) struct EvaluatedDecision {
+    pub(crate) value: Value,
+    pub(crate) details: Details,
+}
+
+#[derive(Component)]
+pub(crate) struct EvaluatedFailure(pub(crate) String);
 
 #[derive(Component, Default)]
 pub(crate) struct Lease {
@@ -317,7 +320,10 @@ fn evaluate(
         let (declaration, context) = match bindings.resolve(definition) {
             Ok(bound) => bound,
             Err(failure) => {
-                commands.entity(entity).insert(Evaluated(Err(failure)));
+                commands
+                    .entity(entity)
+                    .remove::<EvaluatedDecision>()
+                    .insert(EvaluatedFailure(failure.0));
                 continue;
             }
         };
@@ -352,17 +358,30 @@ fn evaluate(
         } else {
             None
         };
-        let decision = declaration
-            .decide(
-                context,
-                configuration,
-                snapshot.as_ref(),
-                development_override,
-                retention,
-                now.0,
-            )
-            .map_err(EvaluationFailure);
-        commands.entity(entity).insert(Evaluated(decision));
+        match declaration.decide(
+            context,
+            configuration,
+            snapshot.as_ref(),
+            development_override,
+            retention,
+            now.0,
+        ) {
+            Ok(decision) => {
+                commands
+                    .entity(entity)
+                    .remove::<EvaluatedFailure>()
+                    .insert(EvaluatedDecision {
+                        value: decision.value,
+                        details: decision.details,
+                    });
+            }
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .remove::<EvaluatedDecision>()
+                    .insert(EvaluatedFailure(error));
+            }
+        }
     }
 }
 
@@ -403,42 +422,46 @@ type Evaluations<'w, 's> = Query<
     's,
     (
         Entity,
-        &'static Evaluated,
+        Option<&'static EvaluatedDecision>,
+        Option<&'static EvaluatedFailure>,
         Option<&'static Decision<Value>>,
         Option<&'static EvaluationFailure>,
     ),
+    Or<(With<EvaluatedDecision>, With<EvaluatedFailure>)>,
 >;
 
 fn install(evaluations: Evaluations, mut changes: MessageWriter<Changed>, mut commands: Commands) {
-    for (entity, evaluated, current, failure) in &evaluations {
+    for (entity, evaluated_decision, evaluated_failure, current, failure) in &evaluations {
         let mut target = commands.entity(entity);
-        target.remove::<Evaluated>();
-        match &evaluated.0 {
-            Ok(decision) => {
-                if current != Some(decision) {
-                    target.insert(decision.clone());
-                }
-                target.remove::<EvaluationFailure>();
+        target.remove::<(EvaluatedDecision, EvaluatedFailure)>();
+        if let Some(evaluated) = evaluated_decision {
+            let decision = Decision {
+                value: evaluated.value.clone(),
+                details: evaluated.details.clone(),
+            };
+            if current != Some(&decision) {
+                target.insert(decision);
             }
-            Err(error) => {
-                if failure == Some(error) {
-                    continue;
-                }
-                target.remove::<(
-                    Decision<Value>,
-                    Decision<bool>,
-                    Decision<String>,
-                    Decision<i64>,
-                    Decision<f64>,
-                    Decision<serde_json::Value>,
-                )>();
-                target.insert((Current(false), Revision(0), error.clone()));
-                changes.write(Changed {
-                    entity,
-                    enabled: false,
-                    revision: 0,
-                });
+            target.remove::<EvaluationFailure>();
+        } else if let Some(evaluated) = evaluated_failure {
+            let error = EvaluationFailure(evaluated.0.clone());
+            if failure == Some(&error) {
+                continue;
             }
+            target.remove::<(
+                Decision<Value>,
+                Decision<bool>,
+                Decision<String>,
+                Decision<i64>,
+                Decision<f64>,
+                Decision<serde_json::Value>,
+            )>();
+            target.insert((Current(false), Revision(0), error));
+            changes.write(Changed {
+                entity,
+                enabled: false,
+                revision: 0,
+            });
         }
     }
 }

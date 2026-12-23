@@ -2,8 +2,6 @@
 use std::ffi::c_void;
 #[cfg(feature = "screenshots")]
 use std::path::PathBuf;
-#[cfg(feature = "recording")]
-use std::sync::Arc;
 
 use bevy_ecs::prelude::Entity;
 use bevy_winit::WINIT_WINDOWS;
@@ -31,11 +29,14 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::platform::CapturePlatform;
 #[cfg(feature = "recording")]
-use crate::recording::ports::OpenCapture;
+use crate::recording::ports::{Completion, OpenRequest};
 #[cfg(feature = "screenshots")]
 use crate::screenshots::{CaptureScreenshotResponse, CapturedScreenshot};
 #[cfg(feature = "screenshots")]
 use crate::{CropRect, WakeFn};
+
+#[cfg(feature = "recording")]
+pub(crate) use recording::RecordingHandle;
 
 #[cfg(feature = "recording")]
 mod av_writer;
@@ -137,8 +138,8 @@ impl CapturePlatform for Host {
     }
 
     #[cfg(feature = "recording")]
-    fn recording_backend() -> Arc<dyn OpenCapture> {
-        Arc::new(recording::Backend)
+    fn open_recording(request: OpenRequest, completion: Completion) -> Result<(), String> {
+        RecordingHandle::open(request, completion)
     }
 }
 

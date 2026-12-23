@@ -2,13 +2,15 @@ use bevy_app::{App, Plugin};
 #[cfg(host)]
 use bevy_app::{PreStartup, Startup};
 #[cfg(host)]
-use bevy_ecs::prelude::{Commands, Name};
+use bevy_ecs::prelude::Commands;
+#[cfg(host)]
+use bevy_reflect::Reflect;
 #[cfg(host)]
 use vmux_ecs::host_spawn::HostSpawnRoute;
 #[cfg(host)]
 use vmux_ecs::page::PrewarmPage;
 #[cfg(host)]
-use vmux_ecs::store::{WorkspaceRestoreValidator, WorkspaceStoreValidator};
+use vmux_ecs::store::{StoreAppExt, WorkspaceRestoreValidator};
 #[cfg(host)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -102,6 +104,10 @@ impl Plugin for SessionClientPlugin {
         #[cfg(host)]
         if Host::supports_local_host() {
             app.add_plugins((crate::SessionHostPlugin, crate::model::MetadataClientPlugin))
+                .register_store_validator::<SessionUrlStoreCheck>(
+                    "Session URL",
+                    crate::Route::rejects_persisted_store,
+                )
                 .add_systems(PreStartup, (spawn_store_validator, prewarm))
                 .add_systems(Startup, register_route);
             #[cfg(feature = "preferences")]
@@ -137,16 +143,13 @@ fn prewarm(mut commands: Commands) {
 }
 
 #[cfg(host)]
+#[derive(Reflect)]
+struct SessionUrlStoreCheck;
+
+#[cfg(host)]
 fn spawn_store_validator(mut commands: Commands) {
     commands.spawn(WorkspaceRestoreValidator::unique::<crate::SessionId>(
         "Session ID",
-    ));
-    commands.spawn((
-        Name::new("Session workspace-store validator"),
-        WorkspaceStoreValidator {
-            name: "Session URL",
-            rejects: crate::Route::rejects_persisted_store,
-        },
     ));
 }
 

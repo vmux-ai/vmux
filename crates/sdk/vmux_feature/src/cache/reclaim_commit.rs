@@ -85,7 +85,7 @@ impl ClearCommit<'_, '_> {
         let mut envelope = proposal.envelope.clone();
         envelope.retained.retain(|record| {
             record.environment != clear.approval.document.environment
-                || record.installation != clear.approval.binding.installation
+                || record.installation != clear.approval.installation
                 || record.flag != clear.approval.flag
         });
         let Some(journal) = &mut envelope.clear else {
@@ -170,7 +170,7 @@ fn apply_clear(
             && committed.current(clear.record, clear.retained_revision);
         if valid {
             let document = &clear.approval.document;
-            let identity = &clear.approval.binding.identity;
+            let identity = &clear.approval.identity;
             let bytes = serde_json::to_vec(document).expect("accepted clear snapshot");
             let mut found = false;
             for (entity, environment, owner, artifact) in &artifacts {
@@ -218,7 +218,7 @@ fn apply_clear(
                     evaluation: clear.evaluation,
                     record: OffRecord {
                         environment: clear.approval.document.environment.clone(),
-                        installation: clear.approval.binding.installation.clone(),
+                        installation: clear.approval.installation.clone(),
                         flag: clear.approval.flag.clone(),
                         revision,
                     },

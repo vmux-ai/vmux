@@ -95,9 +95,9 @@ impl<M: FeatureManifestSource> FeaturePageBinding<M> {
 
 #[derive(Clone, Copy)]
 pub struct PageBindingRegistration {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     owner: fn() -> FeatureId,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
+    declaration: fn() -> &'static FeatureManifest,
+    type_name: fn() -> &'static str,
     validate: fn(&FeatureManifest, &Self) -> Result<(), String>,
     selector: Option<&'static str>,
     states: &'static [&'static str],
@@ -110,6 +110,8 @@ impl PageBindingRegistration {
     ) -> Self {
         Self {
             owner: FeatureId::of::<M>,
+            declaration: M::manifest,
+            type_name: std::any::type_name::<M>,
             validate: Self::validate::<M>,
             selector,
             states,
@@ -136,20 +138,11 @@ impl PageBindingRegistration {
         }
         (self.validate)(manifest, self)
     }
-
-    #[cfg(feature = "ecs")]
-    pub(crate) fn matches(&self, other: &Self) -> bool {
-        (self.owner)() == (other.owner)()
-            && self.selector == other.selector
-            && self.states == other.states
-    }
 }
 
 #[derive(Clone, Copy)]
 pub struct CommandBindingRegistration {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     owner: fn() -> FeatureId,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     declaration: fn() -> &'static FeatureManifest,
     selector: Option<&'static str>,
 }
@@ -202,11 +195,6 @@ impl CommandBindingRegistration {
         }
         self.validate()
     }
-
-    #[cfg(feature = "ecs")]
-    pub(crate) fn matches(&self, other: &Self) -> bool {
-        (self.owner)() == (other.owner)() && self.selector == other.selector
-    }
 }
 
 pub trait FeatureCommandBinding {
@@ -215,11 +203,21 @@ pub trait FeatureCommandBinding {
 
 #[cfg(feature = "ecs")]
 #[derive(bevy_ecs::prelude::Component, Clone, Copy)]
-pub struct RegisteredPageBinding(pub PageBindingRegistration);
+pub struct RegisteredPageBinding {
+    pub(crate) owner: FeatureId,
+    pub(crate) manifest: &'static FeatureManifest,
+    pub(crate) type_name: &'static str,
+    pub(crate) selector: Option<&'static str>,
+    pub(crate) states: &'static [&'static str],
+}
 
 #[cfg(feature = "ecs")]
 #[derive(bevy_ecs::prelude::Component, Clone, Copy)]
-pub struct RegisteredCommandBinding(pub CommandBindingRegistration);
+pub struct RegisteredCommandBinding {
+    pub(crate) owner: FeatureId,
+    pub(crate) manifest: &'static FeatureManifest,
+    pub(crate) selector: Option<&'static str>,
+}
 
 #[cfg(feature = "ecs")]
 pub trait FeatureBindingAppExt {
@@ -232,13 +230,24 @@ pub trait FeatureBindingAppExt {
 #[cfg(feature = "ecs")]
 impl FeatureBindingAppExt for bevy_app::App {
     fn register_page_binding(&mut self, registration: PageBindingRegistration) -> &mut Self {
+        let materialized = RegisteredPageBinding {
+            owner: (registration.owner)(),
+            manifest: (registration.declaration)(),
+            type_name: (registration.type_name)(),
+            selector: registration.selector,
+            states: registration.states,
+        };
         let already_registered = self
             .world_mut()
             .query::<&RegisteredPageBinding>()
             .iter(self.world())
-            .any(|entry| entry.0.matches(&registration));
+            .any(|entry| {
+                entry.owner == materialized.owner
+                    && entry.selector == materialized.selector
+                    && entry.states == materialized.states
+            });
         if !already_registered {
-            self.world_mut().spawn(RegisteredPageBinding(registration));
+            self.world_mut().spawn(materialized);
         }
         self
     }
@@ -251,14 +260,20 @@ impl FeatureBindingAppExt for bevy_app::App {
     }
 
     fn register_command_binding(&mut self, registration: CommandBindingRegistration) -> &mut Self {
+        let materialized = RegisteredCommandBinding {
+            owner: (registration.owner)(),
+            manifest: (registration.declaration)(),
+            selector: registration.selector,
+        };
         let already_registered = self
             .world_mut()
             .query::<&RegisteredCommandBinding>()
             .iter(self.world())
-            .any(|entry| entry.0.matches(&registration));
+            .any(|entry| {
+                entry.owner == materialized.owner && entry.selector == materialized.selector
+            });
         if !already_registered {
-            self.world_mut()
-                .spawn(RegisteredCommandBinding(registration));
+            self.world_mut().spawn(materialized);
         }
         self
     }

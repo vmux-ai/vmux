@@ -6,7 +6,7 @@ use vmux_ecs::{HostShell, ProcessAnchor};
 use vmux_feature::manifest::FeaturePlugin;
 
 use vmux_tool::{
-    AddedTool, AsyncToolExecution, ToolCommand, ToolDispatchSet, ToolExecutionContext, ToolQuery,
+    AddedTool, ToolCommand, ToolDispatchSet, ToolExecutionContext, ToolExecutor, ToolQuery,
 };
 
 use super::blocking_run::BlockingRun;
@@ -135,6 +135,7 @@ struct TerminalSend {
 
 fn run(
     mut commands: Commands,
+    executor: ToolExecutor,
     requests: Query<
         (
             Entity,
@@ -209,15 +210,17 @@ fn run(
         match command {
             Ok((run, placement_override)) => {
                 if let Ok(request) = protocol_requests.get(entity) {
-                    commands.entity(entity).insert(AsyncToolExecution::new(
-                        BlockingRun {
-                            run,
-                            placement_override,
-                            run_block_timeout: request.run_block_timeout,
-                            profile: request.profile.clone(),
-                        }
-                        .execute(),
-                    ));
+                    commands.entity(entity).insert(
+                        executor.spawn(
+                            BlockingRun {
+                                run,
+                                placement_override,
+                                run_block_timeout: request.run_block_timeout,
+                                profile: request.profile.clone(),
+                            }
+                            .execute(),
+                        ),
+                    );
                 } else {
                     let request = if placement_override {
                         AgentRequest::try_from(AgentPayload(&AgentRunWithPlacementOverride(run)))

@@ -492,11 +492,7 @@ fn diagnostics_map_through_editor() {
         .world_mut()
         .spawn((WorkspaceRoot, vmux_ecs::Cwd("/tmp".into())))
         .id();
-    let transport = Transport::new(ProbeTransport {
-        replies: Default::default(),
-        capabilities: Default::default(),
-        recording: None,
-    });
+    let transport = ProbeTransport::transport(Default::default(), Default::default()).0;
     let identity = transport.identity;
     let server = app
         .world_mut()

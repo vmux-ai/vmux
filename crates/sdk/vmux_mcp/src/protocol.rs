@@ -7,8 +7,8 @@ use vmux_api::protocol::{AgentCommandResult, ServiceMessage};
 use vmux_ecs::ProcessAnchor;
 use vmux_tool::{
     AsyncToolExecution, ToolCall, ToolCatalog, ToolCatalogRequest, ToolCommand, ToolCommandOutput,
-    ToolDispatchError, ToolDispatchFlush, ToolDispatchSet, ToolExecutionContext, ToolInvocation,
-    ToolQuery, ToolRequestSet, ToolResolveSet, UnclaimedToolInvocation,
+    ToolDispatchError, ToolDispatchFlush, ToolDispatchSet, ToolExecutionContext, ToolExecutor,
+    ToolInvocation, ToolQuery, ToolRequestSet, ToolResolveSet, UnclaimedToolInvocation,
 };
 
 use crate::bridge::AgentBridge;
@@ -17,7 +17,7 @@ use crate::disclosure::{
 };
 pub(crate) use crate::request::{
     McpConfig, McpInput, McpMethod, McpOutput, McpParams, McpProtocolError, McpRequestId,
-    McpRequestSequence, McpResult, McpRouted, McpRuntime, McpTask, RequestRouter, WakeGuard,
+    McpRequestSequence, McpResult, McpRouted, McpRuntime, RequestRouter,
 };
 pub use vmux_tool::{
     AsyncToolExecution as McpExecution, ToolExecutionContext as McpRequest,
@@ -107,8 +107,6 @@ impl Plugin for McpPlugin {
                     )
                         .in_set(McpSet::PrepareTasks),
                     (
-                        bevy_ecs::schedule::ApplyDeferred,
-                        start_tasks,
                         bevy_ecs::schedule::ApplyDeferred,
                         poll_tool_tasks,
                         bevy_ecs::schedule::ApplyDeferred,
@@ -314,6 +312,7 @@ fn finish_unclaimed_tools(
 
 fn start_list_tools(
     mut commands: Commands,
+    executor: ToolExecutor,
     mode: Res<ToolDisclosureMode>,
     configs: Query<&McpConfig>,
     requests: Query<
@@ -351,7 +350,7 @@ fn start_list_tools(
             .remove::<ToolCatalog>()
             .insert((
                 ListToolsResponse,
-                AsyncToolExecution::new(async move {
+                executor.spawn(async move {
                     let mut definitions = if external_only {
                         Vec::new()
                     } else {
@@ -376,6 +375,7 @@ fn start_list_tools(
 
 fn start_tool_commands(
     mut commands: Commands,
+    executor: ToolExecutor,
     requests: Query<
         (
             Entity,
@@ -391,10 +391,12 @@ fn start_tool_commands(
         request.remove::<(ToolInvocation, ToolCall, ToolCommand)>();
         match result.0.clone() {
             Ok(command) => {
-                request.insert(AsyncToolExecution::new(
-                    AgentBridge(execution_context.profile.clone())
-                        .command(command, anchor.map(|anchor| anchor.0)),
-                ));
+                request.insert(
+                    executor.spawn(
+                        AgentBridge(execution_context.profile.clone())
+                            .command(command, anchor.map(|anchor| anchor.0)),
+                    ),
+                );
             }
             Err(message) => {
                 request.insert(McpResult(Err(message)));
@@ -405,6 +407,7 @@ fn start_tool_commands(
 
 fn start_tool_queries(
     mut commands: Commands,
+    executor: ToolExecutor,
     requests: Query<
         (Entity, &ToolExecutionContext, &ToolQuery),
         (Added<ToolQuery>, With<McpRequestId>),
@@ -415,9 +418,9 @@ fn start_tool_queries(
         request.remove::<(ToolInvocation, ToolCall, ToolQuery)>();
         match result.0.clone() {
             Ok(query) => {
-                request.insert(AsyncToolExecution::new(
-                    AgentBridge(execution_context.profile.clone()).query(query),
-                ));
+                request.insert(
+                    executor.spawn(AgentBridge(execution_context.profile.clone()).query(query)),
+                );
             }
             Err(message) => {
                 request.insert(McpResult(Err(message)));
@@ -426,50 +429,21 @@ fn start_tool_queries(
     }
 }
 
-fn start_tasks(
-    runtimes: Query<&McpRuntime>,
-    wake: Res<vmux_ecs::cli::CliWake>,
-    mut pending: Query<
-        (Entity, &mut AsyncToolExecution),
-        (Added<AsyncToolExecution>, With<McpRequestId>),
-    >,
+fn poll_tool_tasks(
     mut commands: Commands,
+    tasks: Query<(Entity, &AsyncToolExecution), With<McpRequestId>>,
 ) {
-    let Ok(runtime) = runtimes.single() else {
-        return;
-    };
-    for (entity, mut pending) in &mut pending {
-        let future = pending
-            .0
-            .get_mut()
-            .unwrap()
-            .take()
-            .expect("pending MCP task must own its future");
-        let (sender, receiver) = tokio::sync::oneshot::channel();
-        let wake = wake.as_ref().clone();
-        drop(runtime.0.spawn(async move {
-            let _wake = WakeGuard(wake);
-            let _ = sender.send(future.await);
-        }));
-        commands
-            .entity(entity)
-            .remove::<AsyncToolExecution>()
-            .insert(McpTask(receiver));
-    }
-}
-
-fn poll_tool_tasks(mut commands: Commands, mut tasks: Query<(Entity, &mut McpTask)>) {
-    for (entity, mut task) in &mut tasks {
-        let result = match task.0.try_recv() {
-            Ok(result) => result,
-            Err(tokio::sync::oneshot::error::TryRecvError::Empty) => continue,
-            Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
+    for (entity, task) in &tasks {
+        let result = match task.receiver.try_recv() {
+            Some(result) => result,
+            None if task.receiver.is_disconnected() => {
                 Err("MCP tool task stopped before producing a response".to_string())
             }
+            None => continue,
         };
         commands
             .entity(entity)
-            .remove::<McpTask>()
+            .remove::<AsyncToolExecution>()
             .insert(McpResult(result));
     }
 }

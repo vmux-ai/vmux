@@ -13,8 +13,8 @@ use vmux_ecs::ProcessAnchor;
 use vmux_ecs::{AgentOpenBeside, AgentPaneDirection};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AgentWorkingDirectory, AsyncToolExecution, ToolCommand, ToolCommandOutput, ToolDispatchSet,
-    ToolExecutionContext,
+    AgentWorkingDirectory, ToolCommand, ToolCommandOutput, ToolDispatchSet, ToolExecutionContext,
+    ToolExecutor,
 };
 use vmux_transport::service::ServiceRpc;
 
@@ -61,6 +61,7 @@ struct OpenFileTool {
 
 fn open_file(
     mut commands: Commands,
+    executor: ToolExecutor,
     requests: Query<(Entity, &Name, Option<&ProcessAnchor>, &OpenFileTool), Added<OpenFileTool>>,
     protocol_requests: Query<&ToolExecutionContext>,
 ) {
@@ -89,25 +90,23 @@ fn open_file(
                     .get(entity)
                     .ok()
                     .and_then(|request| request.profile.clone());
-                commands
-                    .entity(entity)
-                    .insert(AsyncToolExecution::new(async move {
-                        let execution = FileToolExecution {
-                            anchor,
-                            target: target.as_deref(),
-                            profile: profile.as_deref(),
-                        };
-                        let canonical = execution.scoped_path(&requested, "open_file").await?;
-                        let url = OpenFileTarget::file_url(&canonical)?;
-                        let command = AgentRequest::try_from(AgentPayload(&AgentOpenBeside {
-                            anchor,
-                            target: target.clone(),
-                            direction,
-                            url,
-                            focus,
-                        }))?;
-                        execution.send(command).await
-                    }));
+                commands.entity(entity).insert(executor.spawn(async move {
+                    let execution = FileToolExecution {
+                        anchor,
+                        target: target.as_deref(),
+                        profile: profile.as_deref(),
+                    };
+                    let canonical = execution.scoped_path(&requested, "open_file").await?;
+                    let url = OpenFileTarget::file_url(&canonical)?;
+                    let command = AgentRequest::try_from(AgentPayload(&AgentOpenBeside {
+                        anchor,
+                        target: target.clone(),
+                        direction,
+                        url,
+                        focus,
+                    }))?;
+                    execution.send(command).await
+                }));
             }
             Ok((anchor, target, requested)) => {
                 let command = OpenFileTarget::scoped_cwd_path(&requested)

@@ -82,18 +82,22 @@ fn restore_ownership_rejects_cycles_and_missing_owners_but_allows_runtime_roots(
             },
         ],
     };
-    assert!((validator.validate)(&snapshot).is_ok());
+    assert!(RestoreValidatorOps(validator).validate(&snapshot).is_ok());
     snapshot.entities[1].components = vec![Box::new(ChildOf(runtime))];
     assert!(
-        (validator.validate)(&snapshot)
+        RestoreValidatorOps(validator)
+            .validate(&snapshot)
             .unwrap_err()
+            .to_string()
             .contains("missing owner")
     );
     snapshot.entities[1].components = vec![Box::new(ChildOf(root))];
     snapshot.entities[0].components = vec![Box::new(Root), Box::new(ChildOf(child))];
     assert!(
-        (validator.validate)(&snapshot)
+        RestoreValidatorOps(validator)
+            .validate(&snapshot)
             .unwrap_err()
+            .to_string()
             .contains("ownership cycle")
     );
 }

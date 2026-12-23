@@ -31,10 +31,9 @@ impl Plugin for McpCliPlugin {
 }
 
 fn spawn_runtime(world: &mut World) {
-    world.spawn((
-        Name::new("MCP async runtime"),
-        McpRuntime(tokio::runtime::Handle::current()),
-    ));
+    let handle = tokio::runtime::Handle::current();
+    world.insert_resource(vmux_ecs::TokioRuntime::from_handle(handle.clone()));
+    world.spawn((Name::new("MCP async runtime"), McpRuntime(handle)));
 }
 
 impl McpConfig {

@@ -19,7 +19,10 @@ pub use file_store::{
 pub use schema::{Schema, SchemaFilter, SchemaPlugin, StoreDomain, Types};
 pub use state::{Phase, State};
 pub use track::StoreAppExt;
-pub use validate::{RestoreValidator, StoreValidator, StoreValidators};
+pub use validate::{
+    ReflectStoreValidator, RestoreValidationError, RestoreValidator, RestoreValidatorKind,
+    RestoreValidatorOps, StoreValidator, StoreValidators,
+};
 
 mod autosave;
 mod file_store;

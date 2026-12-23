@@ -1,10 +1,14 @@
 use bevy_app::{App, Plugin, PreStartup};
+use bevy_ecs::component::ComponentId;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::EntityRef;
 
 pub use dependency::PageClaimDirty;
 use dependency::{PageDependencyPlugin, ReactivePageDependency};
-pub use entry::{PagePlacement, PageRegistration, PageRegistrationOps};
+use entry::ReadInstance;
+pub use entry::{
+    PageCatalog, PagePlacement, PageRegistration, PageRegistrationId, PageRegistrationOps,
+};
 
 use crate::{Instance, Page, PageScope};
 
@@ -12,7 +16,12 @@ mod dependency;
 mod entry;
 
 pub struct PagePlugin {
-    registration: PageRegistration,
+    page: &'static Page,
+    placement: PagePlacement,
+    instance: Option<ReadInstance>,
+    instance_component: Option<fn(&mut World) -> ComponentId>,
+    instance_reactive: bool,
+    claim_component: Option<fn(&mut World) -> ComponentId>,
     aliases: Vec<&'static Page>,
     dependencies: Vec<fn(&mut App)>,
 }
@@ -22,28 +31,53 @@ impl Plugin for PagePlugin {
         for dependency in &self.dependencies {
             dependency(app);
         }
-        let registration = self.registration;
-        let aliases = self.aliases.clone();
+        app.init_non_send::<PageCatalog>();
+        let claim = self
+            .claim_component
+            .map(|register| register(app.world_mut()));
+        let instance_component = self
+            .instance_component
+            .map(|register| register(app.world_mut()));
+        let mut entries = Vec::with_capacity(1 + self.aliases.len());
+        let mut register_page = |page: &'static Page| {
+            let id = app
+                .world_mut()
+                .non_send_mut::<PageCatalog>()
+                .register(page, self.instance);
+            (
+                page,
+                PageRegistration {
+                    id,
+                    url: page.url,
+                    document_url: page.document_url(),
+                    title: page.title,
+                    reports_title: page.reports_title,
+                    owns_subtree: page.owns_subtree,
+                    transparent: page.transparent,
+                    placement: self.placement,
+                    claim,
+                    instance_component,
+                    instance_reactive: self.instance_reactive,
+                },
+            )
+        };
+        entries.push(register_page(self.page));
+        for alias in &self.aliases {
+            entries.push(register_page(alias));
+        }
         app.add_systems(PreStartup, move |mut commands: Commands| {
             let mut document_urls = Vec::new();
-            let mut spawn_registration = |entry: PageRegistration| {
-                commands.spawn((entry, entry.page.page_permissions()));
-                let doc_url = entry.page.document_url();
-                if doc_url != entry.page.url && !document_urls.contains(&doc_url) {
+            for &(page, registration) in &entries {
+                commands.spawn((registration, page.page_permissions()));
+                let doc_url = page.document_url();
+                if doc_url != page.url && !document_urls.contains(&doc_url) {
                     document_urls.push(doc_url);
                     commands.spawn(vmux_api::UiEventPermissions {
                         url: doc_url,
-                        owns_subtree: entry.page.owns_subtree,
-                        permissions: entry.page.permissions,
+                        owns_subtree: page.owns_subtree,
+                        permissions: page.permissions,
                     });
                 }
-            };
-            spawn_registration(registration);
-            for alias in &aliases {
-                spawn_registration(PageRegistration {
-                    page: alias,
-                    ..registration
-                });
             }
         });
     }
@@ -67,22 +101,22 @@ impl PagePlugin {
     }
 
     pub fn takes<C: Component + Clone>(mut self) -> Self {
-        self.registration.instance = Some(Self::read::<C>);
-        self.registration.instance_present = Some(Self::has::<C>);
+        self.instance = Some(Self::read::<C>);
+        self.instance_component = Some(World::register_component::<C>);
         self.dependencies.push(Self::track_dependency::<C>);
         self
     }
 
     pub fn takes_reactive<C: Component + Clone>(mut self) -> Self {
-        self.registration.instance = Some(Self::read::<C>);
-        self.registration.instance_changed = Some(Self::changed::<C>);
-        self.registration.instance_present = Some(Self::has::<C>);
+        self.instance = Some(Self::read::<C>);
+        self.instance_component = Some(World::register_component::<C>);
+        self.instance_reactive = true;
         self.dependencies.push(Self::track_reactive_dependency::<C>);
         self
     }
 
     pub fn claims<C: Component>(mut self) -> Self {
-        self.registration.claim = Some(Self::has::<C>);
+        self.claim_component = Some(World::register_component::<C>);
         self.dependencies.push(Self::track_dependency::<C>);
         self
     }
@@ -99,14 +133,12 @@ impl PagePlugin {
 
     fn new(page: &'static Page, placement: PagePlacement) -> Self {
         Self {
-            registration: PageRegistration {
-                page,
-                placement,
-                instance: None,
-                instance_changed: None,
-                instance_present: None,
-                claim: None,
-            },
+            page,
+            placement,
+            instance: None,
+            instance_component: None,
+            instance_reactive: false,
+            claim_component: None,
             aliases: Vec::new(),
             dependencies: Vec::new(),
         }
@@ -131,16 +163,6 @@ impl PagePlugin {
         };
         Instance::from(move |scope: PageScope<'_>| scope.provide(value))
     }
-
-    fn has<C: Component>(entity: EntityRef<'_>) -> bool {
-        entity.contains::<C>()
-    }
-
-    fn changed<C: Component>(entity: EntityRef<'_>) -> bool {
-        entity
-            .get_ref::<C>()
-            .is_some_and(|value| value.is_changed())
-    }
 }
 
 #[cfg(test)]
@@ -164,24 +186,53 @@ mod tests {
 
     #[test]
     fn reactive_takes_tracks_context_changes_without_a_manual_revision() {
-        let registration = PagePlugin::in_pane(&TEST_PAGE)
-            .takes_reactive::<Context>()
-            .registration;
-        let mut world = World::new();
+        let mut app = App::new();
+        app.add_plugins(PagePlugin::in_pane(&TEST_PAGE).takes_reactive::<Context>());
+        app.update();
+        let registration = *app
+            .world_mut()
+            .query::<&PageRegistration>()
+            .single(app.world())
+            .unwrap();
+        let world = app.world_mut();
         let entity = world.spawn(Context(1)).id();
 
-        assert!(PageRegistrationOps(registration).instance_changed(world.entity(entity)));
+        let last_run = world.last_change_tick();
+        let this_run = world.read_change_tick();
+        assert!(PageRegistrationOps(registration).instance_changed(
+            world.entity(entity),
+            last_run,
+            this_run
+        ));
         assert!(PageRegistrationOps(registration).instance_present(world.entity(entity)));
         world.clear_trackers();
-        assert!(!PageRegistrationOps(registration).instance_changed(world.entity(entity)));
+        let last_run = world.last_change_tick();
+        let this_run = world.read_change_tick();
+        assert!(!PageRegistrationOps(registration).instance_changed(
+            world.entity(entity),
+            last_run,
+            this_run
+        ));
 
         world.entity_mut(entity).insert(Context(2));
-        assert!(PageRegistrationOps(registration).instance_changed(world.entity(entity)));
+        let last_run = world.last_change_tick();
+        let this_run = world.read_change_tick();
+        assert!(PageRegistrationOps(registration).instance_changed(
+            world.entity(entity),
+            last_run,
+            this_run
+        ));
         assert!(PageRegistrationOps(registration).instance_present(world.entity(entity)));
         assert_eq!(world.get::<Context>(entity).unwrap().0, 2);
         world.clear_trackers();
         world.entity_mut(entity).insert(Unrelated);
-        assert!(!PageRegistrationOps(registration).instance_changed(world.entity(entity)));
+        let last_run = world.last_change_tick();
+        let this_run = world.read_change_tick();
+        assert!(!PageRegistrationOps(registration).instance_changed(
+            world.entity(entity),
+            last_run,
+            this_run
+        ));
         assert!(PageRegistrationOps(registration).instance_present(world.entity(entity)));
         world.entity_mut(entity).remove::<Context>();
         assert!(!PageRegistrationOps(registration).instance_present(world.entity(entity)));
@@ -189,24 +240,29 @@ mod tests {
 
     #[test]
     fn only_contextual_registrations_depend_on_archetype_changes() {
+        let registration_of = |plugin: PagePlugin| {
+            let mut app = App::new();
+            app.add_plugins(plugin);
+            app.update();
+            *app.world_mut()
+                .query::<&PageRegistration>()
+                .single(app.world())
+                .unwrap()
+        };
         assert!(
-            !PageRegistrationOps(PagePlugin::in_pane(&TEST_PAGE).registration)
+            !PageRegistrationOps(registration_of(PagePlugin::in_pane(&TEST_PAGE)))
                 .archetype_sensitive()
         );
         assert!(
-            PageRegistrationOps(
-                PagePlugin::in_pane(&TEST_PAGE)
-                    .takes::<Context>()
-                    .registration
-            )
+            PageRegistrationOps(registration_of(
+                PagePlugin::in_pane(&TEST_PAGE).takes::<Context>()
+            ))
             .archetype_sensitive()
         );
         assert!(
-            PageRegistrationOps(
-                PagePlugin::in_pane(&TEST_PAGE)
-                    .claims::<Claimed>()
-                    .registration
-            )
+            PageRegistrationOps(registration_of(
+                PagePlugin::in_pane(&TEST_PAGE).claims::<Claimed>()
+            ))
             .archetype_sensitive()
         );
     }
@@ -264,16 +320,8 @@ mod tests {
             .copied()
             .collect();
         assert_eq!(registrations.len(), 2);
-        assert!(
-            registrations
-                .iter()
-                .any(|reg| reg.page.url == TEST_PAGE.url)
-        );
-        assert!(
-            registrations
-                .iter()
-                .any(|reg| reg.page.url == ALIAS_PAGE.url)
-        );
+        assert!(registrations.iter().any(|reg| reg.url == TEST_PAGE.url));
+        assert!(registrations.iter().any(|reg| reg.url == ALIAS_PAGE.url));
         assert!(
             registrations
                 .iter()

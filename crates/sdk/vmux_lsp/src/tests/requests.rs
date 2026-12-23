@@ -39,7 +39,7 @@ fn replacing_one_owner_binding_does_not_resurrect_pending_or_retained_requests()
                 harness.app.world().get::<OperationState>(previous),
                 Some(&OperationState::Canceled)
             );
-            assert_eq!(*harness.probes[0].canceled.lock().unwrap(), [1]);
+            assert_eq!(harness.probes[0].canceled(), [1]);
         }
         assert_ne!(
             harness.app.world().get::<OperationState>(shared),
@@ -81,8 +81,8 @@ fn removing_one_root_cancels_its_wire_work_and_preserves_another_root() {
         harness.app.world().get::<OperationState>(second),
         Some(&OperationState::Succeeded)
     );
-    assert_eq!(*harness.probes[0].canceled.lock().unwrap(), vec![1]);
-    assert!(harness.probes[1].canceled.lock().unwrap().is_empty());
+    assert_eq!(harness.probes[0].canceled(), vec![1]);
+    assert!(harness.probes[1].canceled().is_empty());
     assert!(harness.app.world().get::<Response>(first).is_none());
     assert_eq!(
         harness.app.world().get::<Response>(second).unwrap().0["result"],
@@ -123,7 +123,7 @@ fn server_start_completion_and_stop_use_current_launch_identity() {
         .entity_mut(launch.operation)
         .insert(ServerCompleted::new(
             launch.clone(),
-            Ok(Transport::new(Probe::default())),
+            Ok(Probe::default().transport()),
         ));
     app.update();
     assert!(app.world().get::<Transport>(server).is_some());
@@ -182,7 +182,7 @@ fn root_change_discards_startup_and_keeps_another_root_running() {
         .entity_mut(launches[0].operation)
         .insert(ServerCompleted::new(
             launches[0].clone(),
-            Ok(Transport::new(Probe::default())),
+            Ok(Probe::default().transport()),
         ));
     harness
         .app
@@ -252,7 +252,7 @@ fn canceled_startup_can_retry_without_completion_and_cannot_replace_the_new_star
             .entity_mut(new_operation)
             .insert(ServerCompleted::new(
                 old.clone(),
-                Ok(Transport::new(Probe::default())),
+                Ok(Probe::default().transport()),
             ));
         app.update();
         assert!(app.world().get::<Transport>(server).is_none());
@@ -260,17 +260,14 @@ fn canceled_startup_can_retry_without_completion_and_cannot_replace_the_new_star
             app.world().get::<OperationState>(new_operation),
             Some(&OperationState::Pending)
         );
-        let transport = Transport::new(Probe::default());
+        let transport = Probe::default().transport();
         let identity = transport.identity;
         app.world_mut()
             .entity_mut(new_operation)
             .insert(ServerCompleted::new(new, Ok(transport)));
         app.world_mut()
             .entity_mut(old_operation)
-            .insert(ServerCompleted::new(
-                old,
-                Ok(Transport::new(Probe::default())),
-            ));
+            .insert(ServerCompleted::new(old, Ok(Probe::default().transport())));
         app.update();
         assert_eq!(
             app.world().get::<Transport>(server).unwrap().identity,
@@ -327,18 +324,15 @@ fn full_semantic_requests_require_full_support_in_both_provider_variants() {
                 lsp_types::SemanticTokensServerCapabilities::SemanticTokensOptions(options)
             };
             let mut harness = Harness::new();
-            let probe = Probe {
-                capabilities: ServerCapabilities {
-                    semantic_tokens_provider: Some(provider),
-                    ..Default::default()
-                },
+            let probe = Probe::with_capabilities(ServerCapabilities {
+                semantic_tokens_provider: Some(provider),
                 ..Default::default()
-            };
+            });
             harness
                 .app
                 .world_mut()
                 .entity_mut(harness.servers[0])
-                .insert(Transport::new(probe.clone()));
+                .insert(probe.transport());
             harness.reopen(0, "semantic input");
             let mut state = bevy_ecs::system::SystemState::<Lookup>::new(harness.app.world_mut());
             let request = state.get_mut(harness.app.world_mut()).unwrap().request(
@@ -384,15 +378,12 @@ fn replacing_a_transport_invalidates_pending_and_retained_responses() {
             harness.app.update();
             assert!(harness.app.world().get::<Response>(old).is_some());
         }
-        let replacement = Probe {
-            capabilities: harness.probes[0].capabilities.clone(),
-            ..Default::default()
-        };
+        let replacement = Probe::with_capabilities(harness.probes[0].capabilities.clone());
         harness
             .app
             .world_mut()
             .entity_mut(harness.servers[0])
-            .insert(Transport::new(replacement.clone()));
+            .insert(replacement.transport());
         let mut lookup = bevy_ecs::system::SystemState::<Lookup>::new(harness.app.world_mut());
         assert!(
             lookup
@@ -421,11 +412,11 @@ fn replacing_a_transport_invalidates_pending_and_retained_responses() {
             })
         );
         if !completed {
-            assert_eq!(*harness.probes[0].canceled.lock().unwrap(), vec![1]);
+            assert_eq!(harness.probes[0].canceled(), vec![1]);
         }
         harness.reopen(0, "unsaved replacement text");
         let new = harness.request(0);
-        let calls = replacement.calls.lock().unwrap().clone();
+        let calls = replacement.calls();
         assert_eq!(calls.len(), 2);
         assert_eq!(calls[0].0, "textDocument/didOpen");
         assert_eq!(
@@ -527,7 +518,7 @@ fn closing_a_bound_document_drops_matching_pending_open_in_same_frame() {
         .app
         .world_mut()
         .entity_mut(waiting)
-        .insert(Transport::new(waiting_probe.clone()));
+        .insert(waiting_probe.transport());
     harness.app.world_mut().write_message(CloseDocument {
         owner,
         path: "/shared.rs".into(),
@@ -537,13 +528,11 @@ fn closing_a_bound_document_drops_matching_pending_open_in_same_frame() {
     assert!(harness.app.world().get::<DocumentBinding>(owner).is_none());
     assert!(harness.app.world().get::<OpenDocument>(owner).is_none());
     assert!(harness.app.world().get::<DocumentFailure>(owner).is_none());
-    assert!(waiting_probe.calls.lock().unwrap().is_empty());
+    assert!(waiting_probe.calls().is_empty());
     let methods: Vec<_> = harness.probes[0]
-        .calls
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|(method, _)| method.clone())
+        .calls()
+        .into_iter()
+        .map(|(method, _)| method)
         .collect();
     assert_eq!(methods, vec!["textDocument/didClose"]);
 

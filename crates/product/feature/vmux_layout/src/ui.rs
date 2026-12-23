@@ -10,7 +10,7 @@ use dioxus::prelude::*;
 pub(crate) use error::ErrorPage;
 use vmux_command::CommandBarPanel;
 use vmux_page::{
-    LayoutOverlayActivation, LayoutOverlayFrame, LayoutOverlaySlots, RegisteredLayoutOverlay,
+    LayoutOverlayActivation, LayoutOverlayFrame, LayoutOverlayRenderers, LayoutOverlaySlots,
 };
 use vmux_ui::components::dropdown::Dropdown;
 use vmux_ui::hooks::{send, use_theme, use_versioned_effect_from_current};
@@ -91,6 +91,7 @@ pub fn Page() -> Element {
     let overlays = try_consume_context::<LayoutOverlaySlots>()
         .map(|slots| slots.0)
         .unwrap_or_default();
+    let renderers = try_consume_context::<LayoutOverlayRenderers>();
 
     rsx! {
         div {
@@ -100,17 +101,23 @@ pub fn Page() -> Element {
             HeaderView {}
             CommandBarPanel {}
             for slot in overlays {
-                LayoutOverlayHost {
-                    key: "{slot.id}",
-                    slot,
-                    frame: next_overlay_frame.clone(),
-                    on_overlay_active: move |active| {
-                        let _ = send(&LayoutOverlayEvent {
-                            id: "annotation-overlay".to_string(),
-                            active,
-                            kind: LayoutOverlayKind::Panel,
-                        });
-                    },
+                if renderers
+                    .as_ref()
+                    .and_then(|map| map.get(slot))
+                    .is_some()
+                {
+                    LayoutOverlayHost {
+                        key: "{slot}",
+                        slot,
+                        frame: next_overlay_frame.clone(),
+                        on_overlay_active: move |active| {
+                            let _ = send(&LayoutOverlayEvent {
+                                id: "annotation-overlay".to_string(),
+                                active,
+                                kind: LayoutOverlayKind::Panel,
+                            });
+                        },
+                    }
                 }
             }
             ExtensionPopup {}
@@ -122,13 +129,18 @@ pub fn Page() -> Element {
 
 #[component]
 fn LayoutOverlayHost(
-    slot: RegisteredLayoutOverlay,
+    slot: &'static str,
     frame: LayoutOverlayFrame,
     on_overlay_active: EventHandler<bool>,
 ) -> Element {
+    let Some(render) =
+        try_consume_context::<LayoutOverlayRenderers>().and_then(|map| map.get(slot))
+    else {
+        return rsx! {};
+    };
     provide_context(frame);
     provide_context(LayoutOverlayActivation(on_overlay_active));
-    (slot.render)()
+    render()
 }
 
 #[component]

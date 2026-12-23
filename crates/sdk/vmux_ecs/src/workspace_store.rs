@@ -70,6 +70,14 @@ pub trait StoreAppExt {
         D: Send + Sync + 'static,
         F: QueryFilter + 'static,
         T: Component;
+
+    fn register_store_validator<T>(
+        &mut self,
+        name: &'static str,
+        rejects: fn(&str) -> bool,
+    ) -> &mut Self
+    where
+        T: Reflect + TypePath + GetTypeRegistration + 'static;
 }
 
 impl StoreAppExt for App {
@@ -94,6 +102,17 @@ impl StoreAppExt for App {
         T: Component,
     {
         <Self as vmux_store::StoreAppExt>::track_domain::<D, F, T>(self)
+    }
+
+    fn register_store_validator<T>(
+        &mut self,
+        name: &'static str,
+        rejects: fn(&str) -> bool,
+    ) -> &mut Self
+    where
+        T: Reflect + TypePath + GetTypeRegistration + 'static,
+    {
+        <Self as vmux_store::StoreAppExt>::register_store_validator::<T>(self, name, rejects)
     }
 }
 

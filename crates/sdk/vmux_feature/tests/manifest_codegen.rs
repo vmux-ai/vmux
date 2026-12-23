@@ -6,8 +6,9 @@ use std::ffi::OsString;
 use bevy_app::App;
 use bevy_ecs::prelude::Component;
 use vmux_ecs::cli::CliInvocation;
+use vmux_feature::cli::RegisteredCliCommand;
 use vmux_feature::manifest::{FeatureManifestSource, FeaturePlugin};
-use vmux_feature::{CliCommandAppExt, CliCommandInput, CliCommandRegistration};
+use vmux_feature::{CliCommandAppExt, CliCommandInput};
 
 #[vmux_feature::manifest("fixtures/codegen.ron")]
 struct CodegenFeature;
@@ -110,7 +111,7 @@ fn generated_cli_components_parse_typed_arguments_and_register_per_app() {
         .register_cli_command::<cli_commands::SampleBookmarkList>();
     let feature_registered: Vec<&'static str> = feature_app
         .world_mut()
-        .query::<&CliCommandRegistration>()
+        .query::<&RegisteredCliCommand>()
         .iter(feature_app.world())
         .map(|entry| entry.command)
         .collect();
@@ -127,7 +128,7 @@ fn generated_cli_components_parse_typed_arguments_and_register_per_app() {
         .register_cli_command::<ExplicitSampleCommand>();
     let explicit_registered: Vec<&'static str> = explicit_app
         .world_mut()
-        .query::<&CliCommandRegistration>()
+        .query::<&RegisteredCliCommand>()
         .iter(explicit_app.world())
         .map(|entry| entry.command)
         .collect();

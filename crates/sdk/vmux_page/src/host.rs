@@ -14,11 +14,11 @@ use vmux_ecs::{
 };
 use vmux_flex::{ComputedNode, LayoutSystems, WindowViewportPlugin};
 
-use components::{BackendMode, RegisteredPermissions, TargetWindows};
 pub use components::{
-    HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostMode, PageHostSet,
-    PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
+    AttachHostedPage, HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostMode,
+    PageHostSet, PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
 };
+use components::{BackendMode, RegisteredPermissions, TargetWindows};
 use interaction::PageHostInteractionPlugin;
 
 mod components;
@@ -47,6 +47,7 @@ impl Plugin for PageHostPlugin {
         let native_enabled = self.mode == PageHostMode::Auto && cfg!(native_host);
         app.insert_resource(BackendMode(native_enabled))
             .init_resource::<RegisteredPermissions>()
+            .init_non_send::<crate::PageCatalog>()
             .add_plugins(PageHostInteractionPlugin)
             .configure_sets(PreUpdate, PageHostSet::Drain)
             .configure_sets(Update, PageHostSet::Manage)
@@ -94,10 +95,9 @@ fn ensure_metadata(
     mut commands: Commands,
 ) {
     for (entity, hosted) in &pages {
-        let page = hosted.page;
         commands.entity(entity).try_insert(PageMetadata {
-            url: page.url.to_string(),
-            title: page.title.to_string(),
+            url: hosted.url.to_string(),
+            title: hosted.title.to_string(),
             ..Default::default()
         });
     }
@@ -109,17 +109,20 @@ fn sync_permissions(
     mut commands: Commands,
 ) {
     for hosted in &pages {
-        let page = hosted.page;
-        let key = std::ptr::from_ref(page) as usize;
+        let key = hosted.url.as_ptr() as usize;
         if !registered.0.insert(key) {
             continue;
         }
-        commands.spawn(page.page_permissions());
-        if page.document_url() != page.url {
+        commands.spawn(UiEventPermissions {
+            url: hosted.url,
+            owns_subtree: hosted.owns_subtree,
+            permissions: hosted.permissions,
+        });
+        if hosted.document_url != hosted.url {
             commands.spawn(UiEventPermissions {
-                url: page.document_url(),
-                owns_subtree: page.owns_subtree,
-                permissions: page.permissions,
+                url: hosted.document_url,
+                owns_subtree: hosted.owns_subtree,
+                permissions: hosted.permissions,
             });
         }
     }
@@ -152,6 +155,7 @@ fn mount(
     mut pages: UnmountedPages,
     windows: TargetWindows,
     mode: Res<BackendMode>,
+    #[cfg(native_host)] catalog: NonSend<crate::PageCatalog>,
     #[cfg(native_host)] proxy: Option<Res<bevy_winit::EventLoopProxyWrapper>>,
     #[cfg(native_host)] mut native_pages: native::NativePages,
     mut commands: Commands,
@@ -198,11 +202,14 @@ fn mount(
             let Some(window_entity) = target_window else {
                 continue;
             };
+            let Some(page) = catalog.hosted(entity) else {
+                continue;
+            };
             let event_proxy = proxy.as_ref().map(|wrapper| (***wrapper).clone());
             match native_pages.mount_page(
                 entity,
                 window_entity,
-                hosted.page,
+                page,
                 resolved_bounds,
                 *appearance,
                 !blocked,
@@ -251,6 +258,7 @@ fn unmount_retired(
     >,
     windows: TargetWindows,
     mode: Res<BackendMode>,
+    mut catalog: NonSendMut<crate::PageCatalog>,
     mut native_pages: native::NativePages,
     mut commands: Commands,
 ) {
@@ -274,6 +282,9 @@ fn unmount_retired(
             }
         };
         if should_unmount && native_pages.unmount_page(entity) {
+            if live.get(entity).is_err() {
+                catalog.remove_hosted(entity);
+            }
             if let Ok((_, _, Some(mut lifecycle))) = live.get_mut(entity) {
                 lifecycle.mounted = false;
             }

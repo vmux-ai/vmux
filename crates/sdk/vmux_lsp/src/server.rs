@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, OperationBundle, OperationCompleted, OperationState, OperationTarget};
@@ -43,8 +45,9 @@ struct LaunchTicket {
     operation: Entity,
     server: Entity,
     root: Entity,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    key: ServerKey,
+    root_path: PathBuf,
+    command: String,
+    arguments: Vec<String>,
 }
 
 #[derive(Message, Clone)]
@@ -52,20 +55,29 @@ pub struct LaunchServer {
     pub operation: Entity,
     pub server: Entity,
     pub key: ServerKey,
-    ticket: LaunchTicket,
+    root: Entity,
 }
 
 #[derive(Component)]
 pub struct ServerCompleted {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    ticket: LaunchTicket,
+    operation: Entity,
+    server: Entity,
+    root: Entity,
+    root_path: PathBuf,
+    command: String,
+    arguments: Vec<String>,
     result: Option<Result<Transport, String>>,
 }
 
 impl ServerCompleted {
     pub fn new(launch: LaunchServer, result: Result<Transport, String>) -> Self {
         Self {
-            ticket: launch.ticket,
+            operation: launch.operation,
+            server: launch.server,
+            root: launch.root,
+            root_path: launch.key.root,
+            command: launch.key.command,
+            arguments: launch.key.arguments,
             result: Some(result),
         }
     }
@@ -209,14 +221,16 @@ fn accept(
             operation,
             server,
             root,
-            key: key.clone(),
+            root_path: key.root.clone(),
+            command: key.command.clone(),
+            arguments: key.arguments.clone(),
         };
-        commands.entity(operation).insert(ticket.clone());
+        commands.entity(operation).insert(ticket);
         launches.write(LaunchServer {
             operation,
             server,
             key: key.clone(),
-            ticket,
+            root,
         });
     }
 }
@@ -233,7 +247,13 @@ fn finish(
         let Some(result) = completed.result.take() else {
             continue;
         };
-        if completed.ticket != *accepted {
+        let matches_ticket = completed.operation == accepted.operation
+            && completed.server == accepted.server
+            && completed.root == accepted.root
+            && completed.root_path == accepted.root_path
+            && completed.command == accepted.command
+            && completed.arguments == accepted.arguments;
+        if !matches_ticket {
             commands.entity(operation).remove::<ServerCompleted>();
             continue;
         }
@@ -241,13 +261,15 @@ fn finish(
             && servers
                 .get(accepted.server)
                 .is_ok_and(|(key, parent, starting)| {
-                    key == &accepted.key
+                    key.root == accepted.root_path
+                        && key.command == accepted.command
+                        && key.arguments == accepted.arguments
                         && parent.parent() == accepted.root
                         && starting.0 == operation
                 })
             && roots
                 .get(accepted.root)
-                .is_ok_and(|path| path.0 == accepted.key.root);
+                .is_ok_and(|path| path.0 == accepted.root_path);
         if !current || !matches!(state, OperationState::Pending | OperationState::Running) {
             if matches!(state, OperationState::Pending | OperationState::Running) {
                 commands.entity(operation).insert(OperationState::Canceled);

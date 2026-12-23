@@ -8,8 +8,8 @@ use uuid::Uuid;
 use vmux_ecs::{OperationBundle, Revision};
 
 use super::{
-    Abandoned, Binding, DurableRevision, Environment, Installation, Plan, Ready, Retained,
-    RetentionData, StagePhase, StoreFailure, Stored, WritableStores, Writing,
+    Abandoned, DurableRevision, Environment, Installation, Plan, Ready, Retained, RetentionData,
+    StagePhase, StoreFailure, Stored, WritableStores, Writing,
 };
 use crate::cache_document::{ClearJournal, OffRecord, SavedSnapshot};
 use crate::flag::{Context, OfflinePolicy, Retention, Snapshot, Source, SubjectKind, Value};
@@ -50,8 +50,9 @@ pub(super) struct ClearApproval {
     pub(super) index: usize,
     pub(super) scope: Entity,
     pub(super) context: Context,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    pub(super) binding: Binding,
+    pub(super) store: Entity,
+    pub(super) identity: String,
+    pub(super) installation: String,
     pub(super) document: crate::snapshot::Document,
     pub(super) flag: String,
 }
@@ -96,7 +97,7 @@ impl ClearAuthority<'_, '_> {
             || !proof
                 .contexts
                 .iter()
-                .any(|captured| captured.scope == definition.scope && captured.context == *context)
+                .any(|(scope, captured)| *scope == definition.scope && captured == context)
             || context.subject.kind != SubjectKind::Installation
             || context.subject.key != binding.installation
         {
@@ -162,7 +163,9 @@ impl ClearAuthority<'_, '_> {
             index: definition.index,
             scope: definition.scope,
             context: context.clone(),
-            binding: binding.clone(),
+            store: binding.store,
+            identity: binding.identity.clone(),
+            installation: binding.installation.clone(),
             document,
             flag: declaration.key.clone(),
         })
@@ -207,14 +210,14 @@ fn propose_clear(
         let Some(approval) = authority.approval(evaluation, now.0) else {
             continue;
         };
-        if !stores.contains(approval.binding.store) {
+        if !stores.contains(approval.store) {
             continue;
         }
         for (record, key, environment, installation, revision, durable, owner) in &records {
-            if owner.parent() != approval.binding.store
+            if owner.parent() != approval.store
                 || key.as_str() != approval.flag
                 || environment.0 != approval.document.environment
-                || installation.0 != approval.binding.installation
+                || installation.0 != approval.installation
                 || revision.0 == 0
                 || durable.0 != revision.0
                 || approval.document.revision <= revision.0
@@ -224,7 +227,7 @@ fn propose_clear(
             }
             commands.spawn((
                 OperationBundle::named("flags.cache.clear"),
-                ChildOf(approval.binding.store),
+                ChildOf(approval.store),
                 Clear {
                     evaluation,
                     record,
@@ -284,7 +287,7 @@ fn prepare_clear(
             operation: Uuid::nil(),
             previous: OffRecord {
                 environment: clear.approval.document.environment.clone(),
-                installation: clear.approval.binding.installation.clone(),
+                installation: clear.approval.installation.clone(),
                 flag: clear.approval.flag.clone(),
                 revision: clear.retained_revision,
             },
@@ -292,11 +295,11 @@ fn prepare_clear(
             admitted: false,
         });
         envelope.snapshots.retain(|snapshot| {
-            snapshot.identity != clear.approval.binding.identity
+            snapshot.identity != clear.approval.identity
                 || snapshot.document.environment != clear.approval.document.environment
         });
         envelope.snapshots.push(SavedSnapshot {
-            identity: clear.approval.binding.identity.clone(),
+            identity: clear.approval.identity.clone(),
             document: clear.approval.document.clone(),
         });
         match Plan::capture(envelope) {

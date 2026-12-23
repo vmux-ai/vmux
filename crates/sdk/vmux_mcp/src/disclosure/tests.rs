@@ -156,6 +156,9 @@ impl McpHarness {
                 McpPlugin,
                 SampleToolPlugin,
             ));
+        app.insert_resource(vmux_ecs::TokioRuntime::from_handle(
+            runtime.handle().clone(),
+        ));
         app.world_mut().spawn((
             Name::new("Test MCP runtime"),
             McpRuntime(runtime.handle().clone()),

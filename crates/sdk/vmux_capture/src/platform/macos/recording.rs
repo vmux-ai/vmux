@@ -24,7 +24,7 @@ use super::recording_encode::{EncodeConfig, EncodeState, SampleSink};
 use crate::recording::gif_encode::{GifEncoder, GifFrame};
 use crate::recording::lifecycle::Source;
 use crate::recording::ports::{
-    CaptureControl, CaptureHandle, Completion, Encoded, OpenCapture, OpenRequest, Opened,
+    CaptureControl, CaptureHandle, Completion, Encoded, OpenRequest, Opened,
 };
 
 const PIXEL_FORMAT_BGRA: u32 = 0x4247_5241;
@@ -41,7 +41,72 @@ struct RecordingState {
     finalizing: Mutex<bool>,
 }
 
-pub(super) struct Backend;
+#[derive(Clone)]
+pub(crate) struct RecordingHandle(Arc<RecordingState>);
+
+impl RecordingHandle {
+    pub(crate) fn open(request: OpenRequest, completion: Completion) -> Result<(), String> {
+        if !Host::os_at_least_14() {
+            return Err("recording requires macOS 14 or later".into());
+        }
+        if !Host::preflight_screen_capture_access() {
+            Host::request_screen_capture_access();
+            return Err(PERMISSION_MSG.into());
+        }
+        let window_id =
+            Host::window_number(request.window).ok_or("cannot resolve native window")?;
+        let setup = StreamSetup {
+            window_id,
+            request,
+            completion,
+        };
+        let handler = RcBlock::new(
+            move |content: *mut SCShareableContent, _error: *mut NSError| {
+                setup.start(content);
+            },
+        );
+        unsafe { SCShareableContent::getShareableContentWithCompletionHandler(&handler) };
+        Ok(())
+    }
+}
+
+impl CaptureControl for RecordingHandle {
+    fn pause(&self) {
+        self.0.encode.lock().unwrap().paused = true;
+    }
+
+    fn resume(&self) {
+        self.0.encode.lock().unwrap().paused = false;
+    }
+
+    fn finish(&self) {
+        let state = self.0.clone();
+        {
+            let mut finalizing = state.finalizing.lock().unwrap();
+            if *finalizing {
+                return;
+            }
+            *finalizing = true;
+        }
+        let stream = state.stream.lock().unwrap().take();
+        if let Some(stream) = stream {
+            let callback_state = state.clone();
+            let completion = RcBlock::new(move |error: *mut NSError| {
+                let error = if error.is_null() {
+                    None
+                } else {
+                    Some(format!("stopCapture failed: {}", unsafe {
+                        (*error).localizedDescription()
+                    }))
+                };
+                callback_state.clone().finish_writer(error);
+            });
+            unsafe { stream.0.stopCaptureWithCompletionHandler(Some(&completion)) };
+        } else {
+            state.finish_writer(None);
+        }
+    }
+}
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -160,7 +225,7 @@ impl RecordingLifecycle for RecordingState {
         } {
             self.completion.opened(Opened {
                 attempt: self.attempt,
-                handle: Some(CaptureHandle::new(self.clone())),
+                handle: Some(CaptureHandle::from(RecordingHandle(self.clone()))),
                 result: Err(format!("addStreamOutput failed: {error:?}")),
             });
             return;
@@ -177,7 +242,7 @@ impl RecordingLifecycle for RecordingState {
             };
             state.completion.opened(Opened {
                 attempt: state.attempt,
-                handle: Some(CaptureHandle::new(state.clone())),
+                handle: Some(CaptureHandle::from(RecordingHandle(state.clone()))),
                 result,
             });
         });
@@ -285,68 +350,5 @@ impl StreamSetup {
             }
         }
         config
-    }
-}
-
-impl OpenCapture for Backend {
-    fn open(&self, request: OpenRequest, completion: Completion) -> Result<(), String> {
-        if !Host::os_at_least_14() {
-            return Err("recording requires macOS 14 or later".into());
-        }
-        if !Host::preflight_screen_capture_access() {
-            Host::request_screen_capture_access();
-            return Err(PERMISSION_MSG.into());
-        }
-        let window_id =
-            Host::window_number(request.window).ok_or("cannot resolve native window")?;
-        let setup = StreamSetup {
-            window_id,
-            request,
-            completion,
-        };
-        let handler = RcBlock::new(
-            move |content: *mut SCShareableContent, _error: *mut NSError| {
-                setup.start(content);
-            },
-        );
-        unsafe { SCShareableContent::getShareableContentWithCompletionHandler(&handler) };
-        Ok(())
-    }
-}
-
-impl CaptureControl for RecordingState {
-    fn pause(&self) {
-        self.encode.lock().unwrap().paused = true;
-    }
-
-    fn resume(&self) {
-        self.encode.lock().unwrap().paused = false;
-    }
-
-    fn finish(self: Arc<Self>) {
-        {
-            let mut finalizing = self.finalizing.lock().unwrap();
-            if *finalizing {
-                return;
-            }
-            *finalizing = true;
-        }
-        let stream = self.stream.lock().unwrap().take();
-        if let Some(stream) = stream {
-            let state = self.clone();
-            let completion = RcBlock::new(move |error: *mut NSError| {
-                let error = if error.is_null() {
-                    None
-                } else {
-                    Some(format!("stopCapture failed: {}", unsafe {
-                        (*error).localizedDescription()
-                    }))
-                };
-                state.clone().finish_writer(error);
-            });
-            unsafe { stream.0.stopCaptureWithCompletionHandler(Some(&completion)) };
-        } else {
-            self.finish_writer(None);
-        }
     }
 }
