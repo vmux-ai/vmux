@@ -4,8 +4,6 @@ use std::path::Path;
 use std::process::{Command, Output};
 use std::time::{Duration, SystemTime};
 
-use bevy_app::prelude::App;
-
 use crate::host::edit::command::EditCommand;
 use crate::host::keymap::{KeyInput, Mods};
 
@@ -28,8 +26,6 @@ mod unix;
 mod windows;
 
 pub(crate) trait EditorPlatform {
-    fn register_ui_pages(app: &mut App);
-
     fn apply_nonblock(options: &mut OpenOptions);
 
     fn same_file_entry(

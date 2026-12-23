@@ -214,10 +214,7 @@ impl GitUrl {
 #[cfg(feature = "tui")]
 pub mod tui;
 
-#[cfg(any(
-    all(any(target_os = "ios", target_os = "macos"), feature = "desktop"),
-    feature = "tui"
-))]
+#[cfg(any(feature = "desktop", feature = "tui"))]
 pub mod ui;
 
 #[cfg(feature = "host")]

@@ -4,9 +4,7 @@ use bevy::prelude::{
     With, Without,
 };
 use vmux_layout::window::FocusedWindow;
-#[cfg(target_os = "macos")]
-use vmux_page::Page;
-use vmux_page::PagePlacement;
+use vmux_page::{Page, PagePlacement};
 
 use crate::host_focus::{HostFocusIntent, HostFocusTarget};
 
@@ -44,10 +42,8 @@ pub(crate) enum FocusSet {
 #[derive(Component, Clone)]
 pub(crate) struct HostedSurface {
     pub(crate) placement: PagePlacement,
-    #[cfg(target_os = "macos")]
     pub(crate) page: &'static Page,
     pub(crate) window: Entity,
-    #[cfg(target_os = "macos")]
     pub(crate) url: String,
 }
 
@@ -285,10 +281,8 @@ mod tests {
                 .spawn((
                     HostedSurface {
                         placement,
-                        #[cfg(target_os = "macos")]
                         page: &const { Page::pane("vmux://native-focus-test", vmux_layout::ui::Page) },
                         window,
-                        #[cfg(target_os = "macos")]
                         url: "vmux://native-focus-test".to_string(),
                     },
                     HostedSurfaceGeneration(1),

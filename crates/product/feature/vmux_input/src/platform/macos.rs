@@ -4,10 +4,9 @@ use std::ptr::NonNull;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use bevy::input::keyboard::KeyCode;
 use bevy::prelude::{
     App, Entity, IntoScheduleConfigs, Last, MessageReader, MessageWriter, NonSend, Plugin,
-    PreUpdate, Query, Res, Update, With,
+    PreUpdate, Query, Res, Update, Window, With,
 };
 use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS, WinitUserEvent};
 use objc2::{MainThreadMarker, rc::Retained, runtime::AnyObject};
@@ -23,7 +22,13 @@ use crate::keyboard::{
 use crate::platform_codec::{
     ClampedDoubleClickMs, InputDisplayBackend, InputKeyboardLayout, MacosDoubleClickSeconds,
 };
+use crate::pointer::PointerState;
 use crate::{NativeKey, NativeKeyInput};
+use keycode::MacosKeyCode;
+use pointer::MacosNativeWindows;
+
+mod keycode;
+mod pointer;
 
 pub(crate) struct Host;
 
@@ -52,6 +57,10 @@ impl InputPlatform for Host {
 
     fn primary_modifier_is_super() -> bool {
         true
+    }
+
+    fn native_windows(windows: &Query<(Entity, &Window, &PointerState)>) -> Vec<(Entity, isize)> {
+        MacosNativeWindows::from(windows).0
     }
 }
 
@@ -108,9 +117,9 @@ impl NativeKeyboardQueue {
             return false;
         }
         let input = if key_down {
-            NativeEvent::input(event)
+            MacosKeyEvent::from(event).0
         } else {
-            NativeEvent::empty()
+            MacosKeyEvent::default().0
         };
         let combo = input.key.map(|key| NativeKey {
             key,
@@ -145,7 +154,7 @@ impl NativeKeyboardQueue {
             stream,
             token,
             key_down,
-            window: NativeEvent::owner(event),
+            window: MacosEventWindow::from(event).0,
             input,
             observed_at: Instant::now(),
             overflowed: false,
@@ -163,97 +172,6 @@ impl NativeKeyboardQueue {
             *stream == Entity::PLACEHOLDER || event.r#type() != NSEventType::KeyDown
         });
         mailbox.overflowed = false;
-    }
-
-    fn drain(&self) -> Vec<KeyboardPress> {
-        let mut mailbox = self.0.borrow_mut();
-        let now = Instant::now();
-        mailbox
-            .forwarded
-            .retain(|_, (at, _)| now.saturating_duration_since(*at) < FORWARDED_TTL);
-        let mut events = Vec::new();
-        if mailbox.overflowed {
-            mailbox.overflowed = false;
-            if let Some(hint) = &mailbox.hint {
-                events.push(KeyboardPress {
-                    stream: hint.stream,
-                    token: 0,
-                    key_down: true,
-                    window: None,
-                    input: NativeEvent::empty(),
-                    observed_at: Instant::now(),
-                    overflowed: true,
-                });
-            }
-        }
-        events.extend(mailbox.pending.drain(..));
-        events
-    }
-
-    fn apply(&self, effect: &KeyboardEffect) {
-        let Some((stream, event)) = self.0.borrow_mut().held.remove(&effect.token) else {
-            return;
-        };
-        if !effect.forward || effect.stream != stream {
-            return;
-        }
-        if event.r#type() == NSEventType::KeyDown
-            && stream != Entity::PLACEHOLDER
-            && self
-                .0
-                .borrow()
-                .hint
-                .as_ref()
-                .is_none_or(|hint| hint.stream != stream)
-        {
-            return;
-        }
-        let Some(mtm) = MainThreadMarker::new() else {
-            return;
-        };
-        if event.window(mtm).is_some_and(|window| !window.isVisible()) {
-            return;
-        }
-        let pointer = &*event as *const NSEvent as usize;
-        self.0
-            .borrow_mut()
-            .forwarded
-            .insert(pointer, (Instant::now(), event.clone()));
-        NSApp(mtm).postEvent_atStart(&event, false);
-    }
-
-    fn install(&self, hint: KeyboardSuppression, proxy: &EventLoopProxyWrapper) {
-        let different_stream = self
-            .0
-            .borrow()
-            .hint
-            .as_ref()
-            .is_some_and(|old| old.stream != hint.stream);
-        if different_stream {
-            self.close();
-        }
-        {
-            let mut mailbox = self.0.borrow_mut();
-            mailbox.hint = Some(hint);
-            if mailbox.monitor.is_some() {
-                return;
-            }
-        }
-        let queue = self.clone();
-        let proxy = (**proxy).clone();
-        let block = block2::RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
-            let consumed = queue.enqueue(unsafe { event.as_ref() });
-            let _ = proxy.send_event(WinitUserEvent::WakeUp);
-            if consumed {
-                std::ptr::null_mut()
-            } else {
-                event.as_ptr()
-            }
-        });
-        let mask = NSEventMask::KeyDown | NSEventMask::KeyUp | NSEventMask::FlagsChanged;
-        let monitor =
-            unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &block) };
-        self.0.borrow_mut().monitor = monitor;
     }
 
     fn close(&self) {
@@ -290,7 +208,26 @@ impl Drop for NativeKeyboardTransport {
 }
 
 fn drain(transport: NonSend<NativeKeyboardTransport>, mut inputs: MessageWriter<KeyboardPress>) {
-    for input in transport.queue.drain() {
+    let mut mailbox = transport.queue.0.borrow_mut();
+    let now = Instant::now();
+    mailbox
+        .forwarded
+        .retain(|_, (at, _)| now.saturating_duration_since(*at) < FORWARDED_TTL);
+    if mailbox.overflowed {
+        mailbox.overflowed = false;
+        if let Some(hint) = &mailbox.hint {
+            inputs.write(KeyboardPress {
+                stream: hint.stream,
+                token: 0,
+                key_down: true,
+                window: None,
+                input: MacosKeyEvent::default().0,
+                observed_at: Instant::now(),
+                overflowed: true,
+            });
+        }
+    }
+    for input in mailbox.pending.drain(..) {
         inputs.write(input);
     }
 }
@@ -310,7 +247,39 @@ fn retire(transport: NonSend<NativeKeyboardTransport>, streams: Query<(), With<K
 
 fn apply(transport: NonSend<NativeKeyboardTransport>, mut effects: MessageReader<KeyboardEffect>) {
     for effect in effects.read() {
-        transport.queue.apply(effect);
+        let Some((stream, event)) = transport.queue.0.borrow_mut().held.remove(&effect.token)
+        else {
+            continue;
+        };
+        if !effect.forward || effect.stream != stream {
+            continue;
+        }
+        if event.r#type() == NSEventType::KeyDown
+            && stream != Entity::PLACEHOLDER
+            && transport
+                .queue
+                .0
+                .borrow()
+                .hint
+                .as_ref()
+                .is_none_or(|hint| hint.stream != stream)
+        {
+            continue;
+        }
+        let Some(mtm) = MainThreadMarker::new() else {
+            continue;
+        };
+        if event.window(mtm).is_some_and(|window| !window.isVisible()) {
+            continue;
+        }
+        let pointer = &*event as *const NSEvent as usize;
+        transport
+            .queue
+            .0
+            .borrow_mut()
+            .forwarded
+            .insert(pointer, (Instant::now(), event.clone()));
+        NSApp(mtm).postEvent_atStart(&event, false);
     }
 }
 
@@ -324,15 +293,46 @@ fn publish(
         return;
     };
     for hint in hints.read() {
-        transport.queue.install(hint.clone(), &proxy);
+        let different_stream = transport
+            .queue
+            .0
+            .borrow()
+            .hint
+            .as_ref()
+            .is_some_and(|old| old.stream != hint.stream);
+        if different_stream {
+            transport.queue.close();
+        }
+        {
+            let mut mailbox = transport.queue.0.borrow_mut();
+            mailbox.hint = Some(hint.clone());
+            if mailbox.monitor.is_some() {
+                continue;
+            }
+        }
+        let queue = transport.queue.clone();
+        let proxy = (**proxy).clone();
+        let block = block2::RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+            let consumed = queue.enqueue(unsafe { event.as_ref() });
+            let _ = proxy.send_event(WinitUserEvent::WakeUp);
+            if consumed {
+                std::ptr::null_mut()
+            } else {
+                event.as_ptr()
+            }
+        });
+        let mask = NSEventMask::KeyDown | NSEventMask::KeyUp | NSEventMask::FlagsChanged;
+        let monitor =
+            unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &block) };
+        transport.queue.0.borrow_mut().monitor = monitor;
     }
 }
 
-struct NativeEvent;
+struct MacosKeyEvent(NativeKeyInput);
 
-impl NativeEvent {
-    fn empty() -> NativeKeyInput {
-        NativeKeyInput {
+impl Default for MacosKeyEvent {
+    fn default() -> Self {
+        Self(NativeKeyInput {
             key: None,
             native_code: 0,
             text: String::new(),
@@ -341,13 +341,17 @@ impl NativeEvent {
             captured: false,
             claim: None,
             pressed_at_ms: 0,
-        }
+        })
     }
+}
 
-    fn input(event: &NSEvent) -> NativeKeyInput {
+impl From<&NSEvent> for MacosKeyEvent {
+    fn from(event: &NSEvent) -> Self {
         let flags = event.modifierFlags();
-        NativeKeyInput {
-            key: Self::key(event.keyCode()),
+        Self(NativeKeyInput {
+            key: MacosKeyCode::try_from(event.keyCode())
+                .ok()
+                .map(|code| code.0),
             native_code: event.keyCode(),
             text: event
                 .charactersIgnoringModifiers()
@@ -363,12 +367,20 @@ impl NativeEvent {
             captured: false,
             claim: None,
             pressed_at_ms: UnixMillis::now().0,
-        }
+        })
     }
+}
 
-    fn owner(event: &NSEvent) -> Option<Entity> {
-        let mtm = MainThreadMarker::new()?;
-        let mut window = event.window(mtm)?;
+struct MacosEventWindow(Option<Entity>);
+
+impl From<&NSEvent> for MacosEventWindow {
+    fn from(event: &NSEvent) -> Self {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return Self(None);
+        };
+        let Some(mut window) = event.window(mtm) else {
+            return Self(None);
+        };
         for _ in 0..8 {
             let found = WINIT_WINDOWS.with_borrow(|native| {
                 for entity in native.entity_to_winit.keys() {
@@ -392,137 +404,14 @@ impl NativeEvent {
                 None
             });
             if found.is_some() {
-                return found;
+                return Self(found);
             }
-            window = window.parentWindow()?;
+            let Some(parent) = window.parentWindow() else {
+                break;
+            };
+            window = parent;
         }
-        None
-    }
-
-    fn key(vk: u16) -> Option<KeyCode> {
-        if vk < 0x40 {
-            Self::low(vk)
-        } else {
-            Self::high(vk)
-        }
-    }
-
-    fn low(vk: u16) -> Option<KeyCode> {
-        Some(match vk {
-            0x00 => KeyCode::KeyA,
-            0x01 => KeyCode::KeyS,
-            0x02 => KeyCode::KeyD,
-            0x03 => KeyCode::KeyF,
-            0x04 => KeyCode::KeyH,
-            0x05 => KeyCode::KeyG,
-            0x06 => KeyCode::KeyZ,
-            0x07 => KeyCode::KeyX,
-            0x08 => KeyCode::KeyC,
-            0x09 => KeyCode::KeyV,
-            0x0A => KeyCode::IntlBackslash,
-            0x0B => KeyCode::KeyB,
-            0x0C => KeyCode::KeyQ,
-            0x0D => KeyCode::KeyW,
-            0x0E => KeyCode::KeyE,
-            0x0F => KeyCode::KeyR,
-            0x10 => KeyCode::KeyY,
-            0x11 => KeyCode::KeyT,
-            0x12 => KeyCode::Digit1,
-            0x13 => KeyCode::Digit2,
-            0x14 => KeyCode::Digit3,
-            0x15 => KeyCode::Digit4,
-            0x16 => KeyCode::Digit6,
-            0x17 => KeyCode::Digit5,
-            0x18 => KeyCode::Equal,
-            0x19 => KeyCode::Digit9,
-            0x1A => KeyCode::Digit7,
-            0x1B => KeyCode::Minus,
-            0x1C => KeyCode::Digit8,
-            0x1D => KeyCode::Digit0,
-            0x1E => KeyCode::BracketRight,
-            0x1F => KeyCode::KeyO,
-            0x20 => KeyCode::KeyU,
-            0x21 => KeyCode::BracketLeft,
-            0x22 => KeyCode::KeyI,
-            0x23 => KeyCode::KeyP,
-            0x24 => KeyCode::Enter,
-            0x25 => KeyCode::KeyL,
-            0x26 => KeyCode::KeyJ,
-            0x27 => KeyCode::Quote,
-            0x28 => KeyCode::KeyK,
-            0x29 => KeyCode::Semicolon,
-            0x2A => KeyCode::Backslash,
-            0x2B => KeyCode::Comma,
-            0x2C => KeyCode::Slash,
-            0x2D => KeyCode::KeyN,
-            0x2E => KeyCode::KeyM,
-            0x2F => KeyCode::Period,
-            0x30 => KeyCode::Tab,
-            0x31 => KeyCode::Space,
-            0x32 => KeyCode::Backquote,
-            0x33 => KeyCode::Backspace,
-            0x35 => KeyCode::Escape,
-            _ => return None,
-        })
-    }
-
-    fn high(vk: u16) -> Option<KeyCode> {
-        Some(match vk {
-            0x40 => KeyCode::F17,
-            0x41 => KeyCode::NumpadDecimal,
-            0x43 => KeyCode::NumpadMultiply,
-            0x45 => KeyCode::NumpadAdd,
-            0x47 => KeyCode::NumpadClear,
-            0x4B => KeyCode::NumpadDivide,
-            0x4C => KeyCode::NumpadEnter,
-            0x4E => KeyCode::NumpadSubtract,
-            0x4F => KeyCode::F18,
-            0x50 => KeyCode::F19,
-            0x51 => KeyCode::NumpadEqual,
-            0x52 => KeyCode::Numpad0,
-            0x53 => KeyCode::Numpad1,
-            0x54 => KeyCode::Numpad2,
-            0x55 => KeyCode::Numpad3,
-            0x56 => KeyCode::Numpad4,
-            0x57 => KeyCode::Numpad5,
-            0x58 => KeyCode::Numpad6,
-            0x59 => KeyCode::Numpad7,
-            0x5A => KeyCode::F20,
-            0x5B => KeyCode::Numpad8,
-            0x5C => KeyCode::Numpad9,
-            0x5D => KeyCode::IntlYen,
-            0x5E => KeyCode::IntlRo,
-            0x5F => KeyCode::NumpadComma,
-            0x60 => KeyCode::F5,
-            0x61 => KeyCode::F6,
-            0x62 => KeyCode::F7,
-            0x63 => KeyCode::F3,
-            0x64 => KeyCode::F8,
-            0x65 => KeyCode::F9,
-            0x66 => KeyCode::Lang2,
-            0x67 => KeyCode::F11,
-            0x68 => KeyCode::Lang1,
-            0x69 => KeyCode::F13,
-            0x6A => KeyCode::F16,
-            0x6B => KeyCode::F14,
-            0x6D => KeyCode::F10,
-            0x6F => KeyCode::F12,
-            0x71 => KeyCode::F15,
-            0x72 => KeyCode::Insert,
-            0x73 => KeyCode::Home,
-            0x74 => KeyCode::PageUp,
-            0x75 => KeyCode::Delete,
-            0x76 => KeyCode::F4,
-            0x77 => KeyCode::End,
-            0x78 => KeyCode::F2,
-            0x79 => KeyCode::PageDown,
-            0x7A => KeyCode::F1,
-            0x7B => KeyCode::ArrowLeft,
-            0x7C => KeyCode::ArrowRight,
-            0x7D => KeyCode::ArrowDown,
-            0x7E => KeyCode::ArrowUp,
-            _ => return None,
-        })
+        Self(None)
     }
 }
 
@@ -564,6 +453,10 @@ mod tests {
             .unwrap();
             self.queue.enqueue(&event)
         }
+
+        fn drain(&self) -> Vec<KeyboardPress> {
+            self.queue.0.borrow_mut().pending.drain(..).collect()
+        }
     }
 
     #[test]
@@ -575,7 +468,7 @@ mod tests {
         });
         assert!(events.press(NSEventType::KeyDown));
         assert!(events.press(NSEventType::KeyUp));
-        let packets = events.queue.drain();
+        let packets = events.drain();
         let phases: Vec<_> = packets.iter().map(|packet| packet.key_down).collect();
         assert_eq!(phases, [true, false]);
     }
@@ -595,7 +488,7 @@ mod tests {
         events.queue.reset();
         assert!(events.press(NSEventType::KeyDown));
         events.queue.reset();
-        let packets = events.queue.drain();
+        let packets = events.drain();
         assert_eq!(packets.len(), 2);
         assert!(!packets[0].key_down);
         assert_eq!(packets[0].stream, stream);

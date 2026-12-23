@@ -17,12 +17,12 @@ use vmux_page::{
 
 use super::MacosUpdateSet;
 use super::embedder::{PageRenderDirty, PageRenderDirtyReceiver, PageRenderDirtySender};
-use super::presentation::NativeFinalizeSet;
-use crate::command::StopLoadingRequested;
-use crate::native_focus::{
+use super::native_focus::{
     FocusAttempt, FocusSet, HostedSurface, ResponderCompleted, ResponderRequested,
 };
-use crate::page_lifecycle::ClosePageDropdownsRequested;
+use super::page_lifecycle::ClosePageDropdownsRequested;
+use super::presentation::NativeFinalizeSet;
+use crate::command::StopLoadingRequested;
 
 const CLOSE_PAGE_DROPDOWNS: &str = "for (const popup of document.querySelectorAll('[data-vmux-dropdown-popup]:popover-open')) popup.hidePopover();";
 

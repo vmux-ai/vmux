@@ -3,12 +3,11 @@ crates/product/app/vmux_cli/src/main.rs|1
 crates/product/app/vmux_cli/src/platform.rs|1
 crates/product/app/vmux_cli/src/platform/linux.rs|1
 crates/product/app/vmux_cli/src/platform/windows.rs|1
-crates/product/app/vmux_desktop/src/glass.rs|1
 crates/product/app/vmux_desktop/src/platform/fallback.rs|1
 crates/product/app/vmux_desktop/src/platform/fallback/desktop.rs|1
 crates/product/app/vmux_desktop/src/platform/linux.rs|7
 crates/product/app/vmux_desktop/src/platform/macos.rs|1
-crates/product/app/vmux_desktop/src/platform/macos/desktop.rs|2
+crates/product/app/vmux_desktop/src/platform/macos/desktop.rs|1
 crates/product/app/vmux_desktop/src/platform/windows.rs|6
 crates/product/app/vmux_desktop/src/updater.rs|2
 crates/product/feature/vmux_account/src/flags.rs|3

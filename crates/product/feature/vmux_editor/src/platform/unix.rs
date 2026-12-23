@@ -4,7 +4,6 @@ use std::path::Path;
 use std::process::{Command, Output};
 use std::time::Duration;
 
-use bevy_app::prelude::App;
 use vmux_job::process::{BoundedOutput, BoundedProcess};
 
 use super::EditorPlatform;
@@ -14,8 +13,6 @@ use crate::host::keymap::{KeyInput, Mods};
 pub(crate) struct Host;
 
 impl EditorPlatform for Host {
-    fn register_ui_pages(_app: &mut App) {}
-
     fn apply_nonblock(options: &mut OpenOptions) {
         options.custom_flags(libc::O_NONBLOCK);
     }

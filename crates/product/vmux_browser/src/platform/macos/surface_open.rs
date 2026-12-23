@@ -1,11 +1,13 @@
 use std::time::Duration;
 
+use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS};
 use bevy_cef::core::prelude::{
     BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
 };
+use bevy_cef::prelude::HostWindow;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{PageMetadata, ResolvedColorScheme};
@@ -18,11 +20,11 @@ use vmux_page::{
 
 use super::MacosUpdateSet;
 use super::embedder::PageEmbedderSources;
+use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
+use super::page_discovery::{OpenScratch, PageEntityQuery};
 use super::presentation::Placement;
 use super::renderer::PageRenderer;
 use crate::HostedPageLifecycle;
-use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
-use crate::page_discovery::{OpenScratch, PageClaims};
 use crate::present::WindowFrameQueries;
 
 type ReplacedSurfaceComponents = (
@@ -107,7 +109,7 @@ struct SurfaceOpenContext<'w, 's> {
         'w,
         's,
         (
-            PageClaims<'w, 's>,
+            PageEntityQuery<'w, 's>,
             (
                 NonSendMut<'w, WryWebViews>,
                 NonSendMut<'w, PageRenderer>,
@@ -135,6 +137,18 @@ struct SurfaceOpenContext<'w, 's> {
 }
 
 impl SurfaceOpenContext<'_, '_> {
+    fn host_window(&mut self, entity: Entity) -> Option<Entity> {
+        let entities = self.state.p0();
+        let mut current = entity;
+        loop {
+            let entity = entities.get(current).ok()?;
+            if let Some(host) = entity.get::<HostWindow>() {
+                return Some(host.0);
+            }
+            current = entity.get::<ChildOf>().map(Relationship::get)?;
+        }
+    }
+
     fn report_waiting(&mut self, reason: &str) {
         if !self.scratch.reported_waiting {
             self.scratch.reported_waiting = true;
@@ -208,82 +222,61 @@ fn resolve_wanted(
     let primary_window = primary_windows.iter().next();
     let mut wanted = std::mem::take(&mut open.scratch.discovery.wanted);
     for (entity, registration, _, claim_changed) in wanted.drain(..) {
+        let Some(window_entity) = open.host_window(entity).or(primary_window) else {
+            open.scratch.discovery.retry(entity);
+            open.report_waiting("page has no host window entity");
+            continue;
+        };
         let page = open.catalog.page(registration.id);
-        let inspected = {
+        let (mut surface, is_warm_spare) = {
             let entities = open.state.p0();
-            let Some(window_entity) = entities.host_window(entity).or(primary_window) else {
-                open.scratch.discovery.retry(entity);
-                open.report_waiting("page has no host window entity");
-                continue;
-            };
             let Ok(candidate) = entities.get(entity) else {
                 continue;
             };
-            let reactivating = candidate
-                .get::<vmux_layout::hosted_page::SurfaceHandoff>()
-                .is_some_and(|h| !h.navigation_started);
-            let baseline_navigation_revision = candidate
-                .get::<HostedPageLifecycle>()
-                .map(|lifecycle| lifecycle.navigation_revision)
-                .unwrap_or_default();
-            let instance_changed = claim_changed
-                || PageRegistrationOps(registration).instance_changed(
-                    candidate,
-                    open.ticks.last_run(),
-                    open.ticks.this_run(),
-                );
-            let url = candidate
-                .get::<PageMetadata>()
-                .map(|metadata| metadata.url.clone())
-                .unwrap_or_else(|| page.url.to_string());
-            let blocked = candidate.contains::<vmux_layout::hosted_page::SurfaceBlocked>()
-                || candidate.contains::<vmux_ecs::PageTransition>();
-            let is_warm_spare = candidate.contains::<vmux_layout::warm_page::WarmPageSpare>();
-            (
+            let surface = ResolvedSurface {
+                entity,
+                registration,
                 window_entity,
-                candidate.get::<HostedSurface>().cloned(),
-                reactivating,
-                baseline_navigation_revision,
-                instance_changed,
-                url,
-                blocked,
-                is_warm_spare,
+                current: candidate.get::<HostedSurface>().cloned(),
+                reactivating: candidate
+                    .get::<vmux_layout::hosted_page::SurfaceHandoff>()
+                    .is_some_and(|h| !h.navigation_started),
+                baseline_navigation_revision: candidate
+                    .get::<HostedPageLifecycle>()
+                    .map(|lifecycle| lifecycle.navigation_revision)
+                    .unwrap_or_default(),
+                instance_changed: claim_changed
+                    || PageRegistrationOps(registration).instance_changed(
+                        candidate,
+                        open.ticks.last_run(),
+                        open.ticks.this_run(),
+                    ),
+                url: candidate
+                    .get::<PageMetadata>()
+                    .map(|metadata| metadata.url.clone())
+                    .unwrap_or_else(|| page.url.to_string()),
+                blocked: candidate.contains::<vmux_layout::hosted_page::SurfaceBlocked>()
+                    || candidate.contains::<vmux_ecs::PageTransition>(),
+                has_surface: false,
+            };
+            (
+                surface,
+                candidate.contains::<vmux_layout::warm_page::WarmPageSpare>(),
             )
         };
-        let (
-            window_entity,
-            current,
-            reactivating,
-            baseline_navigation_revision,
-            instance_changed,
-            url,
-            blocked,
-            is_warm_spare,
-        ) = inspected;
-        let has_surface = open.state.p1().0.active.contains_key(&entity);
+        surface.has_surface = open.state.p1().0.active.contains_key(&entity);
         let page_active = matches!(
             frame_queries.presentation(entity),
             PresentationLayer::Current | PresentationLayer::Incoming
         );
-        if !has_surface
+        if !surface.has_surface
             && registration.placement == PagePlacement::Pane
             && !page_active
             && !is_warm_spare
         {
             continue;
         }
-        resolved.write(ResolvedSurface {
-            entity,
-            registration,
-            window_entity,
-            current,
-            reactivating,
-            baseline_navigation_revision,
-            instance_changed,
-            url,
-            blocked,
-            has_surface,
-        });
+        resolved.write(surface);
     }
     open.scratch.discovery.wanted = wanted;
 }

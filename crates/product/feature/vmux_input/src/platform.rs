@@ -1,6 +1,8 @@
+use bevy::prelude::{Entity, Query, Window};
 use vmux_api::input::KeyModifiers;
 
 use crate::platform_codec::InputKeyboardLayout;
+use crate::pointer::PointerState;
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub(crate) use fallback::{FallbackKeyboardPlugin as KeyboardPlatformPlugin, Host};
@@ -28,4 +30,9 @@ pub(crate) trait InputPlatform {
     fn double_click_interval_ms() -> u32;
 
     fn primary_modifier_is_super() -> bool;
+
+    fn native_windows(windows: &Query<(Entity, &Window, &PointerState)>) -> Vec<(Entity, isize)> {
+        let _ = windows;
+        Vec::new()
+    }
 }

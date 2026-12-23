@@ -66,22 +66,6 @@ struct WindowGlassState {
 
 const ACTIVATION_RETRY_BUDGET: Duration = Duration::from_secs(3);
 
-#[derive(bevy::ecs::system::SystemParam)]
-struct GlassAppearance<'w, 's> {
-    appearance: Single<'w, 's, &'static vmux_setting::ResolvedColorScheme>,
-}
-
-impl GlassAppearance<'_, '_> {
-    fn fullscreen_background(&self) -> [f32; 3] {
-        match self.appearance.0 {
-            vmux_setting::ResolvedScheme::Light => {
-                vmux_layout::window::WINDOW_BACKGROUND_LIGHT_SRGB
-            }
-            vmux_setting::ResolvedScheme::Dark => vmux_layout::window::WINDOW_BACKGROUND_DARK_SRGB,
-        }
-    }
-}
-
 fn mark_managed(
     windows: Query<
         Entity,
@@ -231,7 +215,7 @@ fn toggle_fullscreen(
 
 fn sync_window_visibility(
     mut clear_color: ResMut<vmux_layout::window::WindowBackground>,
-    appearance: GlassAppearance,
+    appearance: Single<&vmux_setting::ResolvedColorScheme>,
     mut window_q: Query<(
         Entity,
         &mut bevy::window::Window,
@@ -280,7 +264,10 @@ fn sync_window_visibility(
         }
     }
 
-    let [r, g, b] = appearance.fullscreen_background();
+    let [r, g, b] = match appearance.0 {
+        vmux_setting::ResolvedScheme::Light => vmux_layout::window::WINDOW_BACKGROUND_LIGHT_SRGB,
+        vmux_setting::ResolvedScheme::Dark => vmux_layout::window::WINDOW_BACKGROUND_DARK_SRGB,
+    };
     let solid = focused_fullscreen || Host::background_enabled();
     let want_clear = if solid {
         Color::srgb(r, g, b)
@@ -297,14 +284,17 @@ fn keep_surface_background(
         (&vmux_ecs::WindowFullscreen, &mut WindowSurface),
         (With<Window>, Without<vmux_ecs::TuiWindow>),
     >,
-    appearance: GlassAppearance,
+    appearance: Single<&vmux_setting::ResolvedColorScheme>,
+    wallpaper: Option<Res<super::desktop::BackgroundWallpaper>>,
 ) {
-    let background = appearance.fullscreen_background();
+    let background = match appearance.0 {
+        vmux_setting::ResolvedScheme::Light => vmux_layout::window::WINDOW_BACKGROUND_LIGHT_SRGB,
+        vmux_setting::ResolvedScheme::Dark => vmux_layout::window::WINDOW_BACKGROUND_DARK_SRGB,
+    };
     let background_mode = Host::background_enabled();
     let wallpaper = background_mode
-        .then(|| std::env::var("VMUX_BACKGROUND_WALLPAPER").ok())
-        .flatten()
-        .filter(|path| !path.is_empty());
+        .then(|| wallpaper.and_then(|res| res.0.clone()))
+        .flatten();
     for (fullscreen, mut surface) in &mut windows {
         let desired = WindowSurface {
             opaque_srgb: (fullscreen.0 || background_mode).then_some(background),

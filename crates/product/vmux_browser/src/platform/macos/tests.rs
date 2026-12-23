@@ -6,6 +6,8 @@ use vmux_page::{PagePlacement, SiblingOrder};
 
 use super::MacosBrowserPlugin;
 use super::embedder::{PageOutbox, PageRenderDirty, PageRenderDirtySender, PageWaker};
+use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
+use super::page_lifecycle::PageLifecyclePlugin;
 use super::presentation::{Placement, PresentationCompleted, SurfacePresentationPlugin};
 use super::renderer::PageRendererPlugin;
 use super::simulator_frame::{SimulatorFrame, SimulatorFrameRequest};
@@ -13,8 +15,6 @@ use super::surface_state::{
     AppliedSurfacePresentation, CachedNativeFrame, SURFACE_SETTLE_TIMEOUT, SurfaceHistory,
     SurfacePresentation, SurfaceSettleAttempt, SurfaceSettleDeadline,
 };
-use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
-use crate::page_lifecycle::PageLifecyclePlugin;
 use crate::present::PaneFrame;
 use vmux_webview::mailbox::{
     PageLifecycleMailbox, PageLifecycleReceiver, PageMetadataMailbox, PageMetadataReceiver,
@@ -101,7 +101,7 @@ fn interaction_restore_ignores_an_already_despawned_surface() {
     ))
     .add_systems(
         Update,
-        despawn_restoring_surface.before(crate::page_lifecycle::PageLifecycleSet::Interaction),
+        despawn_restoring_surface.before(super::page_lifecycle::PageLifecycleSet::Interaction),
     );
     app.world_mut().spawn((
         PageLifecycleReceiver(PageLifecycleMailbox::default()),
@@ -607,7 +607,7 @@ fn page_waker_routes_dirty_entities_through_ecs_channel_with_dedup() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
-        crate::native_focus::NativeFocusPlugin,
+        super::native_focus::NativeFocusPlugin,
         PageRendererPlugin,
     ))
     .add_message::<vmux_ecs::overlay::PopupDismissRequest>()

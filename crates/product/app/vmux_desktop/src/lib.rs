@@ -38,8 +38,6 @@ mod deep_link;
     not(feature = "updater")
 ))]
 mod disabled_features;
-#[cfg(all(target_os = "macos", feature = "native-glass"))]
-mod glass;
 mod launch;
 mod os_menu;
 mod permission;
@@ -48,17 +46,11 @@ mod plugin;
 mod relaunch;
 mod runtime;
 mod sdk_host;
-#[cfg(all(target_os = "macos", feature = "native-glass"))]
-mod splash;
 #[cfg(feature = "tray")]
 mod tray;
 #[cfg(feature = "updater")]
 pub mod updater;
 mod window;
-#[cfg(target_os = "macos")]
-mod window_input;
-#[cfg(any(target_os = "macos", test))]
-mod window_interaction;
 
 pub struct VmuxPlugin;
 

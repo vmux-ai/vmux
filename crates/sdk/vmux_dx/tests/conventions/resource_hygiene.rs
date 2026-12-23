@@ -11,7 +11,7 @@ use super::{Workspace, cfg_test, test_source, walk};
 
 const ALLOWLIST: &[(&str, &str)] = &[
     (
-        "crates/product/vmux_browser/src/page_discovery.rs",
+        "crates/product/vmux_browser/src/platform/macos/page_discovery.rs",
         "OpenScratch",
     ),
     ("crates/sdk/vmux_flex/src/tree.rs", "FlexTree"),

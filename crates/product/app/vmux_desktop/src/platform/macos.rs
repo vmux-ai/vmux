@@ -33,15 +33,20 @@ pub(crate) use menu::{EditMenuControl, EditMenuHandles};
 pub(crate) use surface::MacosSurfacePlugin;
 pub(crate) use url::MacosDeepLinkPlugin;
 use window::{MacWindow, MediaPermissionPrompt};
-pub(crate) use window_input::{WindowInputInbox, WindowInputInboxOps};
+use window_input::{WindowInputInbox, WindowInputInboxOps, WindowInputPlugin};
 
 mod desktop;
+#[cfg(feature = "native-glass")]
+mod glass;
 mod input;
 mod menu;
+#[cfg(feature = "native-glass")]
+mod splash;
 mod surface;
 mod url;
 mod window;
 mod window_input;
+mod window_interaction;
 
 pub struct Host;
 
@@ -94,7 +99,7 @@ impl Plugin for MacosRuntimePlugin {
         app.init_non_send::<NativeInputHandles>()
             .add_plugins((
                 DeadlinePlugin::<ActivationRetry>::default(),
-                crate::window_input::WindowInputPlugin,
+                WindowInputPlugin,
             ))
             .add_observer(attach_activation)
             .add_systems(PostStartup, seed)

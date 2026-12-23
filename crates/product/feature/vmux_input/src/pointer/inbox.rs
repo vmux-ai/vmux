@@ -1,6 +1,4 @@
-use super::state::PointerInput;
-#[cfg(target_os = "macos")]
-use super::state::PointerState;
+use super::state::{PointerInput, PointerState};
 use bevy::prelude::*;
 use bevy_cef::core::prelude::NativeMouseButtons;
 use std::collections::VecDeque;
@@ -28,7 +26,6 @@ pub(super) struct PointerOrigin {
     position: Option<Vec2>,
 }
 
-#[cfg(target_os = "macos")]
 impl PointerOrigin {
     pub(super) fn from_pointer(
         window: Entity,

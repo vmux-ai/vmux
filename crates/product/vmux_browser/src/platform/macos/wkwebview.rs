@@ -3,15 +3,14 @@ use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::core::prelude::BinIpcNavigationRevision;
 use vmux_page::{PageNavigationCommitted, WryWebViews};
 
-use crate::native_focus::HostedSurfaceGeneration;
-use vmux_webview::NATIVE_DOM_SNAPSHOT_JS;
-use vmux_webview::mailbox::{PageConsoleReceiver, PageConsoleUpdate};
-
-use super::{
+use super::native_focus::HostedSurfaceGeneration;
+use crate::page_backend::{
     PageAutomationSet, PageConsoleBuffer, PageConsoleRecorded, PageDispatchedEvals,
     PageDispatchedSnapshots, PageDocRevision, PageEvalCompleted, PageEvalDispatch,
     PageNetworkBuffer, PageScriptDispatch, PageSnapshotCompleted, PageSnapshotDispatch,
 };
+use vmux_webview::NATIVE_DOM_SNAPSHOT_JS;
+use vmux_webview::mailbox::{PageConsoleReceiver, PageConsoleUpdate};
 
 struct WkWebViewSnapshotRaw {
     request_id: String,

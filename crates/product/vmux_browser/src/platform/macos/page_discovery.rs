@@ -6,10 +6,11 @@ use bevy_cef::prelude::HostWindow;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::page::HostsPage;
 use vmux_layout::LayoutCef;
+use vmux_layout::hosted_page::SurfaceHandoff;
 use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_page::{PageClaimDirty, PagePlacement, PageRegistration, PageRegistrationOps};
 
-use crate::native_focus::HostedSurface;
+use super::native_focus::HostedSurface;
 use crate::present::WindowFrameQueries;
 
 pub(crate) struct PageDiscoveryPlugin;
@@ -70,6 +71,9 @@ impl PageClaim {
     }
 }
 
+pub(super) type PageEntityQuery<'w, 's> =
+    Query<'w, 's, EntityRef<'static>, Without<bevy::ecs::resource::IsResource>>;
+
 #[derive(Default)]
 pub(crate) struct PageDiscovery {
     registrations: Vec<PageRegistration>,
@@ -91,41 +95,14 @@ impl PageDiscovery {
         self.claims.remove(&entity);
         self.retry.insert(entity);
     }
-}
 
-#[derive(Resource, Default)]
-pub(crate) struct OpenScratch {
-    initialized: bool,
-    pub(crate) reported_waiting: bool,
-    pub(crate) generations: u64,
-    pub(crate) discovery: PageDiscovery,
-    page_candidates: Vec<Entity>,
-    tree: Vec<Entity>,
-    seen: bevy::ecs::entity::EntityHashSet,
-    forced: bevy::ecs::entity::EntityHashSet,
-    current_active: bevy::ecs::entity::EntityHashSet,
-    pub(crate) active_waiting: bevy::ecs::entity::EntityHashSet,
-}
-
-#[derive(bevy::ecs::system::SystemParam)]
-pub(crate) struct PageClaims<'w, 's> {
-    entities: Query<'w, 's, EntityRef<'static>, Without<bevy::ecs::resource::IsResource>>,
-    ticks: bevy::ecs::system::SystemChangeTick,
-}
-
-impl<'w, 's> std::ops::Deref for PageClaims<'w, 's> {
-    type Target = Query<'w, 's, EntityRef<'static>, Without<bevy::ecs::resource::IsResource>>;
-    fn deref(&self) -> &Self::Target {
-        &self.entities
-    }
-}
-
-impl PageClaims<'_, '_> {
     fn claim(
-        &self,
-        discovery: &mut PageDiscovery,
+        &mut self,
         candidate: EntityRef<'_>,
+        host_window: Option<Entity>,
         force: bool,
+        last_run: bevy::ecs::change_detection::Tick,
+        this_run: bevy::ecs::change_detection::Tick,
     ) -> Option<(PageRegistration, (u8, usize), bool)> {
         let entity = candidate.id();
         let archetype = candidate.archetype().id();
@@ -133,25 +110,21 @@ impl PageClaims<'_, '_> {
             .get_ref::<PageMetadata>()
             .is_some_and(|metadata| metadata.is_changed());
         let handoff_changed = candidate
-            .get_ref::<vmux_layout::hosted_page::SurfaceHandoff>()
+            .get_ref::<SurfaceHandoff>()
             .is_some_and(|handoff| handoff.is_changed());
         if !force
             && !metadata_changed
             && !handoff_changed
-            && let Some(claim) = discovery.claims.get(&entity)
+            && let Some(claim) = self.claims.get(&entity)
             && claim.archetype == archetype
-            && !PageRegistrationOps(claim.registration).instance_changed(
-                candidate,
-                self.ticks.last_run(),
-                self.ticks.this_run(),
-            )
+            && !PageRegistrationOps(claim.registration)
+                .instance_changed(candidate, last_run, this_run)
         {
             return None;
         }
-        let host_window = self.host_window(entity);
-        let previous = discovery.claims.get(&entity).copied();
+        let previous = self.claims.get(&entity).copied();
         let mut selected = None;
-        for registration in &discovery.registrations {
+        for registration in &self.registrations {
             let Some(priority) = PageClaim::priority(candidate, *registration) else {
                 continue;
             };
@@ -171,7 +144,7 @@ impl PageClaims<'_, '_> {
                         || claim.instance_present != instance_present
                         || claim.host_window != host_window
                 });
-                discovery.claims.insert(
+                self.claims.insert(
                     entity,
                     PageClaim {
                         registration,
@@ -183,22 +156,25 @@ impl PageClaims<'_, '_> {
                 return Some((registration, priority, changed));
             }
             None => {
-                discovery.claims.remove(&entity);
+                self.claims.remove(&entity);
             }
         }
         None
     }
+}
 
-    pub(crate) fn host_window(&self, entity: Entity) -> Option<Entity> {
-        let mut current = entity;
-        loop {
-            let entity = self.entities.get(current).ok()?;
-            if let Some(host) = entity.get::<HostWindow>() {
-                return Some(host.0);
-            }
-            current = entity.get::<ChildOf>().map(Relationship::get)?;
-        }
-    }
+#[derive(Resource, Default)]
+pub(crate) struct OpenScratch {
+    initialized: bool,
+    pub(crate) reported_waiting: bool,
+    pub(crate) generations: u64,
+    pub(crate) discovery: PageDiscovery,
+    page_candidates: Vec<Entity>,
+    tree: Vec<Entity>,
+    seen: bevy::ecs::entity::EntityHashSet,
+    forced: bevy::ecs::entity::EntityHashSet,
+    current_active: bevy::ecs::entity::EntityHashSet,
+    pub(crate) active_waiting: bevy::ecs::entity::EntityHashSet,
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -212,6 +188,7 @@ struct OpenChanges<'w, 's> {
     removed_parents: RemovedComponents<'w, 's, ChildOf>,
     removed_hosted: RemovedComponents<'w, 's, HostsPage>,
     removed_layout: RemovedComponents<'w, 's, LayoutCef>,
+    ticks: bevy::ecs::system::SystemChangeTick,
 }
 
 fn mark_candidate_added<C: Component>(event: On<Add<C>>, mut commands: Commands) {
@@ -224,8 +201,8 @@ fn mark_candidate_removed<C: Component>(event: On<Remove<C>>, mut commands: Comm
 
 fn discover_claims(
     mut state: ParamSet<(
-        PageClaims,
-        Query<&mut vmux_layout::hosted_page::SurfaceHandoff>,
+        PageEntityQuery,
+        Query<&mut SurfaceHandoff>,
         Query<
             EntityRef,
             (
@@ -233,13 +210,7 @@ fn discover_claims(
                 Without<bevy::ecs::resource::IsResource>,
             ),
         >,
-        Query<
-            Entity,
-            Or<(
-                Changed<PageMetadata>,
-                Changed<vmux_layout::hosted_page::SurfaceHandoff>,
-            )>,
-        >,
+        Query<Entity, Or<(Changed<PageMetadata>, Changed<SurfaceHandoff>)>>,
     )>,
     mut changes: OpenChanges,
     frame_queries: WindowFrameQueries,
@@ -260,24 +231,23 @@ fn discover_claims(
         active_waiting,
         ..
     } = &mut *scratch;
+    let (last_run, this_run) = (changes.ticks.last_run(), changes.ticks.this_run());
     {
         let entities = state.p0();
         for &entity in page_candidates.iter() {
             if seen.contains(&entity) {
                 continue;
             }
-            let Ok(candidate) = entities.get(entity) else {
+            let Some(candidate) = entities
+                .get(entity)
+                .ok()
+                .filter(|c| c.contains::<HostsPage>() || c.contains::<LayoutCef>())
+            else {
                 discovery.claims.remove(&entity);
                 discovery.candidates.remove(&entity);
                 active_waiting.remove(&entity);
                 continue;
             };
-            if !candidate.contains::<HostsPage>() && !candidate.contains::<LayoutCef>() {
-                discovery.claims.remove(&entity);
-                discovery.candidates.remove(&entity);
-                active_waiting.remove(&entity);
-                continue;
-            }
             seen.insert(entity);
             discovery.candidates.insert(entity);
             if matches!(
@@ -286,9 +256,26 @@ fn discover_claims(
             ) {
                 current_active.insert(entity);
             }
-            if let Some((registration, priority, changed)) =
-                entities.claim(discovery, candidate, forced.contains(&entity))
-            {
+            let mut host_window = None;
+            let mut current = entity;
+            while let Ok(item) = entities.get(current) {
+                if let Some(host) = item.get::<HostWindow>() {
+                    host_window = Some(host.0);
+                    break;
+                }
+                let Some(parent) = item.get::<ChildOf>().map(Relationship::get) else {
+                    break;
+                };
+                current = parent;
+            }
+            let claimed = discovery.claim(
+                candidate,
+                host_window,
+                forced.contains(&entity),
+                last_run,
+                this_run,
+            );
+            if let Some((registration, priority, changed)) = claimed {
                 discovery
                     .wanted
                     .push((entity, registration, priority, changed));
@@ -303,7 +290,7 @@ fn discover_claims(
         discovery.claims.retain(|entity, _| seen.contains(entity));
         discovery.candidates.clone_from(seen);
     }
-    let now = time.elapsed();
+    let now = Time::elapsed(&time);
     {
         let mut handoffs = state.p1();
         for (entity, _, _, _) in &discovery.wanted {
@@ -312,10 +299,7 @@ fn discover_claims(
             let Ok(mut handoff) = handoffs.get_mut(*entity) else {
                 continue;
             };
-            let timed_out = now
-                >= handoff
-                    .started_at
-                    .saturating_add(vmux_layout::hosted_page::SurfaceHandoff::TIMEOUT);
+            let timed_out = now >= handoff.started_at.saturating_add(SurfaceHandoff::TIMEOUT);
             if !handoff.navigation_started && (newly_active || !active && timed_out) {
                 handoff.started_at = now;
             }
@@ -339,8 +323,8 @@ impl OpenChanges<'_, '_> {
     fn collect_candidates(
         &mut self,
         state: &mut ParamSet<(
-            PageClaims,
-            Query<&mut vmux_layout::hosted_page::SurfaceHandoff>,
+            PageEntityQuery,
+            Query<&mut SurfaceHandoff>,
             Query<
                 EntityRef,
                 (
@@ -348,13 +332,7 @@ impl OpenChanges<'_, '_> {
                     Without<bevy::ecs::resource::IsResource>,
                 ),
             >,
-            Query<
-                Entity,
-                Or<(
-                    Changed<PageMetadata>,
-                    Changed<vmux_layout::hosted_page::SurfaceHandoff>,
-                )>,
-            >,
+            Query<Entity, Or<(Changed<PageMetadata>, Changed<SurfaceHandoff>)>>,
         )>,
         scratch: &mut OpenScratch,
         commands: &mut Commands,

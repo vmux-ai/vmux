@@ -6,9 +6,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::UNIX_EPOCH;
 
-#[cfg(feature = "desktop")]
-use bevy_app::App;
-
 use super::GitPlatform;
 use crate::core::repository::GitError;
 
@@ -73,7 +70,4 @@ impl GitPlatform for Host {
             "atomic repository provisioning is unsupported on this platform",
         ))
     }
-
-    #[cfg(feature = "desktop")]
-    fn register_desktop_page(_app: &mut App) {}
 }

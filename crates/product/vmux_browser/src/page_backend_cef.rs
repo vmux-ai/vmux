@@ -5,7 +5,7 @@ use bevy_cef::prelude::{
     SnapshotResult,
 };
 
-use super::{
+use crate::page_backend::{
     PageAutomationSet, PageConsoleBuffer, PageConsoleRecorded, PageDispatchedEvals,
     PageDispatchedSnapshots, PageDocRevision, PageEvalCompleted, PageEvalDispatch,
     PageNetworkBuffer, PageNetworkRecorded, PageScriptDispatch, PageSnapshotCompleted,

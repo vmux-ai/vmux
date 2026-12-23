@@ -1,5 +1,5 @@
+use super::super::native_focus::HostedSurfaceGeneration;
 use super::{OpenPageDropdown, PageLifecyclePlugin, PageLifecycleSet};
-use crate::native_focus::HostedSurfaceGeneration;
 use crate::present::PaneFrame;
 use bevy::prelude::{
     App, Commands, IntoScheduleConfigs, Local, MinimalPlugins, On, Res, ResMut, Resource, Update,
@@ -13,6 +13,87 @@ use vmux_webview::mailbox::{
 
 #[derive(Default, Resource)]
 struct ReadyEvents(usize);
+
+#[test]
+fn a_handoff_waits_for_the_frame_from_its_new_navigation() {
+    let mut app = App::new();
+    app.init_resource::<OpenPageDropdown>().add_plugins((
+        crate::native_history::NativeHistoryPlugin,
+        PageLifecyclePlugin,
+    ));
+    let mailbox = PageLifecycleMailbox::default();
+    app.world_mut().spawn(PageLifecycleReceiver(mailbox));
+
+    let navigation = vmux_ecs::PageOpenId::new();
+    let stack = app
+        .world_mut()
+        .spawn(vmux_ecs::PageNavigation::new(navigation))
+        .id();
+    let mut handoff = vmux_layout::hosted_page::SurfaceHandoff::new(
+        Vec::new(),
+        navigation,
+        1,
+        std::time::Duration::ZERO,
+    );
+    handoff.navigation_started = true;
+    let page = app
+        .world_mut()
+        .spawn((
+            crate::HostedPageLifecycle {
+                navigation_revision: 2,
+                frame_revision_applied: 1,
+                frames_applied: 2,
+                hydration_frame_count: Some(2),
+                ..Default::default()
+            },
+            handoff,
+            bevy::prelude::ChildOf(stack),
+        ))
+        .id();
+
+    app.update();
+    assert!(
+        app.world()
+            .get::<vmux_layout::hosted_page::SurfacePaintReady>(page)
+            .is_none()
+    );
+
+    app.world_mut()
+        .get_mut::<crate::HostedPageLifecycle>(page)
+        .unwrap()
+        .frame_revision_applied = 2;
+    app.update();
+    assert!(
+        app.world()
+            .get::<vmux_layout::hosted_page::SurfacePaintReady>(page)
+            .is_none()
+    );
+
+    app.world_mut()
+        .get_mut::<crate::HostedPageLifecycle>(page)
+        .unwrap()
+        .frame_revision_painted = 2;
+    app.update();
+    assert!(
+        app.world()
+            .get::<vmux_layout::hosted_page::SurfacePaintReady>(page)
+            .is_some()
+    );
+
+    app.world_mut()
+        .entity_mut(page)
+        .remove::<vmux_layout::hosted_page::SurfacePaintReady>();
+    app.world_mut()
+        .get_mut::<vmux_layout::hosted_page::SurfaceHandoff>(page)
+        .unwrap()
+        .baseline_navigation_revision = 2;
+    app.update();
+    assert!(
+        app.world()
+            .get::<vmux_layout::hosted_page::SurfacePaintReady>(page)
+            .is_none()
+    );
+}
 
 #[derive(Resource)]
 struct LifecycleSender(PageLifecycleMailbox);

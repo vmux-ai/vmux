@@ -7,7 +7,7 @@ use vmux_layout::LayoutCef;
 use vmux_layout::overlay::{LayoutOverlayDismissRevision, LayoutOverlayOpened};
 use vmux_page::{LifecycleUpdate, PageInteractiveState};
 
-use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
+use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use vmux_webview::mailbox::{
     PageLifecycleBatchEnvelope, PageLifecycleEnvelope, PageLifecycleReceiver, PageMetadataReceiver,
 };
