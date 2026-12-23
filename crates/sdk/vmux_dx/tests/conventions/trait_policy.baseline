@@ -150,7 +150,6 @@ crates/sdk/vmux_profile/src/platform.rs::ProfilePlatform
 crates/sdk/vmux_query/src/infinite/types.rs::InfiniteQueryFetch
 crates/sdk/vmux_query/src/mutation.rs::MutationRun
 crates/sdk/vmux_query/src/query/types.rs::QueryFetch
-crates/sdk/vmux_shell/src/platform.rs::ShellPlatform
 crates/sdk/vmux_store/src/track.rs::StoreAppExt
 crates/sdk/vmux_task/src/io.rs::IoTaskList
 crates/sdk/vmux_test/src/lib.rs::TestAppExt

@@ -15,6 +15,10 @@ pub use blocking::{
     BlockingPool, BlockingPools, BlockingRuntime, BlockingTask, CancelToken, Lane, SpawnError,
 };
 pub use plugin::{JobList, JobPlugin};
+pub use task_plugin::{
+    BlockingSubmit, BlockingTaskError, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    CancelBlockingGroup, CancellationGroup,
+};
 pub use vmux_ecs::JobWake;
 
 pub mod blocking;
@@ -25,6 +29,7 @@ mod plugin;
 pub mod process {
     pub use crate::platform::*;
 }
+mod task_plugin;
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests;
 #[allow(dead_code)]
