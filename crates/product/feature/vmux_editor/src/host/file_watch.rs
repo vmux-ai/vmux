@@ -222,7 +222,7 @@ mod tests {
                 .unwrap();
             fixture.app.update();
             if crate::host::editor::Edit::read(fixture.app.world(), view)
-                .is_some_and(|editor| editor.core.buffer.rope.to_string() == "later\n")
+                .is_some_and(|editor| editor.core.buffer.rope == "later\n")
             {
                 break;
             }
