@@ -14,7 +14,7 @@ use vmux_ecs::time::Clock;
 use vmux_input::{NativeWheelInput, PointerInbox, PointerInput, WheelInbox, WheelPhase};
 
 use super::window_input::{WindowInputInbox, WindowInputInboxOps};
-use crate::window_interaction::WindowTitlebarGesture;
+use super::window_interaction::WindowTitlebarGesture;
 
 pub(super) struct InputMonitor {
     pub(super) pointer: PointerInbox,

@@ -26,11 +26,7 @@ pub mod settings;
 #[cfg(feature = "host")]
 mod text;
 
-#[cfg(all(
-    feature = "ui",
-    feature = "host",
-    any(target_os = "ios", target_os = "macos")
-))]
+#[cfg(all(feature = "ui", feature = "host"))]
 pub mod ui;
 
 #[cfg(feature = "host")]

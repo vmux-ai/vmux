@@ -1,7 +1,6 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 #[cfg(feature = "host")]
-#[cfg(feature = "host")]
 use appearance::BrowserTheme;
 #[cfg(feature = "host")]
 use bevy::prelude::*;
@@ -86,8 +85,6 @@ mod layout_placement;
 #[cfg(feature = "host")]
 #[allow(dead_code)]
 mod linux_codec;
-#[cfg(all(feature = "host", any(target_os = "macos", test)))]
-mod native_focus;
 #[cfg(feature = "host")]
 mod native_history;
 #[cfg(feature = "host")]
@@ -97,15 +94,13 @@ mod page;
 #[cfg(feature = "host")]
 mod page_backend;
 #[cfg(feature = "host")]
+mod page_backend_cef;
+#[cfg(feature = "host")]
 mod page_console;
-#[cfg(all(feature = "host", target_os = "macos"))]
-mod page_discovery;
 #[cfg(feature = "host")]
 mod page_eval;
 #[cfg(feature = "host")]
 mod page_life;
-#[cfg(all(feature = "host", target_os = "macos"))]
-mod page_lifecycle;
 #[cfg(feature = "host")]
 mod page_network;
 #[cfg(feature = "host")]

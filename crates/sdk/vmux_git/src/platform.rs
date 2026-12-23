@@ -6,8 +6,6 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-#[cfg(feature = "desktop")]
-use bevy_app::App;
 #[cfg(feature = "host")]
 use vmux_api::FileDirEntry;
 
@@ -54,9 +52,6 @@ pub(crate) trait GitPlatform {
 
     #[cfg(feature = "host")]
     fn rename_exclusive(source: &Path, destination: &Path) -> io::Result<()>;
-
-    #[cfg(feature = "desktop")]
-    fn register_desktop_page(app: &mut App);
 
     #[cfg(feature = "host")]
     fn source_metadata(path: &Path) -> Option<(u64, u64)> {

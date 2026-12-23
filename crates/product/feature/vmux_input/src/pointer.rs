@@ -1,14 +1,9 @@
 use bevy::input::{InputSystems, mouse::MouseButtonInput};
 use bevy::prelude::*;
 use bevy::window::{CursorMoved, WindowFocused};
-#[cfg(target_os = "macos")]
-use bevy::winit::WINIT_WINDOWS;
-#[cfg(target_os = "macos")]
 use inbox::PointerOrigin;
-#[cfg(target_os = "macos")]
-use objc2_app_kit::NSView;
-#[cfg(target_os = "macos")]
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+use crate::platform::{Host, InputPlatform};
 
 pub use inbox::{PointerInbox, PointerMailbox};
 pub use state::{
@@ -216,33 +211,12 @@ fn apply(
 }
 
 fn publish(inbox: Res<PointerInbox>, windows: Query<(Entity, &Window, &PointerState)>) {
-    #[allow(unused_mut)]
     let mut origins = Vec::new();
-    #[cfg(target_os = "macos")]
-    WINIT_WINDOWS.with_borrow(|native| {
-        for (entity, _, pointer) in &windows {
-            let Some(window) = native.get_window(entity) else {
-                continue;
-            };
-            let Ok(handle) = window.window_handle() else {
-                continue;
-            };
-            let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-                continue;
-            };
-            let view: &NSView = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
-            let Some(window) = view.window() else {
-                continue;
-            };
-            origins.push(PointerOrigin::from_pointer(
-                entity,
-                (&*window as *const objc2_app_kit::NSWindow) as isize,
-                pointer,
-            ));
+    for (entity, native_window) in Host::native_windows(&windows) {
+        if let Ok((_, _, pointer)) = windows.get(entity) {
+            origins.push(PointerOrigin::from_pointer(entity, native_window, pointer));
         }
-    });
-    #[cfg(not(target_os = "macos"))]
-    let _ = windows;
+    }
     inbox
         .0
         .0

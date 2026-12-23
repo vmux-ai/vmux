@@ -9,8 +9,12 @@ use objc2_app_kit::{NSEvent, NSEventType, NSWindowStyleMask};
 use objc2_foundation::{NSString, NSUserDefaults};
 use vmux_flex::{ComputedNode, NodeRect};
 
-use crate::window_input::{WindowInput, WindowInputKind};
-use crate::window_interaction::WindowFrame;
+use super::window_interaction::WindowFrame;
+pub(super) use plugin::{WindowInput, WindowInputKind, WindowInputPlugin};
+
+mod effects;
+mod gestures;
+mod plugin;
 
 #[derive(Clone, Default)]
 pub(crate) struct WindowInputInbox(Rc<RefCell<WindowInputMailbox>>);

@@ -9,9 +9,6 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-#[cfg(feature = "desktop")]
-use bevy_app::App;
-
 use super::GitPlatform;
 use crate::core::repository::GitError;
 
@@ -103,13 +100,5 @@ impl GitPlatform for Host {
             return Ok(());
         }
         Err(io::Error::last_os_error())
-    }
-
-    #[cfg(feature = "desktop")]
-    fn register_desktop_page(app: &mut App) {
-        #[cfg(target_os = "macos")]
-        app.add_plugins(crate::ui::GitPage::plugin());
-        #[cfg(not(target_os = "macos"))]
-        let _ = app;
     }
 }

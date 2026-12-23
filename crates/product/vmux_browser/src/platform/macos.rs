@@ -12,12 +12,11 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_ecs::PageOpenSet;
 use vmux_page::{WryWebViewPlugin, WryWebViewSet};
 
-use crate::native_focus::NativeFocusPlugin;
-use crate::page_backend::wkwebview::WkWebViewPageBackendPlugin;
-use crate::page_discovery::{PageDiscoveryPlugin, PageDiscoverySet};
-use crate::page_lifecycle::{PageLifecyclePlugin, PageLifecycleSet};
 use crate::platform::BrowserPlatform;
 use host_focus::HostFocusPlatformPlugin;
+use native_focus::NativeFocusPlugin;
+use page_discovery::{PageDiscoveryPlugin, PageDiscoverySet};
+use page_lifecycle::{PageLifecyclePlugin, PageLifecycleSet};
 use presentation::SurfacePresentationPlugin;
 use renderer::PageRendererPlugin;
 use simulator_frame::SimulatorFramePool;
@@ -27,14 +26,19 @@ use vmux_webview::mailbox::{
     PageLifecycleReceiver, PageLifecycleSender, PageMetadataMailbox, PageMetadataReceiver,
     PageMetadataSender,
 };
+use wkwebview::WkWebViewPageBackendPlugin;
 
 mod embedder;
 mod host_focus;
+mod native_focus;
+mod page_discovery;
+mod page_lifecycle;
 mod presentation;
 mod renderer;
 mod simulator_frame;
 mod surface_open;
 mod surface_state;
+mod wkwebview;
 
 #[cfg(test)]
 mod tests;

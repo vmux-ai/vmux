@@ -50,7 +50,6 @@ crates/product/feature/vmux_extension/src/host/broker.rs|ExtensionEnvironment|2
 crates/product/feature/vmux_extension/src/host/manager_page/web_store.rs|WebStoreUrl|2
 crates/product/feature/vmux_extension/src/host/shim.rs|ExtensionShim|3
 crates/product/feature/vmux_extension/src/webstore.rs|ChromeWebStore|3
-crates/product/feature/vmux_input/src/platform/macos.rs|NativeEvent|6
 crates/product/feature/vmux_knowledge/src/storage/vault.rs|VaultIo|10
 crates/product/feature/vmux_layout/src/host/cef.rs|Browser|4
 crates/product/feature/vmux_layout/src/host/cef.rs|LayoutCef|2

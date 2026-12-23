@@ -8,11 +8,8 @@ pub(crate) use vmux_webview::{
 
 use crate::platform::{BrowserPlatform, Host};
 
-mod cef;
 #[cfg(test)]
 mod tests;
-#[cfg(target_os = "macos")]
-pub(crate) mod wkwebview;
 
 pub(crate) struct PageBackendPlugin;
 
@@ -33,7 +30,7 @@ impl Plugin for PageBackendPlugin {
                     .after(crate::BrowserSystemSet::Scroll),
             )
             .add_plugins((
-                cef::CefPageBackendPlugin,
+                crate::page_backend_cef::CefPageBackendPlugin,
                 crate::page_read::PageReadPlugin,
                 crate::page_wait::PageWaitPlugin,
                 crate::page_console::PageConsolePlugin,

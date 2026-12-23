@@ -3,8 +3,6 @@ use std::path::Path;
 use std::process::{Command, Output};
 use std::time::Duration;
 
-use bevy_app::prelude::App;
-
 use super::EditorPlatform;
 use super::unix::Host as UnixHost;
 use crate::host::edit::command::{EditCommand, Motion, Operator, Target};
@@ -13,18 +11,6 @@ use crate::host::keymap::{KeyInput, Mods};
 pub(crate) struct Host;
 
 impl EditorPlatform for Host {
-    fn register_ui_pages(app: &mut App) {
-        #[cfg(feature = "ui")]
-        app.add_plugins((
-            crate::ui::FilePage::plugin(),
-            crate::ui::ProjectsPage::plugin(),
-            crate::ui::PdfPage::plugin(),
-            crate::ui::KnowledgePage::plugin(),
-        ));
-        #[cfg(not(feature = "ui"))]
-        let _ = app;
-    }
-
     fn apply_nonblock(options: &mut OpenOptions) {
         UnixHost::apply_nonblock(options);
     }

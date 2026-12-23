@@ -9,8 +9,8 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::Host;
+use super::window_interaction::WindowFrame;
 use crate::platform::DesktopPlatform;
-use crate::window_interaction::WindowFrame;
 
 pub(super) struct MacWindow(pub(super) Entity);
 

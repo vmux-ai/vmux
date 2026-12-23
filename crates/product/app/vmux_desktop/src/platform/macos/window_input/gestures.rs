@@ -1,11 +1,13 @@
 use bevy::prelude::*;
 use vmux_input::{PointerCapture, PointerTransition, WindowGesture};
 
-use super::{
+use super::super::window_interaction::{
+    TitlebarClick, TitlebarClicks, WindowFrame, WindowResizeDrag, WindowTitlebarGesture, WindowZoom,
+};
+use super::plugin::{
     WindowEffect, WindowGestureFinished, WindowInput, WindowInputKind, WindowInputPhase,
     WindowNativeDrag,
 };
-use crate::window_interaction::{TitlebarClick, WindowGestures, WindowTitlebarGesture};
 
 pub(super) struct WindowInputGesturesPlugin;
 
@@ -16,24 +18,61 @@ impl Plugin for WindowInputGesturesPlugin {
     }
 }
 
+type GestureWindowQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut PointerCapture,
+        &'static mut WindowGesture,
+        &'static mut WindowNativeDrag,
+        &'static vmux_input::PointerState,
+        &'static mut WindowResizeDrag,
+        &'static mut TitlebarClicks,
+        &'static mut WindowZoom,
+    ),
+    With<Window>,
+>;
+
+impl TryFrom<&WindowInput> for WindowResizeDrag {
+    type Error = ();
+
+    fn try_from(input: &WindowInput) -> Result<Self, Self::Error> {
+        let edges = input.frame.resize_edges(
+            input.cursor.x as f64,
+            input.cursor.y as f64,
+            WindowFrame::GRIP_PX,
+        );
+        if input.fullscreen || !edges.any() {
+            return Err(());
+        }
+        Ok(Self {
+            active: true,
+            frame: input.frame,
+            cursor_x: input.cursor.x as f64,
+            cursor_y: input.cursor.y as f64,
+            min_width: input.minimum.x as f64,
+            min_height: input.minimum.y as f64,
+            edges,
+        })
+    }
+}
+
 fn gestures(
     mut inputs: MessageReader<WindowInput>,
-    mut window_gestures: WindowGestures,
-    mut windows: Query<
-        (
-            &mut PointerCapture,
-            &mut WindowGesture,
-            &mut WindowNativeDrag,
-            &vmux_input::PointerState,
-        ),
-        With<Window>,
-    >,
+    mut windows: GestureWindowQuery,
     regions: vmux_browser::WindowDragRegions,
     mut effects: MessageWriter<WindowEffect>,
 ) {
     for input in inputs.read() {
-        let Ok((mut capture, mut gesture, mut native_drag, pointer)) =
-            windows.get_mut(input.window)
+        let Ok((
+            mut capture,
+            mut gesture,
+            mut native_drag,
+            pointer,
+            mut resize,
+            mut clicks,
+            mut zoom,
+        )) = windows.get_mut(input.window)
         else {
             continue;
         };
@@ -43,7 +82,8 @@ fn gestures(
         let token = (input.token != 0).then_some(input.token);
         match input.kind {
             WindowInputKind::Cancel => {
-                window_gestures.cancel(input.window);
+                resize.active = false;
+                clicks.0 = None;
                 native_drag.0 = None;
                 capture.claim.clear();
                 gesture.live_resize = false;
@@ -52,35 +92,27 @@ fn gestures(
             WindowInputKind::LiveResizeEnd => gesture.live_resize = false,
             WindowInputKind::Down => {
                 native_drag.0 = None;
-                if window_gestures.begin_resize(
-                    input.window,
-                    input.frame,
-                    input.cursor,
-                    input.minimum,
-                    input.fullscreen,
-                ) {
+                if let Ok(started) = WindowResizeDrag::try_from(input) {
+                    *resize = started;
+                    clicks.0 = None;
                     capture.claim.claim(input.window, MouseButton::Left);
                     capture.consumed.extend(token);
                     gesture.live_resize = true;
                     continue;
                 }
                 if !regions.contains(input.window, input.position) {
-                    window_gestures.forget_titlebar_click(input.window);
+                    clicks.0 = None;
                     continue;
                 }
-                let count = window_gestures.count_titlebar_click(
-                    input.window,
-                    TitlebarClick {
-                        at: input.timestamp,
-                        x: input.position.x,
-                        y: input.position.y,
-                    },
-                    input.interval,
-                    8.0,
-                );
+                let click = TitlebarClick {
+                    at: input.timestamp,
+                    x: input.position.x,
+                    y: input.position.y,
+                };
+                let count = click.count_in(&mut clicks.0, input.interval, 8.0);
                 let kind = WindowTitlebarGesture::resolve(count, input.preference.as_deref());
                 let frame = (kind == WindowTitlebarGesture::Zoom)
-                    .then(|| window_gestures.toggle_zoom(input.window, input.frame, input.screen));
+                    .then(|| WindowFrame::toggle_zoom(input.frame, input.screen, &mut zoom.0));
                 capture.claim.claim(input.window, MouseButton::Left);
                 capture.consumed.extend(token);
                 if kind == WindowTitlebarGesture::Drag {
@@ -98,12 +130,17 @@ fn gestures(
                 if up {
                     native_drag.0 = None;
                 }
-                if let Some(frame) = window_gestures.drag_resize(
-                    input.window,
-                    input.cursor.x as f64,
-                    input.cursor.y as f64,
-                    up,
-                ) {
+                if resize.active {
+                    let frame = resize.frame.resized(
+                        resize.edges,
+                        input.cursor.x as f64 - resize.cursor_x,
+                        input.cursor.y as f64 - resize.cursor_y,
+                        resize.min_width,
+                        resize.min_height,
+                    );
+                    if up {
+                        resize.active = false;
+                    }
                     capture.consumed.extend(token);
                     effects.write(WindowEffect {
                         window: input.window,

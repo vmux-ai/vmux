@@ -9,9 +9,9 @@ use objc2_foundation::NSRect;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_input::{PointerCapture, PointerSet};
 
-use super::{WindowEffect, WindowGestureFinished, WindowInputPhase, WindowNativeDrag};
-use crate::platform::{WindowInputInbox, WindowInputInboxOps};
-use crate::window_interaction::{WindowFrame, WindowGestures, WindowTitlebarGesture};
+use super::super::window_interaction::{WindowFrame, WindowTitlebarGesture};
+use super::plugin::{WindowEffect, WindowGestureFinished, WindowInputPhase, WindowNativeDrag};
+use super::{WindowInputInbox, WindowInputInboxOps};
 
 pub(super) struct WindowInputEffectsPlugin;
 
@@ -168,7 +168,7 @@ fn publish(
                 continue;
             }
             let frame = window.frame();
-            let grip = WindowGestures::GRIP_PX;
+            let grip = WindowFrame::GRIP_PX;
             let x = frame.origin.x;
             let y = frame.origin.y;
             let width = frame.size.width;

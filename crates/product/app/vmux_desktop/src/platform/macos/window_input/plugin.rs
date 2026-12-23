@@ -1,16 +1,13 @@
-use crate::platform::{WindowInputInbox, WindowInputInboxOps};
-use crate::window_interaction::{
+use super::super::window_interaction::{
     TitlebarClicks, WindowFrame, WindowResizeDrag, WindowTitlebarGesture, WindowZoom,
 };
+use super::effects::WindowInputEffectsPlugin;
+use super::gestures::WindowInputGesturesPlugin;
+use super::{WindowInputInbox, WindowInputInboxOps};
 use bevy::prelude::*;
-use effects::WindowInputEffectsPlugin;
-use gestures::WindowInputGesturesPlugin;
 use vmux_input::{PointerCapture, PointerSet, WindowGesture};
 
-mod effects;
-mod gestures;
-
-pub(super) struct WindowInputPlugin;
+pub(crate) struct WindowInputPlugin;
 
 impl Plugin for WindowInputPlugin {
     fn build(&self, app: &mut App) {
@@ -50,7 +47,7 @@ impl Plugin for WindowInputPlugin {
 pub(super) struct WindowInputSet;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum WindowInputPhase {
+pub(super) enum WindowInputPhase {
     Receive,
     Gestures,
     Effects,
@@ -84,21 +81,21 @@ pub(crate) enum WindowInputKind {
 }
 
 #[derive(Message, Clone, Copy)]
-struct WindowEffect {
-    window: Entity,
-    token: u64,
-    gesture: WindowTitlebarGesture,
-    frame: Option<WindowFrame>,
+pub(super) struct WindowEffect {
+    pub(super) window: Entity,
+    pub(super) token: u64,
+    pub(super) gesture: WindowTitlebarGesture,
+    pub(super) frame: Option<WindowFrame>,
 }
 
 #[derive(Component, Default)]
-struct WindowNativeDrag(Option<u64>);
+pub(super) struct WindowNativeDrag(pub(super) Option<u64>);
 
 #[derive(Message)]
-struct WindowGestureFinished {
-    window: Entity,
-    token: u64,
-    buttons: bevy_cef::core::prelude::NativeMouseButtons,
+pub(super) struct WindowGestureFinished {
+    pub(super) window: Entity,
+    pub(super) token: u64,
+    pub(super) buttons: bevy_cef::core::prelude::NativeMouseButtons,
 }
 
 fn initialize(

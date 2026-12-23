@@ -24,7 +24,6 @@ pub(crate) use macos::{EditMenuControl, EditMenuHandles};
 pub(crate) use macos::{
     MacosDeepLinkPlugin as DeepLinkPlatformPlugin, MacosMenuPlugin as MenuPlatformPlugin,
     MacosRuntimePlugin as RuntimePlatformPlugin, MacosSurfacePlugin as SurfacePlatformPlugin,
-    WindowInputInbox, WindowInputInboxOps,
 };
 #[cfg(target_os = "windows")]
 pub use windows::{DesktopPlatformPlugin, Host};

@@ -9,9 +9,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::UNIX_EPOCH;
 
-#[cfg(feature = "desktop")]
-use bevy_app::App;
-
 use crate::core::repository::GitError;
 use crate::windows_exec::{
     CREATE_NO_WINDOW, FILE_FLAG_OPEN_REPARSE_POINT, LOCKFILE_EXCLUSIVE_LOCK, WindowsGitPath,
@@ -117,11 +114,6 @@ impl GitPlatform for Host {
             return Ok(());
         }
         Err(io::Error::last_os_error())
-    }
-
-    #[cfg(feature = "desktop")]
-    fn register_desktop_page(app: &mut App) {
-        let _ = app;
     }
 }
 

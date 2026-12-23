@@ -1,12 +1,10 @@
 crates/product/app/vmux_cli/src/flags.rs::FlagCatalog
-crates/product/app/vmux_desktop/src/glass.rs::GlassAppearance
 crates/product/app/vmux_desktop/src/os_menu/entries.rs::MenuLocale
 crates/product/app/vmux_desktop/src/os_menu/entries.rs::MenuSpawner
 crates/product/app/vmux_desktop/src/permission.rs::MediaPermissions
 crates/product/app/vmux_desktop/src/platform/macos.rs::NativeInputObservers
 crates/product/app/vmux_desktop/src/runtime.rs::WakePolicyState
 crates/product/app/vmux_desktop/src/window.rs::LiveMonitors
-crates/product/app/vmux_desktop/src/window_interaction.rs::WindowGestures
 crates/product/feature/vmux_acp/src/acp/projection.rs::AcpTranscripts
 crates/product/feature/vmux_acp/src/acp/projection/file_touch.rs::ActiveFileTouches
 crates/product/feature/vmux_acp/src/acp/projection/file_touch.rs::FinalizedFileTouches

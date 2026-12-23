@@ -9,13 +9,13 @@ use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_layout::settings::LayoutSettings;
 use vmux_page::{PagePlacement, PlatformWebView, SiblingOrder, WryWebViews};
 
+use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use super::renderer::PageRenderer;
 use super::surface_state::{
     AppliedSurfacePresentation, CachedNativeFrame, SURFACE_SETTLE_RETRY_INTERVAL, SurfaceHistory,
     SurfacePresentation, SurfaceSettleAttempt, SurfaceSettleDeadline,
 };
 use crate::host::LayoutPointerCapture;
-use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use crate::present::{AllCorners, FocusRing, NativeSurfaceSet, PaneFrame, WindowFrameQueries};
 
 pub(super) struct SurfacePresentationPlugin;
