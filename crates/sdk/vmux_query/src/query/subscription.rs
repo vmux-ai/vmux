@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::hash::Hash;
 use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin, Update};
@@ -7,16 +8,24 @@ use vmux_ecs::Active;
 
 use crate::QuerySet;
 
-use super::types::{
-    QueryFetch, QueryFetchRequest, QueryKey, QuerySubscription, QuerySubscriptionManaged,
-};
+use super::types::{QueryFetchRequest, QueryKey, QuerySubscription, QuerySubscriptionManaged};
 
 #[vmux_ecs::phantom_default]
-pub(super) struct QuerySubscriptionPlugin<Q: QueryFetch>(PhantomData<fn() -> Q>);
+pub(super) struct QuerySubscriptionPlugin<
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+>(PhantomData<fn() -> (Q, K)>);
 
-impl<Q: QueryFetch> Plugin for QuerySubscriptionPlugin<Q> {
+impl<Q, K> Plugin for QuerySubscriptionPlugin<Q, K>
+where
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+{
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, sync_subscriptions::<Q>.in_set(QuerySet::Invalidate));
+        app.add_systems(
+            Update,
+            sync_subscriptions::<Q, K>.in_set(QuerySet::Invalidate),
+        );
     }
 
     fn is_unique(&self) -> bool {
@@ -24,24 +33,27 @@ impl<Q: QueryFetch> Plugin for QuerySubscriptionPlugin<Q> {
     }
 }
 
-type ManagedEntries<'w, 's, Q> = Query<
+type ManagedEntries<'w, 's, Q, K> = Query<
     'w,
     's,
     (
         Entity,
-        &'static QueryKey<Q>,
+        &'static QueryKey<Q, K>,
         Has<Active>,
         Has<QuerySubscriptionManaged>,
     ),
 >;
 
-fn sync_subscriptions<Q: QueryFetch>(
-    all_subscriptions: Query<&QuerySubscription<Q>>,
-    changed_subscriptions: Query<&QuerySubscription<Q>, Changed<QuerySubscription<Q>>>,
-    entries: ManagedEntries<Q>,
-    mut fetch_writer: MessageWriter<QueryFetchRequest<Q>>,
+fn sync_subscriptions<Q, K>(
+    all_subscriptions: Query<&QuerySubscription<Q, K>>,
+    changed_subscriptions: Query<&QuerySubscription<Q, K>, Changed<QuerySubscription<Q, K>>>,
+    entries: ManagedEntries<Q, K>,
+    mut fetch_writer: MessageWriter<QueryFetchRequest<Q, K>>,
     mut commands: Commands,
-) {
+) where
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+{
     let mut live_keys = HashSet::new();
     for subscription in &all_subscriptions {
         live_keys.insert(subscription.key.clone());

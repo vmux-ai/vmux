@@ -1,11 +1,14 @@
 use std::collections::HashSet;
+use std::hash::Hash;
 use std::marker::PhantomData;
 use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Active, OperationBundle};
-use vmux_job::{JobPlugin, JobReady, JobRequest, JobResult};
+use vmux_ecs::{Active, Operation, OperationBundle, OperationState};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet,
+};
 use vmux_time::{Clock, Deadline};
 
 use crate::{
@@ -15,33 +18,116 @@ use crate::{
 use super::invalidate::QueryInvalidatePlugin;
 use super::subscription::QuerySubscriptionPlugin;
 use super::types::{
-    QueryFetch, QueryFetchRequest, QueryGcDeadline, QueryInFlight, QueryJob, QueryKey,
-    QueryRetryAt, QuerySnapshot, QuerySubscriptionManaged,
+    PendingQueryFetch, QueryFetchRequest, QueryGcDeadline, QueryInFlight, QueryKey, QueryRetryAt,
+    QuerySnapshot, QuerySubscriptionManaged, QueryTaskOutcome,
 };
 
-#[vmux_ecs::phantom_default]
-pub struct QueryPlugin<Q: QueryFetch>(PhantomData<fn() -> Q>);
+pub struct QueryPlugin<
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+    E: Clone + From<String> + Send + Sync + 'static = String,
+> {
+    fetch: fn(K) -> Result<V, E>,
+    policy: QueryPolicy,
+    tags: Option<fn(&K) -> Vec<String>>,
+    marker: PhantomData<fn() -> Q>,
+}
 
-impl<Q: QueryFetch> Plugin for QueryPlugin<Q> {
+impl<Q, K, V, E> QueryPlugin<Q, K, V, E>
+where
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+    E: Clone + From<String> + Send + Sync + 'static,
+{
+    pub fn new(fetch: fn(K) -> Result<V, E>) -> Self {
+        Self {
+            fetch,
+            policy: QueryPolicy::default(),
+            tags: None,
+            marker: PhantomData,
+        }
+    }
+
+    pub fn with_policy(mut self, policy: QueryPolicy) -> Self {
+        self.policy = policy;
+        self
+    }
+
+    pub fn with_tags(mut self, tags: fn(&K) -> Vec<String>) -> Self {
+        self.tags = Some(tags);
+        self
+    }
+}
+
+impl<Q, K, V, E> Plugin for QueryPlugin<Q, K, V, E>
+where
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+    E: Clone + From<String> + Send + Sync + 'static,
+{
     fn build(&self, app: &mut App) {
-        if app.world().contains_resource::<RegisteredQuery<Q>>() {
+        if app.world().contains_resource::<QueryDefaults<Q>>() {
             return;
         }
-        app.insert_resource(RegisteredQuery::<Q>(PhantomData))
-            .add_plugins((
-                JobPlugin::<QueryJob<Q>>::default(),
-                QuerySubscriptionPlugin::<Q>::default(),
-                QueryInvalidatePlugin::<Q>::default(),
-            ))
-            .add_message::<QueryFetchRequest<Q>>()
-            .add_systems(
+        let fetch = self.fetch;
+        app.insert_resource(QueryDefaults::<Q> {
+            policy: self.policy,
+            marker: PhantomData,
+        })
+        .add_plugins((
+            BlockingTaskPlugin::<QueryTaskOutcome<Q, V, E>>::default(),
+            QuerySubscriptionPlugin::<Q, K>::default(),
+            QueryInvalidatePlugin::<Q, K, V, E>::default(),
+        ))
+        .add_message::<QueryFetchRequest<Q, K>>()
+        .add_systems(
+            Update,
+            (dispatch::<Q, K, V, E>, retry_due::<Q, K, V, E>)
+                .chain()
+                .in_set(QuerySet::Dispatch),
+        )
+        .add_systems(
+            Update,
+            (move |pending: PendingQueryTasks<Q, K, V, E>,
+                   mut submit: BlockingSubmit,
+                   mut commands: Commands| {
+                for (entity, request, state) in &pending {
+                    if !matches!(state, OperationState::Pending | OperationState::Running) {
+                        continue;
+                    }
+                    let key = request.key.clone();
+                    if submit.spawn(entity, request.lane, move || QueryTaskOutcome::<Q, V, E> {
+                        result: fetch(key),
+                        marker: PhantomData,
+                    }) {
+                        commands
+                            .entity(entity)
+                            .try_remove::<PendingQueryFetch<Q, K>>()
+                            .try_insert(OperationState::Running);
+                    }
+                }
+            })
+            .in_set(JobSet::Submit),
+        )
+        .add_systems(Update, collect::<Q, V, E>.in_set(QuerySet::Collect))
+        .add_systems(Update, evict::<Q, K>.in_set(QuerySet::Evict));
+        if let Some(extract_tags) = self.tags {
+            app.add_systems(
                 Update,
-                (dispatch::<Q>, retry_due::<Q>)
-                    .chain()
-                    .in_set(QuerySet::Dispatch),
-            )
-            .add_systems(Update, collect::<Q>.in_set(QuerySet::Collect))
-            .add_systems(Update, evict::<Q>.in_set(QuerySet::Evict));
+                (move |mut added: AddedQueryTags<Q, K>| {
+                    for (entry_key, mut tags) in &mut added {
+                        if tags.tags.is_empty() {
+                            tags.tags = extract_tags(&entry_key.key);
+                        }
+                    }
+                })
+                .after(dispatch::<Q, K, V, E>)
+                .in_set(QuerySet::Dispatch),
+            );
+        }
     }
 
     fn finish(&self, app: &mut App) {
@@ -57,15 +143,21 @@ impl<Q: QueryFetch> Plugin for QueryPlugin<Q> {
 }
 
 #[derive(Resource)]
-struct RegisteredQuery<Q: QueryFetch>(PhantomData<fn() -> Q>);
+struct QueryDefaults<Q: Send + Sync + 'static> {
+    policy: QueryPolicy,
+    marker: PhantomData<fn() -> Q>,
+}
 
-type DispatchEntries<'w, 's, Q> = Query<
+type AddedQueryTags<'w, 's, Q, K> =
+    Query<'w, 's, (&'static QueryKey<Q, K>, &'static mut QueryTags), Added<QueryKey<Q, K>>>;
+
+type DispatchEntries<'w, 's, Q, K, V, E> = Query<
     'w,
     's,
     (
         Entity,
-        &'static QueryKey<Q>,
-        &'static QuerySnapshot<Q>,
+        &'static QueryKey<Q, K>,
+        &'static QuerySnapshot<Q, V, E>,
         &'static mut QueryPhase,
         &'static mut QueryPolicy,
         &'static mut QueryTags,
@@ -73,13 +165,13 @@ type DispatchEntries<'w, 's, Q> = Query<
     ),
 >;
 
-type RetryEntries<'w, 's, Q> = Query<
+type RetryEntries<'w, 's, Q, K, V, E> = Query<
     'w,
     's,
     (
         Entity,
-        &'static QueryKey<Q>,
-        &'static QuerySnapshot<Q>,
+        &'static QueryKey<Q, K>,
+        &'static QuerySnapshot<Q, V, E>,
         &'static mut QueryPhase,
         &'static QueryPolicy,
         &'static QueryRetryAt,
@@ -87,12 +179,43 @@ type RetryEntries<'w, 's, Q> = Query<
     (Without<QueryInFlight>, With<Active>),
 >;
 
-type CollectEntries<'w, 's, Q> = Query<
+type PendingQueryTasks<'w, 's, Q, K, V, E> = Query<
     'w,
     's,
     (
         Entity,
-        &'static mut QuerySnapshot<Q>,
+        &'static PendingQueryFetch<Q, K>,
+        &'static OperationState,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<QueryTaskOutcome<Q, V, E>>>,
+    ),
+>;
+
+type CompletedQueryTasks<'w, 's, Q, V, E> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static QueryTaskOutcome<Q, V, E>>,
+        Option<&'static BlockingTaskFailed<QueryTaskOutcome<Q, V, E>>>,
+    ),
+    (
+        With<Operation>,
+        Or<(
+            With<QueryTaskOutcome<Q, V, E>>,
+            With<BlockingTaskFailed<QueryTaskOutcome<Q, V, E>>>,
+        )>,
+    ),
+>;
+
+type CollectEntries<'w, 's, Q, V, E> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut QuerySnapshot<Q, V, E>,
         &'static mut QueryPhase,
         &'static QueryPolicy,
         &'static QueryInFlight,
@@ -100,7 +223,7 @@ type CollectEntries<'w, 's, Q> = Query<
     ),
 >;
 
-type InactiveEntries<'w, 's, Q> = Query<
+type InactiveEntries<'w, 's, Q, K> = Query<
     'w,
     's,
     (
@@ -110,20 +233,26 @@ type InactiveEntries<'w, 's, Q> = Query<
         Option<&'static QueryInFlight>,
         Has<QueryRetryAt>,
     ),
-    (With<QueryKey<Q>>, Without<Active>),
+    (With<QueryKey<Q, K>>, Without<Active>),
 >;
 
-type ActiveDeadlines<'w, 's, Q> =
-    Query<'w, 's, Entity, (With<QueryKey<Q>>, With<Active>, With<QueryGcDeadline>)>;
+type ActiveDeadlines<'w, 's, Q, K> =
+    Query<'w, 's, Entity, (With<QueryKey<Q, K>>, With<Active>, With<QueryGcDeadline>)>;
 
-fn dispatch<Q: QueryFetch>(
-    mut requests: MessageReader<QueryFetchRequest<Q>>,
-    mut entries: DispatchEntries<Q>,
+fn dispatch<Q, K, V, E>(
+    mut requests: MessageReader<QueryFetchRequest<Q, K>>,
+    mut entries: DispatchEntries<Q, K, V, E>,
+    defaults: Res<QueryDefaults<Q>>,
     clock: Res<Clock>,
     mut commands: Commands,
-) {
+) where
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+    E: Clone + Send + Sync + 'static,
+{
     let now = clock.unix_millis();
-    let (mut spawned_keys, mut dispatched) = (HashSet::<Q::Key>::new(), HashSet::<Entity>::new());
+    let (mut spawned_keys, mut dispatched) = (HashSet::<K>::new(), HashSet::<Entity>::new());
     for request in requests.read() {
         let mut matched = false;
         for (entity, entry_key, snapshot, mut phase, mut policy, mut tags, in_flight) in
@@ -159,10 +288,11 @@ fn dispatch<Q: QueryFetch>(
             let job = commands
                 .spawn((
                     OperationBundle::named("vmux_query"),
-                    JobRequest(QueryJob::<Q> {
+                    PendingQueryFetch::<Q, K> {
                         key: request.key.clone(),
                         lane: policy.lane,
-                    }),
+                        marker: PhantomData,
+                    },
                 ))
                 .id();
             *phase = if snapshot.data.is_some() {
@@ -181,32 +311,30 @@ fn dispatch<Q: QueryFetch>(
             break;
         }
         if !matched && spawned_keys.insert(request.key.clone()) {
-            let policy = request.policy.unwrap_or_else(Q::policy);
-            let tags = if request.tags.is_empty() {
-                Q::tags(&request.key)
-            } else {
-                request.tags.clone()
-            };
+            let policy = request.policy.unwrap_or(defaults.policy);
             let job = commands
                 .spawn((
                     OperationBundle::named("vmux_query"),
-                    JobRequest(QueryJob::<Q> {
+                    PendingQueryFetch::<Q, K> {
                         key: request.key.clone(),
                         lane: policy.lane,
-                    }),
+                        marker: PhantomData,
+                    },
                 ))
                 .id();
             let spawned = commands
                 .spawn((
                     Active,
-                    QueryKey::<Q> {
+                    QueryKey::<Q, K> {
                         key: request.key.clone(),
                         marker: PhantomData,
                     },
-                    QuerySnapshot::<Q>::default(),
+                    QuerySnapshot::<Q, V, E>::default(),
                     QueryPhase::Pending,
                     policy,
-                    QueryTags { tags },
+                    QueryTags {
+                        tags: request.tags.clone(),
+                    },
                     QueryInFlight {
                         job,
                         attempt: 1,
@@ -221,11 +349,16 @@ fn dispatch<Q: QueryFetch>(
     }
 }
 
-fn retry_due<Q: QueryFetch>(
-    mut entries: RetryEntries<Q>,
+fn retry_due<Q, K, V, E>(
+    mut entries: RetryEntries<Q, K, V, E>,
     clock: Res<Clock>,
     mut commands: Commands,
-) {
+) where
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+    E: Clone + Send + Sync + 'static,
+{
     let now = clock.unix_millis();
     for (entity, entry_key, snapshot, mut phase, policy, scheduled) in &mut entries {
         if now < scheduled.retry_at_ms {
@@ -234,10 +367,11 @@ fn retry_due<Q: QueryFetch>(
         let job = commands
             .spawn((
                 OperationBundle::named("vmux_query"),
-                JobRequest(QueryJob::<Q> {
+                PendingQueryFetch::<Q, K> {
                     key: entry_key.key.clone(),
                     lane: policy.lane,
-                }),
+                    marker: PhantomData,
+                },
             ))
             .id();
         *phase = if snapshot.data.is_some() {
@@ -256,37 +390,40 @@ fn retry_due<Q: QueryFetch>(
     }
 }
 
-fn collect<Q: QueryFetch>(
-    mut ready: MessageReader<JobReady<QueryJob<Q>>>,
-    results: Query<&JobResult<QueryJob<Q>>>,
-    mut entries: CollectEntries<Q>,
+fn collect<Q, V, E>(
+    completed: CompletedQueryTasks<Q, V, E>,
+    mut entries: CollectEntries<Q, V, E>,
     clock: Res<Clock>,
     mut commands: Commands,
-) {
+) where
+    Q: Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+    E: Clone + From<String> + Send + Sync + 'static,
+{
     let now = clock.unix_millis();
-    for event in ready.read() {
-        let Ok(result) = results.get(event.entity) else {
-            continue;
-        };
+    for (job_entity, outcome, failed) in &completed {
         let mut matched = false;
         for (entity, mut snapshot, mut phase, policy, in_flight, is_active) in &mut entries {
-            if in_flight.job != event.entity {
+            if in_flight.job != job_entity {
                 continue;
             }
             matched = true;
             commands.entity(entity).remove::<QueryInFlight>();
-            commands.entity(event.entity).try_despawn();
-            let failure = match &result.0 {
-                Ok(Ok(value)) => {
-                    snapshot.data = Some(value.clone());
-                    snapshot.error = None;
-                    snapshot.fetched_at_ms = Some(now);
-                    snapshot.revision = snapshot.revision.saturating_add(1);
-                    *phase = QueryPhase::Ready;
-                    None
+            commands.entity(job_entity).try_despawn();
+            let failure = if let Some(outcome) = outcome {
+                match &outcome.result {
+                    Ok(value) => {
+                        snapshot.data = Some(value.clone());
+                        snapshot.error = None;
+                        snapshot.fetched_at_ms = Some(now);
+                        snapshot.revision = snapshot.revision.saturating_add(1);
+                        *phase = QueryPhase::Ready;
+                        None
+                    }
+                    Err(error) => Some(error.clone()),
                 }
-                Ok(Err(error)) => Some(error.clone()),
-                Err(message) => Some(Q::Error::from(message.clone())),
+            } else {
+                failed.map(|failed| E::from(failed.error.to_string()))
             };
             if let Some(error) = failure {
                 snapshot.error = Some(error);
@@ -319,17 +456,20 @@ fn collect<Q: QueryFetch>(
             break;
         }
         if !matched {
-            commands.entity(event.entity).try_despawn();
+            commands.entity(job_entity).try_despawn();
         }
     }
 }
 
-fn evict<Q: QueryFetch>(
-    inactive: InactiveEntries<Q>,
-    active_deadlines: ActiveDeadlines<Q>,
+fn evict<Q, K>(
+    inactive: InactiveEntries<Q, K>,
+    active_deadlines: ActiveDeadlines<Q, K>,
     clock: Res<Clock>,
     mut commands: Commands,
-) {
+) where
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+{
     let now = clock.unix_millis();
     for entity in &active_deadlines {
         commands

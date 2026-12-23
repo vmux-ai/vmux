@@ -1,30 +1,50 @@
 use std::collections::HashSet;
+use std::hash::Hash;
 use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Active, OperationBundle};
-use vmux_job::JobRequest;
 use vmux_time::{Clock, Deadline};
 
 use crate::{QueryInvalidateTag, QueryPhase, QueryPolicy, QueryRetryTimer, QuerySet, QueryTags};
 
 use super::types::{
-    QueryCancelRequest, QueryFetch, QueryInFlight, QueryInvalidate, QueryJob, QueryKey,
-    QueryRetryAt, QuerySnapshot,
+    PendingQueryFetch, QueryCancelRequest, QueryInFlight, QueryInvalidate, QueryKey, QueryRetryAt,
+    QuerySnapshot,
 };
 
 #[vmux_ecs::phantom_default]
-pub(super) struct QueryInvalidatePlugin<Q: QueryFetch>(PhantomData<fn() -> Q>);
+pub(super) struct QueryInvalidatePlugin<
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+    E: Clone + Send + Sync + 'static,
+>(
+    PhantomData<fn() -> Q>,
+    PhantomData<fn() -> K>,
+    PhantomData<fn() -> V>,
+    PhantomData<fn() -> E>,
+);
 
-impl<Q: QueryFetch> Plugin for QueryInvalidatePlugin<Q> {
+impl<Q, K, V, E> Plugin for QueryInvalidatePlugin<Q, K, V, E>
+where
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+    E: Clone + Send + Sync + 'static,
+{
     fn build(&self, app: &mut App) {
-        app.add_message::<QueryCancelRequest<Q>>()
-            .add_message::<QueryInvalidate<Q>>()
+        app.add_message::<QueryCancelRequest<Q, K>>()
+            .add_message::<QueryInvalidate<Q, K>>()
             .add_systems(
                 Update,
-                (by_key::<Q>, by_tag::<Q>, cancel::<Q>)
+                (
+                    by_key::<Q, K, V, E>,
+                    by_tag::<Q, K, V, E>,
+                    cancel::<Q, K, V, E>,
+                )
                     .chain()
                     .in_set(QuerySet::Invalidate),
             );
@@ -35,13 +55,13 @@ impl<Q: QueryFetch> Plugin for QueryInvalidatePlugin<Q> {
     }
 }
 
-type InvalidateEntries<'w, 's, Q> = Query<
+type InvalidateEntries<'w, 's, Q, K, V, E> = Query<
     'w,
     's,
     (
         Entity,
-        &'static QueryKey<Q>,
-        &'static mut QuerySnapshot<Q>,
+        &'static QueryKey<Q, K>,
+        &'static mut QuerySnapshot<Q, V, E>,
         &'static mut QueryPhase,
         &'static QueryPolicy,
         Has<Active>,
@@ -49,14 +69,14 @@ type InvalidateEntries<'w, 's, Q> = Query<
     ),
 >;
 
-type TagInvalidateEntries<'w, 's, Q> = Query<
+type TagInvalidateEntries<'w, 's, Q, K, V, E> = Query<
     'w,
     's,
     (
         Entity,
-        &'static QueryKey<Q>,
+        &'static QueryKey<Q, K>,
         &'static QueryTags,
-        &'static mut QuerySnapshot<Q>,
+        &'static mut QuerySnapshot<Q, V, E>,
         &'static mut QueryPhase,
         &'static QueryPolicy,
         Has<Active>,
@@ -64,13 +84,13 @@ type TagInvalidateEntries<'w, 's, Q> = Query<
     ),
 >;
 
-type CancelEntries<'w, 's, Q> = Query<
+type CancelEntries<'w, 's, Q, K, V, E> = Query<
     'w,
     's,
     (
         Entity,
-        &'static QueryKey<Q>,
-        &'static QuerySnapshot<Q>,
+        &'static QueryKey<Q, K>,
+        &'static QuerySnapshot<Q, V, E>,
         &'static mut QueryPhase,
         Option<&'static QueryInFlight>,
     ),
@@ -84,17 +104,22 @@ struct QueryInvalidation<'w, 's> {
 
 impl QueryInvalidation<'_, '_> {
     #[allow(clippy::too_many_arguments)]
-    fn apply<Q: QueryFetch>(
+    fn apply<Q, K, V, E>(
         &mut self,
         entity: Entity,
-        key: &Q::Key,
-        snapshot: &mut QuerySnapshot<Q>,
+        key: &K,
+        snapshot: &mut QuerySnapshot<Q, V, E>,
         phase: &mut QueryPhase,
         policy: &QueryPolicy,
         refetch: bool,
         in_flight: Option<&QueryInFlight>,
         started: &mut HashSet<Entity>,
-    ) {
+    ) where
+        Q: Send + Sync + 'static,
+        K: Clone + Eq + Hash + Send + Sync + 'static,
+        V: Clone + Send + Sync + 'static,
+        E: Clone + Send + Sync + 'static,
+    {
         snapshot.fetched_at_ms = None;
         self.commands
             .entity(entity)
@@ -107,10 +132,11 @@ impl QueryInvalidation<'_, '_> {
                 .commands
                 .spawn((
                     OperationBundle::named("vmux_query"),
-                    JobRequest(QueryJob::<Q> {
+                    PendingQueryFetch::<Q, K> {
                         key: key.clone(),
                         lane: policy.lane,
-                    }),
+                        marker: PhantomData,
+                    },
                 ))
                 .id();
             *phase = if snapshot.data.is_some() {
@@ -134,11 +160,16 @@ impl QueryInvalidation<'_, '_> {
     }
 }
 
-fn by_key<Q: QueryFetch>(
-    mut requests: MessageReader<QueryInvalidate<Q>>,
-    mut entries: InvalidateEntries<Q>,
+fn by_key<Q, K, V, E>(
+    mut requests: MessageReader<QueryInvalidate<Q, K>>,
+    mut entries: InvalidateEntries<Q, K, V, E>,
     mut invalidator: QueryInvalidation,
-) {
+) where
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+    E: Clone + Send + Sync + 'static,
+{
     let mut started = HashSet::new();
     for request in requests.read() {
         for (entity, entry_key, mut snapshot, mut phase, policy, is_active, in_flight) in
@@ -161,11 +192,16 @@ fn by_key<Q: QueryFetch>(
     }
 }
 
-fn by_tag<Q: QueryFetch>(
+fn by_tag<Q, K, V, E>(
     mut requests: MessageReader<QueryInvalidateTag>,
-    mut entries: TagInvalidateEntries<Q>,
+    mut entries: TagInvalidateEntries<Q, K, V, E>,
     mut invalidator: QueryInvalidation,
-) {
+) where
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+    E: Clone + Send + Sync + 'static,
+{
     let mut started = HashSet::new();
     for request in requests.read() {
         for (entity, entry_key, tags, mut snapshot, mut phase, policy, is_active, in_flight) in
@@ -188,11 +224,16 @@ fn by_tag<Q: QueryFetch>(
     }
 }
 
-fn cancel<Q: QueryFetch>(
-    mut requests: MessageReader<QueryCancelRequest<Q>>,
-    mut entries: CancelEntries<Q>,
+fn cancel<Q, K, V, E>(
+    mut requests: MessageReader<QueryCancelRequest<Q, K>>,
+    mut entries: CancelEntries<Q, K, V, E>,
     mut commands: Commands,
-) {
+) where
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+    E: Clone + Send + Sync + 'static,
+{
     for request in requests.read() {
         for (entity, entry_key, snapshot, mut phase, in_flight) in &mut entries {
             if entry_key.key != request.key {

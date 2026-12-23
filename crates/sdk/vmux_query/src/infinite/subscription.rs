@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::hash::Hash;
 use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin, Update};
@@ -7,16 +8,24 @@ use vmux_ecs::Active;
 
 use crate::{QuerySet, QuerySubscriptionManaged};
 
-use super::types::{
-    InfiniteFetchRequest, InfiniteQueryFetch, InfiniteQueryKey, InfiniteQuerySubscription,
-};
+use super::types::{InfiniteFetchRequest, InfiniteQueryKey, InfiniteQuerySubscription};
 
 #[vmux_ecs::phantom_default]
-pub(super) struct InfiniteQuerySubscriptionPlugin<Q: InfiniteQueryFetch>(PhantomData<fn() -> Q>);
+pub(super) struct InfiniteQuerySubscriptionPlugin<
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+>(PhantomData<fn() -> (Q, K)>);
 
-impl<Q: InfiniteQueryFetch> Plugin for InfiniteQuerySubscriptionPlugin<Q> {
+impl<Q, K> Plugin for InfiniteQuerySubscriptionPlugin<Q, K>
+where
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+{
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, sync_subscriptions::<Q>.in_set(QuerySet::Invalidate));
+        app.add_systems(
+            Update,
+            sync_subscriptions::<Q, K>.in_set(QuerySet::Invalidate),
+        );
     }
 
     fn is_unique(&self) -> bool {
@@ -24,27 +33,30 @@ impl<Q: InfiniteQueryFetch> Plugin for InfiniteQuerySubscriptionPlugin<Q> {
     }
 }
 
-type ManagedInfiniteEntries<'w, 's, Q> = Query<
+type ManagedInfiniteEntries<'w, 's, Q, K> = Query<
     'w,
     's,
     (
         Entity,
-        &'static InfiniteQueryKey<Q>,
+        &'static InfiniteQueryKey<Q, K>,
         Has<Active>,
         Has<QuerySubscriptionManaged>,
     ),
 >;
 
-fn sync_subscriptions<Q: InfiniteQueryFetch>(
-    all_subscriptions: Query<&InfiniteQuerySubscription<Q>>,
+fn sync_subscriptions<Q, K>(
+    all_subscriptions: Query<&InfiniteQuerySubscription<Q, K>>,
     changed_subscriptions: Query<
-        &InfiniteQuerySubscription<Q>,
-        Changed<InfiniteQuerySubscription<Q>>,
+        &InfiniteQuerySubscription<Q, K>,
+        Changed<InfiniteQuerySubscription<Q, K>>,
     >,
-    entries: ManagedInfiniteEntries<Q>,
-    mut fetch_writer: MessageWriter<InfiniteFetchRequest<Q>>,
+    entries: ManagedInfiniteEntries<Q, K>,
+    mut fetch_writer: MessageWriter<InfiniteFetchRequest<Q, K>>,
     mut commands: Commands,
-) {
+) where
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+{
     let mut live_keys = HashSet::new();
     for subscription in &all_subscriptions {
         live_keys.insert(subscription.key.clone());

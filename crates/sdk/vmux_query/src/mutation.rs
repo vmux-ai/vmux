@@ -3,69 +3,129 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{JobWake, OperationBundle};
-use vmux_job::{Job, JobPlugin, JobReady, JobRequest, JobResult, Lane};
+use vmux_ecs::{JobWake, Operation, OperationBundle, OperationState};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+};
 
 use crate::{QueryInvalidateTag, QueryRuntimePlugin, QuerySet};
 
-pub trait MutationRun: Send + Sync + 'static {
-    type Input: Clone + Send + Sync + 'static;
-    type Output: Clone + Send + Sync + 'static;
-    type Rollback: Clone + Send + Sync + 'static;
-    type Error: Clone + From<String> + Send + Sync + 'static;
-
-    fn run(input: Self::Input) -> Result<Self::Output, Self::Error>;
-
-    fn lane() -> Lane {
-        Lane::Short
-    }
-
-    fn invalidate_tags(_input: &Self::Input, _output: &Self::Output) -> Vec<String> {
-        Vec::new()
-    }
+pub struct MutationPlugin<
+    M: Send + Sync + 'static,
+    I: Clone + Send + Sync + 'static,
+    O: Clone + Send + Sync + 'static,
+    R: Clone + Send + Sync + 'static = (),
+    E: Clone + From<String> + Send + Sync + 'static = String,
+> {
+    run: fn(I) -> Result<O, E>,
+    lane: Lane,
+    invalidate_tags: Option<fn(&I, &O) -> Vec<String>>,
+    marker: PhantomData<fn() -> (M, R)>,
 }
 
-pub struct MutationJob<M: MutationRun> {
-    pub input: M::Input,
-    pub lane: Lane,
-}
-
-impl<M: MutationRun> Clone for MutationJob<M> {
-    fn clone(&self) -> Self {
+impl<M, I, O, R, E> MutationPlugin<M, I, O, R, E>
+where
+    M: Send + Sync + 'static,
+    I: Clone + Send + Sync + 'static,
+    O: Clone + Send + Sync + 'static,
+    R: Clone + Send + Sync + 'static,
+    E: Clone + From<String> + Send + Sync + 'static,
+{
+    pub fn new(run: fn(I) -> Result<O, E>) -> Self {
         Self {
-            input: self.input.clone(),
-            lane: self.lane,
+            run,
+            lane: Lane::Short,
+            invalidate_tags: None,
+            marker: PhantomData,
         }
     }
-}
 
-impl<M: MutationRun> Job for MutationJob<M> {
-    type Output = Result<M::Output, M::Error>;
-
-    fn run(self) -> Self::Output {
-        M::run(self.input)
+    pub fn with_lane(mut self, lane: Lane) -> Self {
+        self.lane = lane;
+        self
     }
 
-    fn lane(&self) -> Lane {
-        self.lane
+    pub fn with_invalidate_tags(mut self, invalidate_tags: fn(&I, &O) -> Vec<String>) -> Self {
+        self.invalidate_tags = Some(invalidate_tags);
+        self
     }
 }
 
-#[vmux_ecs::phantom_default]
-pub struct MutationPlugin<M: MutationRun>(PhantomData<fn() -> M>);
-
-impl<M: MutationRun> Plugin for MutationPlugin<M> {
+impl<M, I, O, R, E> Plugin for MutationPlugin<M, I, O, R, E>
+where
+    M: Send + Sync + 'static,
+    I: Clone + Send + Sync + 'static,
+    O: Clone + Send + Sync + 'static,
+    R: Clone + Send + Sync + 'static,
+    E: Clone + From<String> + Send + Sync + 'static,
+{
     fn build(&self, app: &mut App) {
-        if app.world().contains_resource::<RegisteredMutation<M>>() {
+        if app.world().contains_resource::<MutationDefaults<M>>() {
             return;
         }
-        app.insert_resource(RegisteredMutation::<M>(PhantomData))
-            .add_plugins(JobPlugin::<MutationJob<M>>::default())
-            .add_message::<MutationRequest<M>>()
-            .add_message::<MutationCompleted<M>>()
-            .add_message::<MutationFailed<M>>()
-            .add_systems(Update, dispatch::<M>.in_set(QuerySet::Dispatch))
-            .add_systems(Update, collect::<M>.in_set(QuerySet::Collect));
+        let run = self.run;
+        app.insert_resource(MutationDefaults::<M> {
+            lane: self.lane,
+            marker: PhantomData,
+        })
+        .add_plugins(BlockingTaskPlugin::<MutationTaskOutcome<M, O, E>>::default())
+        .add_message::<MutationRequest<M, I, R>>()
+        .add_message::<MutationCompleted<M, O>>()
+        .add_message::<MutationFailed<M, R, E>>()
+        .add_systems(Update, dispatch::<M, I, O, R, E>.in_set(QuerySet::Dispatch))
+        .add_systems(
+            Update,
+            (move |pending: PendingMutationTasks<M, I, O, E>,
+                   mut submit: BlockingSubmit,
+                   mut commands: Commands| {
+                for (entity, request, state) in &pending {
+                    if !matches!(state, OperationState::Pending | OperationState::Running) {
+                        continue;
+                    }
+                    let input = request.input.clone();
+                    if submit.spawn(
+                        entity,
+                        request.lane,
+                        move || MutationTaskOutcome::<M, O, E> {
+                            result: run(input),
+                            marker: PhantomData,
+                        },
+                    ) {
+                        commands
+                            .entity(entity)
+                            .try_remove::<PendingMutationRun<M, I>>()
+                            .try_insert(OperationState::Running);
+                    }
+                }
+            })
+            .in_set(JobSet::Submit),
+        )
+        .add_systems(Update, collect::<M, I, O, R, E>.in_set(QuerySet::Collect));
+        if let Some(extract_tags) = self.invalidate_tags {
+            app.add_systems(
+                Update,
+                (move |mut completed: MessageReader<MutationCompleted<M, O>>,
+                       records: Query<&MutationRecord<M, I, O, R, E>>,
+                       mut invalidations: MessageWriter<QueryInvalidateTag>,
+                       wake: Option<Res<JobWake>>| {
+                    let mut invalidated = false;
+                    for event in completed.read() {
+                        let Ok(record) = records.get(event.entity) else {
+                            continue;
+                        };
+                        for tag in extract_tags(&record.input, &event.output) {
+                            invalidations.write(QueryInvalidateTag { tag });
+                            invalidated = true;
+                        }
+                    }
+                    if invalidated && let Some(wake) = wake {
+                        wake.0.wake_by_ref();
+                    }
+                })
+                .after(collect::<M, I, O, R, E>)
+                .in_set(QuerySet::Collect),
+            );
+        }
     }
 
     fn finish(&self, app: &mut App) {
@@ -81,7 +141,27 @@ impl<M: MutationRun> Plugin for MutationPlugin<M> {
 }
 
 #[derive(Resource)]
-struct RegisteredMutation<M: MutationRun>(PhantomData<fn() -> M>);
+struct MutationDefaults<M: Send + Sync + 'static> {
+    lane: Lane,
+    marker: PhantomData<fn() -> M>,
+}
+
+#[derive(Component)]
+struct PendingMutationRun<M: Send + Sync + 'static, I: Clone + Send + Sync + 'static> {
+    input: I,
+    lane: Lane,
+    marker: PhantomData<fn() -> M>,
+}
+
+#[derive(Component)]
+struct MutationTaskOutcome<
+    M: Send + Sync + 'static,
+    O: Clone + Send + Sync + 'static,
+    E: Clone + Send + Sync + 'static,
+> {
+    result: Result<O, E>,
+    marker: PhantomData<fn() -> M>,
+}
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MutationPhase {
@@ -93,17 +173,30 @@ pub enum MutationPhase {
 }
 
 #[derive(Component, Debug)]
-pub struct MutationRecord<M: MutationRun> {
-    pub input: M::Input,
-    pub output: Option<M::Output>,
-    pub error: Option<M::Error>,
-    pub rollback: Option<M::Rollback>,
+pub struct MutationRecord<
+    M: Send + Sync + 'static,
+    I: Clone + Send + Sync + 'static,
+    O: Clone + Send + Sync + 'static,
+    R: Clone + Send + Sync + 'static = (),
+    E: Clone + Send + Sync + 'static = String,
+> {
+    pub input: I,
+    pub output: Option<O>,
+    pub error: Option<E>,
+    pub rollback: Option<R>,
     pub invalidate_tags: Vec<String>,
     pub job: Entity,
     pub marker: PhantomData<fn() -> M>,
 }
 
-impl<M: MutationRun> Clone for MutationRecord<M> {
+impl<
+    M: Send + Sync + 'static,
+    I: Clone + Send + Sync + 'static,
+    O: Clone + Send + Sync + 'static,
+    R: Clone + Send + Sync + 'static,
+    E: Clone + Send + Sync + 'static,
+> Clone for MutationRecord<M, I, O, R, E>
+{
     fn clone(&self) -> Self {
         Self {
             input: self.input.clone(),
@@ -118,14 +211,20 @@ impl<M: MutationRun> Clone for MutationRecord<M> {
 }
 
 #[derive(Message, Debug)]
-pub struct MutationRequest<M: MutationRun> {
-    pub input: M::Input,
-    pub rollback: Option<M::Rollback>,
+pub struct MutationRequest<
+    M: Send + Sync + 'static,
+    I: Clone + Send + Sync + 'static,
+    R: Clone + Send + Sync + 'static = (),
+> {
+    pub input: I,
+    pub rollback: Option<R>,
     pub invalidate_tags: Vec<String>,
     pub marker: PhantomData<fn() -> M>,
 }
 
-impl<M: MutationRun> Clone for MutationRequest<M> {
+impl<M: Send + Sync + 'static, I: Clone + Send + Sync + 'static, R: Clone + Send + Sync + 'static>
+    Clone for MutationRequest<M, I, R>
+{
     fn clone(&self) -> Self {
         Self {
             input: self.input.clone(),
@@ -137,13 +236,13 @@ impl<M: MutationRun> Clone for MutationRequest<M> {
 }
 
 #[derive(Message, Debug)]
-pub struct MutationCompleted<M: MutationRun> {
+pub struct MutationCompleted<M: Send + Sync + 'static, O: Clone + Send + Sync + 'static> {
     pub entity: Entity,
-    pub output: M::Output,
+    pub output: O,
     pub marker: PhantomData<fn() -> M>,
 }
 
-impl<M: MutationRun> Clone for MutationCompleted<M> {
+impl<M: Send + Sync + 'static, O: Clone + Send + Sync + 'static> Clone for MutationCompleted<M, O> {
     fn clone(&self) -> Self {
         Self {
             entity: self.entity,
@@ -154,14 +253,20 @@ impl<M: MutationRun> Clone for MutationCompleted<M> {
 }
 
 #[derive(Message, Debug)]
-pub struct MutationFailed<M: MutationRun> {
+pub struct MutationFailed<
+    M: Send + Sync + 'static,
+    R: Clone + Send + Sync + 'static = (),
+    E: Clone + Send + Sync + 'static = String,
+> {
     pub entity: Entity,
-    pub error: M::Error,
-    pub rollback: Option<M::Rollback>,
+    pub error: E,
+    pub rollback: Option<R>,
     pub marker: PhantomData<fn() -> M>,
 }
 
-impl<M: MutationRun> Clone for MutationFailed<M> {
+impl<M: Send + Sync + 'static, R: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static>
+    Clone for MutationFailed<M, R, E>
+{
     fn clone(&self) -> Self {
         Self {
             entity: self.entity,
@@ -173,12 +278,22 @@ impl<M: MutationRun> Clone for MutationFailed<M> {
 }
 
 #[derive(SystemParam)]
-pub struct MutationClient<'w, M: MutationRun> {
-    writer: MessageWriter<'w, MutationRequest<M>>,
+pub struct MutationClient<
+    'w,
+    M: Send + Sync + 'static,
+    I: Clone + Send + Sync + 'static,
+    R: Clone + Send + Sync + 'static = (),
+> {
+    writer: MessageWriter<'w, MutationRequest<M, I, R>>,
 }
 
-impl<M: MutationRun> MutationClient<'_, M> {
-    pub fn trigger(&mut self, input: M::Input) {
+impl<M, I, R> MutationClient<'_, M, I, R>
+where
+    M: Send + Sync + 'static,
+    I: Clone + Send + Sync + 'static,
+    R: Clone + Send + Sync + 'static,
+{
+    pub fn trigger(&mut self, input: I) {
         self.writer.write(MutationRequest {
             input,
             rollback: None,
@@ -187,12 +302,7 @@ impl<M: MutationRun> MutationClient<'_, M> {
         });
     }
 
-    pub fn trigger_optimistic(
-        &mut self,
-        input: M::Input,
-        rollback: M::Rollback,
-        invalidate_tags: Vec<String>,
-    ) {
+    pub fn trigger_optimistic(&mut self, input: I, rollback: R, invalidate_tags: Vec<String>) {
         self.writer.write(MutationRequest {
             input,
             rollback: Some(rollback),
@@ -202,23 +312,85 @@ impl<M: MutationRun> MutationClient<'_, M> {
     }
 }
 
-fn dispatch<M: MutationRun>(
-    mut requests: MessageReader<MutationRequest<M>>,
+#[derive(SystemParam)]
+struct MutationOutcomeWriters<
+    'w,
+    M: Send + Sync + 'static,
+    O: Clone + Send + Sync + 'static,
+    R: Clone + Send + Sync + 'static,
+    E: Clone + Send + Sync + 'static,
+> {
+    completed: MessageWriter<'w, MutationCompleted<M, O>>,
+    failed: MessageWriter<'w, MutationFailed<M, R, E>>,
+    invalidations: MessageWriter<'w, QueryInvalidateTag>,
+}
+
+type PendingMutationTasks<'w, 's, M, I, O, E> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static PendingMutationRun<M, I>,
+        &'static OperationState,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<MutationTaskOutcome<M, O, E>>>,
+    ),
+>;
+
+type CompletedMutationTasks<'w, 's, M, O, E> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static MutationTaskOutcome<M, O, E>>,
+        Option<&'static BlockingTaskFailed<MutationTaskOutcome<M, O, E>>>,
+    ),
+    (
+        With<Operation>,
+        Or<(
+            With<MutationTaskOutcome<M, O, E>>,
+            With<BlockingTaskFailed<MutationTaskOutcome<M, O, E>>>,
+        )>,
+    ),
+>;
+
+type MutationRecords<'w, 's, M, I, O, R, E> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut MutationPhase,
+        &'static mut MutationRecord<M, I, O, R, E>,
+    ),
+>;
+
+fn dispatch<M, I, O, R, E>(
+    mut requests: MessageReader<MutationRequest<M, I, R>>,
+    defaults: Res<MutationDefaults<M>>,
     mut commands: Commands,
-) {
+) where
+    M: Send + Sync + 'static,
+    I: Clone + Send + Sync + 'static,
+    O: Clone + Send + Sync + 'static,
+    R: Clone + Send + Sync + 'static,
+    E: Clone + Send + Sync + 'static,
+{
     for request in requests.read() {
         let job = commands
             .spawn((
                 OperationBundle::named("vmux_mutation"),
-                JobRequest(MutationJob::<M> {
+                PendingMutationRun::<M, I> {
                     input: request.input.clone(),
-                    lane: M::lane(),
-                }),
+                    lane: defaults.lane,
+                    marker: PhantomData,
+                },
             ))
             .id();
         commands.spawn((
             MutationPhase::Running,
-            MutationRecord::<M> {
+            MutationRecord::<M, I, O, R, E> {
                 input: request.input.clone(),
                 output: None,
                 error: None,
@@ -231,74 +403,63 @@ fn dispatch<M: MutationRun>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn collect<M: MutationRun>(
-    mut ready: MessageReader<JobReady<MutationJob<M>>>,
-    results: Query<&JobResult<MutationJob<M>>>,
-    mut records: Query<(Entity, &mut MutationPhase, &mut MutationRecord<M>)>,
-    mut completed: MessageWriter<MutationCompleted<M>>,
-    mut failed: MessageWriter<MutationFailed<M>>,
-    mut invalidations: MessageWriter<QueryInvalidateTag>,
+fn collect<M, I, O, R, E>(
+    completed: CompletedMutationTasks<M, O, E>,
+    mut records: MutationRecords<M, I, O, R, E>,
+    mut writers: MutationOutcomeWriters<M, O, R, E>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
-) {
+) where
+    M: Send + Sync + 'static,
+    I: Clone + Send + Sync + 'static,
+    O: Clone + Send + Sync + 'static,
+    R: Clone + Send + Sync + 'static,
+    E: Clone + From<String> + Send + Sync + 'static,
+{
     let mut invalidated = false;
-    for event in ready.read() {
-        let Ok(result) = results.get(event.entity) else {
-            continue;
-        };
+    for (job_entity, outcome, failed) in &completed {
         let mut matched = false;
         for (entity, mut phase, mut record) in &mut records {
-            if record.job != event.entity {
+            if record.job != job_entity {
                 continue;
             }
             matched = true;
-            commands.entity(event.entity).try_despawn();
-            match &result.0 {
-                Ok(Ok(output)) => {
-                    record.output = Some(output.clone());
-                    *phase = MutationPhase::Succeeded;
-                    for tag in record
-                        .invalidate_tags
-                        .iter()
-                        .cloned()
-                        .chain(M::invalidate_tags(&record.input, output))
-                    {
-                        invalidations.write(QueryInvalidateTag { tag });
-                        invalidated = true;
+            commands.entity(job_entity).try_despawn();
+            let failure = if let Some(outcome) = outcome {
+                match &outcome.result {
+                    Ok(output) => {
+                        record.output = Some(output.clone());
+                        *phase = MutationPhase::Succeeded;
+                        for tag in record.invalidate_tags.iter().cloned() {
+                            writers.invalidations.write(QueryInvalidateTag { tag });
+                            invalidated = true;
+                        }
+                        writers.completed.write(MutationCompleted {
+                            entity,
+                            output: output.clone(),
+                            marker: PhantomData,
+                        });
+                        None
                     }
-                    completed.write(MutationCompleted {
-                        entity,
-                        output: output.clone(),
-                        marker: PhantomData,
-                    });
+                    Err(error) => Some(error.clone()),
                 }
-                Ok(Err(error)) => {
-                    record.error = Some(error.clone());
-                    *phase = MutationPhase::Failed;
-                    failed.write(MutationFailed {
-                        entity,
-                        error: error.clone(),
-                        rollback: record.rollback.clone(),
-                        marker: PhantomData,
-                    });
-                }
-                Err(message) => {
-                    let error = M::Error::from(message.clone());
-                    record.error = Some(error.clone());
-                    *phase = MutationPhase::Failed;
-                    failed.write(MutationFailed {
-                        entity,
-                        error,
-                        rollback: record.rollback.clone(),
-                        marker: PhantomData,
-                    });
-                }
+            } else {
+                failed.map(|failed| E::from(failed.error.to_string()))
+            };
+            if let Some(error) = failure {
+                record.error = Some(error.clone());
+                *phase = MutationPhase::Failed;
+                writers.failed.write(MutationFailed {
+                    entity,
+                    error,
+                    rollback: record.rollback.clone(),
+                    marker: PhantomData,
+                });
             }
             break;
         }
         if !matched {
-            commands.entity(event.entity).try_despawn();
+            commands.entity(job_entity).try_despawn();
         }
     }
     if invalidated && let Some(wake) = wake {

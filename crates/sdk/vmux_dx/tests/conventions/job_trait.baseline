@@ -92,9 +92,6 @@ crates/sdk/vmux_mcp/src/oauth_callback.rs|Job|2
 crates/sdk/vmux_mcp/src/open.rs|Job|1
 crates/sdk/vmux_mcp/src/proxy.rs|Job|1
 crates/sdk/vmux_notify/src/dispatch.rs|Job|1
-crates/sdk/vmux_query/src/infinite/types.rs|Job|1
-crates/sdk/vmux_query/src/mutation.rs|Job|1
-crates/sdk/vmux_query/src/query/types.rs|Job|1
 crates/sdk/vmux_tool/src/io/files.rs|Job|4
 crates/sdk/vmux_tool/src/io/fs.rs|Job|5
 crates/sdk/vmux_tool/src/io/links.rs|Job|3

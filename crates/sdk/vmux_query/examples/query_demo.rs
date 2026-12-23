@@ -4,21 +4,11 @@ use bevy_app::App;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_job::JobsPlugin;
 use vmux_query::{
-    QueryClient, QueryFetch, QueryKey, QueryPhase, QueryPlugin, QueryRuntimePlugin, QuerySnapshot,
+    QueryClient, QueryKey, QueryPhase, QueryPlugin, QueryRuntimePlugin, QuerySnapshot,
 };
 use vmux_time::TimePlugin;
 
 struct GreetingQuery;
-
-impl QueryFetch for GreetingQuery {
-    type Key = String;
-    type Value = String;
-    type Error = String;
-
-    fn fetch(key: Self::Key) -> Result<Self::Value, Self::Error> {
-        Ok(format!("Hello, {key}!"))
-    }
-}
 
 fn main() {
     let mut app = App::new();
@@ -26,10 +16,10 @@ fn main() {
         TimePlugin,
         JobsPlugin,
         QueryRuntimePlugin,
-        QueryPlugin::<GreetingQuery>::default(),
+        QueryPlugin::<GreetingQuery, String, String>::new(|key| Ok(format!("Hello, {key}!"))),
     ));
     app.world_mut()
-        .run_system_once(|mut client: QueryClient<GreetingQuery>| {
+        .run_system_once(|mut client: QueryClient<GreetingQuery, String, String>| {
             client.fetch("vmux".to_string());
         })
         .unwrap();
@@ -38,9 +28,9 @@ fn main() {
     loop {
         app.update();
         let mut query = app.world_mut().query::<(
-            &QueryKey<GreetingQuery>,
+            &QueryKey<GreetingQuery, String>,
             &QueryPhase,
-            &QuerySnapshot<GreetingQuery>,
+            &QuerySnapshot<GreetingQuery, String>,
         )>();
         if let Some((_, QueryPhase::Ready, snapshot)) = query.iter(app.world()).next() {
             println!("{:?}", snapshot.data);

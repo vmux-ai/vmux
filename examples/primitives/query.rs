@@ -18,7 +18,10 @@ fn main() {
             DefaultPlugins.set(DesktopPlugin::new(config)),
             vmux_sdk::job::JobsPlugin,
             vmux_sdk::query::QueryRuntimePlugin,
-            QueryPlugin::<CrateInfoQuery>::default(),
+            QueryPlugin::<CrateInfoQuery, String, String>::new(|key| {
+                Ok(format!("{key} — MIT OR Apache-2.0 (loaded via vmux_query)"))
+            })
+            .with_tags(|key| vec!["crates".into(), format!("crate:{key}")]),
             QueryExamplePlugin,
         ))
         .run();
@@ -33,20 +36,6 @@ static QUERY_PAGE: Page = Page::pane("app://primitive-query/", QueryDemoView)
     ]);
 
 struct CrateInfoQuery;
-
-impl QueryFetch for CrateInfoQuery {
-    type Key = String;
-    type Value = String;
-    type Error = String;
-
-    fn fetch(key: Self::Key) -> std::result::Result<Self::Value, Self::Error> {
-        Ok(format!("{key} — MIT OR Apache-2.0 (loaded via vmux_query)"))
-    }
-
-    fn tags(key: &Self::Key) -> Vec<String> {
-        vec!["crates".into(), format!("crate:{key}")]
-    }
-}
 
 struct QueryExamplePlugin;
 
@@ -64,7 +53,7 @@ impl Plugin for QueryExamplePlugin {
 }
 
 fn seed_subscription(mut commands: Commands) {
-    commands.spawn(QuerySubscription::<CrateInfoQuery> {
+    commands.spawn(QuerySubscription::<CrateInfoQuery, String> {
         key: "vmux_query".into(),
         force: false,
         policy: None,
@@ -75,7 +64,7 @@ fn seed_subscription(mut commands: Commands) {
 
 fn on_select_key(
     trigger: On<UiEvent<QuerySelectKeyEvent>>,
-    mut subs: Query<&mut QuerySubscription<CrateInfoQuery>>,
+    mut subs: Query<&mut QuerySubscription<CrateInfoQuery, String>>,
 ) {
     for mut sub in &mut subs {
         sub.key = trigger.event().payload.key.clone();
@@ -84,8 +73,8 @@ fn on_select_key(
 
 fn on_refresh(
     _trigger: On<UiEvent<QueryRefreshEvent>>,
-    mut client: QueryClient<CrateInfoQuery>,
-    subs: Query<&QuerySubscription<CrateInfoQuery>>,
+    mut client: QueryClient<CrateInfoQuery, String, String>,
+    subs: Query<&QuerySubscription<CrateInfoQuery, String>>,
 ) {
     for sub in &subs {
         client.force_fetch(sub.key.clone());
@@ -93,11 +82,11 @@ fn on_refresh(
 }
 
 fn publish_state(
-    subs: Query<&QuerySubscription<CrateInfoQuery>>,
+    subs: Query<&QuerySubscription<CrateInfoQuery, String>>,
     entries: Query<(
-        &QueryKey<CrateInfoQuery>,
+        &QueryKey<CrateInfoQuery, String>,
         &QueryPhase,
-        &QuerySnapshot<CrateInfoQuery>,
+        &QuerySnapshot<CrateInfoQuery, String>,
     )>,
     pages: Query<Entity, With<HostedPage>>,
     mut writer: UiStateWriter<QueryDemoUiState>,

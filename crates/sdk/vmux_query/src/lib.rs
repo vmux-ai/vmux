@@ -9,17 +9,18 @@ pub use cache::{
 };
 pub use infinite::{
     FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfiniteInFlight, InfiniteInvalidate,
-    InfinitePageDirection, InfinitePageJob, InfinitePageOutput, InfinitePages, InfiniteQueryClient,
-    InfiniteQueryFetch, InfiniteQueryKey, InfiniteQueryPlugin, InfiniteQuerySubscription,
+    InfinitePageDirection, InfinitePageFetchFn, InfinitePageOutput, InfinitePages,
+    InfinitePagesView, InfiniteQueryClient, InfiniteQueryKey, InfiniteQueryPlugin,
+    InfiniteQuerySubscription,
 };
 pub use mutation::{
-    MutationClient, MutationCompleted, MutationFailed, MutationJob, MutationPhase, MutationPlugin,
-    MutationRecord, MutationRequest, MutationRun,
+    MutationClient, MutationCompleted, MutationFailed, MutationPhase, MutationPlugin,
+    MutationRecord, MutationRequest,
 };
 pub use query::{
-    QueryCancelRequest, QueryClient, QueryFetch, QueryFetchRequest, QueryGcDeadline, QueryInFlight,
-    QueryInvalidate, QueryJob, QueryKey, QueryPlugin, QueryRetryAt, QuerySnapshot,
-    QuerySubscription, QuerySubscriptionManaged,
+    QueryCancelRequest, QueryClient, QueryFetchRequest, QueryGcDeadline, QueryInFlight,
+    QueryInvalidate, QueryKey, QueryPlugin, QueryRetryAt, QuerySnapshot, QuerySubscription,
+    QuerySubscriptionManaged,
 };
 
 mod cache;
