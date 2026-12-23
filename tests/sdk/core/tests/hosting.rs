@@ -6,7 +6,7 @@ use vmux_app::VmuxPlugin;
 use vmux_app::ecs::{EffectiveStartupUrl, Ready};
 use vmux_app::manifest::CompositionPlugin;
 use vmux_app::manifest::hosting::{
-    Contract, HostedApplication, HostedApplicationReady, Package, FeatureHostPlugin,
+    Contract, FeatureHostPlugin, HostedApplication, HostedApplicationReady, Package,
 };
 
 const WEB: &str = r#"(

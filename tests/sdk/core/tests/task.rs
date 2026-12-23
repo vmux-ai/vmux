@@ -73,13 +73,7 @@ fn io_task_plugin_delivers_ok_error_and_panic_through_vmux_app_ecs() {
         consumer.app.world().get::<Loaded>(entity),
         Some(&Loaded(42))
     );
-    assert!(
-        consumer
-            .app
-            .world()
-            .get::<IoTask<Loaded>>(entity)
-            .is_none()
-    );
+    assert!(consumer.app.world().get::<IoTask<Loaded>>(entity).is_none());
 
     consumer
         .app

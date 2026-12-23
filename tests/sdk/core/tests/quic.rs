@@ -46,11 +46,7 @@ fn serve_frames(
     }
     for frame in frames.read() {
         if frame.payload.as_ref() == b"stop" {
-            assert!(peers.send_frame_on(
-                frame.peer,
-                frame.stream_id,
-                Bytes::from_static(b"bye"),
-            ));
+            assert!(peers.send_frame_on(frame.peer, frame.stream_id, Bytes::from_static(b"bye"),));
             shutdown.write(ShutdownRequest::success());
         } else {
             let mut body = b"ok:".to_vec();
@@ -70,7 +66,8 @@ fn quic_server_plugin_composes_with_headless_runner_and_shutdown() {
         .enable_all()
         .build()
         .unwrap();
-    let identity = SelfSignedIdentity::generate(vec!["localhost".into(), "127.0.0.1".into()]).unwrap();
+    let identity =
+        SelfSignedIdentity::generate(vec!["localhost".into(), "127.0.0.1".into()]).unwrap();
     let server_config = identity.server_config().unwrap();
     let (addr_tx, addr_rx) = oneshot::channel();
 

@@ -232,6 +232,11 @@ impl FeatureManifestSource for StorageFeature {
     const SOURCE: &'static str = r#"(
         metadata: Some((id: "example.storage", version: "1.2.0", provides: ["storage.files"])),
     )"#;
+
+    fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
+        static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+        &CACHE
+    }
 }
 
 // Consumer feature requiring `example.storage`, `storage.files`, and `data.write`.
@@ -252,6 +257,11 @@ impl FeatureManifestSource for NotesFeature {
         pages: [(url: "notes://", title: "Notes", permissions: ["PageReady"])],
         commands: [(id: "notes.create", label: "Create Note", group: "Notes")],
     )"#;
+
+    fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
+        static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+        &CACHE
+    }
 }
 
 const CANDIDATE_VALID: &str = r#"(

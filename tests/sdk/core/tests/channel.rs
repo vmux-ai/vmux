@@ -90,22 +90,13 @@ fn consumer_uses_message_spawn_and_entity_channels_through_job_wake() {
     let worker = app.world_mut().spawn(stream_rx).id();
     app.update();
 
-    notes
-        .send(NoteEvent("first".into()))
-        .unwrap();
-    notes
-        .send(NoteEvent("second".into()))
-        .unwrap();
+    notes.send(NoteEvent("first".into())).unwrap();
+    notes.send(NoteEvent("second".into())).unwrap();
     assert_eq!(
-        notes
-            .send(NoteEvent("overflow".into()))
-            .unwrap_err()
-            .kind(),
+        notes.send(NoteEvent("overflow".into())).unwrap_err().kind(),
         ChannelSendErrorKind::Full
     );
-    orders
-        .send(WorkOrder(42))
-        .unwrap();
+    orders.send(WorkOrder(42)).unwrap();
     stream_tx.send("chunk-a".into()).unwrap();
     stream_tx.send("chunk-b".into()).unwrap();
     drop(stream_tx);
