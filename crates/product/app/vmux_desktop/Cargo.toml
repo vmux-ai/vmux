@@ -79,9 +79,9 @@ vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features
 raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-block2 = "0.6"
-objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = [
+block2 = { workspace = true }
+objc2 = { workspace = true }
+objc2-app-kit = { workspace = true, features = [
     "std",
     "block2",
     "objc2-core-graphics",
@@ -99,7 +99,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSView",
     "NSWindow",
 ] }
-objc2-foundation = { version = "0.3", default-features = false, features = [
+objc2-foundation = { workspace = true, features = [
     "std",
     "block2",
     "NSAppleEventDescriptor",

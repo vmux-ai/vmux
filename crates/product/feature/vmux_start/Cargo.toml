@@ -39,11 +39,7 @@ path = "src/lib.rs"
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
-dioxus = { version = "=0.7.9", default-features = false, features = [
-    "minimal",
-    "document",
-    "mounted",
-], optional = true }
+dioxus = { workspace = true, optional = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 tracing = { version = "0.1", optional = true }

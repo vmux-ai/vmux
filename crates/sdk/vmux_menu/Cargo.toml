@@ -21,7 +21,7 @@ muda = { version = "0.19", optional = true }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-foundation = { version = "0.3", default-features = false, features = ["std"], optional = true }
+objc2-foundation = { workspace = true, features = ["std"], optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = { version = "0.18", optional = true }

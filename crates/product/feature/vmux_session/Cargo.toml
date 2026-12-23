@@ -57,11 +57,7 @@ bevy_reflect = { workspace = true }
 bevy_tasks = { workspace = true, optional = true }
 bevy_time = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
-dioxus = { version = "=0.7.9", default-features = false, features = [
-    "minimal",
-    "document",
-    "mounted",
-], optional = true }
+dioxus = { workspace = true, optional = true }
 ignore = { version = "0.4", optional = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "tiff"], optional = true }
 vmux_markdown = { version = "=0.0.35", path = "../../../sdk/vmux_markdown", features = ["html"], optional = true }

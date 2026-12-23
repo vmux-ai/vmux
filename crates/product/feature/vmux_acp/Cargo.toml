@@ -98,7 +98,7 @@ bevy_window = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
 rusqlite = { workspace = true, optional = true }
 sha2 = { version = "0.10", optional = true }
-crossbeam-channel = { version = "0.5", optional = true }
+crossbeam-channel = { workspace = true, optional = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "tiff"], optional = true }
 moonshine-save = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["io-util", "process", "rt"], optional = true }
@@ -125,7 +125,6 @@ vmux_tool = { version = "=0.0.35", path = "../../../sdk/vmux_tool", optional = t
 libc = "0.2"
 
 [dev-dependencies]
-serial_test = "3"
 tokio = { workspace = true, features = ["rt", "macros"] }
 vmux_artifact = { version = "=0.0.35", path = "../../../sdk/vmux_artifact", features = ["test-loopback"] }
 

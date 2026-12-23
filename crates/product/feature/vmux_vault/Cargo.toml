@@ -46,7 +46,7 @@ bevy_tasks = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
 crossbeam-channel = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
-ring = { version = "0.17", optional = true }
+ring = { workspace = true, optional = true }
 rkyv = { workspace = true }
 ron = { workspace = true, optional = true }
 serde = { workspace = true }

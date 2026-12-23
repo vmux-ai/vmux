@@ -72,14 +72,14 @@ vmux_webview = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = { version = "0.3", default-features = false, features = [
+objc2-app-kit = { workspace = true, features = [
     "std",
     "NSAppearance",
     "NSResponder",
     "NSView",
     "NSWindow",
 ], optional = true }
-objc2-quartz-core = { version = "0.3", default-features = false, features = [
+objc2-quartz-core = { workspace = true, features = [
     "std",
     "CALayer",
 ], optional = true }
@@ -89,7 +89,6 @@ wry = { version = "0.53", features = ["transparent"], optional = true }
 
 [dev-dependencies]
 async-channel = "2"
-zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [lints]
 workspace = true

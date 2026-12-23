@@ -37,9 +37,9 @@ vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["h
 vmux_tool = { version = "=0.0.35", path = "../../../sdk/vmux_tool", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-block2 = { version = "0.6", optional = true }
-objc2 = { version = "0.6", optional = true }
-objc2-app-kit = { version = "0.3", default-features = false, optional = true, features = [
+block2 = { workspace = true, optional = true }
+objc2 = { workspace = true, optional = true }
+objc2-app-kit = { workspace = true, optional = true, features = [
     "block2",
     "std",
     "NSApplication",
@@ -53,7 +53,7 @@ raw-window-handle = { version = "0.6", optional = true }
 serde_json = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSGraphicsContext"] }
+objc2-app-kit = { workspace = true, features = ["NSGraphicsContext"] }
 
 [lints]
 workspace = true
