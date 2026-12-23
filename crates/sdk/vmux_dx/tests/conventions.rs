@@ -46,6 +46,8 @@ mod free_fn_debt;
 mod global_state;
 #[path = "conventions/inventory_registries.rs"]
 mod inventory_registries;
+#[path = "conventions/job_trait.rs"]
+mod job_trait;
 #[path = "conventions/layout_boundaries.rs"]
 mod layout_boundaries;
 #[path = "conventions/non_driver_impl.rs"]
