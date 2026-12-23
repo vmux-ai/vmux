@@ -327,11 +327,7 @@ impl Job for SqlExplorerJob {
             let mut statement = conn
                 .prepare(query)
                 .map_err(|e| format!("SQL prepare error: {e}"))?;
-            let columns: Vec<String> = statement
-                .column_names()
-                .into_iter()
-                .map(str::to_owned)
-                .collect();
+            let columns: Vec<String> = statement.column_names().map(str::to_owned).collect();
             if columns.is_empty() {
                 let changed = statement
                     .execute([])
