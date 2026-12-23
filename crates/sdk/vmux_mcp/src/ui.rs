@@ -20,17 +20,12 @@ use vmux_ui::navigation::PageNavigation;
 
 use crate::extension::ExtensionManager;
 use crate::route::ToolRoute;
-use ext::{
-    ToolItemUiExt, ToolOpenRequestUiExt, ToolOperationKindUiExt, ToolOperationNoticeUiExt,
-    ToolProviderMetadataUiExt, ToolStatusUiExt,
-};
 use vmux_tool::state::{
-    ToolItem, ToolOperationKey, ToolOperationKind, ToolProviderMetadata, ToolSelectionKey,
+    ToolApplyRequest, ToolItem, ToolOperationKey, ToolOperationKind, ToolProviderMetadata,
     ToolsFilterRequest, ToolsUiState, ToolsViewModeRequest,
 };
 
 mod catalog;
-mod ext;
 mod sources;
 
 #[vmux_page::page(
@@ -108,7 +103,9 @@ pub fn Page() -> Element {
         ));
         toolbar.push(
             ToolbarControl::button(translate("tools-apply"), move |_| {
-                ToolOperationKind::Apply.send(provider.clone(), String::new(), String::new());
+                let _ = send(&ToolApplyRequest {
+                    provider: provider.clone(),
+                });
             })
             .disabled(pending),
         );
@@ -139,26 +136,6 @@ pub fn Page() -> Element {
                 }
             }
         }
-    }
-}
-
-pub(super) type ToolSelection = ToolSelectionKey;
-
-pub(super) trait ToolSelectionExt {
-    fn of(item: &ToolItem) -> ToolSelectionKey;
-    fn matches(&self, item: &ToolItem) -> bool;
-}
-
-impl ToolSelectionExt for ToolSelectionKey {
-    fn of(item: &ToolItem) -> ToolSelectionKey {
-        ToolSelectionKey {
-            provider: item.provider.clone(),
-            id: item.id.clone(),
-        }
-    }
-
-    fn matches(&self, item: &ToolItem) -> bool {
-        self.provider == item.provider && self.id == item.id
     }
 }
 
@@ -243,7 +220,11 @@ impl ToolRouteOption {
                 continue;
             }
             let route = ToolRoute::named(provider.route.clone());
-            let label = provider.localized_route_title();
+            let label = if provider.route_title_message_id.is_empty() {
+                provider.route_title
+            } else {
+                translate(&provider.route_title_message_id)
+            };
             let icon = Self::icon(&provider.route);
             options.push(Self {
                 id: provider.route,

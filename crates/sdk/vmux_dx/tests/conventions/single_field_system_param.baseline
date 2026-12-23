@@ -24,7 +24,6 @@ crates/product/feature/vmux_command/src/host/snapshot.rs::ContributedPages
 crates/product/feature/vmux_container/src/inventory.rs::Catalog
 crates/product/feature/vmux_editor/src/host/address.rs::AddressHeader
 crates/product/feature/vmux_editor/src/host/address.rs::AddressSymbols
-crates/product/feature/vmux_editor/src/host/editing/input/dispatch.rs::CommandDispatch
 crates/product/feature/vmux_editor/src/host/file_writes.rs::WriteReceipts
 crates/product/feature/vmux_editor/src/host/knowledge_board.rs::KanbanProjector
 crates/product/feature/vmux_editor/src/host/lsp/manager/lifecycle.rs::ServerAvailability

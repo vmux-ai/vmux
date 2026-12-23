@@ -6,7 +6,6 @@ use vmux_ui::components::select::{SelectField, SelectOptionItem, SelectSize};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
-use super::ToolOpenRequestUiExt;
 use vmux_tool::state::{McpDraftState, McpDraftUpdateRequest, McpRegisterRequest, ToolOpenRequest};
 
 #[component]
@@ -37,7 +36,11 @@ pub(super) fn McpRegistryCard(config_path: String, draft: McpDraftState) -> Elem
                 ManagerButton {
                     variant: ManagerButtonVariant::Secondary,
                     disabled: config_path.is_empty(),
-                    onclick: move |_| ToolOpenRequest::send_path(open_path.clone()),
+                    onclick: move |_| {
+                        let _ = send(&ToolOpenRequest {
+                            path: open_path.clone(),
+                        });
+                    },
                     {translate("common-open")}
                 }
             }
@@ -172,7 +175,11 @@ pub(super) fn HomebrewSourceCard(root: String) -> Element {
             ManagerButton {
                 variant: ManagerButtonVariant::Secondary,
                 disabled: root.is_empty(),
-                onclick: move |_| ToolOpenRequest::send_path(open_brewfile.clone()),
+                onclick: move |_| {
+                    let _ = send(&ToolOpenRequest {
+                        path: open_brewfile.clone(),
+                    });
+                },
                 {translate("tools-open-brewfile")}
             }
         }
