@@ -150,6 +150,7 @@ impl McpHarness {
         app.insert_resource(mode)
             .insert_resource(CliWake::current())
             .add_plugins((
+                vmux_feature::RegistryPlugin,
                 FeaturePlugin::<crate::Feature>::default(),
                 vmux_tool::ToolRegistryPlugin,
                 McpPlugin,

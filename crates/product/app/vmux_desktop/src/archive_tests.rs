@@ -46,7 +46,13 @@ impl ArchiveEditorFixture {
                 vmux_layout::LayoutRuntimePlugin::manifest(),
             ))
             .add_plugins(vmux_layout::tool::LayoutToolPlugin)
-            .add_plugins((vmux_ecs::time::TimePlugin, vmux_ecs::OperationPlugin))
+            .add_plugins((
+                vmux_app::VmuxEcsPlugin,
+                vmux_ecs::UiIpcPlugin,
+                vmux_ecs::agent::AgentRequestDispatchPlugin,
+                vmux_ecs::page::PagePlugin,
+                vmux_job::JobsPlugin,
+            ))
             .add_plugins(vmux_app::project::ProjectPlugin)
             .add_plugins(vmux_app::lsp::LspPlugin)
             .add_plugins((

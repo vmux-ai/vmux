@@ -17,10 +17,14 @@ pub struct JobPlugin<J: JobList>(PhantomData<fn() -> J>);
 
 impl<J: JobList> Plugin for JobPlugin<J> {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<JobsPlugin>() {
-            app.add_plugins(JobsPlugin);
-        }
         J::register(app);
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<JobsPlugin>(),
+            "JobPlugin requires vmux_job::JobsPlugin"
+        );
     }
 
     fn is_unique(&self) -> bool {

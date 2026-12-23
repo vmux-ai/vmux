@@ -180,6 +180,7 @@ impl Fixture {
         ))))
         .insert_resource(MetadataEndpoint(format!("http://{address}/release")))
         .add_plugins((
+            vmux_job::JobsPlugin,
             vmux_tool::io::ObservationIoPlugin,
             InstallPlugin,
             MetadataFixturePlugin,

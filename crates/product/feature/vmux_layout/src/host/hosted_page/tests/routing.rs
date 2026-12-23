@@ -63,7 +63,12 @@ fn matching_ignores_query_and_fragment_without_widening_the_subtree() {
 #[test]
 fn an_exact_page_wins_over_a_parent_subtree() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, HostedPagePlugin));
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ));
     app.world_mut()
         .spawn(HostedPage::subtree("vmux://tools/", "Tools"));
     app.world_mut()
@@ -89,7 +94,12 @@ fn an_exact_page_wins_over_a_parent_subtree() {
 #[test]
 fn page_manifest_icon_reaches_opened_stack() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, HostedPagePlugin));
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ));
     app.world_mut().spawn((
         HostedPage::subtree("vmux://simulator/", "Simulator"),
         PageManifest {
@@ -129,8 +139,13 @@ fn page_manifest_icon_reaches_opened_stack() {
 #[test]
 fn hosted_pages_keep_back_forward_history_on_the_stack() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     app.world_mut()
         .spawn(HostedPage::subtree("vmux://projects/", "Projects"));
     let stack = app.world_mut().spawn(Stack::default()).id();
@@ -183,8 +198,13 @@ fn hosted_pages_keep_back_forward_history_on_the_stack() {
 #[test]
 fn hosted_navigation_reuses_the_rendering_surface() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     app.world_mut()
         .spawn(HostedPage::subtree("vmux://sessions/", "Sessions"));
     let stack = app.world_mut().spawn(Stack::default()).id();
@@ -246,7 +266,12 @@ fn hosted_navigation_reuses_the_rendering_surface() {
 #[test]
 fn hosted_page_group_reuses_one_surface_across_parent_and_child_routes() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin));
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ));
     for (url, title, icon, subtree) in [
         ("vmux://vm/", "VM", BuiltinIcon::Computer, false),
         ("vmux://vm/docker", "Docker", BuiltinIcon::Docker, false),
@@ -333,8 +358,13 @@ fn hosted_page_group_reuses_one_surface_across_parent_and_child_routes() {
 #[test]
 fn hosted_navigation_retargets_a_pending_rendering_surface() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     app.world_mut().spawn(HostedPage::subtree("git://", "Git"));
     let stack = app.world_mut().spawn(Stack::bundle()).id();
     for url in ["git://repository/main", "git://repository/vmx-226"] {
@@ -377,7 +407,12 @@ fn hosted_navigation_retargets_a_pending_rendering_surface() {
 #[test]
 fn latest_same_frame_hosted_open_is_the_only_task_claimed() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, HostedPagePlugin));
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ));
     app.world_mut().spawn(HostedPage::subtree("git://", "Git"));
     let stale = PageOpenId::new();
     let latest = PageOpenId::new();
@@ -415,8 +450,13 @@ fn latest_same_frame_hosted_open_is_the_only_task_claimed() {
 #[test]
 fn navigation_between_page_families_replaces_the_rendering_surface() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     app.world_mut()
         .spawn(HostedPage::subtree("vmux://sessions/", "Sessions"));
     app.world_mut()

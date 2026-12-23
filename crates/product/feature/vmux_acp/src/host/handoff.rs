@@ -331,7 +331,9 @@ mod tests {
                 (
                     bevy_app::TaskPoolPlugin::default(),
                     bevy_time::TimePlugin,
+                    vmux_ecs::time::TimePlugin,
                     vmux_ecs::OperationPlugin,
+                    vmux_job::JobsPlugin,
                 ),
                 HandoffPlugin,
             ))

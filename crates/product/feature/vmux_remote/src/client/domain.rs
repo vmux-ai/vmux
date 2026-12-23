@@ -14,6 +14,7 @@ pub struct RemoteClientDomainPlugin;
 impl Plugin for RemoteClientDomainPlugin {
     fn build(&self, app: &mut BevyApp) {
         app.add_plugins((
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::OperationPlugin,
             NavigationPlugin::<MobileScreenRoute>::default(),

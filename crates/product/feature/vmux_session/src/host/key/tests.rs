@@ -79,6 +79,8 @@ impl Echo {
         let mut app = App::new();
         app.add_plugins((
             TimePlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_feature::RegistryPlugin,
             CommandRuntimePlugin,
             FeaturePlugin::<crate::Feature>::default(),
             ChatKeyPlugin,

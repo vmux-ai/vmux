@@ -39,7 +39,9 @@ impl Fixture {
         self.app = App::new();
         self.app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
             super::ApprovalPlugin,
         ));
         self.app

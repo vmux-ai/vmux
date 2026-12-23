@@ -25,6 +25,8 @@ impl ForgetFixture {
         let mut app = App::new();
         app.add_plugins((
             bevy::app::TaskPoolPlugin::default(),
+            vmux_feature::RegistryPlugin,
+            vmux_job::JobsPlugin,
             vmux_feature::manifest::FeaturePlugin::<crate::Feature>::default(),
             crate::ToolRuntimePlugin,
             crate::npm::NpmToolPlugin,
@@ -286,6 +288,7 @@ impl Fixture {
         let mut app = App::new();
         app.add_plugins((
             bevy::app::TaskPoolPlugin::default(),
+            vmux_job::JobsPlugin,
             crate::ToolRuntimePlugin,
             ProbePlugin,
         ))

@@ -10,6 +10,7 @@ fn main() -> AppExit {
     {
         let mut app = App::new();
         app.add_plugins((
+            vmux_feature::RegistryPlugin,
             vmux_dx::ManifestPlugin,
             vmux_tui::TuiPlugin,
             vmux_cli::CliRuntimePlugin,
@@ -31,7 +32,10 @@ fn main() -> AppExit {
         if vmux_dx::DxPlugin::selected(args) {
             let mut app = App::new();
             app.add_plugins((
+                vmux_ecs::time::TimePlugin,
                 vmux_ecs::OperationPlugin,
+                vmux_dx::JobsPlugin,
+                vmux_feature::RegistryPlugin,
                 vmux_dx::DxPlugin,
                 vmux_cli::ProductDxPlugin,
                 vmux_cli::CliRuntimePlugin,
@@ -49,7 +53,10 @@ fn main() -> AppExit {
     {
         let mut app = App::new();
         app.add_plugins((
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
+            vmux_dx::JobsPlugin,
+            vmux_feature::RegistryPlugin,
             vmux_dx::DxPlugin,
             vmux_cli::ProductDxPlugin,
             vmux_cli::CliRuntimePlugin,

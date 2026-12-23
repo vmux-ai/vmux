@@ -41,6 +41,7 @@ fn removing_a_package_preserves_foreign_or_replaced_bin_entries() {
         }
         let mut app = App::new();
         app.add_plugins((
+            vmux_job::JobsPlugin,
             vmux_tool::io::ObservationIoPlugin,
             vmux_artifact::activation::PackageActivationPlugin,
             PackagePreparationPlugin,

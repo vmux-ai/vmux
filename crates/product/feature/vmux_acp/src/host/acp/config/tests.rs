@@ -290,6 +290,7 @@ fn fresh_agent_session_applies_last_used_model() {
     ).unwrap();
     app.add_plugins((
         vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_job::JobsPlugin,
         vmux_session::preferences::PreferencesPlugin,
         super::ConfigPlugin,
     ));

@@ -45,6 +45,7 @@ impl Fixture {
     fn new() -> Self {
         let mut app = App::new();
         app.add_plugins((
+            crate::RegistryPlugin,
             FeaturePlugin,
             crate::manifest::FeaturePlugin::<FixtureFeature>::default(),
         ));

@@ -166,6 +166,7 @@ impl NavArrow {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
+            vmux_ecs::UiIpcPlugin,
             vmux_command::CommandRuntimePlugin,
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::page::PagePlugin,
@@ -474,6 +475,7 @@ fn command_invocations_dispatch_to_concrete_requests() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_feature::RegistryPlugin,
         FeaturePlugin::<crate::Feature>::default(),
         vmux_command::CommandRuntimePlugin,
     ))

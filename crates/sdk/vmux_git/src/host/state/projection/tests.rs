@@ -159,8 +159,11 @@ fn app_with_change(line_count: u32, changed: usize) -> (App, Entity) {
         .collect::<Vec<_>>();
     lines[changed].kind = DiffKind::Add;
     let mut app = App::new();
-    app.add_plugins(vmux_ecs::UiStatePlugin::<GitUiState>::default())
-        .add_systems(Update, project_diff);
+    app.add_plugins((
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+    ))
+    .add_systems(Update, project_diff);
     let entity = app
         .world_mut()
         .spawn((

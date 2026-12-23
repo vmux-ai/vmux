@@ -145,7 +145,11 @@ impl InventoryFixture {
             std::fs::write(store.paths.root().join("hold"), "").unwrap();
         }
         let mut app = App::new();
-        app.add_plugins((crate::ToolRuntimePlugin, FixtureObservationPlugin));
+        app.add_plugins((
+            vmux_job::JobsPlugin,
+            crate::ToolRuntimePlugin,
+            FixtureObservationPlugin,
+        ));
         let registry = app
             .world_mut()
             .spawn((
@@ -247,7 +251,11 @@ fn completed_provider_observation_wakes_the_next_inventory_step() {
     std::fs::write(store.paths.root().join("hold"), "").unwrap();
     let (sender, receiver) = std::sync::mpsc::sync_channel(32);
     let mut app = App::new();
-    app.add_plugins((crate::ToolRuntimePlugin, FixtureObservationPlugin));
+    app.add_plugins((
+        vmux_job::JobsPlugin,
+        crate::ToolRuntimePlugin,
+        FixtureObservationPlugin,
+    ));
     let source = app
         .world()
         .get_resource::<vmux_ecs::JobWake>()

@@ -22,6 +22,7 @@ impl InstallFixture {
     fn new() -> Self {
         let mut app = App::new();
         app.add_plugins((
+            vmux_job::JobsPlugin,
             vmux_tool::io::ObservationIoPlugin,
             vmux_artifact::activation::PackageActivationPlugin,
             crate::host::acp::install::InstallPlugin,
@@ -396,7 +397,11 @@ fn retired_install_keeps_native_ownership_until_completion() {
 #[test]
 fn publish_ignores_non_utf8_received_bytes_without_panicking() {
     let mut app = App::new();
-    app.add_plugins((vmux_tool::io::ObservationIoPlugin, RegistryPlugin));
+    app.add_plugins((
+        vmux_job::JobsPlugin,
+        vmux_tool::io::ObservationIoPlugin,
+        RegistryPlugin,
+    ));
     let entity = app
         .world_mut()
         .spawn((

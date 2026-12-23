@@ -30,10 +30,18 @@ fn zoomed_component_constructs_and_reads_back() {
 #[test]
 fn zoom_command_inserts_zoomed_with_correct_hidden_set() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
-        .add_message::<LauncherDismissRequest>()
-        .insert_resource(test_settings())
-        .add_plugins(PaneZoomPlugin);
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
+        CommandPlugin,
+        LayoutRequestPlugin,
+    ))
+    .add_message::<LauncherDismissRequest>()
+    .insert_resource(test_settings())
+    .add_plugins(PaneZoomPlugin);
 
     let _window = app.world_mut().spawn(PrimaryWindow).id();
     let tab = app
@@ -93,10 +101,18 @@ fn zoom_command_inserts_zoomed_with_correct_hidden_set() {
 #[test]
 fn zoom_command_on_zoomed_tab_removes_zoomed() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
-        .add_message::<LauncherDismissRequest>()
-        .insert_resource(test_settings())
-        .add_plugins(PaneZoomPlugin);
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
+        CommandPlugin,
+        LayoutRequestPlugin,
+    ))
+    .add_message::<LauncherDismissRequest>()
+    .insert_resource(test_settings())
+    .add_plugins(PaneZoomPlugin);
 
     let _window = app.world_mut().spawn(PrimaryWindow).id();
     let tab = app
@@ -155,10 +171,18 @@ fn zoom_command_on_zoomed_tab_removes_zoomed() {
 #[test]
 fn zoom_command_on_single_pane_tab_is_noop() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
-        .add_message::<LauncherDismissRequest>()
-        .insert_resource(test_settings())
-        .add_plugins(PaneZoomPlugin);
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
+        CommandPlugin,
+        LayoutRequestPlugin,
+    ))
+    .add_message::<LauncherDismissRequest>()
+    .insert_resource(test_settings())
+    .add_plugins(PaneZoomPlugin);
 
     let _window = app.world_mut().spawn(PrimaryWindow).id();
     let tab = app
@@ -185,6 +209,10 @@ fn removing_zoomed_pane_clears_zoom_state() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
         CommandPlugin,
         LayoutRequestPlugin,
         PaneZoomPlugin,
@@ -217,10 +245,18 @@ fn removing_zoomed_pane_clears_zoom_state() {
 #[test]
 fn split_command_auto_unzooms_first() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
-        .add_message::<LauncherDismissRequest>()
-        .insert_resource(test_settings())
-        .add_plugins(PaneZoomPlugin);
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
+        CommandPlugin,
+        LayoutRequestPlugin,
+    ))
+    .add_message::<LauncherDismissRequest>()
+    .insert_resource(test_settings())
+    .add_plugins(PaneZoomPlugin);
 
     let _window = app.world_mut().spawn(PrimaryWindow).id();
     let tab = app
@@ -288,10 +324,18 @@ fn split_command_auto_unzooms_first() {
 #[test]
 fn select_command_auto_unzooms() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
-        .add_message::<LauncherDismissRequest>()
-        .insert_resource(test_settings())
-        .add_plugins(PaneZoomPlugin);
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
+        CommandPlugin,
+        LayoutRequestPlugin,
+    ))
+    .add_message::<LauncherDismissRequest>()
+    .insert_resource(test_settings())
+    .add_plugins(PaneZoomPlugin);
 
     let _window = app.world_mut().spawn(PrimaryWindow).id();
     let tab = app
@@ -356,6 +400,10 @@ fn removing_zoomed_restores_display_flex() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
         CommandPlugin,
         LayoutRequestPlugin,
         PaneZoomPlugin,
@@ -397,6 +445,10 @@ fn sync_zoom_visibility_sets_display_none_on_hidden_entities() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
         CommandPlugin,
         LayoutRequestPlugin,
         PaneZoomPlugin,
@@ -439,6 +491,10 @@ fn zoom_hides_siblings_at_each_split_ancestor() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
         CommandPlugin,
         LayoutRequestPlugin,
         PaneZoomPlugin,
@@ -518,10 +574,18 @@ fn zoom_hides_siblings_at_each_split_ancestor() {
 #[test]
 fn closing_zoomed_pane_mid_transition_restores_hidden_panes_and_gaps() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
-        .add_message::<LauncherDismissRequest>()
-        .insert_resource(test_settings())
-        .add_plugins(PaneZoomPlugin);
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
+        CommandPlugin,
+        LayoutRequestPlugin,
+    ))
+    .add_message::<LauncherDismissRequest>()
+    .insert_resource(test_settings())
+    .add_plugins(PaneZoomPlugin);
 
     let _window = app.world_mut().spawn(PrimaryWindow).id();
     let tab = app
@@ -607,6 +671,10 @@ fn non_animated_unzoom_restores_ancestor_split_gaps() {
     settings.pane.gap = 12.0;
     app.add_plugins((
         MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
         CommandPlugin,
         LayoutRequestPlugin,
         PaneZoomPlugin,
@@ -666,6 +734,10 @@ fn agent_active_stack_does_not_unzoom_or_block_local_zoom_changes() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
         CommandPlugin,
         LayoutRequestPlugin,
         PaneZoomPlugin,

@@ -29,9 +29,6 @@ impl<M> SearchPlugin<M> {
 
 impl<M: Send + Sync + 'static> Plugin for SearchPlugin<M> {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(DeadlinePlugin::<Pending<M>>::default())
             .insert_resource(Debounce::<M>(self.debounce, PhantomData))
             .add_observer(request::<M>)
@@ -39,6 +36,13 @@ impl<M: Send + Sync + 'static> Plugin for SearchPlugin<M> {
             .add_observer(cleanup::<M>)
             .add_systems(First, sync_wake.before(DeadlineSet::Wake))
             .add_systems(Update, publish::<M>.in_set(SearchSet));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<TimePlugin>(),
+            "SearchPlugin requires vmux_time::TimePlugin"
+        );
     }
 }
 

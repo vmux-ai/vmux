@@ -85,13 +85,19 @@ impl Plugin for TuiRuntimePlugin {
                     ..default()
                 },
                 vmux_ecs::ScheduleExecutorPlugin::default(),
+                vmux_ecs::time::TimePlugin,
                 vmux_ecs::PrimitivesPlugin,
                 vmux_ecs::OperationPlugin,
                 vmux_ecs::ShutdownPlugin,
+                vmux_feature::RegistryPlugin,
+            ))
+            .add_plugins((
                 vmux_job::JobsPlugin,
                 vmux_flex::FlexPlugin,
                 vmux_flex::WindowViewportPlugin,
                 vmux_ecs::profile::ProfilePlugin,
+                vmux_ecs::UiIpcPlugin,
+                vmux_ecs::agent::AgentRequestDispatchPlugin,
                 vmux_ecs::page::PagePlugin,
             ))
             .add_plugins((

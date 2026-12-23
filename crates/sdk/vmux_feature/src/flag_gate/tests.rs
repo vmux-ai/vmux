@@ -119,6 +119,7 @@ fn manifest_parser_validates_flag_fields_description_and_requires() {
 fn manifest_flags_auto_register_and_reactively_gate_surfaces_without_restart() {
     let mut app = App::new();
     app.add_plugins((
+        crate::RegistryPlugin,
         FeaturePlugin::<GatedFeature>::default(),
         FlagPlugin,
         ManifestFlagGatePlugin,

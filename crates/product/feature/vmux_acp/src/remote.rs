@@ -21,9 +21,6 @@ pub(super) struct RemoteRequestPlugin;
 
 impl Plugin for RemoteRequestPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_ecs::OperationPlugin>() {
-            app.add_plugins(vmux_ecs::OperationPlugin);
-        }
         app.add_plugins((RemoteTaskPlugin, RemoteBrokerPlugin, RemoteMediaPlugin))
             .configure_sets(
                 Update,
@@ -52,6 +49,13 @@ impl Plugin for RemoteRequestPlugin {
             )
             .add_systems(Shutdown, stop)
             .add_systems(ShutdownComplete, drain);
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<vmux_ecs::OperationPlugin>(),
+            "RemoteRequestPlugin requires vmux_ecs::OperationPlugin"
+        );
     }
 }
 

@@ -69,7 +69,7 @@ fn observe_failed(trigger: On<NotificationFailed>, mut observed: ResMut<Observed
 
 fn dry_run_app() -> App {
     let mut app = App::new();
-    app.add_plugins(NotifyPlugin)
+    app.add_plugins((vmux_job::JobsPlugin, NotifyPlugin))
         .insert_resource(NotificationBackend::DryRun)
         .init_resource::<ObservedEvents>()
         .add_observer(observe_delivered)

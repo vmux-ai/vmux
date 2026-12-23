@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn denied_page_retries_its_latest_snapshot_after_permission_arrives() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<SnapshotState>::default())
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<SnapshotState>::default()))
         .init_resource::<SnapshotEmitted>()
         .add_observer(record_snapshot);
     let entity = app.world_mut().spawn_empty().id();
@@ -35,7 +35,7 @@ fn denied_page_retries_its_latest_snapshot_after_permission_arrives() {
 #[test]
 fn reopened_patch_state_seeds_from_the_cached_snapshot() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<PatchState>::default())
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<PatchState>::default()))
         .init_resource::<PatchEmitted>()
         .add_observer(record_patch);
     let first = app
@@ -74,7 +74,7 @@ fn reopened_patch_state_seeds_from_the_cached_snapshot() {
 #[test]
 fn direct_writer_keeps_same_frame_updates_when_state_is_missing() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<PatchState>::default())
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<PatchState>::default()))
         .init_resource::<PatchEmitted>()
         .add_observer(record_patch)
         .add_systems(Update, push_patch);
@@ -93,7 +93,7 @@ fn direct_writer_keeps_same_frame_updates_when_state_is_missing() {
 #[test]
 fn route_change_keeps_pending_updates_with_the_previous_route() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<PatchState>::default());
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<PatchState>::default()));
     let entity = app
         .world_mut()
         .spawn((
@@ -135,7 +135,7 @@ fn route_change_keeps_pending_updates_with_the_previous_route() {
 #[test]
 fn route_change_never_emits_the_previous_route_updates() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<PatchState>::default())
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<PatchState>::default()))
         .init_resource::<PatchEmitted>()
         .add_observer(record_patch);
     let entity = app
@@ -172,7 +172,7 @@ fn route_change_never_emits_the_previous_route_updates() {
 #[test]
 fn rejected_delivery_retries_with_a_bounded_snapshot_replay() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<SnapshotState>::default())
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<SnapshotState>::default()))
         .init_resource::<RejectedEmitted>()
         .add_observer(reject_snapshot);
     let entity = app.world_mut().spawn_empty().id();
@@ -198,7 +198,7 @@ fn rejected_delivery_retries_with_a_bounded_snapshot_replay() {
 #[test]
 fn rejected_delivery_retries_the_same_transient_snapshot() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<TransientState>::default())
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<TransientState>::default()))
         .init_resource::<TransientDelivery>()
         .add_observer(record_transient);
     let entity = app.world_mut().spawn_empty().id();
@@ -232,7 +232,7 @@ fn rejected_delivery_retries_the_same_transient_snapshot() {
 #[test]
 fn blocked_delivery_keeps_transient_updates_until_unblocked() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<TransientState>::default())
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<TransientState>::default()))
         .init_resource::<TransientDelivery>()
         .add_observer(record_transient);
     app.world_mut().resource_mut::<TransientDelivery>().accept = true;
@@ -269,7 +269,7 @@ fn blocked_delivery_keeps_transient_updates_until_unblocked() {
 #[test]
 fn restore_discards_the_interrupted_route_state() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<PatchState>::default())
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<PatchState>::default()))
         .add_systems(Update, restore_patch);
     let entity = app
         .world_mut()
@@ -304,7 +304,7 @@ fn restore_discards_the_interrupted_route_state() {
 #[test]
 fn writes_to_closed_pages_are_ignored() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<SnapshotState>::default());
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<SnapshotState>::default()));
     let entity = app.world_mut().spawn_empty().id();
     app.world_mut().despawn(entity);
 

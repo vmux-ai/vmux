@@ -18,11 +18,15 @@ pub struct UiIpcEventPlugin<E>(PhantomData<fn() -> E>);
 
 impl<E: UiEventSet> Plugin for UiIpcEventPlugin<E> {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<UiIpcPlugin>() {
-            app.add_plugins(UiIpcPlugin);
-        }
         let mut registrar = EventAppRegistrar(app);
         E::register_all(&mut registrar);
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<UiIpcPlugin>(),
+            "UiIpcEventPlugin requires vmux_ecs::UiIpcPlugin"
+        );
     }
 
     fn is_unique(&self) -> bool {
@@ -41,8 +45,8 @@ impl UiEventRegistrar for EventAppRegistrar<'_> {
     {
         let existing = self
             .0
-            .world()
-            .resource::<UiEventDispatchers>()
+            .world_mut()
+            .get_resource_or_init::<UiEventDispatchers>()
             .0
             .contains_key(E::id());
         if !existing {

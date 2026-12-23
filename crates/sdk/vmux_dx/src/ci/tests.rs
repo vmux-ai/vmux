@@ -143,7 +143,13 @@ impl Fixture {
             root: self.root().canonicalize().unwrap(),
             environment: self.environment.clone(),
         })
-        .add_plugins(CiPlugin);
+        .add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
+            vmux_feature::RegistryPlugin,
+            CiPlugin,
+        ));
         let mut values = vec![OsString::from(operation)];
         for argument in arguments {
             values.push(OsString::from(argument));

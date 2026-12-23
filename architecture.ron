@@ -10,8 +10,7 @@
         (
             rule_id: "plugin_bootstrap",
             crate_globs: ["crates/**"],
-            baseline: Some("plugin_bootstrap.baseline"),
-            retired: false,
+            retired: true,
         ),
     ],
     forbid_deps: [

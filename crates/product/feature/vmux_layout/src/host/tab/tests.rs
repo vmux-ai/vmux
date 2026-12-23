@@ -549,19 +549,27 @@ fn new_tab_parents_under_active_space_container() {
     assert!(app.world().get::<crate::space::SpaceId>(tab).is_none());
 }
 
-#[test]
-fn tabs_close_event_emits_tab_closed() {
+fn command_test_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
         CommandPlugin,
-        TabPlugin,
-        crate::archive::ArchivePlugin,
-    ))
-    .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
-    .add_message::<TabLayoutSpawnRequest>()
-    .init_resource::<ClosedTabs>()
-    .add_observer(record_closed);
+    ));
+    app
+}
+
+#[test]
+fn tabs_close_event_emits_tab_closed() {
+    let mut app = command_test_app();
+    app.add_plugins((TabPlugin, crate::archive::ArchivePlugin))
+        .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
+        .add_message::<TabLayoutSpawnRequest>()
+        .init_resource::<ClosedTabs>()
+        .add_observer(record_closed);
 
     let webview = app.world_mut().spawn_empty().id();
     let main = app.world_mut().spawn(MainNode).id();
@@ -604,8 +612,8 @@ fn tabs_close_event_emits_tab_closed() {
 
 #[test]
 fn tabs_close_event_without_target_does_not_emit_tab_closed() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandPlugin, TabPlugin))
+    let mut app = command_test_app();
+    app.add_plugins(TabPlugin)
         .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
         .add_message::<TabLayoutSpawnRequest>()
         .init_resource::<ClosedTabs>()
@@ -624,17 +632,12 @@ fn tabs_close_event_without_target_does_not_emit_tab_closed() {
 
 #[test]
 fn stale_explicit_tab_close_does_not_close_the_active_tab() {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        CommandPlugin,
-        TabPlugin,
-        crate::archive::ArchivePlugin,
-    ))
-    .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
-    .add_message::<TabLayoutSpawnRequest>()
-    .init_resource::<ClosedTabs>()
-    .add_observer(record_closed);
+    let mut app = command_test_app();
+    app.add_plugins((TabPlugin, crate::archive::ArchivePlugin))
+        .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
+        .add_message::<TabLayoutSpawnRequest>()
+        .init_resource::<ClosedTabs>()
+        .add_observer(record_closed);
     let webview = app.world_mut().spawn_empty().id();
     let main = app.world_mut().spawn(MainNode).id();
     let active = app
@@ -667,8 +670,8 @@ fn stale_explicit_tab_close_does_not_close_the_active_tab() {
 
 #[test]
 fn tab_create_event_targets_its_origin_window_space() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandPlugin, TabPlugin))
+    let mut app = command_test_app();
+    app.add_plugins(TabPlugin)
         .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
         .add_message::<TabLayoutSpawnRequest>();
     let first_window = app.world_mut().spawn_empty().id();
@@ -720,8 +723,8 @@ fn tab_create_event_targets_its_origin_window_space() {
 
 #[test]
 fn tabs_reorder_event_moves_the_source_to_the_requested_index() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandPlugin, TabPlugin))
+    let mut app = command_test_app();
+    app.add_plugins(TabPlugin)
         .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
         .add_message::<TabLayoutSpawnRequest>();
     let webview = app.world_mut().spawn_empty().id();
@@ -820,10 +823,8 @@ fn closing_active_rightmost_tab_activates_left_neighbor_not_first() {
 
 #[test]
 fn page_close_command_on_active_rightmost_activates_left_neighbor() {
-    let mut app = App::new();
+    let mut app = command_test_app();
     app.add_plugins((
-        MinimalPlugins,
-        CommandPlugin,
         TabInputPlugin,
         crate::archive::ArchivePlugin,
         crate::active::ActivePlugin,
@@ -879,10 +880,8 @@ fn page_close_command_on_active_rightmost_activates_left_neighbor() {
 
 #[test]
 fn tab_next_activates_and_reveals_target_in_a_single_update() {
-    let mut app = App::new();
+    let mut app = command_test_app();
     app.add_plugins((
-        MinimalPlugins,
-        CommandPlugin,
         crate::host::command::LayoutRequestPlugin,
         crate::space::SpaceLayoutPlugin,
         TabPlugin,

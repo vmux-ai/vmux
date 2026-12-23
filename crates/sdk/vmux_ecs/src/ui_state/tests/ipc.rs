@@ -29,7 +29,7 @@ fn record_emit(trigger: On<crate::ui::UiEmitEvent>, mut recorded: ResMut<Recorde
 #[test]
 fn ui_state_plugin_emits_and_replays_without_cef() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<CounterUiState>::default())
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<CounterUiState>::default()))
         .init_resource::<Recorded>()
         .add_observer(record_emit);
     let page = app
@@ -96,11 +96,14 @@ fn on_bump(trigger: On<crate::ui::UiEvent<BumpEvent>>, mut bumped: ResMut<Bumped
 #[test]
 fn ui_plugin_registers_states_and_events_together() {
     let mut app = App::new();
-    app.add_plugins(UiPlugin::<(CounterUiState, BannerUiState), (BumpEvent,)>::default())
-        .init_resource::<Recorded>()
-        .init_resource::<Bumped>()
-        .add_observer(record_emit)
-        .add_observer(on_bump);
+    app.add_plugins((
+        UiIpcPlugin,
+        UiPlugin::<(CounterUiState, BannerUiState), (BumpEvent,)>::default(),
+    ))
+    .init_resource::<Recorded>()
+    .init_resource::<Bumped>()
+    .add_observer(record_emit)
+    .add_observer(on_bump);
     let page = app
         .world_mut()
         .spawn((
@@ -157,7 +160,7 @@ fn sync_counter(
 #[test]
 fn sync_skips_unchanged_snapshots_and_pushes_on_change() {
     let mut app = App::new();
-    app.add_plugins(UiPlugin::<CounterUiState>::default())
+    app.add_plugins((UiIpcPlugin, UiPlugin::<CounterUiState>::default()))
         .init_resource::<Recorded>()
         .add_observer(record_emit);
     app.world_mut().spawn(crate::ui::UiSurface::new(
@@ -213,7 +216,7 @@ fn record_toggle_emit(trigger: On<crate::ui::UiEmitEvent>, mut state: ResMut<Tog
 #[test]
 fn sync_rearms_delivery_after_retry_exhaustion() {
     let mut app = App::new();
-    app.add_plugins(UiPlugin::<CounterUiState>::default())
+    app.add_plugins((UiIpcPlugin, UiPlugin::<CounterUiState>::default()))
         .init_resource::<ToggleDelivery>()
         .insert_resource(DesiredCount(5))
         .add_observer(record_toggle_emit)
@@ -264,15 +267,18 @@ fn on_reset(_: On<crate::ui::UiEvent<ResetEvent>>, mut count: ResMut<ResetCount>
 #[test]
 fn ui_plugin_switches_between_binary_and_json_per_surface() {
     let mut app = App::new();
-    app.add_plugins(UiPlugin::<CounterUiState, (BumpEvent, ResetEvent)>::default())
-        .init_resource::<Recorded>()
-        .init_resource::<RecordedJson>()
-        .init_resource::<Bumped>()
-        .init_resource::<ResetCount>()
-        .add_observer(record_emit)
-        .add_observer(record_json_emit)
-        .add_observer(on_bump)
-        .add_observer(on_reset);
+    app.add_plugins((
+        UiIpcPlugin,
+        UiPlugin::<CounterUiState, (BumpEvent, ResetEvent)>::default(),
+    ))
+    .init_resource::<Recorded>()
+    .init_resource::<RecordedJson>()
+    .init_resource::<Bumped>()
+    .init_resource::<ResetCount>()
+    .add_observer(record_emit)
+    .add_observer(record_json_emit)
+    .add_observer(on_bump)
+    .add_observer(on_reset);
     let rust_page = app
         .world_mut()
         .spawn(crate::ui::UiSurface::new(

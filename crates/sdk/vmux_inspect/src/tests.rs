@@ -76,6 +76,7 @@ fn build_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         InspectProbePlugin,
+        vmux_feature::RegistryPlugin,
         CompositionPlugin(Profile::new("desktop").permission("inspect.read")),
         FeaturePlugin::<SampleFeature>::default(),
     ));

@@ -5,8 +5,10 @@ use crate::state::ChatUiState;
 #[cfg(host)]
 use bevy_ecs::system::RunSystemOnce;
 use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
-use vmux_ecs::PendingPromptAttachments;
-use vmux_ecs::agent::{AgentRequestInput, CommandOrigin};
+use vmux_ecs::agent::{AgentRequestDispatchPlugin, AgentRequestInput, CommandOrigin};
+use vmux_ecs::time::TimePlugin as EcsTimePlugin;
+use vmux_ecs::{PendingPromptAttachments, UiIpcPlugin};
+use vmux_feature::RegistryPlugin;
 
 struct StartFixture(App);
 
@@ -15,8 +17,13 @@ impl StartFixture {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            (vmux_command::CommandRuntimePlugin, crate::QueuePlugin),
-            (vmux_ecs::OperationPlugin, ChatHostPlugin),
+            (EcsTimePlugin, UiIpcPlugin, AgentRequestDispatchPlugin),
+            (RegistryPlugin, vmux_command::CommandRuntimePlugin),
+            (
+                crate::QueuePlugin,
+                vmux_ecs::OperationPlugin,
+                ChatHostPlugin,
+            ),
         ))
         .add_message::<CreateRequest>()
         .add_message::<PageOpenRequest>();
@@ -398,11 +405,9 @@ fn created_session_publishes_the_initial_prompt_before_agent_attachment() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        crate::history::HistoryPlugin,
-        crate::QueuePlugin,
-        vmux_ecs::OperationPlugin,
-        StartPlugin,
-        crate::host::transcript::TranscriptPlugin,
+        (EcsTimePlugin, UiIpcPlugin, vmux_ecs::OperationPlugin),
+        (crate::history::HistoryPlugin, crate::QueuePlugin),
+        (StartPlugin, crate::host::transcript::TranscriptPlugin),
         vmux_ecs::UiStatePlugin::<ChatUiState>::default(),
     ))
     .init_resource::<Published>()

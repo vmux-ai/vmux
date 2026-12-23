@@ -19,6 +19,8 @@ pub use flag_gate::{
     ManifestFlagGatePlugin, ManifestFlagGateSet, ManifestGateIndex, ManifestGates,
 };
 #[cfg(feature = "ecs")]
+pub use registry::RegistryPlugin;
+#[cfg(feature = "ecs")]
 pub use runtime::{
     Changed, Current, Decided, Definition, DevelopmentOverride, EvaluationFailure, Failure,
     FeaturePlugin, Generation, InstallationScope, OverridePolicy, Provider, Receive, RefreshFailed,

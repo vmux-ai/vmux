@@ -14,7 +14,12 @@ impl PageOpenFixture {
     fn app() -> App {
         let mut app = App::new();
         app.add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            (
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_time::TimePlugin,
+                vmux_ecs::UiIpcPlugin,
+                vmux_ecs::page::PagePlugin,
+            ),
             NavigationPlugin,
             TabsPlugin,
             PageOpenPlugin,

@@ -122,6 +122,7 @@ impl Fixture {
         let mut app = App::new();
         app.init_resource::<Effects>().add_plugins((
             bevy_app::TaskPoolPlugin::default(),
+            vmux_job::JobsPlugin,
             vmux_tool::ToolRuntimePlugin,
             vmux_artifact::activation::PackageActivationPlugin,
             package::PackagePreparationPlugin,

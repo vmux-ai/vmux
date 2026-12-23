@@ -48,7 +48,10 @@ impl WorkspaceProbe {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_job::JobsPlugin,
             crate::worktree::CheckoutPlugin,
             PageContextPlugin,
         ))
@@ -200,7 +203,10 @@ fn project_activation_updates_the_owning_tab_workspace() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_job::JobsPlugin,
         crate::worktree::CheckoutPlugin,
         PageContextPlugin,
     ))
@@ -250,7 +256,10 @@ fn branch_activation_switches_the_tab_to_the_selected_checkout() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_job::JobsPlugin,
         crate::worktree::CheckoutPlugin,
         PageContextPlugin,
     ))
@@ -300,7 +309,10 @@ fn same_frame_branch_activations_keep_only_the_latest_selection() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_job::JobsPlugin,
         crate::worktree::CheckoutPlugin,
         PageContextPlugin,
     ))
@@ -362,7 +374,10 @@ fn failed_branch_activation_rolls_back_the_pending_selection() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_job::JobsPlugin,
         crate::worktree::CheckoutPlugin,
         PageContextPlugin,
     ))
@@ -509,7 +524,10 @@ fn project_activation_notifies_only_git_pages_in_the_tab() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_job::JobsPlugin,
         crate::worktree::CheckoutPlugin,
         PageContextPlugin,
     ))

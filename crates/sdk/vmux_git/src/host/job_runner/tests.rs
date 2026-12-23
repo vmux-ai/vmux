@@ -42,8 +42,12 @@ fn capture_outputs(
 fn app() -> App {
     let mut app = App::new();
     app.init_resource::<CapturedOutputs>()
-        .add_plugins(vmux_ecs::UiStatePlugin::<GitUiState>::default())
-        .add_plugins(JobPlugin)
+        .add_plugins((
+            vmux_ecs::UiIpcPlugin,
+            vmux_job::JobsPlugin,
+            vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+            JobPlugin,
+        ))
         .add_systems(
             Update,
             capture_outputs
@@ -563,7 +567,7 @@ fn stale_operation_output_does_not_mutate_a_different_repository() {
     let first = test_repo::init();
     let second = test_repo::init();
     let mut app = App::new();
-    app.add_plugins(JobPlugin);
+    app.add_plugins((vmux_job::JobsPlugin, JobPlugin));
     let request =
         crate::event::GitRepositoryRequest::at(second.path().to_string_lossy().into_owned());
     let mut repository = GitRepositorySnapshot::loading(&request);
@@ -615,7 +619,7 @@ fn stale_operation_failure_does_not_mutate_a_different_repository() {
     let first = test_repo::init();
     let second = test_repo::init();
     let mut app = App::new();
-    app.add_plugins(JobPlugin);
+    app.add_plugins((vmux_job::JobsPlugin, JobPlugin));
     let request =
         crate::event::GitRepositoryRequest::at(second.path().to_string_lossy().into_owned());
     let mut repository = GitRepositorySnapshot::loading(&request);
@@ -668,7 +672,7 @@ fn stale_operation_failure_does_not_mutate_a_different_repository() {
 #[test]
 fn removing_a_git_owner_retains_its_canceled_operation() {
     let mut app = App::new();
-    app.add_plugins(JobPlugin);
+    app.add_plugins((vmux_job::JobsPlugin, JobPlugin));
     let owner = app.world_mut().spawn_empty().id();
     let operation = app.world_mut().spawn(GitJob::new(owner)).id();
     app.world_mut().entity_mut(owner).despawn();

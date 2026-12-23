@@ -133,8 +133,10 @@ fn build_dogfood_app() -> App {
         .insert_resource(NotificationBackend::DryRun)
         .insert_resource(TrayBackend::Headless)
         .add_plugins((
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
             FlagPlugin,
             DesktopSdkHostPlugin,
         ));
