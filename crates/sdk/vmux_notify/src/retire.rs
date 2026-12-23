@@ -15,7 +15,18 @@ pub(crate) struct RetirePlugin;
 impl Plugin for RetirePlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(on_clicked)
-            .add_systems(Update, (dismiss, click).in_set(NotifySet::Retire));
+            .add_systems(
+                Update,
+                dismiss
+                    .in_set(NotifySet::Retire)
+                    .run_if(on_message::<DismissNotificationRequest>),
+            )
+            .add_systems(
+                Update,
+                click
+                    .in_set(NotifySet::Retire)
+                    .run_if(on_message::<NotificationClicked>),
+            );
     }
 }
 
@@ -34,9 +45,6 @@ fn dismiss(
         if seen.insert(request.id) {
             requested.push(request.id);
         }
-    }
-    if requested.is_empty() {
-        return;
     }
     let mut removed_ids = HashSet::new();
     for (entity, notification) in &active {
@@ -67,13 +75,7 @@ fn click(
     mut clicked: MessageReader<NotificationClicked>,
     active: Query<(Entity, &ActiveNotification)>,
 ) {
-    let mut clicked_ids: Vec<NotificationId> = Vec::new();
-    for event in clicked.read() {
-        clicked_ids.push(event.id);
-    }
-    if clicked_ids.is_empty() {
-        return;
-    }
+    let clicked_ids: Vec<NotificationId> = clicked.read().map(|event| event.id).collect();
     for id in clicked_ids {
         for (entity, notification) in &active {
             if notification.id == id {

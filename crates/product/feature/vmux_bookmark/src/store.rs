@@ -51,9 +51,13 @@ impl Plugin for BookmarkStorePlugin {
             Startup,
             sync_defaults
                 .in_set(LayoutStartupSet::Window)
-                .before(LayoutStartupSet::Store),
+                .before(LayoutStartupSet::Store)
+                .run_if(resource_exists_and_changed::<vmux_setting::SettingsDocument>),
         )
-        .add_systems(Update, sync_defaults);
+        .add_systems(
+            Update,
+            sync_defaults.run_if(resource_exists_and_changed::<vmux_setting::SettingsDocument>),
+        );
     }
 }
 
@@ -65,15 +69,9 @@ pub struct BookmarkDefaults {
 
 #[cfg(feature = "host")]
 fn sync_defaults(
-    document: Option<Res<vmux_setting::SettingsDocument>>,
+    document: Res<vmux_setting::SettingsDocument>,
     mut defaults: ResMut<BookmarkDefaults>,
 ) {
-    let Some(document) = document else {
-        return;
-    };
-    if !document.is_changed() && !document.is_added() {
-        return;
-    }
     let Some(browser) = document.values.get("browser") else {
         return;
     };

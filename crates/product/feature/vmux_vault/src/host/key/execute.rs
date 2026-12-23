@@ -19,17 +19,17 @@ impl Plugin for ExecutePlugin {
         app.add_systems(
             Update,
             (
-                submit_read,
-                submit_observe,
-                submit_generate,
-                submit_store,
-                drain_read,
-                drain_observe,
-                drain_generate,
-                drain_store,
-                adopt_jobs,
-                deliver_replies,
-                cleanup,
+                submit_read.run_if(any_with_component::<ReadReady>),
+                submit_observe.run_if(any_with_component::<ObserveReady>),
+                submit_generate.run_if(any_with_component::<GenerateReady>),
+                submit_store.run_if(any_with_component::<StoreReady>),
+                drain_read.run_if(any_with_component::<ReadTask>),
+                drain_observe.run_if(any_with_component::<ObserveTask>),
+                drain_generate.run_if(any_with_component::<GenerateTask>),
+                drain_store.run_if(any_with_component::<StoreTask>),
+                adopt_jobs.run_if(any_with_component::<KeyResult>),
+                deliver_replies.run_if(any_with_component::<KeyResult>),
+                cleanup.run_if(any_with_component::<KeyWaiting>),
             )
                 .chain()
                 .in_set(KeyPhase::Execute),

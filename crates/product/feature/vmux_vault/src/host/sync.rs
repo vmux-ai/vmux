@@ -50,7 +50,11 @@ impl Plugin for SyncPlugin {
                 .in_set(SyncSet)
                 .after(KeyAuthoritySet)
                 .after(ReconcileSet)
-                .before(OperationSet),
+                .before(OperationSet)
+                .run_if(
+                    any_with_component::<super::ReadyVaultOperation>
+                        .or_else(any_with_component::<SyncActive>),
+                ),
         )
         .add_plugins((
             ReconcilePlugin,

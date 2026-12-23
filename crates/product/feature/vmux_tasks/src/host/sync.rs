@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use bevy_app::prelude::{App, Last, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Entity, Has, IntoScheduleConfigs, Name, Query, Res, With};
+use bevy_ecs::schedule::common_conditions::any_with_component;
 use bevy_time::Time;
 use vmux_api::address::{AddressOption, PageAddress};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
@@ -20,8 +21,13 @@ pub(super) struct SyncPlugin;
 impl Plugin for SyncPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(DeadlinePlugin::<TaskStartTimeout>::default())
-            .add_systems(Update, sessions)
-            .add_systems(Last, publish_state.before(UiStateEmitSet));
+            .add_systems(Update, sessions.run_if(any_with_component::<TasksBoard>))
+            .add_systems(
+                Last,
+                publish_state
+                    .before(UiStateEmitSet)
+                    .run_if(any_with_component::<TasksBoard>),
+            );
     }
 }
 

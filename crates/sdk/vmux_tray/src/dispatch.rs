@@ -13,16 +13,26 @@ pub(crate) struct DispatchPlugin;
 
 impl Plugin for DispatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (icon_clicks, menu_clicks).in_set(TraySet::Dispatch));
+        app.add_systems(
+            Update,
+            (
+                icon_clicks
+                    .pipe(emit_icon_clicks)
+                    .run_if(on_message::<InjectTrayIconClick>),
+                menu_clicks
+                    .pipe(apply_menu_clicks)
+                    .run_if(on_message::<InjectTrayMenuClick>),
+            )
+                .in_set(TraySet::Dispatch),
+        );
     }
 }
 
 fn icon_clicks(
-    mut commands: Commands,
     mut injected: MessageReader<InjectTrayIconClick>,
     trays: Query<&TrayIcon>,
-    mut clicked: MessageWriter<TrayIconClicked>,
-) {
+) -> Vec<TrayIconClicked> {
+    let mut events = Vec::new();
     for click in injected.read() {
         let Some(icon) = trays.iter().find(|icon| icon.id == click.id) else {
             continue;
@@ -30,22 +40,31 @@ fn icon_clicks(
         if !icon.visible {
             continue;
         }
-        let event = TrayIconClicked {
+        events.push(TrayIconClicked {
             id: click.id.clone(),
-        };
+        });
+    }
+    events
+}
+
+fn emit_icon_clicks(
+    In(events): In<Vec<TrayIconClicked>>,
+    mut commands: Commands,
+    mut clicked: MessageWriter<TrayIconClicked>,
+) {
+    for event in events {
         clicked.write(event.clone());
         commands.trigger(event);
     }
 }
 
 fn menu_clicks(
-    mut commands: Commands,
     mut injected: MessageReader<InjectTrayMenuClick>,
     backend: Res<TrayBackend>,
-    mut recorded: ResMut<TrayRecordedActions>,
     mut trays: Query<(&mut TrayIcon, Option<&mut TrayHandleGuard>)>,
-    mut clicked: MessageWriter<TrayMenuItemClicked>,
-) {
+) -> (Vec<TrayRecordedAction>, Vec<TrayMenuItemClicked>) {
+    let mut actions = Vec::new();
+    let mut events = Vec::new();
     for click in injected.read() {
         let Some((mut icon, guard)) = trays.iter_mut().find(|(icon, _)| icon.id == click.tray_id)
         else {
@@ -85,7 +104,7 @@ fn menu_clicks(
         }
         if toggled {
             match *backend {
-                TrayBackend::Headless => recorded.actions.push(TrayRecordedAction::Update {
+                TrayBackend::Headless => actions.push(TrayRecordedAction::Update {
                     id: icon.id.clone(),
                     tooltip: icon.tooltip.clone(),
                     title: icon.title.clone(),
@@ -103,12 +122,24 @@ fn menu_clicks(
             }
         }
         if matched {
-            let event = TrayMenuItemClicked {
+            events.push(TrayMenuItemClicked {
                 tray_id: click.tray_id.clone(),
                 item_id: click.item_id.clone(),
-            };
-            clicked.write(event.clone());
-            commands.trigger(event);
+            });
         }
+    }
+    (actions, events)
+}
+
+fn apply_menu_clicks(
+    In((actions, events)): In<(Vec<TrayRecordedAction>, Vec<TrayMenuItemClicked>)>,
+    mut commands: Commands,
+    mut recorded: ResMut<TrayRecordedActions>,
+    mut clicked: MessageWriter<TrayMenuItemClicked>,
+) {
+    recorded.actions.extend(actions);
+    for event in events {
+        clicked.write(event.clone());
+        commands.trigger(event);
     }
 }

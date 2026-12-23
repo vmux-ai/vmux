@@ -8,7 +8,14 @@ impl Plugin for BookmarkMenuInputPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<NewFolderInputRequest>()
             .add_message::<RenameInputRequest>()
-            .add_systems(Update, begin_input.after(super::super::BookmarkRequestSet));
+            .add_systems(
+                Update,
+                (
+                    begin_new_folder.run_if(on_message::<NewFolderInputRequest>),
+                    begin_rename.run_if(on_message::<RenameInputRequest>),
+                )
+                    .after(super::super::BookmarkRequestSet),
+            );
     }
 }
 
@@ -24,12 +31,7 @@ pub(super) struct RenameInputRequest {
     pub(super) uuid: String,
 }
 
-fn begin_input(
-    mut new_folders: MessageReader<NewFolderInputRequest>,
-    mut renames: MessageReader<RenameInputRequest>,
-    entries: Query<(&Uuid, Option<&Name>, Option<&PageMetadata>, Has<Folder>)>,
-    mut commands: Commands,
-) {
+fn begin_new_folder(mut new_folders: MessageReader<NewFolderInputRequest>, mut commands: Commands) {
     for request in new_folders.read() {
         commands.trigger(UiEvent {
             page: request.webview,
@@ -39,6 +41,13 @@ fn begin_input(
             },
         });
     }
+}
+
+fn begin_rename(
+    mut renames: MessageReader<RenameInputRequest>,
+    entries: Query<(&Uuid, Option<&Name>, Option<&PageMetadata>, Has<Folder>)>,
+    mut commands: Commands,
+) {
     for request in renames.read() {
         let Some((_, name, metadata, folder)) = entries
             .iter()

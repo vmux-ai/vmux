@@ -42,7 +42,12 @@ impl Plugin for WorkflowPlugin {
         ))
         .add_observer(page_ready)
         .add_observer(refresh)
-        .add_systems(Update, emit_state.after(OperationSet));
+        .add_systems(
+            Update,
+            emit_state
+                .after(OperationSet)
+                .run_if(any_with_component::<VaultSubscriber>),
+        );
     }
 }
 

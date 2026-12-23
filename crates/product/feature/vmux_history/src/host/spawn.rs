@@ -19,12 +19,25 @@ impl Plugin for HistorySpawnPlugin {
         #[cfg(feature = "host")]
         app.add_systems(
             Update,
-            (committed, requested, ready, record)
+            (
+                committed.run_if(on_message::<WebviewCommittedNavigationEvent>),
+                requested.run_if(on_message::<vmux_ecs::event::RecordVisitRequest>),
+                ready,
+                record.run_if(any_with_component::<Recording>),
+            )
                 .chain()
                 .in_set(HistoryWriteSet),
         );
         #[cfg(not(feature = "host"))]
-        app.add_systems(Update, (requested, record).chain().in_set(HistoryWriteSet));
+        app.add_systems(
+            Update,
+            (
+                requested.run_if(on_message::<vmux_ecs::event::RecordVisitRequest>),
+                record.run_if(any_with_component::<Recording>),
+            )
+                .chain()
+                .in_set(HistoryWriteSet),
+        );
     }
 }
 

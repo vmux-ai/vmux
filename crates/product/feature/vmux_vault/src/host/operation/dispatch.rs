@@ -35,11 +35,15 @@ impl Plugin for DispatchPlugin {
         app.add_systems(
             Update,
             (
-                connect_github,
-                generate_recovery_key,
-                create_recovery_key,
-                connect_cloud,
-                finish_cloud_folder_pick,
+                (
+                    connect_github,
+                    generate_recovery_key,
+                    create_recovery_key,
+                    connect_cloud,
+                )
+                    .chain()
+                    .run_if(any_with_component::<ReadyVaultOperation>),
+                finish_cloud_folder_pick.run_if(any_with_component::<CloudFolderPick>),
             )
                 .chain()
                 .in_set(OperationPhase::Dispatch),

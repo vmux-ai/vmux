@@ -27,9 +27,28 @@ impl Plugin for BookmarkToolPlugin {
         .add_tool_query::<AgentBookmarkList>()
         .add_systems(
             Update,
-            (list, add, remove, pin, unpin, create_folder).in_set(ToolDispatchSet),
+            (
+                list.run_if(any_with_component::<BookmarkListTool>),
+                add.pipe(apply_commands)
+                    .run_if(any_with_component::<BookmarkAddTool>),
+                remove
+                    .pipe(apply_commands)
+                    .run_if(any_with_component::<BookmarkRemoveTool>),
+                pin.pipe(apply_commands)
+                    .run_if(any_with_component::<BookmarkPinTool>),
+                unpin
+                    .pipe(apply_commands)
+                    .run_if(any_with_component::<BookmarkUnpinTool>),
+                create_folder
+                    .pipe(apply_commands)
+                    .run_if(any_with_component::<BookmarkFolderCreateTool>),
+            )
+                .in_set(ToolDispatchSet),
         )
-        .add_systems(PostUpdate, answer_queries);
+        .add_systems(
+            PostUpdate,
+            answer_queries.run_if(on_message::<ToolQueryMessage<AgentBookmarkList>>),
+        );
     }
 }
 
@@ -122,10 +141,19 @@ impl BookmarkUrlPolicy<'_> {
     }
 }
 
-fn add(
+fn apply_commands(
+    In(outcomes): In<Vec<(Entity, Result<AgentRequest, String>)>>,
     mut commands: Commands,
-    requests: Query<(Entity, &BookmarkAddTool), AddedTool<BookmarkAddTool>>,
 ) {
+    for (entity, command) in outcomes {
+        commands.entity(entity).insert(ToolCommand(command));
+    }
+}
+
+fn add(
+    requests: Query<(Entity, &BookmarkAddTool), AddedTool<BookmarkAddTool>>,
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let url = args.url.trim();
         let command = if url.is_empty() {
@@ -143,14 +171,15 @@ fn add(
                 folder: args.folder.clone(),
             }))
         };
-        commands.entity(entity).insert(ToolCommand(command));
+        outcomes.push((entity, command));
     }
+    outcomes
 }
 
 fn remove(
-    mut commands: Commands,
     requests: Query<(Entity, &BookmarkRemoveTool), AddedTool<BookmarkRemoveTool>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let command = if args.uuid.trim().is_empty() {
             Err("bookmark_remove.uuid is required".to_string())
@@ -159,14 +188,15 @@ fn remove(
                 uuid: args.uuid.clone(),
             }))
         };
-        commands.entity(entity).insert(ToolCommand(command));
+        outcomes.push((entity, command));
     }
+    outcomes
 }
 
 fn pin(
-    mut commands: Commands,
     requests: Query<(Entity, &BookmarkPinTool), AddedTool<BookmarkPinTool>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let command = match args {
             BookmarkPinTool::Existing(args) => {
@@ -196,14 +226,15 @@ fn pin(
                 }
             }
         };
-        commands.entity(entity).insert(ToolCommand(command));
+        outcomes.push((entity, command));
     }
+    outcomes
 }
 
 fn unpin(
-    mut commands: Commands,
     requests: Query<(Entity, &BookmarkUnpinTool), AddedTool<BookmarkUnpinTool>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let command = if args.uuid.trim().is_empty() {
             Err("bookmark_unpin.uuid is required".to_string())
@@ -212,14 +243,15 @@ fn unpin(
                 uuid: args.uuid.clone(),
             }))
         };
-        commands.entity(entity).insert(ToolCommand(command));
+        outcomes.push((entity, command));
     }
+    outcomes
 }
 
 fn create_folder(
-    mut commands: Commands,
     requests: Query<(Entity, &BookmarkFolderCreateTool), AddedTool<BookmarkFolderCreateTool>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let command = if args.name.trim().is_empty() {
             Err("bookmark_folder_create.name is required".to_string())
@@ -235,8 +267,9 @@ fn create_folder(
             };
             AgentRequest::try_from(AgentPayload(&request))
         };
-        commands.entity(entity).insert(ToolCommand(command));
+        outcomes.push((entity, command));
     }
+    outcomes
 }
 
 #[derive(SystemParam)]

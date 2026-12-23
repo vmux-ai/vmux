@@ -44,6 +44,10 @@ Physical layout guardrails enforced in CI:
 - **No catch-all buckets**: never `utils.rs`, `helpers.rs`, `common.rs`, `misc.rs`, `*_io.rs`, or `src/driver/`. Name modules by domain or phase.
 - **Size budgets**: `<= 500` production token lines per file, `<= 100` per system/function/non-driver `impl`, and `<= 300` inline `#[cfg(test)]` token lines (split larger test suites to `<module>/tests.rs` or `tests/<topic>.rs`).
 
+### Conditional scheduling and piped outcome sinks
+
+Prefer Bevy run conditions (`.run_if(on_message::<M>)`, `.run_if(resource_changed::<R>)` / `.run_if(resource_exists_and_changed::<R>)`, `.run_if(any_with_component::<C>)`) on systems and phase `SystemSet`s over manual empty-reader, unchanged-resource, or empty-query early returns, while leaving systems unconditional when they take `NonSend`/`NonSendMut` parameters or must drain queues/advance state even on empty ticks. When request or completion systems repeat `Ok`/`Err` spawning, status recording, or notification emission, return typed outcomes and compose them with `IntoSystem::pipe` (`source.pipe(apply_outcomes)`) into a shared `In<...>` sink system so domain logic stays decoupled from side-effect emission and parameter counts stay small.
+
 ## Trace one interaction (Settings search)
 
 ```mermaid

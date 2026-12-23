@@ -50,7 +50,12 @@ impl Plugin for BookmarkRuntimePlugin {
                     .in_set(BookmarkRequestSet),
             )
             .add_plugins((EditorPlugin, InputPlugin, EntryPlugin, FolderPlugin))
-            .add_systems(Update, sync_metadata.in_set(SyncPhase));
+            .add_systems(
+                Update,
+                sync_metadata
+                    .in_set(SyncPhase)
+                    .run_if(any_with_component::<Bookmark>.or_else(any_with_component::<Pin>)),
+            );
     }
 }
 
