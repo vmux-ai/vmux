@@ -33,7 +33,8 @@ impl McpProxy {
             timeout: Duration::from_secs(120),
             redirect: RedirectPolicy::None,
             ..Default::default()
-        })?;
+        })
+        .map_err(|error| error.to_string())?;
         let oauth = if server.spec.oauth_config().is_some() {
             Some(McpOauthFlow::for_profile(profile, paths)?)
         } else {

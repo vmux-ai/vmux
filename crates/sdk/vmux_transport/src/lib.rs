@@ -5,7 +5,7 @@ pub use local_endpoint::{
 pub use pairing::{PairingDeepLink, PairingLink, PairingLinkError, PairingWebUrl};
 pub use quic::{
     Accepted, ClientCredential, ClientSetup, CloseCode, MessageType, PeerRole, Protocol,
-    RelaySetup, SessionAccepted,
+    QuicEndpointError, RelaySetup, SessionAccepted,
 };
 pub use runtime::SingleWorkerRuntime;
 

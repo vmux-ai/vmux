@@ -21,24 +21,20 @@ impl Sha256Digest {
         let url = RemoteArtifact::checked_url(url)?;
         let response = RemoteArtifact::client()?
             .send(HttpClientRequest::get(url))
-            .map_err(|error| error.to_string())?;
+            .map_err(|e| e.to_string())?;
         if !response.status().is_success() {
             return Err(format!("http {}", response.status()));
         }
-        let bytes = response.read_bounded(
-            usize::try_from(max_bytes).unwrap_or(usize::MAX),
-            "checksum manifest",
-        )?;
-        let text = std::str::from_utf8(&bytes).map_err(|error| error.to_string())?;
+        let limit = usize::try_from(max_bytes).unwrap_or(usize::MAX);
+        let bytes = response
+            .read_bounded(limit, "checksum manifest")
+            .map_err(|e| e.to_string())?;
+        let text = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
         for line in text.lines() {
             let mut fields = line.split_whitespace();
-            let Some(digest) = fields.next() else {
-                continue;
-            };
-            let Some(name) = fields.next() else {
-                continue;
-            };
-            if name.trim_start_matches('*') == filename {
+            if let (Some(digest), Some(name)) = (fields.next(), fields.next())
+                && name.trim_start_matches('*') == filename
+            {
                 return Self::parse(digest);
             }
         }
@@ -95,7 +91,7 @@ impl RemoteArtifact {
         let url = Self::checked_url(url)?;
         let mut response = Self::client()?
             .send(HttpClientRequest::get(url))
-            .map_err(|error| error.to_string())?;
+            .map_err(|e| e.to_string())?;
         if !response.status().is_success() {
             return Err(format!("http {}", response.status()));
         }
@@ -107,9 +103,8 @@ impl RemoteArtifact {
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        let mut file =
-            tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
         let mut buffer = [0u8; 8192];
         let mut downloaded = 0u64;
         let mut hasher = expected_sha256.map(|_| Sha256::new());
@@ -117,9 +112,7 @@ impl RemoteArtifact {
             if is_canceled() {
                 return Err("download canceled".into());
             }
-            let count = response
-                .read(&mut buffer)
-                .map_err(|error| error.to_string())?;
+            let count = response.read(&mut buffer).map_err(|e| e.to_string())?;
             if count == 0 {
                 break;
             }
@@ -130,18 +123,18 @@ impl RemoteArtifact {
                 return Err(format!("download exceeds {max_bytes} bytes"));
             }
             file.write_all(&buffer[..count])
-                .map_err(|error| error.to_string())?;
+                .map_err(|e| e.to_string())?;
             if let Some(hasher) = &mut hasher {
                 hasher.update(&buffer[..count]);
             }
             progress(downloaded, total);
         }
         if let (Some(expected), Some(hasher)) = (expected_sha256, hasher) {
-            let actual = hasher
+            let actual: String = hasher
                 .finalize()
                 .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>();
+                .map(|b| format!("{b:02x}"))
+                .collect();
             if actual != expected.as_str() {
                 return Err(format!(
                     "SHA-256 mismatch: expected {}, got {actual}",
@@ -149,10 +142,8 @@ impl RemoteArtifact {
                 ));
             }
         }
-        file.flush().map_err(|error| error.to_string())?;
-        file.as_file()
-            .sync_all()
-            .map_err(|error| error.to_string())?;
+        file.flush().map_err(|e| e.to_string())?;
+        file.as_file().sync_all().map_err(|e| e.to_string())?;
         if is_canceled() {
             return Err("download canceled".into());
         }
@@ -162,7 +153,7 @@ impl RemoteArtifact {
     }
 
     fn client() -> Result<HttpClient, String> {
-        HttpClient::new(HttpClientConfig {
+        let cfg = HttpClientConfig {
             connect_timeout: Duration::from_secs(15),
             timeout: Duration::from_secs(600),
             user_agent: Some(concat!("vmux/", env!("CARGO_PKG_VERSION")).into()),
@@ -179,7 +170,8 @@ impl RemoteArtifact {
                 }
             })),
             ..Default::default()
-        })
+        };
+        HttpClient::new(cfg).map_err(|e| e.to_string())
     }
 
     fn checked_url(url: &str) -> Result<url::Url, String> {

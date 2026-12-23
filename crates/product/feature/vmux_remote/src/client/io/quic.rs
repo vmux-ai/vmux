@@ -162,10 +162,10 @@ impl Dialled {
             .map_err(|_| QuicError::Transport(translate("mobile-error-address-no-port")))?;
         let address = QuicAddress::resolve_preferring_ipv4(host, port)
             .await
-            .map_err(QuicError::Transport)?;
+            .map_err(|error| QuicError::Transport(error.to_string()))?;
         let relay_endpoint = Trust::Relay
             .endpoint(address)
-            .map_err(QuicError::Transport)?;
+            .map_err(|error| QuicError::Transport(error.to_string()))?;
         let control = relay_endpoint
             .connect(address, host)
             .map_err(|error| QuicError::Transport(error.to_string()))?
@@ -182,7 +182,7 @@ impl Dialled {
                 fingerprint: endpoint.fingerprint.clone(),
             }
             .endpoint_on(tunnel)
-            .map_err(QuicError::Transport)?;
+            .map_err(|error| QuicError::Transport(error.to_string()))?;
             let connection = inner_endpoint
                 .connect(
                     TunnelSocket::relayed_peer(TunnelSocket::DESKTOP_TAG),

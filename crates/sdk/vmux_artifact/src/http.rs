@@ -127,8 +127,12 @@ impl Job for Get {
         if cancel.is_canceled() {
             return Err("HTTP request canceled".into());
         }
-        let client = HttpClient::new(self.client_config()?)?;
-        let mut response = client.send(self.request()?)?.error_for_status()?;
+        let client = HttpClient::new(self.client_config()?).map_err(|error| error.to_string())?;
+        let mut response = client
+            .send(self.request()?)
+            .map_err(|error| error.to_string())?
+            .error_for_status()
+            .map_err(|error| error.to_string())?;
         let limit = self.limit.min(64 * 1024 * 1024);
         if response
             .content_length()
@@ -199,10 +203,13 @@ impl Job for LoopbackGet {
             redirect: RedirectPolicy::None,
             timeout: std::time::Duration::from_secs(3),
             ..Default::default()
-        })?;
+        })
+        .map_err(|error| error.to_string())?;
         let mut response = client
-            .send(HttpClientRequest::get(url))?
-            .error_for_status()?;
+            .send(HttpClientRequest::get(url))
+            .map_err(|error| error.to_string())?
+            .error_for_status()
+            .map_err(|error| error.to_string())?;
         let limit = self.limit.min(64 * 1024 * 1024);
         if response
             .content_length()

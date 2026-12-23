@@ -1,7 +1,10 @@
 use crate::DeviceId;
 use serde::{Deserialize, Serialize};
 
+pub use error::QuicEndpointError;
+
 pub mod endpoint;
+mod error;
 
 pub mod tunnel;
 

@@ -1,3 +1,4 @@
+use std::fmt;
 use std::time::Duration;
 
 use vmux_api::protocol::{
@@ -6,6 +7,43 @@ use vmux_api::protocol::{
 };
 
 use crate::service::ServiceConnection;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServiceRpcError {
+    Connect(String),
+    SendCommand(String),
+    SendQuery(String),
+    RecvCommand(String),
+    RecvQuery(String),
+    Disconnected,
+    CommandTimeout,
+    QueryTimeout,
+    Service(String),
+}
+
+impl fmt::Display for ServiceRpcError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Connect(detail) => write!(formatter, "cannot connect to vmux_service: {detail}"),
+            Self::SendCommand(detail) => write!(formatter, "cannot send agent command: {detail}"),
+            Self::SendQuery(detail) => write!(formatter, "cannot send query: {detail}"),
+            Self::RecvCommand(detail) => {
+                write!(formatter, "cannot read service response: {detail}")
+            }
+            Self::RecvQuery(detail) => write!(formatter, "cannot read query response: {detail}"),
+            Self::Disconnected => formatter.write_str("vmux_service disconnected"),
+            Self::CommandTimeout => {
+                formatter.write_str("timed out waiting for vmux_service response")
+            }
+            Self::QueryTimeout => {
+                formatter.write_str("timed out waiting for vmux_service query response")
+            }
+            Self::Service(message) => formatter.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for ServiceRpcError {}
 
 pub struct ServiceRpc {
     profile: Option<String>,
@@ -21,30 +59,26 @@ impl ServiceRpc {
         &self,
         request: AgentRequest,
         anchor: Option<ProcessId>,
-    ) -> Result<AgentCommandResult, String> {
-        let profile = self.profile.as_deref();
-        let timeout = self.timeout;
-        tokio::time::timeout(timeout, async {
-            let connection = ServiceConnection::connect_for_profile(profile)
+    ) -> Result<AgentCommandResult, ServiceRpcError> {
+        tokio::time::timeout(self.timeout, async {
+            let conn = ServiceConnection::connect_for_profile(self.profile.as_deref())
                 .await
-                .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
-            Self::command_on(&connection, request, anchor, timeout).await
+                .map_err(|e| ServiceRpcError::Connect(e.to_string()))?;
+            Self::command_on(&conn, request, anchor, self.timeout).await
         })
         .await
-        .map_err(|_| "timed out waiting for vmux_service response".to_string())?
+        .map_err(|_| ServiceRpcError::CommandTimeout)?
     }
 
-    pub async fn query(&self, query: AgentRequest) -> Result<AgentQueryResult, String> {
-        let profile = self.profile.as_deref();
-        let timeout = self.timeout;
-        tokio::time::timeout(timeout, async {
-            let connection = ServiceConnection::connect_for_profile(profile)
+    pub async fn query(&self, query: AgentRequest) -> Result<AgentQueryResult, ServiceRpcError> {
+        tokio::time::timeout(self.timeout, async {
+            let conn = ServiceConnection::connect_for_profile(self.profile.as_deref())
                 .await
-                .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
-            Self::query_on(&connection, query, timeout).await
+                .map_err(|e| ServiceRpcError::Connect(e.to_string()))?;
+            Self::query_on(&conn, query, self.timeout).await
         })
         .await
-        .map_err(|_| "timed out waiting for vmux_service query response".to_string())?
+        .map_err(|_| ServiceRpcError::QueryTimeout)?
     }
 
     pub async fn command_on(
@@ -52,69 +86,71 @@ impl ServiceRpc {
         request: AgentRequest,
         anchor: Option<ProcessId>,
         timeout: Duration,
-    ) -> Result<AgentCommandResult, String> {
+    ) -> Result<AgentCommandResult, ServiceRpcError> {
         let request_id = AgentRequestId::new();
+        let msg = ClientMessage::AgentRequest {
+            request_id,
+            anchor,
+            request,
+        };
         tokio::time::timeout(timeout, async {
             connection
-                .send(&ClientMessage::AgentRequest {
-                    request_id,
-                    anchor,
-                    request,
-                })
+                .send(&msg)
                 .await
-                .map_err(|error| format!("cannot send agent command: {error}"))?;
+                .map_err(|e| ServiceRpcError::SendCommand(e.to_string()))?;
             loop {
-                let Some(message) = connection
+                let message = connection
                     .recv()
                     .await
-                    .map_err(|error| format!("cannot read service response: {error}"))?
-                else {
-                    return Err("vmux_service disconnected".to_string());
-                };
+                    .map_err(|e| ServiceRpcError::RecvCommand(e.to_string()))?
+                    .ok_or(ServiceRpcError::Disconnected)?;
                 match message {
                     ServiceMessage::AgentCommandResult {
-                        request_id: received,
+                        request_id: id,
                         result,
-                    } if received == request_id => return Ok(result),
-                    ServiceMessage::Error { message } => return Err(message),
+                    } if id == request_id => return Ok(result),
+                    ServiceMessage::Error { message } => {
+                        return Err(ServiceRpcError::Service(message));
+                    }
                     _ => {}
                 }
             }
         })
         .await
-        .map_err(|_| "timed out waiting for vmux_service response".to_string())?
+        .map_err(|_| ServiceRpcError::CommandTimeout)?
     }
 
     pub async fn query_on(
         connection: &ServiceConnection,
         query: AgentRequest,
         timeout: Duration,
-    ) -> Result<AgentQueryResult, String> {
+    ) -> Result<AgentQueryResult, ServiceRpcError> {
         let request_id = AgentRequestId::new();
+        let msg = ClientMessage::AgentQuery { request_id, query };
         tokio::time::timeout(timeout, async {
             connection
-                .send(&ClientMessage::AgentQuery { request_id, query })
+                .send(&msg)
                 .await
-                .map_err(|error| format!("cannot send query: {error}"))?;
+                .map_err(|e| ServiceRpcError::SendQuery(e.to_string()))?;
             loop {
-                let Some(message) = connection
+                let message = connection
                     .recv()
                     .await
-                    .map_err(|error| format!("cannot read query response: {error}"))?
-                else {
-                    return Err("vmux_service disconnected".to_string());
-                };
+                    .map_err(|e| ServiceRpcError::RecvQuery(e.to_string()))?
+                    .ok_or(ServiceRpcError::Disconnected)?;
                 match message {
                     ServiceMessage::AgentQueryResult(result) if result.request_id == request_id => {
                         return Ok(result);
                     }
-                    ServiceMessage::Error { message } => return Err(message),
+                    ServiceMessage::Error { message } => {
+                        return Err(ServiceRpcError::Service(message));
+                    }
                     _ => {}
                 }
             }
         })
         .await
-        .map_err(|_| "timed out waiting for vmux_service query response".to_string())?
+        .map_err(|_| ServiceRpcError::QueryTimeout)?
     }
 }
 

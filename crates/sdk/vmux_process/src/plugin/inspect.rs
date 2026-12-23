@@ -9,7 +9,7 @@ use super::{
 };
 use crate::emulator::{ProcessEmulator, TerminalText};
 use crate::pty::ProcessPty;
-use crate::runtime::{self, RuntimeInbox};
+use crate::runtime::{self, ProcessRuntimeError, RuntimeInbox};
 use crate::selection::{CopyModeKeyApply, CopyModeState, ProcessCopyMode, ProcessSelection};
 use crate::viewport::{ProcessMode, ProcessTerminalMode, ViewportSync};
 
@@ -63,7 +63,7 @@ fn enter_copy_mode(
             .iter_mut()
             .find(|(_, id, ..)| **id == request.process_id);
         let result = match found {
-            None => Err(format!("process not found: {}", request.process_id)),
+            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((
                 entity,
                 _,
@@ -106,7 +106,7 @@ fn exit_copy_mode(
             .iter_mut()
             .find(|(_, id, ..)| **id == request.process_id);
         let result = match found {
-            None => Err(format!("process not found: {}", request.process_id)),
+            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((
                 entity,
                 _,
@@ -151,7 +151,7 @@ fn copy_mode_key(
             .iter_mut()
             .find(|((_, id, ..), ..)| **id == request.process_id);
         let result = match found {
-            None => Err(format!("process not found: {}", request.process_id)),
+            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((
                 (entity, _, size, input, updates),
                 mut emulator,
@@ -208,7 +208,7 @@ fn output(
             .iter_mut()
             .find(|(id, _)| **id == request.process_id)
             .map(|(_, mut emulator)| emulator.0.get().visible_text())
-            .ok_or_else(|| format!("process not found: {}", request.process_id));
+            .ok_or(ProcessRuntimeError::NotFound(request.process_id));
         let _ = request.reply.send(result);
     }
 }
@@ -221,7 +221,7 @@ fn capture(
         let result = processes
             .iter_mut()
             .find(|(id, _)| **id == request.process_id)
-            .ok_or_else(|| format!("process not found: {}", request.process_id))
+            .ok_or(ProcessRuntimeError::NotFound(request.process_id))
             .and_then(|(_, mut emulator)| emulator.0.get().capture(request.options));
         let _ = request.reply.send(result);
     }
@@ -236,7 +236,7 @@ fn transcript(
             .iter_mut()
             .find(|(id, _)| **id == request.process_id)
             .map(|(_, mut emulator)| emulator.0.get().full_text())
-            .ok_or_else(|| format!("process not found: {}", request.process_id));
+            .ok_or(ProcessRuntimeError::NotFound(request.process_id));
         let _ = request.reply.send(result);
     }
 }
@@ -253,7 +253,7 @@ fn command_exit(
                 sequence: status.ended_seq,
                 exit: status.last_exit,
             })
-            .ok_or_else(|| format!("process not found: {}", request.process_id));
+            .ok_or(ProcessRuntimeError::NotFound(request.process_id));
         let _ = request.reply.send(result);
     }
 }
@@ -276,7 +276,7 @@ fn run_completion(
                     exit: None,
                 },
             })
-            .ok_or_else(|| format!("process not found: {}", request.process_id));
+            .ok_or(ProcessRuntimeError::NotFound(request.process_id));
         let _ = request.reply.send(result);
     }
 }
@@ -290,7 +290,7 @@ fn exit_code(
             .iter()
             .find(|(id, _)| **id == request.process_id)
             .map(|(_, exit)| exit.code)
-            .ok_or_else(|| format!("process not found: {}", request.process_id));
+            .ok_or(ProcessRuntimeError::NotFound(request.process_id));
         let _ = request.reply.send(result);
     }
 }
@@ -315,7 +315,7 @@ fn feed_output(
             .iter_mut()
             .find(|(_, id, ..)| **id == request.process_id);
         let result = match found {
-            None => Err(format!("process not found: {}", request.process_id)),
+            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((
                 entity,
                 _,
@@ -351,7 +351,7 @@ fn is_copy_mode(
             .iter()
             .find(|(id, _)| **id == request.process_id)
             .map(|(_, copy_mode)| copy_mode.state.is_some())
-            .ok_or_else(|| format!("process not found: {}", request.process_id));
+            .ok_or(ProcessRuntimeError::NotFound(request.process_id));
         let _ = request.reply.send(result);
     }
 }
@@ -389,7 +389,7 @@ fn selection_text(
                     })
                     .unwrap_or_default()
             })
-            .ok_or_else(|| format!("process not found: {}", request.process_id));
+            .ok_or(ProcessRuntimeError::NotFound(request.process_id));
         let _ = request.reply.send(result);
     }
 }
@@ -403,7 +403,7 @@ fn subscribe_output(
             .iter()
             .find(|(id, _)| **id == request.process_id)
             .map(|(_, raw_output)| raw_output.0.subscribe())
-            .ok_or_else(|| format!("process not found: {}", request.process_id));
+            .ok_or(ProcessRuntimeError::NotFound(request.process_id));
         let _ = request.reply.send(result);
     }
 }

@@ -167,20 +167,14 @@ impl HttpRelay {
                 body,
             )?;
         }
-        let (session, status, frames) = HttpResponseParser {
+        let parser = HttpResponseParser {
             max_bytes: MAX_EVENT_BYTES as u64,
-        }
-        .parse(response)?;
+        };
+        let (session, status, frames) = parser.parse(response)?;
         if let Some(session) = session {
-            *self
-                .session_id
-                .lock()
-                .unwrap_or_else(|error| error.into_inner()) = Some(session);
+            *self.session_id.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
         } else if status == StatusCode::NOT_FOUND {
-            *self
-                .session_id
-                .lock()
-                .unwrap_or_else(|error| error.into_inner()) = None;
+            *self.session_id.lock().unwrap_or_else(|e| e.into_inner()) = None;
         }
         Ok(frames)
     }
@@ -197,17 +191,20 @@ impl HttpRelay {
         force_refresh: bool,
         body: &str,
     ) -> Result<Response, String> {
-        let parsed = Url::parse(post_url).map_err(|error| error.to_string())?;
+        let parsed = Url::parse(post_url).map_err(|e| e.to_string())?;
         let mut request = HttpClientRequest::post(parsed)
-            .header_str("Content-Type", "application/json")?
-            .header_str("Accept", "application/json, text/event-stream")?;
+            .header_str("Content-Type", "application/json")
+            .and_then(|req| req.header_str("Accept", "application/json, text/event-stream"))
+            .map_err(|e| e.to_string())?;
         if let Some(session_id) = self
             .session_id
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(|e| e.into_inner())
             .as_deref()
         {
-            request = request.header_str("Mcp-Session-Id", session_id)?;
+            request = request
+                .header_str("Mcp-Session-Id", session_id)
+                .map_err(|e| e.to_string())?;
         }
         for (name, value) in self.headers.build(
             resource_url,
@@ -217,8 +214,12 @@ impl HttpRelay {
             is_oauth,
             force_refresh,
         )? {
-            request = request.header_str(&name, &value)?;
+            request = request
+                .header_str(&name, &value)
+                .map_err(|e| e.to_string())?;
         }
-        self.client.send(request.body(body.as_bytes().to_vec()))
+        self.client
+            .send(request.body(body.as_bytes().to_vec()))
+            .map_err(|e| e.to_string())
     }
 }

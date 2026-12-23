@@ -223,7 +223,8 @@ impl Fetch {
             connect_timeout: Duration::from_secs(3),
             timeout: Duration::from_secs(5),
             ..Default::default()
-        })?;
+        })
+        .map_err(|error| error.to_string())?;
         let mut request = HttpClientRequest::get(self.endpoint.0);
         if let Some(credential) = self.credential {
             let mut header = HeaderValue::from_str(credential.as_str())
@@ -235,7 +236,7 @@ impl Fetch {
             let header = HeaderValue::from_str(&etag).map_err(|_| "invalid ETag header")?;
             request = request.header(vmux_http::HeaderName::from_static("if-none-match"), header);
         }
-        let response = client.send(request)?;
+        let response = client.send(request).map_err(|error| error.to_string())?;
         let status = response.status().as_u16();
         let mut etag = None;
         if let Some(header) = response.headers().get("etag") {
@@ -245,7 +246,9 @@ impl Fetch {
             }
             etag = Some(header.to_string());
         }
-        let bytes = response.read_bounded(65536, "feature response")?;
+        let bytes = response
+            .read_bounded(65536, "feature response")
+            .map_err(|error| error.to_string())?;
         Ok(Response {
             status,
             etag,

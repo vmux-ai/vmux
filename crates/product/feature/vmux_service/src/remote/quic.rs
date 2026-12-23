@@ -239,7 +239,10 @@ impl InnerEndpoint {
         socket: Arc<vmux_transport::quic::tunnel::TunnelSocket>,
         identity: &SelfSignedIdentity,
     ) -> Result<Self, String> {
-        identity.server_endpoint_on(socket).map(Self)
+        identity
+            .server_endpoint_on(socket)
+            .map(Self)
+            .map_err(|error| error.to_string())
     }
 
     pub(crate) async fn accept(

@@ -4,8 +4,8 @@ pub use login_shell::LoginShellEnvironment;
 pub use plugin::ProcessPlugin;
 pub use pty::PtyInputWriter;
 pub use runtime::{
-    ProcessCreated, ProcessLaunch, ProcessRuntime, ProcessRuntimeControl, ProcessRuntimeHandle,
-    ProcessRuntimeQueries, ProcessRuntimeSelection,
+    ProcessCreated, ProcessLaunch, ProcessRuntime, ProcessRuntimeControl, ProcessRuntimeError,
+    ProcessRuntimeHandle, ProcessRuntimeQueries, ProcessRuntimeSelection,
 };
 pub use service::{ProcessService, ProcessServicePlugin};
 pub use viewport::{ProcessCommandLifecycle, ProcessMode, ProcessSnapshot, ProcessUpdate};

@@ -185,10 +185,13 @@ impl AdminHttpClient {
             connect_timeout: Duration::from_secs(3),
             timeout: Duration::from_secs(8),
             ..Default::default()
-        })?;
+        })
+        .map_err(|error| error.to_string())?;
         let mut request = HttpClientRequest::new(method, url);
         if let Some(credential) = &self.bearer {
-            request = request.bearer_auth(credential)?;
+            request = request
+                .bearer_auth(credential)
+                .map_err(|error| error.to_string())?;
         }
         if let Some(body) = body {
             request = request
@@ -198,9 +201,11 @@ impl AdminHttpClient {
                 )
                 .body(body);
         }
-        let response = client.send(request)?;
+        let response = client.send(request).map_err(|error| error.to_string())?;
         let status = response.status();
-        let bytes = response.read_bounded(2 * 1024 * 1024, "Feature response")?;
+        let bytes = response
+            .read_bounded(2 * 1024 * 1024, "Feature response")
+            .map_err(|error| error.to_string())?;
         if !status.is_success() {
             let detail = match serde_json::from_slice::<administration::Refusal>(&bytes) {
                 Ok(refusal) => refusal.message,

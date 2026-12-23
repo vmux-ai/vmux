@@ -150,6 +150,7 @@ impl SseStreamClient {
             tokio::time::timeout(timeout, stream_client.get(url, &headers))
                 .await
                 .map_err(|_| "timed out waiting for MCP SSE response headers".to_string())?
+                .map_err(|error| error.to_string())
         })
     }
 

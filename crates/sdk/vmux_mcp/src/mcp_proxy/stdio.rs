@@ -195,7 +195,8 @@ impl<'a> SseStdioLoop<'a> {
         writer: Arc<Mutex<W>>,
     ) -> Result<(), String> {
         let is_oauth = matches!(self.auth, McpAuthSpec::OAuth { .. });
-        let stream_client = AsyncHttpClient::new(Duration::from_secs(15))?;
+        let stream_client =
+            AsyncHttpClient::new(Duration::from_secs(15)).map_err(|error| error.to_string())?;
         let sse = SseStreamClient {
             timeout: Duration::from_secs(60),
         };

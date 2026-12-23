@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use vmux_path::{AtomicFile, BoundedFile};
 
 use crate::platform::{Platform, ProcessPlatform};
+use crate::runtime::ProcessRuntimeError;
 
 const BASH_RC: &str = include_str!("shell_integration/bash.sh");
 
@@ -204,10 +205,14 @@ impl NuConfig<'_> {
 pub(crate) struct ShellDirectory<'a>(pub(crate) &'a str);
 
 impl ShellDirectory<'_> {
-    pub(crate) fn command(&self, path: &Path) -> Result<String, String> {
-        let path = path.to_str().ok_or("directory path is not UTF-8")?;
+    pub(crate) fn command(&self, path: &Path) -> Result<String, ProcessRuntimeError> {
+        let path = path.to_str().ok_or_else(|| {
+            ProcessRuntimeError::InvalidDirectoryPath("directory path is not UTF-8".to_string())
+        })?;
         if path.chars().any(char::is_control) {
-            return Err("directory path contains control characters".into());
+            return Err(ProcessRuntimeError::InvalidDirectoryPath(
+                "directory path contains control characters".to_string(),
+            ));
         }
         match Shell::detect(self.0) {
             Some(Shell::Nu) => {
@@ -222,7 +227,7 @@ impl ShellDirectory<'_> {
                 let path = path.replace('\'', "'\\''");
                 Ok(format!("cd -- '{path}'\r"))
             }
-            None => Err("directory switching requires a supported shell".into()),
+            None => Err(ProcessRuntimeError::UnsupportedShell),
         }
     }
 }

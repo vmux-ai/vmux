@@ -166,11 +166,16 @@ fn start_manifest(pending: PendingManifests, mut commands: Commands) {
             if pubkey.trim().is_empty() {
                 return Err("update public key is not configured".to_string());
             }
-            let client = HttpClient::new(HttpClientConfig::from(UpdateHttpConfig))?;
+            let client = HttpClient::new(HttpClientConfig::from(UpdateHttpConfig))
+                .map_err(|error| error.to_string())?;
             let response = client
-                .send(HttpClientRequest::get(url))?
-                .error_for_status()?;
-            let manifest_bytes = response.read_bounded(MAX_MANIFEST_BYTES, "update manifest")?;
+                .send(HttpClientRequest::get(url))
+                .map_err(|error| error.to_string())?
+                .error_for_status()
+                .map_err(|error| error.to_string())?;
+            let manifest_bytes = response
+                .read_bounded(MAX_MANIFEST_BYTES, "update manifest")
+                .map_err(|error| error.to_string())?;
             let manifest: ReleaseManifest = serde_json::from_slice(&manifest_bytes)
                 .map_err(|error| format!("bad update manifest: {error}"))?;
             let remote: Version = manifest
@@ -249,10 +254,13 @@ fn start_download(pending: PendingDownloads, wake: Option<Res<JobWake>>, mut com
         let sender = checker.sender.clone();
         let waker = waker.clone();
         commands.entity(entity).insert(IoTask::spawn(async move {
-            let client = HttpClient::new(HttpClientConfig::from(UpdateHttpConfig))?;
+            let client = HttpClient::new(HttpClientConfig::from(UpdateHttpConfig))
+                .map_err(|error| error.to_string())?;
             let mut response = client
-                .send(HttpClientRequest::get(url))?
-                .error_for_status()?;
+                .send(HttpClientRequest::get(url))
+                .map_err(|error| error.to_string())?
+                .error_for_status()
+                .map_err(|error| error.to_string())?;
             let total = response.content_length().unwrap_or(0);
             if total > MAX_ARCHIVE_BYTES as u64 {
                 return Err("update archive exceeds size limit".to_string());

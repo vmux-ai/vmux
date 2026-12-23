@@ -57,7 +57,10 @@ impl ProcessConnection {
                     pid: created.pid,
                 }
             }
-            Err(reason) => ServiceMessage::ProcessCreateFailed { process_id, reason },
+            Err(reason) => ServiceMessage::ProcessCreateFailed {
+                process_id,
+                reason: reason.to_string(),
+            },
         };
         let _ = self.outbound.send(response);
     }
@@ -66,8 +69,10 @@ impl ProcessConnection {
         if !self.attached.contains_key(&process_id) {
             return;
         }
-        if let Err(message) = self.processes.change_directory(process_id, cwd, path).await {
-            let _ = self.outbound.send(ServiceMessage::Error { message });
+        if let Err(error) = self.processes.change_directory(process_id, cwd, path).await {
+            let _ = self.outbound.send(ServiceMessage::Error {
+                message: error.to_string(),
+            });
         }
     }
 

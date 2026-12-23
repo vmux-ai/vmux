@@ -6,7 +6,7 @@ fn missing_process_query_is_answered_by_ecs() {
     let process_id = ProcessId::new();
     let runtime = fixture.runtime.clone();
     let result = fixture.run(async move { runtime.output(process_id).await });
-    assert_eq!(result, Err(format!("process not found: {process_id}")));
+    assert_eq!(result, Err(ProcessRuntimeError::NotFound(process_id)));
 }
 
 #[test]
@@ -28,7 +28,7 @@ fn terminal_directory_changes_use_the_shell_and_preserve_unsubmitted_input() {
         {
             Ok(()) => break,
             Err(error) => {
-                assert_eq!(error, "terminal is not at an empty shell prompt");
+                assert_eq!(error, ProcessRuntimeError::NotAtEmptyShellPrompt);
                 assert!(
                     Instant::now() < deadline,
                     "shell directory change was never admitted"
