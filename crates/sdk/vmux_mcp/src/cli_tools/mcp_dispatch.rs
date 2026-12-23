@@ -271,7 +271,8 @@ fn route_auth(
                     .map(|()| {
                         println!("logged out MCP server {id}");
                         0
-                    });
+                    })
+                    .map_err(|error| error.to_string());
                 target.insert(CliResult(result));
             }
             _ => {}
@@ -320,7 +321,7 @@ fn route_ops(
                 let agent = match crate::McpSyncAgent::parse(agent_raw) {
                     Ok(agent) => agent,
                     Err(error) => {
-                        target.insert(CliResult(Err(error)));
+                        target.insert(CliResult(Err(error.to_string())));
                         continue;
                     }
                 };
@@ -385,7 +386,8 @@ fn route_proxy(
             crate::McpProxy::new(server, active_profile, active_paths, workspace_root)
         })
         .and_then(crate::McpProxy::run_stdio)
-        .map(|()| 0);
+        .map(|()| 0)
+        .map_err(|error| error.to_string());
         commands.entity(entity).insert(CliResult(result));
     }
 }

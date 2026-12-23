@@ -48,7 +48,9 @@ impl ProxyHeaderBuilder {
                 .oauth
                 .as_ref()
                 .ok_or_else(|| "OAuth flow is unavailable".to_string())?;
-            let token = oauth.access_token(&self.server_id, url, force_refresh)?;
+            let token = oauth
+                .access_token(&self.server_id, url, force_refresh)
+                .map_err(|error| error.to_string())?;
             resolved.retain(|name, _| !name.eq_ignore_ascii_case("authorization"));
             resolved.insert("Authorization".to_string(), format!("Bearer {token}"));
         }

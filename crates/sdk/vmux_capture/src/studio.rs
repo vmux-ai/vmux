@@ -1,8 +1,42 @@
+use std::fmt;
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum StudioError {
+    InvalidTrimRange { start_ms: u64, end_ms: u64 },
+    UnknownClip(String),
+    InvalidPlaybackRate(f32),
+    EmptyChapterTitle,
+    EmptyTimeline,
+}
+
+impl fmt::Display for StudioError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidTrimRange { start_ms, end_ms } => write!(
+                formatter,
+                "trim end ({end_ms}ms) must be greater than start ({start_ms}ms)"
+            ),
+            Self::UnknownClip(clip_id) => write!(formatter, "unknown studio clip '{clip_id}'"),
+            Self::InvalidPlaybackRate(rate) => {
+                write!(
+                    formatter,
+                    "playback rate {rate} out of supported 0.25..=4.0 range"
+                )
+            }
+            Self::EmptyChapterTitle => formatter.write_str("chapter title must not be empty"),
+            Self::EmptyTimeline => {
+                formatter.write_str("studio timeline contains no clips to export")
+            }
+        }
+    }
+}
+
+impl std::error::Error for StudioError {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrimRange {
@@ -11,11 +45,9 @@ pub struct TrimRange {
 }
 
 impl TrimRange {
-    pub fn new(start_ms: u64, end_ms: u64) -> Result<Self, String> {
+    pub fn new(start_ms: u64, end_ms: u64) -> Result<Self, StudioError> {
         if end_ms <= start_ms {
-            return Err(format!(
-                "trim end ({end_ms}ms) must be greater than start ({start_ms}ms)"
-            ));
+            return Err(StudioError::InvalidTrimRange { start_ms, end_ms });
         }
         Ok(Self { start_ms, end_ms })
     }
@@ -124,36 +156,38 @@ impl StudioTimeline {
             .sum()
     }
 
-    pub fn trim_clip(&mut self, clip_id: &str, trim: TrimRange) -> Result<(), String> {
+    pub fn trim_clip(&mut self, clip_id: &str, trim: TrimRange) -> Result<(), StudioError> {
         let clip = self
             .clips
             .iter_mut()
             .find(|clip| clip.id == clip_id)
-            .ok_or_else(|| format!("unknown studio clip '{clip_id}'"))?;
+            .ok_or_else(|| StudioError::UnknownClip(clip_id.to_string()))?;
         clip.trim = trim;
         Ok(())
     }
 
-    pub fn set_speed(&mut self, clip_id: &str, rate: f32) -> Result<(), String> {
+    pub fn set_speed(&mut self, clip_id: &str, rate: f32) -> Result<(), StudioError> {
         if !rate.is_finite() || !(0.25..=4.0).contains(&rate) {
-            return Err(format!(
-                "playback rate {rate} out of supported 0.25..=4.0 range"
-            ));
+            return Err(StudioError::InvalidPlaybackRate(rate));
         }
         let clip = self
             .clips
             .iter_mut()
             .find(|clip| clip.id == clip_id)
-            .ok_or_else(|| format!("unknown studio clip '{clip_id}'"))?;
+            .ok_or_else(|| StudioError::UnknownClip(clip_id.to_string()))?;
         clip.rate = rate;
         Ok(())
     }
 
-    pub fn add_chapter(&mut self, title: impl Into<String>, start_ms: u64) -> Result<(), String> {
+    pub fn add_chapter(
+        &mut self,
+        title: impl Into<String>,
+        start_ms: u64,
+    ) -> Result<(), StudioError> {
         let title = title.into();
         let trimmed = title.trim();
         if trimmed.is_empty() {
-            return Err("chapter title must not be empty".to_string());
+            return Err(StudioError::EmptyChapterTitle);
         }
         self.chapters.push(StudioChapter {
             title: trimmed.to_string(),
@@ -177,11 +211,8 @@ impl StudioTimeline {
         serde_json::to_string_pretty(&self.chapters)
     }
 
-    pub fn ffmpeg_export_args(&self, plan: &StudioExportPlan) -> Result<Vec<String>, String> {
-        let primary = self
-            .clips
-            .first()
-            .ok_or_else(|| "studio timeline contains no clips to export".to_string())?;
+    pub fn ffmpeg_export_args(&self, plan: &StudioExportPlan) -> Result<Vec<String>, StudioError> {
+        let primary = self.clips.first().ok_or(StudioError::EmptyTimeline)?;
         Ok(primary.build_ffmpeg_args(plan))
     }
 }

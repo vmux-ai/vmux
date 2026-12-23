@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
@@ -103,6 +104,34 @@ impl McpDoctor {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum McpSyncError {
+    UnsupportedTarget(String),
+    ParseConfig(String),
+    InvalidConfigRoot(&'static str),
+    InvalidServersSection(&'static str),
+    SerializeConfig(String),
+}
+
+impl fmt::Display for McpSyncError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnsupportedTarget(target) => write!(
+                formatter,
+                "unsupported sync target \"{target}\" (expected claude, codex, gemini, or vibe)"
+            ),
+            Self::ParseConfig(detail) | Self::SerializeConfig(detail) => {
+                formatter.write_str(detail)
+            }
+            Self::InvalidConfigRoot(detail) | Self::InvalidServersSection(detail) => {
+                formatter.write_str(detail)
+            }
+        }
+    }
+}
+
+impl std::error::Error for McpSyncError {}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum McpSyncAgent {
     Claude,
@@ -112,15 +141,13 @@ pub enum McpSyncAgent {
 }
 
 impl McpSyncAgent {
-    pub fn parse(value: &str) -> Result<Self, String> {
+    pub fn parse(value: &str) -> Result<Self, McpSyncError> {
         match value.trim().to_ascii_lowercase().as_str() {
             "claude" | "claude-acp" => Ok(Self::Claude),
             "codex" | "codex-acp" => Ok(Self::Codex),
             "gemini" => Ok(Self::Gemini),
             "vibe" | "mistral-vibe" => Ok(Self::Vibe),
-            other => Err(format!(
-                "unsupported sync target \"{other}\" (expected claude, codex, gemini, or vibe)"
-            )),
+            other => Err(McpSyncError::UnsupportedTarget(other.to_string())),
         }
     }
 
@@ -170,7 +197,7 @@ impl McpSync {
         &self,
         existing: Option<&str>,
         servers: &[McpResolvedServer],
-    ) -> Result<String, String> {
+    ) -> Result<String, McpSyncError> {
         let active: Vec<&McpResolvedServer> = servers
             .iter()
             .filter(|server| {
@@ -242,19 +269,22 @@ impl JsonSyncRenderer {
         &self,
         existing: Option<&str>,
         servers: &[&McpResolvedServer],
-    ) -> Result<String, String> {
+    ) -> Result<String, McpSyncError> {
         let mut root: Value = match existing.filter(|text| !text.trim().is_empty()) {
-            Some(text) => serde_json::from_str(text).map_err(|error| error.to_string())?,
+            Some(text) => serde_json::from_str(text)
+                .map_err(|error| McpSyncError::ParseConfig(error.to_string()))?,
             None => json!({}),
         };
-        let object = root
-            .as_object_mut()
-            .ok_or_else(|| "MCP JSON config root must be an object".to_string())?;
+        let object = root.as_object_mut().ok_or(McpSyncError::InvalidConfigRoot(
+            "MCP JSON config root must be an object",
+        ))?;
         let mcp_servers = object
             .entry("mcpServers")
             .or_insert_with(|| Value::Object(Map::new()))
             .as_object_mut()
-            .ok_or_else(|| "mcpServers must be an object".to_string())?;
+            .ok_or(McpSyncError::InvalidServersSection(
+                "mcpServers must be an object",
+            ))?;
         for server in servers {
             let entry = if self.sync.needs_proxy(&server.spec) {
                 json!({
@@ -266,7 +296,8 @@ impl JsonSyncRenderer {
             };
             mcp_servers.insert(server.id.clone(), entry);
         }
-        let mut text = serde_json::to_string_pretty(&root).map_err(|error| error.to_string())?;
+        let mut text = serde_json::to_string_pretty(&root)
+            .map_err(|error| McpSyncError::SerializeConfig(error.to_string()))?;
         text.push('\n');
         Ok(text)
     }
@@ -313,16 +344,19 @@ impl CodexSyncRenderer {
         &self,
         existing: Option<&str>,
         servers: &[&McpResolvedServer],
-    ) -> Result<String, String> {
+    ) -> Result<String, McpSyncError> {
         let mut root: toml::Table = match existing.filter(|text| !text.trim().is_empty()) {
-            Some(text) => toml::from_str(text).map_err(|error| error.to_string())?,
+            Some(text) => toml::from_str(text)
+                .map_err(|error| McpSyncError::ParseConfig(error.to_string()))?,
             None => toml::Table::new(),
         };
         let table = root
             .entry("mcp_servers")
             .or_insert_with(|| toml::Value::Table(toml::Table::new()))
             .as_table_mut()
-            .ok_or_else(|| "mcp_servers must be a TOML table".to_string())?;
+            .ok_or(McpSyncError::InvalidServersSection(
+                "mcp_servers must be a TOML table",
+            ))?;
         for server in servers {
             let mut entry = toml::Table::new();
             if self.sync.needs_proxy(&server.spec) {
@@ -345,7 +379,8 @@ impl CodexSyncRenderer {
             }
             table.insert(server.id.clone(), toml::Value::Table(entry));
         }
-        toml::to_string_pretty(&root).map_err(|error| error.to_string())
+        toml::to_string_pretty(&root)
+            .map_err(|error| McpSyncError::SerializeConfig(error.to_string()))
     }
 
     fn fill_entry(&self, entry: &mut toml::Table, spec: &McpServerSpec) {
@@ -408,16 +443,19 @@ impl VibeSyncRenderer {
         &self,
         existing: Option<&str>,
         servers: &[&McpResolvedServer],
-    ) -> Result<String, String> {
+    ) -> Result<String, McpSyncError> {
         let mut root: toml::Table = match existing.filter(|text| !text.trim().is_empty()) {
-            Some(text) => toml::from_str(text).map_err(|error| error.to_string())?,
+            Some(text) => toml::from_str(text)
+                .map_err(|error| McpSyncError::ParseConfig(error.to_string()))?,
             None => toml::Table::new(),
         };
         let list = root
             .entry("mcp_servers")
             .or_insert_with(|| toml::Value::Array(Vec::new()))
             .as_array_mut()
-            .ok_or_else(|| "mcp_servers must be a TOML array".to_string())?;
+            .ok_or(McpSyncError::InvalidServersSection(
+                "mcp_servers must be a TOML array",
+            ))?;
         for server in servers {
             list.retain(|item| item.get("name").and_then(toml::Value::as_str) != Some(&server.id));
             let mut entry = toml::Table::new();
@@ -443,7 +481,8 @@ impl VibeSyncRenderer {
             }
             list.push(toml::Value::Table(entry));
         }
-        toml::to_string_pretty(&root).map_err(|error| error.to_string())
+        toml::to_string_pretty(&root)
+            .map_err(|error| McpSyncError::SerializeConfig(error.to_string()))
     }
 
     fn fill_entry(&self, entry: &mut toml::Table, spec: &McpServerSpec) {

@@ -78,7 +78,7 @@ fn start_save(
                 commands
                     .entity(entity)
                     .remove::<McpSaveEntry>()
-                    .insert(McpMutationResult(Err(error)));
+                    .insert(McpMutationResult(Err(error.to_string())));
                 continue;
             }
         };
@@ -88,7 +88,7 @@ fn start_save(
             commands
                 .entity(entity)
                 .remove::<McpSaveEntry>()
-                .insert(McpMutationResult(Err(error)));
+                .insert(McpMutationResult(Err(error.to_string())));
             continue;
         }
         commands.entity(entity).insert(MutationStarted);
@@ -125,7 +125,7 @@ fn apply_save(
             Ok(Ok(file)) => match &file.0 {
                 Some(bytes) => match std::str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
-                    .and_then(McpConfigFile::parse)
+                    .and_then(|text| McpConfigFile::parse(text).map_err(|error| error.to_string()))
                 {
                     Ok(config) => config,
                     Err(error) => {
@@ -202,7 +202,7 @@ fn start_delete(
                 commands
                     .entity(entity)
                     .remove::<McpDeleteEntry>()
-                    .insert(McpMutationResult(Err(error)));
+                    .insert(McpMutationResult(Err(error.to_string())));
                 continue;
             }
         };
@@ -240,7 +240,7 @@ fn apply_delete(
             Ok(Ok(file)) => match &file.0 {
                 Some(bytes) => match std::str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
-                    .and_then(McpConfigFile::parse)
+                    .and_then(|text| McpConfigFile::parse(text).map_err(|error| error.to_string()))
                 {
                     Ok(config) => config,
                     Err(error) => {
@@ -308,7 +308,7 @@ fn start_trust(
                 commands
                     .entity(entity)
                     .remove::<McpApproveTrust>()
-                    .insert(McpMutationResult(Err(error)));
+                    .insert(McpMutationResult(Err(error.to_string())));
                 continue;
             }
         };
@@ -355,7 +355,7 @@ fn apply_trust(
             Ok(Ok(file)) => match &file.0 {
                 Some(bytes) => match std::str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
-                    .and_then(McpTrustStore::parse)
+                    .and_then(|text| McpTrustStore::parse(text).map_err(|error| error.to_string()))
                 {
                     Ok(store) => store,
                     Err(error) => {

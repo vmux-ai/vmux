@@ -138,7 +138,9 @@ fn read(
                 Ok(Ok(bytes)) => match &bytes.0 {
                     Some(bytes) => std::str::from_utf8(bytes)
                         .map_err(|error| error.to_string())
-                        .and_then(McpConfigFile::parse)
+                        .and_then(|text| {
+                            McpConfigFile::parse(text).map_err(|error| error.to_string())
+                        })
                         .map(Some),
                     None => Ok(None),
                 },
@@ -168,7 +170,9 @@ fn read(
             Ok(Ok(bytes)) => match &bytes.0 {
                 Some(bytes) => std::str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
-                    .and_then(McpConfigDocument::parse)
+                    .and_then(|text| {
+                        McpConfigDocument::parse(text).map_err(|error| error.to_string())
+                    })
                     .map(Some),
                 None => Ok(None),
             },

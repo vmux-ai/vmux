@@ -16,22 +16,25 @@ pub use dotfiles::*;
 pub use mcp::*;
 #[cfg(feature = "host")]
 pub use mcp_config::{
-    McpAuthSpec, McpConfigFile, McpConfigScope, McpDisclosure, McpLayerInput, McpResolvedServer,
-    McpServerOverride, McpServerPatch, McpServerSpec, McpTrustStore, McpWorkspaceRoot,
+    McpAuthSpec, McpConfigError, McpConfigFile, McpConfigScope, McpDisclosure, McpLayerInput,
+    McpResolvedServer, McpServerOverride, McpServerPatch, McpServerSpec, McpTrustStore,
+    McpWorkspaceRoot,
 };
 #[cfg(feature = "host")]
-pub use mcp_gateway::{ExternalListOutcome, ExternalToolDefinition, McpGateway, McpGatewayHandle};
+pub use mcp_gateway::{
+    ExternalListOutcome, ExternalToolDefinition, McpGateway, McpGatewayError, McpGatewayHandle,
+};
 #[cfg(feature = "host")]
-pub use mcp_oauth::{McpOauthFlow, McpOauthStatus};
+pub use mcp_oauth::{McpOauthError, McpOauthFlow, McpOauthStatus};
 #[cfg(feature = "host")]
-pub use mcp_proxy::McpProxy;
+pub use mcp_proxy::{McpProxy, McpProxyError};
 #[cfg(feature = "host")]
 pub use mcp_registry::{
     McpApproveTrust, McpDeleteEntry, McpMutationResult, McpRegistryPlugin, McpResolvedServers,
     McpSaveEntry,
 };
 #[cfg(feature = "host")]
-pub use mcp_sync::{McpDoctor, McpSync, McpSyncAgent};
+pub use mcp_sync::{McpDoctor, McpSync, McpSyncAgent, McpSyncError};
 #[cfg(feature = "ui")]
 use vmux_feature::manifest::FeaturePlugin;
 pub use vmux_tool::{

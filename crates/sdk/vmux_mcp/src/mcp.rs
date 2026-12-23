@@ -1,4 +1,6 @@
 use std::collections::BTreeMap;
+#[cfg(feature = "host")]
+use std::fmt;
 
 use bevy_app::{App, Plugin, Startup};
 use bevy_ecs::prelude::*;
@@ -64,6 +66,25 @@ pub enum McpTransport {
 }
 
 #[cfg(feature = "host")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum McpDocumentError {
+    Parse(String),
+    Convert(String),
+}
+
+#[cfg(feature = "host")]
+impl fmt::Display for McpDocumentError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Parse(detail) | Self::Convert(detail) => formatter.write_str(detail),
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl std::error::Error for McpDocumentError {}
+
+#[cfg(feature = "host")]
 pub struct McpConfigDocument {
     document: serde_json::Value,
     toml: bool,
@@ -71,15 +92,17 @@ pub struct McpConfigDocument {
 
 #[cfg(feature = "host")]
 impl McpConfigDocument {
-    pub fn parse(source: &str) -> Result<Self, String> {
+    pub fn parse(source: &str) -> Result<Self, McpDocumentError> {
         if let Ok(document) = serde_json::from_str::<serde_json::Value>(source) {
             return Ok(Self {
                 document,
                 toml: false,
             });
         }
-        let document: toml::Value = toml::from_str(source).map_err(|error| error.to_string())?;
-        let document = serde_json::to_value(document).map_err(|error| error.to_string())?;
+        let document: toml::Value =
+            toml::from_str(source).map_err(|error| McpDocumentError::Parse(error.to_string()))?;
+        let document = serde_json::to_value(document)
+            .map_err(|error| McpDocumentError::Convert(error.to_string()))?;
         Ok(Self {
             document,
             toml: true,

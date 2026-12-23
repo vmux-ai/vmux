@@ -166,7 +166,8 @@ fn complete_auth(
             .map(|()| {
                 println!("authenticated MCP server {}", auth.id);
                 0
-            });
+            })
+            .map_err(|error| error.to_string());
         commands
             .entity(entity)
             .insert(CliResult(outcome))
@@ -238,6 +239,7 @@ fn complete_sync(
                     sync.cwd.clone(),
                 )
                 .render(existing.as_deref(), &servers.0)
+                .map_err(|error| error.to_string())
             })
             .and_then(|rendered| {
                 if sync.dry_run {

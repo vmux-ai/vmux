@@ -1,12 +1,74 @@
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProductMetadataError {
+    NonUtf8EnvVar(String),
+    CustomIdentityMismatch,
+    CustomNameAliasesDefault,
+    CustomDirectoryConflict,
+    AssetCanonicalize { path: PathBuf, detail: String },
+    AssetNotAFile(PathBuf),
+    AssetPathNotUtf8,
+    AssetPathControlChar,
+    InvalidBooleanFlag(&'static str),
+    InvalidSegment(String),
+    InvalidNamespace(String),
+    NamespaceRequiresReverseDomain,
+    InvalidEndpoint(String),
+}
+
+impl fmt::Display for ProductMetadataError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NonUtf8EnvVar(name) => write!(formatter, "{name} must be UTF-8"),
+            Self::CustomIdentityMismatch => formatter.write_str(
+                "A custom host requires a distinct VMUX_HOST_NAME and VMUX_HOST_NAMESPACE together",
+            ),
+            Self::CustomNameAliasesDefault => formatter
+                .write_str("A custom host name cannot alias Vmux on a case-insensitive filesystem"),
+            Self::CustomDirectoryConflict => formatter
+                .write_str("A custom host cannot share the Vmux data or configuration directory"),
+            Self::AssetCanonicalize { path, detail } => {
+                write!(formatter, "Host asset {}: {detail}", path.display())
+            }
+            Self::AssetNotAFile(path) => {
+                write!(formatter, "Host asset is not a file: {}", path.display())
+            }
+            Self::AssetPathNotUtf8 => formatter.write_str("Host asset path must be UTF-8"),
+            Self::AssetPathControlChar => {
+                formatter.write_str("Host asset path contains a control character")
+            }
+            Self::InvalidBooleanFlag(key) => write!(formatter, "{key} must be true or false"),
+            Self::InvalidSegment(value) => {
+                write!(formatter, "Invalid host name or path segment: {value:?}")
+            }
+            Self::InvalidNamespace(value) => {
+                write!(
+                    formatter,
+                    "Invalid reverse-domain VMUX_HOST_NAMESPACE: {value:?}"
+                )
+            }
+            Self::NamespaceRequiresReverseDomain => {
+                formatter.write_str("VMUX_HOST_NAMESPACE requires a reverse-domain identifier")
+            }
+            Self::InvalidEndpoint(key) => write!(
+                formatter,
+                "{key} must be an HTTPS URL or empty to disable the channel"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ProductMetadataError {}
 
 pub struct ProductMetadata {
     values: BTreeMap<&'static str, String>,
 }
 
 impl ProductMetadata {
-    pub fn current(root: &Path) -> Result<Self, String> {
+    pub fn current(root: &Path) -> Result<Self, ProductMetadataError> {
         let mut values = BTreeMap::new();
         for (key, value) in std::env::vars_os() {
             let Some(name) = key.to_str() else {
@@ -17,13 +79,16 @@ impl ProductMetadata {
             }
             let value = value
                 .into_string()
-                .map_err(|_| format!("{name} must be UTF-8"))?;
+                .map_err(|_| ProductMetadataError::NonUtf8EnvVar(name.to_string()))?;
             values.insert(name.into(), value);
         }
         Self::parse(root, &values)
     }
 
-    pub fn parse(root: &Path, input: &BTreeMap<String, String>) -> Result<Self, String> {
+    pub fn parse(
+        root: &Path,
+        input: &BTreeMap<String, String>,
+    ) -> Result<Self, ProductMetadataError> {
         let source = ProductInput(input);
         let name = source.get("VMUX_HOST_NAME", "Vmux");
         let namespace = source.get("VMUX_HOST_NAMESPACE", "ai.vmux");
@@ -31,15 +96,10 @@ impl ProductMetadata {
         ValidNamespace::try_from(namespace.as_str())?;
         let custom = namespace != "ai.vmux";
         if custom != (name != "Vmux") {
-            return Err(
-                "A custom host requires a distinct VMUX_HOST_NAME and VMUX_HOST_NAMESPACE together"
-                    .into(),
-            );
+            return Err(ProductMetadataError::CustomIdentityMismatch);
         }
         if custom && name.eq_ignore_ascii_case("Vmux") {
-            return Err(
-                "A custom host name cannot alias Vmux on a case-insensitive filesystem".into(),
-            );
+            return Err(ProductMetadataError::CustomNameAliasesDefault);
         }
         let mut values = BTreeMap::new();
         IdentitySpec {
@@ -124,7 +184,10 @@ struct IdentitySpec<'a> {
 }
 
 impl IdentitySpec<'_> {
-    fn apply(self, values: &mut BTreeMap<&'static str, String>) -> Result<(), String> {
+    fn apply(
+        self,
+        values: &mut BTreeMap<&'static str, String>,
+    ) -> Result<(), ProductMetadataError> {
         let config = if self.custom {
             format!(".{}", self.namespace.replace('.', "-"))
         } else {
@@ -194,9 +257,7 @@ impl IdentitySpec<'_> {
                     .get("VMUX_HOST_CONFIG_NAME")
                     .is_some_and(|v| v.eq_ignore_ascii_case(".vmux")))
         {
-            return Err(
-                "A custom host cannot share the Vmux data or configuration directory".into(),
-            );
+            return Err(ProductMetadataError::CustomDirectoryConflict);
         }
         Ok(())
     }
@@ -209,7 +270,10 @@ struct AssetSpec<'a> {
 }
 
 impl AssetSpec<'_> {
-    fn apply(self, values: &mut BTreeMap<&'static str, String>) -> Result<(), String> {
+    fn apply(
+        self,
+        values: &mut BTreeMap<&'static str, String>,
+    ) -> Result<(), ProductMetadataError> {
         for (key, default) in [
             ("VMUX_HOST_ICON", "packaging/macos/Vmux.icns"),
             ("VMUX_HOST_TRAY_ICON", "packaging/macos/tray.png"),
@@ -254,15 +318,20 @@ impl AssetSpec<'_> {
             } else {
                 self.root.join(path)
             };
-            let canonical = full
-                .canonicalize()
-                .map_err(|error| format!("Host asset {}: {error}", full.display()))?;
+            let canonical =
+                full.canonicalize()
+                    .map_err(|error| ProductMetadataError::AssetCanonicalize {
+                        path: full,
+                        detail: error.to_string(),
+                    })?;
             if !canonical.is_file() {
-                return Err(format!("Host asset is not a file: {}", canonical.display()));
+                return Err(ProductMetadataError::AssetNotAFile(canonical));
             }
-            let text = canonical.to_str().ok_or("Host asset path must be UTF-8")?;
+            let text = canonical
+                .to_str()
+                .ok_or(ProductMetadataError::AssetPathNotUtf8)?;
             if text.chars().any(char::is_control) {
-                return Err("Host asset path contains a control character".into());
+                return Err(ProductMetadataError::AssetPathControlChar);
             }
             values.insert(key, text.into());
         }
@@ -286,7 +355,7 @@ impl AssetSpec<'_> {
                 .input
                 .get(key, if self.custom { "false" } else { "true" });
             if !matches!(value.as_str(), "true" | "false") {
-                return Err(format!("{key} must be true or false"));
+                return Err(ProductMetadataError::InvalidBooleanFlag(key));
             }
             values.insert(key, value);
         }
@@ -313,9 +382,9 @@ impl QuotedJson<'_> {
 struct ValidSegment;
 
 impl TryFrom<&str> for ValidSegment {
-    type Error = String;
+    type Error = ProductMetadataError;
 
-    fn try_from(value: &str) -> Result<Self, String> {
+    fn try_from(value: &str) -> Result<Self, ProductMetadataError> {
         if value.is_empty()
             || value.len() > 255
             || matches!(value, "." | "..")
@@ -324,7 +393,7 @@ impl TryFrom<&str> for ValidSegment {
                 .chars()
                 .any(|character| character.is_control() || matches!(character, '/' | '\\' | ':'))
         {
-            return Err(format!("Invalid host name or path segment: {value:?}"));
+            return Err(ProductMetadataError::InvalidSegment(value.to_string()));
         }
         Ok(Self)
     }
@@ -333,9 +402,9 @@ impl TryFrom<&str> for ValidSegment {
 struct ValidNamespace;
 
 impl TryFrom<&str> for ValidNamespace {
-    type Error = String;
+    type Error = ProductMetadataError;
 
-    fn try_from(value: &str) -> Result<Self, String> {
+    fn try_from(value: &str) -> Result<Self, ProductMetadataError> {
         let mut count = 0;
         for segment in value.split('.') {
             let mut bytes = segment.bytes();
@@ -343,14 +412,12 @@ impl TryFrom<&str> for ValidNamespace {
                 || !bytes
                     .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
             {
-                return Err(format!(
-                    "Invalid reverse-domain VMUX_HOST_NAMESPACE: {value:?}"
-                ));
+                return Err(ProductMetadataError::InvalidNamespace(value.to_string()));
             }
             count += 1;
         }
         if count < 2 {
-            return Err("VMUX_HOST_NAMESPACE requires a reverse-domain identifier".into());
+            return Err(ProductMetadataError::NamespaceRequiresReverseDomain);
         }
         Ok(Self)
     }
@@ -359,10 +426,10 @@ impl TryFrom<&str> for ValidNamespace {
 struct ValidEndpoint;
 
 impl TryFrom<(&str, &str)> for ValidEndpoint {
-    type Error = String;
+    type Error = ProductMetadataError;
 
-    fn try_from((key, value): (&str, &str)) -> Result<Self, String> {
-        let invalid = || format!("{key} must be an HTTPS URL or empty to disable the channel");
+    fn try_from((key, value): (&str, &str)) -> Result<Self, ProductMetadataError> {
+        let invalid = || ProductMetadataError::InvalidEndpoint(key.to_string());
         if value.is_empty() {
             return Ok(Self);
         }

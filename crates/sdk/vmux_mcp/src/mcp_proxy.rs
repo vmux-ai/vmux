@@ -1,3 +1,4 @@
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -6,7 +7,7 @@ use vmux_job::Job;
 use vmux_profile::{Profile, ProfilePaths};
 
 use crate::mcp_config::{McpResolvedServer, McpServerSpec};
-use crate::mcp_oauth::McpOauthFlow;
+use crate::mcp_oauth::{McpOauthError, McpOauthFlow};
 use crate::proxy::{McpConfigLoader, StdioRelay};
 
 pub(crate) use relay::HttpRelay;
@@ -14,6 +15,40 @@ use relay::ProxyHeaderBuilder;
 
 mod relay;
 mod stdio;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum McpProxyError {
+    HttpClient(String),
+    Oauth(McpOauthError),
+    ServerDisabled(String),
+    ServerUntrusted(String),
+    Relay(String),
+    Resolve(String),
+}
+
+impl fmt::Display for McpProxyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::HttpClient(detail) | Self::Relay(detail) | Self::Resolve(detail) => {
+                formatter.write_str(detail)
+            }
+            Self::Oauth(error) => error.fmt(formatter),
+            Self::ServerDisabled(id) => write!(formatter, "MCP server \"{id}\" is disabled"),
+            Self::ServerUntrusted(id) => write!(
+                formatter,
+                "MCP server \"{id}\" is untrusted; run `vmux tools mcp trust {id}`"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for McpProxyError {}
+
+impl From<McpOauthError> for McpProxyError {
+    fn from(error: McpOauthError) -> Self {
+        Self::Oauth(error)
+    }
+}
 
 pub struct McpProxy {
     server: McpResolvedServer,
@@ -28,13 +63,13 @@ impl McpProxy {
         profile: Profile,
         paths: ProfilePaths,
         workspace_root: Option<PathBuf>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, McpProxyError> {
         let client = Client::new(HttpClientConfig {
             timeout: Duration::from_secs(120),
             redirect: RedirectPolicy::None,
             ..Default::default()
         })
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| McpProxyError::HttpClient(error.to_string()))?;
         let oauth = if server.spec.oauth_config().is_some() {
             Some(McpOauthFlow::for_profile(profile, paths)?)
         } else {
@@ -49,15 +84,12 @@ impl McpProxy {
         })
     }
 
-    pub fn run_stdio(self) -> Result<(), String> {
+    pub fn run_stdio(self) -> Result<(), McpProxyError> {
         if !self.server.enabled {
-            return Err(format!("MCP server \"{}\" is disabled", self.server.id));
+            return Err(McpProxyError::ServerDisabled(self.server.id));
         }
         if !self.server.trusted {
-            return Err(format!(
-                "MCP server \"{}\" is untrusted; run `vmux tools mcp trust {}`",
-                self.server.id, self.server.id
-            ));
+            return Err(McpProxyError::ServerUntrusted(self.server.id));
         }
         match self.server.spec {
             McpServerSpec::Stdio {
@@ -84,8 +116,11 @@ impl McpProxy {
                     runtime: self.runtime.handle.clone(),
                 }
                 .run()
+                .map_err(McpProxyError::Relay)
             }
-            spec => stdio::RemoteStdioLoop::new(&self.relay, &spec, &self.runtime.handle).run(),
+            spec => stdio::RemoteStdioLoop::new(&self.relay, &spec, &self.runtime.handle)
+                .run()
+                .map_err(McpProxyError::Relay),
         }
     }
 
@@ -98,13 +133,14 @@ impl McpProxy {
         profile_dir: &Path,
         cwd: Option<&Path>,
         server_id: &str,
-    ) -> Result<(McpResolvedServer, Option<PathBuf>), String> {
+    ) -> Result<(McpResolvedServer, Option<PathBuf>), McpProxyError> {
         McpConfigLoader {
             config_dir: config_dir.to_path_buf(),
             profile_dir: profile_dir.to_path_buf(),
             cwd: cwd.map(Path::to_path_buf),
         }
         .resolve_server(server_id)
+        .map_err(McpProxyError::Resolve)
     }
 }
 

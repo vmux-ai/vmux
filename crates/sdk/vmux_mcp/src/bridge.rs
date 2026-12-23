@@ -23,7 +23,7 @@ impl AgentBridge {
             .command(request, anchor)
             .await
             .map_err(|error| error.to_string())?;
-        McpResponse::command_result(result)
+        McpResponse::command_result(result).map_err(|error| error.to_string())
     }
 
     pub(crate) async fn query(self, query: AgentRequest) -> Result<Value, String> {

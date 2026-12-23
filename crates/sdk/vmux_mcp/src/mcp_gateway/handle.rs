@@ -1,7 +1,7 @@
 use crossbeam_channel::{Sender, bounded, unbounded};
 use serde_json::Value;
 
-use super::{ExternalListOutcome, McpGateway};
+use super::{ExternalListOutcome, McpGateway, McpGatewayError};
 
 enum GatewayCommand {
     List {
@@ -15,7 +15,7 @@ enum GatewayCommand {
     Call {
         qualified_name: String,
         arguments: Value,
-        reply: Sender<Result<Value, String>>,
+        reply: Sender<Result<Value, McpGatewayError>>,
     },
 }
 
@@ -89,7 +89,11 @@ impl McpGatewayHandle {
         rx.recv().unwrap_or_default()
     }
 
-    pub fn call_tool(&self, qualified_name: String, arguments: Value) -> Result<Value, String> {
+    pub fn call_tool(
+        &self,
+        qualified_name: String,
+        arguments: Value,
+    ) -> Result<Value, McpGatewayError> {
         let (reply, rx) = bounded(1);
         self.sender
             .send(GatewayCommand::Call {
@@ -97,8 +101,7 @@ impl McpGatewayHandle {
                 arguments,
                 reply,
             })
-            .map_err(|_| "external MCP gateway stopped".to_string())?;
-        rx.recv()
-            .map_err(|_| "external MCP gateway closed before responding".to_string())?
+            .map_err(|_| McpGatewayError::Stopped)?;
+        rx.recv().map_err(|_| McpGatewayError::Closed)?
     }
 }
