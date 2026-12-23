@@ -5,6 +5,8 @@ use std::future::Future;
 #[cfg(target_os = "linux")]
 use std::io;
 #[cfg(target_os = "linux")]
+use std::os::unix::fs::OpenOptionsExt;
+#[cfg(target_os = "linux")]
 use std::os::unix::net::UnixStream;
 #[cfg(target_os = "linux")]
 use std::path::Path;
@@ -19,7 +21,7 @@ use vmux_profile::{ServicePaths, SessionEnvironment};
 #[cfg(target_os = "linux")]
 use super::ServicePlatform;
 #[cfg(target_os = "linux")]
-use super::unix::{self, AuthFileLock, RawStdinGuard};
+use super::unix::{AuthFileLock, RawStdinGuard, UnixPath, UnixProcess, UnixRawStdin};
 #[cfg(target_os = "linux")]
 use crate::DaemonBinary;
 #[cfg(target_os = "linux")]
@@ -45,69 +47,69 @@ impl ServicePlatform for Host {
     type ManagedAgent = ManagedAgent;
 
     fn is_socket(path: &Path) -> io::Result<Option<bool>> {
-        unix::is_socket(path)
+        UnixPath(path).is_socket()
     }
 
     fn apply_nonblocking_lock_flags(options: &mut OpenOptions) {
-        unix::apply_nonblocking_lock_flags(options);
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
 
     fn connect_local(path: &Path) -> io::Result<Self::LocalStream> {
-        unix::connect_local(path)
+        UnixPath(path).connect_local()
     }
 
     fn connect_local_timeout(path: &Path, timeout: Duration) -> io::Result<Self::LocalStream> {
-        unix::connect_local_timeout(path, timeout)
+        UnixPath(path).connect_local_timeout(timeout)
     }
 
     fn set_local_read_timeout(
         stream: &Self::LocalStream,
         timeout: Option<Duration>,
     ) -> io::Result<()> {
-        unix::set_local_read_timeout(stream, timeout)
+        stream.set_read_timeout(timeout)
     }
 
     fn set_local_write_timeout(
         stream: &Self::LocalStream,
         timeout: Option<Duration>,
     ) -> io::Result<()> {
-        unix::set_local_write_timeout(stream, timeout)
+        stream.set_write_timeout(timeout)
     }
 
     fn lock_authorization_file(path: &Path) -> io::Result<Self::AuthFileLock> {
-        unix::lock_authorization_file(path)
+        AuthFileLock::new(path)
     }
 
     fn spawn_detached(binary: &Path) -> io::Result<Child> {
-        unix::spawn_detached(binary)
+        UnixPath(binary).spawn_detached()
     }
 
     fn effective_uid() -> u32 {
-        unix::effective_uid()
+        unsafe { libc::geteuid() }
     }
 
     fn process_is_alive(pid: i32) -> bool {
-        unix::process_is_alive(pid)
+        UnixProcess(pid).is_alive()
     }
 
     fn terminate_process(pid: i32) -> io::Result<()> {
-        unix::terminate_process(pid)
+        UnixProcess(pid).terminate()
     }
 
     fn kill_process(pid: i32) -> io::Result<()> {
-        unix::kill_process(pid)
+        UnixProcess(pid).kill()
     }
 
     fn stdin_is_tty() -> bool {
-        unix::stdin_is_tty()
+        unsafe { libc::isatty(libc::STDIN_FILENO) != 0 && libc::isatty(libc::STDOUT_FILENO) != 0 }
     }
 
     fn enter_raw_stdin() -> Result<Self::RawStdinGuard, String> {
-        unix::enter_raw_stdin()
+        RawStdinGuard::new()
     }
 
     fn read_raw_stdin(guard: &Self::RawStdinGuard) -> impl Future<Output = Option<Vec<u8>>> + Send {
-        unix::read_raw_stdin(guard)
+        UnixRawStdin(guard).read()
     }
 
     fn default_managed_agent() -> Self::ManagedAgent {
@@ -152,7 +154,7 @@ impl ServicePlatform for Host {
     fn bootout_legacy_agent(_label: &str) {}
 
     fn exec_service_logs(log_path: &Path, follow: bool) -> io::Result<i32> {
-        unix::exec_service_logs(log_path, follow)
+        UnixPath(log_path).exec_service_logs(follow)
     }
 
     fn cli_before_stop() -> io::Result<()> {
@@ -227,7 +229,7 @@ impl ServicePlatform for Host {
 
     #[cfg(test)]
     fn test_process_alive(pid: u32, identity: &Option<String>) -> bool {
-        if !unix::process_is_alive(pid as i32) {
+        if !UnixProcess(pid as i32).is_alive() {
             return false;
         }
         let stat = test_proc::ProcStat(pid);

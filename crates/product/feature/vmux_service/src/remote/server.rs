@@ -9,7 +9,7 @@ use vmux_ecs::channel::{ChannelDrain, ChannelReceived};
 use vmux_ecs::service::{Executor, Register, Remote, Wake};
 use vmux_ecs::{Revision, TokioTask};
 use vmux_feature::flag::Decision;
-use vmux_transport::service::RemoteDriver;
+use vmux_transport::DeviceId;
 
 use crate::AccountRelayCredential;
 use crate::remote::authorization::RemoteAuthorizations;
@@ -53,8 +53,11 @@ impl Plugin for RemotePlugin {
 struct RemoteLiveness(watch::Sender<bool>);
 
 #[derive(Component, Clone)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-struct RemoteHandler(Arc<dyn RemoteDriver>);
+#[component(immutable)]
+struct DialCredential {
+    device_id: DeviceId,
+    relay_token: Arc<str>,
+}
 
 #[derive(Component, Clone)]
 struct RemoteSessionPublisher(SessionPublisher);
@@ -91,7 +94,7 @@ struct RemoteSession;
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 struct SessionId(usize);
 
-type StartingRemote<'a> = (Entity, &'a mut Remote, &'a Wake);
+type StartingRemote<'a> = (Entity, &'a Remote, &'a Wake);
 type StartingRemoteFilter = (With<RemoteAuthorizations>, Without<RemoteLiveness>);
 
 #[derive(SystemParam)]
@@ -105,9 +108,6 @@ type RemoteRuntimes<'w, 's> = Query<
     (
         Entity,
         &'static AccountRelayCredential,
-        &'static RemoteAuthorizations,
-        &'static RemoteHandler,
-        &'static RemoteSessionPublisher,
         &'static RemoteExposure,
         Option<&'static UnentitledAssertion>,
     ),
@@ -120,7 +120,7 @@ type OwnedDialers<'w, 's> = Query<
         Entity,
         &'static mut TokioTask,
         &'static ChildOf,
-        Option<&'static RemoteState>,
+        Option<&'static DialCredential>,
         Has<Stopping>,
     ),
     With<Dialer>,
@@ -199,11 +199,11 @@ fn retire(
     }
 }
 
-fn start(mut servers: StartingRemotes, mut commands: Commands) {
-    for (entity, mut remote, wake) in &mut servers.values {
-        let Some(remote) = remote.0.take() else {
+fn start(servers: StartingRemotes, mut commands: Commands) {
+    for (entity, remote, wake) in &servers.values {
+        if remote.0.is_none() {
             continue;
-        };
+        }
         let legacy = crate::RemotePaths::current();
         let _ = std::fs::remove_file(legacy.relay_token());
         let requested = RemoteExposure::current();
@@ -224,8 +224,7 @@ fn start(mut servers: StartingRemotes, mut commands: Commands) {
             RemotePhase::Disabled,
             ChildOf(entity),
         ));
-        commands.entity(entity).remove::<Remote>().insert((
-            RemoteHandler(remote),
+        commands.entity(entity).insert((
             RemoteLiveness(liveness),
             RemoteSessionPublisher(sessions),
             session_channels,
@@ -314,7 +313,7 @@ fn dial(
     decision: Query<&Decision<bool>, With<Live>>,
     mut commands: Commands,
 ) {
-    for (entity, credential, authorizations, remote, publisher, exposure, unentitled) in &runtimes {
+    for (entity, credential, exposure, unentitled) in &runtimes {
         if !exposure.0
             || active.iter().any(|owner| owner.parent() == entity)
             || sessions.iter().any(|owner| owner.parent() == entity)
@@ -328,12 +327,9 @@ fn dial(
         if !decision.value {
             continue;
         }
-        let state = RemoteState {
+        let dial_credential = DialCredential {
             device_id: credential.device_id.clone(),
             relay_token: Arc::from(credential.assertion.as_str()),
-            authorizations: authorizations.clone(),
-            remote: remote.0.clone(),
-            sessions: publisher.0.clone(),
         };
         let (liveness, receiver) = watch::channel(true);
         commands.entity(entity).insert(RemoteLiveness(liveness));
@@ -341,32 +337,57 @@ fn dial(
             Name::new("remote dialer"),
             Dialer,
             ChildOf(entity),
-            state,
+            dial_credential,
             DialLiveness(receiver),
             decision.clone(),
         ));
     }
 }
 
+type DispatchRuntimes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Executor,
+        &'static RemoteAuthorizations,
+        &'static Remote,
+        &'static RemoteSessionPublisher,
+        &'static RemoteExposure,
+        Option<&'static AccountRelayCredential>,
+    ),
+>;
+
 fn dispatch(
-    requests: Query<(Entity, &ChildOf, &RemoteState, &DialLiveness), Without<TokioTask>>,
-    runtimes: Query<(&Executor, &RemoteExposure, Option<&AccountRelayCredential>)>,
+    requests: Query<(Entity, &ChildOf, &DialCredential, &DialLiveness), Without<TokioTask>>,
+    runtimes: DispatchRuntimes,
     decision: Query<&Decision<bool>, With<Live>>,
     mut commands: Commands,
 ) {
     let available = decision.single().is_ok_and(|decision| decision.value);
     for (entity, owner, state, liveness) in &requests {
-        let Ok((executor, exposure, credential)) = runtimes.get(owner.parent()) else {
+        let Ok((executor, authorizations, remote, publisher, exposure, credential)) =
+            runtimes.get(owner.parent())
+        else {
             continue;
         };
         let stale_credential = credential.is_none_or(|current| {
             state.device_id != current.device_id || state.relay_token.as_ref() != current.assertion
         });
+        let Some(remote) = remote.0.as_ref() else {
+            commands.entity(entity).despawn();
+            continue;
+        };
         if !available || !exposure.0 || stale_credential {
             commands.entity(entity).despawn();
             continue;
         }
-        let dial_state = state.clone();
+        let dial_state = RemoteState {
+            device_id: state.device_id.clone(),
+            relay_token: Arc::clone(&state.relay_token),
+            authorizations: authorizations.clone(),
+            remote: Arc::clone(remote),
+            sessions: publisher.0.clone(),
+        };
         let dial_liveness = liveness.0.clone();
         let task = executor.0.spawn(async move {
             let sessions = dial_state.sessions.clone();

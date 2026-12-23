@@ -1,6 +1,5 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use tracing::warn;
 use vmux_api::JsonSchema;
 use vmux_api::json::JsonValue;
 use vmux_api::protocol::AgentCommandTool;
@@ -9,7 +8,7 @@ use vmux_feature::manifest;
 use vmux_i18n::Locale;
 
 use super::definition::{
-    CommandDefinition, CommandInvocation, CommandMcp, CommandMessage, CommandShortcut,
+    CommandDefinition, CommandInvocation, CommandMcp, CommandMessageBinding, CommandShortcut,
     CommandToolbar,
 };
 use super::shortcut::{Binding, KeyCombo, Shortcut, When};
@@ -102,11 +101,11 @@ impl CommandDefinition {
         self
     }
 
-    pub fn message<T>(self) -> (Self, CommandMessage)
+    pub fn message<T>(self) -> (Self, CommandMessageBinding<T>)
     where
         T: Message + for<'a> TryFrom<&'a CommandInvocation>,
     {
-        (self, CommandMessage::of::<T>())
+        (self, CommandMessageBinding::new())
     }
 
     pub fn mcp(mut self, definition: CommandMcp) -> Self {
@@ -284,21 +283,6 @@ impl From<&CommandDefinition> for Vec<Binding> {
             }
         }
         bindings
-    }
-}
-
-impl CommandMessage {
-    pub(super) fn of<T>() -> Self
-    where
-        T: Message + for<'a> TryFrom<&'a CommandInvocation>,
-    {
-        Self(|invocation, commands| {
-            let Ok(message) = T::try_from(invocation) else {
-                warn!(command = %invocation.id, "command message rejected its registered definition");
-                return;
-            };
-            commands.write_message(message);
-        })
     }
 }
 

@@ -34,58 +34,53 @@ impl WindowCandidate {
     }
 }
 
-#[allow(unknown_lints, vmux_ecs_ownership)]
-pub(super) struct PageCandidate {
+#[derive(Clone, Copy)]
+pub(super) struct PageCandidate<'a> {
     pub(super) entity: Entity,
     pub(super) id: i32,
     pub(super) host_window: Option<Entity>,
     pub(super) activated_at: i64,
-    pub(super) url: String,
-    pub(super) title: String,
-    pub(super) status: String,
+    pub(super) url: &'a str,
+    pub(super) title: &'a str,
+    pub(super) status: &'static str,
 }
 
-#[allow(unknown_lints, vmux_ecs_ownership)]
+#[derive(Clone, Copy)]
 pub(super) struct ProjectedTab {
     pub(super) entity: Entity,
+    pub(super) window_id: i32,
+    pub(super) tab_id: i32,
     pub(super) activated_at: i64,
-    pub(super) tab: ExtensionTabSnapshot,
 }
 
-impl From<(PageCandidate, i32, u32)> for ProjectedTab {
-    fn from((page, window_id, index): (PageCandidate, i32, u32)) -> Self {
-        Self {
-            entity: page.entity,
-            activated_at: page.activated_at,
-            tab: ExtensionTabSnapshot {
-                id: page.id,
-                window_id,
-                index,
-                active: false,
-                highlighted: false,
-                pinned: false,
-                url: page.url,
-                title: page.title,
-                status: page.status,
-            },
-        }
-    }
-}
-
-impl PageCandidate {
+impl PageCandidate<'_> {
     pub(super) fn visible_url(url: &str) -> bool {
         url.starts_with("http://")
             || url.starts_with("https://")
             || url.starts_with("chrome-extension://")
     }
 
-    pub(super) fn title(
-        metadata: &PageMetadata,
-        identity: Option<&vmux_ecs::PageIdentity>,
-    ) -> String {
+    pub(super) fn title<'a>(
+        metadata: &'a PageMetadata,
+        identity: Option<&'a vmux_ecs::PageIdentity>,
+    ) -> &'a str {
         match identity.and_then(|identity| identity.title.as_deref()) {
-            Some(title) if !title.is_empty() => title.to_string(),
-            _ => metadata.title.clone(),
+            Some(title) if !title.is_empty() => title,
+            _ => metadata.title.as_str(),
+        }
+    }
+
+    pub(super) fn snapshot(self, window_id: i32, index: u32) -> ExtensionTabSnapshot {
+        ExtensionTabSnapshot {
+            id: self.id,
+            window_id,
+            index,
+            active: false,
+            highlighted: false,
+            pinned: false,
+            url: self.url.to_string(),
+            title: self.title.to_string(),
+            status: self.status.to_string(),
         }
     }
 }
@@ -94,25 +89,26 @@ impl ProjectedTab {
     pub(super) fn select_active(
         previous: &ExtensionModel,
         focused_stack: Option<Entity>,
-        projected: &mut [Self],
+        projected: &[Self],
+        tabs: &mut [ExtensionTabSnapshot],
     ) {
         let mut selected = HashMap::<i32, i32>::new();
         if let Some(focused) = focused_stack
             && let Some(item) = projected.iter().find(|item| item.entity == focused)
         {
-            selected.insert(item.tab.window_id, item.tab.id);
+            selected.insert(item.window_id, item.tab_id);
         }
         for previous_tab in previous.tabs.iter().filter(|tab| tab.active) {
             if selected.contains_key(&previous_tab.window_id) {
                 continue;
             }
-            if projected.iter().any(|item| item.tab.id == previous_tab.id) {
+            if projected.iter().any(|item| item.tab_id == previous_tab.id) {
                 selected.insert(previous_tab.window_id, previous_tab.id);
             }
         }
         let window_ids = projected
             .iter()
-            .map(|item| item.tab.window_id)
+            .map(|item| item.window_id)
             .collect::<HashSet<_>>();
         for window_id in window_ids {
             if selected.contains_key(&window_id) {
@@ -120,15 +116,15 @@ impl ProjectedTab {
             }
             if let Some(item) = projected
                 .iter()
-                .filter(|item| item.tab.window_id == window_id)
+                .filter(|item| item.window_id == window_id)
                 .max_by_key(|item| item.activated_at)
             {
-                selected.insert(window_id, item.tab.id);
+                selected.insert(window_id, item.tab_id);
             }
         }
-        for item in projected {
-            item.tab.active = selected.get(&item.tab.window_id) == Some(&item.tab.id);
-            item.tab.highlighted = item.tab.active;
+        for tab in tabs {
+            tab.active = selected.get(&tab.window_id) == Some(&tab.id);
+            tab.highlighted = tab.active;
         }
     }
 }

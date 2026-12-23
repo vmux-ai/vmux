@@ -115,8 +115,7 @@ struct JobRunning<J: Job> {
 #[component(immutable)]
 struct CapturedJob<J: Job> {
     input: J,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    owner: JobOwner<J>,
+    owner: Option<Entity>,
 }
 
 #[derive(Component)]
@@ -281,7 +280,7 @@ fn accept<J: Job>(requests: PendingJobs<J>, mut commands: Commands) {
                 OperationTarget::new(entity),
                 CapturedJob {
                     input: request.0.clone(),
-                    owner: JobOwner::of(parent),
+                    owner: parent.map(ChildOf::parent),
                 },
                 JobCapture,
             ))
@@ -311,7 +310,7 @@ fn submit<J: Job>(
             Ok((state, ticket, parent)) => {
                 matches!(state, OperationState::Pending | OperationState::Running)
                     && ticket.task == native
-                    && captured.owner.accepts(parent)
+                    && parent.map(ChildOf::parent) == captured.owner
             }
             Err(_) => false,
         };
@@ -362,7 +361,7 @@ fn collect<J: Job>(
                 Ok((state, ticket, parent)) => {
                     matches!(state, OperationState::Pending | OperationState::Running)
                         && ticket.task == native
-                        && captured.owner.accepts(parent)
+                        && parent.map(ChildOf::parent) == captured.owner
                 }
                 Err(_) => false,
             },

@@ -34,7 +34,7 @@ impl ConformancePlatform for Host {
     fn secure_directory(path: &Path) -> Result<(), String> {
         #[cfg(unix)]
         {
-            unix::secure_directory(path)
+            unix::UnixPath(path).secure_directory()
         }
         #[cfg(not(unix))]
         {
@@ -46,7 +46,7 @@ impl ConformancePlatform for Host {
     fn secure_file(path: &Path) -> Result<(), String> {
         #[cfg(unix)]
         {
-            unix::secure_file(path)
+            unix::UnixPath(path).secure_file()
         }
         #[cfg(not(unix))]
         {
@@ -62,7 +62,7 @@ impl ConformancePlatform for Host {
     fn terminate_process(pid: i32) -> Result<(), String> {
         #[cfg(unix)]
         {
-            unix::signal_process(pid, libc::SIGTERM)
+            unix::UnixProcess(pid).signal(libc::SIGTERM)
         }
         #[cfg(not(unix))]
         {
@@ -74,7 +74,7 @@ impl ConformancePlatform for Host {
     fn kill_process(pid: i32) -> Result<(), String> {
         #[cfg(unix)]
         {
-            unix::signal_process(pid, libc::SIGKILL)
+            unix::UnixProcess(pid).signal(libc::SIGKILL)
         }
         #[cfg(not(unix))]
         {
@@ -86,7 +86,7 @@ impl ConformancePlatform for Host {
     fn process_exists(pid: i32) -> bool {
         #[cfg(unix)]
         {
-            unix::process_exists(pid)
+            unix::UnixProcess(pid).exists()
         }
         #[cfg(not(unix))]
         {

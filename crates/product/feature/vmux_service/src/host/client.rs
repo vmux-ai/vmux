@@ -3,6 +3,7 @@ use crate::{DaemonBinary, DaemonIdentity, ServicePaths};
 use bevy_ecs::prelude::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::Waker;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_profile::driver::service::ServiceRuntimeFiles;
 use vmux_transport::service::{ServiceCodec, ServiceConnection};
@@ -73,7 +74,7 @@ pub(super) struct ServiceHandle {
     _runtime: vmux_ecs::TokioRuntime,
 }
 
-pub(super) type ServiceWake = Arc<dyn Fn() + Send + Sync + 'static>;
+pub(super) type ServiceWake = Waker;
 
 #[derive(Clone)]
 struct ServiceNotifier {
@@ -134,7 +135,7 @@ impl ServiceNotifier {
         if let Some(wake) = &self.wake
             && !self.pending.swap(true, Ordering::AcqRel)
         {
-            wake();
+            wake.wake_by_ref();
         }
     }
 }
@@ -329,14 +330,23 @@ mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
 
+    struct CountingWake(AtomicUsize);
+
+    impl std::task::Wake for CountingWake {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
     #[test]
     fn forwarding_burst_wakes_consumer_once_until_drain() {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let wakes = Arc::new(AtomicUsize::new(0));
-        let wakes_for_callback = Arc::clone(&wakes);
-        let wake: ServiceWake = Arc::new(move || {
-            wakes_for_callback.fetch_add(1, Ordering::Relaxed);
-        });
+        let wakes = Arc::new(CountingWake(AtomicUsize::new(0)));
+        let wake = Waker::from(Arc::clone(&wakes));
         let notifier = ServiceNotifier::new(Some(wake));
 
         notifier
@@ -364,7 +374,7 @@ mod tests {
             rx.try_recv(),
             Ok(ServiceMessage::ProcessList { processes }) if processes.is_empty()
         ));
-        assert_eq!(wakes.load(Ordering::Relaxed), 1);
+        assert_eq!(wakes.0.load(Ordering::Relaxed), 1);
 
         assert!(!notifier.drained());
         notifier
@@ -376,7 +386,7 @@ mod tests {
             )
             .expect("message should forward");
 
-        assert_eq!(wakes.load(Ordering::Relaxed), 2);
+        assert_eq!(wakes.0.load(Ordering::Relaxed), 2);
     }
 
     #[test]

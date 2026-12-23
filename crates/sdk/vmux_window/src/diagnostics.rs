@@ -1,11 +1,12 @@
+use std::io;
 use std::path::PathBuf;
+use std::sync::Once;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::Resource;
+use tracing_subscriber::Layer;
 use vmux_profile::ServicePaths;
-use vmux_profile::driver::logging::RollingLog;
-
-pub use crate::platform::{file_log_layer, install_panic_hook, stderr_log_layer};
+use vmux_profile::driver::logging::{PanicHook as ProfilePanicHook, RollingLog};
 
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]
 pub struct DiagnosticsConfig {
@@ -63,8 +64,25 @@ impl From<&DiagnosticsConfig> for bevy_log::LogPlugin {
     fn from(config: &DiagnosticsConfig) -> Self {
         Self {
             filter: config.log_filter.clone(),
-            custom_layer: file_log_layer,
-            fmt_layer: stderr_log_layer,
+            custom_layer: |app: &mut App| {
+                let config = app
+                    .world()
+                    .get_resource::<DiagnosticsConfig>()
+                    .cloned()
+                    .unwrap_or_default();
+                let writer = RollingLog::from(&config).non_blocking_writer()?;
+                Some(
+                    tracing_subscriber::fmt::layer()
+                        .with_writer(writer)
+                        .with_ansi(false)
+                        .boxed(),
+                )
+            },
+            fmt_layer: |_app: &mut App| {
+                let (writer, guard) = tracing_appender::non_blocking(io::stderr());
+                Box::leak(Box::new(guard));
+                Some(tracing_subscriber::fmt::layer().with_writer(writer).boxed())
+            },
             ..Self::default()
         }
     }
@@ -79,13 +97,18 @@ impl DiagnosticsPlugin {
     pub fn new(config: DiagnosticsConfig) -> Self {
         Self { config }
     }
+
+    pub fn install_panic_hook() {
+        static INSTALLED: Once = Once::new();
+        INSTALLED.call_once(ProfilePanicHook::install_for_service);
+    }
 }
 
 impl Plugin for DiagnosticsPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(self.config.clone());
         if self.config.install_panic_hook {
-            install_panic_hook();
+            Self::install_panic_hook();
         }
         if self.config.install_log_plugin {
             app.add_plugins(bevy_log::LogPlugin::from(&self.config));

@@ -1,7 +1,10 @@
 use std::collections::HashSet;
+use std::marker::PhantomData;
 
 use bevy_app::prelude::*;
+use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
+use bevy_ecs::world::DeferredWorld;
 use tracing::warn;
 use vmux_api::JsonSchema;
 use vmux_ecs::{DomainSet, JsonArguments, PipelinePlugin};
@@ -114,18 +117,55 @@ pub struct CommandInvocation {
     pub arguments: JsonArguments,
 }
 
-#[derive(Component, Clone, Copy)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-pub struct CommandMessage(pub(super) fn(&CommandInvocation, &mut Commands));
+#[derive(Component, Clone, Copy, Default)]
+pub struct CommandMessage;
+
+#[derive(Component)]
+#[require(CommandMessage)]
+#[component(on_add = attach_message::<T>)]
+pub struct CommandMessageBinding<T: Message + for<'a> TryFrom<&'a CommandInvocation>>(
+    PhantomData<fn() -> T>,
+);
+
+impl<T: Message + for<'a> TryFrom<&'a CommandInvocation>> CommandMessageBinding<T> {
+    pub fn new() -> Self {
+        Self(PhantomData)
+    }
+}
+
+impl<T: Message + for<'a> TryFrom<&'a CommandInvocation>> Default for CommandMessageBinding<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn attach_message<T>(mut world: DeferredWorld, context: HookContext)
+where
+    T: Message + for<'a> TryFrom<&'a CommandInvocation>,
+{
+    let entity = context.entity;
+    world.commands().entity(entity).observe(forward::<T>);
+}
+
+fn forward<T>(trigger: On<CommandDispatch>, mut commands: Commands)
+where
+    T: Message + for<'a> TryFrom<&'a CommandInvocation>,
+{
+    let invocation = &trigger.event().invocation;
+    let Ok(message) = T::try_from(invocation) else {
+        warn!(command = %invocation.id, "command message rejected its registered definition");
+        return;
+    };
+    commands.write_message(message);
+}
 
 pub trait CommandBinding: Bundle + Sized {
     fn for_command(id: &str) -> Option<Self>;
 }
 
-#[derive(Component, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct CommandBindingRegistration {
     declaration: vmux_feature::CommandBindingRegistration,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     attach: fn(Entity, &CommandDefinition, &mut Commands),
 }
 
@@ -146,13 +186,11 @@ impl CommandBindingRegistration {
 
 inventory::collect!(CommandBindingRegistration);
 
-#[derive(Component, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct CommandMessageRegistration {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     owner: fn() -> FeatureId,
     ids: Option<&'static [&'static str]>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    message: fn(&CommandDefinition) -> Option<CommandMessage>,
+    attach: fn(Entity, &CommandDefinition, &mut Commands),
 }
 
 impl CommandMessageRegistration {
@@ -163,7 +201,14 @@ impl CommandMessageRegistration {
         Self {
             owner: FeatureId::of::<M>,
             ids: None,
-            message: Self::message::<T>,
+            attach: |entity, definition, commands| {
+                let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &definition.id);
+                if T::try_from(&invocation).is_ok() {
+                    commands
+                        .entity(entity)
+                        .insert(CommandMessageBinding::<T>::new());
+                }
+            },
         }
     }
 
@@ -174,19 +219,12 @@ impl CommandMessageRegistration {
         Self {
             owner: FeatureId::of::<M>,
             ids: Some(ids),
-            message: |_| Some(CommandMessage::of::<T>()),
+            attach: |entity, _, commands| {
+                commands
+                    .entity(entity)
+                    .insert(CommandMessageBinding::<T>::new());
+            },
         }
-    }
-
-    fn message<T>(definition: &CommandDefinition) -> Option<CommandMessage>
-    where
-        T: Message + for<'a> TryFrom<&'a CommandInvocation>,
-    {
-        let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &definition.id);
-        if T::try_from(&invocation).is_err() {
-            return None;
-        }
-        Some(CommandMessage::of::<T>())
     }
 }
 
@@ -195,14 +233,13 @@ inventory::collect!(CommandMessageRegistration);
 fn bind(
     definitions: Query<(Entity, &CommandDefinition, &ChildOf)>,
     owners: Query<&FeatureId>,
-    bindings: Query<&CommandBindingRegistration>,
     mut commands: Commands,
 ) {
     for (entity, definition, parent) in &definitions {
         let Ok(owner) = owners.get(parent.parent()) else {
             continue;
         };
-        for binding in &bindings {
+        for binding in inventory::iter::<CommandBindingRegistration> {
             if binding.declaration.owner() == *owner {
                 (binding.attach)(entity, definition, &mut commands);
             }
@@ -213,14 +250,13 @@ fn bind(
 fn bind_message(
     definitions: Query<(Entity, &CommandDefinition, &ChildOf)>,
     owners: Query<&FeatureId>,
-    registrations: Query<&CommandMessageRegistration>,
     mut commands: Commands,
 ) {
     for (entity, definition, parent) in &definitions {
         let Ok(owner) = owners.get(parent.parent()) else {
             continue;
         };
-        for registration in &registrations {
+        for registration in inventory::iter::<CommandMessageRegistration> {
             if (registration.owner)() != *owner {
                 continue;
             }
@@ -229,9 +265,7 @@ fn bind_message(
             {
                 continue;
             }
-            if let Some(message) = (registration.message)(definition) {
-                commands.entity(entity).insert(message);
-            }
+            (registration.attach)(entity, definition, &mut commands);
         }
     }
 }
@@ -256,12 +290,6 @@ fn spawn(mut commands: Commands) {
 }
 
 fn register(manifests: Query<(Entity, &FeatureManifest)>, mut commands: Commands) {
-    for binding in inventory::iter::<CommandBindingRegistration> {
-        commands.spawn(*binding);
-    }
-    for message in inventory::iter::<CommandMessageRegistration> {
-        commands.spawn(*message);
-    }
     for (owner, manifest) in &manifests {
         for command in &manifest.commands {
             commands.spawn((CommandDefinition::from(command.clone()), ChildOf(owner)));
@@ -304,11 +332,11 @@ pub struct CommandDispatch {
 
 fn dispatch(
     mut invocations: MessageReader<CommandInvocation>,
-    definitions: Query<(Entity, &CommandDefinition, Option<&CommandMessage>)>,
+    definitions: Query<(Entity, &CommandDefinition)>,
     mut commands: Commands,
 ) {
     for invocation in invocations.read() {
-        let Some((command, definition, message)) = definitions.iter().find(|(_, definition, _)| {
+        let Some((command, definition)) = definitions.iter().find(|(_, definition)| {
             definition.id == invocation.id
                 || definition
                     .aliases
@@ -324,9 +352,6 @@ fn dispatch(
         {
             warn!(command = %definition.id, %error, "invalid command arguments");
             continue;
-        }
-        if let Some(message) = message {
-            (message.0)(&invocation, &mut commands);
         }
         commands.trigger(CommandDispatch {
             command,

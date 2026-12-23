@@ -2,6 +2,7 @@ use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::future::Future;
 use std::io;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
@@ -12,7 +13,7 @@ use vmux_transport::DeviceId;
 
 use super::ServicePlatform;
 use super::sm_app_service::AppService;
-use super::unix::{self, AuthFileLock, RawStdinGuard};
+use super::unix::{AuthFileLock, RawStdinGuard, UnixPath, UnixProcess, UnixRawStdin};
 use crate::bundle::{AppBundle, EMBEDDED_AGENT_PLIST};
 use crate::cleanup::LegacyRegistrations;
 use crate::pairing::PreparedPairing;
@@ -27,112 +28,114 @@ pub(crate) struct Host;
 
 pub(crate) struct ManagedAgent(Option<LaunchAgent>);
 
-#[allow(unknown_lints, vmux_ecs_free_fn)]
-fn real_uid() -> u32 {
-    unsafe { libc::getuid() }
-}
+#[derive(Clone, Copy)]
+struct LaunchctlArgs<'a>(&'a [&'a OsStr]);
 
-#[allow(unknown_lints, vmux_ecs_free_fn)]
-fn run_launchctl(args: &[&OsStr]) -> io::Result<ExitStatus> {
-    Command::new("launchctl").args(args).status()
-}
-
-#[allow(unknown_lints, vmux_ecs_free_fn)]
-pub(crate) fn launchd_install(agent: &LaunchAgent, binary_path: &Path) -> io::Result<PathBuf> {
-    let plist = agent.plist_path()?;
-    fs::create_dir_all(ServicePaths::dir())?;
-    fs::create_dir_all(ServicePaths::log_dir())?;
-    let log = ServicePaths::current().log();
-    launchd_reconcile_plist(agent, &plist, binary_path, &log)?;
-    launchd_bootstrap(&plist)?;
-    Ok(plist)
-}
-
-#[allow(unknown_lints, vmux_ecs_free_fn)]
-pub(crate) fn launchd_uninstall(agent: &LaunchAgent) -> io::Result<()> {
-    let plist = agent.plist_path()?;
-    if plist.exists() {
-        let _ = launchd_bootout(agent);
-        ServiceFsIo::remove_file(&plist)?;
+impl LaunchctlArgs<'_> {
+    fn run(self) -> io::Result<ExitStatus> {
+        Command::new("launchctl").args(self.0).status()
     }
-    Ok(())
 }
 
-#[allow(unknown_lints, vmux_ecs_free_fn)]
-pub(crate) fn launchd_bootout(agent: &LaunchAgent) -> io::Result<()> {
-    let target = format!("gui/{}/{}", real_uid(), agent.label());
-    let status = run_launchctl(&[OsStr::new("bootout"), OsStr::new(&target)])?;
-    if !status.success() {
-        tracing::warn!(code = ?status.code(), "launchctl bootout exited nonzero");
+#[derive(Clone, Copy)]
+struct LaunchdPlist<'a>(&'a Path);
+
+impl LaunchdPlist<'_> {
+    fn bootstrap(self) -> io::Result<()> {
+        let domain = format!("gui/{}", unsafe { libc::getuid() });
+        let status = LaunchctlArgs(&[
+            OsStr::new("bootstrap"),
+            OsStr::new(&domain),
+            self.0.as_os_str(),
+        ])
+        .run()?;
+        if !status.success() {
+            tracing::warn!(code = ?status.code(), "launchctl bootstrap exited nonzero");
+        }
+        Ok(())
     }
-    Ok(())
 }
 
-#[allow(unknown_lints, vmux_ecs_free_fn)]
-pub(crate) fn launchd_ensure_running(agent: &LaunchAgent, binary_path: &Path) -> io::Result<()> {
-    fs::create_dir_all(ServicePaths::dir())?;
-    fs::create_dir_all(ServicePaths::log_dir())?;
-    let plist = agent.plist_path()?;
-    let log = ServicePaths::current().log();
-    let rewrote = launchd_reconcile_plist(agent, &plist, binary_path, &log)?;
-    if rewrote {
-        let _ = launchd_bootout(agent);
-    }
-    launchd_bootstrap(&plist)?;
-    launchd_kickstart(agent)
-}
+#[derive(Clone, Copy)]
+pub(crate) struct LaunchdAgent<'a>(pub(crate) &'a LaunchAgent);
 
-#[allow(unknown_lints, vmux_ecs_free_fn)]
-pub(crate) fn launchd_kickstart(agent: &LaunchAgent) -> io::Result<()> {
-    let uid = real_uid();
-    let label = agent.label();
-    let target = format!("gui/{uid}/{label}");
-    let status = run_launchctl(&[
-        OsStr::new("kickstart"),
-        OsStr::new("-k"),
-        OsStr::new(&target),
-    ])?;
-    if !status.success() {
-        tracing::warn!(code = ?status.code(), "launchctl kickstart exited nonzero");
+impl LaunchdAgent<'_> {
+    pub(crate) fn install(self, binary_path: &Path) -> io::Result<PathBuf> {
+        let plist = self.0.plist_path()?;
+        fs::create_dir_all(ServicePaths::dir())?;
+        fs::create_dir_all(ServicePaths::log_dir())?;
+        let log = ServicePaths::current().log();
+        self.reconcile_plist(&plist, binary_path, &log)?;
+        LaunchdPlist(&plist).bootstrap()?;
+        Ok(plist)
     }
-    Ok(())
-}
 
-#[allow(unknown_lints, vmux_ecs_free_fn)]
-pub(crate) fn launchd_reconcile_plist(
-    agent: &LaunchAgent,
-    plist: &Path,
-    binary_path: &Path,
-    log_path: &Path,
-) -> io::Result<bool> {
-    let desired = agent.plist_xml(binary_path, log_path);
-    let current = match ServiceFsIo::read_to_string(plist) {
-        Ok(s) => Some(s),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
-    };
-    if current.as_deref() == Some(desired.as_str()) {
-        return Ok(false);
+    pub(crate) fn uninstall(self) -> io::Result<()> {
+        let plist = self.0.plist_path()?;
+        if plist.exists() {
+            let _ = self.bootout();
+            ServiceFsIo::remove_file(&plist)?;
+        }
+        Ok(())
     }
-    if let Some(parent) = plist.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    ServiceFsIo::write(plist, desired)?;
-    Ok(true)
-}
 
-#[allow(unknown_lints, vmux_ecs_free_fn)]
-fn launchd_bootstrap(plist: &Path) -> io::Result<()> {
-    let domain = format!("gui/{}", real_uid());
-    let status = run_launchctl(&[
-        OsStr::new("bootstrap"),
-        OsStr::new(&domain),
-        plist.as_os_str(),
-    ])?;
-    if !status.success() {
-        tracing::warn!(code = ?status.code(), "launchctl bootstrap exited nonzero");
+    pub(crate) fn bootout(self) -> io::Result<()> {
+        let target = format!("gui/{}/{}", unsafe { libc::getuid() }, self.0.label());
+        let status = LaunchctlArgs(&[OsStr::new("bootout"), OsStr::new(&target)]).run()?;
+        if !status.success() {
+            tracing::warn!(code = ?status.code(), "launchctl bootout exited nonzero");
+        }
+        Ok(())
     }
-    Ok(())
+
+    pub(crate) fn ensure_running(self, binary_path: &Path) -> io::Result<()> {
+        fs::create_dir_all(ServicePaths::dir())?;
+        fs::create_dir_all(ServicePaths::log_dir())?;
+        let plist = self.0.plist_path()?;
+        let log = ServicePaths::current().log();
+        let rewrote = self.reconcile_plist(&plist, binary_path, &log)?;
+        if rewrote {
+            let _ = self.bootout();
+        }
+        LaunchdPlist(&plist).bootstrap()?;
+        self.kickstart()
+    }
+
+    pub(crate) fn kickstart(self) -> io::Result<()> {
+        let target = format!("gui/{}/{}", unsafe { libc::getuid() }, self.0.label());
+        let status = LaunchctlArgs(&[
+            OsStr::new("kickstart"),
+            OsStr::new("-k"),
+            OsStr::new(&target),
+        ])
+        .run()?;
+        if !status.success() {
+            tracing::warn!(code = ?status.code(), "launchctl kickstart exited nonzero");
+        }
+        Ok(())
+    }
+
+    pub(crate) fn reconcile_plist(
+        self,
+        plist: &Path,
+        binary_path: &Path,
+        log_path: &Path,
+    ) -> io::Result<bool> {
+        let desired = self.0.plist_xml(binary_path, log_path);
+        let current = match ServiceFsIo::read_to_string(plist) {
+            Ok(s) => Some(s),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        };
+        if current.as_deref() == Some(desired.as_str()) {
+            return Ok(false);
+        }
+        if let Some(parent) = plist.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        ServiceFsIo::write(plist, desired)?;
+        Ok(true)
+    }
 }
 
 impl ServicePlatform for Host {
@@ -142,69 +145,69 @@ impl ServicePlatform for Host {
     type ManagedAgent = ManagedAgent;
 
     fn is_socket(path: &Path) -> io::Result<Option<bool>> {
-        unix::is_socket(path)
+        UnixPath(path).is_socket()
     }
 
     fn apply_nonblocking_lock_flags(options: &mut OpenOptions) {
-        unix::apply_nonblocking_lock_flags(options);
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
 
     fn connect_local(path: &Path) -> io::Result<Self::LocalStream> {
-        unix::connect_local(path)
+        UnixPath(path).connect_local()
     }
 
     fn connect_local_timeout(path: &Path, timeout: Duration) -> io::Result<Self::LocalStream> {
-        unix::connect_local_timeout(path, timeout)
+        UnixPath(path).connect_local_timeout(timeout)
     }
 
     fn set_local_read_timeout(
         stream: &Self::LocalStream,
         timeout: Option<Duration>,
     ) -> io::Result<()> {
-        unix::set_local_read_timeout(stream, timeout)
+        stream.set_read_timeout(timeout)
     }
 
     fn set_local_write_timeout(
         stream: &Self::LocalStream,
         timeout: Option<Duration>,
     ) -> io::Result<()> {
-        unix::set_local_write_timeout(stream, timeout)
+        stream.set_write_timeout(timeout)
     }
 
     fn lock_authorization_file(path: &Path) -> io::Result<Self::AuthFileLock> {
-        unix::lock_authorization_file(path)
+        AuthFileLock::new(path)
     }
 
     fn spawn_detached(binary: &Path) -> io::Result<Child> {
-        unix::spawn_detached(binary)
+        UnixPath(binary).spawn_detached()
     }
 
     fn effective_uid() -> u32 {
-        unix::effective_uid()
+        unsafe { libc::geteuid() }
     }
 
     fn process_is_alive(pid: i32) -> bool {
-        unix::process_is_alive(pid)
+        UnixProcess(pid).is_alive()
     }
 
     fn terminate_process(pid: i32) -> io::Result<()> {
-        unix::terminate_process(pid)
+        UnixProcess(pid).terminate()
     }
 
     fn kill_process(pid: i32) -> io::Result<()> {
-        unix::kill_process(pid)
+        UnixProcess(pid).kill()
     }
 
     fn stdin_is_tty() -> bool {
-        unix::stdin_is_tty()
+        unsafe { libc::isatty(libc::STDIN_FILENO) != 0 && libc::isatty(libc::STDOUT_FILENO) != 0 }
     }
 
     fn enter_raw_stdin() -> Result<Self::RawStdinGuard, String> {
-        unix::enter_raw_stdin()
+        RawStdinGuard::new()
     }
 
     fn read_raw_stdin(guard: &Self::RawStdinGuard) -> impl Future<Output = Option<Vec<u8>>> + Send {
-        unix::read_raw_stdin(guard)
+        UnixRawStdin(guard).read()
     }
 
     fn default_managed_agent() -> Self::ManagedAgent {
@@ -226,7 +229,7 @@ impl ServicePlatform for Host {
         let Some(agent) = &agent.0 else {
             return Ok(false);
         };
-        launchd_bootout(agent)?;
+        LaunchdAgent(agent).bootout()?;
         Ok(true)
     }
 
@@ -272,14 +275,15 @@ impl ServicePlatform for Host {
                     .register()
                     .map_err(RegistrationError::from),
                 RegistrationStep::KickstartEmbeddedAgent => {
-                    launchd_kickstart(&LaunchAgent::for_profile("release"))
+                    LaunchdAgent(&LaunchAgent::for_profile("release"))
+                        .kickstart()
                         .map_err(RegistrationError::from)
                 }
-                RegistrationStep::EnsureLaunchAgent => launchd_ensure_running(
-                    &LaunchAgent::for_profile(ServicePaths::build_profile()),
-                    &binary.0,
-                )
-                .map_err(RegistrationError::from),
+                RegistrationStep::EnsureLaunchAgent => {
+                    LaunchdAgent(&LaunchAgent::for_profile(ServicePaths::build_profile()))
+                        .ensure_running(&binary.0)
+                        .map_err(RegistrationError::from)
+                }
             };
             step_result?;
         }
@@ -287,20 +291,19 @@ impl ServicePlatform for Host {
     }
 
     fn bootout_legacy_agent(label: &str) {
-        let uid = real_uid();
-        let target = format!("gui/{uid}/{label}");
-        let _ = run_launchctl(&[OsStr::new("bootout"), OsStr::new(&target)]);
+        let target = format!("gui/{}/{label}", unsafe { libc::getuid() });
+        let _ = LaunchctlArgs(&[OsStr::new("bootout"), OsStr::new(&target)]).run();
     }
 
     fn exec_service_logs(log_path: &Path, follow: bool) -> io::Result<i32> {
-        unix::exec_service_logs(log_path, follow)
+        UnixPath(log_path).exec_service_logs(follow)
     }
 
     fn cli_before_stop() -> io::Result<()> {
         let detached = ServicePaths::build_profile() != "release"
             || SessionEnvironment::requires_inherited_service_environment();
         if !detached {
-            launchd_bootout(&LaunchAgent::current())?;
+            LaunchdAgent(&LaunchAgent::current()).bootout()?;
         }
         Ok(())
     }
@@ -318,7 +321,7 @@ impl ServicePlatform for Host {
         if detached {
             vmux_job::process::Reaper::start(Self::spawn_detached(&binary.0)?)?;
         } else {
-            launchd_ensure_running(&LaunchAgent::current(), &binary.0)?;
+            LaunchdAgent(&LaunchAgent::current()).ensure_running(&binary.0)?;
         }
         wait_live()?;
         Ok(0)
@@ -335,14 +338,14 @@ impl ServicePlatform for Host {
 
     fn cli_install_service() -> io::Result<i32> {
         let binary = DaemonBinary::current()?;
-        let plist = launchd_install(&LaunchAgent::current(), &binary.0)?;
+        let plist = LaunchdAgent(&LaunchAgent::current()).install(&binary.0)?;
         println!("installed: {}", plist.display());
         Ok(0)
     }
 
     fn cli_uninstall_service() -> io::Result<i32> {
         let agent = LaunchAgent::current();
-        launchd_uninstall(&agent)?;
+        LaunchdAgent(&agent).uninstall()?;
         let plist = agent.plist_path()?;
         println!("uninstalled: {}", plist.display());
         Ok(0)
@@ -352,7 +355,7 @@ impl ServicePlatform for Host {
         let agent = LaunchAgent::current();
         if reset {
             let remote = RemotePaths::current();
-            let _ = launchd_bootout(&agent);
+            let _ = LaunchdAgent(&agent).bootout();
             let _ = fs::remove_file(remote.relay_token());
             let _ = RemoteAuthorizationStoreIo(&RemoteAuthorizationStore::current()).reset();
             let _ = fs::remove_file(remote.relay_device());
@@ -361,7 +364,7 @@ impl ServicePlatform for Host {
         }
         let prepared =
             PreparedPairing::prepare(&RemoteAuthorizationStore::current(), Duration::from_secs(5))?;
-        launchd_ensure_running(&agent, &DaemonBinary::current()?.0)?;
+        LaunchdAgent(&agent).ensure_running(&DaemonBinary::current()?.0)?;
         RemoteExposureIo::set_enabled(true)?;
         let pairing_url = prepared.relay.wait_for_pairing(
             "",
@@ -400,7 +403,7 @@ impl ServicePlatform for Host {
 
     #[cfg(test)]
     fn test_process_alive(pid: u32, _identity: &Option<String>) -> bool {
-        unix::process_is_alive(pid as i32)
+        UnixProcess(pid as i32).is_alive()
     }
 
     #[cfg(test)]
@@ -422,7 +425,9 @@ mod tests {
         let bin = PathBuf::from("/usr/local/bin/vmux_service");
         let log = PathBuf::from("/tmp/vmux-dev.log");
 
-        let rewrote = launchd_reconcile_plist(&agent, &plist, &bin, &log).expect("reconcile");
+        let rewrote = LaunchdAgent(&agent)
+            .reconcile_plist(&plist, &bin, &log)
+            .expect("reconcile");
 
         assert!(rewrote, "expected reconcile to report write");
         let on_disk = std::fs::read_to_string(&plist).expect("plist exists");
@@ -440,7 +445,9 @@ mod tests {
         let new_bin = PathBuf::from("/new/worktree/target/debug/vmux_service");
         std::fs::write(&plist, agent.plist_xml(&old_bin, &log)).expect("seed plist");
 
-        let rewrote = launchd_reconcile_plist(&agent, &plist, &new_bin, &log).expect("reconcile");
+        let rewrote = LaunchdAgent(&agent)
+            .reconcile_plist(&plist, &new_bin, &log)
+            .expect("reconcile");
 
         assert!(rewrote, "expected reconcile to rewrite drifted plist");
         let on_disk = std::fs::read_to_string(&plist).expect("plist exists");
@@ -467,7 +474,9 @@ mod tests {
             .replace("VMUX_BUILD_PROFILE", "VMUX_PROFILE");
         std::fs::write(&plist, &legacy_xml).expect("seed legacy plist");
 
-        let rewrote = launchd_reconcile_plist(&agent, &plist, &bin, &log).expect("reconcile");
+        let rewrote = LaunchdAgent(&agent)
+            .reconcile_plist(&plist, &bin, &log)
+            .expect("reconcile");
 
         assert!(
             rewrote,
@@ -500,7 +509,9 @@ mod tests {
             .expect("mtime");
 
         std::thread::sleep(std::time::Duration::from_millis(10));
-        let rewrote = launchd_reconcile_plist(&agent, &plist, &bin, &log).expect("reconcile");
+        let rewrote = LaunchdAgent(&agent)
+            .reconcile_plist(&plist, &bin, &log)
+            .expect("reconcile");
 
         assert!(!rewrote, "expected reconcile to skip matching plist");
         let mtime_after = std::fs::metadata(&plist)

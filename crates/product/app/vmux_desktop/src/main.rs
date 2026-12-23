@@ -4,7 +4,7 @@ use vmux_desktop::{DesktopEntry, DesktopHost, VmuxPlugin};
 fn main() {
     DesktopHost::before_panic_hook();
 
-    vmux_window::diagnostics::install_panic_hook();
+    vmux_window::diagnostics::DiagnosticsPlugin::install_panic_hook();
 
     DesktopHost::after_panic_hook();
 

@@ -158,7 +158,6 @@ pub struct ExtensionBridgeServer {
     conformance: HashSet<String>,
     pub(super) inbound_queue: BridgeInboundQueue,
     pub(super) inbound_rx: crossbeam_channel::Receiver<BridgeInbound>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     sessions: Arc<Mutex<HashMap<String, BridgeSession>>>,
     shutdown: Arc<AtomicBool>,
     accept_poller: Arc<Poller>,
