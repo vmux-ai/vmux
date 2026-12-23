@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use vmux_job::Job;
 
 use crate::grid::TuiGrid;
 use crate::render::RenderedFrame;
@@ -16,6 +15,13 @@ use crate::world::{DesktopConfig, TuiRuntimePlugin};
 static NEXT_WINDOW_HOST_ID: AtomicU64 = AtomicU64::new(1);
 
 struct StoreDirGuard(PathBuf);
+
+impl From<PathBuf> for StoreDirGuard {
+    fn from(path: PathBuf) -> Self {
+        let _ = fs::create_dir_all(&path);
+        Self(path)
+    }
+}
 
 impl Drop for StoreDirGuard {
     fn drop(&mut self) {
@@ -38,7 +44,7 @@ impl TuiWindowHost {
         let rows = rows.max(6);
         let id = NEXT_WINDOW_HOST_ID.fetch_add(1, Ordering::Relaxed);
         let store_dir = env::temp_dir().join(format!("vmux-tui-win-{}-{id}", std::process::id()));
-        EnsureStoreDir(store_dir.clone()).run();
+        let store_guard = StoreDirGuard::from(store_dir.clone());
         let saved_theme = ThemeStore::load_explicit();
         let is_explicit = explicit_theme.is_some() || saved_theme.is_some();
         let theme = explicit_theme.or(saved_theme).unwrap_or_default();
@@ -69,7 +75,7 @@ impl TuiWindowHost {
         let palette = Theme::new(theme, true).palette();
         let mut host = Self {
             app,
-            _store_dir: StoreDirGuard(store_dir),
+            _store_dir: store_guard,
             grid: TuiGrid::new(cols, rows, palette.fg, palette.bg),
             last_output: String::new(),
             cols,
@@ -170,17 +176,6 @@ impl TuiWindowHostMut<'_> {
             .map(|display| display.theme)
             .unwrap_or_default();
         Theme::new(theme, true).palette()
-    }
-}
-
-#[derive(Clone)]
-struct EnsureStoreDir(PathBuf);
-
-impl Job for EnsureStoreDir {
-    type Output = ();
-
-    fn run(self) -> Self::Output {
-        let _ = fs::create_dir_all(self.0);
     }
 }
 

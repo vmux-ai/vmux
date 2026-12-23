@@ -6,7 +6,6 @@ use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, SharedMessage};
 use vmux_ecs::service::{ServiceConnected, ServiceRequest};
 use vmux_ecs::{UiEvent, UiStateWriter};
-use vmux_job::Job;
 use vmux_tui_dom::TuiAnimationActive;
 
 use super::contract::{
@@ -273,36 +272,15 @@ fn on_file_query(
     let Ok(mut session) = sessions.get_mut(input.page) else {
         return;
     };
-    session.file_suggestions = ListFilteredWorkspaceFiles {
-        root: PathBuf::from(&session.workspace),
-        query: input.payload.query.clone(),
-        limit: 8,
-    }
-    .run();
-    session.dirty = true;
-}
-
-#[derive(Clone)]
-struct ListFilteredWorkspaceFiles {
-    root: PathBuf,
-    query: String,
-    limit: usize,
-}
-
-impl Job for ListFilteredWorkspaceFiles {
-    type Output = Vec<String>;
-
-    fn run(self) -> Self::Output {
-        if self.limit == 0 || !self.root.is_dir() {
-            return Vec::new();
-        }
-        let needle = self.query.trim().to_ascii_lowercase();
-        let mut results = Vec::new();
+    let root = PathBuf::from(&session.workspace);
+    let mut results = Vec::new();
+    if root.is_dir() {
+        let needle = input.payload.query.trim().to_ascii_lowercase();
         let mut queue = VecDeque::new();
-        queue.push_back((self.root.clone(), 0usize));
+        queue.push_back((root.clone(), 0usize));
         let mut visited = 0usize;
         while let Some((dir, depth)) = queue.pop_front() {
-            if visited >= 256 || results.len() >= self.limit {
+            if visited >= 256 || results.len() >= 8 {
                 break;
             }
             visited += 1;
@@ -328,7 +306,7 @@ impl Job for ListFilteredWorkspaceFiles {
                     continue;
                 }
                 let relative = path
-                    .strip_prefix(&self.root)
+                    .strip_prefix(&root)
                     .unwrap_or(&path)
                     .to_string_lossy()
                     .replace('\\', "/");
@@ -340,14 +318,15 @@ impl Job for ListFilteredWorkspaceFiles {
                 }
                 if needle.is_empty() || relative.to_ascii_lowercase().contains(&needle) {
                     results.push(relative);
-                    if results.len() >= self.limit {
+                    if results.len() >= 8 {
                         break;
                     }
                 }
             }
         }
-        results
     }
+    session.file_suggestions = results;
+    session.dirty = true;
 }
 
 fn on_new_session(

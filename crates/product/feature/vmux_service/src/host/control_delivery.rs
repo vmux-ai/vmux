@@ -9,11 +9,11 @@ use vmux_api::control::{CredentialOutcome, CredentialReply};
 use vmux_ecs::Revision;
 use vmux_feature::http::{Credential, CredentialSource, Endpoint};
 use vmux_feature::{InstallationScope, ReleaseProvider, Set};
-use vmux_job::{JobPlugin, JobSet};
+use vmux_job::JobSet;
 use vmux_transport::service_peer::CodeRequirement;
 
 use crate::platform::{Host, ServicePlatform};
-use jobs::{Connect, Connection, Hello, Offer, Withdraw};
+use jobs::{Connection, ControlDeliveryJobsPlugin};
 use lease::LeasePlugin;
 use session::SessionPlugin;
 
@@ -39,28 +39,21 @@ struct LeaseApplySet;
 
 impl bevy_app::Plugin for ControlDeliveryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            JobPlugin::<Connect>::default(),
-            JobPlugin::<Hello>::default(),
-            JobPlugin::<Offer>::default(),
-            JobPlugin::<Withdraw>::default(),
-            SessionPlugin,
-            LeasePlugin,
-        ))
-        .configure_sets(
-            Update,
-            (SessionSubmitSet, LeaseSubmitSet)
-                .chain()
-                .after(Set::Clock)
-                .before(JobSet::Submit),
-        )
-        .configure_sets(
-            Update,
-            (SessionApplySet, LeaseApplySet)
-                .chain()
-                .after(JobSet::Apply),
-        )
-        .add_systems(Startup, configure);
+        app.add_plugins((ControlDeliveryJobsPlugin, SessionPlugin, LeasePlugin))
+            .configure_sets(
+                Update,
+                (SessionSubmitSet, LeaseSubmitSet)
+                    .chain()
+                    .after(Set::Clock)
+                    .before(JobSet::Submit),
+            )
+            .configure_sets(
+                Update,
+                (SessionApplySet, LeaseApplySet)
+                    .chain()
+                    .after(JobSet::Apply),
+            )
+            .add_systems(Startup, configure);
     }
 }
 
@@ -120,6 +113,10 @@ struct Delivery {
 
 #[derive(Component)]
 struct Pending(Entity);
+
+#[derive(Component, Clone, Copy)]
+#[component(immutable)]
+struct OwnerChannel(Entity);
 
 #[derive(Component)]
 struct RetryAt {

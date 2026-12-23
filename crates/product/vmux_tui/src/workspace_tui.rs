@@ -2,7 +2,6 @@ use std::fs;
 use std::path::PathBuf;
 
 use bevy::prelude::{App, Plugin};
-use vmux_job::Job;
 
 pub use contract::{
     CONTAINERS_PAGE_URL, ContainersTuiInitRequest, ContainersTuiUiState, EDITOR_PAGE_URL,
@@ -12,6 +11,7 @@ pub use contract::{
 };
 
 pub mod containers;
+mod containers_jobs;
 pub mod contract;
 pub mod editor;
 mod editor_input;
@@ -41,12 +41,10 @@ pub(super) struct ListWorkspaceFiles {
     pub(super) ext_filter: Option<&'static str>,
 }
 
-impl Job for ListWorkspaceFiles {
-    type Output = Vec<String>;
-
-    fn run(self) -> Self::Output {
+impl From<ListWorkspaceFiles> for Vec<String> {
+    fn from(query: ListWorkspaceFiles) -> Self {
         let mut results = Vec::new();
-        let mut stack = vec![(self.root.clone(), 0usize)];
+        let mut stack = vec![(query.root.clone(), 0usize)];
         while let Some((dir, depth)) = stack.pop() {
             if depth > 4 || results.len() >= 200 {
                 continue;
@@ -72,12 +70,12 @@ impl Job for ListWorkspaceFiles {
                 if kind.is_dir() {
                     stack.push((path, depth + 1));
                 } else if kind.is_file() {
-                    if let Some(ext) = self.ext_filter
+                    if let Some(ext) = query.ext_filter
                         && path.extension().and_then(|s| s.to_str()) != Some(ext)
                     {
                         continue;
                     }
-                    if let Ok(rel) = path.strip_prefix(&self.root) {
+                    if let Ok(rel) = path.strip_prefix(&query.root) {
                         results.push(rel.to_string_lossy().replace('\\', "/"));
                     }
                 }

@@ -5,10 +5,11 @@ use vmux_git::worktree::WorktreeCommand;
 use vmux_job::JobResult;
 
 use super::{
-    AbortRequested, BaseRef, BranchCreated, CleanupFinished, CreationRevision, Destination,
-    Effects, Failure, Generated, IdentityObserved, Inspect, Job, JournalPath, JournalWritten,
-    LeaseCheckout, MaterializeSet, MutationAttempted, MutationMade, Phase, Progress,
-    RepositoryGuard, RepositoryIdentity, RequestedBranch, StorageDirectory, io, lease,
+    AbortRequested, BaseRef, BlockingResult, BranchCreated, CleanupFinished, CreationRevision,
+    Destination, Effects, Failure, Generated, IdentityObserved, Inspect, InspectOutcome, Job,
+    JournalPath, JournalWritten, LeaseCheckout, MaterializeSet, MutationAttempted, MutationMade,
+    Phase, Progress, RepositoryGuard, RepositoryIdentity, RequestedBranch, StorageDirectory, io,
+    lease,
 };
 
 pub(super) struct MaterializePlugin;
@@ -40,7 +41,7 @@ fn observe_identity(
         &Progress,
         Option<&Job>,
     )>,
-    completed: Query<&JobResult<Inspect>>,
+    completed: BlockingResult<InspectOutcome>,
     mut effects: Effects,
 ) {
     for (operation, destination, checkout, progress, job) in &operations {
@@ -48,15 +49,15 @@ fn observe_identity(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(operation, Inspect(destination.0.clone()));
+            let task = effects.request_io(operation, Inspect(destination.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(Some(metadata))) if metadata.is_dir() => {
+        match (outcome, failed) {
+            (Some(InspectOutcome(Ok(Some(metadata)))), _) if metadata.is_dir() => {
                 effects
                     .commands
                     .entity(checkout.0)
@@ -64,7 +65,7 @@ fn observe_identity(
                 effects.commands.entity(operation).insert(IdentityObserved);
                 effects.finish(operation, job.0, Phase::Evidence);
             }
-            Ok(Ok(_)) => {
+            (Some(InspectOutcome(Ok(_))), _) => {
                 effects.commands.entity(operation).insert(IdentityObserved);
                 effects.fail(
                     operation,
@@ -72,10 +73,15 @@ fn observe_identity(
                     "created checkout identity is unavailable".into(),
                 );
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(InspectOutcome(Err(error))), _) => {
                 effects.commands.entity(operation).insert(IdentityObserved);
                 effects.fail(operation, job.0, error.clone());
             }
+            (None, Some(failed)) => {
+                effects.commands.entity(operation).insert(IdentityObserved);
+                effects.fail(operation, job.0, failed.error.to_string());
+            }
+            (None, None) => {}
         }
     }
 }
@@ -98,7 +104,7 @@ fn evidence(
         &lease::InitialRevision,
         Has<lease::DeleteBranch>,
     )>,
-    completed: Query<&JobResult<io::WriteJournal>>,
+    completed: BlockingResult<io::WriteJournalOutcome>,
     leases: lease::Leases,
     mut effects: Effects,
 ) {
@@ -137,7 +143,7 @@ fn evidence(
                     continue;
                 }
             };
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
                 io::WriteJournal {
                     path: journal.0.clone(),
@@ -149,19 +155,25 @@ fn evidence(
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(())) => effects.finish(operation, job.0, Phase::Inspect),
-            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+        match (outcome, failed) {
+            (Some(io::WriteJournalOutcome(Ok(()))), _) => {
+                effects.finish(operation, job.0, Phase::Inspect)
+            }
+            (Some(io::WriteJournalOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
 
 fn journal_directory(
     operations: Query<(Entity, &StorageDirectory, &Progress, Option<&Job>)>,
-    completed: Query<&JobResult<io::CreateDirectory>>,
+    completed: BlockingResult<io::CreateDirectoryOutcome>,
     mut effects: Effects,
 ) {
     for (operation, storage, progress, job) in &operations {
@@ -173,19 +185,23 @@ fn journal_directory(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(operation, io::CreateDirectory(path));
+            let task = effects.request_io(operation, io::CreateDirectory(path));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(())) => {
+        match (outcome, failed) {
+            (Some(io::CreateDirectoryOutcome(Ok(()))), _) => {
                 effects.commands.entity(operation).insert(JournalPath(path));
                 effects.finish(operation, job.0, Phase::Journal);
             }
-            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+            (Some(io::CreateDirectoryOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
@@ -205,7 +221,7 @@ fn journal(
         Has<Generated>,
         Has<BranchCreated>,
     )>,
-    completed: Query<&JobResult<io::WriteJournal>>,
+    completed: BlockingResult<io::WriteJournalOutcome>,
     mut effects: Effects,
 ) {
     for (
@@ -246,7 +262,7 @@ fn journal(
                     continue;
                 }
             };
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
                 io::WriteJournal {
                     path: path.clone(),
@@ -258,11 +274,11 @@ fn journal(
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(())) => {
+        match (outcome, failed) {
+            (Some(io::WriteJournalOutcome(Ok(()))), _) => {
                 effects
                     .commands
                     .entity(operation)
@@ -275,7 +291,11 @@ fn journal(
                     ));
                 effects.finish(operation, job.0, Phase::Add);
             }
-            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+            (Some(io::WriteJournalOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
@@ -325,7 +345,7 @@ fn add(
             } else {
                 arguments.push(branch.0.clone());
             }
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
                 io::Create {
                     command: WorktreeCommand {
@@ -346,23 +366,24 @@ fn add(
 
 fn created(
     operations: Query<(Entity, &Job, &LeaseCheckout, &Progress)>,
-    completed: Query<&JobResult<io::Create>>,
+    completed: BlockingResult<io::CreateOutcome>,
     mut effects: Effects,
 ) {
     for (operation, job, checkout, progress) in &operations {
         if progress.0 != Phase::Add {
             continue;
         }
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
         effects.commands.entity(operation).insert(IdentityObserved);
-        let created = match &result.0 {
-            Ok(created) => created,
-            Err(error) => {
-                effects.fail(operation, job.0, error.clone());
+        let created = match (outcome, failed) {
+            (Some(outcome), _) => &outcome.0,
+            (None, Some(failed)) => {
+                effects.fail(operation, job.0, failed.error.to_string());
                 continue;
             }
+            (None, None) => continue,
         };
         match &created.command {
             Ok((_, _, true)) => {

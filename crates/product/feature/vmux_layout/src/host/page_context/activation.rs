@@ -3,7 +3,7 @@ use vmux_ecs::{Cwd, OperationError, OperationState, OperationTarget, OperationTa
 use vmux_git::worktree::WorktreeCommand;
 use vmux_job::JobResult;
 
-use crate::host::checkout::{Canonicalize, Identify, Inspect};
+use crate::host::checkout::{BlockingResult, CanonicalizeOutcome, IdentifyOutcome, InspectOutcome};
 use crate::tab::TabWorktree;
 use crate::worktree::{
     CheckoutFailed, CheckoutPrepared, CommitCheckout, PreparedCheckout, TabWorktreeReady,
@@ -279,9 +279,9 @@ fn cancel_drained(
         Option<&ResolutionWork>,
         Option<&CheckoutWork>,
     )>,
-    canonical: Query<&JobResult<Canonicalize>>,
-    inspect: Query<&JobResult<Inspect>>,
-    identity: Query<&JobResult<Identify>>,
+    canonical: BlockingResult<CanonicalizeOutcome>,
+    inspect: BlockingResult<InspectOutcome>,
+    identity: BlockingResult<IdentifyOutcome>,
     git: Query<&JobResult<WorktreeCommand>>,
     states: Query<&OperationState>,
     pending: Query<&PendingWorkspaceSelection>,

@@ -7,7 +7,6 @@ use bevy::prelude::{
 };
 use dioxus::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
-use vmux_job::Job;
 use vmux_tui_dom::prelude::*;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 
@@ -126,11 +125,10 @@ impl TaskStore<'_> {
 
     fn reload(&mut self) {
         let dir = self.tasks_dir();
-        let files = ListWorkspaceFiles {
+        let files = Vec::from(ListWorkspaceFiles {
             root: dir.clone(),
             ext_filter: Some("md"),
-        }
-        .run();
+        });
         let mut tasks = Vec::new();
         for rel in files {
             if let Ok(raw) =

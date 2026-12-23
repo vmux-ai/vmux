@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use vmux_git::worktree::WorktreeCommand;
 use vmux_job::JobResult;
 
-use crate::host::checkout::Canonicalize;
+use crate::host::checkout::{BlockingResult, Canonicalize, CanonicalizeOutcome};
 
 use super::ActivationStep;
 use super::state::{
@@ -39,7 +39,7 @@ fn execution_directory(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: Query<&JobResult<Canonicalize>>,
+    completed: BlockingResult<CanonicalizeOutcome>,
     mut effects: ResolutionEffects,
 ) {
     for (operation, checkout, git, relative, progress, job) in &operations {
@@ -47,18 +47,19 @@ fn execution_directory(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(operation, Canonicalize(checkout.0.root.join(&relative.0)));
+            let task =
+                effects.request_io(operation, Canonicalize(checkout.0.root.join(&relative.0)));
             effects
                 .commands
                 .entity(operation)
                 .insert(ResolutionWork(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(path)) if path.starts_with(&checkout.0.root) => {
+        match (outcome, failed) {
+            (Some(CanonicalizeOutcome(Ok(path))), _) if path.starts_with(&checkout.0.root) => {
                 effects
                     .commands
                     .entity(operation)
@@ -70,12 +71,16 @@ fn execution_directory(
                 };
                 effects.finish(operation, job.0, next);
             }
-            Ok(Ok(_)) => effects.fail(
+            (Some(CanonicalizeOutcome(Ok(_))), _) => effects.fail(
                 operation,
                 Some(job.0),
                 "project directory escapes checkout".into(),
             ),
-            Ok(Err(error)) | Err(error) => effects.fail(operation, Some(job.0), error.clone()),
+            (Some(CanonicalizeOutcome(Err(error))), _) => {
+                effects.fail(operation, Some(job.0), error.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, Some(job.0), failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }

@@ -1,10 +1,13 @@
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use bevy_ecs::lifecycle::HookContext;
+use bevy_ecs::prelude::Component;
+use bevy_ecs::world::DeferredWorld;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
+use vmux_ecs::JobWake;
 use vmux_ecs::time::Clock;
-use vmux_job::Job;
 use vmux_job::process::{BoundedProcess, ProcessError};
 
 use crate::explorer::SqlTableSchema;
@@ -14,6 +17,12 @@ const MAX_ROWS: usize = 500;
 const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 const PROCESS_TIMEOUT: Duration = Duration::from_secs(20);
 const SQLITE_TABLES_SQL: &str = "SELECT name FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT 32";
+
+fn wake_request(world: DeferredWorld, _context: HookContext) {
+    if let Some(wake) = world.get_resource::<JobWake>() {
+        wake.0.wake_by_ref();
+    }
+}
 
 pub(in crate::host) struct RawHttpOutput {
     pub(in crate::host) raw: String,
@@ -65,26 +74,36 @@ impl TryFrom<BoundedCommand> for BoundedCommandOutput {
     }
 }
 
-#[derive(Clone)]
-pub(in crate::host) struct HttpExplorerJob {
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
+pub(in crate::host) struct PendingHttpExplorer {
     pub(in crate::host) method: String,
     pub(in crate::host) url: String,
     pub(in crate::host) headers_text: String,
     pub(in crate::host) body: String,
 }
 
-impl Job for HttpExplorerJob {
-    type Output = Result<RawHttpOutput, String>;
+#[derive(Component)]
+pub(in crate::host) struct HttpExplorerOutcome(pub(in crate::host) Result<RawHttpOutput, String>);
 
-    fn run(self) -> Self::Output {
-        let method = self.method.trim().to_ascii_uppercase();
+impl From<PendingHttpExplorer> for HttpExplorerOutcome {
+    fn from(request: PendingHttpExplorer) -> Self {
+        Self(RawHttpOutput::try_from(request))
+    }
+}
+
+impl TryFrom<PendingHttpExplorer> for RawHttpOutput {
+    type Error = String;
+
+    fn try_from(request: PendingHttpExplorer) -> Result<Self, Self::Error> {
+        let method = request.method.trim().to_ascii_uppercase();
         if !matches!(
             method.as_str(),
             "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS"
         ) {
             return Err(format!("Unsupported HTTP method: {method}"));
         }
-        let url = self.url.trim();
+        let url = request.url.trim();
         if !(url.starts_with("http://") || url.starts_with("https://")) {
             return Err("URL must start with http:// or https://".to_string());
         }
@@ -92,7 +111,7 @@ impl Job for HttpExplorerJob {
         let mut command = Command::new("curl");
         Host::configure_runtime_command(&mut command);
         command.args(["-sS", "-i", "-g", "--max-time", "15", "-X", &method]);
-        for line in self.headers_text.lines() {
+        for line in request.headers_text.lines() {
             let trimmed = line.trim();
             if trimmed.is_empty() {
                 continue;
@@ -128,8 +147,8 @@ impl Job for HttpExplorerJob {
             }
             command.args(["-H", trimmed]);
         }
-        if !self.body.is_empty() && !matches!(method.as_str(), "GET" | "HEAD") {
-            command.args(["--data-raw", &self.body]);
+        if !request.body.is_empty() && !matches!(method.as_str(), "GET" | "HEAD") {
+            command.args(["--data-raw", &request.body]);
         }
         command.arg("--").arg(url);
         let output = BoundedCommandOutput::try_from(BoundedCommand {
@@ -155,96 +174,10 @@ impl Job for HttpExplorerJob {
     }
 }
 
-#[derive(Clone)]
-struct PsqlQuery {
-    target: String,
-    query: String,
-    started: Instant,
-}
+struct CsvRows(Vec<Vec<String>>);
 
-impl Job for PsqlQuery {
-    type Output = Result<SqlExplorerOutput, String>;
-
-    fn run(self) -> Self::Output {
-        if self
-            .query
-            .lines()
-            .any(|line| line.trim_start().starts_with('\\'))
-        {
-            return Err("psql backslash meta-commands are not allowed in SQL Explorer".into());
-        }
-        let mut command = Command::new("psql");
-        Host::configure_runtime_command(&mut command);
-        command.args([
-            "-X",
-            &self.target,
-            "--csv",
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-c",
-            &self.query,
-        ]);
-        let output = BoundedCommandOutput::try_from(BoundedCommand {
-            command,
-            label: "psql",
-        })?;
-        let elapsed_ms = Clock::real()
-            .now()
-            .saturating_duration_since(self.started)
-            .as_millis() as u64;
-        if !output.ok {
-            return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
-        }
-        let text = String::from_utf8_lossy(&output.stdout);
-        let mut parsed = SqlExplorerJob::parse_csv_rows(&text, MAX_ROWS + 1);
-        let columns = if parsed.is_empty() {
-            Vec::new()
-        } else {
-            parsed.remove(0)
-        };
-        Ok(SqlExplorerOutput {
-            columns,
-            rows: parsed,
-            elapsed_ms,
-            tables: Vec::new(),
-        })
-    }
-}
-
-#[derive(Clone)]
-pub(in crate::host) struct SqlExplorerJob {
-    pub(in crate::host) connection: String,
-    pub(in crate::host) query: String,
-    pub(in crate::host) readonly: bool,
-}
-
-impl SqlExplorerJob {
-    fn sqlite_tables(conn: &Connection) -> Vec<SqlTableSchema> {
-        let mut tables = Vec::new();
-        if let Ok(mut list) = conn.prepare(SQLITE_TABLES_SQL)
-            && let Ok(names) = list.query_map([], |row| row.get::<_, String>(0))
-        {
-            for name in names.flatten() {
-                let pragma = format!("PRAGMA table_info(\"{}\")", name.replace('"', "\"\""));
-                let cols = conn
-                    .prepare(&pragma)
-                    .ok()
-                    .and_then(|mut info| {
-                        info.query_map([], |r| r.get::<_, String>(1))
-                            .ok()
-                            .map(|rows| rows.flatten().collect())
-                    })
-                    .unwrap_or_default();
-                tables.push(SqlTableSchema {
-                    name,
-                    columns: cols,
-                });
-            }
-        }
-        tables
-    }
-
-    fn parse_csv_rows(text: &str, limit: usize) -> Vec<Vec<String>> {
+impl From<(&str, usize)> for CsvRows {
+    fn from((text, limit): (&str, usize)) -> Self {
         let mut rows = Vec::new();
         let mut row = Vec::new();
         let mut field = String::new();
@@ -274,14 +207,14 @@ impl SqlExplorerJob {
                     row.push(std::mem::take(&mut field));
                     rows.push(std::mem::take(&mut row));
                     if rows.len() >= limit {
-                        return rows;
+                        return Self(rows);
                     }
                 }
                 '\n' => {
                     row.push(std::mem::take(&mut field));
                     rows.push(std::mem::take(&mut row));
                     if rows.len() >= limit {
-                        return rows;
+                        return Self(rows);
                     }
                 }
                 other => field.push(other),
@@ -291,33 +224,135 @@ impl SqlExplorerJob {
             row.push(field);
             rows.push(row);
         }
-        rows
+        Self(rows)
     }
 }
 
-impl Job for SqlExplorerJob {
-    type Output = Result<SqlExplorerOutput, String>;
+struct SqliteTables(Vec<SqlTableSchema>);
 
-    fn run(self) -> Self::Output {
-        let query = self.query.trim();
+impl From<&Connection> for SqliteTables {
+    fn from(conn: &Connection) -> Self {
+        let mut tables = Vec::new();
+        if let Ok(mut list) = conn.prepare(SQLITE_TABLES_SQL)
+            && let Ok(names) = list.query_map([], |row| row.get::<_, String>(0))
+        {
+            for name in names.flatten() {
+                let pragma = format!("PRAGMA table_info(\"{}\")", name.replace('"', "\"\""));
+                let cols = conn
+                    .prepare(&pragma)
+                    .ok()
+                    .and_then(|mut info| {
+                        info.query_map([], |r| r.get::<_, String>(1))
+                            .ok()
+                            .map(|rows| rows.flatten().collect())
+                    })
+                    .unwrap_or_default();
+                tables.push(SqlTableSchema {
+                    name,
+                    columns: cols,
+                });
+            }
+        }
+        Self(tables)
+    }
+}
+
+struct PsqlQuery {
+    target: String,
+    query: String,
+    started: Instant,
+}
+
+impl TryFrom<PsqlQuery> for SqlExplorerOutput {
+    type Error = String;
+
+    fn try_from(request: PsqlQuery) -> Result<Self, Self::Error> {
+        if request
+            .query
+            .lines()
+            .any(|line| line.trim_start().starts_with('\\'))
+        {
+            return Err("psql backslash meta-commands are not allowed in SQL Explorer".into());
+        }
+        let mut command = Command::new("psql");
+        Host::configure_runtime_command(&mut command);
+        command.args([
+            "-X",
+            &request.target,
+            "--csv",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            &request.query,
+        ]);
+        let output = BoundedCommandOutput::try_from(BoundedCommand {
+            command,
+            label: "psql",
+        })?;
+        let elapsed_ms = Clock::real()
+            .now()
+            .saturating_duration_since(request.started)
+            .as_millis() as u64;
+        if !output.ok {
+            return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        let mut parsed = CsvRows::from((text.as_ref(), MAX_ROWS + 1)).0;
+        let columns = if parsed.is_empty() {
+            Vec::new()
+        } else {
+            parsed.remove(0)
+        };
+        Ok(SqlExplorerOutput {
+            columns,
+            rows: parsed,
+            elapsed_ms,
+            tables: Vec::new(),
+        })
+    }
+}
+
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
+pub(in crate::host) struct PendingSqlExplorer {
+    pub(in crate::host) connection: String,
+    pub(in crate::host) query: String,
+    pub(in crate::host) readonly: bool,
+}
+
+#[derive(Component)]
+pub(in crate::host) struct SqlExplorerOutcome(
+    pub(in crate::host) Result<SqlExplorerOutput, String>,
+);
+
+impl From<PendingSqlExplorer> for SqlExplorerOutcome {
+    fn from(request: PendingSqlExplorer) -> Self {
+        Self(SqlExplorerOutput::try_from(request))
+    }
+}
+
+impl TryFrom<PendingSqlExplorer> for SqlExplorerOutput {
+    type Error = String;
+
+    fn try_from(request: PendingSqlExplorer) -> Result<Self, Self::Error> {
+        let query = request.query.trim();
         if query.is_empty() {
             return Err("Enter a SQL query to run".to_string());
         }
-        let target = self.connection.trim();
+        let target = request.connection.trim();
         let started = Clock::real().now();
         if target.starts_with("postgres://") || target.starts_with("postgresql://") {
-            if self.readonly {
+            if request.readonly {
                 return Err("auto-run is disabled for remote Postgres URLs".to_string());
             }
-            return PsqlQuery {
+            return Self::try_from(PsqlQuery {
                 target: target.to_string(),
                 query: query.to_string(),
                 started,
-            }
-            .run();
+            });
         }
         let ro_flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let conn = match (target.is_empty() || target == ":memory:", self.readonly) {
+        let conn = match (target.is_empty() || target == ":memory:", request.readonly) {
             (true, _) => Connection::open_in_memory(),
             (false, true) => Connection::open_with_flags(target, ro_flags),
             (false, false) => Connection::open(target),
@@ -364,7 +399,7 @@ impl Job for SqlExplorerJob {
             }
             (columns, rows)
         };
-        let tables = Self::sqlite_tables(&conn);
+        let tables = SqliteTables::from(&conn).0;
         Ok(SqlExplorerOutput {
             columns,
             rows,

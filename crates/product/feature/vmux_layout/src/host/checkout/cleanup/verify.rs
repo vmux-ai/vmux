@@ -108,7 +108,7 @@ fn identity(
         Option<&Job>,
     )>,
     identities: Query<(&lease::Identity, Has<lease::DirectoryGuard>)>,
-    completed: Query<&JobResult<io::Inspect>>,
+    completed: io::BlockingResult<io::InspectOutcome>,
     mut effects: Effects,
 ) {
     for (operation, destination, checkout, progress, job) in &operations {
@@ -124,23 +124,31 @@ fn identity(
             continue;
         };
         let Some(job) = job else {
-            let task = effects.request(operation, io::Inspect(destination.0.clone()));
+            let task = effects.request_io(operation, io::Inspect(destination.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(Some(metadata))) if lease::IdentityOps(*identity).matches(metadata) => {
+        match (outcome, failed) {
+            (Some(io::InspectOutcome(Ok(Some(metadata)))), _)
+                if lease::IdentityOps(*identity).matches(metadata) =>
+            {
                 effects.finish(operation, job.0, Phase::CleanupHead);
             }
-            Ok(Ok(_)) => effects.retain(
+            (Some(io::InspectOutcome(Ok(_))), _) => effects.retain(
                 operation,
                 Some(job.0),
                 "checkout directory changed before cleanup".into(),
             ),
-            Ok(Err(error)) | Err(error) => effects.retain(operation, Some(job.0), error.clone()),
+            (Some(io::InspectOutcome(Err(error))), _) => {
+                effects.retain(operation, Some(job.0), error.clone())
+            }
+            (None, Some(failed)) => {
+                effects.retain(operation, Some(job.0), failed.error.to_string())
+            }
+            (None, None) => {}
         }
     }
 }

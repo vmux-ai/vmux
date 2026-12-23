@@ -7,7 +7,6 @@ use bevy::prelude::{
 };
 use dioxus::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
-use vmux_job::Job;
 use vmux_tui_dom::prelude::*;
 use vmux_tui_dom::theme::ThemeStore;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
@@ -56,11 +55,10 @@ fn on_init(
     let page = trigger.event().page;
     let req = &trigger.event().payload;
     let root = PathBuf::from(&req.workspace);
-    let files = ListWorkspaceFiles {
+    let files = Vec::from(ListWorkspaceFiles {
         root,
         ext_filter: None,
-    }
-    .run();
+    });
     let active_file = req
         .file
         .as_deref()

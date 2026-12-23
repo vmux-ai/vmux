@@ -23,6 +23,7 @@ fn unreadable_configuration_is_visible_and_cannot_start_or_overwrite_an_engine()
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_feature::RegistryPlugin,
         ContainerPlugin,
@@ -104,6 +105,7 @@ fn typed_configuration_persists_and_projects_the_accepted_operation() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_feature::RegistryPlugin,
         ContainerPlugin,
@@ -168,6 +170,7 @@ fn log_retry_clears_its_failure_and_preserves_other_completion_errors() {
         app.add_plugins((
             vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
             vmux_ecs::UiIpcPlugin,
             vmux_feature::RegistryPlugin,
             ContainerPlugin,
@@ -260,6 +263,7 @@ fn idle_projection_sleeps_but_changes_and_page_ready_deliver_current_state() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_feature::RegistryPlugin,
         ContainerPlugin,

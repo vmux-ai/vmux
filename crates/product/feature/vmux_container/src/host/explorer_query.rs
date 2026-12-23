@@ -1,11 +1,10 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::page::HostsPage;
-use vmux_ecs::{JobWake, PageMetadata};
-use vmux_job::Job;
+use vmux_ecs::{OperationBundle, PageMetadata};
 
 use super::explorer::{
-    HttpExplorerJob, HttpExplorerState, HttpExplorerTask, SqlExplorerJob, SqlExplorerState,
+    HttpExplorerState, HttpExplorerTask, PendingHttpExplorer, PendingSqlExplorer, SqlExplorerState,
     SqlExplorerTask,
 };
 
@@ -44,11 +43,7 @@ impl Plugin for ExplorerQueryPlugin {
     }
 }
 
-fn init_http_from_url(
-    pages: HttpExplorerPages,
-    wake: Option<Res<JobWake>>,
-    mut commands: Commands,
-) {
+fn init_http_from_url(pages: HttpExplorerPages, mut commands: Commands) {
     for (page, meta, existing, source) in &pages {
         if source.is_some_and(|seen| seen.0 == meta.url) {
             continue;
@@ -95,30 +90,24 @@ fn init_http_from_url(
             },
         ));
         if is_safe_auto {
-            let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-            let task = bevy_tasks::IoTaskPool::get().spawn(async move {
-                let result = HttpExplorerJob {
+            commands.spawn((
+                OperationBundle::named("explorer.http"),
+                HttpExplorerTask {
+                    page,
+                    request_id: next_request_id,
+                },
+                PendingHttpExplorer {
                     method,
                     url,
                     headers_text: headers,
                     body: String::new(),
-                }
-                .run();
-                if let Some(waker) = waker {
-                    waker.wake();
-                }
-                result
-            });
-            commands.spawn(HttpExplorerTask {
-                page,
-                request_id: next_request_id,
-                task,
-            });
+                },
+            ));
         }
     }
 }
 
-fn init_sql_from_url(pages: SqlExplorerPages, wake: Option<Res<JobWake>>, mut commands: Commands) {
+fn init_sql_from_url(pages: SqlExplorerPages, mut commands: Commands) {
     for (page, meta, existing, source) in &pages {
         if source.is_some_and(|seen| seen.0 == meta.url) {
             continue;
@@ -164,24 +153,18 @@ fn init_sql_from_url(pages: SqlExplorerPages, wake: Option<Res<JobWake>>, mut co
             },
         ));
         if is_safe_auto {
-            let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-            let task = bevy_tasks::IoTaskPool::get().spawn(async move {
-                let result = SqlExplorerJob {
+            commands.spawn((
+                OperationBundle::named("explorer.sql"),
+                SqlExplorerTask {
+                    page,
+                    request_id: next_request_id,
+                },
+                PendingSqlExplorer {
                     connection,
                     query,
                     readonly: true,
-                }
-                .run();
-                if let Some(waker) = waker {
-                    waker.wake();
-                }
-                result
-            });
-            commands.spawn(SqlExplorerTask {
-                page,
-                request_id: next_request_id,
-                task,
-            });
+                },
+            ));
         }
     }
 }
@@ -193,9 +176,14 @@ mod tests {
 
     #[test]
     fn sql_query_url_auto_executes_on_memory_database() {
-        let _ = bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::UiIpcPlugin, ExplorerPlugin));
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
+            vmux_ecs::UiIpcPlugin,
+            ExplorerPlugin,
+        ));
         let non_hosted = app
             .world_mut()
             .spawn(PageMetadata {
@@ -247,7 +235,13 @@ mod tests {
         drop(conn);
 
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::UiIpcPlugin, ExplorerPlugin));
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
+            vmux_ecs::UiIpcPlugin,
+            ExplorerPlugin,
+        ));
         let encoded_db = db.display().to_string();
         let read_page = app
             .world_mut()

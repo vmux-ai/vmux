@@ -1,7 +1,6 @@
 use bevy::prelude::*;
 use vmux_command::CommandBarWorkDirectory;
 use vmux_ecs::{OperationState, OperationTarget, OperationTargetRevision};
-use vmux_job::JobResult;
 
 use super::{
     AbortRequested, CheckoutFailed, CheckoutTargetRevision, CleanupFinished, CommitCheckout,
@@ -135,7 +134,7 @@ fn abort(
 
 fn cleanup_journal(
     operations: Query<(Entity, &JournalPath, &Progress, Option<&Job>)>,
-    completed: Query<&JobResult<io::RemoveJournal>>,
+    completed: io::BlockingResult<io::RemoveJournalOutcome>,
     mut effects: Effects,
 ) {
     for (operation, path, progress, job) in &operations {
@@ -143,16 +142,22 @@ fn cleanup_journal(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(operation, io::RemoveJournal(path.0.clone()));
+            let task = effects.request_io(operation, io::RemoveJournal(path.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(())) => effects.finish(operation, job.0, Phase::Complete),
-            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+        match (outcome, failed) {
+            (Some(io::RemoveJournalOutcome(Ok(()))), _) => {
+                effects.finish(operation, job.0, Phase::Complete)
+            }
+            (Some(io::RemoveJournalOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }

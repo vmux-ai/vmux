@@ -5,7 +5,7 @@ use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiState, UiStatePlugin, UiStateWrite};
 use crate::explorer::{ContainerLogFilterRequest, ContainerLogFilterUiState};
 use crate::platform::{ContainerPlatform, Host};
 pub(super) use http::{HttpExplorerState, HttpExplorerTask};
-pub(super) use job::{HttpExplorerJob, SqlExplorerJob};
+pub(super) use job::{PendingHttpExplorer, PendingSqlExplorer};
 pub(super) use sql::{SqlExplorerState, SqlExplorerTask};
 
 mod http;
@@ -22,16 +22,21 @@ pub(super) struct ExplorerPlugin;
 
 impl Plugin for ExplorerPlugin {
     fn build(&self, app: &mut App) {
-        app.configure_sets(Update, (ExplorerSet::Poll, ExplorerSet::Project).chain())
-            .add_plugins((
-                http::HttpExplorerPlugin,
-                sql::SqlExplorerPlugin,
-                super::explorer_query::ExplorerQueryPlugin,
-            ))
-            .add_plugins(UiStatePlugin::<ContainerLogFilterUiState>::default())
-            .add_plugins(UiIpcEventPlugin::<(ContainerLogFilterRequest,)>::default())
-            .add_observer(on_log_filter)
-            .add_systems(Update, project_log_filter_ui.in_set(ExplorerSet::Project));
+        app.configure_sets(
+            Update,
+            (ExplorerSet::Poll, ExplorerSet::Project)
+                .chain()
+                .after(vmux_job::JobSet::Collect),
+        )
+        .add_plugins((
+            http::HttpExplorerPlugin,
+            sql::SqlExplorerPlugin,
+            super::explorer_query::ExplorerQueryPlugin,
+        ))
+        .add_plugins(UiStatePlugin::<ContainerLogFilterUiState>::default())
+        .add_plugins(UiIpcEventPlugin::<(ContainerLogFilterRequest,)>::default())
+        .add_observer(on_log_filter)
+        .add_systems(Update, project_log_filter_ui.in_set(ExplorerSet::Project));
         Host::register_explorer_ui(app);
     }
 }
@@ -84,37 +89,35 @@ fn project_log_filter_ui(
 
 #[cfg(test)]
 mod tests {
-    use std::future::Future;
-    use std::pin::Pin;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, Mutex};
-    use std::task::{Context, Poll, Wake, Waker};
+    use std::task::{Wake, Waker};
 
-    use vmux_ecs::JobWake;
-    use vmux_job::Job;
+    use bevy_ecs::system::RunSystemOnce;
+    use vmux_ecs::{JobWake, OperationBundle};
 
     use super::*;
     use http::RawHttpResponse;
-    use job::{RawHttpOutput, SqlExplorerJob};
+    use job::{HttpExplorerOutcome, RawHttpOutput, SqlExplorerOutcome};
 
     #[test]
     fn sql_driver_executes_sqlite_queries_and_returns_columns_and_rows() {
-        let output = SqlExplorerJob {
+        let output = SqlExplorerOutcome::from(PendingSqlExplorer {
             connection: ":memory:".to_string(),
             query: "SELECT 42 AS answer, 'ok' AS status".to_string(),
             readonly: false,
-        }
-        .run()
+        })
+        .0
         .unwrap();
         assert_eq!(output.columns, vec!["answer", "status"]);
         assert_eq!(output.rows, vec![vec!["42", "ok"]]);
         assert!(
-            SqlExplorerJob {
+            SqlExplorerOutcome::from(PendingSqlExplorer {
                 connection: ":memory:".to_string(),
                 query: String::new(),
                 readonly: false,
-            }
-            .run()
+            })
+            .0
             .is_err()
         );
     }
@@ -122,32 +125,26 @@ mod tests {
     #[test]
     fn http_explorer_parses_raw_http_response_into_page_state() {
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::UiIpcPlugin, ExplorerPlugin));
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
+            vmux_ecs::UiIpcPlugin,
+            ExplorerPlugin,
+        ));
         let page = app.world_mut().spawn(HttpExplorerState::default()).id();
-        let task = bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new).spawn(async {
-            Ok(RawHttpOutput {
+        app.world_mut().spawn((
+            HttpExplorerTask {
+                page,
+                request_id: 0,
+            },
+            HttpExplorerOutcome(Ok(RawHttpOutput {
                 raw: "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"healthy\":true}"
                     .to_string(),
                 elapsed_ms: 18,
-            })
-        });
-        app.world_mut().spawn(HttpExplorerTask {
-            page,
-            request_id: 0,
-            task,
-        });
-        for _ in 0..20 {
-            app.update();
-            if app
-                .world()
-                .get::<HttpExplorerState>(page)
-                .and_then(|state| state.status_code)
-                .is_some()
-            {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+            })),
+        ));
+        app.update();
         let state = app.world().get::<HttpExplorerState>(page).unwrap();
         assert_eq!(state.status_code, Some(200));
         assert!(
@@ -170,21 +167,21 @@ mod tests {
 
     #[test]
     fn sql_driver_rejects_psql_backslash_meta_commands() {
-        let err = SqlExplorerJob {
+        let err = SqlExplorerOutcome::from(PendingSqlExplorer {
             connection: "postgres://localhost/test".to_string(),
             query: "\\! id".to_string(),
             readonly: false,
-        }
-        .run()
+        })
+        .0
         .err()
         .expect("expected meta-command rejection");
         assert!(err.contains("meta-commands"));
-        let err_multiline = SqlExplorerJob {
+        let err_multiline = SqlExplorerOutcome::from(PendingSqlExplorer {
             connection: "postgresql://localhost/test".to_string(),
             query: "SELECT 1;\n  \\copy t TO PROGRAM 'id'".to_string(),
             readonly: false,
-        }
-        .run()
+        })
+        .0
         .err()
         .expect("expected multiline meta-command rejection");
         assert!(err_multiline.contains("meta-commands"));
@@ -200,29 +197,16 @@ mod tests {
             }
         }
 
-        struct Gate(Arc<Mutex<(bool, Option<Waker>)>>);
-
-        impl Future for Gate {
-            type Output = ();
-
-            fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-                let mut state = self.0.lock().unwrap();
-                if state.0 {
-                    Poll::Ready(())
-                } else {
-                    state.1 = Some(cx.waker().clone());
-                    Poll::Pending
-                }
-            }
-        }
-
-        bevy_tasks::IoTaskPool::get_or_init(|| {
-            bevy_tasks::TaskPoolBuilder::new().num_threads(2).build()
-        });
         let wakes = Arc::new(CountWake(AtomicUsize::new(0)));
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::UiIpcPlugin, ExplorerPlugin))
-            .insert_resource(JobWake(Waker::from(Arc::clone(&wakes))));
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
+            vmux_ecs::UiIpcPlugin,
+            ExplorerPlugin,
+        ))
+        .insert_resource(JobWake(Waker::from(Arc::clone(&wakes))));
         let page = app
             .world_mut()
             .spawn(HttpExplorerState {
@@ -231,35 +215,43 @@ mod tests {
                 ..Default::default()
             })
             .id();
-        let gate = Arc::new(Mutex::new((false, None::<Waker>)));
-        let gate_task = Arc::clone(&gate);
-        let task = bevy_tasks::IoTaskPool::get().spawn(async move {
-            Gate(gate_task).await;
-            Ok(RawHttpOutput {
-                raw: "HTTP/1.1 200 OK\r\n\r\nok".into(),
-                elapsed_ms: 1,
+        let gate = Arc::new(std::sync::Barrier::new(2));
+        let gate_for_system = Arc::clone(&gate);
+        let task_entity = app
+            .world_mut()
+            .spawn((
+                OperationBundle::named("explorer.http"),
+                HttpExplorerTask {
+                    page,
+                    request_id: 1,
+                },
+            ))
+            .id();
+        app.world_mut()
+            .run_system_once(move |mut submit: vmux_job::BlockingSubmit| {
+                let gate_worker = Arc::clone(&gate_for_system);
+                assert!(submit.spawn(task_entity, vmux_job::Lane::Process, move || {
+                    gate_worker.wait();
+                    HttpExplorerOutcome(Ok(RawHttpOutput {
+                        raw: "HTTP/1.1 200 OK\r\n\r\nok".into(),
+                        elapsed_ms: 1,
+                    }))
+                },));
             })
-        });
-        app.world_mut().spawn(HttpExplorerTask {
-            page,
-            request_id: 1,
-            task,
-        });
+            .unwrap();
         app.update();
+        assert!(app.world().get::<HttpExplorerState>(page).unwrap().loading);
         wakes.0.store(0, Ordering::SeqCst);
-        {
-            let mut state = gate.lock().unwrap();
-            state.0 = true;
-            if let Some(waker) = state.1.take() {
-                waker.wake();
-            }
-        }
+        gate.wait();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         while wakes.0.load(Ordering::SeqCst) == 0 && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(wakes.0.load(Ordering::SeqCst) > 0);
         app.update();
-        assert!(!app.world().get::<HttpExplorerState>(page).unwrap().loading);
+        let state = app.world().get::<HttpExplorerState>(page).unwrap();
+        assert!(!state.loading);
+        assert_eq!(state.status_code, Some(200));
+        assert_eq!(state.response_body, "ok");
     }
 }

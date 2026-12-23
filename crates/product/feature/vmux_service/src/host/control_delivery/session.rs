@@ -6,12 +6,12 @@ use vmux_api::control::ControlHello;
 use vmux_ecs::{JobWake, Operation, TaskPoll};
 use vmux_feature::http::Endpoint;
 use vmux_feature::{InstallationScope, ReleaseProvider};
-use vmux_job::{JobOwner, JobOwnership, JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
-use super::jobs::{Connect, Hello};
+use super::jobs::{Connect, ConnectOutcome, Hello, HelloOutcome};
 use super::{
     Binding, Channel, Connected, ControlDeliveryTarget, Current, Delivery, HelloPending, Nonce,
-    Pending, ReadyChannels, RetryAt, SessionApplySet, SessionSubmitSet,
+    OwnerChannel, Pending, ReadyChannels, RetryAt, SessionApplySet, SessionSubmitSet,
 };
 
 pub(super) struct SessionPlugin;
@@ -86,8 +86,8 @@ fn prepare(
             .spawn((
                 Operation::bundle("control.connect").expect("Control connect kind"),
                 ChildOf(entity),
-                input.clone(),
-                JobRequest(input),
+                OwnerChannel(entity),
+                input,
             ))
             .id();
         commands.entity(entity).insert(Pending(operation));
@@ -121,8 +121,8 @@ fn connect(
             .spawn((
                 Operation::bundle("control.connect").expect("Control connect kind"),
                 ChildOf(entity),
-                input.clone(),
-                JobRequest(input),
+                OwnerChannel(entity),
+                input,
             ))
             .id();
         commands
@@ -132,30 +132,61 @@ fn connect(
     }
 }
 
-fn connected(
-    mut results: Query<(
+type ConnectResults<'w, 's> = Query<
+    'w,
+    's,
+    (
         Entity,
-        &ChildOf,
-        &JobOwner<Connect>,
-        &mut JobResult<Connect>,
+        &'static ChildOf,
+        &'static OwnerChannel,
+        Option<&'static mut ConnectOutcome>,
+        Option<&'static BlockingTaskFailed<ConnectOutcome>>,
+    ),
+    Or<(
+        With<ConnectOutcome>,
+        With<BlockingTaskFailed<ConnectOutcome>>,
     )>,
+>;
+
+type HelloResults<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static OwnerChannel,
+        Option<&'static mut HelloOutcome>,
+        Option<&'static BlockingTaskFailed<HelloOutcome>>,
+    ),
+    Or<(With<HelloOutcome>, With<BlockingTaskFailed<HelloOutcome>>)>,
+>;
+
+fn connected(
+    mut results: ConnectResults,
     bindings: Query<(&Binding, &Pending), With<Channel>>,
     current: Current,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, parent, accepted, mut result) in &mut results {
-        let value = std::mem::replace(&mut result.0, Err("Control connect result consumed".into()));
+    for (entity, parent, owner, outcome, failed) in &mut results {
+        let value = match (outcome, failed) {
+            (Some(mut outcome), _) => std::mem::replace(
+                &mut outcome.0,
+                Err("Control connect result consumed".into()),
+            ),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
         commands.entity(entity).despawn();
         let Ok((binding, pending)) = bindings.get(parent.parent()) else {
             continue;
         };
-        if pending.0 != entity || !accepted.accepts(Some(parent)) || !current.valid(binding) {
+        if pending.0 != entity || owner.0 != parent.parent() || !current.valid(binding) {
             continue;
         }
         let connection = match value {
-            Ok(Ok(connection)) => connection,
-            _ => {
+            Ok(connection) => connection,
+            Err(_) => {
                 commands
                     .entity(parent.parent())
                     .remove::<Pending>()
@@ -181,8 +212,8 @@ fn connected(
             .spawn((
                 Operation::bundle("control.hello").expect("Control hello kind"),
                 ChildOf(parent.parent()),
-                input.clone(),
-                JobRequest(input),
+                OwnerChannel(parent.parent()),
+                input,
             ))
             .id();
         commands.entity(parent.parent()).insert((
@@ -196,23 +227,29 @@ fn connected(
 }
 
 fn ready(
-    mut results: Query<(Entity, &ChildOf, &JobOwner<Hello>, &mut JobResult<Hello>)>,
+    mut results: HelloResults,
     bindings: Query<(&Binding, &HelloPending, &Pending), With<Channel>>,
     current: Current,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, parent, accepted, mut result) in &mut results {
-        let value = std::mem::replace(&mut result.0, Err("Control hello result consumed".into()));
+    for (entity, parent, owner, outcome, failed) in &mut results {
+        let value = match (outcome, failed) {
+            (Some(mut outcome), _) => {
+                std::mem::replace(&mut outcome.0, Err("Control hello result consumed".into()))
+            }
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
         commands.entity(entity).despawn();
         let Ok((binding, pending, active)) = bindings.get(parent.parent()) else {
             continue;
         };
-        if active.0 != entity || !accepted.accepts(Some(parent)) || !current.valid(binding) {
+        if active.0 != entity || owner.0 != parent.parent() || !current.valid(binding) {
             continue;
         }
         let nonce = match value {
-            Ok(Ok(reply))
+            Ok(reply)
                 if reply.operation_id == pending.operation
                     && reply.version == 1
                     && reply.refusal.is_none() =>

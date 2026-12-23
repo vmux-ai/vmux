@@ -188,7 +188,7 @@ fn journal(
         &lease::InitialRevision,
         Has<lease::DeleteBranch>,
     )>,
-    completed: Query<&JobResult<io::WriteJournal>>,
+    completed: io::BlockingResult<io::WriteJournalOutcome>,
     mut effects: Effects,
 ) {
     for (
@@ -241,7 +241,7 @@ fn journal(
                     continue;
                 }
             };
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
                 io::WriteJournal {
                     path: path.0.clone(),
@@ -253,11 +253,11 @@ fn journal(
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed_task)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(())) => {
+        match (outcome, failed_task) {
+            (Some(io::WriteJournalOutcome(Ok(()))), _) => {
                 let next = if progress.0 == Phase::CleanupCustodyJournal {
                     if returning {
                         Phase::CleanupCustodyReturn
@@ -273,10 +273,15 @@ fn journal(
                 };
                 effects.finish(operation, job.0, next);
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(io::WriteJournalOutcome(Err(error))), _) => {
                 effects.commands.entity(operation).insert(Returned);
                 effects.retain(operation, Some(job.0), error.clone());
             }
+            (None, Some(failed_task)) => {
+                effects.commands.entity(operation).insert(Returned);
+                effects.retain(operation, Some(job.0), failed_task.error.to_string());
+            }
+            (None, None) => {}
         }
     }
 }
@@ -347,7 +352,7 @@ fn observe_move(
         Has<Returning>,
     )>,
     identities: Query<&lease::Identity>,
-    completed: Query<&JobResult<io::Inspect>>,
+    completed: io::BlockingResult<io::InspectOutcome>,
     mut effects: Effects,
 ) {
     for (operation, mut custody, mut locations, checkout, progress, job, returning) in
@@ -360,11 +365,11 @@ fn observe_move(
             let Some(path) = locations.candidates.get(locations.next) else {
                 continue;
             };
-            let task = effects.request(operation, io::Inspect(path.clone()));
+            let task = effects.request_io(operation, io::Inspect(path.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
         if returning {
@@ -378,8 +383,10 @@ fn observe_move(
             );
             continue;
         };
-        match &result.0 {
-            Ok(Ok(Some(metadata))) if lease::IdentityOps(*identity).matches(metadata) => {
+        match (outcome, failed) {
+            (Some(io::InspectOutcome(Ok(Some(metadata)))), _)
+                if lease::IdentityOps(*identity).matches(metadata) =>
+            {
                 if locations.found.is_some() {
                     locations.error =
                         Some("checkout move identity exists at multiple locations".into());
@@ -387,8 +394,10 @@ fn observe_move(
                     locations.found = locations.candidates.get(locations.next).cloned();
                 }
             }
-            Ok(Ok(_)) => {}
-            Ok(Err(error)) | Err(error) => locations.error = Some(error.clone()),
+            (Some(io::InspectOutcome(Ok(_))), _) => {}
+            (Some(io::InspectOutcome(Err(error))), _) => locations.error = Some(error.clone()),
+            (None, Some(failed)) => locations.error = Some(failed.error.to_string()),
+            (None, None) => {}
         }
         locations.next += 1;
         if locations.candidates.get(locations.next).is_some() {
@@ -441,7 +450,7 @@ fn observe_move(
 
 fn check_return(
     operations: Query<(Entity, &Custody, &Progress, Option<&Job>)>,
-    completed: Query<&JobResult<io::Inspect>>,
+    completed: io::BlockingResult<io::InspectOutcome>,
     mut effects: Effects,
 ) {
     for (operation, custody, progress, job) in &operations {
@@ -449,15 +458,17 @@ fn check_return(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(operation, io::Inspect(custody.original.clone()));
+            let task = effects.request_io(operation, io::Inspect(custody.original.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(None)) => effects.finish(operation, job.0, Phase::CleanupCustodyReturnPlan),
+        match (outcome, failed) {
+            (Some(io::InspectOutcome(Ok(None))), _) => {
+                effects.finish(operation, job.0, Phase::CleanupCustodyReturnPlan)
+            }
             _ => {
                 effects.commands.entity(operation).insert(Returned);
                 effects.retain(operation, Some(job.0), format!(

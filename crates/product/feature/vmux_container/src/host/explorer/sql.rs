@@ -1,11 +1,13 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_tasks::Task;
 use vmux_ecs::page::HostedPage;
 use vmux_ecs::{
-    JobWake, TaskPoll, UiEvent, UiIpcEventPlugin, UiState, UiStatePlugin, UiStateWrite,
+    Operation, OperationBundle, OperationState, UiEvent, UiIpcEventPlugin, UiState, UiStatePlugin,
+    UiStateWrite,
 };
-use vmux_job::Job;
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+};
 
 use crate::explorer::{
     SqlExplorerDraftRequest, SqlExplorerRunRequest, SqlExplorerUiState, SqlHistoryRow,
@@ -13,7 +15,7 @@ use crate::explorer::{
 };
 
 use super::ExplorerSet;
-use super::job::{SqlExplorerJob, SqlExplorerOutput};
+use super::job::{PendingSqlExplorer, SqlExplorerOutcome};
 
 pub(super) struct SqlExplorerPlugin;
 
@@ -24,6 +26,7 @@ impl Plugin for SqlExplorerPlugin {
                 HostedPage::subtree(crate::SqlExplorer::url(), "SQL Explorer"),
             ),
         )
+        .add_plugins(BlockingTaskPlugin::<SqlExplorerOutcome>::default())
         .add_plugins(UiStatePlugin::<SqlExplorerUiState>::default())
         .add_plugins(UiIpcEventPlugin::<(
             SqlExplorerDraftRequest,
@@ -31,6 +34,7 @@ impl Plugin for SqlExplorerPlugin {
         )>::default())
         .add_observer(on_draft)
         .add_observer(on_run)
+        .add_systems(Update, submit_tasks.in_set(JobSet::Submit))
         .add_systems(Update, poll_tasks.in_set(ExplorerSet::Poll))
         .add_systems(Update, project_ui.in_set(ExplorerSet::Project));
     }
@@ -56,8 +60,32 @@ pub(in crate::host) struct SqlExplorerState {
 pub(in crate::host) struct SqlExplorerTask {
     pub(in crate::host) page: Entity,
     pub(in crate::host) request_id: u64,
-    pub(in crate::host) task: Task<Result<SqlExplorerOutput, String>>,
 }
+
+type PendingSqlTasks<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static PendingSqlExplorer, &'static OperationState),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<SqlExplorerOutcome>>,
+    ),
+>;
+
+type CompletedSqlTasks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static SqlExplorerTask,
+        Option<&'static mut SqlExplorerOutcome>,
+        Option<&'static BlockingTaskFailed<SqlExplorerOutcome>>,
+    ),
+    Or<(
+        With<SqlExplorerOutcome>,
+        With<BlockingTaskFailed<SqlExplorerOutcome>>,
+    )>,
+>;
 
 fn on_draft(
     trigger: On<UiEvent<SqlExplorerDraftRequest>>,
@@ -84,7 +112,6 @@ fn on_run(
     trigger: On<UiEvent<SqlExplorerRunRequest>>,
     mut states: Query<&mut SqlExplorerState>,
     existing_tasks: Query<(Entity, &SqlExplorerTask)>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let page = trigger.event_target();
@@ -123,38 +150,46 @@ fn on_run(
     } else {
         commands.entity(page).insert(next);
     }
-    let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-    let task = bevy_tasks::IoTaskPool::get().spawn(async move {
-        let result = SqlExplorerJob {
+    commands.spawn((
+        OperationBundle::named("explorer.sql"),
+        SqlExplorerTask { page, request_id },
+        PendingSqlExplorer {
             connection: payload.connection,
             query: payload.query,
             readonly: false,
+        },
+    ));
+}
+
+fn submit_tasks(pending: PendingSqlTasks, mut submit: BlockingSubmit, mut commands: Commands) {
+    for (entity, request, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
         }
-        .run();
-        if let Some(waker) = waker {
-            waker.wake();
+        let request = request.clone();
+        if submit.spawn(entity, Lane::Process, move || {
+            SqlExplorerOutcome::from(request)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<PendingSqlExplorer>()
+                .try_insert(OperationState::Running);
         }
-        result
-    });
-    commands.spawn(SqlExplorerTask {
-        page,
-        request_id,
-        task,
-    });
+    }
 }
 
 fn poll_tasks(
-    mut tasks: Query<(Entity, &mut SqlExplorerTask)>,
+    mut tasks: CompletedSqlTasks,
     mut states: Query<&mut SqlExplorerState>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let poll = TaskPoll(wake.as_deref());
-    for (entity, mut pending) in &mut tasks {
-        let Some(result) = poll.poll(&mut pending.task) else {
-            continue;
-        };
+    for (entity, pending, outcome, failed) in &mut tasks {
         commands.entity(entity).despawn();
+        let result = match (outcome, failed) {
+            (Some(mut outcome), _) => std::mem::replace(&mut outcome.0, Err(String::new())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
         if let Ok(mut state) = states.get_mut(pending.page) {
             if state.request_id != pending.request_id {
                 continue;

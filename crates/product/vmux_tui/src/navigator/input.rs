@@ -2,24 +2,20 @@ use std::path::PathBuf;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Entity, Query};
-use vmux_job::Job;
 
 use crate::input::CsiInput;
 use crate::platform::{Host, TuiPlatform};
 use crate::render::HitMap;
 
 use super::actions::NavigatorNavigation;
-use super::browse::{CheckDir, NavigatorSnapshot};
+use super::browse::{DirCheck, NavigatorSnapshot};
 use super::{FileNavigator, NavigatorAction, NavigatorMode};
 
 impl FileNavigator {
     pub fn open(start_dir: PathBuf, mode: NavigatorMode) -> Self {
-        let dir = if CheckDir(start_dir.clone()).run() {
+        let dir = if DirCheck::from(start_dir.as_path()).0 {
             start_dir
-        } else if let Some(parent) = start_dir
-            .parent()
-            .filter(|p| CheckDir(p.to_path_buf()).run())
-        {
+        } else if let Some(parent) = start_dir.parent().filter(|p| DirCheck::from(*p).0) {
             parent.to_path_buf()
         } else {
             Host::home_dir()

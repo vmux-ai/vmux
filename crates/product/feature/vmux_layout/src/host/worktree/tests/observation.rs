@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use vmux_git::worktree::CheckoutInfo;
 
-use super::super::observation::ObservedDirectory;
+use super::super::observation::CheckoutObservations;
 use super::super::*;
 use super::fixture::{
     CapturedStartupDir, CheckoutFixture, ObservationInput, git, init_repo, observe, observe_edit,
@@ -700,7 +700,7 @@ fn observation_keeps_non_git_directory_on_read() {
 
 #[test]
 fn relative_observation_is_ignored() {
-    assert!(ObservedDirectory::from_path(Path::new(".")).is_none());
+    assert!(CheckoutObservations::observed_directory(Path::new(".")).is_none());
 }
 
 #[test]

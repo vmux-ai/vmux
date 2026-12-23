@@ -1,13 +1,12 @@
 use bevy::prelude::*;
 use vmux_ecs::Cwd;
 use vmux_git::state::CheckedOutBranch;
-use vmux_job::JobResult;
 
 use super::{
-    BranchCreated, Canonicalize, Destination, Effects, Existing, Failure, Generated, Inspect, Job,
-    LocalBranch, PathAttempt, Phase, Progress, PrunedRegistration, RecoveryRegistration,
-    Registration, RequestedBranch, RestoreMissing, Restored, StorageDirectory, TargetPathSet, io,
-    lease,
+    BlockingResult, BranchCreated, Canonicalize, CanonicalizeOutcome, Destination, Effects,
+    Existing, Failure, Generated, Inspect, InspectOutcome, Job, LocalBranch, PathAttempt, Phase,
+    Progress, PrunedRegistration, RecoveryRegistration, Registration, RequestedBranch,
+    RestoreMissing, Restored, StorageDirectory, TargetPathSet, io, lease,
 };
 use crate::worktree::WorktreeName;
 
@@ -106,7 +105,7 @@ fn inspect_destination(
         Has<BranchCreated>,
         Has<PrunedRegistration>,
     )>,
-    completed: Query<&JobResult<Inspect>>,
+    completed: BlockingResult<InspectOutcome>,
     mut effects: Effects,
 ) {
     for (operation, destination, progress, job, attempt, existing, restored, created, pruned) in
@@ -119,53 +118,55 @@ fn inspect_destination(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(operation, Inspect(destination.0.clone()));
+            let task = effects.request_io(operation, Inspect(destination.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(Some(metadata)))
+        match (outcome, failed) {
+            (Some(InspectOutcome(Ok(Some(metadata)))), _)
                 if (metadata.is_dir() || metadata.is_symlink()) && (existing || restored) =>
             {
                 effects.commands.entity(operation).insert(Existing);
                 effects.finish(operation, job.0, Phase::CanonicalDestination);
             }
-            Ok(Ok(Some(_))) if !existing && !restored && !created => {
+            (Some(InspectOutcome(Ok(Some(_)))), _) if !existing && !restored && !created => {
                 effects
                     .commands
                     .entity(operation)
                     .insert(PathAttempt(attempt.unwrap().0 + 1));
                 effects.finish(operation, job.0, Phase::ChoosePath);
             }
-            Ok(Ok(Some(_))) => effects.fail(
+            (Some(InspectOutcome(Ok(Some(_)))), _) => effects.fail(
                 operation,
                 job.0,
                 "worktree destination already exists or is not a directory".into(),
             ),
-            Ok(Ok(None)) if existing && !pruned => {
+            (Some(InspectOutcome(Ok(None))), _) if existing && !pruned => {
                 effects.finish(operation, job.0, Phase::PruneRegistration)
             }
-            Ok(Ok(None)) if existing => effects.fail(
+            (Some(InspectOutcome(Ok(None))), _) if existing => effects.fail(
                 operation,
                 job.0,
                 "branch is registered to a missing worktree".into(),
             ),
-            Ok(Ok(None)) if restored => {
+            (Some(InspectOutcome(Ok(None))), _) if restored => {
                 effects.commands.entity(operation).insert(RestoreMissing);
                 effects.finish(operation, job.0, Phase::Storage);
             }
-            Ok(Ok(None)) => effects.finish(operation, job.0, Phase::Claim),
-            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+            (Some(InspectOutcome(Ok(None))), _) => effects.finish(operation, job.0, Phase::Claim),
+            (Some(InspectOutcome(Err(error))), _) => effects.fail(operation, job.0, error.clone()),
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
 
 fn canonical_destination(
     operations: Query<(Entity, &Destination, &Progress, Option<&Job>)>,
-    completed: Query<&JobResult<Canonicalize>>,
+    completed: BlockingResult<CanonicalizeOutcome>,
     mut effects: Effects,
 ) {
     for (operation, destination, progress, job) in &operations {
@@ -176,22 +177,26 @@ fn canonical_destination(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(operation, Canonicalize(destination.0.clone()));
+            let task = effects.request_io(operation, Canonicalize(destination.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(path)) => {
+        match (outcome, failed) {
+            (Some(CanonicalizeOutcome(Ok(path))), _) => {
                 effects
                     .commands
                     .entity(operation)
                     .insert(Destination(path.clone()));
                 effects.finish(operation, job.0, Phase::Claim);
             }
-            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+            (Some(CanonicalizeOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
@@ -208,7 +213,7 @@ fn normalize_recovery(
         Option<&RecoveryRegistration>,
     )>,
     registrations: Query<(&Cwd, Option<&CheckedOutBranch>, &ChildOf), With<Registration>>,
-    completed: Query<&JobResult<io::CanonicalParent>>,
+    completed: BlockingResult<io::CanonicalParentOutcome>,
     mut effects: Effects,
 ) {
     for (operation, destination, storage, expected, progress, job, pruned, authorized) in
@@ -228,19 +233,24 @@ fn normalize_recovery(
                 ));
                 continue;
             }
-            let task = effects.request(operation, io::CanonicalParent(destination.0.clone()));
+            let task = effects.request_io(operation, io::CanonicalParent(destination.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        let path = match &result.0 {
-            Ok(Ok(path)) => path,
-            Ok(Err(error)) | Err(error) => {
+        let path = match (outcome, failed) {
+            (Some(io::CanonicalParentOutcome(Ok(path))), _) => path,
+            (Some(io::CanonicalParentOutcome(Err(error))), _) => {
                 effects.fail(operation, job.0, error.clone());
                 continue;
             }
+            (None, Some(failed)) => {
+                effects.fail(operation, job.0, failed.error.to_string());
+                continue;
+            }
+            (None, None) => continue,
         };
         let registration = registrations.iter().find(|(path_seen, branch, parent)| {
             parent.parent() == operation

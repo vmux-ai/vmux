@@ -1,18 +1,22 @@
 use std::sync::Arc;
 
 use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::{
     Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageReader, MessageWriter,
-    On, Query, ResMut, With,
+    On, Or, Query, ResMut, With, Without,
 };
+use bevy_ecs::world::DeferredWorld;
 use vmux_api::inspect::{InspectorEffectKind, SnapshotData, SnapshotDiff};
-use vmux_ecs::{Operation, OperationTarget, UiEvent};
+use vmux_ecs::{JobWake, Operation, OperationState, OperationTarget, UiEvent};
 use vmux_inspect::{
     InspectDiffPrepareRequest, InspectDiffPrepared, InspectProbeUpdateSet,
     InspectSnapshotCaptureRequest, InspectSnapshotCaptured, InspectSnapshotDeleteRequest,
     InspectSnapshotDeleted, InspectSnapshotPinRequest, InspectSnapshotPinned, diff,
 };
-use vmux_job::{Job, JobPlugin, JobReady, JobRequest, JobResult, JobSet};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+};
 
 use super::service_bridge::RuntimeScope;
 use super::session::InspectorSessions;
@@ -29,11 +33,12 @@ pub(super) struct SnapshotPlugin;
 impl Plugin for SnapshotPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<InspectCorrelationSeq>()
-            .add_plugins(JobPlugin::<SnapshotDiffJob>::default())
+            .add_plugins(BlockingTaskPlugin::<SnapshotDiffOutcome>::default())
             .add_observer(on_capture)
             .add_observer(on_delete)
             .add_observer(on_pin)
             .add_observer(on_diff)
+            .add_systems(Update, submit_diff_jobs.in_set(JobSet::Submit))
             .add_systems(
                 Update,
                 (
@@ -81,21 +86,73 @@ struct DiffRuntimeGeneration {
     diff_generation: u64,
 }
 
-#[derive(Clone)]
-struct SnapshotDiffJob {
+fn wake_request(world: DeferredWorld, _context: HookContext) {
+    if let Some(wake) = world.get_resource::<JobWake>() {
+        wake.0.wake_by_ref();
+    }
+}
+
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
+struct PendingSnapshotDiff {
     before: Arc<SnapshotData>,
     after: Arc<SnapshotData>,
 }
 
-impl Job for SnapshotDiffJob {
-    type Output = SnapshotDiff;
+#[derive(Component)]
+struct SnapshotDiffOutcome(SnapshotDiff);
 
-    fn run(self) -> Self::Output {
-        diff::SnapshotDiffer {
-            before: &self.before,
-            after: &self.after,
+type PendingDiffJobs<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static PendingSnapshotDiff,
+        &'static OperationState,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<SnapshotDiffOutcome>>,
+    ),
+>;
+
+type CompletedDiffJobs<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static OperationTarget,
+        &'static DiffRuntimeGeneration,
+        Option<&'static SnapshotDiffOutcome>,
+        Option<&'static BlockingTaskFailed<SnapshotDiffOutcome>>,
+    ),
+    Or<(
+        With<SnapshotDiffOutcome>,
+        With<BlockingTaskFailed<SnapshotDiffOutcome>>,
+    )>,
+>;
+
+fn submit_diff_jobs(pending: PendingDiffJobs, mut submit: BlockingSubmit, mut commands: Commands) {
+    for (entity, request, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
         }
-        .compute()
+        let before = Arc::clone(&request.before);
+        let after = Arc::clone(&request.after);
+        if submit.spawn(entity, Lane::Short, move || {
+            SnapshotDiffOutcome(
+                diff::SnapshotDiffer {
+                    before: &before,
+                    after: &after,
+                }
+                .compute(),
+            )
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<PendingSnapshotDiff>()
+                .try_insert(OperationState::Running);
+        }
     }
 }
 
@@ -382,10 +439,10 @@ fn collect_prepared_diffs(
                             runtime_generation,
                             diff_generation,
                         },
-                        JobRequest(SnapshotDiffJob {
+                        PendingSnapshotDiff {
                             before: Arc::clone(before),
                             after: Arc::clone(after),
-                        }),
+                        },
                     ));
                 }
             }
@@ -399,21 +456,12 @@ fn collect_prepared_diffs(
 }
 
 fn collect_diff_jobs(
-    mut ready: MessageReader<JobReady<SnapshotDiffJob>>,
-    jobs: Query<(
-        &OperationTarget,
-        &DiffRuntimeGeneration,
-        &JobResult<SnapshotDiffJob>,
-    )>,
+    jobs: CompletedDiffJobs,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
 ) {
-    for event in ready.read() {
-        let Ok((target, generation, result)) = jobs.get(event.entity) else {
-            commands.entity(event.entity).try_despawn();
-            continue;
-        };
-        commands.entity(event.entity).try_despawn();
+    for (entity, target, generation, outcome, failed) in &jobs {
+        commands.entity(entity).try_despawn();
         let Ok(mut session) = sessions.get_mut(target.0) else {
             continue;
         };
@@ -423,14 +471,15 @@ fn collect_diff_jobs(
             continue;
         }
         session.diff_pending = false;
-        match &result.0 {
-            Ok(diff) => {
-                session.diff = Some(diff.clone());
+        match (outcome, failed) {
+            (Some(outcome), _) => {
+                session.diff = Some(outcome.0.clone());
                 session.status_error = None;
             }
-            Err(error) => {
-                session.status_error = Some(error.clone());
+            (None, Some(failed)) => {
+                session.status_error = Some(failed.error.to_string());
             }
+            (None, None) => continue,
         }
         session.dirty = true;
     }
