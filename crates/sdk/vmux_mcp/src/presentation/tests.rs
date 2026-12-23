@@ -389,11 +389,11 @@ fn page_ready_starts_the_initial_scan_once_and_publishes_declared_providers() {
     let mut app = App::new();
     app.add_plugins((
         bevy::app::TaskPoolPlugin::default(),
+        vmux_ecs::time::TimePlugin,
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
         vmux_feature::manifest::FeaturePlugin::<vmux_tool::Feature>::default(),
         vmux_feature::manifest::FeaturePlugin::<crate::Feature>::default(),
-        vmux_ecs::time::TimePlugin,
         vmux_tool::ToolRuntimePlugin,
         crate::McpRegistryPlugin,
         crate::host::ToolHostPlugin,

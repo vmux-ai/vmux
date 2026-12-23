@@ -64,10 +64,15 @@ impl Session {
     fn open(first: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-            .add_plugins(NavigationPlugin)
-            .add_plugins(FileLifecyclePlugin)
-            .add_plugins((EditExecutionPlugin, crate::encoding::EncodingPlugin));
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_job::JobsPlugin,
+        ))
+        .add_plugins(NavigationPlugin)
+        .add_plugins(FileLifecyclePlugin)
+        .add_plugins((EditExecutionPlugin, crate::encoding::EncodingPlugin));
         app.world_mut().insert_non_send(Browsers::default());
         app.world_mut().insert_resource(ClipboardHandle(false));
 

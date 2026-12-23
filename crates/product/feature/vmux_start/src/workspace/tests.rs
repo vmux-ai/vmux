@@ -31,7 +31,9 @@ impl Composers {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::time::TimePlugin,
             OperationPlugin,
+            vmux_layout::worktree::JobsPlugin,
             CheckoutPlugin,
             WorkspacePlugin,
         ))
