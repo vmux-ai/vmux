@@ -8,7 +8,7 @@ use crate::event::{
 };
 
 use super::catalog::{CatalogPage, RepositorySummary};
-use super::{GitError, GitRepository, RepositoryExt};
+use super::{GitError, GitRepository, RepositoryQuery};
 
 pub(crate) struct RequestPath<'a> {
     display: &'a str,
@@ -187,19 +187,16 @@ impl GitStashEntry {
     }
 }
 
-pub trait RepositorySnapshotExt: Sized {
-    fn summary(path: &Path) -> Result<Self, GitError>;
+#[derive(Clone, Copy)]
+pub struct RepositorySnapshot<'a>(pub &'a Path);
 
-    fn load(path: &Path) -> Result<Self, GitError>;
-}
-
-impl RepositorySnapshotExt for GitRepositorySnapshot {
-    fn summary(path: &Path) -> Result<Self, GitError> {
-        Ok(Self::load_summary(path)?.snapshot)
+impl RepositorySnapshot<'_> {
+    pub fn summary(self) -> Result<GitRepositorySnapshot, GitError> {
+        Ok(self.load_summary()?.snapshot)
     }
 
-    fn load(path: &Path) -> Result<Self, GitError> {
-        let mut snapshot = Self::load_summary(path)?.snapshot;
+    pub fn load(self) -> Result<GitRepositorySnapshot, GitError> {
+        let mut snapshot = self.load_summary()?.snapshot;
         let root = Path::new(&snapshot.repo_root);
         snapshot.commits = GitCommitEntry::recent(root)?;
         snapshot.branches = GitBranchEntry::local(root, &snapshot.branch)?;
@@ -208,30 +205,18 @@ impl RepositorySnapshotExt for GitRepositorySnapshot {
         snapshot.stashes = GitStashEntry::list(root)?;
         Ok(snapshot)
     }
-}
 
-pub(crate) trait RepositorySummaryLoader {
-    fn load_summary(path: &Path) -> Result<RepositorySummary, GitError>;
-
-    fn load_discovered_summary(
-        requested_path: &Path,
-        repository: &GitRepository,
-        is_worktree: bool,
-    ) -> Result<RepositorySummary, GitError>;
-}
-
-impl RepositorySummaryLoader for GitRepositorySnapshot {
-    fn load_summary(path: &Path) -> Result<RepositorySummary, GitError> {
-        let (repository, is_worktree) = GitRepository::discover_with_worktree(path)?;
-        Self::load_discovered_summary(path, &repository, is_worktree)
+    pub(crate) fn load_summary(self) -> Result<RepositorySummary, GitError> {
+        let (repository, is_worktree) = RepositoryQuery(self.0).discover_with_worktree()?;
+        self.load_discovered_summary(&repository, is_worktree)
     }
 
-    fn load_discovered_summary(
-        requested_path: &Path,
+    pub(crate) fn load_discovered_summary(
+        self,
         repository: &GitRepository,
         is_worktree: bool,
     ) -> Result<RepositorySummary, GitError> {
-        let repo_root = repository.path();
+        let repo_root = repository.0.as_path();
         let args = [
             "status",
             "--porcelain=v2",
@@ -260,8 +245,8 @@ impl RepositorySummaryLoader for GitRepositorySnapshot {
         #[cfg(feature = "host")]
         let watch = crate::host::watch::GitWatchSubscription::read(repo_root)?;
         Ok(RepositorySummary {
-            snapshot: Self {
-                path: requested_path.to_string_lossy().into_owned(),
+            snapshot: GitRepositorySnapshot {
+                path: self.0.to_string_lossy().into_owned(),
                 repo_root: repo_root.to_string_lossy().to_string(),
                 repo_name,
                 is_worktree,

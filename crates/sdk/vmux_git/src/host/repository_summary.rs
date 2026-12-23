@@ -8,11 +8,10 @@ use bevy_ecs::schedule::ApplyDeferred;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{JobWake, UiEvent, UiPlugin};
 
-use super::repository::RepositorySnapshotExt;
+use super::repository::RepositorySnapshot;
 use super::runtime::{GitRuntime, GitTask};
 use crate::event::{
-    GitRepositorySnapshot, RepositorySummary, RepositorySummaryRequest, RepositorySummaryResult,
-    RepositorySummaryUiState,
+    RepositorySummary, RepositorySummaryRequest, RepositorySummaryResult, RepositorySummaryUiState,
 };
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(5);
@@ -72,7 +71,9 @@ impl SummaryState {
 
 impl RepositorySummary {
     fn read(root: String) -> Result<Self, String> {
-        let snapshot = GitRepositorySnapshot::summary(Path::new(&root)).map_err(|error| error.0)?;
+        let snapshot = RepositorySnapshot(Path::new(&root))
+            .summary()
+            .map_err(|error| error.0)?;
         Ok(Self {
             root: snapshot.repo_root,
             name: snapshot.repo_name,

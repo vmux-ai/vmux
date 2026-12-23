@@ -10,23 +10,21 @@ use crate::event::{FileGitBranch, FileStatus, GitBranchFileEntry, GitFileStatus,
 use crate::platform::{GitPlatform, Host};
 
 #[cfg(any(feature = "ui", test))]
-pub(crate) use branch_files::BranchFilesOps;
+pub(crate) use branch_files::BranchFiles;
 #[cfg(feature = "ui")]
-pub(crate) use branch_paths::BranchPathsOps;
+pub(crate) use branch_paths::BranchPaths;
 pub(crate) use catalog::GitCatalogPage;
 #[cfg(feature = "ui")]
 pub(crate) use catalog::{BranchFilesCatalog, GitCatalogSnapshot, RepositorySummary};
-pub use operations::RepositoryOperations;
+pub use operations::WorkingTreeOperations;
 #[cfg(feature = "ui")]
 pub(crate) use review_diff::DiffSource;
 #[cfg(feature = "ui")]
-pub(crate) use review_index::ContentDiffOps;
-pub use review_window::RepositoryDiffExt;
+pub(crate) use review_index::ContentDiff;
+pub use review_window::RepositoryDiff;
 #[cfg(any(feature = "ui", test))]
-pub(crate) use review_window::ReviewWindowOps;
-pub use snapshot::RepositorySnapshotExt;
-#[cfg(feature = "ui")]
-pub(crate) use snapshot::RepositorySummaryLoader;
+pub(crate) use review_window::ReviewWindow;
+pub use snapshot::RepositorySnapshot;
 #[cfg(feature = "ui")]
 pub(crate) use snapshot::RequestPath;
 
@@ -48,7 +46,7 @@ mod snapshot;
 pub struct GitError(pub String);
 
 #[derive(Clone, Component, Debug)]
-pub struct GitRepository(PathBuf);
+pub struct GitRepository(pub PathBuf);
 
 impl GitRepository {
     pub fn at(root: impl Into<PathBuf>) -> Self {
@@ -56,32 +54,25 @@ impl GitRepository {
     }
 
     pub fn discover(file: &Path) -> Result<Self, GitError> {
-        Self::discover_with_worktree(file).map(|(repository, _)| repository)
+        RepositoryQuery(file)
+            .discover_with_worktree()
+            .map(|(repository, _)| repository)
     }
 }
 
-pub trait RepositoryExt: Sized {
-    fn discover_with_worktree(file: &Path) -> Result<(Self, bool), GitError>;
-
-    fn path(&self) -> &Path;
-
-    fn has_repository(file: &Path) -> bool;
-
-    fn non_repository_status(path: &Path) -> GitFileStatus;
-
-    fn status(&self, file: &Path) -> Result<GitFileStatus, GitError>;
-
-    fn file_branches(&self) -> Result<Vec<FileGitBranch>, GitError>;
-
-    fn file_statuses(&self) -> Result<HashMap<String, FileStatus>, GitError>;
-
-    fn dirty_paths(&self) -> Result<HashSet<String>, GitError>;
+impl AsRef<Path> for GitRepository {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
 }
 
-impl RepositoryExt for GitRepository {
-    fn discover_with_worktree(file: &Path) -> Result<(Self, bool), GitError> {
+#[derive(Clone, Copy)]
+pub struct RepositoryQuery<'a>(pub &'a Path);
+
+impl RepositoryQuery<'_> {
+    pub fn discover_with_worktree(self) -> Result<(GitRepository, bool), GitError> {
         let (stdout, stderr, ok) = GitCommand::run(
-            &StartDir(file).path(),
+            &StartDir(self.0).path(),
             &[
                 "rev-parse",
                 "--path-format=absolute",
@@ -103,20 +94,16 @@ impl RepositoryExt for GitRepository {
         let Some(common_dir) = paths.next() else {
             return Err(GitError("missing common git directory".into()));
         };
-        Ok((Self(repo_root), git_dir != common_dir))
+        Ok((GitRepository(repo_root), git_dir != common_dir))
     }
 
-    fn path(&self) -> &Path {
-        &self.0
+    pub fn has_repository(self) -> bool {
+        StartDir(self.0).has_repository()
     }
 
-    fn has_repository(file: &Path) -> bool {
-        StartDir(file).has_repository()
-    }
-
-    fn non_repository_status(path: &Path) -> GitFileStatus {
+    pub fn non_repository_status(self) -> GitFileStatus {
         GitFileStatus {
-            path: path.to_string_lossy().into_owned(),
+            path: self.0.to_string_lossy().into_owned(),
             branch: String::new(),
             ahead: 0,
             behind: 0,
@@ -127,14 +114,14 @@ impl RepositoryExt for GitRepository {
         }
     }
 
-    fn status(&self, file: &Path) -> Result<GitFileStatus, GitError> {
-        GitCatalogPage::statuses(&self.0, &[file.to_path_buf()])?
+    pub fn status(self, file: &Path) -> Result<GitFileStatus, GitError> {
+        GitCatalogPage::statuses(self.0, &[file.to_path_buf()])?
             .pop()
             .ok_or_else(|| GitError("missing git status result".into()))
     }
 
-    fn file_branches(&self) -> Result<Vec<FileGitBranch>, GitError> {
-        Ok(CheckoutInfo::try_from(self.path())?
+    pub fn file_branches(self) -> Result<Vec<FileGitBranch>, GitError> {
+        Ok(CheckoutInfo::try_from(self.0)?
             .branch_holders()?
             .into_iter()
             .map(|branch| {
@@ -147,7 +134,7 @@ impl RepositoryExt for GitRepository {
             .collect())
     }
 
-    fn file_statuses(&self) -> Result<HashMap<String, FileStatus>, GitError> {
+    pub fn file_statuses(self) -> Result<HashMap<String, FileStatus>, GitError> {
         let args = [
             "status",
             "--porcelain=v2",
@@ -155,16 +142,16 @@ impl RepositoryExt for GitRepository {
             "--branch",
             "--untracked-files=all",
         ];
-        let (stdout, stderr, ok) = GitCommand::read_bytes(&self.0, &args)?;
+        let (stdout, stderr, ok) = GitCommand::read_bytes(self.0, &args)?;
         if !ok {
             return Err(GitError(stderr.trim().to_string()));
         }
         Ok(parse::ParsedStatuses::parse(&stdout).into())
     }
 
-    fn dirty_paths(&self) -> Result<HashSet<String>, GitError> {
+    pub fn dirty_paths(self) -> Result<HashSet<String>, GitError> {
         let (stdout, stderr, ok) = GitCommand::read_bytes(
-            &self.0,
+            self.0,
             &["status", "--porcelain=v2", "-z", "--untracked-files=all"],
         )?;
         if !ok {

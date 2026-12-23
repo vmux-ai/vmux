@@ -7,7 +7,6 @@ use vmux_api::FileDirEntry;
 use crate::platform::{GitPlatform, Host};
 use crate::state::GitDirectoryState;
 
-use super::repository::RepositoryExt;
 use super::runtime::GitRuntime;
 use input::DirectoryInputPlugin;
 use tasks::DirectoryTasksPlugin;
@@ -85,7 +84,7 @@ impl DirectoryListing {
             .unwrap_or_default();
         let repo_root = super::repository::GitRepository::discover(&path)
             .ok()
-            .map(|repository| repository.path().to_path_buf());
+            .map(|repository| repository.0);
         Self {
             entries: Self::read_entries(&path),
             path,

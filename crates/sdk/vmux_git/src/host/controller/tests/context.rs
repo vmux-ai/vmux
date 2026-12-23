@@ -8,7 +8,7 @@ use vmux_ecs::UiStateWrite;
 use crate::event::{GitDirectoryOpenRequest, GitRepositoryRequest, GitRepositorySnapshot};
 use crate::host::job::RepositoryJob;
 use crate::host::read::SourceIdentity;
-use crate::host::repository::{GitRepository, RepositoryExt, test_repo};
+use crate::host::repository::{RepositoryQuery, test_repo};
 use crate::host::runtime::GitRuntime;
 use crate::host::state::{GitState, StatePlugin};
 use crate::host::watch::{GitWatch, GitWatchSubscription};
@@ -80,7 +80,7 @@ fn retiring_a_repository_presence_probe_retains_its_native_drain() {
         .try_spawn(None, move || {
             started_tx.send(()).unwrap();
             release_rx.recv().unwrap();
-            GitRepository::has_repository(Path::new(&input))
+            RepositoryQuery(Path::new(&input)).has_repository()
         })
         .ok()
         .unwrap();

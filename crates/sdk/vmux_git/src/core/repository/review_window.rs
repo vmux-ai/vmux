@@ -7,12 +7,12 @@ use crate::core::highlight::{FileHighlight, Highlighter};
 use crate::core::parse;
 use crate::event::{DiffKind, DiffLine, FileStatus};
 
-use super::branch_diff::BranchDiffOps;
-use super::branch_highlight::BranchHighlightOps;
-use super::diff_spool::DiffSpoolOps;
+use super::branch_diff::BranchDiff;
+use super::branch_highlight::BranchCheckout;
+use super::diff_spool::DiffSpool;
 use super::review_diff::{DiffFileContent, DiffSource, ReviewDiffDocument};
-use super::review_index::ContentDiffOps;
-use super::{GitError, GitRepository, GitRepositoryCmd, RepositoryExt};
+use super::review_index::ContentDiff;
+use super::{GitError, GitRepository, GitRepositoryCmd, RepositoryQuery};
 
 impl ReviewDiffDocument {
     pub(super) fn window(
@@ -88,92 +88,84 @@ impl ReviewDiffDocument {
     }
 }
 
-pub trait RepositoryDiffExt {
-    fn branch_diff_lines(&self, reference: &str) -> Result<Vec<DiffLine>, GitError>;
+#[derive(Clone, Copy)]
+pub struct RepositoryDiff<'a>(pub &'a Path);
 
-    fn diff_lines(&self, file: &Path) -> Result<Vec<DiffLine>, GitError>;
-
-    fn diff_lines_with_content(
-        &self,
-        file: &Path,
-        content: &str,
-    ) -> Result<Vec<DiffLine>, GitError>;
-
-    fn commit_diff_lines(&self, reference: &str) -> Result<Vec<DiffLine>, GitError>;
-
-    fn stash_diff_lines(&self, reference: &str) -> Result<Vec<DiffLine>, GitError>;
-}
-
-impl RepositoryDiffExt for GitRepository {
-    fn branch_diff_lines(&self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
-        let stdout = self.branch_diff_text(reference, 3, Path::new(""))?;
-        Ok(DiffSource::highlight_diff(&self.0, &stdout))
+impl RepositoryDiff<'_> {
+    pub fn branch_lines(self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
+        let stdout = BranchDiff(self.0).text(reference, 3, Path::new(""))?;
+        Ok(DiffSource::highlight_diff(self.0, &stdout))
     }
 
-    fn diff_lines(&self, file: &Path) -> Result<Vec<DiffLine>, GitError> {
-        let source = self.diff_source(file)?;
-        source.window(self, 0, u32::MAX).map(|(_, lines)| lines)
+    pub fn file_lines(self, file: &Path) -> Result<Vec<DiffLine>, GitError> {
+        let source = ReviewWindow(self.0).file_source(file)?;
+        source
+            .window(&GitRepository::at(self.0), 0, u32::MAX)
+            .map(|(_, lines)| lines)
     }
 
-    fn diff_lines_with_content(
-        &self,
+    pub fn file_lines_with_content(
+        self,
         file: &Path,
         content: &str,
     ) -> Result<Vec<DiffLine>, GitError> {
-        let source = self.diff_source_with_content(file, content)?;
-        source.window(self, 0, u32::MAX).map(|(_, lines)| lines)
+        let source = ContentDiff(self.0).source_with_content(file, content)?;
+        source
+            .window(&GitRepository::at(self.0), 0, u32::MAX)
+            .map(|(_, lines)| lines)
     }
 
-    fn commit_diff_lines(&self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
-        let source = self.commit_diff_source(reference)?;
-        source.window(self, 0, u32::MAX).map(|(_, lines)| lines)
+    pub fn commit_lines(self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
+        let source = ReviewWindow(self.0).commit_source(reference)?;
+        source
+            .window(&GitRepository::at(self.0), 0, u32::MAX)
+            .map(|(_, lines)| lines)
     }
 
-    fn stash_diff_lines(&self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
-        let source = self.stash_diff_source(reference)?;
-        source.window(self, 0, u32::MAX).map(|(_, lines)| lines)
+    pub fn stash_lines(self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
+        let source = ReviewWindow(self.0).stash_source(reference)?;
+        source
+            .window(&GitRepository::at(self.0), 0, u32::MAX)
+            .map(|(_, lines)| lines)
     }
 }
 
-pub(crate) trait ReviewWindowOps {
-    fn diff_source(&self, file: &Path) -> Result<DiffSource, GitError>;
+#[derive(Clone, Copy)]
+pub(crate) struct ReviewWindow<'a>(pub(crate) &'a Path);
 
-    fn commit_diff_source(&self, reference: &str) -> Result<DiffSource, GitError>;
-
-    fn stash_diff_source(&self, reference: &str) -> Result<DiffSource, GitError>;
-}
-
-impl ReviewWindowOps for GitRepository {
-    fn diff_source(&self, file: &Path) -> Result<DiffSource, GitError> {
-        let target = GitRepositoryCmd(&self.0).relative_path(file);
-        if let Some((_, repository, branch)) = self
-            .branch_submodules()
+impl ReviewWindow<'_> {
+    pub(crate) fn file_source(self, file: &Path) -> Result<DiffSource, GitError> {
+        let target = GitRepositoryCmd(self.0).relative_path(file);
+        if let Some((_, repository, branch)) = BranchCheckout(self.0)
+            .submodules()
             .into_iter()
             .find(|(path, _, _)| path == &target)
         {
             let mut spool = tempfile::NamedTempFile::new()
                 .map_err(|error| GitError(format!("failed to create diff spool: {error}")))?;
-            repository.branch_diff_spool_at(&branch, 100_000, &target, spool.as_file_mut())?;
+            BranchDiff(&repository.0).spool_at(&branch, 100_000, &target, spool.as_file_mut())?;
             let document = ReviewDiffDocument::read(spool, true)?;
             if !document.is_empty() {
                 return Ok(DiffSource::Review(Arc::new(document)));
             }
         }
-        let staged = self.staged_lines(&target);
-        let unstaged = self.diff_spool(&target, false, 100_000)?;
+        let staged = DiffSpool(self.0).staged_lines(&target);
+        let unstaged = DiffSpool(self.0).spool(&target, false, 100_000)?;
         let document = ReviewDiffDocument::read(unstaged, false)?;
         if document.is_empty() {
-            if self.status(file)?.file_status == FileStatus::Untracked {
-                let content = self.read_diff_file(&target)?;
+            if RepositoryQuery(self.0).status(file)?.file_status == FileStatus::Untracked {
+                let content = BranchCheckout(self.0).read_diff_file(&target)?;
                 if let Some(line) = content.unavailable_line(file) {
                     return Ok(DiffSource::ready_lines(vec![line]));
                 }
-                return self.diff_source_with_content(file, &content.text().unwrap_or_default());
+                return ContentDiff(self.0)
+                    .source_with_content(file, &content.text().unwrap_or_default());
             }
-            return DiffSource::staged_only(self, file, &target, staged);
+            return DiffSource::staged_only(self.0, file, &target, staged);
         }
-        let ranges = DiffFileContent::read_hunk_ranges(self.diff_spool(&target, false, 0)?)?;
-        let highlight = self
+        let ranges =
+            DiffFileContent::read_hunk_ranges(DiffSpool(self.0).spool(&target, false, 0)?)?;
+        let highlight = BranchCheckout(self.0)
             .read_diff_file(&target)
             .ok()
             .and_then(DiffFileContent::text)
@@ -183,9 +175,9 @@ impl ReviewWindowOps for GitRepository {
         )))
     }
 
-    fn commit_diff_source(&self, reference: &str) -> Result<DiffSource, GitError> {
-        let reference = GitRepositoryCmd(&self.0).revision(reference)?;
-        let mut command = GitCommand::command(&self.0);
+    pub(crate) fn commit_source(self, reference: &str) -> Result<DiffSource, GitError> {
+        let reference = GitRepositoryCmd(self.0).revision(reference)?;
+        let mut command = GitCommand::command(self.0);
         command.args([
             "show",
             "--no-ext-diff",
@@ -204,9 +196,9 @@ impl ReviewWindowOps for GitRepository {
         )?)))
     }
 
-    fn stash_diff_source(&self, reference: &str) -> Result<DiffSource, GitError> {
-        let reference = GitRepositoryCmd(&self.0).revision(reference)?;
-        let mut command = GitCommand::command(&self.0);
+    pub(crate) fn stash_source(self, reference: &str) -> Result<DiffSource, GitError> {
+        let reference = GitRepositoryCmd(self.0).revision(reference)?;
+        let mut command = GitCommand::command(self.0);
         command.args([
             "stash",
             "show",

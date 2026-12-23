@@ -11,7 +11,7 @@ use vmux_ui::icon::{LineIcon, LineIconView};
 use crate::event::*;
 use crate::state::{GitOperationEligibility, GitPanel};
 
-use super::model::FileStatusView;
+use super::model::FileStatusBadge;
 use super::operation::HeaderOperationButton;
 use super::shared::ListPager;
 
@@ -207,9 +207,10 @@ fn FileRow(
     let file_path_bytes = entry.path_bytes.clone();
     let file_name = entry.name().to_string();
     let parent = entry.parent().to_string();
-    let status_label = entry.status.label();
-    let status_code = entry.status.code();
-    let status_class = entry.status.class();
+    let status = FileStatusBadge::from(entry.status);
+    let status_label = status.label;
+    let status_code = status.code;
+    let status_class = status.class;
     let can_discard = entry.can_discard() && !staged_view;
     let confirming = confirm_discard == entry.path_bytes;
     let section = if staged_view { "staged" } else { "unstaged" };

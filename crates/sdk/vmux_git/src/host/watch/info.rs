@@ -18,6 +18,20 @@ pub(super) struct RepoInfoCacheEntry {
     pub(super) pending: Option<GitTask<Option<RepoInfo>>>,
 }
 
+impl From<Instant> for RepoInfoCacheEntry {
+    fn from(now: Instant) -> Self {
+        Self {
+            info: None,
+            loaded: false,
+            dirty: true,
+            branches_dirty: true,
+            watch_attempted: false,
+            last_accessed: now,
+            pending: None,
+        }
+    }
+}
+
 #[derive(PartialEq, Eq)]
 pub(super) struct RepoInfoLease {
     pub(super) paths: HashSet<PathBuf>,
@@ -106,8 +120,8 @@ impl RepoInfoStore {
     }
 
     pub fn snapshot(&mut self, path: &Path) -> Option<RepoInfo> {
-        let path = self.index.entry_path(path);
-        self.access(path, true)
+        let entry = self.index.entry_path(path);
+        self.access(entry, true)
     }
 
     pub fn cached(&mut self, path: &Path) -> Option<RepoInfo> {
@@ -146,6 +160,15 @@ impl RepoInfoStore {
         }
     }
 
+    pub fn cached_main_worktree_root(&self, path: &Path) -> Option<PathBuf> {
+        self.entries
+            .values()
+            .filter_map(|entry| entry.info.as_ref())
+            .filter(|info| path.starts_with(&info.repo_root))
+            .max_by_key(|info| info.repo_root.as_os_str().len())
+            .map(|info| info.main_worktree_root().to_path_buf())
+    }
+
     pub(super) fn remove(&mut self, path: &Path) {
         self.entries.remove(path);
         self.dirty.remove(path);
@@ -182,18 +205,8 @@ impl RepoInfoStore {
             }
             self.maintenance_dirty = true;
             self.dirty.insert(path.clone());
-            self.entries.insert(
-                path.clone(),
-                RepoInfoCacheEntry {
-                    info: None,
-                    loaded: false,
-                    dirty: true,
-                    branches_dirty: true,
-                    watch_attempted: false,
-                    last_accessed: now,
-                    pending: None,
-                },
-            );
+            self.entries
+                .insert(path.clone(), RepoInfoCacheEntry::from(now));
         }
         let entry = self.entries.get_mut(&path)?;
         if insert_missing && entry.dirty && entry.pending.is_none() {
@@ -236,26 +249,5 @@ impl RepoInfoCache {
             watch_cursor: 0,
             wake,
         }
-    }
-}
-
-pub trait RepoInfoLookup {
-    fn cached_main_worktree_root(&self, path: &Path) -> Option<PathBuf>;
-}
-
-impl RepoInfoLookup for RepoInfoCache {
-    fn cached_main_worktree_root(&self, path: &Path) -> Option<PathBuf> {
-        let mut selected = None;
-        let mut length = 0;
-        for entry in self.store.entries.values() {
-            let Some(info) = entry.info.as_ref() else {
-                continue;
-            };
-            if path.starts_with(&info.repo_root) && info.repo_root.as_os_str().len() > length {
-                length = info.repo_root.as_os_str().len();
-                selected = Some(info.main_worktree_root().to_path_buf());
-            }
-        }
-        selected
     }
 }

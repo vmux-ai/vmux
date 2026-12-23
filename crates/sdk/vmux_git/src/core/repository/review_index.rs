@@ -10,9 +10,9 @@ use crate::core::highlight::FileHighlight;
 use crate::core::parse;
 use crate::event::DiffKind;
 
-use super::diff_spool::DiffSpoolOps;
+use super::diff_spool::DiffSpool;
 use super::review_diff::{DiffSource, ReviewDiffDocument, ReviewDiffEntry};
-use super::{GitError, GitRepository, GitRepositoryCmd};
+use super::{GitError, GitRepositoryCmd};
 
 impl ReviewDiffDocument {
     pub(super) fn index_line(
@@ -96,34 +96,29 @@ impl ReviewDiffDocument {
     }
 }
 
-pub(crate) trait ContentDiffOps {
-    fn diff_source_with_content(&self, file: &Path, content: &str) -> Result<DiffSource, GitError>;
+#[derive(Clone, Copy)]
+pub(crate) struct ContentDiff<'a>(pub(crate) &'a Path);
 
-    fn content_diff_source(
-        &self,
+impl ContentDiff<'_> {
+    pub(crate) fn source_with_content(
+        self,
         file: &Path,
         content: &str,
-        baseline: &str,
-        staged: HashSet<u32>,
-    ) -> Result<DiffSource, GitError>;
-}
-
-impl ContentDiffOps for GitRepository {
-    fn diff_source_with_content(&self, file: &Path, content: &str) -> Result<DiffSource, GitError> {
-        let target = GitRepositoryCmd(&self.0).relative_path(file);
-        let baseline = GitRepositoryCmd(&self.0).index_text(&target)?;
-        let staged = self.staged_lines(&target);
-        self.content_diff_source(file, content, &baseline, staged)
+    ) -> Result<DiffSource, GitError> {
+        let target = GitRepositoryCmd(self.0).relative_path(file);
+        let baseline = GitRepositoryCmd(self.0).index_text(&target)?;
+        let staged = DiffSpool(self.0).staged_lines(&target);
+        self.source(file, content, &baseline, staged)
     }
 
-    fn content_diff_source(
-        &self,
+    pub(super) fn source(
+        self,
         file: &Path,
         content: &str,
         baseline: &str,
         staged: HashSet<u32>,
     ) -> Result<DiffSource, GitError> {
-        let target = GitRepositoryCmd(&self.0).relative_path(file);
+        let target = GitRepositoryCmd(self.0).relative_path(file);
         let mut spool = tempfile::NamedTempFile::new()
             .map_err(|error| GitError(format!("failed to create diff spool: {error}")))?;
         let display = target.to_string_lossy();

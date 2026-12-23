@@ -9,7 +9,7 @@ use crate::event::{
     GitCommitSubmitRequest,
 };
 
-use super::super::repository::{GitRepository, RepositoryExt};
+use super::super::repository::RepositoryQuery;
 use super::super::runtime::{GitRuntime, GitTask};
 use super::{FileGit, StatusSet};
 
@@ -76,7 +76,7 @@ fn start_branch_tasks(
         let Some(task) = runtime
             .interactive
             .try_spawn(wake.clone(), move || {
-                GitRepository::at(root)
+                RepositoryQuery(&root)
                     .file_branches()
                     .map_err(|error| error.0)
             })

@@ -16,8 +16,8 @@ use super::GitUpdateSet;
 use super::job::DiffJob;
 use super::read::{ReadPlugin, ReadSet};
 use super::repository::{
-    BranchFilesCatalog, BranchPathsOps, ContentDiffOps, DiffSource, GitError, GitRepository,
-    RepositoryExt, RepositorySummary, ReviewWindowOps,
+    BranchFilesCatalog, BranchPaths, ContentDiff, DiffSource, GitError, GitRepository,
+    RepositoryQuery, RepositorySummary, ReviewWindow,
 };
 use super::runtime::GitRuntime;
 use catalog::CatalogRunnerPlugin;
@@ -194,32 +194,33 @@ impl TryFrom<(&GitRepository, &DiffJob)> for DiffSource {
     fn try_from((repository, job): (&GitRepository, &DiffJob)) -> Result<Self, Self::Error> {
         match job.scope.kind {
             super::job::DiffScopeKind::File => match job.content.as_deref() {
-                Some(content) => repository.diff_source_with_content(&job.path, content),
-                None => repository.diff_source(&job.path),
+                Some(content) => ContentDiff(&repository.0).source_with_content(&job.path, content),
+                None => ReviewWindow(&repository.0).file_source(&job.path),
             },
             super::job::DiffScopeKind::Branch => {
                 if !job.branch_source.as_os_str().is_empty() && !job.branch_merge_base.is_empty() {
-                    GitRepository::at(job.branch_source.clone())
-                        .branch_diff_source_for_paths_against(
-                            &job.scope.reference,
-                            &job.branch_merge_base,
-                            &job.branch_paths,
-                        )
+                    BranchPaths(&job.branch_source).diff_source_against(
+                        &job.scope.reference,
+                        &job.branch_merge_base,
+                        &job.branch_paths,
+                    )
                 } else {
-                    repository.branch_diff_source_for_paths(&job.scope.reference, &job.branch_paths)
+                    BranchPaths(&repository.0).diff_source(&job.scope.reference, &job.branch_paths)
                 }
             }
             super::job::DiffScopeKind::Commit => {
-                repository.commit_diff_source(&job.scope.reference)
+                ReviewWindow(&repository.0).commit_source(&job.scope.reference)
             }
-            super::job::DiffScopeKind::Stash => repository.stash_diff_source(&job.scope.reference),
+            super::job::DiffScopeKind::Stash => {
+                ReviewWindow(&repository.0).stash_source(&job.scope.reference)
+            }
         }
     }
 }
 
 impl From<(&GitRepository, DiffJob)> for DiffOutput {
     fn from((repository, job): (&GitRepository, DiffJob)) -> Self {
-        if !GitRepository::has_repository(repository.path()) {
+        if !RepositoryQuery(&repository.0).has_repository() {
             return Self {
                 viewport: GitDiffViewport {
                     generation: job.generation,
@@ -435,14 +436,14 @@ impl OperationOutput {
         message: &str,
     ) -> Self {
         Self {
-            repository: repository.path().to_path_buf(),
+            repository: repository.0.clone(),
             result: GitOperationResult {
                 operation: operation.to_string(),
                 ok: true,
                 message: message.to_string(),
             },
             status: Some(
-                repository
+                RepositoryQuery(&repository.0)
                     .status(path)
                     .map_err(|error| GitOperationError { message: error.0 }),
             ),
@@ -456,7 +457,7 @@ impl OperationOutput {
     ) -> Self {
         match result {
             Ok(message) => Self {
-                repository: repository.path().to_path_buf(),
+                repository: repository.0.clone(),
                 result: GitOperationResult {
                     operation: operation.to_string(),
                     ok: true,
@@ -464,7 +465,7 @@ impl OperationOutput {
                 },
                 status: None,
             },
-            Err(error) => Self::failure(repository.path(), operation, error),
+            Err(error) => Self::failure(&repository.0, operation, error),
         }
     }
 

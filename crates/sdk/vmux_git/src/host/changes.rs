@@ -9,8 +9,6 @@ use vmux_path::ScopedPath;
 
 use crate::state::GitPageControllerState;
 
-#[cfg(test)]
-use super::repository::RepositoryExt;
 use super::repository::RequestPath;
 use operations::OperationChangesPlugin;
 use working_tree::WorkingTreeChangesPlugin;
@@ -219,7 +217,7 @@ mod tests {
             .query_filtered::<(&GitRepository, &StageJob), With<GitJob>>();
         let (job_repository, job) = jobs.single(app.world()).unwrap();
         assert_eq!(
-            PathIdentity::resolve(job_repository.path()),
+            PathIdentity::resolve(&job_repository.0),
             PathIdentity::resolve(root)
         );
         assert_eq!(
